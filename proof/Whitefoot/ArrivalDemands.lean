@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.CaptureOther
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-! # One valuation for the capture equalities of all execution prefixes -/
 
@@ -420,18 +421,120 @@ def otherLinks (run : SeqRun C P T) : Links P := fun m f u g i =>
     ∃ src s y k, stepAt run.code run.env m src = some u ∧ run.Goes m src u ∧
       m.strand? s = some y ∧ k ∈ y.frames ∧ k.act = f.readAct ∧ src.concerns ≠ s
 
+theorem otherBinding {run : SeqRun C P T} {m f u g i} (edge : otherLinks run m f u g i)
+    (name : String) :
+    m.store.root? (.binding f.readAct name) = u.store.root? (.binding g.readAct name) := by
+  obtain ⟨link, reach, arrival, live, src, s, y, k, step, goes, look, mem, act, away⟩ := edge
+  have kept := CaptureArrival.other_binding reach arrival live step goes look mem away name
+  rw [act] at kept
+  rw [links_activation link]
+  exact kept.symm
+
 /-- Transport over arbitrarily interleaved other-strand steps, including
 backwards through a common successor. Binding preservation follows from
 the source stack and the actual turn. -/
 theorem otherRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
     Compatible (otherLinks run) (rangeDemand run.tc name n lo hi) := by
   apply rangeCompatible
-  rintro m f u g i ⟨link, reach, arrival, live, src, s, y, k, step, goes, look, mem, act, away⟩
-  have kept := CaptureArrival.other_binding reach arrival live step goes look mem away name
-  rw [act] at kept
-  rw [links_activation link]
-  exact kept.symm
+  exact fun _ _ _ _ _ edge => otherBinding edge name
 
 #print axioms otherRanges
+
+section Waiting
+
+variable {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y : Strand P}
+
+omit [PointReading P] in
+/-- The result slot of a child is declared owned. In particular an
+actual join cannot use the reference slot as its destination. -/
+theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
+    (empty : y.pending = []) {ids : List StrandId} {p : P} (mode : y.mode = .joining ids [] p)
+    {k : Frame P} {rest : List (Frame P)} (stack : y.frames = k :: rest)
+    {name : String} {fn j : Nat} {b : Body T} {t : T}
+    (node : run.nodeOf k.point = some (fn, j)) (body : run.prog[fn]? = some b)
+    (decl : b.decl? name = some (t, .ref))
+    (step : stepBy run.code run.env m s = some u) :
+    u.store.root? (.binding k.act name) = m.store.root? (.binding k.act name) := by
+  have member : y ∈ m.strands := List.mem_of_find?_eq_some look
+  have shape := reached_strands reach.1 reach.2.2.1
+  have strand := shape.2.2 y member
+  have joins : Strands.Joining run.tc run.prog run.nodeOf m.strands k ids p := by
+    rcases strand.mode with h | ⟨g, tail, js, q, frames, h, join⟩ |
+        ⟨_, _, _, _, _, _, _, h, _⟩ | ⟨_, _, _, _, _, _, _, h⟩
+    · rw [mode] at h; contradiction
+    · cases mode.symm.trans h
+      cases stack.symm.trans frames
+      exact join
+    · rw [mode] at h; contradiction
+    · rw [mode] at h; contradiction
+  obtain ⟨w, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨live, ⟨st, hit, running⟩, more⟩ := stepStrand_next_shape taken
+  have eq := Option.some.inj (look.symm.trans hit); subst st
+  have done := Hold.joining_done live look running more empty mode taken
+  have no := StepShares.joined_frameless reach done look (by rw [stack]; exact List.cons_ne_nil _ _)
+  have homes := joins.home reach.2.2.1
+  have home := (ExitHistory.frame_ids reach live member k
+    (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id look)
+  obtain ⟨_, _, _, _, _, _, _, _, results, children⟩ := joins
+  refine Hold.joining_same live look running more empty mode strand.redirect ?_ ?_ taken
+  · intro i hi x hx id d dest
+    refine .other fun same => ?_
+    have found : Strands.strandAt m.strands i = some x := by
+      rw [← id]
+      exact strand?_of_nodup shape.1 hx
+    rcases results with ⟨_, none⟩ | ⟨slot, child, z, _, list, atChild, target⟩
+    · have absent := none i hi
+      rw [found] at absent
+      simp [dest] at absent
+    · obtain rfl : i = child := by rw [list] at hi; exact List.mem_singleton.mp hi
+      have eq := Option.some.inj (found.symm.trans atChild); subst z
+      obtain ⟨childRecord, atChild, typed⟩ := children _ hi
+      have eq := Option.some.inj (found.symm.trans atChild); subst childRecord
+      rw [← Option.some.inj (target.symm.trans dest)] at same
+      have slotEq : slot = name := (Root.binding.inj same).2
+      subst slot
+      obtain ⟨_, _, _, _, pos, prog, own, _⟩ := typed name target
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans pos))
+      obtain rfl := Option.some.inj (body.symm.trans prog)
+      rw [decl] at own
+      contradiction
+  · intro i hi x same
+    have act := (Root.binding.inj same).1
+    rw [act] at home
+    have eq : i = s := (homes i hi).symm.trans home
+    exact no (eq ▸ hi)
+
+/-- Keep the original equalities for other turns, and add atomic guard
+observations, acquisition, and both forms of join at a reference slot. -/
+def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
+  otherLinks run m f u g i ∨
+  links run.toRealized m f u g i ∧ ∃ s y, m.strand? s = some y ∧ y.pending = [] ∧
+    stepBy run.code run.env m s = some u ∧
+    ((∃ o hd seen p, y.mode = .atomic o hd seen p) ∨
+      (run.Reached m ∧ ∃ ids p k rest fn j b t, y.mode = .joining ids [] p ∧
+        y.frames = k :: rest ∧ k.act = f.readAct ∧ run.nodeOf k.point = some (fn, j) ∧
+        run.prog[fn]? = some b ∧ b.decl? name = some (t, .ref)))
+
+theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
+    Compatible (waitLinks run name) (rangeDemand run.tc name n lo hi) := by
+  apply rangeCompatible
+  intro m f u g i edge
+  rcases edge with other | ⟨link, s, y, look, empty, step, mode⟩
+  · exact otherBinding other name
+  rw [links_activation link]
+  rcases mode with ⟨o, hd, seen, p, guard⟩ |
+    ⟨reach, ids, p, k, rest, fn, j, b, t, join, stack, act, node, body, decl⟩
+  · obtain ⟨w, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
+    obtain ⟨live, ⟨st, hit, running⟩, more⟩ := stepStrand_next_shape taken
+    have eq := Option.some.inj (look.symm.trans hit); subst st
+    have stored := StackOrder.atomic_store live look running more empty guard taken
+    change _ = w.store.root? _
+    rw [stored]
+  · rw [← act]
+    exact (joinReference reach look empty join stack node body decl step).symm
+
+#print axioms waitRanges
+
+end Waiting
 
 end Kernel.ArrivalValues.Histories
