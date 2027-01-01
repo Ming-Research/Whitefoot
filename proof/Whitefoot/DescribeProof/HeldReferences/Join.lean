@@ -114,6 +114,14 @@ theorem settled_cond {S : State σ} {v : SValuation} {s : Store} {A : Place → 
     ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart, was.fixed.source, was.fixed.slots, was.fixed.sunk,
       was.fixed.counted, was.fixed.noLength⟩⟩
 
+/-- No version a target was formed at is asked for where it is settled. -/
+theorem settled_ver {S : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget}
+    {h : Held} {ty : σ.Ty} (was : Settled σ S v s A tg h ty) (ver : String) :
+    Settled σ S v s A { tg with ver } h ty :=
+  ⟨was.at_, was.places, was.word, was.base, was.source,
+    ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart, was.fixed.source, was.fixed.slots, was.fixed.sunk,
+      was.fixed.counted, was.fixed.noLength⟩⟩
+
 open JoinStages JoinCovered
 
 /-- A join either uses the root's old version directly or puts its

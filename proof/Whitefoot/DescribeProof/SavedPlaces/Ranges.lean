@@ -240,20 +240,23 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have valid : S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true := fun held =>
       rangeAt_parent ranged rfl canon held
     obtain ⟨A, al, follows⟩ := lasts
-    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
-    have tracked : Tracked σ S v a.store A (S.canon ref) := by
-      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩
-      · exact ok
-      rw [content] at val
-      cases val
-    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
-    have alike := List.all_eq_true.1 each u memU
-    simp only [Bool.and_eq_true, beq_iff_eq] at alike
-    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
     have known' : S.placesKnown (S.canon ref) = true := by
       unfold State.placesKnown
       rw [known_canon S _ canon]
       exact known
+    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
+    have tracked : Tracked σ S v a.store A (S.canon ref) := by
+      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩ | here
+      · exact ok
+      · rw [content] at val
+        cases val
+      · obtain ⟨_, _, was⟩ := here _ _ _ content typed0 refers known'
+        obtain ⟨_, _, bad⟩ := was.ref
+        cases bad
+    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
+    have alike := List.all_eq_true.1 each u memU
+    simp only [Bool.and_eq_true, beq_iff_eq] at alike
+    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
     have refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true := by
       rw [typed0, Option.bind_some, refers]
       rfl

@@ -961,7 +961,9 @@ the elements of its capture, and has a content whatever their array holds. An
 array that one of those elements is or has is read as any other.
 An ordinary path has the type and address given by its source. A path below an
 element of a run has those of the element, the run its parent captured being
-such a range.
+such a range. The length of selected entries is what its source holds, or that of
+the selection its source holds, and the map it is of is one that the path leads to
+(`numberAt`).
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
@@ -992,9 +994,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
     if t.entriesLength then
-      return (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
-          (some held) (st.tyOf source) (some baseTy)
-          (src.stored (some p) (some parent) s) below t.path).any (fun w => w.held == h) &&
+      return (if below.isEmpty then held == h else (EntriesWord.ofView σ sourceTy held below).any (·.held == h)) &&
         σ.sameTy ty (σ.int 64 false) &&
         known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&

@@ -72,25 +72,42 @@ theorem number_shape (laws : StateLaws σ) {src : RangeSource} {base : Option Pl
       obtain ⟨es, eq, _, _, check⟩ := view_count view
       exact .inr ⟨(entries_path check).1, es, u, hg.trans (congrArg some eq), hu, check⟩
 
-theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
-    (cover : CoversUnder σ st a v)
+/-- A path with no step below a reference to a place has the address of the place. -/
+theorem address_empty {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent : Option Held}
+    {p : Place} {ks : List Place} {t : Option σ.Ty} {version : Option Owned} {way : SPath} {r : Place × Path}
+    (nil : way = []) (at_ : src.address σ idx base parent (some (.ref p ks)) t version way = some r) :
+    r.1 = p ∧ src.versionPath base parent p = some r.2 := by
+  subst nil
+  simp only [RangeSource.address, RangeSource.placeAddress] at at_
+  obtain ⟨k, hk, at_⟩ := Option.bind_eq_some_iff.mp at_
+  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.mp at_
+  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.mp at_
+  simp only [List.isEmpty_nil, ↓reduceIte] at at_
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp at_
+  cases Option.some.inj eq
+  exact ⟨rfl, hk⟩
+
+/-- Borrowing a length again reads the number the length is, where the path its version
+gives its place, if any, leads to the number there. -/
+theorem taken_alias_read (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true)
     (taken : ActTaken σ st v a b (.refPart name ref path ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (held : contentIn (evalAll σ v st) (st.canon ref) = some word.held)
-    (root : NumberRoot st v tg word.place)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain)
-    (hit : targetAt σ st v a.store tg word.held (σ.int 64 false) = true) :
+    (table : (ownedAt a.store word.map).any word.inMap = true)
+    (lead : ∀ (ver : String) (k : Path) (src : RangeSource) (capture : Option Held) (t rt : Option σ.Ty) (way : SPath),
+      src.projection = st.projectionOf tg.root →
+      src.number σ (v.place tg.root) ((st.projectionOf tg.root).bind (contentIn (evalAll σ v st))) capture t rt
+        (contentValue (evalAll σ v st) ver) way tg.path = some word →
+      src.versionPath (v.place tg.root) ((st.projectionOf tg.root).bind (contentIn (evalAll σ v st))) word.place = some k →
+      (contentValue (evalAll σ v st) ver).bind (·.at? k) = some word.value) :
     path = [] ∧ ∃ ver, NumberAt st v a.store ref tg [] ver word := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨_, read⟩, _⟩, _⟩, _⟩, _⟩ := formed
   have canon := canon_of_has wf (has_of_isVal read)
   obtain ⟨_, _, _, t, p, selected, place, _⟩ := taken
   obtain rfl : t = tg := List.singleton_inj.mp (selected.symm.trans one)
-  have outside := fun {c} (h : st.projectionOf t.root = some c) => root.outside h
-  obtain ⟨nil, _, c, g, proj, cap, apart⟩ := root
-  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table, _⟩ := projected_view proj nil mark other (outside proj) hit
-  obtain rfl := Option.some.inj (cap.symm.trans hb)
   have immune := FormsProof.scalar_immutable (s := a.store) (st := st) (v := v) (ref := ref) (path := path) mark other
   unfold throughReadPlace at place
   rcases orElse_cases place with bad | found
@@ -114,21 +131,40 @@ theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   refine ⟨rfl, ver, .inr (by simp [RefTarget.writable, mark]), canon, hv, present,
     ⟨_, _, held, hu, physical, rfl⟩, table, immune, ?_, number⟩
   intro r address
-  rcases shape with ⟨_, value, _⟩ | ⟨eq, es, _, value, _⟩
+  rcases shape with ⟨nil, value, _⟩ | ⟨eq, es, _, value, _⟩
   · rw [value] at address
-    simp only [RangeSource.address, EntriesWord.held, RangeSource.placeAddress] at address
-    obtain ⟨k, hk, _⟩ := Option.bind_eq_some_iff.mp address
-    have parent : parentIn (evalAll σ v st) (st.projectionOf t.root) word.map = some g := by rw [proj]; exact cap
-    have inside : Inside st t word.map g word.place := by
-      dsimp only [State.rangeSource] at hk
-      rw [hp, proj, Option.bind_some, cap] at hk
-      unfold Inside State.rangeSource
-      rw [proj]
-      exact Option.isSome_iff_exists.mpr ⟨k, hk⟩
-    obtain ⟨y, mem, over⟩ := (inside_iff (stand_of cover hp hr ht parent)).mp inside
-    exact absurd (Bool.or_eq_true_iff.mpr (.inl over)) (Bool.eq_false_iff.mp (apart y mem))
+    obtain ⟨at_, leads⟩ := address_empty nil address
+    exact ⟨at_, lead _ _ _ _ _ _ _ rfl number leads⟩
   · rw [value, eq] at address
     cases address
+
+theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (cover : CoversUnder σ st a v)
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true)
+    (taken : ActTaken σ st v a b (.refPart name ref path ty))
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some word.held)
+    (root : NumberRoot st v tg word.place)
+    (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain)
+    (hit : targetAt σ st v a.store tg word.held (σ.int 64 false) = true) :
+    path = [] ∧ ∃ ver, NumberAt st v a.store ref tg [] ver word := by
+  have outside := fun {c} (h : st.projectionOf tg.root = some c) => root.outside h
+  obtain ⟨nil, _, c, g, proj, cap, apart⟩ := root
+  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table, _⟩ := projected_view proj nil mark other (outside proj) hit
+  obtain rfl := Option.some.inj (cap.symm.trans hb)
+  refine taken_alias_read laws wf formed taken one held mark other table ?_
+  intro _ k src _ _ _ _ same _ leads
+  exfalso
+  have parent : parentIn (evalAll σ v st) (st.projectionOf tg.root) word.map = some g := by rw [proj]; exact cap
+  have inside : Inside st tg word.map g word.place := by
+    rw [hp, proj, Option.bind_some, cap] at leads
+    unfold RangeSource.versionPath at leads
+    rw [same, proj] at leads
+    unfold Inside State.rangeSource
+    rw [proj]
+    exact Option.isSome_iff_exists.mpr ⟨k, leads⟩
+  obtain ⟨y, mem, over⟩ := (inside_iff (stand_of cover hp hr ht parent)).mp inside
+  exact absurd (Bool.or_eq_true_iff.mpr (.inl over)) (Bool.eq_false_iff.mp (apart y mem))
 
 theorem alias_type (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref [] ty : Act σ).formedIn st = true)
@@ -181,6 +217,22 @@ theorem alias_type (laws : StateLaws σ) (wf : st.WellFormed = true)
   · simpa [State.placeTy, cap, type, empty, StateSetting.entriesLength, pathTy] using eq
   · simpa [State.placeTy, cap, type, length] using eq
 
+/-- What is borrowed from holds a reference of a known referent type. -/
+theorem alias_source (taken : ActTaken σ st v a b (.refPart name ref path ty)) :
+    ∃ h tr u, contentIn (evalAll σ v st) (st.canon ref) = some h ∧ st.tyOf (st.canon ref) = some tr ∧
+      σ.referent tr = some u := by
+  obtain ⟨t, p, chosen, place, _⟩ := taken.2.2.2
+  unfold throughReadPlace at place
+  rcases orElse_cases place with through | physical
+  · obtain ⟨_, tr, u, hc, ht, hr, _⟩ := through_parts through
+    exact ⟨_, _, _, hc, ht, hr⟩
+  · obtain ⟨_, _, physical⟩ := Option.bind_eq_some_iff.mp physical
+    obtain ⟨_, _, physical⟩ := Option.bind_eq_some_iff.mp physical
+    obtain ⟨_, hc, physical⟩ := Option.bind_eq_some_iff.mp physical
+    obtain ⟨u, type, _⟩ := Option.bind_eq_some_iff.mp physical
+    obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.mp type
+    exact ⟨_, _, _, hc, ht, hr⟩
+
 theorem taken_alias_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
     (cover : CoversUnder σ st a v)
     (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true)
@@ -197,19 +249,7 @@ theorem taken_alias_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
     rw [known_canon st _ canon]
     exact known
   obtain ⟨q, ks, content, number⟩ := track
-  obtain ⟨t, p, chosen, place, _⟩ := taken.2.2.2
-  have type : ∃ tr u, st.tyOf (st.canon ref) = some tr ∧ σ.referent tr = some u := by
-    unfold throughReadPlace at place
-    rcases orElse_cases place with through | physical
-    · obtain ⟨_, tr, u, _, ht, hr, _⟩ := through_parts through
-      exact ⟨_, _, ht, hr⟩
-    · obtain ⟨_, _, physical⟩ := Option.bind_eq_some_iff.mp physical
-      obtain ⟨_, _, physical⟩ := Option.bind_eq_some_iff.mp physical
-      obtain ⟨_, _, physical⟩ := Option.bind_eq_some_iff.mp physical
-      obtain ⟨u, type, _⟩ := Option.bind_eq_some_iff.mp physical
-      obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.mp type
-      exact ⟨_, _, ht, hr⟩
-  obtain ⟨tr, u, ht, hr⟩ := type
+  obtain ⟨_, tr, u, _, ht, hr⟩ := alias_source taken
   obtain ⟨⟨tg, one, mark, other, hit⟩, info⟩ := number tr u ht hr known'
   obtain ⟨root, beside⟩ := info tg (by rw [one]; exact List.mem_cons_self)
   rw [targetsOf_canon _ canon] at one

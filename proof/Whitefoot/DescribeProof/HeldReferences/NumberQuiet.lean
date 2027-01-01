@@ -183,13 +183,23 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     have has : S.readsVal ref = true := List.all_eq_true.1 formed.1.1.2 ref (List.mem_append_right _ List.mem_cons_self)
     exact canon_of_has wf (has_of_isVal has)
-  rcases numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
-    (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩
-  · exact ordinary
-  obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _⟩ := rangeAt_parts taken.2.2.1
+  have parts := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at parts
+  obtain ⟨_, _, ⟨⟨_, known⟩, sameTy⟩, _⟩ := parts
+  have known' : S.placesKnown (S.canon ref) = true := by
+    unfold State.placesKnown
+    rw [known_canon S _ same]
+    exact known
+  obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _, _, _, refers, _⟩ := rangeAt_parts taken.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, content, _⟩ :=
     selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
-  cases Option.some.inj (value.symm.trans content)
+  rcases numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
+    (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩ | here
+  · exact ordinary
+  · cases Option.some.inj (value.symm.trans content)
+  · obtain ⟨_, _, was⟩ := here _ _ _ content (sameTy_some laws sameTy) refers known'
+    obtain ⟨_, _, bad⟩ := was.ref
+    cases bad
 
 theorem number_atomic (laws : StateLaws σ) {root ver site : String} {ty : σ.Ty} :
     NumberAct S (.atomic root ver ty site) := by

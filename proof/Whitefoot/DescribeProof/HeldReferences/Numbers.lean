@@ -265,23 +265,6 @@ theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
     exact fun y hy => (parent_roots cover hr place hb y hy).trans (under q (.inl List.mem_cons_self)).symm
   have equal : ∀ y ∈ heldPlaces parent, ownedAt t y = ownedAt s y :=
     fun y hy => same y (inside y hy) (roots y hy) y (covers_self _)
-  let src := st.rangeSource tg.root ""
-  have stored : src.stored (some p) (some parent) t = src.stored (some p) (some parent) s := by
-    simp only [src, State.rangeSource, RangeSource.stored, Option.bind_some]
-    cases pr : st.projectionOf tg.root with
-    | none =>
-      rw [pr] at hb
-      cases Option.some.inj hb
-      exact equal p List.mem_cons_self
-    | some c =>
-      have captures : captureContents t parent = captureContents s parent := by
-        cases parent with
-        | owned _ => rfl
-        | ref y _ => exact equal y List.mem_cons_self
-        | range b es keys =>
-          have slots : es.map (ownedAt t) = es.map (ownedAt s) := List.map_congr_left equal
-          simp only [captureContents, projectRange, projectSlots, slots]
-      exact captures
   obtain ⟨m, named, check⟩ := (Option.any_eq_true _ _).mp hit
   have physical := shared_number (t := t) (fun y hy => same y (inside y hy) (roots y hy))
     (fun own separate => by
@@ -308,7 +291,6 @@ theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
     rw [selected_shared equal]
     exact (Option.any_eq_true _ _).mpr ⟨m, named, physical⟩
   unfold pathPlace at found
-  unfold src at stored
   cases saved : tg.capture.isSaved with
   | true =>
     simp [targetAt, hp, hr, hv, ht, hb, other, saved, length] at at_ ⊢
@@ -324,7 +306,7 @@ theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
       cases hg : contentIn (evalAll σ v st) par with
       | none => simp [targetAt, hp, hr, hv, ht, hb, cap, ht', hg, Capture.isSaved] at at_
       | some g =>
-        simp [targetAt, hp, hr, hv, ht, hb, cap, ht', hg, length, Capture.isSaved, stored] at at_ ⊢
+        simp [targetAt, hp, hr, hv, ht, hb, cap, ht', hg, length, Capture.isSaved] at at_ ⊢
         exact ⟨at_.1, by simpa using found⟩
     | _ => simp [targetAt, hp, hr, hv, ht, hb, cap, Capture.isSaved] at at_
 

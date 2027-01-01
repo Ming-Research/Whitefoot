@@ -66,13 +66,11 @@ theorem projected_element (laws : StateLaws σ) {par : String} {below : SPath}
         contentIn (evalAll σ v st) par = some w.held)) (apart : g.holds w.place = false) :
     targetAt σ st v s tg w.held (σ.int 64 false) = true := by
   have check := projected_physical view table apart
-  obtain ⟨xs, rfl, size, _, _⟩ := view_count view
-  have slots : (projectRange s xs).partCount = w.count := (projectRange_count s xs).trans size.symm
-  rcases origin with ⟨rfl, ht, hg⟩ | ⟨rfl, ht, hg⟩ <;>
-    simp [targetAt, place, root, version, base, parentIn, proj, parent, path, element, length, ht, hg,
-      Capture.isSaved, State.rangeSource, RangeSource.stored, captureContents, RangeSource.number,
-      RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, EntriesWord.saved, view,
-      slots, guard, laws.same_ty_refl, check, pathTy, EntriesWord.held, apart] at check ⊢
+  rcases origin with ⟨rfl, ht, hg⟩ | ⟨rfl, ht, hg⟩
+  · simpa [targetAt, place, root, version, base, parentIn, proj, parent, path, element, length, ht, hg,
+      Capture.isSaved, view, laws.same_ty_refl, pathTy, EntriesWord.held] using check
+  · simpa [targetAt, place, root, version, base, parentIn, proj, parent, path, element, length, ht, hg,
+      Capture.isSaved, laws.same_ty_refl, pathTy, EntriesWord.held] using check
 
 /-- A saved target no longer needs the name of the original selection. -/
 theorem projected_saved (laws : StateLaws σ) {l : HeaderLoc}

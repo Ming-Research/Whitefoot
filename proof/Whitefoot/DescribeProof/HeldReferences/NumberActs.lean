@@ -94,16 +94,17 @@ theorem TracksNumber.output {s : Store} (track : TracksNumber S u s A x)
   have was := counted tg (by rw [one]; exact List.mem_cons_self)
   exact ⟨was.1.move alike, was.2⟩
 
-theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
+/-- The reference a borrow makes is one of the next state's, which its output keeps. -/
+theorem part_keeps (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name ref : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
     (taken : ActTaken σ S u a b (.refPart name ref path ty))
     (output : ActOutput S (.refPart name ref path ty) u w)
-    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
-    (track : let T := S.perform (.refPart name ref path ty)
-             TracksNumber T u b.store A (T.canon name)) :
+    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w) {h : Held}
+    (content : let T := S.perform (.refPart name ref path ty)
+               contentIn (evalAll σ u T) (T.canon name) = some h) :
     let T := S.perform (.refPart name ref path ty)
-    T.has (T.canon name) = true ∧ TracksNumber T w b.store A (T.canon name) := by
+    T.WellFormed = true ∧ T.has (T.canon name) = true ∧ KeepsInputs T u w ∧ w.took = u.took ∧ w.place = u.place := by
   have same := taken.1
   subst b
   let T := S.perform (.refPart name ref path ty)
@@ -119,12 +120,24 @@ theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases has : T.has (T.canon name) with
     | true => rfl
     | false =>
-      obtain ⟨_, _, hc, _⟩ := track
-      rw [contentIn_of_not_has has] at hc
-      cases hc
-  have tracked := TracksNumber.output track now keeps (by rw [after.1, cover.1])
-    (by rw [after.2.1, cover.2.1]) has
-  exact ⟨has, tracked⟩
+      have content : contentIn (evalAll σ u T) (T.canon name) = some h := content
+      rw [contentIn_of_not_has has] at content
+      cases content
+  exact ⟨now, has, keeps, by rw [after.1, cover.1], by rw [after.2.1, cover.2.1]⟩
+
+theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
+    {name ref : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
+    (taken : ActTaken σ S u a b (.refPart name ref path ty))
+    (output : ActOutput S (.refPart name ref path ty) u w)
+    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
+    (track : let T := S.perform (.refPart name ref path ty)
+             TracksNumber T u b.store A (T.canon name)) :
+    let T := S.perform (.refPart name ref path ty)
+    T.has (T.canon name) = true ∧ TracksNumber T w b.store A (T.canon name) := by
+  obtain ⟨_, _, hc, _⟩ := id track
+  obtain ⟨now, has, keeps, took, place⟩ := part_keeps laws wf formed cover taken output after hc
+  exact ⟨has, track.output now keeps took place has⟩
 
 theorem number_part_output (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name ref : String} {path : SPath} {ty : σ.Ty}

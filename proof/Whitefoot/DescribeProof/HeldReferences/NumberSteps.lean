@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberPart
+public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
 
 /-! # Each structural act preserves both kinds of target -/
@@ -29,7 +30,7 @@ theorem number_part (laws : StateLaws σ) (wf : S.WellFormed = true)
     let res := number_part_output laws wf formed cover taken output after tr
     And.intro (And.intro res.1.1 (res.1.2.reached laws))
       (fun _ : TypedName S u a.store (S.canon ref) => res.2)
-  rcases track with ⟨ordinary, runs⟩ | number
+  rcases track with ⟨ordinary, runs⟩ | number | here
   · rcases number_fallback laws wf formed cover taken output after ordinary runs with ⟨was, typed⟩ | tr
     · rw [taken.1]
       refine ⟨⟨was.1, .inl ⟨was.2, ?_⟩⟩, typed⟩
@@ -50,6 +51,8 @@ theorem number_part (laws : StateLaws σ) (wf : S.WellFormed = true)
       cases cap : x.capture <;> rw [cap] at run <;> cases run
     · exact scalar tr
   · exact scalar (taken_alias_tracks laws wf cover formed taken number)
+  · have res := number_part_local laws wf formed cover taken output after here
+    exact ⟨⟨res.1.1, res.1.2.reached laws⟩, fun _ => res.2⟩
 
 theorem number_part_act (laws : StateLaws σ) : NumberAct S (.refPart name ref path t) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after

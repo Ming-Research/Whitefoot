@@ -45,12 +45,11 @@ theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : 
     if r.path.isEmpty then some p else selectedPlace σ S (contentIndex memo) baseTy parent r.path
   let checks := fun S => (known S).any (numberAt σ S (st.projectionOf r.root).isSome r.path.isEmpty
     parent (pathTy σ baseTy r.path) (.ref q ks) q)
-  have move : checks s = true → checks t = true ∧
-      ((st.projectionOf r.root).isSome = true → ∃ b es keys, parent = .range b es keys) := by
+  have move : checks s = true → checks t = true := by
     intro ok
     obtain ⟨m, find, good⟩ := (Option.any_eq_true _ _).mp ok
-    obtain ⟨cover, range, next⟩ := MapPaths.physical laws heads tables good
-    refine ⟨(Option.any_eq_true _ _).mpr ⟨m, ?_, next⟩, range⟩
+    obtain ⟨cover, next⟩ := MapPaths.physical laws heads tables good
+    refine (Option.any_eq_true _ _).mpr ⟨m, ?_, next⟩
     simp only [known] at find ⊢
     split at find
     · next e => rw [ite_eq_left e]; exact find
@@ -71,7 +70,7 @@ theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : 
       intro S
       simp [targetAt, hp, hr, hv, hty, hb, plain, saved, length, checks, known, memo]
     rw [eq, Bool.and_eq_true] at at_ ⊢
-    exact ⟨at_.1, (move at_.2).1⟩
+    exact ⟨at_.1, move at_.2⟩
   | false =>
     cases taken : r.capture with
     | plain => exact absurd taken plain
@@ -83,19 +82,15 @@ theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : 
       cases hg : contentIn (evalAll σ v st) source with
       | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
       | some g =>
-      let src := st.rangeSource r.root ""
-      let number := fun S => src.number σ (some p) (src.projection.bind (contentIn memo)) (some g)
-        (st.tyOf source) (some baseTy) (src.stored (some p) (some parent) S) below r.path
+      let given : Bool := if below.isEmpty then g == .ref q ks else
+        (EntriesWord.ofView σ sourceTy g below).any (·.held == .ref q ks)
       have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
-          ((number S).any (fun w => w.held == .ref q ks) && σ.sameTy ty (σ.int 64 false) && checks S) := by
+          (given && σ.sameTy ty (σ.int 64 false) && checks S) := by
         intro S
         simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, length, Capture.isSaved,
-          checks, known, memo, number, src, State.rangeSource]
-      rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ ⊢
-      obtain ⟨next, range⟩ := move at_.2
-      obtain ⟨w, found, holds⟩ := (Option.any_eq_true _ _).mp at_.1.1
-      exact ⟨⟨(Option.any_eq_true _ _).mpr ⟨w, MapPaths.recompute laws heads tables
-        (src := src) (memo := memo) hb range (eq_of_beq holds) found, holds⟩, at_.1.2⟩, next⟩
+          checks, known, memo, given]
+      rw [eq, Bool.and_eq_true] at at_ ⊢
+      exact ⟨at_.1, move at_.2⟩
     | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
 
 /-- The same path comparison as for ordinary targets suffices for a
