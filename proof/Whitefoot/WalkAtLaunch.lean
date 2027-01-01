@@ -24,7 +24,7 @@ of #2395; of a binding it is immediate.
 
 namespace Kernel.PlaceWalk
 
-open ReferenceSelection (RootAt Readable Ordinary homesOf names)
+open ReferenceSelection (Readable Ordinary homesOf names)
 open CallProof (ListedSelection)
 
 /-! ## Steps a call does not move -/
@@ -47,7 +47,8 @@ section Launch
 variable {src : Source} {L : Ledger} {m : Machine SourcePt} {f : Frame SourcePt} {v : Valuation}
   {targets : Nat × String → Option Sel} {x y : Sel} {ds : List Place} {q : SitePlace}
 
-theorem path_selected (loc : q.loc = .path q.place) (root : RootAt m.store (homesOf src L f) q.place.root x)
+theorem path_selected (loc : q.loc = .path q.place)
+    (root : ReferenceSelection.RootAt m.store (homesOf src L f) q.place.root x)
     (walk : ReferenceSelection.Walk v x q.place.steps y ds) (reads : Readable m.store ds) (ordinary : Ordinary f ds) :
     q.loc.duringCall.select siteCells v (siteStore src L m f) f.act targets =
       some (ReferenceSelection.rename (names f) y) := by
@@ -84,7 +85,7 @@ at that header. -/
 inductive Origin (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt) (q : SitePlace)
     (v : Valuation) (start : TargetPlace) (from_ : Sel) : Prop
   | path (x : Sel) (ds : List Place) (plain : start.current = none)
-      (root : RootAt m.store (homesOf src L f) start.place.root x)
+      (root : ReferenceSelection.RootAt m.store (homesOf src L f) start.place.root x)
       (walk : ReferenceSelection.Walk v x start.place.steps from_ ds)
       (reads : Readable m.store ds) (ordinary : Ordinary f ds)
   | cover (t : CurrentTarget) (x : Sel) (ds : List Place) (current : start.current = some t)
@@ -127,7 +128,7 @@ theorem Selected.at_launch (S : Selected get x.toFnReads p act t target r d) (g 
       unfold SitePlace.loc
       rw [show (x.name p r).current = none from current]
     refine path_selected (y := .one (d.renamed g)) (ds := ds ++ S.ds.map (Place.renamed g)) loc ?_ ?_ ?_ ?_
-    · show RootAt _ _ r.place.root z
+    · show ReferenceSelection.RootAt _ _ r.place.root z
       rw [place]
       exact root
     · show ReferenceSelection.Walk _ _ r.place.steps _ _

@@ -19,7 +19,7 @@ site's reading to say.
 
 namespace Kernel.PlaceWalk
 
-open IndependentOperand (readAt finish operand_source operand_resolved)
+open IndependentOperand (finish operand_source operand_resolved)
 open CallProof (passesThrough evaluatedChildren Evaluated)
 
 /-! ## From the run of an operand to its reads -/
@@ -71,7 +71,7 @@ theorem operand_events {ps : List Place} {v : Held}
     (ran : execRow st.reach (c.operandRow q act pi atom) s [] = .ok out events ctl)
     (seen : Seen (seenBy st s q act)
       (withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom finish) ps (finish v)) :
-    out = s ∧ RowEvent.accesses events = ps.map (readAt st q act) ∧ ctl = .goto v := by
+    out = s ∧ RowEvent.accesses events = ps.map (IndependentOperand.readAt st q act) ∧ ctl = .goto v := by
   have last := (operand_seen seen).exec ran
   rw [finish, execRow] at last
   cases last
@@ -80,7 +80,7 @@ theorem operand_events {ps : List Place} {v : Held}
   clear ran seen
   induction ps with
   | nil => rfl
-  | cons p ps ih => exact congrArg (List.cons (readAt st q act p)) ih
+  | cons p ps ih => exact congrArg (List.cons (IndependentOperand.readAt st q act p)) ih
 
 end Run
 
@@ -275,7 +275,7 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
     (unkeyed : ∀ y b es keys, through? x.f q.pos (.node "place" ks) = some y →
       seenBy st s q act (Place.binding act y) = some (.range b es keys) → b.keyed = false)
     (ran : execRow st.reach (c.operandRow q act pi (.node "atom" [.node "place" ks])) s [] = .ok out events ctl) :
-    ∃ ds, RowEvent.accesses events = ds.map (readAt st q act) ∧
+    ∃ ds, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
       ∀ d ∈ ds, ∃ r, x.access q.pos .read r ∈ x.plainAccesses q.pos t ∧ x.cellOf r = none ∧
         Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r := by
   obtain ⟨n, listed⟩ := operand_listed mem rfl expr
@@ -296,10 +296,36 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
   | selected target r candidate at_ read selected entry =>
     exact ⟨r, listed _ entry, places r candidate, .selected target r at_ read selected⟩
 
+/-- **The operand is told**, where what each entry stands for covers the place
+the row read through it. -/
+theorem operand_covered {R : PlaceReading SitePlace} {i : Nat} {m : Machine SourcePt} {own : Root → Prop}
+    (stmt : x.stmt? q.pos = some t)
+    (reads : ∃ ds, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
+      ∀ d ∈ ds, ∃ r, x.access q.pos .read r ∈ x.plainAccesses q.pos t ∧ x.cellOf r = none ∧
+        Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r)
+    (covers : ∀ d r, x.access q.pos .read r ∈ x.plainAccesses q.pos t → x.cellOf r = none →
+      Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r →
+      let a := m.standsFor (IndependentOperand.readAt st q act d).place
+      ¬ own a.root → a.root.immutableB = false →
+      (x.access q.pos .read r).own = false ∧ ∃ z, R i (x.name q.pos r) z ∧ z.covers a = true) :
+    OperandTold x R i m own q.pos (RowEvent.accesses events) := by
+  obtain ⟨ds, eq, each⟩ := reads
+  rw [eq]
+  refine IndependentOperand.told_reads stmt ?_ ?_
+  · intro a mem
+    obtain ⟨d, _, rfl⟩ := List.mem_map.mp mem
+    rfl
+  · intro a mem outside writable
+    obtain ⟨d, from_, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨r, listed, clean, told⟩ := each d from_
+    obtain ⟨external, z, stands, over⟩ := covers d r listed clean told outside writable
+    exact ⟨r, listed, clean, external, z, stands, over⟩
+
 end Operand
 
 #print axioms operand_events
 #print axioms operand_listed
 #print axioms operand_reads
+#print axioms operand_covered
 
 end Kernel.PlaceWalk
