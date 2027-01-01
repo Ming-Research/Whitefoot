@@ -58,7 +58,7 @@ theorem rangeCut {run : RunBorrow} {last : Store} {events : List RowEvent} {u : 
       (.gives last events u)) :
     ∃ b lo hi t prior more, events = prior ++ more ∧
       Walks (Q := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
-      Passes (P := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
+      FormsProof.Passes (P := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
       Walks (Q := P) r t (withRun (prm.subscript src run.step) b lo hi) (.gives last more u) := by
   let finish := fun v : Held × Held × Held =>
     withRun (Q := P) (prm.subscript src run.step) v.1 v.2.1 v.2.2
@@ -85,7 +85,39 @@ theorem rangeCut {run : RunBorrow} {last : Store} {events : List RowEvent} {u : 
       obtain ⟨rfl, eq, rfl⟩ := WalkEnd.gives.inj same
       exact ⟨b, lo, hi, t, prior, more, eq, first, pass, second⟩
 
+/-- Apply the two pieces of evaluatedCut at a range occurrence. Even
+when the next argument starts at the same access index, the base and
+both endpoint values are fixed by this argument's own input walk. -/
+theorem rangeAtArgument {start : Row P} {entry last : Store} {events : List RowEvent}
+    {a token p : Tree} {run : RunBorrow} {u : Held}
+    (kids : a.kids = [.node "borrow_expr" [token, p]]) (slice : runBorrow? p = some run)
+    (path : RowPrefix r start entry (withAtoms prm src act names (fuel + 2) (a :: args) cont) initial acc)
+    (walk : Walks (Q := P) r initial (withAtom prm src act names (fuel + 2) a) (.gives last events u)) :
+    ∃ b lo hi t prior more, events = prior ++ more ∧
+      Walks (Q := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
+      Walks (Q := P) r t (withRun (prm.subscript src run.step) b lo hi) (.gives last more u) ∧
+      (∀ point : P, start.storeBefore r point entry (RowEvent.accesses (acc ++ prior)).length = some t) ∧
+      ∀ t' es v, Walks (Q := P) r initial (rangeInputs prm src act names fuel run) (.gives t' es v) →
+        v = (b, lo, hi) := by
+  have actual : Walks (Q := P) r initial (withRunOf prm src act names (fuel + 1) run)
+      (.gives last events u) := by
+    intro k es
+    simpa only [withAtom, kids, slice] using walk k es
+  obtain ⟨b, lo, hi, t, prior, more, eq, inputs, pass, rest⟩ := rangeCut actual
+  let next := fun h => withAtoms prm src act names (fuel + 2) args (ArgumentTail cont h)
+  let finish := fun v : Held × Held × Held => withRun (prm.subscript src run.step) v.1 v.2.1 v.2.2 next
+  have before : RowPrefix r start entry (rangeInputs prm src act names fuel run finish) initial acc := by
+    rw [withAtoms] at path
+    simp only [withAtom, kids, slice] at path
+    rw [withRunOf] at path
+    exact path
+  have cut := prefix_after before (pass finish)
+  refine ⟨b, lo, hi, t, prior, more, eq, inputs, rest, fun point => cut.storeBefore (point := point), ?_⟩
+  intro t' es v other
+  exact (WalkEnd.gives.inj (Walks.unique other inputs)).2.2
+
 #print axioms rangeCut
+#print axioms rangeAtArgument
 
 private theorem operandCut {rest : List Tree} {fin : List Held → Row P} {s : Store}
     {es : List RowEvent} {values : List Held} {last : Store} {records : List RowEvent}

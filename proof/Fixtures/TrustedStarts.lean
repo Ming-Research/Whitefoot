@@ -1232,8 +1232,10 @@ theorem no_call_with_constants (cs : List (String × Owned)) {K : Type} [TypeSys
   have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
   have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)
   have outside := (apart.removed false true "v" "w" [] [] window .last read write
-    (by decide) trivial trivial rfl rfl a ⟨rfl, rfl⟩).1 0 (.one first)
-    (by simp [PlainSteps]) ⟨rfl, rfl⟩
+    (by decide) trivial trivial rfl rfl a ⟨rfl, by
+      simp only [concretize, List.foldl_nil, rootSel, CallProof.recall_self] <;> rfl⟩).1 0 (.one first)
+    (by simp [PlainSteps]) ⟨rfl, by
+      simp only [concretize, List.take_zero, List.foldl_nil, rootSel, CallProof.recall_self] <;> rfl⟩
   have same : first = a := outside.1 rfl
   exact (by decide : first ≠ a) same
 
