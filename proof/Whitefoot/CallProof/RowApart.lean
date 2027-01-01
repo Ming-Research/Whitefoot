@@ -327,20 +327,28 @@ theorem Setting.rows {e : EntryCall T} (H : Setting prog c r env e ms p) : KeptR
 /-- The original row may specify a longer interval than the one left. -/
 theorem Setting.ranges {e : EntryCall T} (H : Setting prog c r env e ms p) (ordered : NoneTaken (ms p)) :
     RowRangesApartHoldsAt c env prog r (ms p) := by
-  intro s st fr fn i f running site hf a b as bs X yes ha hb hx
+  intro s st fr fn i f running site hf
   have now := H.coversAt running site hf
-  have rows {p q : RPlace T} {ps qs : List (StepR T)} (says : rowApart f.boundary (r.states fn i) p q = true)
-      (hp : StepsReached p.steps ps) (hq : StepsReached q.steps qs) :=
-    separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
-      (fun x a u v param opened hu hv =>
-        (H.kept _ (Nat.le_refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
-      (fun a t a' t' u v one two ne hu hv =>
-        (H.kept _ (Nat.le_refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv)
-      (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) says hp hq
-  have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ :=
-    yes.elim (fun yes => (rows yes ha hb).2) (fun yes => (rows yes hb ha).1)
-  obtain ⟨one, two⟩ := pair X (.inr hx)
-  exact ⟨fun y hy => (one y hy).swap, two⟩
+  have rooted : ∀ w c x l, (w, c) ∈ comparedCovers f.boundary → c.root = .refParam x →
+      (r.states fn i).resolve c = some l → l.known.root = .refParam x :=
+    fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root
+  have opened : ∀ x a u v, f.boundary.refParams.contains x = true → (r.states fn i).openedNames.contains a = true →
+      rootSel (ms p).store fr.act (.refParam x) = some u → rootSel (ms p).store fr.act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R' := fun x a u v param opened hu hv =>
+    (H.kept _ (Nat.le_refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv
+  have distinct : ∀ a t a' t' u v, (a, t) ∈ (r.states fn i).opened → (a', t') ∈ (r.states fn i).opened → t ≠ t' →
+      rootSel (ms p).store fr.act (.state a) = some u → rootSel (ms p).store fr.act (.state a') = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R' := fun a t a' t' u v one two ne hu hv =>
+    (H.kept _ (Nat.le_refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
+  have all : ∀ {a b : SRoot}, RootsKept (ParamKept (ms p) f.boundary) a b := fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩
+  refine ⟨fun a b as bs X yes ha hb hx => ?_, fun a b as bs yes ha hb => ?_⟩
+  · have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ :=
+      yes.elim (fun yes => (separated_rows now rooted opened distinct all yes ha hb).2)
+        (fun yes => (separated_rows now rooted opened distinct all yes hb ha).1)
+    obtain ⟨one, two⟩ := pair X (.inr hx)
+    exact ⟨fun y hy => (one y hy).swap, two⟩
+  · exact yes.elim (fun yes => (walked_rows now rooted opened distinct all yes ha hb).1)
+      (fun yes => (walked_rows now rooted opened distinct all yes hb ha).2)
 
 end
 

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.PresentLocations
 public import Whitefoot.CallProof.Answers
 public import Whitefoot.CallProof.Walks
 public import Whitefoot.CallProof.Removals
@@ -342,6 +343,40 @@ theorem separate_every_path {tc : TypeCells T} {r s : SRoot}
   obtain ⟨u, hu, eu⟩ := root hX
   exact apart_under ((all [] [] v hv).1 u hu) eu ev
 
+omit [TypeSys T] in
+/-- Places that go on from two places whose walks are apart are apart too. -/
+theorem walks_apart_take {tc : TypeCells T} {r s : SRoot} {ps qs : List (StepR T)} {n m : Nat}
+    (h : WalksApart tc val now act ⟨r, ps.take n⟩ ⟨s, qs.take m⟩) : WalksApart tc val now act ⟨r, ps⟩ ⟨s, qs⟩ := by
+  intro mY Y hY
+  obtain ⟨mB, B, hB, eB⟩ := walks_take hY m
+  obtain ⟨one, two⟩ := h mB B hB
+  have apart : ∀ (as : List (StepR T)) (mX : Bool) (X : Sel), as.take n = ps.take n →
+      (⟨r, as⟩ : RPlace T).WalksTo tc val now act mX X → X.Apart Y := by
+    intro as mX X same hX
+    obtain ⟨mA, A, hA, eA⟩ := walks_take hX n
+    have hA : (⟨r, as.take n⟩ : RPlace T).WalksTo tc val now act mA A := hA
+    rw [same] at hA
+    exact apart_under (one mA A hA) eA eB
+  refine ⟨fun mX X hX => apart ps mX X rfl hX, fun k Z short hZ => ?_⟩
+  have short : k < ps.length := short
+  rcases Nat.lt_or_ge k n with lt | ge
+  · refine clears_under (two k Z ?_ ?_) eB
+    · show k < (ps.take n).length
+      rw [List.length_take]
+      omega
+    · show (⟨r, (ps.take n).take k⟩ : RPlace T).WalksTo tc val now act true Z
+      rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)]
+      exact hZ
+  · refine clears_of_apart (apart (ps.take k) true Z ?_ hZ).swap
+    rw [List.take_take, Nat.min_eq_left ge]
+
+omit [TypeSys T] in
+theorem walks_every_path {tc : TypeCells T} {r s : SRoot}
+    (all : ∀ ps qs, Separate tc val now act ⟨r, ps⟩ ⟨s, qs⟩) (ps qs : List (StepR T)) :
+    WalksApart tc val now act ⟨r, ps⟩ ⟨s, qs⟩ :=
+  walks_under fun a b ha hb => (all [] [] b (stands_of_steps List.not_mem_nil hb rfl)).1 a
+    (stands_of_steps List.not_mem_nil ha rfl)
+
 /-- Two places that go on from two covers are separate, each read as a call
 reaches it or not. -/
 theorem separate_covers (H : CoversApart ok self o val now act) {v w : Bool} {x y : String}
@@ -544,6 +579,30 @@ theorem separated_rows (H : CoversApart ok self o val now act)
     exact ⟨separate_covers H cx cy hp hq ne kept write,
       separate_covers H cy cx hq hp ne.symm kept.symm (by rw [Bool.or_comm]; exact write)⟩
 
+/-- The same of what the two places select during a whole call. -/
+theorem walked_rows (H : CoversApart ok self o val now act)
+    (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
+      l.known.root = .refParam x)
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
+      rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') {p q : RPlace T} {ps qs : List (StepR T)}
+    (kept : RootsKept ok p.root q.root) (h : rowApart self o p q = true) (hp : StepsReached p.steps ps)
+    (hq : StepsReached q.steps qs) : WalksApart o.tc val now act ⟨p.root, ps⟩ ⟨q.root, qs⟩ ∧
+      WalksApart o.tc val now act ⟨q.root, qs⟩ ⟨p.root, ps⟩ := by
+  obtain ⟨rp, as⟩ := p
+  obtain ⟨rq, bs⟩ := q
+  rcases rowApart_grounds H rooted opened distinct h with all | ⟨x, y, v, w, n, m, ep, eq, ne, write, cx, cy⟩
+  · exact ⟨walks_every_path (fun a b => (all a b).1) ps qs, walks_every_path (fun b a => (all a b).2) qs ps⟩
+  · cases ep
+    cases eq
+    have kept := kept x y rfl rfl
+    exact ⟨walks_apart_take (H.during v w x y _ _ _ _ cx cy (hp.take n) (hq.take m) ne kept.1 kept.2 write),
+      walks_apart_take (H.during w v y x _ _ _ _ cy cx (hq.take m) (hp.take n) ne.symm kept.2 kept.1
+        (by rw [Bool.or_comm]; exact write))⟩
+
 /-- What a node's answer for two places of different roots says of a store in
 which its function's covers are apart, its reference parameters miss its
 opened states and states of different types have different roots. -/
@@ -659,26 +718,29 @@ theorem rowFacts {ans : Query T → Bool} (cells : LawfulCells o.tc) (held : hel
 
 /-- Answers, true where they were given, that separate two locations in one
 order or the other, with what the rows' answers among them say of a store, of
-two places as a call reaches them too (`RowSays` for widened answers). -/
+two places as a call reaches them too (`RowSays` for widened answers) and of what
+they select during a whole call (`RowWalks`). -/
 def Grounded (o : OverlapAt T) (val : Valuation) (entry now : Store) (act : ActId) (l l' : Loc T) : Prop :=
   ∃ ans : Query T → Bool, RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act ∧
     RowsRemoved o.tc ans val now act ∧ RowSays o.tc (widened ans) val now act ∧
+      RowWalks o.tc (widened ans) val now act ∧
       (judgeLoc o.tc ans l l' = .disjoint ∨ judgeLoc o.tc ans l' l = .disjoint)
 
 omit [TypeSys T] in
 theorem Grounded.swap {l l' : Loc T} (h : Grounded o val entry now act l l') : Grounded o val entry now act l' l :=
-  let ⟨ans, facts, rows, gone, reach, judged⟩ := h
-  ⟨ans, facts, rows, gone, reach, judged.symm⟩
+  let ⟨ans, facts, rows, gone, reach, walks, judged⟩ := h
+  ⟨ans, facts, rows, gone, reach, walks, judged.symm⟩
 
 omit [TypeSys T] in
 /-- The two locations as a call reaches them are separated by answers that are
 as true. -/
 theorem Grounded.widen {l r l' r' : Loc T} (h : Grounded o val entry now act l r) (hl : LocReached l l')
     (hr : LocReached r r') : ∃ ans, RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act ∧
-      RowSays o.tc ans val now act ∧ (judgeLoc o.tc ans l' r' = .disjoint ∨ judgeLoc o.tc ans r' l' = .disjoint) :=
-  let ⟨_, facts, _, _, reach, judged⟩ := h
+      RowSays o.tc ans val now act ∧ RowWalks o.tc ans val now act ∧
+      (judgeLoc o.tc ans l' r' = .disjoint ∨ judgeLoc o.tc ans r' l' = .disjoint) :=
+  let ⟨_, facts, _, _, reach, walks, judged⟩ := h
   let ⟨facts', rows'⟩ := facts_widened facts reach
-  ⟨_, facts', rows', reach, judged.imp (judgeLoc_widen hl hr) (judgeLoc_widen hr hl)⟩
+  ⟨_, facts', rows', reach, walks, judged.imp (judgeLoc_widen hl hr) (judgeLoc_widen hr hl)⟩
 
 /-- A pair separated by true answers (`SeparatedByTrue`) is so in a store in
 which the function's covers are apart, where the reference parameters the two
@@ -715,7 +777,17 @@ theorem grounded (H : CoversApart ok self o val now act)
     have pair := separated_rows H rooted opened distinct kept says hp hq
     rw [← rp, ← rq] at pair
     exact pair
-  refine ⟨_, facts, clear, rowsRemoved H rooted opened distinct stated, ⟨?_, ?_⟩, .inl ((judgeLoc_atRoots l l').trans sep)⟩
+  have walks : ∀ P Q, widened (atRoots ans l.known.root l'.known.root) (.apart P Q) = true →
+      WalksApart o.tc val now act P Q ∧ WalksApart o.tc val now act Q P := by
+    intro P Q yes
+    obtain ⟨p, q, says, rp, rq, hp, hq⟩ := widened_apart.mp yes
+    obtain ⟨says, kept⟩ := stated p q says
+    have pair := walked_rows H rooted opened distinct kept says hp hq
+    rw [← rp, ← rq] at pair
+    exact pair
+  refine ⟨_, facts, clear, rowsRemoved H rooted opened distinct stated, ⟨?_, ?_⟩,
+    fun p q yes => yes.elim (fun h => (walks p q h).1) (fun h => (walks q p h).2),
+    .inl ((judgeLoc_atRoots l l').trans sep)⟩
   · intro p q y yes
     exact (yes.elim (fun h => (reach p q h).1) (fun h => (reach q p h).2)).standing y
   · intro p q x yes hx
@@ -791,46 +863,6 @@ theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym}
         (step_roots hz ne (formation_sel formed)) rest
       exact ⟨b :: us', t', lo', hi', congrArg (b :: ·) eq, congrArg Nat.succ len, more⟩
 
-omit [DecidableEq T] [TypeSys T] in
-/-- What a range holds below the length, taken of a selection or of one that
-begins with it, in two stores that agree at its roots. -/
-theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' ∨ ∃ b es, y = .elems b es)
-    (roots : y.RootsIn fun R => s.root? R = u.root? R) (pre : y.IsPrefix y')
-    (h : y.rangeBelow tc s t lo hi = some x) :
-    ∃ x', y'.rangeBelow tc u t' lo hi = some x' ∧ x.IsPrefix x' := by
-  cases y with
-  | one q =>
-    cases y' with
-    | elems => exact pre.elim
-    | one q' =>
-      obtain rfl : q = q' := pre
-      obtain rfl : t = t' := same.resolve_right fun ⟨_, _, e⟩ => by cases e
-      have root := roots.1 q List.mem_cons_self
-      have words : ∀ i, wordAt s q i = wordAt u q i := fun i => by
-        unfold wordAt
-        rw [get_congr (p := q.below [i]) root]
-      have desc : descriptor s q = descriptor u q := by simp only [descriptor, words]
-      refine ⟨x, ?_, Sel.IsPrefix.refl x⟩
-      simp only [Sel.rangeBelow] at h ⊢
-      rw [← desc]
-      exact h
-  | elems b es =>
-    cases y' with
-    | one => exact pre.elim
-    | elems b' es' =>
-      obtain ⟨rfl, ⟨rest, rfl⟩, _⟩ := pre
-      simp only [Sel.rangeBelow] at h ⊢
-      split at h
-      · cases h
-      · rename_i plain
-        cases h
-        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain h).elim⟩
-        show (es.drop lo).take (hi - lo) <+: ((es ++ rest).drop lo).take (hi - lo)
-        rw [List.drop_append, List.take_append]
-        exact List.prefix_append _ _
-
-
-
 omit [TypeSys T] in
 /-- A path that ends in a range past the length holds the same below it, read
 by steps of the same shapes and values in a store that agrees at its root. -/
@@ -862,6 +894,33 @@ theorem present_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} {x :
   · exact ⟨x, .inl (stands_alike h shapes vals root), .refl x⟩
   obtain ⟨x', h', pre⟩ := standsBelow_alike h shapes vals root
   exact ⟨x', .inr h', pre⟩
+
+omit [TypeSys T] in
+theorem walks_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} {m : Bool} {x : Sel}
+    (h : (⟨r, ts⟩ : RPlace T).WalksTo tc v s a m x) (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
+    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+    (⟨r', us⟩ : RPlace T).WalksTo tc w u b m x := by
+  obtain ⟨nd, z, hz, walk⟩ := h
+  obtain ⟨hz', agree⟩ := root z hz
+  have alike := from_shapes shapes false
+  exact ⟨from_deref alike nd, z, hz', walk_alike alike vals (fun no => by cases no) nd agree walk⟩
+
+omit [TypeSys T] in
+/-- Places read alike in two stores are apart in one where they are in the other. -/
+theorem walks_transfer {a b : ActId} {r r' q q' : SRoot} {ts us ts' us' : List (StepR T)}
+    (H : WalksApart tc w u b ⟨r', us⟩ ⟨q', us'⟩) (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
+    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R)
+    (shapes' : SameShapes ts' us') (vals' : SamePositions v w ts' us')
+    (root' : ∀ z, rootSel s a q = some z → rootSel u b q' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+    WalksApart tc v s a ⟨r, ts⟩ ⟨q, ts'⟩ := by
+  intro m y hy
+  obtain ⟨one, two⟩ := H m y (walks_alike hy shapes' vals' root')
+  refine ⟨fun m' x hx => one m' x (walks_alike hx shapes vals root), fun k z short hz =>
+    two k z ?_ (walks_alike (r := r) (ts := ts.take k) hz (shapes_take shapes k) (positions_take vals k) root)⟩
+  have len : ts.length = us.length := from_length (from_shapes shapes false)
+  have short : k < ts.length := short
+  show k < us.length
+  omega
 
 end
 
@@ -921,7 +980,7 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
         let ⟨us', reached', shapes', vals'⟩ := shapes_reached shapes vals reached
         ⟨us', reached', fun X hX => present_alike hX shapes' vals' same,
           fun k X hX => stands_alike hX (shapes_take shapes' k) (positions_take vals' k) same⟩⟩
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro v' w x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY
     obtain ⟨us, cx', _, _, _, goX⟩ := go cx
     obtain ⟨vs, cy', _, _, _, goY⟩ := go cy
@@ -932,6 +991,14 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
     refine ⟨fun X hX => ?_, fun k Z hZ => prefix_clears py (.refl Z) (two k Z (goZ k Z hZ))⟩
     obtain ⟨X', hX', px⟩ := goX X hX
     exact prefix_apart px py (one X' hX')
+  · rintro v' w x y xs ys xs' ys' ⟨c, hc, root, res⟩ ⟨d, hd, root', res'⟩ rx ry ne kx ky write
+    obtain ⟨us, resU, shapes, vals⟩ := alike v' c x xs hc root res
+    obtain ⟨vs, resV, shapes', vals'⟩ := alike w d y ys hd root' res'
+    obtain ⟨us', ru, shapesU, valsU⟩ := shapes_reached shapes vals rx
+    obtain ⟨vs', rv, shapesV, valsV⟩ := shapes_reached shapes' vals' ry
+    rw [cells]
+    exact walks_transfer (H.during v' w x y us vs us' vs' ⟨c, hc, root, resU⟩ ⟨d, hd, root', resV⟩ ru rv ne kx ky write)
+      shapesU valsU (fun z hz => refs v' c x z hc root hz) shapesV valsV (fun z hz => refs w d y z hd root' hz)
   · intro v' w x y xs ys t p cx cy ne kx ky write last W hW
     obtain ⟨xs', cx', shapes, goX, goZ, _⟩ := go cx
     obtain ⟨zs, cy', shapes', _, goY, _⟩ := go cy
@@ -1088,6 +1155,54 @@ theorem shown_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc 
   · obtain ⟨z', held', target', sel', pz⟩ := go k z hz
     exact ⟨_, z', cut_extend l us k, ⟨held', target', sel'⟩, (prefix_base pz).2⟩
 
+/-- What the callee's path at parameter `x` selects during a whole call lies among
+what the caller's location `l` does, and so does each beginning of it. -/
+structure ShownDuring (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (tg : Nat × String → Option Sel)
+    (o : OverlapAt T) (v : Valuation) (s : Store) (a : ActId) (x : String) (ts : List (StepR T)) (l : Loc T) : Prop where
+  walks : ∀ m X, (⟨.refParam x, ts⟩ : RPlace T).WalksTo o.tc v s a m X →
+    ∃ X', l.WalksTo og.tc vg S ga tg m X' ∧ X.IsPrefix X'
+  starts : ∀ k Z, k < ts.length → (⟨.refParam x, ts.take k⟩ : RPlace T).WalksTo o.tc v s a true Z →
+    ∃ c tail Z', tail ≠ [] ∧ l = c.extend tail ∧ c.WalksTo og.tc vg S ga tg true Z' ∧ Z.storage = Z'.storage
+
+omit [TypeSys T] in
+theorem during_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+    (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
+    (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
+    (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
+    (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u') (plain : PlainSteps l.allSteps) :
+    ShownDuring og vg S ga tg o v s a x ts (l.extend us) := by
+  refine ⟨fun m X ⟨_, z, hz, walk⟩ => ?_, fun k Z short ⟨_, z, hz, walk⟩ => ?_⟩
+  · obtain rfl : u = z := Option.some.inj (hu.symm.trans hz)
+    rw [cells] at walk
+    exact argument_walk plain roots nd shapes vals held target sel pre walk
+  · obtain rfl : u = z := Option.some.inj (hu.symm.trans hz)
+    rw [cells] at walk
+    obtain ⟨Z', walk', pre'⟩ := argument_walk (ts := ts.take k) plain roots (fun m => nd (List.mem_of_mem_take m))
+      (from_take shapes k) (positions_take vals k) held target sel pre walk
+    refine ⟨_, us.drop k, Z', fun none_ => ?_, ?_, walk', (prefix_base pre').2⟩
+    · have len := from_length shapes
+      have := List.drop_eq_nil_iff.mp none_
+      omega
+    · rw [extend_append, List.take_append_drop]
+
+omit [TypeSys T] in
+/-- Where the caller's two locations are apart during the call, so are the callee's
+two paths. -/
+theorem shown_apart {x y : String} {ts us : List (StepR T)} {l r : Loc T}
+    (W : Loc.WalksApart og.tc vg S ga tg l r) (A : ShownDuring og vg S ga tg o v s a x ts l)
+    (B : ShownDuring og vg S ga tg o v s a y us r) :
+    WalksApart o.tc v s a ⟨.refParam x, ts⟩ ⟨.refParam y, us⟩ := by
+  intro m Y hY
+  obtain ⟨Y', hy, py⟩ := B.walks m Y hY
+  obtain ⟨one, two⟩ := W m Y' hy
+  refine ⟨fun m' X hX => ?_, fun k Z short hZ => ?_⟩
+  · obtain ⟨X', hx, px⟩ := A.walks m' X hX
+    exact prefix_apart px py (one m' X' hx)
+  · obtain ⟨c, tail, Z', some_, eq, hz, same⟩ := A.starts k Z short hZ
+    unfold Sel.clears
+    rw [same]
+    exact prefix_clears py (Sel.IsPrefix.refl Z') (two c tail Z' some_ eq hz)
+
 /-- The path compared for a cover goes on from the argument's location by steps
 read alike, and what a beginning of the cover's path selects is selected, or
 begun, by the same beginning of it, each read as a call reaches it too. -/
@@ -1104,7 +1219,8 @@ theorem Linked.goes {args : List CallArg} (L : Linked ok og vg S ga tg callee ar
           (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
           (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X') ∧
       ∀ ts', StepsReached ts ts' → ∃ us', StepsReached us us' ∧
-        Shown og vg S ga tg o v s a x ts' (l.extend us') := by
+        Shown og vg S ga tg o v s a x ts' (l.extend us') ∧
+        (PlainSteps l.allSteps → ShownDuring og vg S ga tg o v s a x ts' (l.extend us')) := by
   obtain ⟨_, roots, _⟩ := L.passed w c x u mem root hu
   obtain ⟨nd, l₀, us, hl₀, rfl, shapes, vals⟩ := L.steps w c q x ts l' as_ mem root res hl'
   have same : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
@@ -1113,7 +1229,8 @@ theorem Linked.goes {args : List CallArg} (L : Linked ok og vg S ga tg callee ar
     fun ts' reached => ?_⟩
   obtain ⟨us', reached', shapes', vals'⟩ := from_reached shapes vals reached
   exact ⟨us', reached', shown_along L.cells roots shapes' vals' (from_deref shapes' (reached_deref reached nd))
-    hu held target sel pre (linked_along L.cells roots (reached_deref reached nd) shapes' vals' hu held target sel pre)⟩
+    hu held target sel pre (linked_along L.cells roots (reached_deref reached nd) shapes' vals' hu held target sel pre),
+    during_along L.cells roots (reached_deref reached nd) shapes' vals' hu held target sel pre⟩
 
 /-- The effect of the call compared for a cover whose parameter has a
 referent: where the path compared resolves, it goes on from the argument's
@@ -1138,7 +1255,8 @@ theorem Linked.lands {args : List CallArg} (L : Linked ok og vg S ga tg callee a
             (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
             (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X') ∧
         ∀ ts', StepsReached ts ts' → ∃ us', StepsReached us us' ∧
-          Shown og vg S ga tg o v s a x ts' (l.extend us') := by
+          Shown og vg S ga tg o v s a x ts' (l.extend us') ∧
+          (PlainSteps l.allSteps → ShownDuring og vg S ga tg o v s a x ts' (l.extend us')) := by
   obtain ⟨c, mem, root, res⟩ := hc
   obtain ⟨⟨paths, arg⟩, _, selects⟩ := L.passed w c x u mem root hu
   obtain ⟨l, u', hl, held, target, sel, pre⟩ := selects kx
@@ -1162,18 +1280,21 @@ theorem Linked.lands {args : List CallArg} (L : Linked ok og vg S ga tg callee a
 
 /-- The effect of the call compared for a cover whose parameter has a
 referent, the cover's path read as a call reaches it or not. -/
-theorem Linked.effect {args : List CallArg} (L : Linked ok og vg S ga tg callee args o v s a ch) {w : Bool}
+theorem Linked.effect {args : List CallArg} (L : Linked ok og vg S ga tg callee args o v s a ch)
+    (plain : ∀ x paths l, callee.argument args x = some (.ref paths) → og.resolve (ch x) = some l →
+      PlainSteps l.allSteps) {w : Bool}
     {x : String} (kx : ok x) {ts ts' : List (StepR T)} {u : Sel} (hc : o.CoverAt callee w x ts)
     (reached : StepsReached ts ts') (hu : rootSel s a (.refParam x) = some u) :
     ∃ e : CallEffect, e.access.write = w ∧ callee.params.findIdx? (·.name == x) = some e.arg ∧
       (e ∈ callAccesses callee args ∨ (e.access.write = false ∧ e ∈ footprint callee args)) ∧
       e.access.path.root = (ch x).root ∧ (∃ paths, callee.argument args x = some (.ref paths)) ∧
-      ∀ l', og.resolve e.access.path = some l' → ∃ m, LocReached l' m ∧ Shown og vg S ga tg o v s a x ts' m := by
-  obtain ⟨e, l, _, write, found, in_, start, arg, _, _, _, _, _, _, go⟩ := L.lands kx hc hu
-  refine ⟨e, write, found, in_, start, arg, fun l' hl' => ?_⟩
+      ∀ l', og.resolve e.access.path = some l' → ∃ m, LocReached l' m ∧
+        Shown og vg S ga tg o v s a x ts' m ∧ ShownDuring og vg S ga tg o v s a x ts' m := by
+  obtain ⟨e, l, _, write, found, in_, start, ⟨paths, arg⟩, _, hl, _, _, _, _, go⟩ := L.lands kx hc hu
+  refine ⟨e, write, found, in_, start, ⟨paths, arg⟩, fun l' hl' => ?_⟩
   obtain ⟨us, rfl, _, _, _, go⟩ := go l' hl'
-  obtain ⟨us', reached', shown⟩ := go ts' reached
-  exact ⟨_, extend_reached l reached', shown⟩
+  obtain ⟨us', reached', shown, during⟩ := go ts' reached
+  exact ⟨_, extend_reached l reached', shown, during (plain x paths l arg hl)⟩
 
 omit [DecidableEq T] [TypeSys T] in
 theorem extend_steps (l : Loc T) (as : List (StepR T)) : (l.extend as).allSteps = l.allSteps ++ as := by
@@ -1277,11 +1398,13 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
       o.CoverAt callee w' y ys → StepsReached xs xs' → StepsReached ys ys' → x ≠ y → ok x → ok y →
       (w || w') = true → ∀ {u u'}, rootSel s a (.refParam x) = some u → rootSel s a (.refParam y) = some u' →
       ∃ l r, (∃ ans, RowFacts og.tc ans vg E S ga ∧ RowsClear og.tc ans vg S ga ∧ RowSays og.tc ans vg S ga ∧
+          RowWalks og.tc ans vg S ga ∧
           (judgeLoc og.tc ans l r = .disjoint ∨ judgeLoc og.tc ans r l = .disjoint)) ∧
-        Shown og vg S ga tg o v s a x xs' l ∧ Shown og vg S ga tg o v s a y ys' r := by
+        (Shown og vg S ga tg o v s a x xs' l ∧ ShownDuring og vg S ga tg o v s a x xs' l) ∧
+          Shown og vg S ga tg o v s a y ys' r ∧ ShownDuring og vg S ga tg o v s a y ys' r := by
     intro w w' x y xs ys xs' ys' cx cy rx ry ne kx ky write u u' hu hu'
-    obtain ⟨e, we, fe, ie, start, arg, re⟩ := L.effect kx cx rx hu
-    obtain ⟨e', we', fe', ie', start', arg', re'⟩ := L.effect ky cy ry hu'
+    obtain ⟨e, we, fe, ie, start, arg, re⟩ := L.effect plain kx cx rx hu
+    obtain ⟨e', we', fe', ie', start', arg', re'⟩ := L.effect plain ky cy ry hu'
     have args : e.arg ≠ e'.arg := fun eq => ne (index_name fe (eq ▸ fe'))
     have write' : (e.access.write || e'.access.write) = true := by
       rw [we, we']
@@ -1304,10 +1427,11 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
       exact ⟨u, hu⟩
     · obtain ⟨_, u, hu, _⟩ := steps_of_stands h
       exact ⟨u, hu⟩
-  refine ⟨fun w w' x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY => ⟨fun X hX => ?_, fun k Z hZ => ?_⟩, ?_, ?_⟩
+  refine ⟨fun w w' x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY => ⟨fun X hX => ?_, fun k Z hZ => ?_⟩,
+    fun w w' x y xs ys xs' ys' cx cy rx ry ne kx ky write => walks_rooted fun _ _ hu hv => ?_, ?_, ?_⟩
   · obtain ⟨_, hu⟩ := root hX
     obtain ⟨_, hv⟩ := root hY
-    obtain ⟨l, r, ⟨_, facts, _, says, judged⟩, left, right⟩ := pair cx cy rx ry ne kx ky write hu hv
+    obtain ⟨l, r, ⟨_, facts, _, says, _, judged⟩, ⟨left, _⟩, right, _⟩ := pair cx cy rx ry ne kx ky write hu hv
     obtain ⟨X', hx, px⟩ := left.whole X hX
     obtain ⟨Y', hy, py⟩ := right.whole Y hY
     refine prefix_apart px py ?_
@@ -1320,7 +1444,7 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     · exact (below_selection facts.cells facts.held facts.answers says judged hx).1 Y' hy
   · obtain ⟨_, _, hu, _⟩ := steps_of_stands hZ
     obtain ⟨_, hv⟩ := root hY
-    obtain ⟨l, r, ⟨_, facts, rows, says, judged⟩, left, right⟩ := pair cx cy rx ry ne kx ky write hu hv
+    obtain ⟨l, r, ⟨_, facts, rows, says, _, judged⟩, ⟨left, _⟩, right, _⟩ := pair cx cy rx ry ne kx ky write hu hv
     obtain ⟨c, Z', cut, hz, same⟩ := left.parts k Z hZ
     obtain ⟨Y', hy, py⟩ := right.whole Y hY
     unfold Sel.clears
@@ -1330,6 +1454,8 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     · exact ViewsProof.cutClears facts rows judged cut left.known left.target hz.held hz.target hy.held hy.target
         hz.select hy.select
     · exact (below_selection facts.cells facts.held facts.answers says judged.symm hy).2 c Z' cut left.known left.target hz
+  · obtain ⟨l, r, ⟨_, facts, _, _, walks, judged⟩, ⟨_, left⟩, _, right⟩ := pair cx cy rx ry ne kx ky write hu hv
+    exact shown_apart (locations_walk facts.cells facts.held facts.answers walks judged) left right
   · intro w w' x y xs ys t p cx cy ne kx ky write last W hW
     obtain ⟨_, uy, huy, _⟩ := steps_of_stands hW
     obtain ⟨e', r, _, we', fe', ie', start', arg', _, _, _, _, _, _, goY⟩ := L.lands ky cy huy
@@ -1377,14 +1503,14 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
       · exact plain x paths l arg hl b hb
       · exact from_plain (from_take shapes k) plainZ b hb
     refine ⟨fun k Z plainZ hZ => ?_, fun X plainX hX => ?_⟩
-    · obtain ⟨l, us, ys', Z', _, plain', known, ⟨_, facts, rows, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
+    · obtain ⟨l, us, ys', Z', _, plain', known, ⟨_, facts, rows, gone, _, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
         go k Z plainZ hZ
       have split : (l.extend (us.take k)).extend (us.drop k) = l.extend us := by
         rw [extend_append, List.take_append_drop]
       rw [← split] at judged known
       exact outside_prefix pZ (removed_outside facts rows gone last judged plain' known heldZ targetZ heldW targetW
         selZ selW)
-    · obtain ⟨l, us, ys', Z', len, plain', _, ⟨_, facts, _, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
+    · obtain ⟨l, us, ys', Z', len, plain', _, ⟨_, facts, _, gone, _, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
         go xs.length X (by rw [List.take_length]; exact plainX) (by rw [List.take_length]; exact hX)
       rw [len, List.take_length] at plain' heldZ targetZ selZ
       exact prefix_apart pZ (Sel.IsPrefix.refl _)
@@ -1423,7 +1549,9 @@ theorem entry_apart {ok : String → Prop} {e : EntryCall T} {start now : Store}
     absurd (show _ ∈ ([] : List (Bool × CodePath)) from h) List.not_mem_nil
   have caller : CoversApart (fun _ => True) (Boundary.outside : Boundary T K) e.state e.val (start.recall now e.act)
       e.act := by
-    refine ⟨?_, ?_, fun _ h => absurd h List.not_mem_nil⟩
+    refine ⟨?_, ?_, ?_, fun _ h => absurd h List.not_mem_nil⟩
+    · rintro _ _ _ _ _ _ _ _ ⟨_, h, _⟩
+      exact (none_ h).elim
     · rintro _ _ _ _ _ _ _ _ ⟨_, h, _⟩
       exact (none_ h).elim
     · rintro _ _ _ _ _ _ _ _ ⟨_, h, _⟩

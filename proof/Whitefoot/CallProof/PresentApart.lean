@@ -359,7 +359,8 @@ theorem judged_some {as bs : List (StepR T)} {same : Bool} (h : judgeSteps tc pr
 
 /-- Two lists of steps judged disjoint, the second cut short by `tail`. What
 the whole of the first selects lies apart from what the cut selects, or is
-reached from it by further steps. -/
+reached from it by further steps. Each may be read as the steps of a longer path
+(`ma`, `mb`), as the second is where it is cut short. -/
 theorem walks_part (cells : LawfulCells tc)
     (yes : ∀ q, pr q = true → q.isApart = false ∧ q.holds tc val entry act = true)
     (ranges : rangesWellFormed st = true) (as : List (StepR T)) :
@@ -367,7 +368,7 @@ theorem walks_part (cells : LawfulCells tc)
       (judgeSteps tc pr base as (bs ++ tail) same = .disjoint ∨
         judgeSteps tc pr base (bs ++ tail) as same = .disjoint) →
       .deref ∉ as → .deref ∉ bs → SibsO (some x) → (base.elemsDistinct tc = true → NodupO (some x)) →
-      WalkNow tc val st false x as y → WalkNow tc val st (!tail.isEmpty) x bs z →
+      WalkNow tc val st ma x as y → (tail ≠ [] → mb = true) → WalkNow tc val st mb x bs z →
       y.Apart z ∨ (tail ≠ [] ∧ y.clears z) := by
   induction as with
   | nil =>
@@ -376,7 +377,7 @@ theorem walks_part (cells : LawfulCells tc)
     · exact absurd rfl (judged_some h).1
     · exact absurd rfl (judged_some h).2
   | cons a as ih =>
-    intro bs tail base same x y z judged na nb sib nd ha hb
+    intro bs tail base same x y z judged na nb sib nd ha long hb
     cases bs with
     | nil =>
       have eq : z = x := hb
@@ -401,19 +402,20 @@ theorem walks_part (cells : LawfulCells tc)
             judgeSteps tc pr base' (bs ++ tail) as same' = .disjoint)
           (distinct : base'.elemsDistinct tc = true → NodupO (some u)) :
           y.Apart z ∨ (tail ≠ [] ∧ y.clears z) :=
-        ih bs tail base' same' u y z rest nas nbs (now_sibs ranges sib hu) distinct restA (by rw [eq]; exact restB)
+        ih bs tail base' same' u y z rest nas nbs (now_sibs ranges sib hu) distinct restA long
+          (by rw [eq]; exact restB)
       have moreA (ne : as ≠ []) : StepNow tc val st true x a u := by
-        cases as with
-        | nil => exact absurd rfl ne
-        | cons => exact hu
+        have flag : (ma || !as.isEmpty) = true := by
+          cases as with
+          | nil => exact absurd rfl ne
+          | cons => exact Bool.or_true ma
+        rw [← flag]
+        exact hu
       have moreB (ne : bs ++ tail ≠ []) : StepNow tc val st true x b v := by
-        have flag : (!tail.isEmpty || !bs.isEmpty) = true := by
+        have flag : (mb || !bs.isEmpty) = true := by
           cases bs with
-          | nil =>
-            cases tail with
-            | nil => exact absurd rfl ne
-            | cons => rfl
-          | cons => cases tail <;> rfl
+          | nil => rw [long ne, Bool.true_or]
+          | cons => exact Bool.or_true mb
         rw [← flag]
         exact hv
       rcases judged with judged | judged
@@ -467,15 +469,15 @@ theorem walks_apart (cells : LawfulCells tc)
     (ranges : rangesWellFormed st = true) {as bs : List (StepR T)} {same : Bool}
     (judged : judgeSteps tc pr base as bs same = .disjoint ∨ judgeSteps tc pr base bs as same = .disjoint)
     (na : .deref ∉ as) (nb : .deref ∉ bs) (sib : SibsO (some x))
-    (nd : base.elemsDistinct tc = true → NodupO (some x)) (ha : WalkNow tc val st false x as y)
-    (hb : WalkNow tc val st false x bs z) : y.Apart z := by
+    (nd : base.elemsDistinct tc = true → NodupO (some x)) (ha : WalkNow tc val st ma x as y)
+    (hb : WalkNow tc val st mb x bs z) : y.Apart z := by
   have yes' : ∀ q, noApart pr q = true → q.isApart = false ∧ q.holds tc val entry act = true := by
     intro q hq
     obtain ⟨no, holds⟩ := Bool.and_eq_true_iff.mp hq
     have no : q.isApart = false := by simpa using no
     exact ⟨no, yes q no holds⟩
   rcases walks_part cells yes' ranges as bs [] base same x y z
-    (by rw [List.append_nil, noApart_steps, noApart_steps]; exact judged) na nb sib nd ha hb with h | ⟨h, _⟩
+    (by rw [List.append_nil, noApart_steps, noApart_steps]; exact judged) na nb sib nd ha (fun h => absurd rfl h) hb with h | ⟨h, _⟩
   · exact h
   · exact absurd rfl h
 
@@ -483,19 +485,19 @@ theorem walks_apart (cells : LawfulCells tc)
 the other ends. -/
 theorem walk_clears (cells : LawfulCells tc)
     (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true)
-    (ranges : rangesWellFormed st = true) {as bs : List (StepR T)} {same : Bool} (k : Nat)
-    (judged : judgeSteps tc pr base as bs same = .disjoint ∨ judgeSteps tc pr base bs as same = .disjoint)
+    (ranges : rangesWellFormed st = true) {as bs tail : List (StepR T)} {same : Bool}
+    (judged : judgeSteps tc pr base as (bs ++ tail) same = .disjoint ∨
+      judgeSteps tc pr base (bs ++ tail) as same = .disjoint)
     (na : .deref ∉ as) (nb : .deref ∉ bs) (sib : SibsO (some x))
-    (nd : base.elemsDistinct tc = true → NodupO (some x)) (ha : WalkNow tc val st false x as y)
-    (hb : WalkNow tc val st (!(bs.drop k).isEmpty) x (bs.take k) z) : y.clears z := by
+    (nd : base.elemsDistinct tc = true → NodupO (some x)) (ha : WalkNow tc val st ma x as y)
+    (hb : WalkNow tc val st true x bs z) : y.clears z := by
   have yes' : ∀ q, noApart pr q = true → q.isApart = false ∧ q.holds tc val entry act = true := by
     intro q hq
     obtain ⟨no, holds⟩ := Bool.and_eq_true_iff.mp hq
     have no : q.isApart = false := by simpa using no
     exact ⟨no, yes q no holds⟩
-  rcases walks_part cells yes' ranges as (bs.take k) (bs.drop k) base same x y z
-    (by rw [List.take_append_drop, noApart_steps, noApart_steps]; exact judged) na
-    (fun m => nb (List.mem_of_mem_take m)) sib nd ha hb with h | ⟨_, h⟩
+  rcases walks_part cells yes' ranges as bs tail base same x y z
+    (by rw [noApart_steps, noApart_steps]; exact judged) na nb sib nd ha (fun _ => rfl) hb with h | ⟨_, h⟩
   · exact clears_of_apart h
   · exact h
 

@@ -11,3 +11,9 @@
 +Fixtures.ProgramCalls
 +Fixtures.RunLengthOperands
 +Fixtures.RangeElements
++Whitefoot.CallProof.OwnEntries
++Whitefoot.CallProof.Arguments
++Whitefoot.CallProof.Named
++Whitefoot.CallProof.Touches
++Whitefoot.CallProof.KeyAnswers
++Whitefoot.CallProof.RowHits

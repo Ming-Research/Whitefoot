@@ -115,7 +115,7 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
   have says : RowSays (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.readAct :=
     ⟨fun p q y h hq => rows s st fr fn i f run at_ hf p q p.steps q.steps y
         (fun _ _ _ _ => ⟨trivial, trivial⟩) h (.inl rfl) (.inl rfl) hq,
-      fun p q x h hp => ranges s st fr fn i f run at_ hf p q p.steps q.steps x h (.inl rfl) (.inl rfl) hp⟩
+      fun p q x h hp => (ranges s st fr fn i f run at_ hf).below p q p.steps q.steps x h (.inl rfl) (.inl rfl) hp⟩
   have here : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
       r.standsAt m fr fn i a = true → r.selectedAt m fr fn i a = some X →
       LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l X := by
