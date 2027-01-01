@@ -385,6 +385,68 @@ theorem typed_after_host_reads {R : Reader} {w : Witness R} {permits : HostPermi
     obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
     exact FollowsProof.physical_held physical
 
+/-- The host may justify its answer with a different parameter list.
+Both lists give the same ordered, typed targets at the executed row.
+Only the actual arguments supply the caller's reference paths. -/
+theorem typed_after_host_outcome {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f : Frame SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5) (well : (st.applyAll pre).WellFormed = true)
+    {v : SValuation} (hv : out v) (cov : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {sig : EntrySig (R.setting src)}
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (ret : ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (captures : EntryArguments.Captures sig a1.store params)
+    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    {a2 : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt} {values : List Held}
+    (callee : info.callee = sig.fn)
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {result : Held}
+    (declared : R.declaration src fn = some (sig, ty, written))
+    {ending : List (RootEntry (R.setting src).toRelSetting)}
+    (gives : HostGives R src made g strand store fn args writes ending result values)
+    (wrote : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
+      result values atEnd)
+    (order : (callPlaces (R.setting src) (st.applyAll pre) info v a1.store).map Prod.snd = writes) :
+    let S := st.applyAll pre
+    let ws := callPlaces (R.setting src) S info v a1.store
+    TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+      ws a1 a2 ending atEnd →
+    (∀ z ∈ ws, PhysicalApart S a2 z.1 z.2) → lookupsKept S a1 a2 ws = true →
+    StoreTyped (R.setting src) S a2 := by
+  intro S ws taken apart lookups
+  have reached := newest_reached (soFar_before so row.before).execution
+  have running : RunningFrom (R.code src) env (R.startOf src start) made s strand g := by
+    obtain ⟨live, _, found, _, idle, mode, rest⟩ := row.ready
+    obtain rfl := Option.some.inj (row.running.symm.trans found)
+    exact ⟨reaches_started.mp reached, live, row.running, idle, mode, rest⟩
+  obtain ⟨_, _, _, other, dec, witness, fit, _⟩ := gives
+  cases declared.symm.trans dec
+  have agreed := h.hostArguments made s strand g store events fn args waits dest writes next
+    sig ty written running row.row declared
+  have equal : targets = other := Option.some.inj
+    ((agreed params targets passed).2.symm.trans (agreed ending other witness).2)
+  subst other
+  have same : BodyStoresAgree a1.store store [dest] := given.2.2.2.2.1
+  have answer := AnswerReads.of_host h free so.execution (List.suffix_refl _) row wrote
+    (fun p hp => (same.single_read p (WaysKept.host_off_hole h free reached row hp)).symm)
+    order taken.toReplayedWrites
+  exact typed_after_host_reads h free covered frames reach led selects so row at_ five well hv cov
+    passed ret captures given callee fit answer order taken apart lookups
+
 /-- Specialization for the continuation whose replay was built by puts. -/
 theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}

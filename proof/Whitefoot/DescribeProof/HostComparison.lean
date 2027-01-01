@@ -507,6 +507,93 @@ private theorem uniform_arguments {σ : StateSetting} {st : State σ} {info : Ca
     rw [List.filterMap_map, List.filterMap_map]
     exact first.2.1.trans second.2.1.symm
 
+/-- Recover the argument captures and their sites from the host event
+before using any comparison of the caller's operands. -/
+theorem host_row_arguments {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {host : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host host args waits dest writes next))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5)
+    {t : CallTarget} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
+    (agree : DeclarationAgrees R src t sig ty written d)
+    (callee : info.callee = t.name) (ctx : info.ctx = d.ctx)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : SValuation}
+    (ret : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    (initial : HostArgumentsAt (st.applyAll before) info a1 out args writes params)
+    (arguments : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.host host args waits dest writes next) a1 out)
+    (indexed : ∀ r : RowDone (Started SiteCode) SourcePt R.BodyTy,
+      r.R = (w.realized src env start received).run → r.m = made → r.strand = s → r.f = g →
+      r.st = strand → r.store = store → r.events = events → r.ctl = .host host args waits dest writes next →
+      ∀ hc : HostPlaces.HostCall r dest writes, HostReferenceParameters w src hc.f hc.cb sig ∧
+        ∀ ps, HostArgumentsAt (st.applyAll before) info a1 out args writes ps → HostReferencesAt ps hc.hs) :
+    letI := R.bodyTypes src
+    ∃ targets, HostPassed (R.setting src) sig args writes params targets ∧
+      Captures sig a1.store params ∧
+      (∀ u, out u → CoversUnder (R.setting src) (st.applyAll before) a1 u →
+        ReturnArgs (R.setting src) (st.applyAll before) info u params) ∧
+      ∃ r : RowDone (Started SiteCode) SourcePt R.BodyTy, ∃ hc : HostPlaces.HostCall r dest writes,
+        r.m = made ∧ r.f = g ∧ r.store = store ∧ r.events = events ∧
+        r.ctl = .host host args waits dest writes next ∧
+        w.nodeOf g.point = some (r.fn, r.j) ∧ (R.bodies src)[r.fn]? = some r.b ∧
+        (R.bodies src)[hc.f]? = some hc.cb ∧ HostReferenceParameters w src hc.f hc.cb sig ∧
+        HostReferencesAt params hc.hs ∧ ∃ fn i f b site,
+          AtNode (R.functions src) (w.realization src) g.point fn i f b ∧
+          (b.node i).callSite? = some site ∧ HostSelections r.b.row hc.cb.row w src made g store fn i site sig params := by
+  letI := R.bodyTypes src
+  have current := h.runsAt free (newest_reached (soFar_before so row.before).execution)
+  obtain ⟨reach, agreed⟩ := current.owned
+  obtain ⟨live, other, found, _, pending, mode, callers, stack⟩ := id row.ready
+  have eq : other = strand := Option.some.inj (found.symm.trans row.running)
+  subst other
+  have running : (w.realized src env start received).run.Running made s strand g :=
+    ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, row.running, pending, mode, callers, stack⟩
+  have result : (w.realized src env start received).run.result made strand g =
+      .ok store events (.host host args waits dest writes next) := row.row
+  obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
+  let r : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+    SharesKept.contextOf reach agreed running stack result atRow
+  obtain ⟨hc⟩ := HostPlaces.host_call r (name := host) (args := args) (waits := waits)
+    (dest := dest) (writes := writes) (n := next) rfl
+  obtain ⟨declared, ordered⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
+  have good := EntryRows.owed_formed h.accepts
+    (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
+  have order : ∀ last hs, r.node.evs.getLast? = some last →
+      hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
+      HostReferencesAt params hs := by
+    intro last hs lastAt given
+    obtain rfl := Option.some.inj (lastAt.symm.trans hc.last)
+    have same := Option.some.inj (given.symm.trans (hc.passed host args waits next rfl))
+    rw [same]
+    exact ordered params initial
+  have ranges := host_ranges_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits) (next := next) rfl order
+    declared agree (parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret)
+  obtain ⟨targets, passed⟩ := host_passed agree agree.formed callee ctx good ret ranges initial.2.1 initial.2.2
+  have same := arguments.2.2.2.2.1
+  have captured := host_captures_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits)
+    (next := next) rfl same passed ret order declared
+  have returned : ∀ u, out u → CoversUnder (R.setting src) (st.applyAll before) a1 u →
+      ReturnArgs (R.setting src) (st.applyAll before) info u params := by
+    intro u hu cover
+    obtain ⟨ps, otherRet, _, owned, places, _⟩ := arguments.2.2.2.2.2 u hu cover
+    exact uniform_arguments agree.formed (by rw [ctx]; exact agree.types) good initial
+      ordered
+      ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
+  obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
+    (waits := waits) (next := next) rfl declared order
+  exact ⟨targets, passed, captured, returned, r, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body,
+    hc.body, declared, ordered params initial, fn, i, f, b, site, node, call, paths⟩
+
 /-- Compare at the caller's node, using the declaration of the executed
 host. The operand interpretation sees the original store. The resulting
 judgment is for the argument arrival, after all moves. -/
@@ -552,46 +639,9 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       ∀ u, out u → CoversUnder (R.setting src) (st.applyAll before) a1 u →
         ReturnArgs (R.setting src) (st.applyAll before) info u params := by
   letI := R.bodyTypes src
-  have current := h.runsAt free (newest_reached (soFar_before so row.before).execution)
-  obtain ⟨reach, agreed⟩ := current.owned
-  obtain ⟨live, other, found, _, pending, mode, callers, stack⟩ := id row.ready
-  have eq : other = strand := Option.some.inj (found.symm.trans row.running)
-  subst other
-  have running : (w.realized src env start received).run.Running made s strand g :=
-    ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, row.running, pending, mode, callers, stack⟩
-  have result : (w.realized src env start received).run.result made strand g =
-      .ok store events (.host host args waits dest writes next) := row.row
-  obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
-  let r : RowDone (Started SiteCode) SourcePt R.BodyTy :=
-    SharesKept.contextOf reach agreed running stack result atRow
-  obtain ⟨hc⟩ := HostPlaces.host_call r (name := host) (args := args) (waits := waits)
-    (dest := dest) (writes := writes) (n := next) rfl
-  obtain ⟨declared, ordered⟩ := indexed r rfl rfl rfl rfl rfl rfl rfl rfl hc
-  have good := EntryRows.owed_formed h.accepts
-    (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
-  have order : ∀ last hs, r.node.evs.getLast? = some last →
-      hostPassed r.context (r.R.val r.m r.f) r.store r.f.act last args = some hs →
-      HostReferencesAt params hs := by
-    intro last hs lastAt given
-    obtain rfl := Option.some.inj (lastAt.symm.trans hc.last)
-    have same := Option.some.inj (given.symm.trans (hc.passed host args waits next rfl))
-    rw [same]
-    exact ordered params initial
-  have ranges := host_ranges_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits) (next := next) rfl order
-    declared agree (parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret)
-  obtain ⟨targets, passed⟩ := host_passed agree agree.formed callee ctx good ret ranges initial.2.1 initial.2.2
-  have same := arguments.2.2.2.2.1
-  have captured := host_captures_at_row r current.toLandsAt rfl hc (fn := host) (waits := waits)
-    (next := next) rfl same passed ret order declared
-  have returned : ∀ u, out u → CoversUnder (R.setting src) (st.applyAll before) a1 u →
-      ReturnArgs (R.setting src) (st.applyAll before) info u params := by
-    intro u hu cover
-    obtain ⟨ps, otherRet, _, owned, places, _⟩ := arguments.2.2.2.2.2 u hu cover
-    exact uniform_arguments agree.formed (by rw [ctx]; exact agree.types) good initial
-      ordered
-      ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
-  obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
-    (waits := waits) (next := next) rfl declared order
+  obtain ⟨targets, passed, captured, returned, r, hc, machine, frame, stored, emitted, control,
+      point, body, hostBody, declared, ordered, fn, i, f, b, site, node, call, paths⟩ :=
+    host_row_arguments h free so row at_ five agree callee ctx ret initial arguments indexed
   obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
   have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1
@@ -605,12 +655,12 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   have whole : ∀ entry ∈ (R.setting src).rowWrites sig.fn, entry.2 = { path := [] } := by
     rw [agree.name]
     exact (agree.host host names false kind).2.2.2.1
-  have writtenAt := paths.written (idx := r.fn) (j := r.j) (body := r.b) r.point r.body rfl
+  have writtenAt := paths.written (idx := r.fn) (j := r.j) (body := r.b) point body rfl
     passed agree.formed (List.nodup_cons.mp ret.2.1).2 whole
     (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
   have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
-    ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
-      ordered params initial, fn, i, f, b, site, node, call,
+    ⟨r, dest, writes, hc, machine, frame, stored, emitted, control, point, body, hostBody, declared,
+      ordered, fn, i, f, b, site, node, call,
       name.trans agree.name.symm, paths, writtenAt⟩
   refine ⟨targets, passed, sites, captured, ?_, returned⟩
   exact compared_signature agree kind callee contract ctx clauses
