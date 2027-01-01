@@ -232,6 +232,40 @@ theorem Stands.handles {k : Kept} {m q : Machine P} (h : k.Stands m.store)
 
 #print axioms Stands.handles
 
+/-- At a live boundary the returned list is empty. Window records and
+the order of strands do not affect the multiplicity of a handle. -/
+theorem Stands.counted {k : Kept} {m q : Machine P} (h : k.Stands m.store)
+    (carry : k.Carries m q) (once : m.Distinct) (once' : q.Distinct)
+    (live : m.ended = none) (counted : HandlesCountedIn q) : HandlesCountedIn m := by
+  have perm : (q.strands.map Strand.untimed).Perm (m.strands.map Strand.untimed) :=
+    (carry.symm.like once' (h.add_distinct once)).order
+  have joins : q.joinsLater = m.joinsLater := by
+    funext s
+    have same := StepCongr.any_of_perm perm
+      (fun x => x.mode.joins s || x.frames.any fun f => f.children.contains s)
+    rw [List.any_map, List.any_map] at same
+    exact same
+  intro o ob found alive
+  have there : q.obj? o = some ob := (carry.objects o).symm.trans found
+  have unended : q.ended = none := carry.ended.symm.trans live
+  have results := ((perm.filter (fun st => m.joinsLater st.id)).flatMap_right
+    (fun st => st.result.toList.flatMap Held.handleList)).count_eq o
+  rw [List.filter_map, List.filter_map, List.flatMap_map, List.flatMap_map] at results
+  have held := (perm.filter (fun st => st.holding.contains o || st.mode.begun o)).length_eq
+  rw [List.filter_map, List.filter_map, List.length_map, List.length_map] at held
+  have stores := h.handles carry once once' o
+  refine (counted o ob there alive).trans ?_
+  unfold handlesHeld
+  rw [joins, live, unended]
+  simp only [returnedHandles_none, List.count_nil, ite_self]
+  unfold storeHandles at stores
+  rw [stores]
+  congr 1
+  · exact congrArg (fun n => (m.store.roots.flatMap fun x => x.2.handleList).count o + n + 0) results
+  · exact held
+
+#print axioms Stands.counted
+
 /-- The names in scope agree, and only the kept references are added. -/
 theorem Stands.relation {k : Kept} {m q : Machine P} {scope : Root → Prop} (h : k.Stands m.store)
     (apart : k.Unreached m.store scope) (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) :

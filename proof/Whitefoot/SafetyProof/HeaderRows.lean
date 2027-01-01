@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.SafetyProof.HeaderFrames
+public import Whitefoot.SafetyProof.SequentialArrivals
 
 /-! # The two reads at the projected counted header -/
 
@@ -401,6 +402,25 @@ theorem countedAtCut (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.trace
   exact (CountSteps.trailed plain trail arrived past
     (fun u v t atU step rest => (rows u ⟨atU, v, t, step, rest⟩).types) live).counted
 
+/-- Transfer the count at the cut through the comparison store, including
+retained references and changes in strand order. -/
+theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.Kept}
+    {strand : Strand SourcePt → Strand P}
+    (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
+    (upto : cut ≤ limit) (checks : S.Static)
+    (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
+    (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
+    (turns : ∀ i < cut, ProjectedTurn S (qs i))
+    (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
+    (same : SequentialArrivals.Reads strand m b) (kept : k.Stands b.store)
+    (carry : k.Carries b (qs cut)) (once : b.Distinct) (unique : (qs cut).Distinct)
+    (live : m.ended = none) : HandlesCountedIn m := by
+  have active := same.ended.trans live
+  have running : (qs cut).ended = none := carry.ended.symm.trans active
+  exact same.counted (kept.counted carry once unique active
+    (countedAtCut start edges upto checks constants waiting plain turns captures running))
+
+#print axioms physicalCountAtCut
 #print axioms countedAtCut
 
 end Projection
