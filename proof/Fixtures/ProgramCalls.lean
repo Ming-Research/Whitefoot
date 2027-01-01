@@ -1189,6 +1189,12 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
 
 #eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "s.token") []
 #eval expectComparison (besideMove "&v[s.k]" "s.token") []
+-- A whole binding moves here, so the call is one row, and its offsets are no held values.
+#eval expectComparison (besideMove "&v[other.number]" "other")
+  ["EFF-5 look(at: &v[other.number], token: move other);"]
+#eval expectComparison (besideMove "&v[s.lo..s.hi][other.number]" "other")
+  ["EFF-5 look(at: &v[s.lo..s.hi][other.number], token: move other);"]
+#eval expectComparison (besideMove "&v[s.lo..s.hi][s.k]" "other") []
 #eval expectComparison (besideMove "&v[s.token.number]" "s.token")
   ["EFF-5 look(at: &v[s.token.number], token: move s.token);"]
 #eval expectComparison (besideMove "&v[s.lo..s.hi][s.token.number]" "s.token")
