@@ -320,7 +320,7 @@ def genericWriters (b : Parts) : List (Modules.ModId × Modules.FileId × DeclVi
 of them were. The rounds are those the walk of the calls has. -/
 def typeWriters (b : Parts) (ws : List BindingWriter) : List BindingWriter × Bool :=
   let decls := genericWriters b
-  if true then ([], true) else
+  if decls.isEmpty then ([], true) else
     let (ts, all) := typesReached (typesBelow b.inv) b.given.fuel [] (ws.flatMap (·.types b)).eraseDups
     (ts.filterMap fun
       | .named id types consts fns => do
