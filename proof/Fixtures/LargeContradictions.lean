@@ -1,5 +1,5 @@
 import Fixtures.Relations
-import Whitefoot.ObligationProblem.Theory
+import Whitefoot.ObligationProblem.TheoryProof
 
 /-!
 # Probes of contradiction among many inequalities
@@ -48,5 +48,21 @@ def round : List Rel :=
 #guard contra [atMost 0 0 1 9, atMost 0 0 1 2, atMost 0 0 1 5, atMost 1 3 0 0]
 #guard !contra [atMost 0 0 1 9, atMost 0 0 1 3, atMost 0 0 1 5, atMost 1 3 0 0]
 #guard !contra [atMost 0 0 1 2, atMost 1 2 0 0]
+
+-- Over the square [-100,100]² the greatest sum is 200. A diagonal
+-- cuts it at zero or at an interior bound. Each bound is attained.
+private def square : List Rel :=
+  [name 0, name 1].flatMap fun x =>
+    [Rel.cmp .le (.lit 64 true (-100)) x, .cmp .le x (.lit 64 true 100)]
+
+private def sum : Term := .add (name 0) (name 1)
+
+private def upper (extra : List Rel) : Option Int :=
+  ObligationProblem.sup RelProbe.setting (square ++ extra) sum
+
+#guard upper [] == some 200
+#guard upper [.cmp .le sum (.lit 64 true 0)] == some 0
+#guard upper [.cmp .le sum (.lit 64 true (-7))] == some (-7)
+#guard upper [.cmp .le sum (.lit 64 true (-201))] == none
 
 end LargeContradictions
