@@ -124,7 +124,8 @@ private theorem ordinary_rule {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : R
     obtain ⟨_, stack⟩ := run.2.2.2.2.2
     let d := SharesKept.contextOf reach (agrees m atM) run stack res here
     obtain ⟨v, us, root, targets⟩ := row_bound d (x := x) mem
-    obtain ⟨_, _, logged, _⟩ := ExitHistory.recordedAfter reach run res _ v us root targets
+    change u.root? (.binding f.act x) = some v at root
+    obtain ⟨_, _, logged, _⟩ := ExitHistory.recordedAfter reach run res (.binding f.act x) v us root targets
     rw [last] at logged
     obtain ⟨_, same⟩ := Prod.mk.inj (Option.some.inj logged)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
