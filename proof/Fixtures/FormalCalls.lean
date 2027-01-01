@@ -73,9 +73,9 @@ def writing (actual : String) : SourceProgram :=
 
 #eval through "other names" (writing "fn put(at: &u64, by: u64) -> got: u64 writes(at) contract {\n  ensures got <= by;\n} {\n  set at^ = by;\n  return by;\n}") []
 #eval through "a smaller row" (writing "fn put(at: &u64, by: u64) -> got: u64 pure contract {\n  ensures got <= by;\n} {\n  return by;\n}") []
-#eval demand (if (bindingRefusals (beside ("fn put(hi: u64, lo: u64) -> r: unit pure contract {\n  requires lo <= hi;\n} {\n  return unit;\n}\n\n" ++
+#eval binds "another order reverses the requirement" (beside ("fn put(hi: u64, lo: u64) -> r: unit pure contract {\n  requires lo <= hi;\n} {\n  return unit;\n}\n\n" ++
     "fn apply<fn op(lo: u64, hi: u64) -> r: unit pure contract {\n  requires lo <= hi;\n}>() -> result: unit pure {\n  let x = op(lo: 1_u64, hi: 2_u64);\n  return unit;\n}\n")
-    "  let x = apply::<fn put>();\n")).length == 1 then [] else ["the names in another order: not refused\n"])
+    "  let x = apply::<fn put>();\n") 1 [("Kernel.PlaceKind.requirement 0", "fn put>();")]
 
 /-! ## Type invariants -/
 
@@ -98,8 +98,11 @@ def reliesOnType (bound : String) : SourceProgram :=
 
 /-- The close of a state through a formal, with this value written before. The
 atomic statement owes the state's invariant where its block ends. -/
-def closeWith (value : String) : SourceProgram :=
-  processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value ++
+def closeWith (value : String) (direct : Bool := false) : SourceProgram :=
+  let text := (include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value
+  let call := "close_through::<State, fn shared_close::<State>>(cell: move cell)"
+  let src := if direct then text.replace call "shared_close::<State>(shared: move cell)" else text
+  processBundle (src ++
     "\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 /-- What the state chapter refuses of a program whose atomic statements name
@@ -110,14 +113,18 @@ def refusedAtomic (src : SourceProgram) : List (String × String) :=
       readOnlyTarget := fun _ _ _ => some false, settles := fun _ _ _ => some false })).map fun (why, s) =>
     (why, (s.map (lineAt src)).getD "nowhere")
 
-/-- Whether the atomic statement of that program is refused. What the caller
-takes of the state handed back is an invariant of an `Option`'s payload, which the
-derivation takes from no call, of a formal or not (`S5-PREMISES/2267.md`). -/
-def atomicRefused (value : String) : Bool :=
-  (refusedAtomic (closeWith value)).contains ("state", "atomic s = &cell {")
+/-- Both the close and the subsequent access through the payload must succeed
+when the block preserves the invariant. -/
+def checkClose (direct : Bool) (value : String) (expected : List (String × String)) : IO Unit := do
+  let src := closeWith value direct
+  let faults := refusedAtomic src
+  let bindings := bindingRefusals src
+  demand (if faults == expected && bindings.isEmpty then []
+    else [s!"close, direct {direct}, value {value}: {faults}, bindings {bindings}\n"])
 
-#eval demand (if atomicRefused "15_u64" then ["a state's invariant kept: refused\n"] else [])
-#eval demand (if atomicRefused "31_u64" then [] else ["a state's invariant broken: not refused\n"])
+#eval checkClose true "15_u64" []
+#eval checkClose false "15_u64" []
+#eval checkClose false "31_u64" [("state", "atomic s = &cell {")]
 
 /-! ## Waiting, guards and made objects [WAIT-3, SHARE-1, SHARE-2] -/
 
