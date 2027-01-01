@@ -495,7 +495,7 @@ private def aliasChecks (text : String) : List String := Id.run do
         (h.stated.flatMap Stated.readUses)).map ("header " ++ ·)
     | _ => pure ()
   unless found.contains "local" && found.contains "header" do return ["missing clause"]
-  let visits := (machines { source := readSource tree, params := params }).filter fun m =>
+  let visits := (machines { source := readSource tree, params := DeclaredPlaces.params }).filter fun m =>
     m.strands.any fun strand => strand.frames.head?.any fun frame =>
       frame.point.fn == f.name && frame.point.pos == [4, 0, 0]
   unless visits.length == 2 do return [s!"loop body visited {visits.length} times"]

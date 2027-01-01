@@ -155,6 +155,53 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop} {v : SValuation} {h : Held}
   {refTy ty : (R.setting src).Ty}
 
+/-- A missing starting spot requires both an ended holder and a consumption
+in the actual intervening operands. In the other case the original spot
+itself supplies the link, even when the two valuations differ. -/
+theorem GivenCut.link_or_move (given : OperandPremises env start received m prior s f K fn rd q written)
+    {between : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {mid : SValuation → Prop}
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref (between ++ after) later st a mid)
+    (taken : ActsTaken (R.setting src) st between a c mid out)
+    {w : SValuation} (before : CoversUnder (R.setting src) st a v) (holds : out w)
+    (now : CoversUnder (R.setting src) (st.applyAll between) c w)
+    (carried : AfterTaken f.readAct st (st.applyAll between) a.store c.store v w)
+    {root ver : String} {base : (R.setting src).Ty}
+    (version : st.rootVer root = some ver) (type : st.tyOf ver = some base)
+    {u : Place × (R.setting src).Ty} (spot : u ∈ rootSpots (R.setting src) st v a root) :
+    (∃ y ∈ rootSpots (R.setting src) (st.applyAll between) w c root,
+      LedFrom (R.setting src) c.store y.1 y.2 u.1 u.2) ∨
+    ((∃ x moved name, List.lookup x rd.names = some moved ∧ Act.write moved [] .consumed name ∈ between) ∧
+      ∃ r k h ty t, (r, k) ∈ st.roots ∧ contentIn (evalAll (R.setting src) v st) k = some h ∧
+        (st.tyOf k).bind (R.setting src).referent = some ty ∧
+        (st.targetsOf st.nodes.length k).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] ∧
+        t.root = root ∧ st.placesKnown k = true ∧ u ∈ h.typedPlaces ty ∧
+        (a.place r).any (fun p => (R.setting src).refValid a.history p.root) = true ∧
+        ¬ ((r, k) ∈ (st.applyAll between).roots ∧
+          (c.place r).any (fun p => (R.setting src).refValid c.history p.root) = true)) := by
+  rcases spot_or_ended carried before now version type spot with kept | ended
+  · exact .inl ⟨u, kept, HeldReferences.ledFrom_self _ _ _⟩
+  refine .inr ⟨?_, ended⟩
+  refine Classical.byContradiction fun absent => ?_
+  have safe : ∀ step ∈ between, step.mayEnd = false := by
+    intro step mem
+    obtain ⟨still, leaves | ⟨x, moved, name, lookup, rfl⟩⟩ :=
+      cut.cut.stands.empties step (List.mem_append_left _ mem)
+    · have quiet := quiet_of still leaves
+      cases step <;> first | rfl | cases quiet
+    · exact False.elim (absent ⟨x, moved, name, lookup, mem⟩)
+  obtain ⟨name, fuel, init, act, found, _⟩ := cut.last
+  have args : Formed.ArgumentActs between := fun step mem =>
+    (Formed.argument_walks rd fuel).place name p _ found step
+      (List.mem_append_right _ (List.mem_append_left _ mem))
+  obtain ⟨same, still⟩ := unended_arrival taken args safe ⟨w, holds⟩
+  obtain ⟨_, _, prem⟩ := given.premises
+  have edge := cut.cut.stands.edge
+  rw [List.append_assoc between] at edge
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  obtain ⟨_, _, _, quiet⟩ := later_of_acts prem.laws taken wf (RootTypes.formed_append formed).1 still w holds now
+  obtain ⟨r, k, _, _, _, mem, _, _, _, _, _, _, valid, lost⟩ := ended
+  exact lost ⟨by rw [quiet.quiet.roots]; exact mem, by rw [same]; exact valid⟩
+
 /-- What a cut has of a reference with the content `h`, whose referent has the type `ty`. -/
 structure RefKnown (σ : StateSetting) (st : State σ) (c : ArrivalAt σ) (v : SValuation) (ref : String) (h : Held)
     (ty : σ.Ty) : Prop where
