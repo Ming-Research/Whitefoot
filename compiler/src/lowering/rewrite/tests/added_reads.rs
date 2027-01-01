@@ -290,7 +290,15 @@ fn a_copy_in_a_callee_reads_every_element() {
         }
     }
     assert_eq!(splits(&certified, "gated_row"), 1);
-    assert_eq!(groups(&program, "beside_records"), [0_usize; 0]);
+    // Its one group is the two appends before the loop.
+    assert_eq!(groups(&program, "beside_records"), [2]);
+    for call in [
+        "`gated_row(t: &t, i: 0_u64)`",
+        "`gated_row(t: &t, i: 2_u64)`",
+    ] {
+        let line = line(&program, &["  narrowed: ", call]);
+        assert!(line.contains("`append_gate(t: &t, i: 1_u64)`"), "{line}");
+    }
     // Nothing writes a length: both layers stay.
     let unwritten = changed(&[(
         "    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);\n    append_gate(t: &t, i: i);\n",
