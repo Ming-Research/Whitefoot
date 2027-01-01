@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
+public import Whitefoot.DescribeProof.Expressions.ExchangeSlots
 public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 public import Whitefoot.DescribeProof.Expressions.ExchangeChild
 
@@ -15,6 +17,64 @@ variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalA
   {p q base : Place} {y : Owned} {g : Held} {ref root old : String}
   {ty tr tp bt : σ.Ty} {tg : RefTarget} {steps : Path} {path : SPath}
   {A : Place → σ.Ty → Prop}
+
+section
+
+variable {s : Store}
+
+/-- For a single referent OP-11 suffices. For a run the first write
+cannot cover the base because a proper element covers the second place.
+Only a write strictly between the base and another element remains. -/
+theorem exchange_spares (settled : HeldReferences.Settled σ S v s A tg g ty)
+    {idx : String → Option Int} {path : SPath} (sel : selectedPlace σ s idx ty g path = some q)
+    (safe : p.covers q = true → p = q)
+    (between : ∀ b es ks, g = .range b es ks → b.toPlace.covers p = true → b.toPlace ≠ p →
+      ∀ x ∈ es, p.covers x = true → p = x) (y : Held) : Spares p (some y) (some g) := by
+  obtain ⟨e, shape, above⟩ := selected_below sel
+  have keeps := spared_above safe above
+  rcases shape with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
+  · refine ⟨?_, (by intro _ _ _ eq; cases eq), ?_, by intro h; cases h⟩
+    · intro h eq x hx
+      cases eq
+      rw [List.mem_singleton.1 (show x ∈ [e] from hx)]
+      exact keeps
+    · intro h eq x hx
+      cases eq
+      rw [List.mem_singleton.1 (show x ∈ [e] from hx)]
+      exact keeps
+  · obtain ⟨_, _, _, _, run⟩ := targetAt_run settled.at_
+    have off : p.covers b.toPlace = false := by
+      refine Bool.eq_false_iff.2 fun over => ?_
+      have base := (run.each e mem).1
+      have eq := keeps (covers_through over base)
+      exact settled.fixed.proper b es ks rfl e mem (covers_antisymm base (eq ▸ over))
+    refine ⟨?_, ?_, ?_, by intro h; cases h⟩
+    · intro h eq x hx over
+      cases eq
+      rw [List.mem_singleton.1 (show x ∈ [b.toPlace] from hx), off] at over
+      cases over
+    · rintro _ _ _ eq
+      cases eq
+      exact off
+    · intro h eq x hx over
+      cases eq
+      rcases covers_comparable (run.each x hx).1 over with below | high
+      · exact between b es ks rfl below (by intro eq; subst p; rw [covers_self] at off; cases off) x hx over
+      · rw [off] at high
+        cases high
+
+/-- The common physical stem of the slots protects each typed place.
+This says nothing about the history of the selectors. -/
+theorem exchange_slots_spare (settled : HeldReferences.Settled σ S v s A tg g ty)
+    {idx : String → Option Int} (sel : selectedPlace σ s idx ty g path = some q)
+    (safe : p.covers q = true → p = q)
+    (slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es)
+    (replacement : Held) : Spares p (some replacement) (some g) := by
+  refine exchange_spares settled sel safe ?_ replacement
+  rintro run es ks rfl _ _
+  exact (slots run es ks rfl).selected sel safe
+
+end
 
 /-- The same selected target, physical path and referent type after
 the first write, including a write into the very same aggregate. -/

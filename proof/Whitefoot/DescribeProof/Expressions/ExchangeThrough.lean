@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ExchangeTransfer
 public import Whitefoot.DescribeProof.Expressions.LaterReads
 public import Whitefoot.DescribeProof.HeldReferences.Put
 public import Whitefoot.DescribeProof.SavedPlaces.Written
@@ -42,47 +43,6 @@ theorem exchange_slot (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.Ty}
     simp only [Place.below, RelSetting.slotPath, List.length_append, List.length_singleton]
     omega))
   exact congrArg (fun d => (⟨b.root, d⟩ : Place)) same
-
-/-- For a single referent OP-11 suffices. For a run the first write
-cannot cover the base because a proper element covers the second place.
-Only a write strictly between the base and another element remains. -/
-theorem exchange_spares (settled : HeldReferences.Settled σ S v s A tg g ty)
-    {idx : String → Option Int} {path : SPath} (sel : selectedPlace σ s idx ty g path = some q)
-    (safe : p.covers q = true → p = q)
-    (between : ∀ b es ks, g = .range b es ks → b.toPlace.covers p = true → b.toPlace ≠ p →
-      ∀ x ∈ es, p.covers x = true → p = x) (y : Held) : Spares p (some y) (some g) := by
-  obtain ⟨e, shape, above⟩ := selected_below sel
-  have keeps := spared_above safe above
-  rcases shape with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
-  · refine ⟨?_, (by intro _ _ _ eq; cases eq), ?_, by intro h; cases h⟩
-    · intro h eq x hx
-      cases eq
-      rw [List.mem_singleton.1 (show x ∈ [e] from hx)]
-      exact keeps
-    · intro h eq x hx
-      cases eq
-      rw [List.mem_singleton.1 (show x ∈ [e] from hx)]
-      exact keeps
-  · obtain ⟨_, _, _, _, run⟩ := targetAt_run settled.at_
-    have off : p.covers b.toPlace = false := by
-      refine Bool.eq_false_iff.2 fun over => ?_
-      have base := (run.each e mem).1
-      have eq := keeps (covers_through over base)
-      exact settled.fixed.proper b es ks rfl e mem (covers_antisymm base (eq ▸ over))
-    refine ⟨?_, ?_, ?_, by intro h; cases h⟩
-    · intro h eq x hx over
-      cases eq
-      rw [List.mem_singleton.1 (show x ∈ [b.toPlace] from hx), off] at over
-      cases over
-    · rintro _ _ _ eq
-      cases eq
-      exact off
-    · intro h eq x hx over
-      cases eq
-      rcases covers_comparable (run.each x hx).1 over with below | high
-      · exact between b es ks rfl below (by intro eq; subst p; rw [covers_self] at off; cases off) x hx over
-      · rw [off] at high
-        cases high
 
 /-- A projection from a named parent in a range formation retains
 its physical base and uses only slots of that parent. -/

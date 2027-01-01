@@ -91,7 +91,7 @@ def ExchangeBacking {σ : StateSetting} (e : ExchangeOrigin.Site σ) (v : SValua
     ∃ A, Aligned σ e.atReads.store A ∧ HeldReferences.Reached σ e.atReads.store A e.p e.ty ∧
       ReferentThere σ e.atReads.store ty g ∧
       HeldReferences.Settled σ e.read v e.atReads.store A tg g ty ∧
-      Spares e.p (some (.owned e.y)) (some g) ∧
+      (∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es) ∧
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
         TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2) ∧
       ∀ d, e.read.formal? tg.root = some d → ∃ c k t, e.atReads.capture d = some c ∧
@@ -141,8 +141,9 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
   obtain ⟨tg, one, oldAddress⟩ := (captured.rightPlace.2 e.ref e.indirect).1
   obtain ⟨g, tr, ty, value, type, refers, sel⟩ := HeldReferences.through_parts oldAddress
-  obtain ⟨_, aligned, led, was, settled, spared, paths, formal⟩ :=
+  obtain ⟨_, aligned, led, was, settled, slots, paths, formal⟩ :=
     backing tg g tr ty one oldAddress value type refers sel
+  have spared := exchange_slots_spare settled sel safe slots (.owned e.y)
   have placed := settled.places
   have replacement := saved _ _ captured.right captured.rightType
   obtain ⟨now,content,newType,moved,physical⟩ :=
