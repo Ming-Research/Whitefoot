@@ -340,6 +340,28 @@ open StateProof SiteSteps
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
   {k l : Nat} {p q : SitePlace} {history : Ledger} {src : Source} {prm : RowParams} {f : SourceFn}
 
+/-- A place splits its own path at its depth. This equality does not
+identify its enclosing members with those of another place. -/
+theorem place_states (prm : RowParams) (src : Source) (f : SourceFn) (p : SitePlace) :
+    (SoloKey.of prm src p.key f).states.get =
+      let code := withheldCode prm src f p.path p.withheld
+      siteStatesOf code (siteDerivationFor src code) := by
+  change (let code := withheldCode prm src f (p.path.take p.depth ++ p.path.drop p.depth) p.withheld
+          siteStatesOf code (siteDerivationFor src code)) = _
+  rw [List.take_append_drop]
+
+/-- The pair uses the outer path stored by the pair for either side. -/
+theorem pair_states (prm : RowParams) (src : Source) (s : SitePair) (side : Bool) :
+    (SoloKey.of prm src (s.key side) s.f).states.get = s.states prm src side := by
+  rfl
+
+theorem place_lookup (prm : RowParams) (src : Source) (f : SourceFn) (p : SitePlace)
+    (full : p.withheld = {}) (point : SPt) :
+    (SoloKey.of prm src p.key f).states.get.lookup point =
+      codeAt prm src f p.path (siteJudge prm src f p.path) point := by
+  rw [place_states, full]
+  simp only [withheldCode, SrcCode.withholding, if_true, codeAt, siteAt, siteJudge]
+
 /-- Inputs for a visit in the code before any row or call withdrawal.
 The two sides can have different point sets and loop entries. -/
 structure AccessPath (prm : RowParams) (src : Source) (f : SourceFn)
@@ -393,8 +415,9 @@ theorem paired_access (reach : Reaches c env (Machine.start c) m)
     (in₁ : ∀ n ∈ enter.nodes, n ∈ left.entry.state.nodes)
     (in₂ : ∀ n ∈ enter.nodes, n ∈ right.entry.state.nodes)
     (from₁ : KeepsInputs enter common left.entry.value) (from₂ : KeepsInputs enter common right.entry.value)
-    (look₁ : codeAt prm src f p.path (siteJudge prm src f p.path) { fn := p.fn, pos := p.here } = some s)
-    (look₂ : codeAt prm src f q.path (siteJudge prm src f q.path) { fn := q.fn, pos := q.here } = some t) :
+    (full₁ : p.withheld = {}) (full₂ : q.withheld = {})
+    (look₁ : (SoloKey.of prm src p.key f).states.get.lookup { fn := p.fn, pos := p.here } = some s)
+    (look₂ : (SoloKey.of prm src q.key f).states.get.lookup { fn := q.fn, pos := q.here } = some t) :
     ∃ (ka kb : MemberKey) (v w : SValuation), ka.index = k ∧ kb.index = l ∧
       MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry a.first b.strand kb ∧ a.first = b.first ∧
       OffsetsSeen c env a.strand p.fn p.offsets a.first (history.handoff c.code m g a.first)
@@ -404,6 +427,8 @@ theorem paired_access (reach : Reaches c env (Machine.start c) m)
       left.AtAccess s v ∧ right.AtAccess t w ∧
       ∀ n ∈ enter.nodes, contentIn (evalAll _ v s) n.name = contentIn (evalAll _ w t) n.name := by
   have same := a.same_first reach b
+  rw [place_lookup prm src f p full₁] at look₁
+  rw [place_lookup prm src f q full₂] at look₂
   obtain ⟨ka, ia, ea, _⟩ := a.begins.entryAt reach
   obtain ⟨kb, ib, eb, _⟩ := b.begins.entryAt reach
   obtain ⟨v, hv⟩ := left.access look₁

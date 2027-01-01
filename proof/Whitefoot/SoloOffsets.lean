@@ -132,7 +132,7 @@ theorem carry (path : OffsetsSeen c env y fn os start initial u seen L)
 theorem current (path : OffsetsSeen c env y fn os start initial u seen L)
     {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (now : offsetAt y fn u o = some v) :
     seen[i]?.join = some v := by
-  cases path <;> rw [update hit, now]
+  cases path <;> rw [update hit, now] <;> rfl
 
 theorem lastRead (path : OffsetsSeen c env y fn os start initial u seen L)
     {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (value : seen[i]?.join = some v) :
