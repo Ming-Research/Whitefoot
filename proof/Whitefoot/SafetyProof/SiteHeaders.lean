@@ -69,7 +69,6 @@ theorem bases_differ (h : Differ N s t) (info : HeaderInfo) : Differ N (headerBa
   · intro _ _ _ h
     exact h.addNode _ _ _
   intro a b r h
-  dsimp only
   rw [h.facts.rootVer]
   cases a.rootVer r with
   | none => exact h
