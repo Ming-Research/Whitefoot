@@ -380,6 +380,14 @@ def Left.place (l : Left) (c : SiteCode) (v : Machine SourcePt) (own : Left) : L
       own.roots.filterMap fun x => m.store.roots.find? (·.1 == x.1),
     (m.endedBindings.filter fun r => !own.ended.contains r) ++ own.ended.filter m.endedBindings.contains⟩
 
+/-- The names the run's own lists would lose by `Left.place` though their
+activation goes on. -/
+def Left.lost (l : Left) (c : SiteCode) (v : Machine SourcePt) (own : Left) : List String :=
+  let m := l.add c v
+  let here := fun (r : Root) => !launchPrivate r && m.store.rootExists r && (m.store.root? r).isNone
+  ((own.roots.map (·.1)).filter here).map (s!"{reprStr ·} is lost") ++
+    (own.ended.filter fun r => here r && !m.endedBindings.contains r).map (s!"the end of {reprStr ·} is lost")
+
 /-- What the run's own lists have and the machine with what is left has not, or
 the other way round, in any order. -/
 def Left.apart (l : Left) (c : SiteCode) (v : Machine SourcePt) (own : Left) : List String :=
@@ -430,7 +438,8 @@ def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Excep
     let vu := viewed c u
     let vv := viewed c v
     let at_ := s!"{f.point.fn} {f.point.pos}/{f.point.phase}"
-    let ends := (c.memberEnd f.point).isSome
+    -- What the iteration has still to release at its end, a run of the statements releases too.
+    let ends := (c.memberEnd f.point).isSome && ((u.strand? []).map (·.pending.isEmpty)).getD false
     let launches := f.point.caller matches some (.launch ..)
     if ends then
       let some w := f.point.inside | throw "an end outside a member"
@@ -443,13 +452,15 @@ def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Excep
       let over := if how.owners then all else over
       left := left.after vv.store
       left := ⟨(if how.keep then gone else []) ++ left.roots, (if how.ends then over else []) ++ left.ended⟩
-      -- The run of the statements goes on with its store as it is.
-      out := { out with faults := out.faults ++ (left.apart c v own).map (s!"{at_}: {·}") }
+      out := { out with faults := out.faults ++ (left.lost c v own).map (s!"{at_}: {·}") }
+      own := left.place c v own
       if out.first.isNone && !left.roots.isEmpty then
         out := { out with first := some (own.roots == (left.add c v).store.roots) }
       if gone.any fun x => !over.contains x.1 then
         out := { out with faults := out.faults ++ [s!"{at_}: a reference leaves before its scope ends"] }
-    else if launches then own := left.place c v own
+    else if launches then
+      out := { out with faults := out.faults ++ (left.lost c v own).map (s!"{at_}: {·}") }
+      own := left.place c v own
     else
       let some w := stepBy c {} (left.add c u) [] |
         out := { out with faults := out.faults ++ [s!"{at_}: no step"] }
