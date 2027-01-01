@@ -596,11 +596,21 @@ def bigBound : Term :=
 #guard (Term.mul (n "BIG") (.mul (n "BIG") (lit 1))).foldConst setting == some (maxU64 * maxU64)
 #guard (Term.add (n "N") (n "i")).foldConst setting == none
 #guard formed .requirement (.rel (.cmp .le (.mul (n "N") (n "i")) (n "BIG")))
--- A named const is a constant at every place, and a read with a step begins
--- at it only where the place's row lists named consts among its roots.
-#guard formed .headerInvariant (.rel (.cmp .lt (n "i") (n "N")))
-#guard failsWith .headerInvariant (.rel (.cmp .lt (n "i") (len (n "TABLE")))) 1 .semantic
-#guard failsWith .localInvariant (.rel (.cmp .lt (.field (n "ORIGIN") "lo") (n "i"))) 1 .semantic
+-- REL-3 admits the same constant roots in all three invariant rows.
+-- TABLE[4] forms too. Its separate REL-4 check above fails.
+private def constantReads (k : PlaceKind) : Bool :=
+  let ctx := { reqCtx with binder := invCtx.binder }
+  let lhs := if k == .typeInvariant then Term.field (n "w") "lo" else n "i"
+  [n "N", n "BIG", len (n "TABLE"), .field (n "ORIGIN") "lo",
+    .index (n "TABLE") (lit 3), .index (n "TABLE") (lit 4)].all fun rhs =>
+      (statedFailure setting ctx k (.rel (.cmp .le lhs rhs))).isNone
+#guard constantReads .headerInvariant
+#guard constantReads .localInvariant
+#guard constantReads .typeInvariant
+-- A const parameter is an integer. Scope and step typing still apply.
+#guard failsWith .headerInvariant (.rel (.cmp .lt (n "i") (len (n "BIG")))) 1 .semantic
+#guard failsWith .localInvariant (.rel (.cmp .lt (.field (n "unknown") "lo") (n "i"))) 1 .resolution
+#guard failsWith .typeInvariant (.rel (.cmp .lt (n "i") (lit 1))) 1 .resolution
 -- A domain atom is formed at the operands of one row: `+` has one at two
 -- `u64`s.
 #guard formed .requirement (.rel (.defined "+defined" (n "i") (n "j")))
