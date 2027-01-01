@@ -266,13 +266,51 @@ private theorem single_not_range {p : RPlace Ty}
 variable {val : Valuation} {act : ActId} {b : Body Ty} {p : RPlace Ty}
   {pr : Query Ty → Bool} {n : Nat} {sel out : Sel}
 
+/-- A route can be read now, or at the cut that typed an inherited
+reference. In the latter case its entire frozen subtree must still agree. -/
+inductive AvailableRoute (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
+    (q : Place) (t : Ty) : Prop where
+  | current : EntriesTyped.SupportedRoute tc st rt q t → AvailableRoute tc st rt q t
+  | retained {s : Store} {types : Root → Option Ty} :
+      FrozenFits tc types s → EntriesTyped.FrozenTree s st q.root →
+      EntriesTyped.SupportedRoute tc s types q t → AvailableRoute tc st rt q t
+
+theorem AvailableRoute.extend {rt : Root → Option Ty} {l : Path} (source : AvailableRoute tc st rt q t)
+    (step : RowEdit.route tc st q t l = some e) : AvailableRoute tc st rt (q.below l) e := by
+  cases source with
+  | current path => exact .current (path.extend step)
+  | retained fit tree path =>
+    exact .retained fit tree (path.extend ((RowOperands.route_congr tree.root l q t rfl).symm.trans step))
+
+theorem AvailableRoute.content {rt : Root → Option Ty} (source : AvailableRoute tc st rt q t)
+    (fits : FrozenFits tc rt st) (kind : tc.frozenType t = some e)
+    (step : selStep tc val st (.one q) .content = some out) :
+    ∃ p v, out = .one p ∧ AvailableRoute tc st rt p e ∧
+      st.get? p = some (.owned v) ∧ fitsTy tc e v = true := by
+  cases source with
+  | current path =>
+    obtain ⟨p, v, eq, child, found, fit⟩ := path.content fits kind step
+    exact ⟨p, v, eq, .current child, found, fit⟩
+  | @retained s types fit tree path =>
+    simp only [selStep] at step
+    split at step
+    · rename_i o get
+      have old : s.get? q = some (.owned (.handle o)) :=
+        (RowOperands.get_congr (p := q) tree.root).symm.trans get
+      have occurrence := path.cross fit old kind
+      obtain ⟨v, root, ok⟩ := fit o e occurrence
+      have below := tree.child old root
+      exact ⟨⟨.frozen o, []⟩, v, (Option.some.inj step).symm, .retained fit below ⟨e, .inr ⟨o, rfl, occurrence⟩, rfl⟩,
+        below.root.trans root, ok⟩
+    · cases step
+
 /-- A prefix only needs an address derivation when a handle actually
 lies at or below it. Vacant fields and scalar descriptor words impose
 no obligation. -/
 def RouteAt (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (t : Ty) (q : Place) : Prop :=
   ∀ l o, st.get? (q.below l) = some (.owned (.handle o)) →
-    EntriesTyped.SupportedRoute tc st rt q t
+    AvailableRoute tc st rt q t
 
 def Routed (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
     (t : Ty) : Sel → Prop
@@ -887,7 +925,7 @@ private theorem route_typed (plain : StaticBare st) (typed : typedAt tc st rt t 
     · have addr := CallFill.address_of_typed nc (RowEdit.typedAt_some nc frozen typed) typed
       unfold RowEdit.addressTy at addr
       obtain ⟨u, decl, path⟩ := Option.bind_eq_some_iff.mp addr
-      exact fun _ _ _ => ⟨u, .inl decl, path⟩
+      exact fun _ _ _ => .current ⟨u, .inl decl, path⟩
     · obtain ⟨c, eq⟩ := Classical.not_forall.mp nc
       have root : q.root = .constant c := Classical.byContradiction eq
       intro l o found
@@ -929,7 +967,7 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
     · apply route_typed plain addr
       intro frozen
       rcases support frozen with route | ⟨word, _⟩
-      · exact fun _ _ _ => route
+      · exact fun _ _ _ => .current route
       · subst t
         exact route_word law fit.1
     · have eq : t = tc.word := beq_iff_eq.mp (Bool.and_eq_true_iff.mp word).1
@@ -945,7 +983,7 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
     obtain ⟨_, e, _, _, decl, routes⟩ := support (.inr ⟨q, mem, frozen⟩)
     have eq := (EntriesTyped.elem_of_rangeElem decl).symm.trans elem
     cases eq
-    exact fun _ _ _ => routes q mem
+    exact fun _ _ _ => .current (routes q mem)
 
 private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     {strand : Strand P} {f : Frame P} {fn j : Nat} {a : AState Ty}
@@ -1124,7 +1162,7 @@ private theorem start {lent : ObjId → Bool} {trace : History} {prog : OwnProgr
         simp only [decl] at fit
         exact ⟨t, by simp [Body.placeTy, RPlace.take, decl, stepsTy],
           ⟨(fits_of_no_holes fit).ifPresent, trivial⟩,
-          fun _ _ _ => ⟨t, .inl (routes.own x t decl), rfl⟩⟩
+          fun _ _ _ => .current ⟨t, .inl (routes.own x t decl), rfl⟩⟩
     · cases steps with
       | nil => cases hd
       | cons s rest =>

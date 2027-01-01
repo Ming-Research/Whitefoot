@@ -670,6 +670,25 @@ theorem FrozenOrigin.position (d : RowInput C P Ty) (noBegin : d.node.beginsAtom
   obtain ⟨q, k, a, pos, _⟩ := RowFormedStep.position_after_record d bound decl x record pick inside
   exact ⟨_, _, _, tail, q, k, a, RowPrefix.step x.path x.advance, frozen, whole, free, pos⟩
 
+/-- At every boundary use the current typed selector if recorded.
+For a loan, retain the formation proof and the unchanged frozen tree,
+without asserting that every candidate caller handle is protected. -/
+theorem FrozenOrigin.retained (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (initial : EntriesTyped.FramePositions d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store)
+      d.b d.f.act d.input)
+    {h : Holder Ty} {T : Ty} {held : Held} {z : Sel}
+    (decl : d.b.decl? h.name = some (T, .ref)) (picked : held.sel? = some z)
+    (inside : z.inFrozen = true) {pre : List (Ev Ty)} {u : Store} {later : List RowEvent}
+    (cut : d.boundary pre u later) (mem : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
+    (origin : FrozenOrigin d h held later) :
+    EntriesTyped.RetainedPosition d.R.tc u T z := by
+  obtain ⟨_, _, _, finish, _⟩ := id cut
+  rcases FrozenOrigin.position d noBegin initial decl picked inside cut mem valid origin with
+    ⟨q, k, a, _, current⟩ | ⟨row, s, prior, _, q, k, a, path, _, _, _, _, position⟩
+  · exact ⟨_, _, q, k, a, d.contents finish, current, .of_same (fun _ => rfl) inside⟩
+  · have same := (RowEdit.prefix_frozen finish).trans (RowEdit.prefix_frozen path).symm
+    exact ⟨_, _, q, k, a, d.contents path, position, .of_same (RowEdit.frozen_root same) inside⟩
+
 /-- A reference valid after an event that records no binding of it was valid
 before the event. -/
 theorem holder_before (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s s' : Store}

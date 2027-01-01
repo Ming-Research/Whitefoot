@@ -313,6 +313,67 @@ theorem PositionAt.kept_root (h : PositionAt tc s rt q k a t z) (kept : Anchors.
 
 end
 
+/-- The selected frozen value and every value reached through it remain
+unchanged. The handle used to type the selection need not itself be the
+handle kept alive by the caller. -/
+structure FrozenTree (s u : Store) (r : Root) : Prop where
+  root : u.root? r = s.root? r
+  below : Anchors.Along ⟨r, []⟩ s u
+
+section
+variable {s u v : Store} {r : Root} {q : Place} {o : ObjId}
+
+theorem FrozenTree.of_same (same : ∀ i, u.root? (.frozen i) = s.root? (.frozen i))
+    (frozen : r.isFrozen = true) : FrozenTree s u r := by
+  refine ⟨?_, .of_kept (.of_all same)⟩
+  cases r <;> first | exact same _ | cases frozen
+
+theorem FrozenTree.trans (first : FrozenTree s u r) (next : FrozenTree u v r) : FrozenTree s v r :=
+  ⟨next.root.trans first.root, first.below.trans (RowOperands.get_congr first.root) next.below⟩
+
+theorem FrozenTree.child (tree : FrozenTree s u q.root)
+    (handle : s.get? q = some (.owned (.handle o))) {w : Owned}
+    (value : s.root? (.frozen o) = some (.owned w)) : FrozenTree s u (.frozen o) := by
+  have inside : HandleIn s ⟨q.root, []⟩ o :=
+    (Anchors.handle_in handle).above (ov_covers_iff.mpr ⟨rfl, by simp⟩)
+  refine ⟨(tree.below o w value ⟨[], .last inside⟩).trans value.symm, ?_⟩
+  rintro i a root ⟨xs, path⟩
+  exact tree.below i a root ⟨o :: xs, .past inside path⟩
+
+/-- Liveness comes from the reference's own selectors or its loan.
+Even a range without elements names its storage. -/
+theorem FrozenTree.of_live {lent : ObjId → Bool} {held : Held} {z : Sel}
+    (caller : Anchors.LentIn lent s) (live : selectorRootsLive lent s held = true)
+    (sel : held.sel? = some z) (inside : z.inFrozen = true) (kept : HandlesKept s u) :
+    FrozenTree s u z.storage.root := by
+  have named : z.storage ∈ held.named := by
+    cases held with
+    | owned => cases sel
+    | ref => cases sel; simp [Held.named, Held.targets, Sel.storage]
+    | range => cases sel; simp [Held.named, Held.basePlace, Held.base, Sel.storage]
+  obtain ⟨i, root⟩ : ∃ i, z.storage.root = .frozen i := by
+    change z.storage.root.isFrozen = true at inside
+    cases hr : z.storage.root <;> simp [hr, Root.isFrozen] at inside
+    exact ⟨_, rfl⟩
+  obtain ⟨p, handle⟩ := Anchors.object_held caller live named root
+  rw [root]
+  exact ⟨kept p i handle, .of_kept (.of_handles kept)⟩
+
+end
+
+/-- Keep the actual typed occurrence at its cut and agreement on the
+selection's frozen tree. Later reads can consult that cut's fit without
+assuming that a lookup through some other handle has the same type. -/
+def RetainedPosition (tc : TypeCells Ty) (u : Store) (t : Ty) (z : Sel) : Prop :=
+  ∃ s rt q k a, FrozenFits tc rt s ∧ PositionAt tc s rt q k a t z ∧ FrozenTree s u z.storage.root
+
+omit [DecidableEq Ty] in
+theorem RetainedPosition.moved {tc : TypeCells Ty} {s u : Store} {t : Ty} {z : Sel}
+    (old : RetainedPosition tc s t z) (tree : FrozenTree s u z.storage.root) :
+    RetainedPosition tc u t z := by
+  obtain ⟨_, _, _, _, _, fits, position, before⟩ := old
+  exact ⟨_, _, _, _, _, fits, position, before.trans tree⟩
+
 /-- Both a live holder and a used entry copy need the actual position
 when their referent is in frozen storage. -/
 def FrozenBinding (tc : TypeCells Ty) (st : Store) (rt : Root → Option Ty)
