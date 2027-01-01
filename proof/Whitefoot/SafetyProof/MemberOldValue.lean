@@ -402,7 +402,7 @@ by
       List.contains_iff_mem.mpr here
     have atStmt : c.stmt? f.point.pos = some t := stmt
     simp only [SiteCode.tells, ordinary, inside, ite_true, MemberCtx.statementAccesses, atStmt]
-    exact List.mem_append.mpr (.inl classified)
+    exact List.mem_append_left _ (List.mem_append_left _ classified)
   obtain ⟨value, admitted, yes, uses⟩ :=
     firstOld L batch lookup top path kept cell hit atSite derived found member told
       (old := flag) rfl

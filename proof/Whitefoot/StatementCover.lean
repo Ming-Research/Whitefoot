@@ -64,7 +64,40 @@ def SourceSite.regions (s : SourceSite) : List SPos :=
   | .run => s.positions
   | _ => [s.first]
 
-/-- The accesses told of the statement at a point of a member. The step that
+/-- What a delivery writes besides its own statement's accesses: the binding of
+the value initializer it stands in [GIVE-1], where that is declared outside the
+member. The initializer's statement lists the write, and it is the delivery's
+row that makes it. -/
+def MemberCtx.delivers (x : MemberCtx) (p : SPos) : List (FootAccess SitePlace) :=
+  match (x.stmt? p).map (·.prod), enclosingInit x.f.body p with
+  | some "give_stmt", some (q, _) =>
+    if (x.member.positions x.f).contains q then
+      (x.statementAccesses q).filter fun u =>
+        u.defines && u.use.cell?.isNone && u.place.any fun r => r.place.root matches .binding _
+    else []
+  | _, _ => []
+
+theorem MemberCtx.mem_delivers {x : MemberCtx} {p : SPos} {u : FootAccess SitePlace} (h : u ∈ x.delivers p) :
+    ∃ q ∈ x.member.positions x.f, u ∈ x.statementAccesses q ∧ u.use.cell? = none ∧
+      ∃ r b, u.place = some r ∧ r.place.root = .binding b := by
+  unfold MemberCtx.delivers at h
+  split at h
+  · split at h
+    · rename_i q _ _ _ inside
+      obtain ⟨listed, is⟩ := List.mem_filter.mp h
+      simp only [Bool.and_eq_true] at is
+      obtain ⟨r, place, root⟩ := (Option.any_eq_true _ _).mp is.2
+      refine ⟨q, List.contains_iff_mem.mp inside, listed, Option.isNone_iff_eq_none.mp is.1.2, r, ?_⟩
+      cases named : r.place.root with
+      | binding b => exact ⟨b, place, rfl⟩
+      | _ =>
+        rw [named] at root
+        cases root
+    · cases h
+  · cases h
+
+/-- The accesses told of the statement at a point of a member, with what a
+delivery writes of the initializer it stands in. The step that
 launches a site inside the member reads the references its members name, and its
 join combines what they accumulated, so those steps are of all the site's
 statements. Of a point at which no statement of the member stands, as the one an
@@ -72,7 +105,8 @@ iteration returns from, nothing is told. -/
 def SiteCode.tells (c : SiteCode) (x : MemberCtx) (pt : SourcePt) : List (FootAccess SitePlace) :=
   match c.launching? pt with
   | some s => ((x.member.positions x.f).filter fun p => s.regions.any (·.isPrefixOf p)).flatMap x.statementAccesses
-  | none => if (x.member.positions x.f).contains pt.pos then x.statementAccesses pt.pos else []
+  | none => if (x.member.positions x.f).contains pt.pos then x.statementAccesses pt.pos ++ x.delivers pt.pos
+    else []
 
 /-- Whether an access told of the statement at a point may be of a cell: at the
 statement's first row, which evaluates and writes what accumulates one, or

@@ -57,14 +57,14 @@ has it. -/
 inductive RowExpr (s : Tree) : Tree → Prop
   | own {e : Tree} (is : s.kids.find? (·.prod == "expr") = some e) : RowExpr s e
   | value {v e : Tree} (form : valueForm? s = some v) (is : v.kids.find? (·.prod == "expr") = some e) : RowExpr s e
-  | right {r e : Tree} (rhs : s.kids.find? (·.prod == "ordinary_let_rhs") = some r)
+  | right {r e : Tree} (kind : s.prod = "let_stmt") (rhs : s.kids.find? (·.prod == "ordinary_let_rhs") = some r)
       (is : r.kids.find? (·.prod == "expr") = some e) : RowExpr s e
-  | tried {r e : Tree} (rhs : s.kids.find? (·.prod == "propagate_let_rhs") = some r)
+  | tried {r e : Tree} (kind : s.prod = "let_stmt") (rhs : s.kids.find? (·.prod == "propagate_let_rhs") = some r)
       (is : r.kids.find? (·.prod == "expr") = some e) : RowExpr s e
-  | call {c : Tree} (is : s.kids.find? (·.prod == "call") = some c) : RowExpr s (.node "expr" [c])
+  | call {c : Tree} (kind : s.prod = "let_stmt") (is : s.kids.find? (·.prod == "call") = some c) : RowExpr s (.node "expr" [c])
   | alone {c : Tree} {rest : List Tree} (kind : s.prod = "expr_stmt") (kids : s.kids = c :: rest) :
       RowExpr s (.node "expr" [c])
-  | listed {e : Tree} (mem : e ∈ s.kids.filter (·.prod == "expr")) : RowExpr s e
+  | listed {e : Tree} (kind : s.prod = "return_stmt") (mem : e ∈ s.kids.filter (·.prod == "expr")) : RowExpr s e
 
 /-- A binding that the row of the statement accesses for itself: one that it
 makes, or one that the statement declares. -/
@@ -383,11 +383,11 @@ theorem StmtTells.instance_ {marked : Option String} {t : CallTarget} {as : List
     ∀ a ∈ as, AtomTells Q I N V P prm src act scope fuel a :=
   fun a mem => (h.exprs e at_).args _ (instance_operands is a mem)
 
-theorem StmtTells.listed {t : CallTarget} {as : List Tree}
+theorem StmtTells.listed {t : CallTarget} {as : List Tree} (kind : stmt.prod = "let_stmt")
     (is : ((stmt.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src caller none (.node "expr" [c])) =
       some (t, as)) : ∀ a ∈ as, AtomTells Q I N V P prm src act scope fuel a := by
   obtain ⟨c, found, is⟩ := Option.bind_eq_some_iff.mp is
-  exact h.instance_ is (.call found)
+  exact h.instance_ is (.call kind found)
 
 theorem StmtTells.object {r : ObjectOp × List Tree} (is : objectOf prm src e = some r) (at_ : RowExpr stmt e) :
     ∀ x, P x := (h.exprs e at_).object r is
@@ -459,10 +459,49 @@ end Rows
 local macro "rowExpr" : tactic => `(tactic| first
   | exact RowExpr.own (by assumption)
   | exact RowExpr.value (by assumption) (by assumption)
-  | exact RowExpr.right (by assumption) (by assumption)
-  | exact RowExpr.tried (by assumption) (by assumption)
-  | exact RowExpr.call (by assumption)
+  | exact RowExpr.right (by assumption) (by assumption) (by assumption)
+  | exact RowExpr.tried (by assumption) (by assumption) (by assumption)
+  | exact RowExpr.call (by assumption) (by assumption)
   | exact RowExpr.alone (by assumption) (by assumption))
+
+section Conditions
+
+variable {Q : Type} {I : Store → Prop} {N : Place → Place} {V : Held → Held} {P : Act → Prop} {s : Store}
+  {R : Row Q → Store → Prop}
+
+theorem either {c : Prop} [Decidable c] {a b : Row Q} (yes : Follows I N V P a s R) (no : Follows I N V P b s R) :
+    Follows I N V P (if c then a else b) s R := by
+  split
+  · exact yes
+  · exact no
+
+theorem nothing_then {k : Row Q} (next : ∀ t, Follows (fun _ => True) N V P k t R) :
+    Follows I N V P (writeAll [] k) s R := (next s).free
+
+/-- The bindings that hold a return's values, each with what is taken of it. -/
+theorem kept_told {n : Nat} {g : Nat → Place} {c : Nat → Option Bool} (told : ∀ i, ∀ b u, P ⟨b, g i, u⟩) :
+    ∀ w ∈ (((List.range n).map g).zip (List.range n)).map (fun x => (x.1, c x.2)), ∀ b u, P ⟨b, w.1, u⟩ := by
+  intro w mem
+  obtain ⟨⟨p, i⟩, from_, eq⟩ := List.mem_map.mp mem
+  obtain ⟨j, _, is⟩ := List.mem_map.mp (List.of_mem_zip from_).1
+  subst eq
+  subst is
+  exact told j
+
+theorem slots_told {n : Nat} {g : Nat → Place} {c : Nat → Option Bool} (told : ∀ i, ∀ b u, P ⟨b, g i, u⟩) :
+    ∀ w ∈ (List.range n).map (fun i => (g i, c i)), ∀ b u, P ⟨b, w.1, u⟩ := by
+  intro w mem
+  obtain ⟨i, _, eq⟩ := List.mem_map.mp mem
+  subst eq
+  exact told i
+
+end Conditions
+
+/-- Keep the rows of the statement's own form. -/
+local macro "ownForm" : tactic => `(tactic|
+  (refine either edge_done ?_
+   split
+   all_goals try (exfalso; solve | contradiction | simp_all)))
 
 /-- One step of a statement's row, whose parts `h` tells. -/
 local macro "rowStep " h:ident : tactic => `(tactic| first
@@ -471,18 +510,15 @@ local macro "rowStep " h:ident : tactic => `(tactic| first
   | with_reducible exact edge_done
   | with_reducible exact call_done (StmtTells.call $h (by assumption) (by rowExpr))
   | with_reducible exact target_done (StmtTells.instance_ $h (by assumption) (by rowExpr))
-  | with_reducible exact target_done (StmtTells.listed $h (by assumption))
+  | with_reducible exact target_done (StmtTells.listed $h (by assumption) (by assumption))
   | with_reducible exact start_done (StmtTells.instance_ $h (by assumption) (by rowExpr))
   | with_reducible refine args_then (StmtTells.start $h (by assumption) (by rowExpr)) fun _ _ => ?_
   | with_reducible exact .every (StmtTells.object $h (by assumption) (by rowExpr))
   | with_reducible refine StmtTells.matched $h (by assumption) (by rowExpr) (fun _ _ => ?_) fun _ _ _ => ?_
   | with_reducible refine ExprTells.value (StmtTells.exprs $h _ (by rowExpr)) _ _ fun _ _ => ?_
   | with_reducible refine take_then (StmtTells.own $h _ (.hidden _)) (StmtTells.keep $h) fun _ _ => ?_
-  | (with_reducible refine held_then (fun w mem => ?_) (StmtTells.keep $h) fun _ _ => ?_
-     · obtain ⟨⟨p, i⟩, from_, rfl⟩ := List.mem_map.mp mem
-       obtain ⟨j, _, is⟩ := List.mem_map.mp (List.of_mem_zip from_).1
-       rw [← is]
-       exact StmtTells.own $h _ (.hidden _))
+  | with_reducible refine held_then (kept_told fun _ => StmtTells.own $h _ (.hidden _)) (StmtTells.keep $h) fun _ _ => ?_
+  | with_reducible refine nothing_then fun _ => ?_
   | with_reducible refine write_then (StmtTells.own $h _ (.hidden _)) fun _ => ?_
   | with_reducible refine write_then (StmtTells.own $h _ .binder) fun _ => ?_
   | with_reducible refine writes_then (zip_told fun _ _ => StmtTells.own $h _ (.hidden _)) fun _ => ?_
@@ -505,7 +541,8 @@ local macro "armStep " h:ident : tactic => `(tactic|
           split at mem
           · obtain ⟨⟨fld, b⟩, from_, got⟩ := List.mem_filterMap.mp mem
             obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp got
-            obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp got
+            obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp got
+            subst same
             exact StmtTells.own $h _ (.arm at_ from_)
           · cases mem
         · cases mem)))
@@ -515,7 +552,7 @@ theorem StmtTells.test_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.
     (kind : pi.stmt.prod ∈ ["if_stmt", "value_if", "match_stmt"]) :
     Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
-  rcases kind with kind | kind | kind <;> simp only [stmtRow, kind]
+  rcases kind with kind | kind | kind <;> simp only [stmtRow, kind] <;> ownForm
   all_goals repeat' first
     | armStep h
     | rowStep h
@@ -524,7 +561,8 @@ set_option maxHeartbeats 8000000 in
 theorem StmtTells.give_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "give_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, kind]
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | with_reducible refine write_then (h.own _ (.given (by assumption))) fun _ => ?_
     | rowStep h
 
@@ -532,7 +570,8 @@ set_option maxHeartbeats 8000000 in
 theorem StmtTells.set_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "set_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, kind]
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | (refine h.target kind _ (by assumption) _ _ fun _ _ at_ => ?_
        repeat' first
          | with_reducible exact .stop
@@ -554,16 +593,18 @@ set_option maxHeartbeats 8000000 in
 theorem StmtTells.call_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "expr_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, kind]
-  repeat' rowStep h
+  ownForm
+  all_goals repeat' rowStep h
 
 set_option maxHeartbeats 8000000 in
 theorem StmtTells.return_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "return_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, routeReturn, kind]
   have es : ∀ e ∈ pi.stmt.kids.filter (·.prod == "expr"), ExprTells Q I N V P prm src act pi.scope pi.fuel e :=
-    fun e mem => h.exprs e (.listed mem)
+    fun e mem => h.exprs e (.listed kind mem)
   generalize pi.stmt.kids.filter (·.prod == "expr") = xs at es ⊢
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | (with_reducible refine tail_done fun a mem => ?_
        exact (es _ List.mem_cons_self).args _ (tail_operands (by assumption) a mem))
     | (with_reducible refine call_done fun a mem => ?_
@@ -573,9 +614,7 @@ theorem StmtTells.return_row (h : StmtTells Q I N V P prm src act f.body pt.fn p
     | exact .every ((es _ List.mem_cons_self).object _ (by assumption))
     | with_reducible refine (es _ List.mem_cons_self).value _ _ fun _ _ => ?_
     | with_reducible refine exprs_then es fun _ _ => ?_
-    | (with_reducible refine held_then (fun w mem => ?_) h.keep fun _ _ => ?_
-       · obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
-         exact h.own _ (.listed i))
+    | with_reducible refine held_then (slots_told fun i => h.own _ (.listed i)) h.keep fun _ _ => ?_
     | rowStep h
 
 set_option maxHeartbeats 8000000 in
@@ -583,14 +622,15 @@ theorem StmtTells.loop_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.
     (kind : pi.stmt.prod ∈ ["loop_stmt", "invariant_stmt", "break_stmt", "continue_stmt"]) :
     Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
-  rcases kind with kind | kind | kind | kind <;> simp only [stmtRow, kind]
+  rcases kind with kind | kind | kind | kind <;> simp only [stmtRow, kind] <;> ownForm
   all_goals repeat' rowStep h
 
 set_option maxHeartbeats 12000000 in
 theorem StmtTells.let_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "let_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, routeReturn, kind]
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | with_reducible refine h.taken kind (by assumption) fun _ _ _ => ?_
     | with_reducible refine propagate_then (fun _ => ?_) (fun _ => ?_) _
     | (with_reducible refine writes_then (fun w mem => ?_) fun _ => ?_
@@ -614,7 +654,8 @@ set_option maxHeartbeats 8000000 in
 theorem StmtTells.for_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
     (kind : pi.stmt.prod = "for_stmt") : Follows I N V P (stmtRow mk prm src info pt act f pi) s Ended := by
   simp only [stmtRow, kind]
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | with_reducible refine bounds_then (h.bounds _ (by assumption)) (by assumption) fun _ _ _ => ?_
     | with_reducible refine .read (h.own _ .counter _ _) fun _ _ => ?_
     | with_reducible refine .read (h.own _ (.hidden _) _ _) fun _ _ => ?_
@@ -631,7 +672,8 @@ theorem StmtTells.atomic_row (h : StmtTells Q I N V P prm src act f.body pt.fn p
     intro q mem
     obtain ⟨t, from_, rfl⟩ := List.mem_map.mp mem
     exact h.handles t from_
-  repeat' first
+  ownForm
+  all_goals repeat' first
     | with_reducible refine handles_then handles fun _ _ => ?_
     | (with_reducible refine writes_then (fun w mem => ?_) fun _ => ?_
        · obtain ⟨⟨t, o⟩, from_, rfl⟩ := List.mem_map.mp mem

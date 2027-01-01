@@ -25,8 +25,10 @@ open FormedRows (AtomShape PlaceShape StepShape)
 /-! ## What a list of accesses tells -/
 
 /-- An access of a row that the list `L` tells, or one of a place that `O` holds
-of, which needs no entry. `now` is what each reference variable refers to. -/
-inductive ToldBy (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
+of, which needs no entry. `now` is what each reference variable refers to. A
+place is selected from the store of the access, or from one where `W` holds: an
+assignment writes its place after the value it displaces is put aside. -/
+inductive ToldBy (W : Store → Prop) (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
     (now : String → Option TargetPlace) (L : List (FootAccess SitePlace)) (a : Act) : Prop
   | own (is : O a.place)
   | any (u : FootAccess SitePlace) (mem : u ∈ L) (no : u.place = none) (out : u.own = false)
@@ -34,10 +36,12 @@ inductive ToldBy (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p :
   | binding (r : String) (y : Tok) (found : List.lookup y.text (scopeAt x.f p) = some r) (use : Use)
       (kind : a.writes = true → use.writes = true) (listed : x.access p use (whole x.toFnReads r) ∈ L)
       (is : a.place = Place.binding act r)
+  | declared (r : String) (q : SPos)
+      (listed : { x.access q .write (whole x.toFnReads r) with defines := true } ∈ L) (is : a.place = Place.binding act r)
   | selected (t : Tree) (target : Option TargetPlace) (r : ResolvedPlace) (entry : Bool) (use : Use)
       (kind : a.writes = true → use.writes = true) (at_ : ∀ b, through? x.f p t = some b → target = now b)
-      (read : x.readFrom p t target entry = some r)
-      (selected : Nonempty (Selected (fun d => a.store.get? (N d)) x.toFnReads p act t target r a.place))
+      (read : x.readFrom p t target entry = some r) (from_ : Store) (when_ : from_ = a.store ∨ W from_)
+      (selected : Nonempty (Selected (fun d => from_.get? (N d)) x.toFnReads p act t target r a.place))
       (listed : x.access p use r ∈ L)
 
 /-- The list has a write with no place, which tells any access. -/
@@ -49,15 +53,15 @@ def AnyRead (L : List (FootAccess SitePlace)) : Prop := ∃ u ∈ L, u.place = n
 
 section Told
 
-variable {N : Place → Place} {O : Place → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
+variable {N : Place → Place} {O : Place → Prop} {W : Store → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
   {now : String → Option TargetPlace}
   {L : List (FootAccess SitePlace)} {entry : Bool}
 
-theorem AnyWrite.told (h : AnyWrite L) (a : Act) : ToldBy N O x p act now L a :=
+theorem AnyWrite.told (h : AnyWrite L) (a : Act) : ToldBy W N O x p act now L a :=
   have ⟨u, mem, no, out, kind⟩ := h
   .any u mem no out fun _ => kind
 
-theorem AnyRead.told (h : AnyRead L) (d : Place) (s : Store) : ToldBy N O x p act now L ⟨false, d, s⟩ :=
+theorem AnyRead.told (h : AnyRead L) (d : Place) (s : Store) : ToldBy W N O x p act now L ⟨false, d, s⟩ :=
   have ⟨u, mem, no, out⟩ := h
   .any u mem no out fun is => by cases is
 
@@ -161,7 +165,7 @@ end Entries
 
 section Offsets
 
-variable {N : Place → Place} {O : Place → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
+variable {N : Place → Place} {O : Place → Prop} {W : Store → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
   {now : String → Option TargetPlace}
   {L : List (FootAccess SitePlace)} {entry : Bool} {n : Nat}
 
@@ -323,7 +327,7 @@ theorem atom_visits {a q : Tree} (atom : AtomShape a) {m : Nat} (sub : ∀ u ∈
 theorem move_told {a : Tree} (atom : AtomShape a) {m : Nat} (sub : ∀ u ∈ x.treeAccesses p m entry a, u ∈ L) :
     AnyWrite L ∨ ∀ o q, a.kids = [.leaf o, q] → ∃ y r, q.kids = [.node "pbase" [.leaf y]] ∧
       List.lookup y.text (scopeAt x.f p) = some r ∧
-      ∀ s, ToldBy N O x p act now L ⟨true, Place.binding act r, s⟩ := by
+      ∀ s, ToldBy W N O x p act now L ⟨true, Place.binding act r, s⟩ := by
   cases m with
   | zero => exact .inl (.of_zero sub)
   | succ m =>
@@ -395,7 +399,7 @@ theorem offsets_told {t a : Tree} (below : Below t a) : ∀ {n : Nat}, PlaceShap
       · exact below place' sub'
 
 theorem consumes_told {t : Tree} {n : Nat} (place : PlaceShape t) (sub : ∀ u ∈ visits x p n entry t.kids, u ∈ L) :
-    OffsetsTold (ToldBy N O x p act now L) act (scopeAt x.f p) t := by
+    OffsetsTold (ToldBy W N O x p act now L) act (scopeAt x.f p) t := by
   intro a below o q kids
   rcases offsets_told below place sub with any | none_ | ⟨atom, m, listed⟩
   · exact .inl fun d s => any.told _

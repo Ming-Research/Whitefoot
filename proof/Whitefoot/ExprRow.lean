@@ -118,15 +118,16 @@ theorem argument_in {x : MemberCtx} {p : SPos} {ck : List Tree} {label : Option 
 
 section Rows
 
-variable {Q : Type} {I : Store → Prop} {N : Place → Place} {O : Place → Prop} {V : Held → Held} {x : MemberCtx}
+variable {Q : Type} {I : Store → Prop} {N : Place → Place} {O : Place → Prop}
+  {W : Store → Prop} {V : Held → Held} {x : MemberCtx}
   {p : SPos} {act : ActId} {now : String → Option TargetPlace} {L : List (FootAccess SitePlace)} {entry : Bool}
   {R : Row Q → Store → Prop} {s : Store}
 
 /-- An atom that the tree evaluates. -/
 theorem atom_in {root a : Tree} {n : Nat} (path : Evaluated x p a n root) (shape : AtomShape a)
     (given : Given I N x p act entry now) (plain : PlainIn x p entry root) (all : ListsAll x p entry L root) {fuel : Nat}
-    {k : Held → Row Q} (next : ∀ h t, Follows I N V (ToldBy N O x p act now L) (k h) t R) :
-    Follows I N V (ToldBy N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
+    {k : Held → Row Q} (next : ∀ h t, Follows I N V (ToldBy W N O x p act now L) (k h) t R) :
+    Follows I N V (ToldBy W N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
   rcases all.part path with any | ⟨m, sub⟩
   · refine (all_reads (fun _ _ => any.told _) given.keep fuel).atom ⟨fun _ _ _ => .inl fun _ _ => any.told _, ?_⟩ next
     exact fun _ _ _ _ _ _ _ => .inl fun _ _ => any.told _
@@ -135,8 +136,8 @@ theorem atom_in {root a : Tree} {n : Nat} (path : Evaluated x p a n root) (shape
 theorem atoms_in {root : Tree} (given : Given I N x p act entry now) (plain : PlainIn x p entry root)
     (all : ListsAll x p entry L root) {fuel : Nat} : ∀ {as : List Tree},
     (∀ a ∈ as, AtomShape a ∧ ∃ n, Evaluated x p a n root) → ∀ {s : Store} {k : List Held → Row Q},
-    (∀ hs t, Follows I N V (ToldBy N O x p act now L) (k hs) t R) →
-    Follows I N V (ToldBy N O x p act now L) (withAtoms x.prm x.src act (scopeAt x.f p) fuel as k) s R := by
+    (∀ hs t, Follows I N V (ToldBy W N O x p act now L) (k hs) t R) →
+    Follows I N V (ToldBy W N O x p act now L) (withAtoms x.prm x.src act (scopeAt x.f p) fuel as k) s R := by
   intro as
   induction as with
   | nil => exact fun _ _ _ next => next [] _
@@ -161,11 +162,11 @@ theorem expr_told {size : Nat} {e : Tree} (shape : Expression size e) (given : G
     (marks : ∀ ck, e.kids = [.node "call" ck] → resolveCall x.prm x.src (.node "call" ck) = .exchange →
       hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false)
     {fuel : Nat} {k : Held → Row Q}
-    (next' : ∀ h t, Follows I N V (ToldBy N O x p act now L) (k h) t Ended) :
-    Follows I N V (ToldBy N O x p act now L) (withExpr x.prm x.src act (scopeAt x.f p) fuel e k) s Ended := by
+    (next' : ∀ h t, Follows I N V (ToldBy W N O x p act now L) (k h) t Ended) :
+    Follows I N V (ToldBy W N O x p act now L) (withExpr x.prm x.src act (scopeAt x.f p) fuel e k) s Ended := by
   have passes : passesThrough "expr" = true := by decide +kernel
   have operate : ∀ {row : String} {targs : List String} {hs : List Held} {t : Store},
-      Follows I N V (ToldBy N O x p act now L)
+      Follows I N V (ToldBy W N O x p act now L)
         (match ownedAll hs with
           | some vs => fromResult (x.prm.operation row targs vs) k
           | none => .outside "an operation on a reference") t Ended := by

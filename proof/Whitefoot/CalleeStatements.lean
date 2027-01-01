@@ -795,10 +795,17 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     have among : u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses :=
       List.mem_flatMap.mpr ⟨p, position, told'⟩
     rcases place with none_ | ⟨q, z, some_, stands, covers⟩ | ⟨_, q, w, some_, word, covers, _⟩
-    · obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inl none_)
+    · replace where_ := where_.imp_right fun h => h.resolve_right fun ⟨_, _, _, no, _⟩ => by
+        rw [none_] at no
+        cases no
+      obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inl none_)
       exact ⟨b, p, s, at_, stmt, where_, made⟩
     · by_cases param : q.place.root = .refParam x
-      · obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inr ⟨q, some_, param⟩)
+      · replace where_ := where_.imp_right fun h => h.resolve_right fun ⟨_, r, _, same, root⟩ => by
+          cases some_.symm.trans same
+          rw [param] at root
+          cases root
+        obtain ⟨s, stmt, made⟩ := body_statement body accepts fn position told' (.inr ⟨q, some_, param⟩)
         exact ⟨b, p, s, at_, stmt, where_, made⟩
       · have no := (apart b at_).other u among notOwn q z some_ param stands
         rw [Place.covers_overlaps covers touch] at no

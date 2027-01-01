@@ -385,17 +385,21 @@ structure CellsApart (x : MemberCtx) (R : PlaceReading SitePlace) (k : Nat) (pla
 theorem SiteCode.tells_accesses {c : SiteCode} {x : MemberCtx} {pt : SourcePt} {a : FootAccess SitePlace}
     (h : a ∈ c.tells x pt) : ∃ p ∈ x.member.positions x.f, a ∈ x.statementAccesses p ∧
       ((c.launching? pt = none ∧ p = pt.pos) ∨
-        ∃ s, c.launching? pt = some s ∧ s.regions.any (·.isPrefixOf p) = true) := by
+        (∃ s, c.launching? pt = some s ∧ s.regions.any (·.isPrefixOf p) = true) ∨
+        a.use.cell? = none ∧ ∃ r b, a.place = some r ∧ r.place.root = .binding b) := by
   unfold SiteCode.tells at h
   split at h
   · rename_i s launching
     obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp h
     obtain ⟨at_, within⟩ := List.mem_filter.mp hp
-    exact ⟨p, at_, ha, .inr ⟨s, launching, within⟩⟩
+    exact ⟨p, at_, ha, .inr (.inl ⟨s, launching, within⟩)⟩
   · rename_i none_
     split at h
     · rename_i at_
-      exact ⟨pt.pos, by simpa using at_, h, .inl ⟨none_, rfl⟩⟩
+      rcases List.mem_append.mp h with h | h
+      · exact ⟨pt.pos, by simpa using at_, h, .inl ⟨none_, rfl⟩⟩
+      · obtain ⟨p, inside, listed, rest⟩ := MemberCtx.mem_delivers h
+        exact ⟨p, inside, listed, .inr (.inr rest)⟩
     · exact absurd h List.not_mem_nil
 
 theorem Place.covers_overlaps {x y z : Place} (cover : x.covers y = true) (touch : y.overlaps z = true) :
@@ -466,6 +470,7 @@ theorem SiteCode.touchesAccumulate {code : SiteCode} {s : SourceSite}
         have below : n < (s.cells code.base.params code.base.source).length := by
           rw [← length]
           exact (List.getElem?_eq_some_iff.mp here).1
+        replace where_ := where_.imp_right fun h => h.resolve_right fun no => by rw [no.1] at use; cases use
         obtain ⟨t, stmt, made⟩ := permitted_cellStatement site fn member below position told' use
         refine ⟨q, p, t, z, n, at_, stmt, ?_, here, cover, where_⟩
         rcases when_ with none_ | call | now
