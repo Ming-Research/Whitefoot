@@ -981,8 +981,11 @@ theorem temps_walk (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {pag
     cases idx : saveIndex prm src f e.src.pos e.src.phase with
     | some i => exact (RootTypes.stage_carried idx at_ way.1).2.1 zero
     | none =>
-      obtain ⟨active, ordinary⟩ := RootTypes.outside_items (sp := sp) (ty := ty) idx out
-      rcases RootTypes.want_left way.1 active (ordinary (by omega)) with clean | ⟨stays, some_⟩
+      by_cases active : RootTypes.Earlier prm sp src f e.src.pos e.src.phase r ty
+      · have fin := (RootTypes.late_carried idx at_ (live_edge he).2 way.1 active).2.1
+        unfold RootTypes.Finishing at fin
+        omega
+      rcases RootTypes.want_left way.1 active (RootTypes.off_gone idx out (by omega)) with clean | ⟨stays, some_⟩
       · exact clean.slot s
       · obtain ⟨_, _, _, _, later⟩ := RootTypes.slots_carried at_ (RootTypes.not_joined at_ (live_edge he).2) stays some_
         exact later zero

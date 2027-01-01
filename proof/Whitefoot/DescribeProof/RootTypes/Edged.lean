@@ -278,7 +278,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact hEdge _ _ _ _ (good_leaves _ _)
       | (refine hQuiet _ _ _ _ ?_)
       | (refine hBranches _ _ ?_)
-      | exact hReturning _ _ ((good_rootless (toList_rootless fun _ => by with_unfolding_all rfl)).leaves _)
       | (refine hReturningQuiet _ _ ?_)
       | (refine hCallQuiet _ _ _ _ ?_)
       | (refine hReturningCall _ _ _ fun _ => silent_wanted (rootless_silent ?_))

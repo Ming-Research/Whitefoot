@@ -63,8 +63,8 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
     obtain ⟨hx, some_⟩ := Classical.not_imp.1 some_
     obtain ⟨ver, hv⟩ := Option.ne_none_iff_exists'.1 some_
     obtain ⟨ty, ht⟩ := Writes.version_typed wf hv
-    obtain ⟨m', hm', _, _, _, _, parts⟩ := (typed _ ty (rootTyOf_some hv ht)).slot
-      (saved_slot (held_numbered reads hf mem) hx _ pos)
+    obtain ⟨m', hm', _, _, _, _, parts⟩ := Want.current reads hf (held_numbered reads hf mem) hx (.inr rfl)
+      (typed _ ty (rootTyOf_some hv ht))
     cases held_one (slots_held hm') mem
     exact .inl (held_read reads hf map here mem parts)
 

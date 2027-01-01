@@ -222,16 +222,11 @@ def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase :
   else []
 
 /-- The slots that leave on an edge: those of the row at its source, but none
-where a transfer waits for a join, whose own edge lets them leave. -/
-def rowGone (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
+where a transfer waits for a join, whose own edge lets them leave, and none of
+a result list, whose saved operands stay until the activation ends. -/
+def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
   if e.dst.phase == 16 then []
   else if (saveIndex prm src f pos phase).isSome then [] else goneAt prm src f pos phase
-
-def collectingAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : Bool :=
-  phase == 17 && ((stmtAt f.body pos).bind fun s => listStage? prm src f.name s.stmt 0).isSome
-
-def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
-  if collectingAt prm src f pos phase then listedEndsAt f pos else rowGone prm src f e pos phase
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
 and the machine's own. -/
@@ -261,12 +256,13 @@ def Current (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : So
     ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
     MovesParts σ prm src f pos m
 
-/-- An earlier item keeps its own source move and type through collection.
-The witness uses the original saving phase, without replaying earlier items. -/
+/-- An earlier item keeps its own source move and type until the return ends
+the activation: at the later items, and at every phase past them. The witness
+uses the original saving phase, without replaying earlier items. -/
 def Earlier (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat)
     (r : String) (ty : σ.Ty) : Prop :=
   ∃ j saved, saveIndex prm src f pos saved = some j ∧
-    (phase = 17 ∨ ∃ i, saveIndex prm src f pos phase = some i ∧ j < i) ∧
+    (∀ i, saveIndex prm src f pos phase = some i → j < i) ∧
     ∃ m ∈ heldMoves prm src f pos saved, ∃ x ∈ m.held, r = binderName (listedKey j x.1) pos ∧
       ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty) ∧
       MovesParts σ prm src f pos m
@@ -299,13 +295,8 @@ theorem Want.current {phase : Nat} {ty : σ.Ty} {index : Option Nat} {m : PartMo
     change binderName x.1 [i] = binderName y.1 [j] at key
     have same : i = j := (List.cons.inj (binder_position key)).1
     have now := (idx.resolve_left (Option.some_ne_none _)).symm
-    rcases before with rfl | ⟨k, at_, lt⟩
-    · unfold saveIndex listStage? at now
-      cases hs : stmtAt f.body pos with
-      | none => simp [hs] at now
-      | some _ => simp [hs] at now
-    · have := Option.some.inj (now.symm.trans at_)
-      omega
+    have lt := before i now
+    omega
 
 theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean prm sp src f r ty) (pos : SPos) (phase : Nat) :
     Want prm sp src f pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩

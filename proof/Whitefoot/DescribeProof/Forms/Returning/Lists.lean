@@ -75,8 +75,7 @@ theorem listed_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·
       returningEdges prm src fn ⟨name, pos, 17, caller⟩ s
         (((sp.declared fn.name).map (·.resultTy)).map fun _ =>
           { value := s!"{pos}.0 {"values"}", info := { mayHold := none } })
-        ((((sp.declared fn.name).map (·.resultTy)).toList.map (listing prm sp src fn pos)) ++
-          (listedEndsAt fn pos).map Act.leave) := by
+        (((sp.declared fn.name).map (·.resultTy)).toList.map (listing prm sp src fn pos)) := by
   have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
   have early17 : (leavePhase 0 ≤ 17) = False := eq_false (by decide)
   have twelve : (12 == 4) = false := rfl

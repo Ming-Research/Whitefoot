@@ -859,9 +859,8 @@ private theorem selected_kept {s : Tree} (stands : stmtAt f.body pt.pos = some s
         · exact kept_nil
       · exact kept_nil
     · exact kept_nil
-  · have kind := RootTypes.kind_plain dispatched (by decide) (by decide)
-    exact hReturning (outKind (.inl kind) (.inl (opened 17 at_ (by decide)))) _ _
-      (off_append (off_pairs fun _ _ => nofun) (off_collection reads hf real stands (B.prod.symm.trans kind)))
+  · exact hReturning (outKind (.inl (RootTypes.kind_plain dispatched (by decide) (by decide)))
+      (.inl (opened 17 at_ (by decide)))) _ _ (off_pairs fun _ _ => nofun)
   -- A conditional.
   · have o := opened 0 at_ (by decide)
     obtain ⟨plain, still, none_, full⟩ := aIf dispatched

@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.StateSource
-public import Whitefoot.ListedOperands
 
 /-!
 # The edges of a source's symbolic code
@@ -716,12 +715,13 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | none => []
     | _ => []
   | "return_stmt", 17 =>
-    -- The values of a result list that had an edge each, as one value.
+    -- The values of a result list that had an edge each, as one value. The
+    -- operands its items saved are roots until the activation ends, as its
+    -- bindings are: a return's edges end no scope.
     let values := ((stmtAt f.body pt.pos).map fun s =>
       listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) (s.stmt.kids.filter (·.prod == "expr"))).getD []
-    returning 0 ((resultTy.toList.map fun ty =>
-      .construct (nm0 "values") 0 ((f.results.zip values).map fun (r, v) => (.field r, v)) ty) ++
-      (listedEndsAt f pt.pos).map Act.leave)
+    returning 0 (resultTy.toList.map fun ty =>
+      .construct (nm0 "values") 0 ((f.results.zip values).map fun (r, v) => (.field r, v)) ty)
   | "if_stmt", 0 =>
     match expr? form with
     | some c =>
