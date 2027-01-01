@@ -134,6 +134,77 @@ theorem ReadBody.direct_iff (b : ReadBody Ty) (j : Nat) (evs : List (Ev Ty)) :
   | some pair =>
     obtain ⟨st, ss⟩ := pair
     simp [List.isEmpty_iff]
+    intro _
+    constructor
+    · exact fun empty => ⟨st, ss, ⟨rfl, rfl⟩, empty⟩
+    · rintro ⟨_, _, ⟨rfl, rfl⟩, empty⟩
+      exact empty
+
+private theorem bind_ok {ε α β : Type} {x : Except ε α} {g : α → Except ε β} {b : β}
+    (h : (x >>= g) = .ok b) : ∃ a, x = .ok a ∧ g a = .ok b := by
+  cases x with
+  | error => cases h
+  | ok a => exact ⟨a, rfl, h⟩
+
+private theorem map_error_ok {ε δ α : Type} {x : Except ε α} {f : ε → δ} {a : α}
+    (h : x.mapError f = .ok a) : x = .ok a := by
+  cases x with
+  | error => cases h
+  | ok => exact h
+
+theorem number_life {f : SourceFn} {sig : Body Ty} {pts : Drafts Ty} {m : Made Ty} {b : ReadBody Ty}
+    (numbered : number f sig pts m = .ok b) : b.life = lifeOf b.body := by
+  unfold number at numbered
+  obtain ⟨_, _, nodes⟩ := bind_ok numbered
+  obtain ⟨_, _, result⟩ := bind_ok nodes
+  cases result
+  rfl
+
+/-- The first numbering supplies the release queries selecting direct
+returns. The final pass computes scope anew over the retained points. -/
+theorem readBody_passes {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} {b : ReadBody Ty}
+    (read : readBody inp f place = .ok b) :
+    b.life = lifeOf b.body ∧ ∃ sig pts m kept,
+      readDrafts inp f place = .ok (sig, pts, m) ∧ number f sig pts m = .ok kept ∧
+      kept.life = lifeOf kept.body ∧ number f sig (kept.returnsAtOnce pts) m = .ok b := by
+  unfold readBody at read
+  obtain ⟨⟨sig, pts, m⟩, drafts, numbered⟩ := bind_ok read
+  obtain ⟨kept, first, last⟩ := bind_ok numbered
+  have initial := map_error_ok first
+  have final := map_error_ok last
+  exact ⟨number_life final, sig, pts, m, kept, drafts, initial, number_life initial, final⟩
+
+/-- A release lookup and the ownership analysis use the same numbered
+body, even when the signature table also contains external functions. -/
+theorem readBodies_part {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies Ty}
+    {name : String} {b : ReadBody Ty} (read : readBodies inp place = .ok r)
+    (part : (name, some b) ∈ r.parts) :
+    b.body ∈ r.prog ∧ b.life = lifeOf b.body ∧
+      ∃ f, inp.src.fn? name = some f ∧ readBody inp f place = .ok b := by
+  unfold readBodies at read
+  split at read
+  · cases read
+    obtain ⟨row, found, eq⟩ := List.mem_map.mp part
+    obtain ⟨⟨n, sig⟩, member, rfl⟩ := List.mem_map.mp found
+    dsimp only at eq
+    have sameName : n = name := congrArg Prod.fst eq
+    subst n
+    cases fn : inp.src.fn? name with
+    | none => rw [fn] at eq; cases eq
+    | some f =>
+      cases body : readBody inp f place with
+      | error =>
+        simp [fn, body, Except.toOption] at eq
+      | ok actual =>
+        have sameBody : some actual = some b := by
+          have pair := congrArg Prod.snd eq
+          simpa only [fn, Option.map_some, body, Option.bind_some, Except.toOption] using pair
+        cases Option.some.inj sameBody
+        refine ⟨?_, (readBody_passes body).1, f, rfl, body⟩
+        apply List.mem_map.mpr
+        refine ⟨_, List.mem_map.mpr ⟨(name, sig), member, rfl⟩, ?_⟩
+        simp only [fn, Option.map_some, body]
+  · cases read
 
 def eventScopes (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   let life := lifeOf b
