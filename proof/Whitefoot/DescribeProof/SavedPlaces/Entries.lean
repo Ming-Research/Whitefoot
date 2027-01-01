@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.PassedLocations
+public import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
 public import Whitefoot.DescribeProof.SavedPlaces.Slice
 public import Whitefoot.StateProof.Header.SavedEntries
 
@@ -24,34 +24,10 @@ variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v w : SValuati
 The path to the map is independent of the key list. -/
 def SelectedNames (S : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name : String) (t : RefTarget) (g : Held) : Prop :=
-  let memo := evalAll σ v S
-  let parent := t.projection.bind (contentIn memo)
   ∃ (p : Place) (keys : Prelude.KeySet) (selectors : List Place) (el view : σ.Ty) (ev : String),
     g = .range p.keyedBase (keys.keys.map p.entry) selectors ∧
     (S.tyOf name).bind σ.referent = some view ∧ σ.entryElement view = some el ∧ σ.element view = some el ∧
-    S.rootVer t.root = some ev ∧ Sourced S v a t g ∧
-    let cs := [contentValue memo ev, ownedOf (rootContent S a t.root)]
-    (∀ q, LandsFrom t.projection (v.place t.root) parent p q →
-      ∀ u, some u ∈ cs → ∃ s, u.at? (q ++ [Layout.slots]) = some (.keyed s)) →
-    NamesSelection S t name (v.place t.root) parent (S.tyOf ev) p el cs
-
-/-- Use the selected map at the argument cut, including the capture of
-an empty key set. The location must be checked in both root contents. -/
-theorem SelectedNames.argument (laws : StateLaws σ) {r ver : String} {t : RefTarget} {g : Held}
-    (names : SelectedNames S v a (S.canon r) t g) (cover : CoversUnder σ S a v)
-    (version : S.rootVer t.root = some ver) (projection : S.projectionOf t.root = t.projection)
-    (read : contentIn (evalAll σ v S) (S.canon r) = some g)
-    (slots : ∀ p (keys : Prelude.KeySet) selectors,
-      g = (Sel.entries p keys).capture selectors →
-      ∀ q, LandsFrom t.projection (v.place t.root) (t.projection.bind (contentIn (evalAll σ v S))) p q →
-        ∀ w, some w ∈ [contentValue (evalAll σ v S) ver, ownedOf (rootContent S a t.root)] →
-          ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)) :
-    Returns.ArgumentLocation S v r t ver := by
-  obtain ⟨p, keys, selectors, el, view, ev, actual, href, viewed, elem, root, _, select⟩ := names
-  obtain rfl : ev = ver := Option.some.inj (root.symm.trans version)
-  exact Returns.ArgumentLocation.of_selection (p := p) (keys := keys) (selectors := selectors)
-    laws cover version (read.trans (congrArg some actual)) (select (slots p keys selectors actual))
-    projection href viewed elem
+    Sourced S v a t g ∧ SelectionOrigin S v a name t p el ev
 
 theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len map set : String} {ty : σ.Ty} {e : Term}
@@ -107,15 +83,15 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨⟨ev, root, names⟩, _⟩ := parent.quiet wf wt.wellFormed quiet output.1
     (after.2.1.trans cover.2.1.symm) has
   rw [projection_same (quiet.formal? _)] at names
-  refine ⟨p, keys, ms ++ ss ++ [r], el, targetTy, ev, rfl, ?_, viewed, elem, root, sourced_run rfl ?_, ?_⟩
+  refine ⟨p, keys, ms ++ ss ++ [r], el, targetTy, ev, rfl, ?_, viewed, elem, sourced_run rfl ?_, ?_⟩
   · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
     exact view
   · refine under_slots (b := p) (way := [Layout.slots]) ?_
     intro z hz
     obtain ⟨k, _, rfl⟩ := List.mem_map.1 (show z ∈ keys.keys.map p.entry from hz)
     exact ⟨Sparse.index k, rfl⟩
-  · intro cs slots
-    refine NamesHeld.selected wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ keyType slots
+  · refine ⟨root, projection_same (quiet.formal? _), mapEntriesAt_there taken.2.2 content,
+      has_of_mem (node?_mem node).1, member, S.canon map, S.canon set, ms, u, rfl, ?_, keyType, names⟩
     rw [tyOf_cases wf wt.wellFormed quiet.adds.nodes (.inl has)]
     exact base
 

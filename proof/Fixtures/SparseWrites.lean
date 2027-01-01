@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
-import Whitefoot.DescribeProof.SavedPlaces.MapTypes
+import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
@@ -25,6 +25,7 @@ open StateProof
 open Addresses
 
 #print axioms SavedInput.NamesHeld.selected_of_bases
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.argument
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms SavedInput.NamesSelection.backedge_placed
 #print axioms DescribeProof.Returns.passedWithin_of_locations
@@ -102,6 +103,13 @@ example (k : Nat) (tail : Path) :
   obtain ⟨s, atSlots⟩ := keyed
   rw [Option.bind_some, atSlots] at parent
   cases parent
+
+/- Even with no keys, the same selectors cannot disguise a change
+of the map's physical place. -/
+example (p q : Place) (different : p ≠ q) (selectors : List Place) :
+    (Sel.entries p {}).capture selectors ≠ (Sel.entries q {}).capture selectors := by
+  intro eq
+  exact different (congrArg RunBase.toPlace (Held.range.inj eq).1)
 
 /-- The empty selection has a capture. A missing argument has neither
 kind of location, even if there would be no entries to enumerate. -/
