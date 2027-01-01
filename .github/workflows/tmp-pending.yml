@@ -1,0 +1,101 @@
+name: tmp-pending
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          perl .github/proof-sources.pl select "$CONFIG" fast
+          cat "$GITHUB_OUTPUT"
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the library
+        working-directory: proof
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          time lake build Fixtures.PendingContributions Fixtures.PendingLaunches Fixtures.PendingEntry Fixtures.PendingNames Fixtures.PendingPaths 2>&1 | grep -v "Replayed\|depends on axioms" | tail -40
+      - name: Find what takes the memory
+        if: always()
+        working-directory: proof
+        run: |
+          ulimit -c 0
+          cat > probe.py <<'PY'
+          import re, subprocess, os, time
+          text = open('Fixtures/PendingApplied.lean').read()
+          text = re.sub(r'#print axioms.*\n', '', text)
+          parts = re.split(r'(?m)^(?=(?:theorem |/-- |/-! |end Member))', text)
+          head, rest = parts[0], parts[1:]
+          def name(c):
+              m = re.match(r'theorem (\S+)', c)
+              return m and m.group(1)
+          # The statement ends at the last `:= by`, `:=` or `where` of the lines before the proof.
+          def statement(c):
+              m = re.search(r'(?m)( := by$| where$| :=$| := by decide \+kernel$| :=\n)', c)
+              return c[:m.start()]
+          def file(only, body):
+              out = [head]
+              for c in rest:
+                  n = name(c)
+                  if n is None or n == only: out.append(body if n else c)
+                  else: out.append(statement(c) + ' := sorry\n\n')
+              return ''.join(out)
+          def run(label, src, opts=(), limit=240):
+              open('probe.lean', 'w').write(src)
+              t = time.time()
+              r = subprocess.run(['sudo', 'systemd-run', '--quiet', '--scope', f'--uid={os.getuid()}', '-p', 'MemoryMax=13G', '-p', 'MemorySwapMax=0',
+                  'env', 'PATH=' + os.environ['PATH'], 'HOME=' + os.environ['HOME'], '/usr/bin/time', '-f', 'PEAK %M KB', 'timeout', str(limit),
+                  'lake', 'env', 'lean', '-j1', *opts, 'probe.lean'], capture_output=True, text=True)
+              out = [l for l in (r.stdout + r.stderr).splitlines() if 'declaration uses' not in l]
+              peak = next((l for l in out if 'PEAK' in l), 'PEAK none')
+              bad = r.returncode != 0 and any(x in r.stdout + r.stderr for x in ('Killed', 'signal', 'out of memory')) or r.returncode in (124, 137)
+              print(f'== {label}: exit {r.returncode}, {time.time() - t:.0f} s, {peak}', flush=True)
+              for l in out[:40]:
+                  if 'PEAK' not in l: print('   ', l[:700], flush=True)
+              return bad
+          for c in rest:
+              n = name(c)
+              if not n: continue
+              bad = run(n, file(n, c), ('-Dprofiler=true', '-Dprofiler.threshold=1000'))
+              if not bad: continue
+              run(n + ' without the kernel', file(n, c), ('-Ddebug.skipKernelTC=true',))
+              lines = c.rstrip().split('\n')
+              if ' := by' not in c: continue
+              stops = [i for i, l in enumerate(lines) if i > 0 and re.match(r'  [a-z]', l)]
+              lo, hi = 0, len(stops)
+              # With `stop` before tactic `stops[lo]` it passes; find the first tactic that does not.
+              while hi - lo > 1:
+                  mid = (lo + hi) // 2
+                  at = stops[mid]
+                  if run(f'{n} up to line {at}', file(n, '\n'.join(lines[:at] + ['  stop'] + lines[at:]) + '\n\n'), limit=150): hi = mid
+                  else: lo = mid
+              print('== the tactic at fault:', lines[stops[lo]][:300], flush=True)
+          PY
+          python3 probe.py
