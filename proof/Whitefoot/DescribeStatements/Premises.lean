@@ -535,6 +535,13 @@ def FrozenUnread {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
       RunningFrame c env m s st f → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
         ReferencesOrdinary store ∧ ∀ a ∈ RowEvent.accesses evs, a.place.root.isFrozen = false
 
+/-- The last reference the trace records for each binding selects, and depends
+on, no place of a frozen value. A binding the store no longer holds still has
+its record, so `FrozenUnread` does not say this. #2279 removes both premises. -/
+def RecordsOrdinary {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ (r : Root) (i : Nat) (ts : List Place) (b : RefSupport),
+    lastBind m.trace r = some (i, ts, b) → ExitFacts.rootsOf ts b (·.isFrozen = false)
+
 /-- What each piece takes of a program (`SitePremises`), and that no execution
 of it launches a parallel group (`unlaunched`). The pieces read a running frame
 in its own activation, at a point that saves no caller. A member's frame is
@@ -548,6 +555,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   unlaunched : LaunchesNone (R.started src start received) env
   frozenArguments : RaceFreeRuns (R.started src start received) env → FrozenArgumentsLocated R src env start received
   frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
+  recordsOrdinary : RaceFreeRuns (R.started src start received) env →
+    RecordsOrdinary (P := SourcePt) (R.started src start received) env
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. The members that run are

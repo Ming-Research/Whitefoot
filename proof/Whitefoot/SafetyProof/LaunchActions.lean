@@ -74,7 +74,7 @@ theorem attemptedCapture {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf 
               bs[captureSlot act bs acc n]? = some b) :
     b.matchesRecord c.tc val entry act ts base = true := by
   simp only [attemptRealizes, Bool.and_eq_true] at attempt
-  exact prefixMatchAt attempt.1.1.1 record atSlot
+  exact prefixMatchAt attempt.1.1.1.1 record atSlot
 
 omit [DecidableEq Ty] in
 theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}

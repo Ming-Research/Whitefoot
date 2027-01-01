@@ -28,7 +28,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {ctl : Control SourcePt} {roots : List String} {dst : SourcePt}
 
 private theorem holding_after (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
-    (leads : Leads [] roots dst ctl)
+    (leads : FormsProof.Leads [] roots dst ctl)
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     st.holding = strand.holding := by
   obtain ⟨sid, _, _, _, _, _, _, raw, rfl⟩ := row_step row.ready row.running row.row step
@@ -65,7 +65,7 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
     (ex : Execution (R.started src start received) env (m :: prior))
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
-    (leads : Leads [] roots dst ctl)
+    (leads : FormsProof.Leads [] roots dst ctl)
     (sub : (n :: made :: earlier) <:+ (m :: prior))
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     f.point = dst ∧ SameOn (Readable id s strand.holding) (n.store.emptied st.owedPlaces) m.store := by
@@ -120,7 +120,7 @@ theorem operation_slots_since {w : Witness R} {permits : HostPermits}
     (ex : Execution (R.started src start received) env (m :: prior))
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
-    (leads : Leads [] roots dst ctl)
+    (leads : FormsProof.Leads [] roots dst ctl)
     (sub : (n :: made :: earlier) <:+ (m :: prior))
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     f.point = dst ∧ ∀ name, m.store.get? (Place.binding f.readAct name) =

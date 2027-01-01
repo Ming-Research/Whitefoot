@@ -43,9 +43,9 @@ private theorem named_result {Ty : Type} {b : Body Ty} {u : Store} {a : ActId} {
     obtain ⟨r, sel⟩ := selects_some ht
     have root : u.root? (.binding a (hiddenName s!"ret{i}" pos)) = some v :=
       (Store.get?_root _ _).symm.trans got
-    rcases names _ r ⟨v, ts, root, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩
+    rcases names _ r ⟨v, ts, root, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, _, eq⟩
     · exact (own t decl).elim
-    · exact (ret_ne_entry pos i y eq).elim
+    · exact (ret_ne_entry pos i y.1 eq).elim
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 

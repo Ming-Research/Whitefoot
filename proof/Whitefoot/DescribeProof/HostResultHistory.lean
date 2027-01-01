@@ -101,7 +101,8 @@ theorem host_bound_readable {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain rfl := Option.some.inj (found.symm.trans row.running)
   have near := BoundRoots.of_frame (R := w.realized src env start received) source live found mode
     g (by rw [frames]; exact List.mem_cons_self) x i ts b bound
-  refine readable_of_accessible (ord := .machine) mine q.root (mem.elim (near.1 q) (near.2 q)) ?_
+  have plain := h.recordsOrdinary free made reach _ i ts b bound
+  refine readable_of_accessible (ord := .machine) mine q.root (mem.elim (plain.1 q) (plain.2 q)) (mem.elim (near.1 q) (near.2 q)) ?_
   cases root : q.root with
   | state o =>
     exact BoundStates.held_running (R := w.realized src env start received) source BoundStates.bound live

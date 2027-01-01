@@ -409,7 +409,7 @@ theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
       exact fun _ written => entry_writes_readonly (c := i.code) rows found a.names a.copies
         meets readonly (observed sig named) written
     · exact direct
-  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys,
+  exact ⟨⟨a.names, a.copies, a.selections, a.values, a.apart⟩, a.keys,
     fun q written => (safe q written).1, fun q written => (safe q written).2⟩
 
 end Entry

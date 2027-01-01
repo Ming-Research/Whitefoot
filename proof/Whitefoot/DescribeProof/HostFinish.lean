@@ -92,7 +92,7 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
         f.readAct x u get q mem
       have obj := ready_held h free current ready found x u get ok q mem
       rw [holding] at obj
-      exact includeRef x u get q mem (readable_of_accessible mine q.root near obj))
+      exact includeRef x u get q mem (readable_of_accessible (ord := .machine) mine q.root near.2 near.1 obj))
   have leave : ∀ {xs : List (Act (R.setting src))}, (∀ a ∈ xs, a ∈ taken ++ late) → Formed.AllLeave xs := by
     intro xs sub a mem
     obtain ⟨_, _, eq, _⟩ := each a (sub a mem)

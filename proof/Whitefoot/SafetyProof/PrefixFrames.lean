@@ -77,6 +77,10 @@ theorem Done.checkedFrame
         stackRootTy (R.bodies i.src) d.nodes (readFrames d.nodes st.frames), f.readAct, control.pendingDest,
         nodeAccesses (keyWidths (d.ownVal (ms n) f)) c input node.evs⟩ (viewNames (ms n).running) ok
         (homeIn f.point.inside f.act) (ms n).store now past a)
+    (crossings : completedCrossings c (d.ownVal (ms n) f) (i.sourceStore (ms n))
+      (u.storeBefore st.reach f.point (i.sourceStore (ms n))) f.readAct
+      (RowEvent.accesses (es.map (RowEvent.renamed (viewNames (ms n).running))))
+      (nodeAccesses (keyWidths (d.ownVal (ms n) f)) c input node.evs) none = true)
     (claims : ((es.map (RowEvent.renamed (viewNames (ms n).running))).all fun
       | .access a value => !a.claim || ((value.bind Held.targets).isNone &&
           !node.evs.any (fun e => e.boundRefs.any fun x => a.place == Place.binding f.readAct x))
@@ -93,7 +97,7 @@ theorem Done.checkedFrame
   have facts := answers.frameFacts turn point views covers
   exact turn.frame (tc := R.cells i.src) (pr := R.answers i.src) (prog := R.bodies i.src)
     (nodes := d.nodes) (val := d.ownVal) pair stack point at_ ran count sourceRun read
-    (fun _ _ _ => each facts) claims matchesCtl leaves sources
+    (fun _ _ _ => each facts) crossings claims matchesCtl leaves sources
 
 #print axioms Done.frameFacts
 #print axioms Done.checkedFrame

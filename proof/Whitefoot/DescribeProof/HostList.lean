@@ -281,7 +281,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     have obj := ready_held h free current ready found x u get ok q member
     rw [holding] at obj
     have plain := (BoundRoots.reached_plain h free current).store (.binding f.readAct x) u get q member
-    exact ⟨readable_of_accessible mine q.root near obj, fun eq => list_name_reserved i (plain.named f.readAct _ eq)⟩
+    exact ⟨readable_of_accessible (ord := .machine) mine q.root near.2 near.1 obj, fun eq => list_name_reserved i (plain.named f.readAct _ eq)⟩
   · intro val hv _
     exact delivered_list_slots h known row.own stage (by rw [frame, resumes]) live source listed at_ typed
       here old written took hv

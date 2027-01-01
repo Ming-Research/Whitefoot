@@ -1628,7 +1628,7 @@ private def input (full : Bool) : EntryStart :=
 private def lastWrite := Probe.Calls.ent .writes "w" [.part .last]
 
 private def boundary : Boundary Ty RelClause :=
-  ⟨[⟨"w", .ref, window⟩], [.u64], [lastWrite], false, [], [], false⟩
+  ⟨[⟨"w", .ref, window⟩], [.u64], [lastWrite], false, [], [], false, false⟩
 
 -- Returning the literal has no reference accesses at any node.
 private def literalReturn : BodyView Ty :=
@@ -1865,7 +1865,7 @@ open Probe.Calls in
 private def boundary : Boundary Ty RelClause :=
   ⟨[⟨"cell", .ref, ty⟩], [.u64],
     [ent .reads "cell" [], ent .writes "cell" [.payload "Some" "value"]],
-    false, [], [], false⟩
+    false, [], [], false, false⟩
 
 private def view : BodyView Ty :=
   { nodes := [.other, .other, .other, .other], statements := [0, 1, 2, 3],

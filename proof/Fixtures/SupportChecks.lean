@@ -213,10 +213,19 @@ theorem cutRowsB_sound {α : Type} {st : State σ} {a : ArrivalAt σ} {body : Bo
 section Support
 variable [DecidableEq σ.Ty]
 
+/-- The written entries are apart from the others, and none is in a frozen value. -/
+def rowsSeparate {α : Type} (s : Store) (body : Body α) (id : ActId) : Bool :=
+  rowsApartHeld s body id && (writeEntryPlaces s body id).all fun q => !q.root.isFrozen
+
+theorem rowsSeparate_sound {α : Type} {s : Store} {body : Body α} {id : ActId}
+    (h : rowsSeparate s body id = true) : ParameterWritesApart s body id := by
+  obtain ⟨apart, plain⟩ := Bool.and_eq_true_iff.1 h
+  exact parameterWritesApart apart fun q hq => by simpa using List.all_eq_true.1 plain q hq
+
 /-- `ActsSupport`, beside the separation of the roots. -/
 def supportB {α : Type} (history : HistoryOf σ) (later : SValuation) (body : Body α) (id : ActId) (st : State σ)
     (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) : Bool :=
-  rowsApartHeld a.entry body id &&
+  rowsSeparate a.entry body id &&
     match splitWrite acts with
     | none => true
     | some (pre, act, post) => pre.all still && (post.all (fun x => !x.writes) &&
@@ -230,7 +239,7 @@ theorem supportB_sound {α : Type} (constants : ∀ x, σ.constant x = none) (la
     ActsSupport body.row id st acts a prior := by
   unfold supportB at h
   obtain ⟨apart, h⟩ := Bool.and_eq_true_iff.1 h
-  refine ⟨separate, α, body, a.entry, rfl, parameterWritesApart apart, ?_⟩
+  refine ⟨separate, α, body, a.entry, rfl, rowsSeparate_sound apart, ?_⟩
   intro pre act post eq writes c d inputs earlier x batch given fresh cover _ _ _ _
   cases found : splitWrite acts with
   | none =>
@@ -254,16 +263,16 @@ theorem supportB_sound {α : Type} (constants : ∀ x, σ.constant x = none) (la
 
 theorem support_rows {α : Type} {history : HistoryOf σ} {later : SValuation} {body : Body α} {id : ActId} {st : State σ}
     {acts : List (Act σ)} {a : ArrivalAt σ} {v : SValuation} (h : supportB history later body id st acts a v = true) :
-    rowsApartHeld a.entry body id = true :=
+    rowsSeparate a.entry body id = true :=
   (Bool.and_eq_true_iff.1 h).1
 
 end Support
 
 /-- Acts of which none writes need the separation alone. -/
 theorem quiet_support {α : Type} {body : Body α} {id : ActId} {st : State σ} {acts : List (Act σ)} {a : ArrivalAt σ}
-    {prior : SValuation → Prop} (separate : Separate st a) (apart : rowsApartHeld a.entry body id = true)
+    {prior : SValuation → Prop} (separate : Separate st a) (apart : rowsSeparate a.entry body id = true)
     (quiet : (splitWrite acts).isNone = true) : ActsSupport body.row id st acts a prior := by
-  refine ⟨separate, α, body, a.entry, rfl, parameterWritesApart apart, ?_⟩
+  refine ⟨separate, α, body, a.entry, rfl, rowsSeparate_sound apart, ?_⟩
   intro pre act post eq writes
   have no := splitWrite_none (Option.isNone_iff_eq_none.1 quiet) act
     (eq ▸ List.mem_append_right _ List.mem_cons_self)

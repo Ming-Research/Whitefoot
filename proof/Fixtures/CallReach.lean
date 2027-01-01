@@ -341,7 +341,7 @@ example : ¬ CoversApart (fun _ => True) (boundary .last) point (atIndex 0) shar
     (v := false) (t := "Slots<u64>") (part := .last) (w := w) (k := 1) (p := slot 0) h
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part .last], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) trivial trivial rfl ⟨rfl, rfl⟩
+    (by decide) trivial trivial rfl rfl ⟨rfl, rfl⟩
     (by intro a ha; obtain rfl := List.mem_singleton.mp ha; rfl)
     ⟨rfl, rfl⟩ rfl (by decide +kernel)
 
@@ -354,7 +354,7 @@ example (apart : CoversApart (fun _ => True) (boundary .filled) point (atIndex 0
     (head := 0) (cap := 4) apart
     ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part .filled], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) trivial trivial rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
+    (by decide) trivial trivial rfl rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
     (by simp [PlainSteps]) rfl rfl rfl (by decide)
 
 /-- A change of length from two to three at the disputed index
@@ -425,7 +425,7 @@ example (part : WinPart) (last : part.holdsLast = true) :
     (part := part) (w := w) (n := 2) (head := 0) (cap := 4) apart
     ⟨par "x" [.range "zero" "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
     ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
-    (by decide) trivial trivial last ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl rfl (by decide)
+    (by decide) trivial trivial last rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl rfl (by decide)
     (by decide +kernel) (by decide +kernel)
   exact Nat.not_succ_le_zero 1 out
 

@@ -375,7 +375,7 @@ theorem noEntries_requires_wrapper (F : Reading prog c r env ms p t n s x a)
   obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
     row
   obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
-  obtain ⟨_, selected, _⟩ := entry_root E cov
+  obtain ⟨_, selected, _⟩ := entry_root E passed.unfrozen cov
   simp [rootSel, no_saved empty en.root] at selected
 
 #print axioms noEntries_requires_wrapper

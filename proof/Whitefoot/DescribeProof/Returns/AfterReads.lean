@@ -82,11 +82,12 @@ theorem removed_prefix {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     (apart : CoversApart ok self o val s act)
     (cx : o.CoverAt self v x xs) (cy : o.CoverAt self true y (ys ++ [.part t part]))
     (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (unfrozen : w.root.isFrozen = false)
     (base : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (plain : PlainSteps (xs.take k))
     (at_ : (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val s act (.one p))
     (below : w.covers p = true) (strict : p ≠ w) : False := by
-  have out := (apart.removed v true x y xs ys t part cx cy ne kx ky (by simp) last w base).1
+  have out := (apart.removed v true x y xs ys t part cx cy ne kx ky (by simp) last w unfrozen base).1
     k (.one p) plain at_
   exact strict (out.1 below)
 
@@ -101,6 +102,7 @@ theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
     (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
     (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
@@ -120,7 +122,7 @@ theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   have stands := CallProof.stands_of_steps (act := act) no root (CallProof.append_from steps tailStep)
   have cut : (xs ++ a :: rest).take (xs ++ [a]).length = xs ++ [a] := by
     rw [show xs ++ a :: rest = (xs ++ [a]) ++ rest by simp, List.take_left]
-  refine removed_prefix (k := (xs ++ [a]).length) (p := w.below path) apart cx cy ne kx ky last right ?_ ?_ ?_ ?_
+  refine removed_prefix (k := (xs ++ [a]).length) (p := w.below path) apart cx cy ne kx ky last unfrozen right ?_ ?_ ?_ ?_
   · rw [cut]
     intro b hb
     rcases List.mem_append.mp hb with h | h
@@ -144,6 +146,7 @@ theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
     (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
     (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (unfrozen : w.root.isFrozen = false)
     (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
     (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
     (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
@@ -174,7 +177,8 @@ theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   have found (l h : Nat) (lo' : l ≤ i) (hi' : i < h) : p ∈ slots (offsets l h) :=
     List.mem_map.mpr ⟨i, mem_offsets.mpr ⟨lo', hi'⟩, rfl⟩
   have overlap := sep.beside.1 p (found (val lo) (min (val hi) n) lower (by omega)) p (found 0 n (Nat.zero_le _) inside)
-  exact Bool.false_ne_true (overlap.symm.trans (meets (ov_covers_refl p) (ov_covers_refl p)))
+  exact Bool.false_ne_true ((ov_unfrozen (show p.root.isFrozen = false from unfrozen) overlap).symm.trans
+    (meets (ov_covers_refl p) (ov_covers_refl p)))
 
 open RegionReads in
 /-- Every non-final step of an observed path traverses storage. The
@@ -244,7 +248,7 @@ theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   · rw [admission_at_length old, admission_at_length now, eq]
   · obtain ⟨apart, last⟩ := shrink down
     have out := removal_excludes_index (xs := xs) (ys := ys) (rest := rest) (baseTy := baseTy)
-      (i := i) apart cx cy ne trivial trivial last left right plain storage desc len fit
+      (i := i) apart cx cy ne trivial trivial last unfrozen left right plain storage desc len fit
     rw [admission_at_length old, admission_at_length now]
     apply Bool.eq_iff_iff.mpr
     simp only [decide_eq_true_eq]
@@ -277,7 +281,7 @@ theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   · rw [admission_at_length old, admission_at_length now, eq]
   · obtain ⟨apart, last⟩ := shrink down
     have out := removal_excludes_range (xs := xs) (ys := ys) (lo := lo) (hi := hi) apart cx cy
-      ne trivial trivial last left right storage desc fit lower upper
+      ne trivial trivial last unfrozen left right storage desc fit lower upper
     rw [admission_at_length old, admission_at_length now]
     apply Bool.eq_iff_iff.mpr
     simp only [decide_eq_true_eq]

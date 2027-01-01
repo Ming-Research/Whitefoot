@@ -152,7 +152,9 @@ theorem delivery_readable (h : DescribePremises w permits src env start received
   have ids := ExitHistory.frame_ids real live (List.mem_of_find?_eq_some row.running) g
     (by rw [stack]; exact List.mem_cons_self)
   intro p listed
-  have read := OtherRoots.readable_of
+  have owned := (h.runsAt free reach).owned
+  have unfrozen := FrozenSteps.call_unfrozen owned.1 owned.2 (Realized.run_running.mpr run) stack row.row p listed
+  have read := OtherRoots.readable_of unfrozen
     (StackOrder.hostPlaces real (Realized.run_running.mpr run) row.row p listed)
     (StateHeld.host_held atomicStackHolds real (Realized.run_running.mpr run) stack row.row p listed) ids
   rw [ExitOthers.strand_id row.running] at read

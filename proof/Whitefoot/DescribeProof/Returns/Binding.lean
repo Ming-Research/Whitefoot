@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.EntryReturnStatements
+public import Whitefoot.StateProof.EntryApart
 
 /-!
 # Separation for continuation writes to ordinary bindings
@@ -82,7 +83,7 @@ theorem ordinary_writeback (laws : StateLaws σ) (cov : CoversUnder σ st a v)
       obtain ⟨ps, hps, member⟩ := List.mem_flatten.mp hy
       exact parts.typed ps hps y member
     · intro y _ _ z hz
-      obtain ⟨e, he, eq⟩ := physical_root hz
+      obtain ⟨e, he, eq⟩ := StateProof.EntryApart.physical_root hz
       refine Spared.of_apart (apart_of_root ?_)
       rw [eq, (ov_covers_iff.mp (held_covered parts.held e he)).1]
       exact ne

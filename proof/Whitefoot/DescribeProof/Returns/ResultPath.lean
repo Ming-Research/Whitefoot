@@ -85,7 +85,7 @@ private theorem single_pending {P : Type} {dest : Place} {ctl : Control P}
   | host _ _ _ d _ _ =>
     change d = dest at single
     subst d
-    exact List.mem_singleton_self d
+    exact List.mem_singleton_self dest
   | _ => cases single
 
 /-- The node and its execution determine the result and its enclosing

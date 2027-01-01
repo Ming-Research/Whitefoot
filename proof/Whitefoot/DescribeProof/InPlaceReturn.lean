@@ -264,7 +264,7 @@ theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {
     (row : CallRow R source prior s f.readAct made earlier g strand store events ctl)
     {s0 : Tree} {initial : State (R.setting source)} {inputs : SValuation → Prop}
     (here : Here R source made earlier s g strand fn s0 initial inputs)
-    {roots : List String} {dst : SourcePt} (leads : Leads [] roots dst ctl)
+    {roots : List String} {dst : SourcePt} (leads : FormsProof.Leads [] roots dst ctl)
     (sub : (n :: made :: earlier) <:+ (m :: prior))
     (step : stepBy (R.started source start received) env made s = some n)
     (found : n.strand? s = some st)

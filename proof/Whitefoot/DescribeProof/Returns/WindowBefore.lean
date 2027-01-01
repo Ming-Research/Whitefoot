@@ -26,7 +26,7 @@ theorem window_values {R : Reader} {src : SourceProgram} {w : Witness R} {permit
   obtain ⟨g, hg, name, body, row, _, _, _⟩ := b.observation_start h covered free so given
   have targets : EarlierTargets R src g body := fun _ _ _ run point _ _ _ _ _ _ _ into state taken =>
     row.run_windowCuts h.static hg run point into state taken
-  have past := (b.auxiliary_at_arguments h covered free so hg name row targets given cover).2.2
+  have past := (b.auxiliary_at_arguments h covered free so hg name row targets given cover).2
   have cuts := row.windowCuts h.static hg b.at_.traced name b.at_.into b.at_.state b.at_.taken v given cover
   exact windows_before h.laws (b.observation_roots h).2 cover (auxiliary_standard past)
     (observations_match (a := b.a1) (cuts := standardCuts body.row) (fun _ _ mem _ _ _ _ => mem))

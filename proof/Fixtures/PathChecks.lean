@@ -339,7 +339,7 @@ private theorem header_stands (rules : CodeRules c derive) {t enter input : Stat
     exact ⟨same, _, e, eacts, h, est, into, atE, List.mem_cons_self⟩
 
 theorem actsFrom_rows {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {v d : SValuation}
-    (h : actsFrom history later body id st acts a v = some (b, d)) : rowsApartHeld a.entry body id = true := by
+    (h : actsFrom history later body id st acts a v = some (b, d)) : rowsSeparate a.entry body id = true := by
   unfold actsFrom at h
   split at h
   · rename_i ok
@@ -590,7 +590,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
               rw [into] at into'
               cases into'
               refine ⟨support, fun u _ _ _ _ _ => ⟨no_formal_cuts none_, quiet_support apartCont ?_ quiet⟩⟩
-              show rowsApartHeld a1.entry body id = true
+              show rowsSeparate a1.entry body id = true
               rw [show a1.entry = z.arrival.entry from same.1]
               exact actsFrom_rows run)
             fun _ no => absurd no List.not_mem_nil

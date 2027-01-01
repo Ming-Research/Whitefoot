@@ -168,14 +168,22 @@ theorem finalRange (old : Valuation) (s : Store) (rt : Root → Option T) (act :
     · exact ⟨.binding "xs", [.range], 0, rfl⟩
     · obtain rfl := List.mem_singleton.mp last
       exact ⟨.binding "xs", [.range], 1, rfl⟩
-  obtain ⟨v, carry, layout⟩ := CaptureArrival.terminal_captures cells a old s rt act 2 ["r"]
-    unique named (by
+  have plain : ∀ g ∈ a.holders, ∀ l ∈ g.targets, l.handlePart = none := by
+    intro g hg l hl
+    have eq : g = reboundRange := List.mem_singleton.mp hg
+    subst g
+    have path : l = .path HeaderIdentity.range := List.mem_singleton.mp hl
+    subst l
+    rfl
+  obtain ⟨v, carry, layout⟩ := CaptureArrival.terminal_captures cells ({} : Body T) a old s rt act 2 ["r"]
+    unique plain named (by
       intro _ _ g hg fixed
       have eq : g = reboundRange := List.mem_singleton.mp hg
       subst g
       exact (fixed List.mem_cons_self).elim)
   exact ⟨v, (carry reboundRange List.mem_cons_self rfl).1 List.mem_cons_self selected,
-    layout reboundRange List.mem_cons_self rfl List.mem_cons_self located⟩
+    (layout reboundRange List.mem_cons_self rfl List.mem_cons_self).1
+      (by rw [show ({} : Body T).isRef reboundRange.name = false from rfl, Bool.and_false]) located⟩
 
 -- Distinct witnesses for the two premises on one empty range.
 #guard holderSelected cells (ArrivalValues.emptyAt 0) ArrivalValues.emptyStore

@@ -57,7 +57,7 @@ def HostReferencesFormed {R : Reader} (w : Witness R) (src : SourceProgram) (env
       ∀ (k : Nat) u, (params.map (·.held))[k]? = some u → u.targets.isSome = true →
         ∃ i p, k = i + callOffset e ∧ (CallAccess.callActuals e)[i]? = some (.ref p) ∧
           u.sel? = resolveFormation r.context (r.R.val r.m r.f) r.store r.f.act [] p ∧
-          u.selectors = pathSelectors r.store r.f.act (fun _ => none) p
+          u.selectors = formedSelectors r.context.tc r.context.body (r.R.val r.m r.f) r.store r.f.act p
 
 /-- A reference is its selection and the key sets it was taken with. -/
 theorem held_of_selection {u v : Held} (ref : u.targets.isSome = true) (sel : u.sel? = v.sel?)
@@ -88,7 +88,7 @@ theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSet
     (formed : ∀ (k : Nat) u, (params.map (·.held))[k]? = some u → u.targets.isSome = true →
       ∃ i p, k = i + callOffset call.e ∧ (CallAccess.callActuals call.e)[i]? = some (.ref p) ∧
         u.sel? = resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p ∧
-        u.selectors = pathSelectors d.store d.f.act (fun _ => none) p) : HostReferencesAt params call.hs := by
+        u.selectors = formedSelectors d.context.tc d.context.body (d.R.val d.m d.f) d.store d.f.act p) : HostReferencesAt params call.hs := by
   intro k u at_ ref
   obtain ⟨i, p, rfl, actual, sel, keys⟩ := formed k u at_ ref
   have typed := call.check.typed

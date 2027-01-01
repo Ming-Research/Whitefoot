@@ -430,6 +430,7 @@ theorem run_rowsKeepHandleTypes (free : R.MemberFree) (keeps : RowsKeepHandleTyp
   fun m s st f fn j c a node store evs ctl running at_ inBody ran =>
     keeps m s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran
 
+omit [DecidableEq Ty] in
 theorem run_prefixHandleOrigins (free : R.MemberFree) (keeps : ∀ m, PrefixHandleOrigins R m) :
     R.run.PrefixHandleOrigins := by
   intro m s st f run n u cut q o t head

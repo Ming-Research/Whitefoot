@@ -43,23 +43,44 @@ private theorem renamed_root {names : Root → Root} {ok : Root → Prop} {x : S
       · exact each hz
 
 /-- An operand that starts at a given name covers only places of the binding
-the name was given for, where resolved paths go through no reference. -/
-theorem named_root (plain : ∀ fn i a l, (r.states fn i).resolve a = some l → l.known.hasDeref = false)
+the name was given for, where resolved paths go through no reference and no
+handle. -/
+theorem named_root (plain : ∀ fn i a l, (r.states fn i).resolve a = some l → l.known.hasDeref = false ∧ .content ∉ l.known.steps)
     (h : NamedOperand c r env ms j g name d a) : a.place.root = .binding d name := by
   obtain ⟨_, names, mapped, fn, k, raw, _, steps, l, resolved, path, sel, select, z, mem, covers⟩ := h
-  have nd : .deref ∉ steps := (deref_of (p := ⟨.binding name, steps⟩)).mp (plain _ _ _ _ resolved)
-  have shape : ∃ ss, l = .path ⟨.binding name, ss⟩ ∧ .deref ∉ ss := by
+  have nd : .deref ∉ steps := (deref_of (p := ⟨.binding name, steps⟩)).mp (plain _ _ _ _ resolved).1
+  have nc : .content ∉ steps := (plain _ _ _ _ resolved).2
+  have shape : ∃ ss, l = .path ⟨.binding name, ss⟩ ∧ .deref ∉ ss ∧ .content ∉ ss := by
     rcases path with rfl | ⟨_, word⟩
-    · exact ⟨steps, rfl, nd⟩
+    · exact ⟨steps, rfl, nd, nc⟩
     · obtain ⟨ss, hit, rfl⟩ := List.mem_map.mp word
       obtain ⟨_, _, _, _, _, rfl⟩ := ViewsProof.mem_positionSteps.mp hit
-      refine ⟨_, rfl, fun found => ?_⟩
-      rcases List.mem_append.mp found with left | right
-      · exact nd (List.mem_of_mem_take left)
-      · cases List.mem_singleton.mp right
-  obtain ⟨ss, rfl, none_⟩ := shape
+      refine ⟨_, rfl, fun found => ?_, fun found => ?_⟩
+      · rcases List.mem_append.mp found with left | right
+        · exact nd (List.mem_of_mem_take left)
+        · cases List.mem_singleton.mp right
+      · rcases List.mem_append.mp found with left | right
+        · exact nc (List.mem_of_mem_take left)
+        · cases List.mem_singleton.mp right
+  obtain ⟨ss, rfl, none_, here⟩ := shape
+  have closed : .content ∉ stepsDuringCall ss := by
+    rcases during_cases ss with ⟨_, e⟩ | ⟨as, b, eq, e⟩
+    · rw [e]
+      exact List.not_mem_nil
+    · rw [e]
+      intro mem
+      refine here ?_
+      rw [eq]
+      rcases List.mem_append.mp mem with mem | mem
+      · exact List.mem_append_left _ mem
+      · refine List.mem_append_right _ (List.mem_singleton.mpr ?_)
+        have mem := List.mem_singleton.mp mem
+        cases b <;> first
+          | rfl
+          | cases mem
   have under : sel.RootsIn fun R => R = .binding g.act name := by
     refine fold_roots (z := .one (Place.binding g.act name)) ?_ (deref_during none_) select
+      (fun mem => absurd mem closed)
     refine ⟨fun q hq => ?_, fun b hb => by cases hb⟩
     cases List.mem_singleton.mp hq
     rfl
@@ -81,7 +102,7 @@ def ungiven (start : Store) (A : ActId) (q : Place) : Bool :=
 
 /-- Without that input the former evidence does not exist, whatever realizes
 the program. -/
-theorem namedAlone_fails (plain : ∀ fn i a l, (r.states fn i).resolve a = some l → l.known.hasDeref = false)
+theorem namedAlone_fails (plain : ∀ fn i a l, (r.states fn i).resolve a = some l → l.known.hasDeref = false ∧ .content ∉ l.known.steps)
     (ok : ungiven (ms (j + 1)).store A a.place = true) : ¬ NamedAlone c r env ms j g A a := by
   rintro ⟨name, d, installed, operand⟩
   unfold ungiven at ok

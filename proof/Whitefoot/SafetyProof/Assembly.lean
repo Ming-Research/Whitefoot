@@ -206,6 +206,7 @@ structure Effects : Prop where
   starts : RaceFreeRuns i.code i.env → StartsWalkTheirType (i.real d)
   edges : RaceFreeRuns i.code i.env → EdgeInputs (i.real d)
   waits : ∃ waits, WaitsFormed waits (R.bodies i.src)
+  frozen : RaceFreeRuns i.code i.env → LaunchesNone i.code i.env → FrozenValuesFit (i.real d)
   types : RaceFreeRuns i.code i.env → RowsKeepHandleTypes (i.real d)
   literals : literalsWithoutHandles (R.bodies i.src) = true
 
@@ -412,6 +413,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       starts := a.starts
       edges := a.edges
       waits := a.waits
+      frozen := a.frozen
       types := a.types
       literals := a.literals }
     calls := ⟨fun free => ⟨s.nodes, r.destinations free, r.arguments free⟩, s.structural, s.members, s.cells⟩
@@ -602,7 +604,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
     have read := p.guard i w h free launched mode m s st f fs o hd seen next fn j c a node
       ⟨reach, limit⟩ live lookup active pending frames atomic words others point found begins q k acc ok
     simp only [guardRealizes] at ok
-    obtain ⟨sa, index, matched⟩ := any_witness ok
+    obtain ⟨sa, index, matched⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
     refine ⟨sa, index, ?_, read sa index⟩
     intro write
     have kind := (matched_kind (Bool.and_eq_true_iff.mp matched).1).1

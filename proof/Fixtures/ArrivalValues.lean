@@ -266,7 +266,7 @@ namespace Combining
 
 def picked : String → Option (Loc String)
   | "r" => some (.path ⟨.binding "xs", [.range "Array<u64>" 0 1]⟩)
-  | "c" => some (.cover ⟨.binding "xs", [.index "Array<u64>" 2]⟩ (0, "c") [] false)
+  | "c" => some (.cover ⟨.binding "xs", [.index "Array<u64>" 2]⟩ (0, "c") [] ⟨false, false⟩)
   | "d" => some (.path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩)
   | _ => none
 
