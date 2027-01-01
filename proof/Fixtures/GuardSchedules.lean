@@ -90,7 +90,13 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   let resumed ← stepBy c env (returning.setStrand suspended) []
   let caller ← resumed.strand? []
   guard (caller.windows == prior)
-  stepBy c env returning []
+  let result ← stepBy c env returning []
+  let accesses := (result.trace.toList.drop returning.trace.size).filterMap fun e =>
+    match e.kind with
+    | .access x => if x.place == v ([], 0) "ready" then some x.kind else none
+    | _ => none
+  guard (accesses == if returning.record then [.write, .read, .consume] else [])
+  pure result
 
 -- Run cleanup through the last pending release, allowing no extra steps
 -- once the writer has returned or the execution has ended.
