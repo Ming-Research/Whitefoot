@@ -64,18 +64,16 @@ theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowP
     I.Lawful := by
   exact ReadProgram.programLawful g src prm (concretePlain g src prm)
 
-open ReadProgram in
-theorem readerLawful {g : Given} {src : SourceProgram} {std : Modules.DirId}
-    (ok : (reader g std).Accepts src) : (project g src).input.Lawful := by
-  have names := acceptedNames ok
-  obtain ⟨built,outer,_⟩ := parallelSource (projected ok).1
-  unfold Parallel.input at names ⊢
+theorem readerLawful {g : ReadProgram.Given} {src : SourceProgram} {std : Modules.DirId}
+    (ok : (ReadProgram.reader g std).Accepts src) : (ReadProgram.project g src).input.Lawful := by
+  have names := ReadProgram.acceptedNames ok
+  obtain ⟨built,outer,_⟩ := ReadProgram.parallelSource (ReadProgram.projected ok).1
+  unfold ReadProgram.Parallel.input at names ⊢
   rw [outer,built] at names ⊢
   exact concreteLawful g src _ names.variantNames names.fieldNames
 
-open ReadProgram in
-theorem readerStateLaws {g : Given} {src : SourceProgram} {std : Modules.DirId}
-    (ok : (reader g std).Accepts src) : StateLaws ((reader g std).setting src) :=
+theorem readerStateLaws {g : ReadProgram.Given} {src : SourceProgram} {std : Modules.DirId}
+    (ok : (ReadProgram.reader g std).Accepts src) : StateLaws ((ReadProgram.reader g std).setting src) :=
   ChapterInput.stateLaws (readerLawful ok)
 
 #print axioms readerLawful
