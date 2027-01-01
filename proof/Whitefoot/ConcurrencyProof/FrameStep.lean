@@ -596,6 +596,22 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
 
+/-- A surviving strand keeps the same lookup for each outstanding child,
+including children of a suspended caller. -/
+theorem retire_child_lookup {g : GuardAttempt P} (ready : g.canRetire m s = true)
+    (mem : st ∈ m.strands) (outside : g.child st.id = false)
+    {i : StrandId} (named : i ∈ st.childIds) :
+    (g.retire m).strand? i = m.strand? i := by
+  rw [StepWalk.strand_retire]
+  split
+  · rename_i hit
+    have bad : m.strands.any g.usesPrivate = true := by
+      refine List.any_eq_true.mpr ⟨st, mem, ?_⟩
+      simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
+      exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨i, named, hit⟩))
+    simp [GuardAttempt.canRetire, bad] at ready
+  · rfl
+
 /-- The precise cleanup obligations at retirement. In particular a
 surviving strand must not retain a frame running in a private origin. -/
 theorem Inv.retire (h : Inv m) (g : GuardAttempt P)
@@ -1681,7 +1697,7 @@ theorem After.now (h : After s a m) : Inv m := by
         | true =>
           have bad : g.usesPrivate y = true := by
             simp only [GuardAttempt.usesPrivate, keep, Bool.false_eq_true, ↓reduceIte]
-            exact List.any_eq_true.mpr ⟨f, hf, hit⟩
+            exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨f, hf, hit⟩))
           exact absurd (show u.strands.any g.usesPrivate = true from List.any_eq_true.mpr ⟨y, mem, bad⟩) (by simp [strands])
     have present := List.mem_of_find?_eq_some found
     have grow : ∀ t, (a.counts t).started ≤ (u.counts t).started := fun t => (rel.grow t).2
@@ -2099,7 +2115,7 @@ theorem StepRecords.frameKey {P : Type} {a m : Machine P} {s t : StrandId} {k : 
       have bad : u.strands.any g.usesPrivate = true := by
         refine List.any_eq_true.mpr ⟨w, mem, ?_⟩
         simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
-        exact List.any_eq_true.mpr ⟨f, frame, inside⟩
+        exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨f, frame, inside⟩))
       rw [ready.2] at bad
       contradiction
 

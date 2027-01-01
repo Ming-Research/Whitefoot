@@ -1056,7 +1056,7 @@ private theorem validRetire {g : GuardAttempt P} (ok : Valid m)
     have bad : m.strands.any g.usesPrivate = true := by
       refine List.any_eq_true.mpr ⟨z, old, ?_⟩
       simp only [GuardAttempt.usesPrivate, safe, Bool.false_eq_true, ↓reduceIte]
-      exact List.any_eq_true.mpr ⟨f, hf, hit⟩
+      exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨f, hf, hit⟩))
     rw [ready.2] at bad
     contradiction
 

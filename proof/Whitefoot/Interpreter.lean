@@ -659,11 +659,20 @@ def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
 def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
   objects.map fun o => m.store.root? (.state o)
 
+/-- A suspended frame and a pending join both keep child identities live.
+Include the saved caller because rollback restores its frames. -/
+def Strand.childIds (st : Strand P) : List StrandId :=
+  let waiting := match st.mode with
+    | .joining ids _ _ => ids
+    | _ => []
+  (st.frames.flatMap Frame.children ++ waiting) ++
+    st.attempt.toList.flatMap (fun a => a.frames.flatMap Frame.children)
+
 /-- A retry cannot reuse a number while storage or a surviving
 strand still uses it. This also applies to arbitrary script rows. -/
 def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
   if g.child st.id then !(st.member && st.completed && st.pending.isEmpty)
-  else st.frames.any (fun f => g.child f.origin)
+  else st.frames.any (fun f => g.child f.origin) || st.childIds.any g.child
 
 /-- Even a dead object keeps its creation identity in the object table.
 REP-1 forbids creation, but arbitrary script rows may have created one. -/

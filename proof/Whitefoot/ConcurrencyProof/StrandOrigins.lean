@@ -80,6 +80,12 @@ def heldOf (fs : List (Frame P)) (ps : List Pending) : List ActId := fs.map Fram
 not joined, and the ones it is joining. -/
 def kidsOf (fs : List (Frame P)) (md : Mode P) : List StrandId := fs.flatMap Frame.children ++ joined md
 
+theorem childIds_include (st : Strand P) {i : StrandId} (hi : i ∈ kidsOf st.frames st.mode) :
+    i ∈ st.childIds := by
+  unfold Strand.childIds
+  apply List.mem_append_left
+  cases md : st.mode <;> rw [md] at hi <;> exact hi
+
 theorem heldOf_eq {fs : List (Frame P)} {ps : List Pending} {D : List ActId} (h : dropsOf ps = D) :
     heldOf fs ps = fs.map Frame.act ++ D := by
   rw [heldOf, h]
@@ -206,6 +212,36 @@ structure Moved (a n : Machine P) (s : StrandId) (x y : Strand P) : Prop where
 
 variable {a b m n : Machine P} {s o t : StrandId} {x y st : Strand P} {f f' : Frame P}
   {callers : List (Frame P)}
+
+/-- Filtering out completed members cannot change the owner of a surviving
+frame. The new bounds come from the surviving storage and frames, while
+maximality only needs the inclusion of the new strand set in the old. -/
+theorem Everyone.retire {g : GuardAttempt P} (all : Everyone m)
+    (ready : g.canRetire m s = true) (inv : Inv (g.retire m)) : Everyone (g.retire m) := by
+  have earlier : ∀ i, Present (g.retire m) i → Present m i := by
+    rintro i ⟨z, hz⟩
+    rw [StepWalk.strand_retire] at hz
+    split at hz
+    · cases hz
+    · exact ⟨z, hz⟩
+  intro i z hz
+  have mem := List.mem_of_find?_eq_some hz
+  rw [StepWalk.strand_retire] at hz
+  split at hz
+  · cases hz
+  rename_i outside
+  have safe : g.child z.id = false := by
+    rw [foundId hz]
+    exact Bool.eq_false_iff.mpr outside
+  have old := all i z hz
+  have keep : ∀ o, Owner m i o → FrameStep.Reserved (g.retire m) o → Owner (g.retire m) i o :=
+    fun _ own used => ⟨used, own.under, fun j hj => own.longest j (earlier j hj)⟩
+  refine ⟨fun act ha => keep _ (old.owner act ha) (inv.acts act (old.live act ha)).2,
+    old.live, old.nodup, fun f hf => keep _ (old.ran f hf) (inv.frames z mem f hf), old.done, ?_⟩
+  intro j hj
+  obtain ⟨u, hu⟩ := old.kids j hj
+  exact ⟨u, (retire_child_lookup ready (List.mem_of_find?_eq_some hz) safe
+    (childIds_include z hj)).trans hu⟩
 
 /-! ## Strands and activations through the machine's operations -/
 
@@ -1457,7 +1493,11 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
         | (cases ok
            exact ⟨_, same w hs active (calm_emit _ _ _) hid (held .run) (.refl _) active.symm (less_kids rfl)⟩)
         | (cases ok
+           exact ⟨_, resumes w hs active (.refl _) _ hid rfl hp.symm rfl rfl⟩)
+        | (cases ok
            exact ⟨_, resumes w hs active (.refl _) _ hid rfl rfl rfl active⟩)
+        | (cases ok
+           exact ⟨_, resumes w hs active (calm_emit _ _ _) _ hid rfl rfl rfl active⟩)
         | (cases ok
            exact ⟨_, resumes w hs active (calm_emit _ _ _) _ hid rfl hp.symm rfl rfl⟩)
 
