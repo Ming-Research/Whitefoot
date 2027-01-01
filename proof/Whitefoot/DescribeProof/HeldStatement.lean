@@ -114,6 +114,7 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.act (binderName y pos)) := by
   obtain ⟨t', move, stands, moved, name, mem⟩ := part
   obtain rfl := Option.some.inj (here.stands.symm.trans stands)
+  have original := rowed
   rcases rowed with ⟨_, none_, _⟩ | ⟨second, _⟩
   · rw [none_] at moved
     cases moved
@@ -126,7 +127,10 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
       omega
   have own := here.source_of_non_goto ran fun _ eq => by rw [eq] at calls; cases calls
   rw [own] at ran
-  have off := held_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage second moved
+  have ordinary := CallEdges.ordinary_at_row here.stands stage original (here.listed h.accepts h.reads).1
+  have saved : statementMove? (R.params src) (R.source src) fn.name (scopeAt fn g.point.pos) t.stmt =
+      some move := by simp [statementMove?, ordinary, moved]
+  have off := held_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage second saved
     (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (statement_straight here) ran calls _ mem
   obtain ⟨z, _, eq⟩ := List.mem_map.1 mem
   cases eq

@@ -25,14 +25,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 theorem stage_list {es : List Tree} {i : Nat} {second : Bool} {caller : String}
     (stage : listStage? prm src caller s ph = some (es, i, second)) :
     s.prod = "return_stmt" ∧ es = s.kids.filter (·.prod == "expr") := by
-  refine ⟨(RootTypes.stage_return stage).1, ?_⟩
-  unfold listStage? at stage
-  split at stage
-  · dsimp only at stage
-    repeat' split at stage
-    all_goals cases stage
-    all_goals rfl
-  · cases stage
+  exact ⟨(RootTypes.stage_return stage).1, RootTypes.stage_exprs stage⟩
 
 /-- A stage uses a single expression from the return. Every other first
 row uses the statement itself. In both cases its operands are checked at
@@ -54,7 +47,7 @@ theorem moved_row (hs : stmtAt f.body q = some s) (R : RootTypes.Root s.stmt)
     rw [rowExprs, is]
     rw [list] at he
     exact List.mem_of_getElem? he
-  · have moves := Option.mem_toList.1 held
+  · have moves := statementMove_some (Option.mem_toList.1 held)
     exact ⟨RootTypes.partMove_whole R moves, _, moves, fun _ h => h⟩
 
 theorem moved_clear (use : copiesReferences f q (atomExpr a) = true) (atom : a.prod = "atom")

@@ -26,7 +26,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (group : pointGroup prm sp src pt = .returning) :
     (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written ∧
-      DescribeProof.RootTypes.rowStmt fn pt.pos s0 = pi.stmt ∧
+      (DescribeProof.RootTypes.rowStmt fn pt.pos s0 = pi.stmt ∨
+        (stagedList? prm src pt.fn s0.stmt).isSome = true ∧ pi.stmt = s0.stmt) ∧
       (pt.phase = 0 → rd = actReads prm sp src fn pt)) ∨
       (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
         partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
@@ -55,9 +56,9 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
       cases group
   | none =>
     simp only [listed] at group
-    by_cases second : ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ pt.phase = afterPartMove
+    by_cases second : ∃ m, statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt = some m ∧ pt.phase = afterPartMove
     · obtain ⟨m, moved, second⟩ := second
-      refine .inr (.inr ⟨m, rfl, moved, second, ?_⟩)
+      refine .inr (.inr ⟨m, rfl, statementMove_some moved, second, ?_⟩)
       have first : ¬pt.phase = 0 := by
         rw [second]
         decide
@@ -65,10 +66,14 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
       rw [ite_eq_right first, ite_eq_left second] at group
       cases opening : openingGroup prm sp src pt.fn m.stmt <;> simp [opening] at group ⊢
     · left
-      cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
+      cases moved : statementMove? prm src pt.fn (scopeAt fn pt.pos) s0.stmt with
       | none =>
-        obtain ⟨pi, eq, read⟩ := statement_row_exact (sp := sp) caller fn_ stands listed moved
-        exact ⟨pi, _, _, _, read, (DescribeProof.RootTypes.rowStmt_none moved).trans eq.symm, fun _ => rfl⟩
+        obtain ⟨pi, eq, read⟩ := unrewritten_row_exact (sp := sp) caller fn_ stands listed moved
+        refine ⟨pi, _, _, _, read, ?_, fun _ => rfl⟩
+        unfold statementMove? at moved
+        split at moved
+        · exact .inr ⟨by assumption, eq⟩
+        · exact .inl ((DescribeProof.RootTypes.rowStmt_none moved).trans eq.symm)
       | some pm =>
         have first : pt.phase ≠ 0 := by
           intro zero
@@ -77,7 +82,7 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
           cases group
         obtain ⟨pi, rd, fuel, written, eq, read⟩ :=
           moved_row_exact (sp := sp) caller fn_ stands listed moved first (fun at_ => second ⟨pm, moved, at_⟩)
-        exact ⟨pi, rd, fuel, written, read, (DescribeProof.RootTypes.rowStmt_some moved).trans eq.symm,
+        exact ⟨pi, rd, fuel, written, read, .inl ((DescribeProof.RootTypes.rowStmt_some (statementMove_some moved)).trans eq.symm),
           fun zero => absurd zero first⟩
 
 /-- The phases of the returning group. -/

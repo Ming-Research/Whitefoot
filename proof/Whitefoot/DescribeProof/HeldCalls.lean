@@ -822,7 +822,8 @@ that held a moved operand. -/
 theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pt : SourcePt}
     (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none) {t : Tree}
     (stands : stmtAt f.body pt.pos = some t) (stage : listStage? prm src f.name t.stmt pt.phase = none)
-    (second : pt.phase = afterPartMove) {m : PartMove} (moves : partMove? (scopeAt f pt.pos) t.stmt = some m)
+    (second : pt.phase = afterPartMove) {m : PartMove}
+    (moves : statementMove? prm src f.name (scopeAt f pt.pos) t.stmt = some m)
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
     {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
@@ -839,13 +840,13 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     rw [named, st]
     exact stage
   rw [second] at stage'
-  have on_ : partMove? pi.scope pi.stmt = some m := by
-    rw [sc, st]
+  have on_ : statementMove? prm src pt.fn pi.scope pi.stmt = some m := by
+    rw [sc, st, named]
     exact moves
   simp only [caller, found, info, stage', on_, second, show afterPartMove ≠ 0 by decide, ↓reduceIte] at ran
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
-    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
+    (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands (statementMove_some moves) pt.fn held)
     _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl rfl quiet
 
@@ -859,7 +860,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
     {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
     (calls : ctl.Calls) :
-    ∀ y ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act y.2) := by
+    ∀ y ∈ (listedItem (scopeAt f pt.pos) i x).names pt.pos m, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act y.2) := by
   have no : ¬ BeginsNone 0 ctl := by cases ctl <;> first | exact fun h => h | cases calls
   intro y mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
@@ -887,7 +888,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
   have stage' : listStage? prm src pt.fn pi.stmt pt.phase = some (xs, i, second) := by
     rw [named, st]
     exact stage
-  simp only [caller, found, info, stage', listRow, at_, on_] at ran
+  simp only [caller, found, info, stage', listRow, at_, listedItem, on_, ListedItem.evaluated] at ran
   cases second with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at ran
@@ -927,8 +928,21 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
         rw [one] at mem
         rw [List.mem_singleton.1 mem]
         exact row_listed stands inside
-    have there := held_lookup (move := m) (scope := pi.scope) pt.pos held
-    have result : ∃ pre v more, es = pre ++ .access { kind := .consume, place := .binding act (binderName z.1 pt.pos) } v ::
+    have there : ((listedItem pi.scope i x).names pt.pos m ++ pi.scope).lookup z.1 =
+        some (binderName (listedKey i z.1) pt.pos) := by
+      unfold ListedItem.names
+      dsimp only [listedItem]
+      generalize m.held = saved at held ⊢
+      induction saved with
+      | nil => cases held
+      | cons a rest ih =>
+        obtain ⟨key, atom⟩ := a
+        rw [List.map_cons, List.cons_append, List.lookup_cons]
+        by_cases same : z.1 = key
+        · rw [same, beq_self_eq_true]
+        · rw [beq_eq_false_iff_ne.2 same]
+          exact ih ((List.mem_cons.1 held).resolve_left fun eq => same (congrArg Prod.fst eq))
+    have result : ∃ pre v more, es = pre ++ .access { kind := .consume, place := .binding act (binderName (listedKey i z.1) pt.pos) } v ::
         more ∧ ∀ ev ∈ more, ¬ Binds ev := by
       split at ran
       · next g as called =>

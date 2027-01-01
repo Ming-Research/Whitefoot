@@ -135,7 +135,9 @@ theorem set_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live
   dsimp only at he
   rw [stage] at he
   dsimp only at he
-  simp [statementMove?, stagedList?, kind] at he
+  have plain : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt =
+      partMove? (scopeAt fn pt.pos) s0.stmt := by simp [statementMove?, stagedList?, kind]
+  rw [plain] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first

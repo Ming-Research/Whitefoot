@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.SourceStarts
 public import Whitefoot.DescribeProof.Forms.Landing
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 
@@ -41,7 +42,8 @@ private theorem list_exits (prm : RowParams) (sp : SourceStateParams σ) (src : 
       · exact continues_nil
   split
   · exact continues_nil
-  · split
+  · dsimp only
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _
@@ -49,7 +51,18 @@ private theorem list_exits (prm : RowParams) (sp : SourceStateParams σ) (src : 
         · exact continues_mk
         · exact continues_nil
 
-theorem symEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+private theorem many_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+    (fn : SourceFn) (pos : SPos) {s : Tree} (kind : s.prod = "return_stmt")
+    (many : 2 ≤ (s.kids.filter (·.prod == "expr")).length) :
+    statementExit prm sp src fn pos s =
+      (sp.declared fn.name).map fun _ => { value := s!"{pos}.0 values", info := { mayHold := none } } := by
+  simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte]
+  split
+  · next e eq => rw [eq] at many; simp at many
+  · cases sp.declared fn.name <;> rfl
+
+theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
     (stands : stmtAt fn.body pt.pos = some s0) :
     ExitsAs (statementExit prm sp src fn pt.pos (RootTypes.rowStmt fn pt.pos s0))
       (symEdgesOf prm sp src fn pt) := by
@@ -57,12 +70,37 @@ theorem symEdges_exit (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
   simp only [stands]
   split
   · exact list_exits _ _ _ _ _ _ _ _
-  · cases move : partMove? (scopeAt fn pt.pos) s0.stmt with
+  · cases move : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt with
     | none =>
-      rw [RootTypes.rowStmt_none move]
-      exact stmtEdges_exit _ _ _ _ _
+      unfold statementMove? at move
+      split at move
+      · next listed =>
+        have kind : s0.stmt.prod = "return_stmt" := by
+          apply Classical.byContradiction
+          intro other
+          simp [stagedList?, other] at listed
+        have many : 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length := by
+          unfold stagedList? at listed
+          simp only [kind, beq_self_eq_true, ↓reduceIte] at listed
+          split at listed
+          · next test => exact of_decide_eq_true (Bool.and_eq_true_iff.mp test).1
+          · cases listed
+        have count : 2 ≤ ((RootTypes.rowStmt fn pt.pos s0).kids.filter (·.prod == "expr")).length := by
+          cases raw : partMove? (scopeAt fn pt.pos) s0.stmt with
+          | none => rw [RootTypes.rowStmt_none raw]; exact many
+          | some m =>
+            have root := RootTypes.root_of (RootTypes.stmt_derived reads hf stands)
+            obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored raw fun e he => RootTypes.row_written root he
+            rw [RootTypes.rowStmt_some raw, stmt, SourceStarts.return_refill kind,
+              SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es (fun e he => by simpa using all e he)]
+            exact many
+        rw [many_exit _ _ _ _ _ ((RootTypes.rowStmt_prod fn pt.pos s0).trans kind) count,
+          ← many_exit prm sp src fn pt.pos kind many]
+        exact stmtEdges_exit _ _ _ _ _
+      · rw [RootTypes.rowStmt_none move]
+        exact stmtEdges_exit _ _ _ _ _
     | some m =>
-      rw [RootTypes.rowStmt_some move]
+      rw [RootTypes.rowStmt_some (statementMove_some move)]
       dsimp only
       split
       · split
@@ -86,6 +124,6 @@ theorem exit_name {R : Reader} {src : SourceProgram} {pos : SPos}
   obtain ⟨e, edge, atPos, exit⟩ := ending_at reads hf mem named
   have at_ : e.src.pos = pos := atPos.trans here
   rw [← at_] at stands ⊢
-  exact ⟨_, symEdges_exit _ _ _ (pt := e.src) stands e edge _ exit, rfl⟩
+  exact ⟨_, symEdges_exit reads hf (pt := e.src) stands e edge _ exit, rfl⟩
 
 end Kernel.FormsProof
