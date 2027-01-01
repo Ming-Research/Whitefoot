@@ -62,6 +62,22 @@ example (N R : PlaceSet) (above : ¬ N []) :
   · unfold cellsAt97 at eq
     cases eq
 
+/-- The converse problem for the overlay. Even taking every listed
+part checks nothing below the keyed node when reach requires aggregates. -/
+example (N : PlaceSet) (above : ¬ N []) :
+    TakesAt N (cellsAt97 7) (cellsAt97 41) := by
+  intro p listed reaches _
+  cases p with
+  | nil => exact (above listed).elim
+  | cons i rest =>
+    obtain ⟨_, _, _, at_, _⟩ := reaches [] i ⟨rest, rfl⟩
+    change some (cellsAt97 7) = _ at at_
+    unfold cellsAt97 at at_
+    cases at_
+
+example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 7 := by
+  rfl
+
 end
 
 private def path : System.FilePath :=
