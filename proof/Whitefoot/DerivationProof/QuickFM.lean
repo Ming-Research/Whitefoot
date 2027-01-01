@@ -59,7 +59,7 @@ theorem weight_pos {r : Affine} (hr : r.Normal) : 0 < weight r := by
     have hd := Affine.gcdCoeffs_dvd ht
     have hz := hr.2 t ht
     have hne : (r.gcdCoeffs : Int) ≠ 0 := fun h => hz (by rw [h] at hd; exact Int.zero_dvd.mp hd)
-    simp only [List.isEmpty_cons, Bool.false_eq_true, if_false]
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false]
     omega
 
 theorem terms_direction (y : Atom → Int) (r : Affine) :
@@ -70,7 +70,7 @@ theorem terms_direction (y : Atom → Int) (r : Affine) :
     cases hc : r.coeffs with
     | nil => rw [hc] at ht; simp at ht
     | cons u rest =>
-      simp only [List.isEmpty_cons, Bool.false_eq_true, if_false]
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ite_false]
       exact Affine.gcdCoeffs_dvd ht
   unfold direction
   generalize weight r = g at hd
@@ -130,10 +130,10 @@ theorem keepStrongest_insert {m : Strongest} {seen : List Affine} (r : Affine)
   refine ⟨fun k q hk => ?_, fun s hs => ?_⟩
   · rw [Std.HashMap.getElem?_insert] at hk
     by_cases he : direction r = k
-    · simp only [he, beq_self_eq_true, if_true, Option.some.injEq] at hk
+    · simp only [he, beq_self_eq_true, ite_true, Option.some.injEq] at hk
       subst hk
       exact ⟨by simp, he⟩
-    · simp only [beq_iff_eq, he, if_false] at hk
+    · simp only [beq_iff_eq, he, ite_false] at hk
       exact ⟨List.mem_append_left _ (h.row k q hk).1, (h.row k q hk).2⟩
   · rw [Std.HashMap.getElem?_insert]
     by_cases he : direction r = direction s
@@ -149,7 +149,7 @@ theorem keepStrongest_insert {m : Strongest} {seen : List Affine} (r : Affine)
         exact covers_trans (weight_pos (hn r (by simp))) (weight_pos hqn) (weight_pos (hn s hs)) hrq hqs
       · rw [List.mem_singleton.mp hs']
         exact covers_self r
-    · simp only [beq_iff_eq, he, if_false]
+    · simp only [beq_iff_eq, he, ite_false]
       rcases List.mem_append.mp hs with hs' | hs'
       · exact h.cover s hs'
       · exact absurd (by rw [List.mem_singleton.mp hs']) he
@@ -190,8 +190,14 @@ theorem prune_kept {rows : List Affine} (hn : ∀ r ∈ rows, r.Normal) :
   simpa using h
 
 theorem mem_prune {rows : List Affine} (q : Affine) :
-    q ∈ prune rows ↔ ∃ k, (rows.foldl keepStrongest ∅)[k]? = some q := by
-  simp [prune, Std.HashMap.mem_toList_iff_getElem?_eq_some]
+    q ∈ prune rows ↔ ∃ k : List (Atom × Int), (rows.foldl keepStrongest (∅ : Strongest))[k]? = some q := by
+  unfold prune
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨⟨k, v⟩, h, rfl⟩
+    exact ⟨k, Std.HashMap.mem_toList_iff_getElem?_eq_some.mp h⟩
+  · rintro ⟨k, h⟩
+    exact ⟨(k, q), Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr h, rfl⟩
 
 /-- A row that is kept is one of the rows. -/
 theorem prune_subset {rows : List Affine} (hn : ∀ r ∈ rows, r.Normal) : ∀ q ∈ prune rows, q ∈ rows := by
@@ -252,10 +258,10 @@ theorem quickElim_iff (n : Nat) : ∀ (rows : List Affine) (b : Bool), (∀ r �
       split at h
       · rename_i he
         cases h
-        refine ⟨fun h => by cases h, fun h => absurd (good_feasible hb fun r hr t ht => ?_) h⟩
+        refine ⟨fun h => (by cases h), fun h => absurd (good_feasible hb fun r hr t ht => ?_) h⟩
         have := List.all_eq_true.mp he r hr
         rw [List.isEmpty_iff.mp this] at ht
-        exact ht
+        simp at ht
       · simp at h
   | succ n ih =>
     intro rows b hn h
@@ -268,10 +274,10 @@ theorem quickElim_iff (n : Nat) : ∀ (rows : List Affine) (b : Bool), (∀ r �
       split at h
       · rename_i he
         cases h
-        refine ⟨fun h => by cases h, fun h => absurd (good_feasible hb fun r hr t ht => ?_) h⟩
+        refine ⟨fun h => (by cases h), fun h => absurd (good_feasible hb fun r hr t ht => ?_) h⟩
         have := List.all_eq_true.mp he r hr
         rw [List.isEmpty_iff.mp this] at ht
-        exact ht
+        simp at ht
       · cases hx : cheapest rows with
         | none => simp [hx] at h
         | some x =>

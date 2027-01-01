@@ -57,6 +57,18 @@ def settingT : RelSetting := factSetting inv0 intBound Layouts.machine
 -- `cvt::<T, i8>` is not.
 #guard settingT.rowTotal "cvt" [tT, tT]
 #guard !settingT.rowTotal "cvt" [tT, i8t]
+-- Between two integer types it is a value where the destination's range holds
+-- the source's [REL-2], and to a float type where that type represents every
+-- integer of the source: 2^24 bounds `f32`'s and 2^53 `f64`'s.
+#guard settingT.rowTotal "cvt" [IntTy.u32.ty, IntTy.u64.ty]
+#guard settingT.rowTotal "cvt" [IntTy.u8.ty, IntTy.i16.ty]
+#guard !settingT.rowTotal "cvt" [IntTy.u64.ty, IntTy.u32.ty]
+#guard !settingT.rowTotal "cvt" [IntTy.i8.ty, IntTy.u64.ty]
+#guard !settingT.rowTotal "cvt" [IntTy.u32.ty, IntTy.i32.ty]
+#guard settingT.rowTotal "cvt" [IntTy.i16.ty, FloatFmt.f32.ty]
+#guard !settingT.rowTotal "cvt" [IntTy.i32.ty, FloatFmt.f32.ty]
+#guard settingT.rowTotal "cvt" [IntTy.u32.ty, FloatFmt.f64.ty]
+#guard !settingT.rowTotal "cvt" [IntTy.u64.ty, FloatFmt.f64.ty]
 
 /-! ## Facts at a type parameter, and separate clauses (OP-17) -/
 

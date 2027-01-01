@@ -609,6 +609,7 @@ import Fixtures.ClauseReadTesting
 import Fixtures.CertificateReadTesting
 import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
+import Fixtures.LargeContradictions
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.InstanceArguments

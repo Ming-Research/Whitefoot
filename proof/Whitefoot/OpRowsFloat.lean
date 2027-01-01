@@ -472,6 +472,22 @@ def cvtAlways (s d : NumTy) : Bool :=
   | .same | .f32f64 => true
   | _ => false
 
+/-- Whether `cvt`'s Domain holds for every operand of its source type: where it
+is always, where the destination's range holds the source's, and where every
+integer of the source is one the float format represents exactly, as the row's
+bound 2^p on its magnitude says [OP-17]. Such a conversion is a value of a
+relation [REL-2]. -/
+def cvtEvery (s d : NumTy) : Bool :=
+  cvtAlways s d ||
+    match s, d with
+    | .int st, .int dt => decide (dt.lo ≤ st.lo) && decide (st.hi ≤ dt.hi)
+    | .int st, .float f =>
+      let most : Int := match f with
+        | .f32 => 2 ^ 24
+        | .f64 => 2 ^ 53
+      decide (-most ≤ st.lo) && decide (st.hi ≤ most)
+    | _, _ => false
+
 /-- A conversion's operand, at its written pair. -/
 def decodeConv (targs : List Ty) (vs : List Owned) : Option (NumTy × NumTy × Owned) :=
   match numPair? targs, vs with

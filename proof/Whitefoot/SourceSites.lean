@@ -334,7 +334,7 @@ def sitePermittedLater (prm : RowParams) (src : Source) (s : SourceSite) : Bool 
       | true =>
         have all := SiteView.permits_ignoring _ v hp
         rw [← judgesOf_proved prm src (ls.map (·.1))] at all
-        simp [all]
+        simp only [all, Bool.true_and]
 
 /-- Whether a site lies in a member of the site `g`. -/
 def SourceSite.around (g s : SourceSite) : Bool :=

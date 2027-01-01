@@ -932,8 +932,21 @@ def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     | _ => []
   | _, _ => []
 
+/-- FN-2 condition 2 at one written interface application: each type argument
+admitted by the bound of the interface's parameter. `bindingFaults` and
+`applicationFaults` judge the kinds, and where they differ nothing is judged
+here. -/
+def interfaceApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
+    (q : Modules.Path) (items : List TyW) : List Rejection :=
+  match judgedArgs cx.sc pt site items with
+  | some xs =>
+    let ps := nominalParams cx.sc q pt
+    if xs.map XArg.kindOf == ps.map L3.kindOf then boundFaults cx site ps xs else []
+  | none => []
+
 /-- FN-2 condition 2 at each nominal head that `applicationFaults` reads for
-condition 1, at the same site. A binding reports the nominals its own
+condition 1 and at each interface application, the one a binding implements
+included, at the same site. A binding reports the nominals its own
 application writes, whether or not a use expands it. -/
 def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
   let cx : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
@@ -942,9 +955,14 @@ def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : L
     (List.range t.length).flatMap fun j =>
       match t.drop j with
       | .name q k :: rest =>
-        if (root == 0 && j == 0 && d.bindsTo.isSome) || (j == 0 && !isTypeRoot root) then [] else
+        if j == 0 && !isTypeRoot root then [] else
         match groupTarget sc pt site q, takeItems (rest.length + 1) k rest with
-        | none, some (items, _) => typeApplicationBounds cx pt (d.sitesAt root j site).argument q items
+        | none, some (items, _) =>
+          -- A binding's own head names an interface; `bindingFaults` reports one that does not.
+          if root == 0 && j == 0 && d.bindsTo.isSome then []
+          else typeApplicationBounds cx pt (d.sitesAt root j site).argument q items
+        | some (.iface ..), some (items, _) =>
+          interfaceApplicationBounds cx pt (d.sitesAt root j site).argument q items
         | _, _ => []
       | _ => []
   reports.map fun r => (Modules.Stage.semantic, r)

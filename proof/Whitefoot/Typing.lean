@@ -381,9 +381,12 @@ def foundTy (cx : TCtx) : Found → Option PlaceTy
     some { mt := constMode (namedConstTy cx.sc m n), root := .constItem }
   | .target _ _ => none
 
+/-- The span of an atom. That of a borrow begins at its `&`, which stands
+directly before the place [FORM-1]. -/
 def Modules.AtomW.site : AtomW → Site
   | .lit _ _ s => s
-  | .read p | .move p | .borrow p => p.site
+  | .read p | .move p => p.site
+  | .borrow p => { p.site with start := p.site.start - 1 }
 
 def Modules.ExprW.site : ExprW → Site
   | .atom a => a.site

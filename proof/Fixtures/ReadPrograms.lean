@@ -227,15 +227,27 @@ private def branching (ty condition : String) : String :=
   s!"fn f(x: {ty}) -> result: u8 pure \{ if {condition} \{ return 1_u8; } return 0_u8; }"
 
 -- A guard has the condition judgment of a branch [SHARE-2]: an owned `Bool`
--- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step. The
--- record gives a borrow the site of its place (`AtomW.site`).
+-- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step.
+-- A borrow is refused from its `&`.
 #guard accepted (guarded "Bool" "v^" "False()")
 #guard refusedAt (guarded "Bool" "v" "False()") == some ("TYPE-7", "v")
-#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "v^")
+#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "&v^")
 #guard refusedAt (guarded "u64" "v^" "1_u64") == some ("OP-5", "v^")
 #guard refusedAt (guarded "u64" "v" "1_u64") == some ("OP-5", "v")
 #guard accepted (branching "Bool" "x")
 #guard refusedAt (branching "u64" "x") == some ("OP-5", "x")
+
+/-- A binding that applies an interface whose parameter has a bound. -/
+private def applies (bound argument : String) : String :=
+  s!"nodrop struct Token \{ id: u64; } struct Wrapper \{ ticket: Token; } struct Plain \{ id: u64; } " ++
+  s!"interface Inspect<T: {bound}> \{ } binding Chosen : Inspect<{argument}> \{ }"
+
+-- The application a binding implements meets its interface's bounds [FN-2].
+#guard accepted (applies "drop" "Plain")
+#guard refusedAt (applies "drop" "Token") == some ("FN-2", "Inspect<Token>")
+#guard refusedAt (applies "drop" "Wrapper") == some ("FN-2", "Inspect<Wrapper>")
+#guard accepted (applies "copy" "u8")
+#guard refusedAt (applies "Int" "Plain") == some ("FN-2", "Inspect<Plain>")
 
 /-! ## PRE-1's functions
 

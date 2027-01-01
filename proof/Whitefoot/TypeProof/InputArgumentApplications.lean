@@ -142,6 +142,57 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
 /-- The context `applicationBoundFaults` judges a scope's bounds in. -/
 def boundCx (sc : NameScope) (inv : Inventory) : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
 
+/-- FN-2 condition 2 at the judged arguments of a written list reads alike in
+a kept scope. -/
+theorem boundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    {pt : Point} {site : Site} {items : List Modules.TyW} {xs : List XArg}
+    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t)
+    (hxs : judgedArgs sc pt site items = some xs) (ps : List XParam) :
+    boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
+      boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by
+  have hpe : sc.p = p := h.p_eq
+  have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+      (Inventory.ofProgram pr l3 p) := by
+    obtain ⟨n, f, d, ret, rfl⟩ := h
+    exact P.reads ret
+  have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
+    R.bounds
+  have known : XKnown (key p m) xs := by
+    obtain ⟨n, f, d, ret, rfl⟩ := h
+    exact judged_known P.C P.L ret
+      (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
+  have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
+      InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
+        (boundCx sc (Inventory.ofProgram pr l3 p)) := by
+    simp only [boundCx, InputTyping.lift, hb]
+  rw [e]
+  exact InputTyping.boundFaultsEq R.inv known site ps
+
+/-- FN-2 condition 2 at a written interface application reads alike in a kept
+scope. -/
+theorem interfaceApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
+    (cq : TokCov sc.f (p.view sc.f) (.name q k))
+    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    interfaceApplicationBounds (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) pt site q items =
+      interfaceApplicationBounds (boundCx sc (Inventory.ofProgram pr l3 p)) pt site q items := by
+  have hx := judgedArgs_onto P.L P.C.source (supply P.C.source P.hm) h pt site cov
+  have hp := nominalParams_eq (pt := pt) P.C P.L P.E h (group_tok cq none default)
+  have args : judgedArgs (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)).sc pt site items =
+      judgedArgs sc pt site items := hx
+  have args' : judgedArgs (boundCx sc (Inventory.ofProgram pr l3 p)).sc pt site items =
+      judgedArgs sc pt site items := rfl
+  have params : nominalParams (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)).sc q pt =
+      nominalParams sc q pt := hp
+  unfold interfaceApplicationBounds
+  rw [args, args']
+  cases hxs : judgedArgs sc pt site items with
+  | none => rfl
+  | some xs =>
+    dsimp only
+    rw [params]
+    exact ite_congr rfl (fun _ => boundFaults_onto P h cov hxs _) (fun _ => rfl)
+
 /-- FN-2 condition 2 at a written nominal reads alike in a kept scope. -/
 theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
@@ -155,12 +206,6 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   have cg := group_tok cq none default
   have hx := judgedArgs_onto P.L fmt sp h pt site cov
   have hpe : sc.p = p := h.p_eq
-  have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
-      (Inventory.ofProgram pr l3 p) := by
-    obtain ⟨n, f, d, ret, rfl⟩ := h
-    exact P.reads ret
-  have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
-    R.bounds
   unfold typeApplicationBounds boundCx
   dsimp only
   rw [lookup_onto P.L h cu, hx]
@@ -177,20 +222,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
         obtain ⟨_, hp⟩ := named_agree P h cu rfl hl hn
         dsimp only
         rw [hp, nominalParams_eq P.C P.L P.E h cg]
-        have known : XKnown (key p m) xs := by
-          obtain ⟨n, f, d, ret, rfl⟩ := h
-          exact judged_known P.C P.L ret
-            (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
-        have bf : ∀ ps, boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
-            boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by
-          intro ps
-          have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
-              InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
-                (boundCx sc (Inventory.ofProgram pr l3 p)) := by
-            simp only [boundCx, InputTyping.lift, hb]
-          rw [e]
-          exact InputTyping.boundFaultsEq R.inv known site ps
-        exact ite_congr rfl (fun _ => bf _) (fun _ => rfl)
+        exact ite_congr rfl (fun _ => boundFaults_onto P h cov hxs _) (fun _ => rfl)
       all_goals rfl
 
 /-! ## Every root's heads -/
@@ -263,14 +295,19 @@ theorem applicationBoundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h 
       dsimp only
       refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
       rw [groupTarget_onto P.L h (group_tok cq pt site)]
-      cases hg : groupTarget sc pt site q with
+      cases htk : takeItems (rest.length + 1) k rest with
       | none =>
-        cases htk : takeItems (rest.length + 1) k rest with
+        cases groupTarget sc pt site q with
         | none => rfl
-        | some y =>
-          obtain ⟨items, r'⟩ := y
-          exact typeApplicationBounds_onto P h cq (take_cov hrest htk)
-      | some g => rfl
+        | some g => cases g <;> rfl
+      | some y =>
+        obtain ⟨items, r'⟩ := y
+        cases groupTarget sc pt site q with
+        | none => exact ite_congr rfl (fun _ => rfl) (fun _ => typeApplicationBounds_onto P h cq (take_cov hrest htk))
+        | some g =>
+          cases g with
+          | binding r b => rfl
+          | iface r i => exact interfaceApplicationBounds_onto P h cq (take_cov hrest htk)
     | _ => rfl
 
 end Kernel.L3.ModuleInput
