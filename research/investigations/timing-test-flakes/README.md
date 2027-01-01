@@ -110,7 +110,9 @@ processor at nice 10, so its load is not the hosted runners'.
 for a processor and judges lateness less that time; 250, which stands for any
 longer time, is never reduced. Accept it if no run of the runtime as it is
 fails beside any load, and every fault that a witness notices alone still
-fails there under the new verdict. Otherwise reject it.
+fails there under the new verdict. Otherwise reject it. The witness these
+runs call `ready-meeting.wf` is now the test program
+`ready_beside_computations.wf`.
 
 ### Results (2026-12-31)
 

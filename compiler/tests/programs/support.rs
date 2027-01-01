@@ -858,11 +858,16 @@ impl CompiledProgram {
         settings: &[(&str, &str)],
     ) -> Output {
         self.run_with_input_after_output(bytes, 1, delay, native_ring, settings)
+            .0
     }
 
     /// Runs the program with `bytes` written to its standard input `delay`
     /// after the program has written `written` bytes to its standard output,
-    /// each a point of its progress it reports.
+    /// each a point of its progress it reports. Answers with the output and
+    /// the delay of the input: how much longer than `delay` it took from
+    /// seeing that point to the end of the write, plus how long the thread
+    /// that saw it had waited for a processor. A case that times the input
+    /// charges this to the host.
     pub fn run_with_input_after_output(
         &self,
         bytes: &[u8],
@@ -870,7 +875,23 @@ impl CompiledProgram {
         delay: std::time::Duration,
         native_ring: bool,
         settings: &[(&str, &str)],
-    ) -> Output {
+    ) -> (Output, std::time::Duration) {
+        let held_back = std::time::Duration::ZERO;
+        self.run_with_input_held_back(bytes, written, delay, held_back, native_ring, settings)
+    }
+
+    /// [`Self::run_with_input_after_output`] with the write held back by
+    /// `held_back` past the delay it measures against, for the case that
+    /// shows what a late input does.
+    pub(super) fn run_with_input_held_back(
+        &self,
+        bytes: &[u8],
+        written: usize,
+        delay: std::time::Duration,
+        held_back: std::time::Duration,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+    ) -> (Output, std::time::Duration) {
         let (reader, mut writer) = std::io::pipe().expect("create the input pipe");
         let mut command = Command::new(&self.executable);
         command
@@ -886,22 +907,20 @@ impl CompiledProgram {
             .expect("spawn compiled program");
         let bytes = bytes.to_vec();
         let writer = std::thread::spawn(move || {
-            if started
-                .recv_timeout(crate::support::PROGRAM_DEADLINE)
-                .is_ok()
-            {
-                wait_out(delay);
-                writer.write_all(&bytes)
-            } else {
-                Ok(())
-            }
+            let Ok(reached) = started.recv_timeout(crate::support::PROGRAM_DEADLINE) else {
+                return Ok(std::time::Duration::ZERO);
+            };
+            wait_out(delay + held_back);
+            writer.write_all(&bytes)?;
+            let late = reached.at.elapsed().saturating_sub(delay);
+            Ok::<_, std::io::Error>(late + reached.waited.unwrap_or_default())
         });
         let output = child.wait_with_output().expect("wait for compiled program");
-        writer
+        let input_late = writer
             .join()
             .expect("input writer thread")
             .expect("fill input pipe");
-        output
+        (output, input_late)
     }
 
     /// Runs the program with its standard input and its standard output both
