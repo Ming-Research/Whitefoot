@@ -251,7 +251,7 @@ theorem MemberAt.row_staysFirst (w : MemberAt) (own : ActId) (row : Row SourcePt
     case endExecution => exact .finish _ True.intro
     all_goals exact .finish _ (w.next_ofMember _)
 
-private theorem mapM_ok_from {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_from {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], ys, h => by
     simp only [List.mapM_nil] at h

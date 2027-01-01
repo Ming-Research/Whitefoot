@@ -585,7 +585,7 @@ private theorem letsScope (ss : List Tree) (b : SPos) (j i : Nat)
 
 /-- Captures insert names but do not remove the source binding. Only
 membership is preserved here, not a lookup by the spelling of a name. -/
-private theorem scopeWithCaptures (keep : Tree → SPos → List (String × String)) :
+theorem scopeWithCaptures (keep : Tree → SPos → List (String × String)) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (xs ys : List (String × String)),
     xs ⊆ ys → scopeIn (fun _ _ => []) ss b pos xs ⊆ scopeIn keep ss b pos ys
   | [], _, _, _, _, sub => sub

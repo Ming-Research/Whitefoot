@@ -2171,6 +2171,8 @@ public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments
+public import Whitefoot.DescribeProof.MemberScope
+public import Whitefoot.RowReachSites
 public import Whitefoot.SafetyProof.MemberIteration
 public import Whitefoot.SafetyProof.MemberSelection
 public import Whitefoot.SafetyProof.MemberOldValue

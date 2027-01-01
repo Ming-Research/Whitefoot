@@ -73,12 +73,16 @@ inductive RowReach (T : Place → Prop) (Got : ObjId → Prop) : Bool → Row P 
   | outside {fresh : Bool} (why : String) : RowReach T Got fresh (.outside why)
   | finish {fresh : Bool} {c : Control P} : ControlReach T Got c → RowReach T Got fresh (.finish c)
 
-/-- The places a row of activation `act` may start from: a binding under each
-name of `N`, and the state of an object. The set goes on below each place. -/
-structure Names (T : Place → Prop) (act : ActId) (N : String → Prop) : Prop where
+/-- The places the operands of a row of activation `act` may start from: a
+binding under each name of `N`. The set goes on below each place. -/
+structure Bindings (T : Place → Prop) (act : ActId) (N : String → Prop) : Prop where
   under : ∀ {p : Place} (s : Path), T p → T ⟨p.root, p.path ++ s⟩
-  state : ∀ o, T ⟨.state o, []⟩
   own : ∀ {x : String}, N x → T (Place.binding act x)
+
+/-- The places a row of activation `act` may start from: those of its operands,
+the state of an object, and the bindings the construct table makes for itself. -/
+structure Names (T : Place → Prop) (act : ActId) (N : String → Prop) : Prop extends Bindings T act N where
+  state : ∀ o, T ⟨.state o, []⟩
   hidden : ∀ (x : String) (pos : SPos), N (hiddenName x pos)
   slot : ∀ i : Nat, N s!"#list{i}"
   displaced : N displacedName
@@ -211,7 +215,7 @@ private theorem finishJoinOne {dest : Place} {next : P} (h : T dest) :
     RowReach T Got fresh (.finish (.joinOne dest next)) :=
   .finish ⟨oneDest h, noValues, rfl, trivial, trivial⟩
 
-private theorem finishRet {vs : List Owned} : RowReach (P := P) T Got fresh (.finish (.ret vs)) := by
+theorem finishRet {vs : List Owned} : RowReach (P := P) T Got fresh (.finish (.ret vs)) := by
   refine .finish ⟨fun _ no => (by cases no), fun v hv => ?_, rfl, trivial, trivial⟩
   obtain ⟨w, _, rfl⟩ := List.mem_map.mp hv
   exact owned_within w
@@ -251,7 +255,7 @@ private theorem finishHost {fn : HostFn} {vs : List Owned} {waits : Bool} {dest 
   · exact hd
   · exact hw p hp
 
-private theorem finishQuiet {c : Control P} (places : c.places = []) (passes : c.passes = [])
+theorem finishQuiet {c : Control P} (places : c.places = []) (passes : c.passes = [])
     (words : c.guardWords = []) (picks : Picks Got c) (tests : Tests T c) : RowReach T Got fresh (.finish c) :=
   .finish ⟨by rw [places]; exact fun _ no => (by cases no), by rw [passes]; exact noValues, words, picks, tests⟩
 
@@ -288,7 +292,7 @@ private theorem reach_runBase (cl : WalkReach T G) {held : Bool} {p : KeyedPlace
   | true => exact cl.read (ref_target hp) hk
   | false => exact hk _ hp
 
-private theorem slots_within (S : Names T act N) {q : Place} {ks : List Place} (h : Within T (.ref q ks))
+private theorem slots_within (S : Bindings T act N) {q : Place} {ks : List Place} (h : Within T (.ref q ks))
     (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
     Within T (.range q.run (slotPlaces sub q hd cap offs) ks) := by
   intro p hp
@@ -298,7 +302,7 @@ private theorem slots_within (S : Names T act N) {q : Place} {ks : List Place} (
   · exact ref_target h
   · exact keys_within h p hp
 
-private theorem reach_run (cl : WalkReach T G) (S : Names T act N) {sub? : Option Subscript} {base lo hi : Held}
+private theorem reach_run (cl : WalkReach T G) (S : Bindings T act N) {sub? : Option Subscript} {base lo hi : Held}
     {k : Held → Row P} (hb : Within T base) (hk : ∀ h : Held, Within T h → G (k h)) :
     G (withRun sub? base lo hi k) := by
   cases base with
@@ -329,7 +333,7 @@ private theorem reach_count (cl : WalkReach T G) {k : Held → Row P} (hk : ∀ 
   · exact hk _ (owned_within _)
   · exact cl.outside _
 
-private theorem reach_entries (cl : WalkReach T G) (S : Names T act N) {k : Place → List Place → Row P}
+private theorem reach_entries (cl : WalkReach T G) (S : Bindings T act N) {k : Place → List Place → Row P}
     (hk : ∀ q ks, T q → (∀ p ∈ ks, T p) → G (k q ks)) {h : Held} (hh : Within T h) :
     G (withEntriesLength k h) := by
   cases h with
@@ -357,7 +361,7 @@ private theorem reach_keyBytes (cl : WalkReach T G) {ps : List Place} {k : Prelu
       | none => exact cl.outside _
     | ref | range => exact cl.outside _
 
-private theorem reach_mapEntries (cl : WalkReach T G) (S : Names T act N) {p q : KeyedPlace} {k : Held → Row P}
+private theorem reach_mapEntries (cl : WalkReach T G) (S : Bindings T act N) {p q : KeyedPlace} {k : Held → Row P}
     (hp : Within T p.borrowed) (hq : Within T q.borrowed) (hk : ∀ h : Held, Within T h → G (k h)) :
     G (Row.mapEntries p.borrowed q.borrowed k) := by
   refine cl.read (ref_target hq) fun h _ => ?_
@@ -545,7 +549,7 @@ local macro "part" : tactic => `(tactic|
     | exact more _ (by simp_all)
     | (intro j hj; exact more j (by simp_all)))
 
-private theorem reach_operands (cl : WalkReach T G) (S : Names T act N) (prm : RowParams) (src : Source)
+private theorem reach_operands (cl : WalkReach T G) (S : Bindings T act N) (prm : RowParams) (src : Source)
     {scope : List (String × String)} (fuel : Nat) :
     (∀ n (k : Held → Row P), Starts N scope n → (∀ h : Held, Within T h → G (k h)) →
       G (withAtom prm src act scope fuel n k)) ∧
@@ -707,12 +711,12 @@ variable {prm : RowParams} {src : Source} {scope : List (String × String)} {fue
 theorem reach_withAtom (S : Names T act N) (hs : ScopeOf N scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, Within T h → RowReach T Got fresh (k h)) :
     RowReach T Got fresh (withAtom prm src act scope fuel n k) :=
-  (reach_operands reach_closed S prm src fuel).1 n k (.of hs) hk
+  (reach_operands reach_closed S.toBindings prm src fuel).1 n k (.of hs) hk
 
 theorem reach_withPlace (S : Names T act N) (hs : ScopeOf N scope) {n : Tree} {k : KeyedPlace → Row P}
     (hk : ∀ q : KeyedPlace, T q.place → Within T q.borrowed → RowReach T Got fresh (k q)) :
     RowReach T Got fresh (withPlace prm src act scope fuel n k) :=
-  (reach_operands reach_closed S prm src fuel).2.1 n k (.of hs) fun q hq => hk q (ref_target hq) hq
+  (reach_operands reach_closed S.toBindings prm src fuel).2.1 n k (.of hs) fun q hq => hk q (ref_target hq) hq
 
 private theorem reach_withHandles (S : Names T act N) (hs : ScopeOf N scope) {ps : List Tree} {k : List ObjId → Row P}
     (hk : ∀ os, (∀ o ∈ os, Got o) → RowReach T Got true (k os)) :
@@ -734,7 +738,7 @@ private theorem reach_withHandles (S : Names T act N) (hs : ScopeOf N scope) {ps
 
 /-- As `reach_withAtoms`, where the scope is known only for the names the atoms
 are written with. -/
-theorem reach_atomsAt (S : Names T act N) {ns : List Tree} {k : List Held → Row P} (starts : AllStart N scope ns)
+theorem reach_atomsAt (S : Bindings T act N) {ns : List Tree} {k : List Held → Row P} (starts : AllStart N scope ns)
     (hk : ∀ vs : List Held, (∀ v ∈ vs, Within T v) → RowReach T Got fresh (k vs)) :
     RowReach T Got fresh (withAtoms prm src act scope fuel ns k) := by
   induction ns generalizing k with
@@ -749,9 +753,9 @@ theorem reach_atomsAt (S : Names T act N) {ns : List Tree} {k : List Held → Ro
 theorem reach_withAtoms (S : Names T act N) (hs : ScopeOf N scope) {ns : List Tree} {k : List Held → Row P}
     (hk : ∀ vs : List Held, (∀ v ∈ vs, Within T v) → RowReach T Got fresh (k vs)) :
     RowReach T Got fresh (withAtoms prm src act scope fuel ns k) :=
-  reach_atomsAt S (fun _ _ => .of hs) hk
+  reach_atomsAt S.toBindings (fun _ _ => .of hs) hk
 
-theorem reach_argsAt (S : Names T act N) {as : List (String × Tree)} (starts : AllStart N scope (as.map (·.2)))
+theorem reach_argsAt (S : Bindings T act N) {as : List (String × Tree)} (starts : AllStart N scope (as.map (·.2)))
     {k : List (String × Held) → Row P} (hk : ∀ args, ArgsWithin T args → RowReach T Got fresh (k args)) :
     RowReach T Got fresh (withArgs prm src act scope fuel as k) := by
   unfold withArgs
@@ -762,7 +766,7 @@ theorem reach_argsAt (S : Names T act N) {as : List (String × Tree)} (starts : 
 theorem reach_withArgs (S : Names T act N) (hs : ScopeOf N scope) {as : List (String × Tree)}
     {k : List (String × Held) → Row P} (hk : ∀ args, ArgsWithin T args → RowReach T Got fresh (k args)) :
     RowReach T Got fresh (withArgs prm src act scope fuel as k) :=
-  reach_argsAt S (fun _ _ => .of hs) hk
+  reach_argsAt S.toBindings (fun _ _ => .of hs) hk
 
 private theorem reach_exchange {a b : Place} {ka kb : List Place} {next : Row P}
     (h : ∀ v ∈ [Held.ref a ka, Held.ref b kb], Within T v) (hn : RowReach T Got false next) :
@@ -968,7 +972,7 @@ private theorem reach_startTargetRow (S : Names T act N) (hs : ScopeOf N scope) 
     | exact finishStart ha hd
     | split
 
-theorem reach_callAt (S : Names T act N) {g : SourceFn} {as : List (String × Tree)}
+theorem reach_callAt (S : Bindings T act N) {g : SourceFn} {as : List (String × Tree)}
     (starts : AllStart N scope (as.map (·.2))) {dests : List Place} {resume : Option P} (hd : ∀ p ∈ dests, T p) :
     RowReach T Got fresh (callRow mk prm src act scope fuel g as dests resume) := by
   unfold callRow
@@ -980,7 +984,7 @@ theorem reach_callAt (S : Names T act N) {g : SourceFn} {as : List (String × Tr
 theorem reach_callRow (S : Names T act N) (hs : ScopeOf N scope) {g : SourceFn} {as : List (String × Tree)}
     {dests : List Place} {resume : Option P} (hd : ∀ p ∈ dests, T p) :
     RowReach T Got fresh (callRow mk prm src act scope fuel g as dests resume) :=
-  reach_callAt S (fun _ _ => .of hs) hd
+  reach_callAt S.toBindings (fun _ _ => .of hs) hd
 
 private theorem reach_updateRow (S : Names T act N) (hs : ScopeOf N scope) {u : UpdateCall} {resume : Option P} :
     RowReach T Got fresh (updateRow mk prm src act scope fuel u resume) := by
@@ -1058,7 +1062,7 @@ private theorem same {rel left : List (Place × (Owned → List ObjId))} (h : �
 
 private theorem noDests : ∀ p ∈ ([] : List Place), T p := fun _ mem => by cases mem
 
-private theorem reach_edge (S : Names T act N) (rd : ReleasesNamed prm) {fromPos : SPos} (at_ : PointNames N f fromPos)
+theorem reach_edge (S : Names T act N) (rd : ReleasesNamed prm) {fromPos : SPos} (at_ : PointNames N f fromPos)
     {ph : Nat} {established : List String} {target : Option Arrival} {first : List (Place × (Owned → List ObjId))}
     {own : List String} (est : NamesOf N established) (owes : ∀ e ∈ first, T e.1) :
     RowReach T Got fresh (edge mk prm posInfo f act fromPos ph established target first own) := by
@@ -1487,7 +1491,7 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
 /-- Each row at a point of the source names only places that lead from the
 names at that point. -/
 theorem sourceRow_reach (S : Names T act N) (rd : ReleasesNamed prm) (fns : SourceNames.Fns src) (pt : SourcePt)
-    (at_ : ∀ f, src.fn? pt.fn = some f → PointNames N f pt.pos) :
+    (at_ : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos) :
     RowReach T Got true (sourceRowWith mk prm src posInfo pt act) := by
   cases caller : pt.caller with
   | some a =>
@@ -1499,12 +1503,12 @@ theorem sourceRow_reach (S : Names T act N) (rd : ReleasesNamed prm) (fns : Sour
       simp only [sourceRowWith, caller, fn]
       exact .outside _
     | some f =>
-      have names := at_ f fn
       cases info : posInfo f pt.pos with
       | none =>
         simp only [sourceRowWith, caller, fn, info]
         exact .outside _
       | some pi =>
+        have names := at_ f pi fn info
         have hs := names.scope pi info
         have tidy := SourceNames.posInfo_plain (SourceNames.fnOf fns fn) info
         cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
