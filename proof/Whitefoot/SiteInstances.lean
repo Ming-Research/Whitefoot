@@ -1,0 +1,139 @@
+module
+
+public import Whitefoot.QuotientPublication
+public import Whitefoot.SiteLaunch
+
+/-!
+# A quotient recorded before a launch, used at a member's access [OP-17, DER-1, PAR-1]
+
+A question at an access picks instances of the quotient families of the state
+there. A family is recorded where its operation is taken, and every later state
+of the code keeps the clause. So an instance picked at a point of the member
+comes of a family that the member's own points recorded, or of one that was in
+the state the member's code is entered from (`carried_from`).
+
+An instance picked is true at the access: the valuation that covers the arrival
+makes the family true, and the instance is the family at one index
+(`instance_true`). Along a run that valuation is the one the members of the
+launch share, and keeps its values (`instance_traced`).
+-/
+
+@[expose] public section
+
+
+namespace Kernel.SiteSteps
+
+open StateProof QuotientProof
+
+variable {src : Source} {c : SrcCode (siteStateSetting src)} {derive : SiteState src → Obligation → Bool}
+
+/-! ## Where the family of an instance was recorded -/
+
+/-- The points `H` are entered from the point `e` alone. -/
+def EnteredFrom (c : SrcCode (siteStateSetting src)) (H : SPt → Prop) (e : SPt) : Prop :=
+  ∀ q, H q → ∀ d ∈ (SymCode.into c q : Into (siteStateSetting src) SPt).deps, H d ∨ d = e
+
+/-- The transfer into `q` records this row: no state it is made from has it. -/
+def RecordedAt (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool) (q : SPt)
+    (fact : Fact) : Prop :=
+  ∃ pre rest raw, c.order = pre ++ q :: rest ∧
+    siteTransferRule derive (fun d => (SoloTable.prefixTable c derive pre).lookup d) (SymCode.into c q) = some raw ∧
+    fact ∈ raw.facts ∧ ¬ EarlierRow c derive pre q fact
+
+/-- The table made over the first points has the final state of each. -/
+theorem prefix_final (ordered : SymCode.Ordered c) {pre rest : List SPt} (order : c.order = pre ++ rest) {d : SPt}
+    (mem : d ∈ pre) : (SoloTable.prefixTable c derive pre).lookup d = siteAt c derive d := by
+  have unique : c.order.Nodup := ordered.1
+  rw [order, List.nodup_append] at unique
+  have whole : siteStatesOf c derive = rest.foldl (SoloTable.add c derive) (SoloTable.prefixTable c derive pre) := by
+    change c.order.foldl (SoloTable.add c derive) [] = _
+    simp only [order, List.foldl_append, SoloTable.prefixTable]
+  change _ = (siteStatesOf c derive).lookup d
+  rw [whole]
+  exact (SoloTable.untouched c derive rest _ d fun h => unique.2.2 d mem d h rfl).symm
+
+/-- **A row at a point of `H` was recorded at one, or was in the state `H` is
+entered from**, with the same clause and a shorter condition. -/
+theorem carried_from (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
+    {pre : List SPt} {p : SPt} {s : SiteState src} {f original : Fact} {extra : Cond}
+    (path : RowPath c derive pre p s f original extra) :
+    H p → (∃ q, H q ∧ RecordedAt c derive q original) ∨
+      ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
+        f = { old with cond := more ++ old.cond } := by
+  induction path with
+  | @first pre point rest raw g order made source mem fresh =>
+    exact fun here => .inl ⟨point, here, pre, rest, raw, order, made, mem, fresh⟩
+  | @link pre point d rest raw s old g original suffix extra order made mem dep found present same prior ih =>
+    intro here
+    rcases entered point here d dep with inner | rfl
+    · rcases ih inner with own | ⟨before, older, more, look, was, eq⟩
+      · exact .inl own
+      · exact .inr ⟨before, older, extra ++ more, look, was, by rw [same, eq, List.append_assoc]⟩
+    · have early := ordered.2.1 pre point rest order d dep
+      exact .inr ⟨s, old, extra, (prefix_final ordered order early).symm.trans found, present, same⟩
+  | keep prior unchanged ih => exact ih
+
+/-! ## Its truth at the access -/
+
+/-- The frame of a covered arrival in the names of the state's values. -/
+abbrev valueFrame (s : SiteState src) (a : ArrivalAt (siteStateSetting src)) (v : SValuation) :
+    RelFrame (siteStateSetting src).toRelSetting :=
+  frameOf _ s (evalAll _ v s) a.entry a.store a.history
+
+/-- **An instance a question picks in a view of a covered state is true in the
+state**, where its branch is taken and its operation succeeded. The view may
+bind names of its own, such as those of the operands. -/
+theorem instance_true {s view picked : SiteState src} {o : Obligation} {g : Fact}
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} (published : Published s.facts) (rows : RowsFrom s view)
+    (problem : rowProblem view o = some picked) (mem : g ∈ picked.facts) (new : g ∉ view.facts)
+    (cover : CoversUnder _ s a v) :
+    ∃ f ∈ s.facts, ∃ clause x q j, rowFamily f = some (clause, x, q) ∧ j < 2 ^ 64 ∧
+      g = quotientInstance f clause x j ∧
+      (v.holds g.cond = true → g.Selected (valueFrame s a v) →
+        Holds (siteStateSetting src).toRelSetting (valueFrame s a v) g.stated) := by
+  rcases origin problem mem with old | ⟨f, hf, clause, x, q, j, found, lt, rfl⟩
+  · exact absurd old new
+  have inside : f ∈ s.facts := rows f hf (recognized found).1
+  refine ⟨f, inside, clause, x, q, j, found, lt, rfl, fun active selected => ?_⟩
+  obtain ⟨bounds, ok⟩ := published f inside clause x q found
+  have family := (cover.2.2.2.2 f inside active).1 selected
+  rw [(recognized found).2] at family
+  exact instance_holds (f := f) bounds ok lt family
+
+/-- **Each instance picked at an arrival of a member is true there, and its
+family is traced**: to a point of the member, or to the state the member's code
+is entered from. The valuation is one for all of them, and gives what the member
+was launched with the contents it had. -/
+theorem instance_traced (rules : SiteRules src) (ordered : SymCode.Ordered c)
+    (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
+    {m : Entered src} (look : siteAt c derive m.point = some m.state)
+    (enters : SitePoint row alive m.state m.at_ m.prior m.value) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
+    {prior : SValuation → Prop} {loops : List (OpenLoop src)}
+    (run : RunFrom c derive row alive id (some m) p a prior loops) {H : SPt → Prop} {e : SPt}
+    (entered : EnteredFrom c H e) (here : H p)
+    (published : ∀ s, siteAt c derive p = some s → Published s.facts) :
+    ∃ s v, siteAt c derive p = some s ∧ CoversUnder _ s a v ∧ KeepsInputs m.state m.value v ∧
+      ∀ view o picked g, RowsFrom s view → rowProblem view o = some picked → g ∈ picked.facts → g ∉ view.facts →
+        ∃ f ∈ s.facts, ∃ clause x q j, rowFamily f = some (clause, x, q) ∧ j < 2 ^ 64 ∧
+          g = quotientInstance f clause x j ∧
+          (v.holds g.cond = true → g.Selected (valueFrame s a v) →
+            Holds (siteStateSetting src).toRelSetting (valueFrame s a v) g.stated) ∧
+          ((∃ point original, H point ∧ RecordedAt c derive point original ∧
+              rowFamily original = some (clause, x, q)) ∨
+            ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
+              rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond }) := by
+  obtain ⟨s, v, found, point, _, keeps⟩ := member_covered rules ordered sound look enters run
+  refine ⟨s, v, found, point.measured.covered, keeps, fun view o picked g rows problem mem new => ?_⟩
+  obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds⟩ :=
+    instance_true (published s found) rows problem mem new point.measured.covered
+  refine ⟨f, inside, clause, x, q, j, family, lt, eq, holds, ?_⟩
+  obtain ⟨original, extra, path, same⟩ := family_path c derive found (.refl s) inside family
+  rcases carried_from ordered entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
+  · exact .inl ⟨q', original, own, recorded, same⟩
+  · exact .inr ⟨before, old, more, at_, was, family, rfl⟩
+
+#print axioms carried_from
+#print axioms instance_true
+#print axioms instance_traced
+
+end Kernel.SiteSteps
