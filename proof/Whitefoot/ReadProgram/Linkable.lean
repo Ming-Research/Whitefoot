@@ -321,7 +321,7 @@ private theorem checkedWindow {f : Prelude.Function} {row : WindowRow} {types : 
     · contradiction
     · rename_i passed
       simp [closed, bne] at passed
-      exact passed
+      exact ⟨Option.isSome_iff_ne_none.mpr passed.1, passed.2⟩
 
 /-- The specialization check and the linked row read the same parameter
 types in PRE-1 order. Named constants need a separate resolution argument. -/
@@ -378,13 +378,15 @@ theorem windowOperands {inv : Inventory} {app : Application} {sel : Specializati
         (fun p => actualType ((paramMT f.scope p).subst app.types [] [])) := by
       refine mappedTypes read ?_
       intro x p hx
-      obtain ⟨t, parsed, made⟩ := Option.bind_eq_some_iff.mp hx
+      obtain ⟨_, readTy, made⟩ := Option.bind_eq_some_iff.mp hx
+      obtain ⟨t, parsed, substTy⟩ := Option.bind_eq_some_iff.mp readTy
       have declared : declaredTy f.scope x.ty = some t := by
         unfold declaredTy
         cases e : elabTy f.scope none default x.ty <;> rw [e] at parsed
         · contradiction
         · exact parsed
-      rw [← Option.some.inj made, noConsts]
+      rw [← Option.some.inj made, ← Option.some.inj substTy, noConsts]
+      change t.subst app.types [] [] = actualType ((paramMT f.scope x).subst app.types [] [])
       simp only [paramMT, declared]
       split <;> cases t <;> rfl
     dsimp only
