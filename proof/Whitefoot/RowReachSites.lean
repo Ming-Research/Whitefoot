@@ -48,12 +48,7 @@ theorem readRefs_reach {home : String → ActId} {k : List (String × Held) → 
 /-- The references a site's members name are in scope where the site starts. -/
 theorem usedRefs_scope {f : SourceFn} {p : SPos} {ps : List SPos} {n : String} (h : n ∈ usedRefs f (p :: ps)) :
     ∃ e ∈ scopeAt f p, e.2 = n := by
-  unfold usedRefs at h
-  have mem := List.mem_eraseDups.mp (List.mem_filter.mp h).1
-  obtain ⟨m, _, found⟩ := List.mem_filterMap.mp mem
-  split at found
-  · exact SourceNames.lookup_mem found
-  · cases found
+  exact usedRefs_in_scope h
 
 /-- The references a statement names are among the names in scope there. -/
 theorem used_names {f : SourceFn} {p : SPos} {ps : List SPos} {pi : PosInfo} (names : PointNames N f p)
