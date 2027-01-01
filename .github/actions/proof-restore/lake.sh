@@ -96,5 +96,9 @@ pack|convert)
     echo "Keeping $KEY from $path"
     printf 'key=%s\npath=%s\n' "$KEY" "$path" >> "$GITHUB_OUTPUT"
     ;;
+record-name)
+    # A key can be as long as GitHub takes, so its record is named by a hash.
+    echo "record=lean-record-$(printf %s "$KEY" | openssl dgst -sha256 -r | cut -c1-64)" >> "$GITHUB_OUTPUT"
+    ;;
 *) exit 2 ;;
 esac

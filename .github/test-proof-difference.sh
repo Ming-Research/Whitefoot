@@ -281,4 +281,11 @@ bash "$lake" pack
 grep -Fxq "key=$KEY" out
 grep -Fxq path=proof/.lake out
 [ ! -e proof-difference ]
+# A record has one name for each key, short enough however long the key is.
+KEY=fast-proof-v3-config-$(printf '%0490d' 1)
+: > out
+bash "$lake" record-name
+KEY=fast-proof-v3-config-$(printf '%0490d' 2)
+bash "$lake" record-name
+[ "$(sort -u out | grep -Ecx 'record=lean-record-[0-9a-f]{64}')" = 2 ]
 echo 'test-proof-difference: ok'
