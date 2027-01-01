@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.Prelude.CallOrigin
 public import Whitefoot.ReadProgram.ParallelTransfers
 public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
@@ -35,8 +36,8 @@ namespace Parallel
 variable (r : Parallel)
 /-- The target indices in rowInputs refer to this order, including
 when several tokens select the same application. -/
-def library (indirect : SourcePt → Bool) : SourceLibrary :=
-  ⟨r.built.parts.inv, r.outer.apps.map Prod.fst, indirect⟩
+def library (formal : String → Nat → Option String) : SourceLibrary :=
+  ⟨r.built.parts.inv, r.outer.apps.map Prod.fst, r.calls.points.code.indirectAt formal⟩
 
 def code := r.calls.points.code
 def input := chapterInput r.built r.outer r.code.base.params

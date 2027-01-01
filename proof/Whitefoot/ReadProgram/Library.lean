@@ -28,8 +28,8 @@ private theorem mapped {A B : Type} {f : A → Option B} (xs : List A)
 instance names. It remains to construct the executable row of each
 specialization. It suffices to do this for a single choice of map inputs. -/
 theorem Parallel.link {r : Parallel} (outer : r.outer = outerOf r.built)
-    {R : Reader} {src : SourceProgram} {indirect : SourcePt → Bool}
-    (library : R.library src = r.library indirect)
+    {R : Reader} {src : SourceProgram} {formal : String → Nat → Option String}
+    (library : R.library src = r.library formal)
     (build : ∀ i app s, r.outer.apps[i]? = some (app, s) →
       ∀ z, specializationOf app.name app.types app.consts r.built.parts.inv = some z →
       s.fn.boundary = z.fn.boundary →
@@ -78,6 +78,18 @@ open Prelude DescribeProof.Returns
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
   {start : EntryStart}
+
+/-- Read the formal at the original token. The lookup uses the saved
+member continuation, while the definition index selects the operands. -/
+theorem codeFor_window_token {inputs : Inputs} {r : ReadProgram.Parallel}
+    {formal : String → Nat → Option String} {saved : SourcePt} {token i : Nat}
+    {d : Definition SourcePt} (prepared : R.codeFor src inputs = some c)
+    (library : R.library src = r.library formal) (selected : c.definitions[i]? = some d)
+    (found : token ∈ r.code.returnTokens saved)
+    (agree : ∀ k ∈ r.code.returnTokens saved, (formal saved.fn k).isSome = (formal saved.fn token).isSome) :
+    Code.windowEntry c (suppliedPt i) saved = d.windowEntry (!(formal saved.fn token).isSome) := by
+  rw [codeFor_window prepared selected, library]
+  exact congrArg (fun bit : Bool => d.windowEntry (!bit)) (SiteCode.indirectAt_token found agree)
 
 theorem codeFor_rows (prepared : R.codeFor src env.inputs = some c)
     (formed : start.Formed) :

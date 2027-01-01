@@ -429,6 +429,7 @@ public import Whitefoot.Prelude.LinkedSites
 public import Whitefoot.Prelude.LinkedReports
 public import Whitefoot.Prelude.ReportStep
 public import Whitefoot.Prelude.LinkedLayout
+public import Whitefoot.Prelude.CallOrigin
 public import Whitefoot.Prelude.ReaderCode
 public import Whitefoot.Prelude.InstanceApplications
 public import Whitefoot.Prelude.ReaderWindows

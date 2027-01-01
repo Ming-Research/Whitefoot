@@ -49,10 +49,12 @@ private def check (label text : String) (names : List String) : IO Unit := do
 the fixture reader are unused here. No acceptance verdict is inferred. -/
 private def execute (src : SourceProgram) (input : EntryStart) (expected : Owned) :
     IO (List Event) := do
-  let .ok r := readParallel given src | throw (IO.userError "cannot read program bodies")
+  let r ← match readParallel given src with
+    | .ok r => pure r
+    | .error errors => throw (IO.userError s!"cannot read program bodies: {reprStr errors}")
   let reader := { SafetyControls.reader r.code.base with
     sites := fun _ => r.code.sites
-    library := fun _ => r.library (fun _ => false) }
+    library := fun _ => r.library (fun _ _ => none) }
   let env := ({} : Env).unordered
   let some c := reader.codeFor src env.inputs | throw (IO.userError "could not link supplied definitions")
   match runFrom c env 128 (startWith c input) with
@@ -71,13 +73,20 @@ private def timeRun (ticks : Int) (expected : Int) : IO Unit := do
   let src := program (String.intercalate "\n" [
     "alias Instant = std::time::Instant;", "",
     "fn main(a: Instant, b: Instant) -> result: u64 pure {",
-    "  let watch = std::time::cancel_never();",
-    "  std::time::close_cancel_watch(watch: move watch);",
     "  let delta = std::time::nanoseconds_from(earlier: a, later: b);",
     "  let reached = std::time::instant_reached(deadline: a, instant: b);",
     "  if reached {", "    return delta;", "  }", "  return 99_u64;", "}", ""])
   let instant := fun n => Held.owned (.agg false 0 (.full (.int 64 false n) .nil))
-  let events ← execute src { args := [("a", instant 5), ("b", instant ticks)] } (.int 64 false expected)
+  let _ ← execute src { args := [("a", instant 5), ("b", instant ticks)] } (.int 64 false expected)
+  pure ()
+
+#eval show IO Unit from do
+  let src := program (String.intercalate "\n" [
+    "fn main() -> result: u64 pure {",
+    "  let watch = std::time::cancel_never();",
+    "  std::time::close_cancel_watch(watch: move watch);",
+    "  return 0_u64;", "}", ""])
+  let events ← execute src {} (.int 64 false 0)
   let life := events.filterMap fun e => match e.kind with
     | .create o => some (o, 0)
     | .share o => some (o, 1)

@@ -6,6 +6,7 @@ import Whitefoot.StateTypesProof
 import Fixtures.CallForms
 import Fixtures.ReadPrograms
 import Whitefoot.Prelude.LinkedSites
+import Whitefoot.Prelude.CallOrigin
 
 /-! # Overlap of calls with linked declarations [PAR-1] -/
 
@@ -314,11 +315,12 @@ private def deliveryCode : Except String LinkedSites := do
   let some c := LinkedSites.ofSource (Inventory.of []) {} prm src
     [{ id := "chosen", name := "take_back", types }]
     [(("choose", directToken), .supplied 0), (("choose", formalToken), .supplied 0)] | throw "cannot specialize take_back"
-  let some f := src.fn? "choose" | throw "missing choose"
-  let indirect := fun (pt : SourcePt) =>
-    pt.fn == f.name && pt.phase == 1 && (posInfo f pt.pos).any fun i =>
-      i.stmt.own.any fun call => call.prod == "call" && call.tokens.head?.any (·.start == formalToken)
-  return { c with indirect }
+  let formal := fun caller token =>
+    if caller == "choose" && token == formalToken then some "pop" else none
+  for (branch, token) in [(0, directToken), (1, formalToken)] do
+    let saved := { FirstCaseCorners.sp "choose" [0, branch, 0] with phase := 1 }
+    unless c.sites.returnTokens saved == [token] do throw "wrong token at branch return"
+  return { c with indirect := c.sites.indirectAt formal }
 
 /-- Check the call, its receiver and the common successor separately
 from the caller identity recovered at the supplied entry. -/
