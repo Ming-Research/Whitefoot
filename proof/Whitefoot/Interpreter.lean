@@ -725,9 +725,7 @@ def resumeCaller (order : List StrandId) (eff : List Effect) (m : Machine P)
   | some a =>
     if !st.member && (st.frames.map Frame.act == a.frames.map Frame.act &&
         st.frames.map Frame.origin == a.frames.map Frame.origin) &&
-        dests.any (fun d => d.root == a.result) then
-      if st.holding == a.header.held a.target then finishGuard order eff m st a
-      else .stop (.stuck "a guard returned without its reserved objects")
+        dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
     else .next (m.setStrand st) eff
   | none => .next (m.setStrand st) eff
 
