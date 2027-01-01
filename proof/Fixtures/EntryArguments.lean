@@ -36,8 +36,10 @@ def ran (L : Lowered) (s : EntryStart) : Machine Pt := runTo L 100 (startWith L 
 def lent (x : String) : Place := ⟨.binding ([], 0) x, []⟩
 
 /-- The arguments that pass parameter `r` a reference to `q`: the parameter's
-and the binding that keeps what it was passed. -/
-def passes (r : String) (q : Place) : List (String × Held) := [(r, .ref q), (entryName r, .ref q)]
+and the binding that keeps what it was passed. Later value parameters
+precede the saved reference. -/
+def passes (r : String) (q : Place) (values : List (String × Held) := []) : List (String × Held) :=
+  (r, .ref q) :: (values ++ [(entryName r, .ref q)])
 
 /-- `s` with its reference argument selecting `q`. -/
 def aimedAt (q : Place) (s : EntryStart) : EntryStart := { s with args := passes "r" q }
@@ -587,14 +589,32 @@ example : staticSteps [.range "lo" "hi"] = [] := rfl
 /-- The root of the first object, which is frozen. -/
 private abbrev frozenWindow : Place := ⟨.frozen ([], 0), []⟩
 
+private def endpoints (hi : Int) : List (String × Held) :=
+  [("lo", .owned (.int 64 false 0)), ("hi", .owned (.int 64 false hi))]
+
 /-- The caller keeps the handle of a frozen window with one filled slot and
 lends the window itself. -/
 private def lentWindowAt (hi : Int) : EntryStart :=
-  { args := passes "r" frozenWindow ++ [("lo", .owned (.int 64 false 0)), ("hi", .owned (.int 64 false hi))]
+  { args := passes "r" frozenWindow (endpoints hi)
     caller := [("keep", .handle ([], 0))]
     objects := [{ object "Slots<u64>" 1 (slotsOf (u 1) (u 2)) with kind := .frozen }] }
 
 private abbrev lentWindow := lentWindowAt 0
+
+private def intervalParams : List (String × T × Bool) :=
+  (intervalWriter.prog.getD 0 {}).params.map fun (x, t, mode) => (x, t, mode == .ref)
+
+/-- The earlier order still allows lookup by name but fails reception. -/
+example : ¬ Receives intervalParams (passes "r" frozenWindow ++ endpoints 0) := by
+  unfold Receives
+  decide +kernel
+
+/-- Both endpoint choices bind all three formals before the saved reference. -/
+theorem lentWindowReceives (hi : Int) :
+    Receives intervalParams (lentWindowAt hi).args ∧
+    (lentWindowAt hi).args.map Prod.fst = (intervalWriter.prog.getD 0 {}).boundNames ∧
+    entriesPaired (intervalWriter.prog.getD 0 {}) (lentWindowAt hi).args = true :=
+  ⟨⟨rfl, rfl⟩, rfl, rfl⟩
 
 example : lentWindow.Formed := formed_of_check (by decide +kernel)
 
