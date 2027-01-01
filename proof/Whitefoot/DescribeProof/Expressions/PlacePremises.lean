@@ -266,11 +266,22 @@ def RunTargets : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
+/-- A direct slice through a reference needs no formal slot comparison
+when it is empty or all its selected roots are ordinary. -/
+def BareSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (out : SValuation → Prop)
+    (name lo hi : String) (ty : σ.Ty) (made : RunSource) (at1 : PlaceAt) (form : List (Act σ)) (z u : Int) : Prop :=
+  ∃ ref len, made.parent = some ref ∧ at1.path = [] ∧
+    form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))] ∧
+    (z < u → ∀ v, out v → CoversUnder σ st a v → ∀ t,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+        st.formal? t.root = none)
+
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
 (`RunActsOf.of_run`), of a place reached with no reference (`RunActsOf.of_root`), and of one
 that a reference leads to where the acts know it below a root, an ordinary one
-(`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). -/
+(`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). Bare slices
+without formal slots are handled by `RunActsOf.of_bare`. -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -287,6 +298,7 @@ def RunsNamed : Prop :=
     (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     (∀ rb es ks, h ≠ .range rb es ks) → at1.through ≠ none →
     ¬ (made.parent = none ∧ ∃ r, at1.root = some r) →
+    ¬ BareSlice ((st.applyAll bs).applyAll (ls ++ us)) c out name lo hi ty made at1 form z u →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out

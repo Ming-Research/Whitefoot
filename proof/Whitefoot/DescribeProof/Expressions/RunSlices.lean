@@ -355,6 +355,58 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
 
 open RootTypes
 
+/-- Every target given by a nested run is still a run after both
+endpoints. This also covers the optional projection before a slice. -/
+private theorem nested_targets {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+    {rd : ActReads σ} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {acts rest : List (Act σ)} {made : RunSource}
+    (ran : runActs rd ref fuel run e = some (acts, made)) (wf : S.WellFormed = true)
+    (formed : S.actsFormed (acts ++ rest) = true) :
+    let T := (S.applyAll acts).applyAll rest
+    ∀ t ∈ T.targetsOf T.nodes.length ref, t.capture.isRun = true := by
+  cases fuel with
+  | zero => unfold runActs at ran; cases ran
+  | succ fuel =>
+    obtain ⟨bs, _, ls, _, us, _, _, form, parts, rfl⟩ := run_cases ran
+    obtain ⟨first, tail⟩ := formed_append formed
+    obtain ⟨_, ok⟩ := formed_append first
+    have source : ∃ tr ts, KnownReferents.FixedSource ((S.applyAll (bs ++ ls ++ us)).applyAll form) ref tr ts ∧
+        ∀ t ∈ ts, t.capture.isRun = true := by
+      cases parts.forms with
+      | known =>
+        obtain ⟨_, _, src⟩ := KnownReferents.FixedSource.interval (formed_one ok)
+        refine ⟨_, _, src, fun t mem => ?_⟩
+        rw [List.mem_singleton.1 mem]
+        rfl
+      | part | below =>
+        first
+        | refine ⟨_, _, KnownReferents.FixedSource.slice (formed_one ok), ?_⟩
+        | refine ⟨_, _, KnownReferents.FixedSource.slice (formed_one (formed_cons ok).2), ?_⟩
+        all_goals
+          intro t mem
+          obtain ⟨parent, _, part⟩ := List.mem_filterMap.1 mem
+          unfold State.sliceTarget at part
+          obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 part
+          rfl
+    rw [← State.applyAll_append] at source
+    obtain ⟨tr, ts, src, all⟩ := source
+    have keeps := keeps_acts laws (applyAll_wf laws (wellFormed_iff.1 wf) first) tail
+    have typed : valueTy (S.applyAll (bs ++ ls ++ us ++ form)) ref = some tr := by
+      unfold valueTy State.tyOf
+      rw [src.canon, src.node]
+      rfl
+    have canon := (keeps.names.canon (known_of_ty typed)).trans src.canon
+    have node := keeps.nodes _ _ src.node
+    intro T
+    change T.node? ref = _ at node
+    change T.canon ref = ref at canon
+    have mem := (node?_mem node).1
+    cases eq : T.nodes with
+    | nil => rw [eq] at mem; cases mem
+    | cons =>
+      rw [List.length_cons, State.targetsOf, State.targetsVia, canon, node]
+      exact all
+
 /-- A bare slice through a binding starts with a single read. Its type
 at the endpoint cut is still the source binding's type, so the row
 uses the subscript cell of that very storage. -/
@@ -365,7 +417,8 @@ theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior 
     (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
     (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
-    (through : at1.through = some ref) (empty : at1.path = []) (binding : ref ≠ name ++ " run")
+    (through : at1.through = some ref) (empty : at1.path = []) (single : let T := (st.applyAll bs).applyAll (ls ++ us)
+      ∃ t ∈ T.targetsOf T.nodes.length ref, t.capture.isRun = false)
     (cells : (R.setting src).rangeCells = some tc)
     (type : let T := (st.applyAll bs).applyAll (ls ++ us)
             (T.tyOf (T.canon ref)).bind (R.setting src).referent = some base) :
@@ -381,14 +434,21 @@ theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior 
     | succ fuel =>
       obtain ⟨x, r, steps, kids, scope, ways⟩ := place_cases found
       rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, s0, rest, tail, rfl, word, walk, read, _, goes, _⟩ |
-        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, goes, _⟩
+        ⟨_, _, _, _, _, _, _, _, _, _, _, ran, walk, eq, _, goes, _⟩
       · cases through.symm.trans none_
       · rw [empty] at walk
         obtain ⟨rfl, rfl⟩ := steps_none walk
         have steps := steps_as _ _ _ _ _ walk
         rw [Option.some.inj (goes.symm.trans through)] at read
         exact ⟨x, r, [s0], kids, scope, ⟨(reached_held word steps).1, steps⟩, read⟩
-      · exact (binding (Option.some.inj (through.symm.trans goes))).elim
+      · rw [empty] at walk
+        obtain ⟨_, rfl⟩ := steps_none walk
+        rw [List.append_nil] at eq
+        rw [← eq, Option.some.inj (goes.symm.trans through)] at ran
+        obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+        rw [← List.append_assoc] at formed
+        obtain ⟨t, mem, off⟩ := single
+        cases (nested_targets prem.laws ran wf (formed_append formed).1 t mem).symm.trans off
   obtain ⟨baseTy, tc', mode', expr, cells', kind, _⟩ := source_cases parts.source
   have same := Option.some.inj (cells'.symm.trans cells)
   subst tc'
@@ -431,7 +491,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
       BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h)
     (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 a out0 out)
     (row : ∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) a out)
-    (parent : made.parent = some ref) (empty : at1.path = []) (binding : ref ≠ name ++ " run")
+    (parent : made.parent = some ref) (empty : at1.path = [])
     (shape : form = [.slice name len ref made.mode lo hi ty (.sub (.name hi) (.name lo))])
     (single : ∀ rb es keys, h ≠ .range rb es keys)
     (stand : EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) a out)
@@ -467,7 +527,15 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
   obtain ⟨_, tc, _, _, cells, _⟩ := source_cases parts.source
   obtain ⟨baseTy, bound, kind, elems, at_⟩ := bare_slice_facts given targets P cut empty ⟨v, hv, cv⟩ content
     cells resultTy element
-  have same := parts.bare_cell given is borrowed mem origin edge (parent_through parts.source parent) empty binding cells bound
+  obtain ⟨tg, only, off⟩ := cut.target given P.live hv cv (content v hv cv) type refers
+  let T := (st.applyAll bs).applyAll (ls ++ us)
+  have among : tg ∈ (T.targetsOf T.nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v T)) := by
+    unfold T
+    rw [only]
+    exact List.mem_singleton_self _
+  have same := parts.bare_cell given is borrowed mem origin edge (parent_through parts.source parent) empty
+    ⟨tg, (List.mem_filter.1 among).1, off _ _ rfl⟩ cells bound
   obtain ⟨_, _, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
   refine ⟨⟨[], _, some ref, a, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _,
     fun _ _ _ bad => by cases bad⟩, ?_⟩
