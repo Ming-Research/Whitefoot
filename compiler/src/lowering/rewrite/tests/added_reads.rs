@@ -404,8 +404,8 @@ fn a_mark_that_finds_no_call_is_refused() {
     let parameter = chunk.parameters()[0].0;
     let kept = chunk.sequential_calls.clone();
     chunk.sequential_calls[0] = parameter;
-    let failure = validated_uses(&chunk)
-        .expect_err("a numbered parameter cannot select a sequential call");
+    let failure =
+        validated_uses(&chunk).expect_err("a numbered parameter cannot select a sequential call");
     let RewriteFailure::Stop(RewriteStop::Invalid { violation, .. }) = failure else {
         panic!("unexpected failure: {failure:?}");
     };
