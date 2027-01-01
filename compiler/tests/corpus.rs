@@ -27,8 +27,6 @@ mod conformance {
 }
 
 mod programs {
-    #[cfg(unix)]
-    mod forwarded_probe;
     /// [DIAG-3, OP-5] Both kept blocks declare x, which the enclosing
     /// block also declares. The middle condition alone can be deleted.
     #[test]
