@@ -1311,7 +1311,7 @@ for that choice and for the input the record lists. -/
         base := fun _ => some window
         own := fun x => if x == "observation" then some (.owned window) else none }
     let a : ArrivalAt ChapterSettingCases.σ :=
-      ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took⟩
+      ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took, none⟩
     let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
     unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
     let memo := evalAll ChapterSettingCases.σ v st
