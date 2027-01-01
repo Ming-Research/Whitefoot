@@ -15,19 +15,18 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { DefaultArtifactClient } from '@actions/artifact';
-import { exchange, minutesOf } from './exchange.mjs';
+import { exchange } from './exchange.mjs';
 
 if (process.argv[2] !== 'exchange') {
   const directory = process.env.INPUT_DIRECTORY;
-  const minutes = minutesOf(process.env.INPUT_MINUTES);
   const log = fs.openSync(path.join(directory, 'exchange.log'), 'a');
-  const child = spawn(process.execPath, [process.argv[1], 'exchange', directory, String(minutes)],
+  const child = spawn(process.execPath, [process.argv[1], 'exchange', directory],
     { detached: true, stdio: ['pipe', log, log], env: { PATH: process.env.PATH } });
   const given = Object.entries(process.env).filter(([name]) => /^(ACTIONS|GITHUB|RUNNER)_/.test(name));
   child.stdin.end(JSON.stringify(Object.fromEntries(given)));
   child.stdin.on('finish', () => { child.unref(); process.exit(0); });
 } else {
   Object.assign(process.env, JSON.parse(fs.readFileSync(0, 'utf8')));
-  exchange(process.argv[3], new DefaultArtifactClient(), minutesOf(process.argv[4]))
+  exchange(process.argv[3], new DefaultArtifactClient())
     .catch((error) => { console.log(`The exchange ended: ${error.stack}`); process.exit(1); });
 }

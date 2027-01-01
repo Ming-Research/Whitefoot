@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over eight, six or three machines while there is room (the jobs `proof-start`
+# divided over sixteen, eight, six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -597,7 +597,7 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over eight, six or three machines, as
+  # estimated at 600 seconds or more is divided over sixteen, eight, six or three machines, as
   # proof.yml divides a formal check's (decision
   # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
@@ -757,13 +757,13 @@ jobs:
             rm -f "$RUNNER_TEMP/split"
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/base" "${files[@]}"
           }
-          divide 8
+          divide 16
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 8 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 300 300 16 8 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 8 ]; then divide "$machines"; fi
+              if [ "$machines" != 16 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -856,8 +856,6 @@ jobs:
         uses: ./.github/actions/proof-share
         with:
           directory: ${{ runner.temp }}/share
-          # The stage's deadline above.
-          minutes: 155
 
       - name: Take the workflow's restore action
         run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
