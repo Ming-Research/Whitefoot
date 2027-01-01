@@ -768,7 +768,7 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     split
     · exact decision_ends _ _
     · row_ends
-  have scanned : Stays
+  have scanned : Classified tc
       { fn, entry
         first := fun a => Row.finish (.input (resultPlace a) next)
         after := some fun a => Row.consume (resultPlace a) fun report =>

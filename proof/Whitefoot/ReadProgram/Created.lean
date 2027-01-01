@@ -159,7 +159,7 @@ private theorem decisionParams
   have arity := decisionArity
   rw [source] at arity
   have empty : fn.header.params = [] := List.length_eq_zero_iff.mp (Option.some.inj arity)
-  rw [empty] at read
+  simp only [empty, List.mapM_nil] at read
   change some [] = some ps at read
   change ps = []
   exact (Option.some.inj read).symm
@@ -228,6 +228,36 @@ theorem created (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     exact ⟨first, slot, point, resume, flow, a, spec, _, idx, decl, chosen, name,
       typed, released, Or.inr ⟨(creatorName op).2, p, params, rfl, stored⟩⟩
 
+/-- The close entry initializes the private receiver before the handle
+is retired. Only the continuation can return the receiver's later value. -/
+theorem closeEntry {handle : Place}
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (ran : S.result m st f = .ok out es (.close handle dest next)) :
+    mark.entry = true ∧ dest = resultPlace f.act ∧ next = resumePt mark.instanceIndex ∧
+    out.get? (dest.redirectBy st.reach.redirect) = some (.owned (.agg false 0 .nil)) ∧
+    (∀ a, Code.rowAt S.code next a = takeResult a) ∧
+    ∃ app sel p, (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app ∧
+      r.declarationIndex app.id = some mark.fn ∧
+      specializationOf app.name app.types app.consts r.built.parts.inv = some sel ∧
+      sel.fn.name = "shared_close" ∧ sel.fn.boundary.params = [p] ∧
+      handle = Place.binding f.act p.name := by
+  obtain ⟨first, a, spec, idx, decl, chosen, origin⟩ :=
+    continuingOrigin statement ran (next := next) (by simp [Control.continuations])
+  unfold ObjectOrigin at origin
+  obtain ⟨name, p, params⟩ := origin
+  obtain ⟨enter, after⟩ := LinkedSites.close_rows (c := S.code.code) statement.linked idx chosen name params
+  unfold Realized.result at ran
+  rw [statement.dispatch, (statement.selected first).1, enter] at ran
+  simp only [execRow] at ran
+  split at ran
+  · rename_i u _ put
+    cases ran
+    exact ⟨first, rfl, rfl, StateProof.get?_put_self put, after, a, spec, p, idx, decl, chosen,
+      name, params, rfl⟩
+  · cases ran
+
+#print axioms closeEntry
 #print axioms created
 
 end Kernel.ReadProgram.Parallel
