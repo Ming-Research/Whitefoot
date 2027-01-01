@@ -2722,7 +2722,8 @@ def belowWrite (st : State σ) (ver : String) (path : SPath) : Option (String ×
 `ver`. -/
 def exitAt (st : State σ) (ver : String) (path : SPath) : Option BackExit :=
   st.facts.findSome? fun f => f.backExit.filter fun d =>
-    f.cond.isEmpty && st.readOf d.exitName == some (ver, path)
+    f.cond.isEmpty && (st.readOf d.exitName).any fun (u, q) =>
+      u == ver && SPath.below st.litIndex q path == some []
 
 /-- `exitAt`, past the writes `belowWrite` passes. -/
 def exitUnder (st : State σ) : Nat → String → SPath → Option BackExit

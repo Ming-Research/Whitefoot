@@ -349,7 +349,8 @@ theorem only_through (wf : st.WellFormed = true) {src : RangeSource} {before : S
   | 0, _, _, h, _ => by simp [State.onlyThrough] at h
   | n + 1, ver, w, h, hw => by
     unfold State.onlyThrough at h
-    rcases Bool.or_eq_true_iff.1 h with h | h
+    replace h := Bool.or_eq_true_iff.1 h
+    rcases h with h | h
     · rw [beq_iff_eq.1 h] at hw
       exact start w hw
     split at h
@@ -452,7 +453,7 @@ theorem one_place (wf : st.WellFormed = true) {src : RangeSource} {t : RefTarget
       have eT := (Option.some.inj found).symm
       subst eT
       simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at plain
-      obtain ⟨⟨capture, projection⟩, root⟩ := plain
+      obtain ⟨⟨capture, projection⟩, sameRoot⟩ := plain
       obtain ⟨member, name⟩ := node_of_node? hn
       change nm = src.ref at name
       rw [← name] at held
@@ -462,7 +463,7 @@ theorem one_place (wf : st.WellFormed = true) {src : RangeSource} {t : RefTarget
       · next t2 ht2 =>
         have same : t2 = t := List.mem_singleton.1 (List.mem_of_find?_eq_some ht2)
         subst same
-        rw [← root]
+        rw [← sameRoot]
         obtain ⟨cond, root, ver, path, capture', projection', choice⟩ := t2
         dsimp only at capture projection
         subst capture projection
@@ -488,7 +489,8 @@ theorem through_held (wf : st.WellFormed = true) {src : RangeSource} {before : S
   | 0, _, _, h, _ => by simp [State.onlyThrough] at h
   | n + 1, ver, w, h, hw => by
     unfold State.onlyThrough at h
-    rcases Bool.or_eq_true_iff.1 h with h | h
+    replace h := Bool.or_eq_true_iff.1 h
+    rcases h with h | h
     · rw [beq_iff_eq.1 h] at hw
       exact .inl hw
     split at h
@@ -542,14 +544,46 @@ def WindowAt (st : State σ) (v : SValuation) (ver : String) (path : SPath) (w :
   ∃ V T, contentValue (evalAll σ v st) ver = some V ∧ st.tyOf ver = some T ∧ pathTy σ T path = some ty ∧
     Writes.look σ (contentIndex (evalAll σ v st)) V T path = some w
 
-theorem WindowAt.unique {ver : String} {path : SPath} {w w' : Owned} {ty ty' : σ.Ty}
-    (a : WindowAt st v ver path w ty) (b : WindowAt st v ver path w' ty') : w = w' ∧ ty = ty' := by
+/-- A path spelled with other occurrences of the same literal indices reaches
+the same type and reads the same part [STATE-3]. -/
+theorem same_read (σ : StateSetting) {lit idx : String → Option Int} (index : ∀ x z, lit x = some z → idx x = some z) :
+    ∀ (p q : SPath), SPath.below lit p q = some [] →
+      (∀ T, pathTy σ T p = pathTy σ T q) ∧
+      ∀ V T, Writes.look σ idx V T p = Writes.look σ idx V T q
+  | [], [], _ => ⟨fun _ => rfl, fun _ _ => rfl⟩
+  | [], _ :: _, h | _ :: _, [], h => by simp [SPath.below] at h
+  | s :: p, t :: q, h => by
+    unfold SPath.below at h
+    split at h
+    · next same =>
+      obtain ⟨types, reads⟩ := same_read σ index p q h
+      constructor
+      · intro T
+        unfold SStep.same at same
+        replace same := Bool.or_eq_true_iff.1 same
+        rcases same with eq | offsets
+        · rw [beq_iff_eq.1 eq]
+          cases t <;> simp only [pathTy, types]
+        · split at offsets
+          · simp only [pathTy, types]
+          · cases offsets
+      · intro V T
+        rw [Writes.look_cons, Writes.look_cons, Writes.stepAt_same index same]
+        simp only [reads]
+    · cases h
+
+theorem WindowAt.unique {ver : String} {path other : SPath} {w w' : Owned} {ty ty' : σ.Ty}
+    (a : WindowAt st v ver path w ty) (b : WindowAt st v ver other w' ty')
+    (wf : st.WellFormed = true) (same : SPath.below st.litIndex path other = some []) : w = w' ∧ ty = ty' := by
   obtain ⟨V, T, h1, h2, h3, h4⟩ := a
   obtain ⟨V', T', g1, g2, g3, g4⟩ := b
   have eV := Option.some.inj (h1.symm.trans g1)
   have eT := Option.some.inj (h2.symm.trans g2)
   subst eV
   subst eT
+  obtain ⟨types, reads⟩ := same_read σ ((litIndex_in st).index wf v) path other same
+  rw [types] at h3
+  rw [reads] at h4
   exact ⟨Option.some.inj (h4.symm.trans g4), Option.some.inj (h3.symm.trans g3)⟩
 
 /-- A value that reads a window holds that window. -/
@@ -766,12 +800,20 @@ def EndStep (st : State σ) (v : SValuation) (d : BackExit) (entry exit : List O
       entry = if d.front then y :: exit else exit ++ [y]
 
 theorem exit_at {ver : String} {path : SPath} {d : BackExit} (found : st.exitAt ver path = some d) :
-    Checked st d ∧ st.readOf d.exitName = some (ver, path) := by
+    Checked st d ∧ ∃ q, st.readOf d.exitName = some (ver, q) ∧ SPath.below st.litIndex q path = some [] := by
   unfold State.exitAt at found
   obtain ⟨f, member, h⟩ := List.exists_of_findSome?_eq_some found
   obtain ⟨link, active⟩ := Option.filter_eq_some_iff.mp h
   simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
-  exact ⟨⟨f, member, active.1, link⟩, active.2⟩
+  obtain ⟨free, matchRead⟩ := active
+  cases read : st.readOf d.exitName with
+  | none => rw [read] at matchRead; cases matchRead
+  | some pair =>
+    obtain ⟨u, q⟩ := pair
+    rw [read] at matchRead
+    change (u == ver && SPath.below st.litIndex q path == some []) = true at matchRead
+    simp only [Bool.and_eq_true, beq_iff_eq] at matchRead
+    exact ⟨⟨f, member, free, link⟩, q, by rw [matchRead.1], matchRead.2⟩
 
 section Rows
 
@@ -821,9 +863,9 @@ theorem exit_under : ∀ (n : Nat) {ver : String} {path : SPath} {d : BackExit} 
       obtain ⟨w0, held0, len, _⟩ := below_write laws wf below held
       obtain ⟨checked, b, content, type, same⟩ := exit_under n found held0
       exact ⟨checked, b, content, type, same.trans len⟩
-    · obtain ⟨checked, read⟩ := exit_at found
+    · obtain ⟨checked, _, read, samePath⟩ := exit_at found
       obtain ⟨_, _, b, _, _, _, content, type, _⟩ := checked_step facts laws places takes checked
-      obtain ⟨eq, eqTy⟩ := (read_at laws wf read content type).unique held
+      obtain ⟨eq, eqTy⟩ := (read_at laws wf read content type).unique held wf samePath
       subst eq
       subst eqTy
       exact ⟨checked, b, content, type, rfl⟩
@@ -1081,10 +1123,10 @@ theorem back_element : ∀ (n : Nat) {ver x : String} {path : SPath} {depth len 
             omega
         · cases found
     · obtain ⟨d, exit, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨checked, read⟩ := exit_at exit
+      obtain ⟨checked, _, read, samePath⟩ := exit_at exit
       obtain ⟨t, a, b, before, beforeTy, okA, after, afterTy, okB, elements, step⟩ :=
         checked_step facts laws places takes checked
-      obtain ⟨eq, eqTy⟩ := (read_at laws wf read after afterTy).unique held
+      obtain ⟨eq, eqTy⟩ := (read_at laws wf read after afterTy).unique held wf samePath
       subst eq
       subst eqTy
       have size : (elems t b).length = len := by
