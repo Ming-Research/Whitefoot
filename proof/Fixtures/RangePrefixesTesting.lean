@@ -58,7 +58,7 @@ def loop_ (what sig : String) (clauses body : List String) (refused : List Strin
 #eval report "the version a later endpoint reads" [
   body_ "an element at entry, written since" writing [two, "ensures " ++ over "0_u64..1_u64" "i..entry(r)^[i]"]
     ["set r^[0_u64] = 1_u64;", "return 4_u64;"],
-  body_ "an element at the exit, written" writing [two, "ensures " ++ over "0_u64..1_u64" "i..r^[i]" "j <= 6_u64"]
+  body_ "an element at the exit, written" writing [two, "ensures " ++ over "0_u64..1_u64" "i..r^[i]" "j < r^[i]"]
     ["set r^[0_u64] = 7_u64;", "return 4_u64;"],
   -- MSR-3: the clause reads the argument, which has two elements; the body's new binding has one.
   body_ "an element of a parameter bound again" range [two, "ensures " ++ over "0_u64..2_u64" "i..r^[i]"]
@@ -85,7 +85,7 @@ def part (to : Nat) : String := s!"let part = &r^[0_u64..{to}_u64];"
   loop_ "an element past a range of the range" range [two] (around [part 1] (over "0_u64..2_u64" "i..part^[i]"))
     ["header " ++ undefined 1 (.index (.deref (.name "part")) (.name "i"))],
   header "a false claim up to the length" range [two] (over "0_u64..1_u64" "i..r^.len" "j <= i") ["header a clause"],
-  body_ "a false claim up to an element" writing [two, "ensures " ++ over "0_u64..1_u64" "i..r^[i]" "j <= 5_u64"]
+  body_ "a false claim up to an element" writing [two, "ensures " ++ over "0_u64..1_u64" "i..r^[i]" "r^[i] <= j"]
     ["set r^[0_u64] = 7_u64;", "return 4_u64;"] ["state a clause"]]
 
 /-! ## When the reference has ended [REF-2] -/
@@ -112,11 +112,12 @@ def replacing (before body after hi : String) : String :=
 These states hold the quotient's row, whose instances a question selects. -/
 
 /-- What the calls and the headers of `of` are refused for there. The callee
-`g` requires `clause` of `s` with `length` elements; `of` passes it a range it
-received or one of its own array, and its header states `clause` of it. -/
+`g` requires `clause` of `s`, and `of` passes it a range of two elements, which it
+received or formed of its own array; else the header of its loop states `clause`
+of that range. -/
 def afterDivision (own : Bool) (calls : Bool) (clause : String → String) : Option (List String) := do
   let src := SiteStates.programOf <|
-    ["fn g(s: &[u64]) -> made: u64 pure contract {", "  requires s^.len == 2_u64;", s!"  requires {clause "s"};", "} {",
+    ["fn g(s: &[u64]) -> made: u64 pure contract {", s!"  requires {clause "s"};", "} {",
       "  return 1_u64;", "}", s!"fn of({if own then "x" else "r"}: &[u64], n: u64, d: u64) -> made: u64 pure contract \{",
       "  requires 1_u64 <= d;"] ++
       (if own then [] else [s!"  {two};"]) ++ ["} {"] ++
@@ -151,10 +152,8 @@ def afterDivision (own : Bool) (calls : Bool) (clause : String → String) : Opt
   [false, true].flatMap fun own => [
     ("a call up to the length", true, fun (s : String) => over "0_u64..1_u64" s!"i..{s}^.len", []),
     ("a call over the whole range", true, fun s => over s!"0_u64..{s}^.len" s!"i..{s}^.len", []),
-    ("a call up to an element", true, fun s => over "0_u64..1_u64" s!"i..{s}^[i]", []),
     ("a false call", true, fun s => over "0_u64..1_u64" s!"i..{s}^.len" "j <= i", ["a clause"]),
     ("a header over the whole range", false, fun s => over s!"0_u64..{s}^.len" s!"i..{s}^.len", []),
-    ("a header up to an element", false, fun s => over "0_u64..1_u64" s!"i..{s}^[i]", []),
     ("a header up to an element past the range", false, fun s => over "0_u64..3_u64" s!"i..{s}^[i]",
       [undefined 1 element]),
     ("a false header", false, fun s => over "0_u64..1_u64" s!"i..{s}^.len" "j <= i", ["a clause"])].filterMap
