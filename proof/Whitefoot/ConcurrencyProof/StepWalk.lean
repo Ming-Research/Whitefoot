@@ -395,10 +395,10 @@ structure StepWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     PendingRecord x st → Q a n
   /-- The accesses of a row at the strand's reach and the claims they count. -/
   row : ∀ {a : Machine P} {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
-    {ctl : Control P} {y : StrandId},
+    {ctl : Control P} {y : StrandId} {stamp : WindowStamp},
     R a a → execRow r code a.store [] = .ok t evs ctl →
     (∃ x, a.strand? s = some x ∧ r = x.reach) →
-    R a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+    R a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs))
 
 /-- What a relation `R a m` is closed under besides the operations of a
@@ -586,6 +586,15 @@ theorem FramesFrom.inOrder {x : Strand P} {f : Frame P} {callers : List (Frame P
   · obtain ⟨j, hj, he⟩ := (inOrder_origins f.origin site entries m 0).2 g hin
     exact .inr ⟨j, by rw [counts_emit]; exact hj, he⟩
   · exact FramesFrom.here (g := { f with point := next }) e rfl g hhere
+
+theorem quietStamped (w : WindowStamp) (es : List RowEvent) :
+    ∀ k ∈ w.kinds es, k.endsLife = false := by
+  intro k hk
+  rcases List.mem_append.mp hk with h | h
+  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp h
+    cases e <;> rfl
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+    rfl
 
 theorem quietRows (es : List RowEvent) : ∀ k ∈ es.map RowEvent.toEvKind, k.endsLife = false := by
   intro k hk
@@ -1110,7 +1119,9 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
       have e : x.frames = f :: callers := hfr.symm.trans hf
       have ho : a.originOf s = f.origin := by
         simp only [Machine.originOf, hs, Strand.origin, e]
-      exact w.controls (w.row h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
+      let b := windowBoundary c a.store store st f callers ctl
+      exact w.controls (st := windowStrand st callers ctl b)
+        (w.row (stamp := rowStamp c a store st f callers ctl) h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
         (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect
 

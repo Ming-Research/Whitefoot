@@ -14,29 +14,26 @@ only when another parameter can write across that path.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.ObservationCall
+namespace Kernel.DescribeProof.Returns.ArgumentsMade
 
 open StateProof StateProof.CallWrites StateProof.PlacesAgree ReferentVersions RootsMade
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
+  {env : Env} {start : EntryStart} {received : start.Formed} (b : ArgumentsMade R src)
 
 theorem shown_of_targets (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
       EarlierTargets R src g body)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
-    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    {atEnd : Machine SourcePt}
-    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
-      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   refine b.partial_of_support h covered free so frames reach given cover ?_ ?_
   · intro g hg name body row u hu raw
-    have past := traced_auxiliary h covered free (soFar_before so b.row.before) row hg (targets g hg name body row)
+    have past := traced_auxiliary h covered free so row hg (targets g hg name body row)
       b.at_.traced (List.suffix_refl _) name _ b.at_.state u hu raw
     exact auxiliary_standard past.2
   rintro g hg name body row S selected r ver mem d formal ⟨z, listed⟩ p base ks ty parts o e
@@ -88,58 +85,34 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
         exact List.mem_cons_self
       exact types.mutableRoot (base.below writer.path.below) write
     refine .inr (.inr ⟨base, ks, pre, j, rfl, auxPath, ⟨⟨d.parameter, t, ⟨ks, saved⟩, decl,
-      ⟨writer, hw, named, cat⟩, fixed, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
-      slot, len⟩⟩⟩)
+      ⟨writer, hw, named, cat⟩, fixed, below, ?_, safe, slot⟩⟩⟩)
     refine support_address (R := R) (src := src) (e := e) typed support path ?_
     intro u before
     unfold shapeAt
     rw [← ownedAt_suffix]
     exact atEnd r d (S.formal formal) base ks saved _ (ov_covers_below base u)
       (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr before⟩)
-  obtain ⟨value, shapes⟩ := agree (tracked_row hw cat named) aux use rfl
+  obtain ⟨value, shapes⟩ := agree ⟨writer, hw, cat, named⟩ aux use rfl
   have cut : CutPath aux (.ref base ks) aux.path.below (base.below aux.path.below) := ⟨rfl, rfl⟩
   rw [← auxPath]
   exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩
 
+/-- `shown_of_targets` with the cuts the run of the caller gives. -/
 theorem observations (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
-    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    {atEnd : Machine SourcePt}
-    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
-      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
-    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
-  exact b.shown_of_targets h covered free so frames reach
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) :=
+  b.shown_of_targets h covered free so frames reach
     (fun _ hg _ _ row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
       row.run_windowCuts h.static hg run name into state taken) given cover taken
 
-end Kernel.DescribeProof.Returns.ObservationCall
-
-namespace Kernel.DescribeProof.Returns.BodyReturn
-
-open StateProof ReferentVersions
-
-variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
-
-theorem shown_of_targets (h : DescribePremises w permits src env start received)
-    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (frames : FramesAgree) (reach : ParametersReachStorage)
-    (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
-      EarlierTargets R src g body) : b.ShownAlike := by
-  intro D a2 restored v given cover
-  let call : ObservationCall R src m prior :=
-    ⟨b.s, b.f, b.made, b.earlier, b.g, b.strand, b.store, b.events, b.control, b.q, b.before,
-      b.info, b.after, b.st, b.inputs, b.a1, b.args, b.row, b.at_⟩
-  exact call.shown_of_targets h covered free so frames reach targets given cover (restored.taken v given cover)
-
 #print axioms shown_of_targets
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ArgumentsMade
 
 namespace Kernel.DescribeProof.Returns
 
@@ -154,8 +127,9 @@ theorem shown_of_window_cuts
       StaticPremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
       EarlierTargets R src g body) : ShownPartsAlike := by
   intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
-  apply b.shown_of_targets h covered free so frames reach
-  exact fun _ hg _ _ row => cuts h.static hg row
+  intro D a2 restored v given cover
+  exact b.calling.shown_of_targets h covered free (soFar_before so b.row.before) frames reach
+    (fun _ hg _ _ row => cuts h.static hg row) given cover (restored.taken v given cover).toReplayedWrites
 
 /-- Every earlier table call uses the operands selected by its own
 argument valuation, including windows under projected references. -/

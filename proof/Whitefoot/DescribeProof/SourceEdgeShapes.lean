@@ -498,6 +498,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
          rintro ⟨_, _⟩ _ ⟨_, _⟩ found
          exact of_evaluation (expr_evaluated found))
       | exact batch_map fun _ => rfl
+      | (unfold heldAtTransfer; exact batch_map fun _ => rfl)
       | refine batch_cons rfl ?_
       | split
       | (dsimp only)

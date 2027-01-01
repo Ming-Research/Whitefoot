@@ -37,17 +37,17 @@ theorem OperandsAt.measured {σ : StateSetting} {st : State σ} {a : ArrivalAt �
     exact choice
   exact (was v hv took place before).quiet wf more.wf more.quiet (fun _ _ => rfl) rfl rfl
 
-theorem transfer_operands (h : StaticPremises w permits src env start received)
+theorem prefix_operands {tail : List (Act (R.setting src))} (h : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
-    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (mem : (p, some S, acts ++ tail) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) S acts a b prior out) (was : OperandsAt S a prior)
     (v : SValuation) (hv : out v) (took : v.took = b.took) (place : v.place = b.place)
     (choice : v.choosesIn (S.applyAll acts)) :
-    ReadyOperands (S.applyAll acts) v [] ∧
+    (∃ names, ReadyOperands (S.applyAll acts) v names ∧ (S.applyAll acts).temporariesKept names tail = true) ∧
     ∀ pre one post x, acts = pre ++ one :: post → one.makesReference? = some x →
       OperandName (S.applyAll acts) v (((S.applyAll pre).perform one).canon x) := by
-  obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads p S acts mem
-  obtain ⟨made, kept, init⟩ : ∃ made, S.temporariesKept made acts = true ∧
+  obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads p S (acts ++ tail) mem
+  obtain ⟨made, kept, init⟩ : ∃ made, S.temporariesKept made (acts ++ tail) = true ∧
       ∀ u, ReadyOperands S u [] → ReadyOperands S u made := by
     rcases begins with ⟨_, ok⟩ | ⟨T, before, info, state, ok, call, rfl, kept⟩
     · exact ⟨[], ok, fun _ ready => ready⟩
@@ -59,17 +59,33 @@ theorem transfer_operands (h : StaticPremises w permits src env start received)
     refine ⟨has, fun _ _ _ _ known => ?_⟩
     rw [unknown] at known
     cases known
-  have first := known_along_static (pre := []) (post := acts) h hg mem name
+  have first := known_along_static (pre := []) (post := acts ++ tail) h hg mem name
   have along : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known := by
     intro pre post eq
     subst acts
-    exact (known_along_static (pre := pre) (post := post) h hg mem name).2.trans first.2.symm
-  obtain ⟨u, hu, before, _, advance⟩ := edge_operands h.laws taken first.1 formed kept along hv took place
+    rw [List.append_assoc] at mem
+    exact (known_along_static (pre := pre) (post := post ++ tail) h hg mem name).2.trans first.2.symm
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨prefixKept, suffixKept⟩ := kept_prefix kept
+  obtain ⟨u, hu, before, _, advance⟩ := edge_operands h.laws taken first.1 formed.1 prefixKept along hv took place
   have ready : ReadyOperands S u [] := by
     rcases before with cover | ⟨rfl, rfl, rfl⟩
     · exact was u hu cover.1 cover.2.1 cover.2.2.1
     · exact was _ hu took place choice
   obtain ⟨last, names⟩ := advance (init u ready)
+  exact ⟨⟨_, last, suffixKept⟩, names⟩
+
+theorem transfer_operands (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) S acts a b prior out) (was : OperandsAt S a prior)
+    (v : SValuation) (hv : out v) (took : v.took = b.took) (place : v.place = b.place)
+    (choice : v.choosesIn (S.applyAll acts)) :
+    ReadyOperands (S.applyAll acts) v [] ∧
+    ∀ pre one post x, acts = pre ++ one :: post → one.makesReference? = some x →
+      OperandName (S.applyAll acts) v (((S.applyAll pre).perform one).canon x) := by
+  obtain ⟨⟨_, last, _⟩, names⟩ := prefix_operands (tail := []) h hg name
+    (by rw [List.append_nil]; exact mem) taken was v hv took place choice
   exact ⟨last.restart, names⟩
 
 theorem incoming_operands (h : StaticPremises w permits src env start received)
@@ -211,32 +227,34 @@ theorem run_operands (h : StaticPremises w permits src env start received)
     have more := readMeasures_more laws (wellFormed_iff.mp well)
     exact (acted u hu prev.1 prev.2.1 prev.2.2.1).quiet (wellFormed_iff.mp grown) more.wf
       (quiet.trans more.quiet) kept (took.trans prev.1.symm) (place.trans prev.2.1.symm)
-  | continuation q p pre post info st a b c d prior args out params result into at_ _ taken ret _ _ _ rest ih =>
-    intro fn T state
-    obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
-    obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
-    subst eq
-    rw [into] at made formedIn
-    simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
-    simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
-    subst made
-    have same : p.fn = q.fn := incoming_fn h.reads (by rw [into]; exact List.mem_cons_self)
-    have name := same.trans fn
-    have first := (call_transfer h.accepts h.reads into at_).1
-    have grown := (Identities.acts_ok laws pre st (wf _ _ at_) formedIn.1.1).2
-    have called := (callContinuation_wf laws (wellFormed_iff.mp grown) formedIn.1.2).2
-    have last := (Identities.acts_ok laws post _ called.wellFormed formedIn.2).2
-    have resumed : OperandsAt (callContinuation (R.setting src) (st.applyAll pre) info) c
-        (FromCall (st.applyAll pre) info b c result.held args) := by
-      intro v from_ took place _
-      obtain ⟨u, hu, cov, keeps⟩ := from_.1
-      have old := (transfer_operands h hg name first taken (ih name st at_) u hu cov.1 cov.2.1 cov.2.2.1).1
-      have same := (ret u hu cov).1.1
-      exact (old.returned laws (wellFormed_iff.mp grown) formedIn.1.2 keeps
-        ((took.trans same.2.2.1).trans cov.1.symm) ((place.trans same.2.1).trans cov.2.1.symm)).restart
-    refine OperandsAt.measured ?_ laws (wellFormed_iff.mp last)
-    exact fun v hv took place choice =>
-      (transfer_operands h hg name (post_listed into at_) rest resumed v hv took place choice).1
+  | continuation q p a b c d prior args out _ back ih =>
+    cases back with
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken ret _ _ _ rest =>
+      intro fn T state
+      obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
+      obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
+      subst eq
+      rw [into] at made formedIn
+      simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
+      simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
+      subst made
+      have same : p.fn = q.fn := incoming_fn h.reads (by rw [into]; exact List.mem_cons_self)
+      have name := same.trans fn
+      have first := (call_transfer h.accepts h.reads into at_).1
+      have grown := (Identities.acts_ok laws pre st (wf _ _ at_) formedIn.1.1).2
+      have called := (callContinuation_wf laws (wellFormed_iff.mp grown) formedIn.1.2).2
+      have last := (Identities.acts_ok laws post _ called.wellFormed formedIn.2).2
+      have resumed : OperandsAt (callContinuation (R.setting src) (st.applyAll pre) info) c
+          (FromCall (st.applyAll pre) info b c result.held args) := by
+        intro v from_ took place _
+        obtain ⟨u, hu, cov, keeps⟩ := from_.1
+        have old := (transfer_operands h hg name first taken (ih name st at_) u hu cov.1 cov.2.1 cov.2.2.1).1
+        have same := (ret u hu cov).1.1
+        exact (old.returned laws (wellFormed_iff.mp grown) formedIn.1.2 keeps
+          ((took.trans same.2.2.1).trans cov.1.symm) ((place.trans same.2.1).trans cov.2.1.symm)).restart
+      refine OperandsAt.measured ?_ laws (wellFormed_iff.mp last)
+      exact fun v hv took place choice =>
+        (transfer_operands h hg name (post_listed into at_) rest resumed v hv took place choice).1
   | others p a b inputs _ _ place took _ ih =>
     intro fn T state v hv choices at_ selected
     exact ih fn T state v hv (choices.trans took) (at_.trans place) selected

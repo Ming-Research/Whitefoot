@@ -232,7 +232,7 @@ theorem return_entry {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives : St
     (back : SymReturn c derives p a before a1 args a2 q b after) :
     (∃ v, after v) → (∃ v, before v) ∧ b.entry = a.entry := by
   cases back with
-  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ acts returned _ _ _ rest =>
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ acts returned _ _ _ rest =>
     rintro ⟨w, hw⟩
     obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, _⟩ := StateProof.acts_keepConstants rest hw
     obtain ⟨same, _⟩ := (returned v hv hc).1

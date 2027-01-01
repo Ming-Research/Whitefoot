@@ -19,7 +19,10 @@ A fact recorded at a point is promised to hold at every arrival there of an exec
 - rejected: an agent proposed keeping the promise for every execution and saying of an overlapped member that only the facts before the group and its own hold at its arrival; the owner rejected it, because it adds a special case to the rule and a second state, with its own proof, for members.
 
 ### decision nested-layers-share-no-earlier-fact
-Overlapped layers that lie in one another rest on no fact an earlier member of any of them establishes, and where two cannot both overlap the outer one does.
+Nested layers use no fact established by an earlier member of either, and a conflict keeps the outer layer unless a split read conflicts with an adjacent statement, which keeps the loop.
+- replaced: Keeping the outer layer even for adjacent statements was on main; the owner changed it, because overlapping an append with a large loop could cost that loop nearly all its parallelism.
+- rejected: an agent proposed choosing the layer by estimated work; the owner rejected it, because a wrong estimate can cost parallelism and a change in a callee's work can make the choice hard to predict.
+- rejected: an agent proposed running the outer loop in order when the conflicting split is in a callee; the overseer rejected it for the owner, because moving an inner loop into a function should still keep the outer loop parallel.
 - rejected: an agent proposed keeping the inner layer's permission in such a conflict; the owner rejected it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
 - rejected: an agent proposed that an outer certificate never use a fact of a layer inside it; the owner rejected it, because it refuses programs that are correct in source order.
 - replaced: Denying a loop whose invariant separates two overlapped statements of its body was on main; the owner changed it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.

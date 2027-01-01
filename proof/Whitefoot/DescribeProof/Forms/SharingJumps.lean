@@ -365,7 +365,8 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ :=
     (jumping_takes premises expressions writes H group at_).1 _ _ _ ran
   obtain ⟨caller, slots⟩ := jumping_landed premises.reads H group at_ edge_
-  have took := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).source) H.ready
+  have took := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).source)
+    (reached_bare reach) H.ready
     H.at_ H.reach_plain H.own ran step H.fn_ edge_ noCall noExit noState H.started going
     (edge_closes H (premises.runsAt free reach)
       (machine_plain premises.static

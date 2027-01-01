@@ -294,7 +294,7 @@ theorem caller_body_at_host (h : DescribePremises w permits src env start receiv
   have read := Others.read_ready runs.toLandsAt ready
   rw [read] at saved
   obtain ⟨W, first, before, begins, _, sid, act, ⟨_, _, begun⟩, path⟩ :=
-    begun_at_ready runs past.execution (ClauseReads.direct_before runs.toLandsAt covered past) ready ref saved
+    begun_at_ready runs past.execution ready ref saved
   have here : Ready made W.call.strand g := by rw [sid]; exact ready
   obtain ⟨_, _, entered, _⟩ := begun.running
   obtain ⟨_, ⟨k, point⟩, _⟩ := ready_of_path (R := w.realized src env start received)
@@ -351,7 +351,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     (history : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior)
     (ready : Ready made s g) (frames : FramesAgree) (reach : ParametersReachStorage)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ fn ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src fn body →
       RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (made :: earlier))
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}

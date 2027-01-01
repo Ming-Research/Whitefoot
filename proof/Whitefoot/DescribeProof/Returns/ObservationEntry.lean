@@ -14,16 +14,15 @@ comparison. The read itself uses the actual frozen argument values.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.ObservationCall
+namespace Kernel.DescribeProof.Returns.ArgumentsMade
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
+  {env : Env} {start : EntryStart} {received : start.Formed} (b : ArgumentsMade R src)
   (h : DescribePremises w permits src env start received)
   (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-  (so : DescribedSoFar (R := R) src env start received m prior)
+  (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
 
 /-- Declaration evidence retained at the actual observation. -/
 def DeclaredObservation (R : Reader) (src : SourceProgram) (body : Body R.BodyTy)
@@ -47,10 +46,9 @@ theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
     (read : obs ∈ d.regions (R.setting src) eval false) :
     ∃ e, DeclaredObservation R src body d ty obs e := by
   letI := R.bodyTypes src
-  have earlier := soFar_before so b.row.before
   have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
-  obtain ⟨⟨_, _, _, _, began⟩, _⟩ := traced_places know h.accepts earlier.execution b.at_.traced (List.suffix_refl _)
-  obtain ⟨point, _, reach, i, j, body', fn, view, n, o, K, _⟩ := began_row h covered free earlier began hg name
+  obtain ⟨⟨_, _, _, _, began⟩, _⟩ := traced_places know h.accepts so.execution b.at_.traced (List.suffix_refl _)
+  obtain ⟨point, _, reach, i, j, body', fn, view, n, o, K, _⟩ := began_row h covered free so began hg name
   obtain ⟨⟨a, ha⟩, _, same⟩ := frame_rows h free reach began.ready K
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by rw [← point]; exact K.node
   have eq := row.unique (other := body') ⟨i, j, fn, view, n, o, node, K.code, K.view, same⟩
@@ -74,7 +72,7 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name) (row : FnRow R w src g body)
     {v : SValuation} {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
     (mem : (r, ver) ∈ b.state.roots) (formal : b.state.formal? r = some d)
-    (tracked : Tracked body.row (fun _ => False) r d)
+    (tracked : WrittenByRow body.row d)
     (other : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param ≠ d.parameter)
     {p base : Place} {ks : List Place}
     (parts : Iterations.FormalParts b.state d (evalAll (R.setting src) v b.state)
@@ -103,4 +101,4 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
   · exact .inr ⟨o, e, decl, extra⟩
   exact .inl (agree.at_cut tracked he param cut found (fun dep => (extra dep).elim))
 
-end Kernel.DescribeProof.Returns.ObservationCall
+end Kernel.DescribeProof.Returns.ArgumentsMade

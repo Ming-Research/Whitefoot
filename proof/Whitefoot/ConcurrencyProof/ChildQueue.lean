@@ -175,7 +175,7 @@ appends no other access. -/
 theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : StrandId} {p : Place}
     {ps : List Pending} (rec : m.record = true) (ok : release walk m s p = .ok (u, ps)) :
     ∃ es : List Event, u.trace.toList = m.trace.toList ++
-      (⟨s, EvKind.access ⟨.consume, p, false, false⟩, m.originOf s, false⟩ :: es) ∧
+      (⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, m.originOf s, false⟩ :: es) ∧
       ∀ e ∈ es, NonAcc e.kind := by
   unfold release at ok
   split at ok <;> try contradiction
@@ -215,7 +215,7 @@ inductive PendingRun (m : Machine P) (t : Strand P) (u : Machine P) : Pending �
   | release (p : Place) (w : Owned → List ObjId) (n : Machine P) (qs : List Pending)
       (es : List Event) (out : u = n.setStrand { t with pending := qs ++ t.pending })
       (trace : n.trace.toList = m.trace.toList ++
-        (⟨t.id, EvKind.access ⟨.consume, p, false, false⟩, m.originOf t.id, false⟩ :: es))
+        (⟨t.id, EvKind.access ⟨.consume, p, false, false, []⟩, m.originOf t.id, false⟩ :: es))
       (still : ∀ e ∈ es, NonAcc e.kind) (ends : ∀ it ∈ qs, ∃ o, it = Pending.endOfLife o none) :
       PendingRun m t u (.release p w)
   /-- An end of life that no close receives makes its object dead, in its own
@@ -536,13 +536,18 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
       subst eq
       exact Shape.of_tail restTail restNo
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
+    generalize rowStamp c _ _ _ _ _ _ = stamp at control
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at control
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
-    have kept : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → t'.pending = [] := by
+    have kept : ∀ t', (x.afterStampedRow t.id store evs stamp).strand? t.id = some t' → t'.pending = [] := by
       intro t' ht'
-      rw [afterRow_strand?, tid, found] at ht'
+      rw [show (x.afterStampedRow t.id store evs stamp).strand? t.id = x.strand? t.id from by
+        unfold Machine.strand?
+        rw [ReplaySteps.stamped_strands], tid, found] at ht'
       cases ht'
       exact hp
-    have plain := controlQueue calm notEnd (t := { t with steps := t.steps + 1 }) hp kept control
+    have plain := controlQueue calm notEnd
+      (t := windowStrand { t with steps := t.steps + 1 } fs ctl boundary) hp kept control
     intro t' ht'
     have ht'' : u.strand? t.id = some t' := by
       rw [tid]

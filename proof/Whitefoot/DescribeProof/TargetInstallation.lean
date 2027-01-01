@@ -39,9 +39,10 @@ theorem call {dest : Place} (kind : t.kind = .supplied entry)
       n.strands = Strands.setL m.strands { st with steps := st.steps + 1, frames :=
         { point := mk entry [], act := a, dests := [dest], origin := f.origin } ::
           { f with point := next } :: below } := by
-  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack ran
+  have given := ran
   rw [selected] at ran
   obtain ⟨hs, count, evaluated, _, rfl⟩ := targetRow_arguments kind ran
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOfPlain step found empty mode stack given rfl
   refine ⟨hs, count, evaluated, rfl, ?_, ?_⟩
   · change z.store = _
     rw [call_store control, ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] <;> rfl
@@ -66,9 +67,10 @@ theorem start {dest : Option Place} (kind : t.kind = .supplied entry)
           resultTo := dest, resultRelease := walk }])
         { st with steps := st.steps + 1, frames :=
           { f with point := next, children := f.children ++ [child] } :: below } := by
-  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack ran
+  have given := ran
   rw [selected] at ran
   obtain ⟨hs, count, evaluated, _, owned, rfl⟩ := startTargetRow_arguments kind ran
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOfPlain step found empty mode stack given rfl
   refine ⟨hs, count, evaluated, owned, rfl, ?_, ?_⟩
   · change z.store = _
     rw [start_store control, ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] <;> rfl

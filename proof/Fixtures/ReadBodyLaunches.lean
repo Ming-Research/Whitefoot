@@ -212,8 +212,15 @@ def faultsAt (c : SiteCode) (r : ReadBodies Ty) (p : Placed) (m : Machine Source
     (if fn == pt.fn then [] else ["an end of another function"]) ++
     (if (p.inMember pt).isNone then [] else ["an end classified inside its member"]) ++
     (if (p.nodeOf pt).isNone then [] else ["a member's end at a node"]) ++
-    match Code.rowAt c pt f.act with
-    | .finish (.ret []) => []
+    let names := match pt.caller with
+      | some (.member w) => w.bound
+      | _ => []
+    match execRow st.reach (Code.rowAt c pt f.act) m.store [] with
+    | .ok _ evs (.ret []) =>
+      if (RowEvent.accesses evs).all fun a => match a.place.root with
+          | .binding _ n => names.contains n
+          | _ => false then []
+      else ["a member's end that touches more than it hands back"]
     | _ => ["a member's end that does more than return"]
   | none =>
     match p.nodeOf pt with
@@ -311,7 +318,7 @@ def launched : List (String × String × List (String × DerivedSites.Listed)) :
   ("an empty loop", withMain "" "for (i in 0_u64 .. 2_u64) { }", [("main", [0], 1, .loop)]),
   ("a run that uses outer references", withMain "" ("let left = 0_u64; let right = 0_u64; let r = &left; let q = &right; " ++
       "set r^ = 3_u64; set q^ = 5_u64; let sum = left +wrap right;"),
-    [("main", [0], 2, .run), ("main", [4], 2, .run)]),
+    [("main", [0], 2, .run), ("main", [2], 2, .run), ("main", [4], 2, .run)]),
   ("a loop that uses an outer reference", withMain "" ("let a = array_filled::<u64, 4>(value: 0_u64); let r = &a; " ++
       "for (i in 0_u64 .. 4_u64) { set r^[i] = 1_u64; }"),
     [("main", [2], 1, .loop)]),
@@ -384,6 +391,9 @@ def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed �
 #guard finds outer s!"an edge the body has not, to {[4]} 0" fun c r p =>
   { p with nodeOf := fun pt =>
       if c.bodyPoint pt == some ([4], runReadPoint) then r.nodeAt "main" ([4], runLaunchPoint) else p.nodeOf pt }
+-- a point inside a member taken for its end
+#guard finds calls "a member's end that does more than return" fun _ _ p =>
+  { p with memberEnd := fun pt => (p.memberEnd pt).or (p.inMember pt) }
 -- a member's end taken for a point inside the member
 #guard finds calls "an end classified inside its member" fun _ _ p =>
   { p with inMember := fun q => (p.memberEnd q).or (p.inMember q) }

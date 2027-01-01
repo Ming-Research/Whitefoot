@@ -1132,11 +1132,11 @@ def owed (t : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := "
 def ifLo (z : Int) : Stated := eachW (le (h (n "k")) (lit 5)) [le (l (n "k")) (lit z)]
 def secret (m : Nat) (st : St) : St := times m "ws" [.index "vi", .field "secret"] st
 -- A guard that reads a field, once a branch wrote beside it, or wrote it a value that only narrows the guard (#2093).
-#guard limit (secret 1 (base [ifLo 3])) (ifLo 3)
+#guard derived (secret 1 (base [ifLo 3])) (ifLo 3)
 #guard !derived (secret 3 (base [ifLo 3])) (ifLo 4)
 -- A changed guard: `lo` is 9 at `i`, so the clause still holds there.
-#guard limit (beside 1 (base [ifLo 3])) (ifLo 3)
-#guard limit ((base [ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (ifLo 3)
+#guard derived (beside 1 (base [ifLo 3])) (ifLo 3)
+#guard derived ((base [ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (ifLo 3)
 def ifHigh : Stated := eachW (le (h (n "k")) (lit 5)) [ge (l (n "k")) (lit 4)]
 #guard !derived (beside 2 (base [ifHigh])) ifHigh
 def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit z)) [.cmp .ne (n "k") (n "i")]

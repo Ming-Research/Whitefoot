@@ -183,7 +183,7 @@ impl Checker<'_, '_> {
             .reach
             .filter(|_| lowered)
             .and_then(|reach| self.permission_text(tables, reach, index, proved, &mut text))
-            .map(|()| record_key("permission 2", &digest(text.text.as_bytes())));
+            .map(|()| record_key("permission 3", &digest(text.text.as_bytes())));
         FunctionKeys {
             proof: Some(proof),
             body: Some(body),

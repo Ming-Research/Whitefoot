@@ -192,7 +192,7 @@ fn pick(code: u8) -> result: u8 pure {
 
 ## 语句的 `if` 不重复已经知晓结果的判断
 
-基本事实决定条件时，被拒。此例可直接写成立的分支。
+基本事实决定条件时，被拒。此例可直接写成立的分支。`--delete-redundant` 删除能直接删的判断，列出因此不可达、要自己删除的语句。列为已决定却不能直接删的，先保留求值和作用域：条件里的调用先绑定，重名先改名，取值分支改成末尾一次 `give`。在原块末显式 `release` 盒子或句柄、提到启动结果让它汇合。若删除会推迟先前启动的调用汇合，在判断所在语句前提到结果。
 
 能过：
 
@@ -551,6 +551,140 @@ fn selected(value: u64) -> result: unit pure {
 }
 ```
 
+## 常量表的元素值也会决定条件
+
+复制、赋值、窗口操作和已知值的运算都会留下事实。`band`、`bor` 只要一边足以决定结果就不能再测；记录、枚举和定长数组的相等也要看各部分。
+
+能过：
+
+```whitefoot
+const table: Array<u8, 3> =[10_u8, 20_u8, 30_u8];
+
+fn give_back(n: u8) -> r: u8 pure {
+  return n;
+}
+
+fn test() -> r: u8 pure {
+  let v = give_back(n: table[2_u64]);
+  if v == 30_u8 {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+```
+
+被拒：直接读常量，已知是 30。前例的函数没有保证。
+
+```whitefoot reject OP-5
+const table: Array<u8, 3> =[10_u8, 20_u8, 30_u8];
+
+fn give_back(n: u8) -> r: u8 pure {
+  return n;
+}
+
+fn test() -> r: u8 pure {
+  let v = table[2_u64];
+  if v == 30_u8 {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+```
+
+## 写另一个固定位置，原位置仍是原值
+
+判断多余用的基本事实比完整推导少。两个字面下标不同就能保留原值；需要用前置条件推导时仍可写判断。
+
+能过：
+
+```whitefoot
+fn test(a: &Array<u8, 4>, i: u64) -> r: u8 writes(a) contract {
+  requires 2_u64 <= i;
+  requires i < 4_u64;
+} {
+  let old = a^[1_u64];
+  set a^[i] = 7_u8;
+  if a^[1_u64] == old {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+```
+
+被拒：两个位置直接分开，比较必定成立。
+
+```whitefoot reject OP-5
+fn test(a: &Array<u8, 4>, i: u64) -> r: u8 writes(a) contract {
+  requires 2_u64 <= i;
+  requires i < 4_u64;
+} {
+  let old = a^[1_u64];
+  set a^[2_u64] = 7_u8;
+  if a^[1_u64] == old {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+```
+
+## 只要一边定了结果，就不能再分支
+
+`band`、`bor` 的结果可以存下或返回。
+
+能过：
+
+```whitefoot
+fn both(p: Bool, q: Bool) -> r: Bool pure {
+  let ok = band(p, q);
+  let enabled = p;
+  if band(ok, enabled) {
+    return True();
+  }
+  return ok;
+}
+```
+
+被拒：第二个操作数使判断必假。
+
+```whitefoot reject OP-5
+fn both(p: Bool, q: Bool) -> r: Bool pure {
+  let ok = band(p, q);
+  let enabled = False();
+  if band(ok, enabled) {
+    return True();
+  }
+  return ok;
+}
+```
+
+## 计数范围的端点可以取自元素
+
+进入循环前要能证明端点里的下标有界。
+
+能过：
+
+```whitefoot
+fn count(d: &[u64], i: u64) -> r: unit reads(d) contract {
+  requires i < d^.len;
+} {
+  for (k in 0_u64..d^[i]) {
+    let n = k;
+  }
+  return unit;
+}
+```
+
+被拒：没有端点下标的界。
+
+```whitefoot reject OP-4
+fn count(d: &[u64], i: u64) -> r: unit reads(d) {
+  for (k in 0_u64..d^[i]) {
+    let n = k;
+  }
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（会不会停）：编译器不检查 `loop` 会停。没有 `break` 也没有 `return` 的 `loop` 照样被接受，程序会一直转。
@@ -560,4 +694,4 @@ fn selected(value: u64) -> result: unit pure {
 
 - 一个失败只需要往外传：用 `propagate`。要换成别的错误、重试，或者失败时还得把手上的资源收掉，就自己 `match`。
 - 按一个整数分派：用一个整数 `match`，别写一串 `if x == …`。长链里每个测试都带着前面所有“不等于”的事实，检查的工作量随长度平方增长。
-- 前面已经证明了的条件不要再测，多余的测试会被拒（见第 10 章）。
+- 前面已经证明了的条件不要再测，多余的测试会被拒（见[证明](10-proof.md)）。

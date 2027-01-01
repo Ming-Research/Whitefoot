@@ -13,7 +13,7 @@ a route's binder, whose field the returned value has (`payloadFrame_made`). A
 read through a reference parameter needs that the reference is valid and that
 its place holds something. `ReturnedReferencesValid` gives both of the machine
 in which the function returned, and `Reader.EndReads` carries them to the
-arrival at the end (`EndReads.valid`). `exitReads_of` puts these together. It
+arrival at the end (`EndReadsIn.valid`). `exitReads_of` puts these together. It
 also takes `RouteFits` and `ExitNamed`, which #2189 is to give. What they say of
 names, types and variants is of the contract's formation [REL-5]. Two parts of
 `ExitNamed` are of the run: a parameter of a reference's type holds a reference,
@@ -406,13 +406,14 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
 
 /-- What `ReturnedReferenceValid` gives of the machine after a function's last
 row holds of the arrival at its end. -/
-theorem EndReads.valid {R : Reader} {src : SourceProgram} {act : ActId} {fn : String}
-    {last a : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt} (reads : R.EndReads src act fn last a atEnd)
+theorem EndReadsIn.valid {R : Reader} {src : SourceProgram} {act : ActId} {fn : String}
+    {last a : ArrivalAt (R.setting src)} {finish : Store} {view : (R.setting src).History}
+    (reads : R.EndReadsIn src act fn last a finish view)
     {start : SPt} {sig : EntrySig (R.setting src)} (into : SymCode.into (R.symbolic src) start = .entry sig)
     (same : start.fn = fn) {x : String} (param : x ∈ sig.params.map (·.1)) {atEntry : Bool}
     (valid : ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
-      (R.setting src).refValid (R.history src atEnd.trace) (.binding act (entryName x)) = true ∧
-        ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else atEnd.store).get? q).isSome = true) :
+      (R.setting src).refValid view (.binding act (entryName x)) = true ∧
+        ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else finish).get? q).isSome = true) :
     ∀ p held, last.place x = some p → last.entry.get? p = some held → (∀ w, held ≠ .owned w) →
       (R.setting src).refValid last.history (.binding act (entryName x)) = true ∧
         ∀ q formed, held = .ref q formed → ((if atEntry then last.entry else last.store).get? q).isSome = true := by

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
 public import Whitefoot.DescribeProof.Forms.MovedRead
 public import Whitefoot.StateProof.Header.Iterations
 
@@ -338,54 +339,6 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
 
 /-! ## A read through a reference -/
 
-/-- What `State.refReadAt` gives is a read of the target it is given, at its origin. -/
-theorem refReadAt_target {st : State σ} {ty : σ.Ty} {ref origin : String} {suffix : SPath} {target : RefTarget}
-    {r : RefRead} {m : Option String} (h : st.refReadAt ty ref suffix origin target m = some r) :
-    r.origin = origin ∧ r.target = target := by
-  unfold State.refReadAt at h
-  obtain ⟨version, _, h⟩ := Option.bind_eq_some_iff.1 h
-  split at h
-  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    cases Option.some.inj h
-    exact ⟨rfl, rfl⟩
-  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    cases Option.some.inj h
-    exact ⟨rfl, rfl⟩
-
-/-- The reads of a reference's targets are selected as the targets are. -/
-theorem reads_selected {o : Option String} {v : SValuation} {memo : List (String × Option Held)}
-    {f : String × RefTarget → Option RefRead} (of_ : ∀ p r, f p = some r → r.origin = p.1 ∧ r.target = p.2) :
-    ∀ (l : List (String × RefTarget)) {rs : List RefRead}, l.mapM f = some rs →
-      (rs.filter (RefRead.selected o v memo)).map RefRead.target =
-        l.filterMap fun (name, t) => if o == some name && t.selected v memo then some t else none
-  | [], rs, h => by
-    simp at h
-    subst h
-    rfl
-  | p :: l, rs, h => by
-    rw [List.mapM_cons] at h
-    obtain ⟨r, here, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨rest, there, h⟩ := Option.bind_eq_some_iff.1 h
-    cases Option.some.inj h
-    obtain ⟨origin, target⟩ := of_ p r here
-    have ih := reads_selected (o := o) (v := v) (memo := memo) of_ l there
-    obtain ⟨name, t⟩ := p
-    dsimp only at origin target
-    have same : RefRead.selected o v memo r = (o == some name && t.selected v memo) := by
-      unfold RefRead.selected
-      rw [origin, target]
-    rw [List.filter_cons, List.filterMap_cons]
-    dsimp only
-    rw [same]
-    cases (o == some name && t.selected v memo) with
-    | true =>
-      simp only [ite_true, List.map_cons, ih, target]
-    | false =>
-      simp only [Bool.false_eq_true, ite_false, ih]
-
 /-- Two lists of reads that one node may stand for select reads of one content. -/
 theorem reads_same {o : Option String} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {same : RefRead → RefRead → Bool}
@@ -406,23 +359,6 @@ theorem reads_same {o : Option String} {v : SValuation} {memo : List (String × 
     cases RefRead.selected o v memo s with
     | true => simp only [ite_true, List.map_cons, content, ih]
     | false => simpa only [Bool.false_eq_true, ite_false] using ih
-
-/-- What a node that reads through a reference holds, by the one read selected. -/
-theorem refRead_content {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
-    {n : SNode σ} {reads : List RefRead} {selection : RefSelection} (kind : n.kind = .val (.refRead reads selection))
-    {o : Option Held}
-    (one : (reads.filter (RefRead.selected (selection.origin v.took) v memo)).map
-      (fun r => r.content σ v memo tyOf) = [o]) : nodeContent σ v memo tyOf n = o := by
-  unfold nodeContent
-  rw [kind]
-  dsimp only
-  cases l : reads.filter (RefRead.selected (selection.origin v.took) v memo) with
-  | nil => rw [l] at one; cases one
-  | cons r rest =>
-    rw [l] at one
-    cases rest with
-    | nil => exact (List.cons.inj one).1
-    | cons _ _ => cases one
 
 /-- A read through a valid reference is taken and names what the store holds at
 the place the reference's one selected target leads to, where the version that

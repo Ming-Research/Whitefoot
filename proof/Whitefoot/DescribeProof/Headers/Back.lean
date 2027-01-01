@@ -27,7 +27,7 @@ open StateProof StateProof.Iterations FormsProof _root_.Kernel.DescribeProof.For
 
 /-! ## One edge back -/
 
-private theorem batch_back {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
+theorem batch_back {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
     {a b : ArrivalAt σ} {before after : SValuation → Prop} (taken : ActsTaken σ st acts a b before after) :
     st.WellFormed = true → st.actsFormed acts = true → ∀ w, after w → ∃ v, before v ∧ KeepsInputs st v w ∧
       (CoversUnder σ (st.applyAll acts) b w → CoversUnder σ st a v) := by
@@ -130,7 +130,7 @@ theorem return_back {p r : SPt} {a a1 a2 b : ArrivalAt (R.setting src)} {before 
   have forms := acceptedTransfersFormed R src accepts reads laws
   have wf := accepted_wellFormed R src accepts reads laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken _ _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have grown := (Identities.acts_ok laws pre _ (wf _ _ state) okPre).2
     obtain ⟨adds, called⟩ := Extend.callContinuation_wf laws (Extend.wellFormed_iff.1 grown) okCall

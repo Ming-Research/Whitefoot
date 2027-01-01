@@ -104,7 +104,7 @@ private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
     Kind.admitsAt tc k (v.renamed g) ↔ Kind.admitsAt tc k v := by
   cases k with
   | none => exact Iff.rfl
-  | some k => cases k <;> cases v <;> simp [Kind.admitsAt, Kind.admits, Held.renamed]
+  | some k => cases k <;> cases v <;> simp [Kind.admitsAt, Kind.admits, Held.renamed, RunBase.keyed]
 
 omit [DecidableEq T] in
 /-- The body's tape applies to every actual read, including a read that

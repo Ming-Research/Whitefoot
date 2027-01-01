@@ -52,7 +52,7 @@ theorem changed_argument (wf : WF st) (formed : info.formedIn st = true)
 A change must be to the length, and a decrease past the selected offset
 must have consumed the physical slot. -/
 def LayoutChanges {T : Type} (tc : TypeCells T) (placeTy : σ.Ty → Option T) (st : State σ) (v : SValuation) (tg : RefTarget) (s t : Store) (held : Held)
-    (passed : List (String × Held)) (callee : String) (history : History) (i : Nat) (p : Place) (ty : σ.Ty) (path : SPath) (r : Path) (a b : Owned) : Prop :=
+    (passed : List (String × Held)) (callee : String) (history : History) (i : Nat) (root : Root) (p : Place) (ty : σ.Ty) (path : SPath) (r : Path) (a b : Owned) : Prop :=
   WalkOrigin st v tg p ty path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong held (p.below r) →
   ∀ tp, walkPath σ (contentIndex (evalAll σ v st)) a ty path = some (r, tp) →
   ∀ u el c d z k, TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
@@ -60,7 +60,7 @@ def LayoutChanges {T : Type} (tc : TypeCells T) (placeTy : σ.Ty → Option T) (
     ∀ word ∈ layoutPaths σ el c (.slot z), c.at? word ≠ d.at? word →
       (∃ name arg, (name, arg) ∈ passed ∧ (∃ row, (name, row) ∈ σ.rowWrites callee) ∧
         ∃ q ∈ heldPlaces arg, q.overlaps ((p.below u).below word) = true) →
-      WindowEdit (σ := σ) tc placeTy history i (p.below u) el c d
+      WindowEdit (σ := σ) tc placeTy history i root held (p.below u) el c d
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
@@ -71,7 +71,6 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -88,7 +87,8 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -96,11 +96,12 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     {placeTy : (R.setting src).Ty → Option R.BodyTy} (layout : WindowSteps (R.setting src) (R.cells src) placeTy)
     (changes : ∀ i, lastBind atEnd.trace (.binding act root) = some (i, heldPlaces held, held.support) →
-      ∀ p el path r a b, LayoutChanges (R.cells src) placeTy (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i p el path r a b)
+      ∀ p el path r a b, LayoutChanges (R.cells src) placeTy (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i
+        (.binding act root) p el path r a b)
     (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  refine heads.target_with_tables h.laws (body_present h know free ex direct row ends leaves actual into state taken admits covers
+  refine heads.target_with_tables h.laws (body_present h know free ex row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2) ?_ tables selected
   intro p a b el tp path r origin _ _ here there along walk
   have refers : held.targets = some (heldPlaces held) := by

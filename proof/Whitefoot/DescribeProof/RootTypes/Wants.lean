@@ -169,9 +169,10 @@ theorem held_one {phase : Nat} {m m' : PartMove} (h : m ∈ heldMoves prm src f 
   exact Option.some.inj (h.symm.trans h')
 
 /-- Whether a state at a phase may have the slots of a statement's held
-values: where its first row makes them, and at its second. -/
+values: where its first row makes them, at its second, and where a transfer
+waits for a join. -/
 def hasSlots (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : Bool :=
-  phase == 0 || leavingSlots prm src f pos phase ||
+  phase == 0 || phase == 16 || leavingSlots prm src f pos phase ||
     ((stmtAt f.body pos).bind fun s => listStage? prm src f.name s.stmt phase).isSome
 
 /-- The part moves whose slots a state at a phase may have. -/
@@ -182,6 +183,11 @@ def slotsAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase 
 def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
   if leavingSlots prm src f pos phase = true then (heldMoves prm src f pos phase).flatMap fun m => (m.names pos).map (·.2)
   else []
+
+/-- The slots that leave on an edge: those of the row at its source, but none
+where a transfer waits for a join, whose own edge lets them leave. -/
+def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
+  if e.dst.phase == 16 then [] else goneAt prm src f pos phase
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
 and the machine's own. -/

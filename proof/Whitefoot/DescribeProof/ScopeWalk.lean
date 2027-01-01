@@ -23,7 +23,7 @@ statement may have left.
 namespace Kernel.DescribeProof.ScopeRoots
 
 open FormsProof (leavingScope)
-open RootTypes (Finishing leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean Reached goneAt applyAll_wf
+open RootTypes (Finishing leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean Reached goneOn applyAll_wf
   base_all part_placed walk_ok entry_formed)
 open AtomicPoints (leaving_inj)
 open StateProof
@@ -417,7 +417,7 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
     | none =>
       rw [called] at acts
       dsimp only at acts ⊢
-      refine ⟨core, left ++ (m.names pt.pos).map (·.2), ?_, fun r root has => ?_⟩
+      refine ⟨core, left ++ (if e0.dst.phase == 16 then [] else m.names pt.pos).map (·.2), ?_, fun r root has => ?_⟩
       · show e0.acts ++ _ = _
         rw [acts]
         exact ends _
@@ -538,7 +538,7 @@ binding is in scope. -/
 theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty = [])
     (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (O : WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
-      (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+      (Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase))
     (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, stateAt c derives (SPt.of e.src) = some st →
       At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
     WalkOk prm sp src f settled sig c derives (fun pos phase r _ => r ∈ bindingRoots f → Kept f pos phase r)

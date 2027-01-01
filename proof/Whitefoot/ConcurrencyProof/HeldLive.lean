@@ -579,16 +579,16 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
           have origin : x.origin = f'.origin := by
             have here : x.frames = f' :: fs' := frames
             simp only [Strand.origin, here]
-          obtain ⟨M1, accs, eff, hM1s, hM1t, hM1o, raw⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = u.strands ∧
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1t, hM1o, raw⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = u.strands ∧
               (u.record = true → M1.record = true ∧
                 ∃ before, M1.trace.toList = u.trace.toList ++ before) ∧
               (∀ o, (M1.obj? o).map Obj.handles = (u.obj? o).map Obj.handles) ∧
-              applyControl env M1 { x with steps := x.steps + 1 } f' fs' ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              applyControl env M1 { x with steps := x.steps + 1, windows := pendingWindows } f' fs' ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun rec => by
                 rw [(claims_log _ _).1, (claims_log _ _).2]
-                have log := emit_log (m := { u with store := store }) rec x.id (evs.map RowEvent.toEvKind)
+                have log := emit_log (m := { u with store := store }) rec x.id ((rowStamp c u store x f' fs' ctl).kinds evs)
                 exact ⟨log.1, _, log.2⟩,
               fun o => by simp only [handles_noteClaims, obj?_emit] <;> rfl, raw⟩
           cases ctl with
@@ -622,7 +622,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                 resultRelease := walk }
             refine Records.grown look active (L := M1.strands ++ [S])
               (X := { x with
-                steps := x.steps + 1
+                steps := x.steps + 1, windows := pendingWindows
                 frames := { f' with point := next, children := f'.children ++ [S.id] } :: fs' })
               (by (rw [Strands.setStrand_strands, Machine.emit_strands,
                     Strands.setCounts_strands]) <;> rfl)

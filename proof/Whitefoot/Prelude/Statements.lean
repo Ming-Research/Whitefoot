@@ -80,10 +80,10 @@ def ExchangeAgreement : Prop :=
     let y := q.redirectBy r.redirect
     s.get? x = some a → s.get? y = some b →
     s.put x (some b) = some mid → mid.put y (some a) = some after →
-    Access.defined ⟨.read, x, false, false⟩ s r.holding = true →
-    Access.defined ⟨.read, y, false, false⟩ s r.holding = true →
-    Access.defined ⟨.write, x, false, false⟩ s r.writeHolding = true →
-    Access.defined ⟨.write, y, false, false⟩ mid r.writeHolding = true →
+    Access.defined ⟨.read, x, false, false, []⟩ s r.holding = true →
+    Access.defined ⟨.read, y, false, false, []⟩ s r.holding = true →
+    Access.defined ⟨.write, x, false, false, []⟩ s r.writeHolding = true →
+    Access.defined ⟨.write, y, false, false, []⟩ mid r.writeHolding = true →
     exchange s x y = some after ∧
       ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es
 
@@ -95,9 +95,9 @@ calls, and exactly the declared number of returned values. -/
 def LinkedEntriesConfined : Prop :=
   ∀ (P : Type) (inv : Inventory) (inputs : Inputs) (start : P) (apps : List Application)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P))
-    (code : LinkedCode P) (src : Realization Ty P) (val : Machine (CallPoint P) →
+    (indirect : P → Bool) (code : LinkedCode P) (src : Realization Ty P) (val : Machine (CallPoint P) →
       Frame (CallPoint P) → Valuation),
-    LinkedCode.ofInstances inv inputs start apps source = some code →
+    LinkedCode.ofInstances inv inputs start apps source indirect = some code →
     SuppliedCodeConfined code (code.definitions.map (·.fn)) (code.realization src val)
 
 end Kernel.Prelude

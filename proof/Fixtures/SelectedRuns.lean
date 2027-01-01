@@ -375,12 +375,13 @@ private def shiftedWrite (bound : Bool) : Except String Unit := do
   let base := Place.binding f.act (binderName "grid" [1])
   let row := fun i => base.below [Layout.slots, i]
   let cells := fun i => [1, 2].map fun j => (row i).below [Layout.slots, j]
-  let expected := Held.range (row 1).run (cells 1)
+  let expected := Held.range ((row 1).run.advance 1) (cells 1)
   let fits := fun held => t.fits σ v memo now.tyOf held
   unless fits expected && targetAt σ now v a.store t expected ty &&
       contentIn memo ref == some expected do throw "wrong caller selection"
-  if fits (.range (row 0).run (cells 0)) || fits (.range (row 1).run (cells 1).reverse) then
-    throw "selection accepted another row or order"
+  if fits (.range ((row 0).run.advance 1) (cells 0)) || fits (.range (row 1).run (cells 1)) ||
+      fits (.range ((row 1).run.advance 1) (cells 1).reverse) then
+    throw "selection accepted another row, start or order"
   let incoming := r.read entry g
   let some p := incoming.place param | throw "missing part binding"
   unless incoming.store.get? p == some expected do throw "wrong mark argument"

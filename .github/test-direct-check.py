@@ -688,6 +688,9 @@ print('b'*50000)"""
                     self.assertEqual((manifest["base"], manifest["tail"]), (base, tip))
                     with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(tip)):
                         lot_manifest.checked_batch()
+                self.assertEqual(landings(main), landings(base))
+                at(commit(again, main, said="ordinary merge"))
+                self.assertEqual(landings(main), "")
                 with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(commit(mend, works[0]))), \
                         self.assertRaisesRegex(ValueError, "after a repair"):
                     lot_manifest.checked_batch()

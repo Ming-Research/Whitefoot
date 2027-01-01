@@ -677,6 +677,19 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
         | _ => none
     | _ => none
 
+/-- Only the sole expression of a return outside an atomic statement
+can use this projection. Resolve it by the machine's self-call rule,
+retaining explicit labels and filling positional names as in callOf.
+Check both lengths so a zip cannot discard an operand. -/
+def declaredTail? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (f : SourceFn) (e : Tree) : Option (DeclaredCall σ) :=
+  (tailArgs prm src f e).bind fun operands =>
+  (sp.declared f.name).bind fun d =>
+  let names := ((callArgs (e.kids.flatMap Tree.kids)).zip f.params).map fun ((n, _), p) => n.getD p
+  if names = f.modes.map (·.1) ∧ names.length = operands.length then
+    some { callee := f.name, decl := d, args := names.zip operands, way := .body }
+  else none
+
 /-- The names of the results of a call that a result list is bound from [FN-1]: as
 the source declares them, or as the declaration of a library or host function
 gives them. -/

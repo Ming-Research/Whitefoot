@@ -144,6 +144,15 @@ private theorem none_host {y : StrandId} {ks : List EvKind} (quiet : ∀ k ∈ k
   simp only [hostKind, Event.host] at q ⊢
   simp [q]
 
+theorem quiet_stamped (stamp : WindowStamp) (evs : List RowEvent) :
+    ∀ k ∈ stamp.kinds evs, SerialJoins.hostKind k = false := by
+  intro k hk
+  rcases List.mem_append.mp hk with row | boundary
+  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
+    cases e <;> rfl
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp boundary
+    rfl
+
 namespace Like
 variable (h : Like Z K G L S m n)
 include h
@@ -172,10 +181,11 @@ theorem origin (k : K y) : m.originOf y = n.originOf y := by
 
 /-! ## Changes of one part -/
 
-/-- The trace and the ends of bindings, where the host's events stay alike. -/
-theorem trace {s t : Array Event} {a b : List Root}
+/-- Trace, binding ends and member notifications, where the host's events stay alike. -/
+theorem trace {s t : Array Event} {a b : List Root} {u v : List (ActId × Place)}
     (same : (Kernel.history s).map Event.proj = (Kernel.history t).map Event.proj) :
-    Like Z K G L S { m with trace := s, endedBindings := a } { n with trace := t, endedBindings := b } :=
+    Like Z K G L S { m with trace := s, endedBindings := a, memberWindows := u }
+      { n with trace := t, endedBindings := b, memberWindows := v } :=
   ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, same, h.roots, h.live, h.strands, h.gone,
     h.members, h.level, h.here⟩
 
@@ -184,7 +194,7 @@ theorem emitted {y' : StrandId} {ks ks' : List EvKind}
       ((FrameStep.emitted n y' ks').filter Event.host).map Event.proj) :
     Like Z K G L S (m.emit y ks) (n.emit y' ks') := by
   rw [FrameStep.emit_eq m y ks h.recordL, FrameStep.emit_eq n y' ks' h.recordR]
-  refine h.trace ?_
+  refine h.trace (u := (m.noteBindings ks).memberWindows) (v := (n.noteBindings ks').memberWindows) ?_
   have old := h.history
   unfold Kernel.history at old ⊢
   rw [FrameStep.trace_toList_append, FrameStep.trace_toList_append, List.filter_append, List.filter_append,
@@ -400,7 +410,7 @@ theorem mark_history (u : Machine P) (k : Nat) :
     List.take_append_drop]
 
 theorem mark (j k : Nat) : Like Z K G L S (m.markHost j) (n.markHost k) :=
-  h.trace (by
+  h.trace (u := m.memberWindows) (v := n.memberWindows) (by
     have a := mark_history m j
     have b := mark_history n k
     unfold Machine.markHost at a b

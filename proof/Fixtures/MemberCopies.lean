@@ -36,13 +36,15 @@ structure Turn where
   post : Machine SourcePt
   who : StrandId
 
-def traceOf (c : Started SiteCode) (pick : Nat → Nat → Nat) :
+def traceWith (c : Started SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
     Nat → Machine SourcePt → Option (List Turn)
   | 0, _ => none
   | n + 1, m => do
-    let choices := strandSteps c taking.unordered m
+    let choices := strandSteps c env.unordered m
     let some (y, u) := choices[pick n choices.length]? | return []
-    return ⟨m, u, y⟩ :: (← traceOf c pick n u)
+    return ⟨m, u, y⟩ :: (← traceWith c env pick n u)
+
+def traceOf (c : Started SiteCode) := traceWith c taking
 
 def starts (steps : List Turn) (y : StrandId) (k : MemberKey) : Option (Turn × Frame SourcePt) := do
   let t ← steps.find? fun t => t.post.members.contains (y, k) && !t.pre.members.contains (y, k)
@@ -1150,7 +1152,7 @@ private def sequenceOK : Bool := Id.run do
   let child : ActId := ([0, 0], 0)
   let old := Held.ref (Place.binding outer "old")
   let dest := Place.binding outer "x"
-  let base : RunBase := ⟨Place.binding outer "array", false⟩
+  let base : RunBase := (Place.binding outer "array").run
   let empty := Held.range base []
   let entry := bindArgs (bindArgs (bindArgs {} outer [("t", old)]) parent
     [("r", old), ("s", old)]) child
@@ -1174,6 +1176,19 @@ private def sequenceOK : Bool := Id.run do
     next.root? (.binding parent "s") == some old && write.root? last == some old &&
     final.root? first == some (.ref dest) && final.root? last == some empty &&
     final.root? (.binding parent "s") == some old
+
+/-- A member that holds an owned value under a bound name leaves the
+receiver's reference and records no write. -/
+private def ownedKept : Bool := Id.run do
+  let parent : ActId := ([0], 0)
+  let child : ActId := ([0, 0], 0)
+  let old := Held.ref (Place.binding ([], 0) "old")
+  let entry := bindArgs (bindArgs {} parent [("r", old)]) child [("r", .owned (.int 64 false 1))]
+  let row : Row Unit := Row.handBackEach child (fun _ => parent) ["r"]
+  let .ok final [.access r none] (.ret []) := execRow {} row entry [] | return false
+  return r == HandBack.read child "r" && final.root? (.binding parent "r") == some old
+
+#guard ownedKept
 
 #eval show IO Unit from do
   unless sequenceOK do throw (IO.userError "wrong handback access, binding record or prefix store")

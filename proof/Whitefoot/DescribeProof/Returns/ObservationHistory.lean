@@ -22,6 +22,48 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy} {p : SPt}
   {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
 
+/-- **A call keeps the words of a window** the row leaves alone, and the shapes above it:
+nothing it writes covers the window (`ParentSafe.spares`, `support_passage`). -/
+theorem called_physical (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) (within : ms <:+ m :: prior)
+    {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop} {st : State (R.setting src)}
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (ended : R.CallEnded src s act ms p q a a1 args a2)
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some st)
+    (initial : RowStart (knownOf R src g) body act st a) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
+    (start_ : Physical R src g body act a) (physical : Physical R src g body act a1)
+    (obs : AtFormals (st.applyAll pre) v (Observations body.row a1)) : Physical R src g body act a2 := by
+  obtain ⟨listed, valid, call⟩ := call_transfer h.accepts h.reads into state
+  have first : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact listed
+  have S := initial.acts h.laws valid (known_along h hg first name).2 taken ⟨v, given⟩
+  obtain ⟨kept, _, _⟩ := returned.1
+  have entry := (unplaced_kept taken ⟨v, given⟩).2.1
+  unfold Physical
+  change a2.entry = a1.entry at kept
+  rw [kept]
+  intro r d known base ks saved c below safe
+  have formal : (st.applyAll pre).formal? r = some d := by
+    rw [Iterations.formal?_known S.wf.wellFormed r, S.knows, known]
+  have cap := (S.saved r d known).symm.trans saved
+  have off := safe.spares below h.laws call S (row.selected h hg first name) cover obs returned formal cap
+  obtain ⟨parents, values⟩ := physical r d known base ks saved c below safe
+  have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
+  refine ⟨parents.change change off, ?_⟩
+  intro j site
+  have old := values j site
+  rw [entry] at saved safe site
+  have initialValue := (start_ r d known base ks saved c below safe).2 j site
+  have same := support_passage h covered free so row hg name within ended into state given cover returned site
+    initial taken obs formal cap (old.trans (by rw [entry]; exact initialValue.symm))
+  exact same.symm.trans old
+
 theorem traced_auxiliary (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
@@ -95,7 +137,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
     obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
     subst eq
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -114,33 +156,18 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
-      have next := S.called h.laws call kept place
+      have next := S.called (b := a2) h.laws call kept place
       have entry := (unplaced_kept taken ⟨v, hv⟩).2.1
       have passed : Physical R src g body act a2 := by
-        unfold Physical
-        rw [kept]
-        intro r d known base ks saved c below safe
-        have formal : (st.applyAll pre).formal? r = some d := by
-          rw [Iterations.formal?_known S.wf.wellFormed r, S.knows, known]
-        have cap := (S.saved r d known).symm.trans saved
-        have obs := auxiliary_standard (acted v hv cov)
-        have off := safe.spares below h.laws call S (row.selected h hg first before) cov obs done formal cap
-        obtain ⟨parents, values⟩ := physical v hv cov r d known base ks saved c below safe
-        have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl done).changed
-        refine ⟨parents.change change off, ?_⟩
-        intro j site
-        have old := values j site
-        rw [entry] at saved safe site
         obtain ⟨startState, x, found, hx, raw⟩ := know.covered _ _ _ (traced_run earlier)
         have eq := Option.some.inj (found.symm.trans at_)
         subst startState
-        have initialValue := (oldPhysical x hx raw r d known base ks saved c below safe).2 j site
-        have same := support_passage h covered free so row hg before sub ended into at_ hv cov done site
-          initial taken obs formal cap (old.trans (by rw [entry]; exact initialValue.symm))
-        exact same.symm.trans old
+        exact called_physical h covered free so row hg before sub ended into at_ initial taken hv cov done
+          (oldPhysical x hx raw) (physical v hv cov) (auxiliary_standard (acted v hv cov))
       have types' : EntryTypes (R.cells src) a2.entry body act := by rw [kept, entry]; exact types
       have step := auxiliary_step S (physical v hv cov) passed entry kept
-      have returned := observations_from_call (params := params) (result := result) (b := a2)
+      have returned := observations_from_call (params := params) (result := result)
+        (b := { a2 with history := view })
         (cuts := auxiliaryCuts (R.cells src) body act a.entry) (fun _ _ mem => .inl fun _ _ _ _ => mem)
         step S h.laws (row.selected h hg first before) call acted (by
           intro u hu raw
@@ -152,7 +179,8 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
       have final := physical_prefix (rest := []) h row next types' hg before
         (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed)
       have reads := auxiliary_prefix (rest := []) h row next types' (kept.trans entry) hg before
-        (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed) returned
+        (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed)
+        (fun u from_ raw => returned u from_ raw.1 raw.2.1)
       refine ⟨final w given raw, ?_⟩
       rw [((unplaced_kept rest ⟨w, given⟩).2.1.trans (kept.trans entry))]
       exact (reads w given raw).measures h.laws wf

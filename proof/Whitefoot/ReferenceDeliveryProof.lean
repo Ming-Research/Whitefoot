@@ -125,11 +125,11 @@ theorem atReturn (live : n.ended = none) (frame : rowFrame? m src = some f)
     (due : L.owed f.act = some d) (alive : a ∈ m.store.acts) :
     let next := L.step c m src n
     next.owed a = (if a = f.act then none else L.owed a) ∧
-    (∀ r, next.refs a r = if a = v.owner f.act r ∧ v.delivers f.act m.store r = true
+    (∀ r, next.refs a r = if a = v.owner f.act r ∧ L.sends v f.act r = true
       then L.refs f.act r else L.refs a r) ∧
-    (∀ key, next.headers a key = if L.sendsHeader v f.act m.store a key
+    (∀ key, next.headers a key = if L.sendsHeader v f.act a key
       then L.headers f.act key else L.headers a key) := by
-  have back : L.row c w f m.store = L.deliver v f.act m.store :=
+  have back : L.row c w f m.store = L.deliver v f.act :=
     returning outside role member last due
   simp [step, stepIn, live, frame, flow, alive, back, deliver]
 
@@ -143,34 +143,39 @@ end Kernel
 
 namespace Kernel.Ledger
 
-variable {L : Ledger} {v w : MemberAt} {a b : ActId} {s t : Store}
+variable {L : Ledger} {v w : MemberAt} {a b : ActId}
 
 /-- A sibling does not receive any of this member's outputs. -/
-def Spares (v : MemberAt) (a : ActId) (s : Store) (b : ActId) : Prop :=
-  ∀ r, v.delivers a s r = true → b ≠ v.owner a r
+def Spares (L : Ledger) (v : MemberAt) (a b : ActId) : Prop :=
+  ∀ r, L.sends v a r = true → b ≠ v.owner a r
 
-theorem Spares.keeps (h : Spares v a s b) (L : Ledger) :
-    (L.deliver v a s).refs b = L.refs b ∧
-    (L.deliver v a s).headers b = L.headers b ∧
-    (L.deliver v a s).saved b = L.saved b := by
-  have noKey (key : String) : L.sendsHeader v a s b key = false := by
-    cases e : L.sendsHeader v a s b key with
+theorem Spares.keeps (h : L.Spares v a b) :
+    (L.deliver v a).refs b = L.refs b ∧
+    (L.deliver v a).headers b = L.headers b ∧
+    (L.deliver v a).saved b = L.saved b := by
+  have noKey (key : String) : L.sendsHeader v a b key = false := by
+    cases e : L.sendsHeader v a b key with
     | false => rfl
     | true =>
       obtain ⟨r, _, used⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp e).2
       simp only [Bool.and_eq_true, beq_iff_eq] at used
       exact (h r used.1.2 used.1.1).elim
-  have noName (r : String) : ¬(b = v.owner a r ∧ v.delivers a s r = true) :=
+  have noName (r : String) : ¬(b = v.owner a r ∧ L.sends v a r = true) :=
     fun pair => h r pair.2 pair.1
   exact ⟨funext fun r => ite_eq_right (noName r), funext fun key => by simp [deliver, noKey],
     funext fun key => by simp [deliver, noKey]⟩
 
-private theorem sends_same (h : Spares v a s b) (L : Ledger) (w : MemberAt) (t : Store) :
-    (L.deliver v a s).sendsHeader w b t = L.sendsHeader w b t := by
-  obtain ⟨refs, _, saved⟩ := h.keeps L
+private theorem sends_same (h : L.Spares v a b) (w : MemberAt) :
+    (L.deliver v a).sends w b = L.sends w b ∧ (L.deliver v a).sendsHeader w b = L.sendsHeader w b := by
+  obtain ⟨refs, _, saved⟩ := h.keeps
+  have names : (L.deliver v a).sends w b = L.sends w b := by
+    funext r
+    unfold sends
+    rw [refs]
+  refine ⟨names, ?_⟩
   funext x k
   unfold sendsHeader
-  rw [refs, saved]
+  rw [names, refs, saved]
 
 private theorem swap_if {α : Type} {p q : Prop} [Decidable p] [Decidable q]
     (apart : p → ¬q) (x y z : α) :
@@ -193,38 +198,39 @@ private theorem sameLedger {x y : Ledger} (refs : x.refs = y.refs) (heads : x.he
 
 /-- The order of two deliveries cannot change the ledger when their
 recipients are outside the two writers and their output names and saved
-header keys are disjoint at each recipient. The stores here are the
-respective inputs of the hand-back rows. -/
-theorem deliver_commute (left : Spares v a s b) (right : Spares w b t a)
-    (names : ∀ r, w.delivers b t r = true → v.delivers a s r = true →
+header keys are disjoint at each recipient. -/
+theorem deliver_commute (left : L.Spares v a b) (right : L.Spares w b a)
+    (names : ∀ r, L.sends w b r = true → L.sends v a r = true →
       w.owner b r ≠ v.owner a r)
-    (keys : ∀ x k, L.sendsHeader w b t x k = true → L.sendsHeader v a s x k ≠ true) :
-    (L.deliver v a s).deliver w b t = (L.deliver w b t).deliver v a s := by
-  obtain ⟨rb, hb, _⟩ := left.keeps L
-  obtain ⟨ra, ha, _⟩ := right.keeps L
+    (keys : ∀ x k, L.sendsHeader w b x k = true → L.sendsHeader v a x k ≠ true) :
+    (L.deliver v a).deliver w b = (L.deliver w b).deliver v a := by
+  obtain ⟨rb, hb, _⟩ := left.keeps
+  obtain ⟨ra, ha, _⟩ := right.keeps
+  obtain ⟨wNames, wKeys⟩ := sends_same left w
+  obtain ⟨vNames, vKeys⟩ := sends_same right v
   apply sameLedger
   · funext x r
-    change (if x = w.owner b r ∧ w.delivers b t r = true then (L.deliver v a s).refs b r
-      else (L.deliver v a s).refs x r) =
-      if x = v.owner a r ∧ v.delivers a s r = true then (L.deliver w b t).refs a r
-      else (L.deliver w b t).refs x r
-    rw [rb, ra]
-    exact swap_if (p := x = w.owner b r ∧ w.delivers b t r = true)
-      (q := x = v.owner a r ∧ v.delivers a s r = true)
+    change (if x = w.owner b r ∧ (L.deliver v a).sends w b r = true then (L.deliver v a).refs b r
+      else (L.deliver v a).refs x r) =
+      if x = v.owner a r ∧ (L.deliver w b).sends v a r = true then (L.deliver w b).refs a r
+      else (L.deliver w b).refs x r
+    rw [rb, ra, wNames, vNames]
+    exact swap_if (p := x = w.owner b r ∧ L.sends w b r = true)
+      (q := x = v.owner a r ∧ L.sends v a r = true)
       (fun h g => names r h.2 g.2 (h.1.symm.trans g.1)) (L.refs b r) (L.refs a r) (L.refs x r)
   · funext x k
-    change (if (L.deliver v a s).sendsHeader w b t x k then (L.deliver v a s).headers b k
-      else (L.deliver v a s).headers x k) =
-      if (L.deliver w b t).sendsHeader v a s x k then (L.deliver w b t).headers a k
-      else (L.deliver w b t).headers x k
-    rw [sends_same left, sends_same right, hb, ha]
+    change (if (L.deliver v a).sendsHeader w b x k then (L.deliver v a).headers b k
+      else (L.deliver v a).headers x k) =
+      if (L.deliver w b).sendsHeader v a x k then (L.deliver w b).headers a k
+      else (L.deliver w b).headers x k
+    rw [wKeys, vKeys, hb, ha]
     exact swap_if (keys x k) (L.headers b k) (L.headers a k) (L.headers x k)
   · funext x k
-    change ((L.deliver v a s).sendsHeader w b t x k || (L.deliver v a s).saved x k) =
-      ((L.deliver w b t).sendsHeader v a s x k || (L.deliver w b t).saved x k)
-    rw [sends_same left, sends_same right]
+    change ((L.deliver v a).sendsHeader w b x k || (L.deliver v a).saved x k) =
+      ((L.deliver w b).sendsHeader v a x k || (L.deliver w b).saved x k)
+    rw [wKeys, vKeys]
     simp only [deliver]
-    cases L.sendsHeader w b t x k <;> cases L.sendsHeader v a s x k <;> rfl
+    cases L.sendsHeader w b x k <;> cases L.sendsHeader v a x k <;> rfl
   · funext x
     simp only [deliver]
     split <;> split <;> simp_all only

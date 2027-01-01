@@ -631,7 +631,7 @@ private theorem statementNames {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name
     intro used
     have mem := List.contains_iff_mem.mp used
     unfold usedRefs at mem
-    exact Bool.false_ne_true (plain.symm.trans (List.mem_filter.mp mem).2)
+    exact Bool.false_ne_true (plain.symm.trans (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).2)
   have given : (refs.filter (usedRefs fn [pos]).contains).contains root = false := by
     apply Bool.eq_false_iff.mpr
     intro kept
@@ -852,7 +852,7 @@ theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     intro kept
     have mem := names (List.contains_iff_mem.mp kept)
     unfold usedRefs at mem
-    exact Bool.false_ne_true (plain.symm.trans (List.mem_filter.mp mem).2)
+    exact Bool.false_ne_true (plain.symm.trans (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).2)
   have bound : (boundRefs fn (site.first ++ [0]) pi.header).contains x.root = false := by
     apply Bool.eq_false_iff.mpr
     intro kept

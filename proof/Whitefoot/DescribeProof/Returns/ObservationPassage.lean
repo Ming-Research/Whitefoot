@@ -19,6 +19,10 @@ namespace Kernel.ReferentVersions
 
 open DescribeProof ClauseReads StateProof
 
+/-- A row restriction independent of the type of the window. -/
+def ParentSafe {T : Type} (s : Store) (act : ActId) (body : Body T) (c : Place) : Prop :=
+  ∀ e ∈ body.row, e.cat = .writes → ∀ y, UnderEntry s act e y → y.covers c = false
+
 /-- Evidence at the common entry of the two parameters. The address
 is derived once the frame supplies the saved binding's root type. -/
 structure SupportSite {T : Type} (tc : TypeCells T) (s : Store) (act : ActId)
@@ -32,10 +36,8 @@ structure SupportSite {T : Type} (tc : TypeCells T) (s : Store) (act : ActId)
   below : base.covers c = true
   address : ∀ rt, RowEdit.addressTy tc s rt base = some t → FitsBelow tc s rt base →
     ∃ b u, RowEdit.addressTy tc s rt c = some b ∧ tc.elem b = some u
-  selected : ∃ e ∈ body.row, ∃ i, UnderEntry s act e (c.below [i]) ∧
-    ∃ f ∈ body.row, e.path.param ≠ f.path.param ∧ ∃ q, UnderEntry s act f q ∧ q.overlaps (c.below [j]) = true
+  safe : ParentSafe s act body c
   slot : j ≠ Layout.slots
-  len : j ≠ Layout.len
 
 theorem support_address {R : Reader} {src : SourceProgram} {base : Place} {s : Store}
     {e : RowEntry} {t : R.BodyTy} {part : ObservedPart} {value : Option Owned}
@@ -69,17 +71,6 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 
 open StateProof.CallWrites
 
-/-- A row restriction independent of the type of the window. -/
-def ParentSafe {T : Type} (s : Store) (act : ActId) (body : Body T) (c : Place) : Prop :=
-  ∀ e ∈ body.row, e.cat = .writes → ∀ y, UnderEntry s act e y → y.covers c = false
-
-theorem SupportSite.safe {T : Type} {tc : TypeCells T} {store : Store}
-    {b : Body T} {base c : Place} {j : Nat} (site : SupportSite tc store act b base c j)
-    (apart : ParameterWritesApart store b act) : ParentSafe store act b c := by
-  intro f hf cat y under
-  obtain ⟨e, he, i, measured, other, ho, ne, q, foreign, hit⟩ := site.selected
-  exact parent_spared apart he measured ho ne foreign hit hf cat under
-
 /-- Every listed write is either away from the original capture or
 under an entry which misses the parent of the two selections. -/
 theorem ParentSafe.spares {base c : Place}
@@ -112,7 +103,8 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (given : args v)
     (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
-    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
     {base c : Place} {j : Nat}
     (site : SupportSite (R.cells src) a.entry act body base c j)
     (initial : RowStart (knownOf R src g) body act st a)
@@ -130,7 +122,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   have site' : SupportSite (R.cells src) a1.entry act body base c j := by
     rw [(unplaced_kept taken ⟨v, given⟩).2.1]
     exact site
-  have off := (site'.safe S.apart).spares site'.below h.laws formed S (row.selected h hg first name)
+  have off := site'.safe.spares site'.below h.laws formed S (row.selected h hg first name)
     cover before returned formal cap
   have outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a1.store y →
       y.covers (c.below [j]) = true → (c.below [j]).covers y = true := by
@@ -138,7 +130,6 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     rcases RowHeldFit.covers_snoc over with hit | rfl
     · exact (Bool.false_ne_true ((off y write).symm.trans hit)).elim
     exact ov_covers_refl _
-  have apart := initial.apart
   obtain ⟨now, prev, made, earlier, f, strand, store, events, ctl, atEnd, actual,
     sub, call, rfl, rfl, ends, passed, leaves, _⟩ := ended
   have history := sub.trans within
@@ -149,23 +140,28 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   have lands := h.lands free so.execution
   obtain ⟨ks, root⟩ := site.saved
   obtain ⟨W, first, before, begins, saved, rfl, rfl, origin, _, _⟩ :=
-    origin_at_call lands covered so history call root
+    origin_at_call lands so history call root
   have atCall := call.before.trans tail
   have same := origin.body_eq h covered free so atCall begins call.ready call.own hg name row
   subst body
   have runs := lands.earlier so.execution (begins.sub.trans atCall)
-  rw [saved] at site apart
+  rw [saved] at site
   obtain ⟨ks, held⟩ := site.saved
   obtain ⟨e, mem, param, write⟩ := site.written
   have binding := origin.written_address runs.source runs.owned.2.agree (CountRows.cells_lawful runs.source)
     site.param mem param write held site.fixed
   obtain ⟨b, u, addr, elem⟩ := site.address _ binding.1 binding.2
-  obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
   have old : W.Old c.root := by rw [(ov_covers_iff.mp site.below).1]; exact origin.old
-  have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot site.len
+  have window : SupportWindow W c j b := by
+    refine ⟨old, ?_, ⟨u, elem⟩, site.slot⟩
+    intro y selected
+    obtain ⟨f, hf, places⟩ := List.mem_flatMap.mp (origin.chosen y selected)
+    by_cases writes : f.cat = .writes
+    · simp only [writes, beq_self_eq_true, ↓reduceIte] at places
+      exact site.safe f hf writes y ⟨y, places, ov_covers_refl y⟩
+    · simp [writes] at places
   have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
   exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
-    (fun k l seg => direct_before lands covered so k l (seg.trans tail))
     (so.calls made ((atCall.trans (List.suffix_cons _ _)).subset List.mem_cons_self))
     origin window (fun y => by rw [(ov_covers_iff.mp site.below).1]; exact site.fixed y) addr call ends leaves into state given cover
     (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept

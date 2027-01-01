@@ -297,14 +297,27 @@ def measured (st : State σ) (y m : String) : Bool :=
   | some ⟨_, .val _, ty⟩ => σ.hasMeasure ty m && (defaultHeld σ ty).isNone
   | _ => false
 
+/-- A checked observation shares only its own measure with the direct
+read. A missing observation with a frame default does not witness this
+agreement. The checked name still supplies the measure cell's facts. -/
+def scalarBase (st : State σ) (y m : String) : String :=
+  match st.node? y with
+  | some ⟨_, .val (.checkedMeasure _ selected label), ty⟩ =>
+    if label == m && (defaultHeld σ ty).isNone && st.isVal selected &&
+        (st.tyOf selected).any (σ.sameTy ty) then selected else y
+  | _ => y
+
+def closureValue? (st : State σ) (y m : String) : Option String :=
+  st.measureValue? (st.scalarBase y m) m
+
 /-- The state with a read of each measure of `todo`, and of each the facts
 those reads state read in turn. -/
 def measuresRead : Nat → List (String × String) → State σ → State σ
   | 0, _, st => st
   | _ + 1, [], st => st
   | n + 1, (y, m) :: todo, st =>
-    if st.measured y m && (st.measureValue? y m).isNone then
-      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m
+    if st.measured y m && (st.closureValue? y m).isNone then
+      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true (st.scalarBase y m)
       measuresRead n (todo ++ plainMeasures (st'.facts.drop st.facts.length)) st'
     else measuresRead n todo st
 
@@ -314,7 +327,7 @@ def measuresRestated (st : State σ) : State σ :=
   st.facts.foldl (fun acc f =>
     match f.stated with
     | .rel r =>
-      let r' := r.nameMeasures st.measureValue?
+      let r' := r.nameMeasures st.closureValue?
       if f.plain && f.source != FactSource.join && decide (r'.valueMeasures.length < r.valueMeasures.length) then
         acc.addFact (f.id ++ ":measured") [] (.rel r') .measure
       else acc
@@ -1385,7 +1398,7 @@ with the binder at `b + 1`. -/
 def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : State σ :=
   input.withBinder h (h.counted.map (·.next))
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 -- spec STATE-5 42c5538b0272151b
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070

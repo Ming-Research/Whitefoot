@@ -46,7 +46,7 @@ variable {path : SPath} {w : EntriesWord}
 
 /-- A view of a selection as its length has the selection's map, number and key sets. -/
 theorem view_word {ty : σ.Ty} {m : Place} {es ks : List Place}
-    (view : EntriesWord.ofView σ ty (.range ⟨m, true⟩ es ks) path = some w) : w = ⟨m, es.length, ks⟩ := by
+    (view : EntriesWord.ofView σ ty (.range ⟨m, none⟩ es ks) path = some w) : w = ⟨m, es.length, ks⟩ := by
   unfold EntriesWord.ofView at view
   obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
   obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
@@ -135,8 +135,8 @@ theorem number_keys {src : RangeSource} {base : Option Place} {parent capture : 
           | range b es ks =>
             obtain ⟨m, keyed⟩ := b
             cases keyed with
-            | true => rw [view_word view]; rfl
-            | false =>
+            | none => rw [view_word view]; rfl
+            | some _ =>
               obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
               exact nomatch (show (none : Option EntriesWord) = some _ from view)
           | owned _ =>

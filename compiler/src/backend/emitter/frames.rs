@@ -295,7 +295,7 @@ impl FunctionEmitter<'_, '_> {
                 operands.push(self.value_argument(*parameter, &operand)?);
             }
         }
-        let symbol = self.callee_symbol(function, target.name());
+        let symbol = self.callee_symbol(function, target.name(), result);
         if host {
             self.emit_host_wait(result, &symbol, &destination, &operands)?;
         } else {

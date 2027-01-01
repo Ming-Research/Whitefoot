@@ -63,7 +63,7 @@ def place (p : Place) : Place :=
 def held : Held → Held
   | .owned v => .owned v
   | .ref p ks => .ref (w.place own p) (ks.map (w.place own))
-  | .range b es ks => .range ⟨w.place own b.toPlace, b.keyed⟩ (es.map (w.place own)) (ks.map (w.place own))
+  | .range b es ks => .range ⟨w.place own b.toPlace, b.start⟩ (es.map (w.place own)) (ks.map (w.place own))
 
 def args (as : List (String × Held)) : List (String × Held) := as.map fun a => (a.1, w.held own a.2)
 

@@ -45,13 +45,13 @@ def strandOf (s : Strand (CallPoint SourcePt)) : Strand SourcePt :=
   { id := s.id, frames := s.frames.map frameOf, mode := modeOf s.mode, pending := s.pending, holding := s.holding,
     readOnly := s.readOnly, completed := s.completed, member := s.member, starter := s.starter, redirect := s.redirect,
     within := s.within, withinReadOnly := s.withinReadOnly, resultTo := s.resultTo, result := s.result,
-    resultRelease := s.resultRelease, steps := s.steps }
+    resultRelease := s.resultRelease, steps := s.steps, windows := s.windows }
 
 /-- A machine of the linked code with each point as the rows name it. -/
 def machineOf (m : Machine (CallPoint SourcePt)) : Machine SourcePt :=
   { store := m.store, objects := m.objects, strands := m.strands.map strandOf, trace := m.trace, record := m.record,
     ended := m.ended, endedByHost := m.endedByHost, shared := m.shared, hostDone := m.hostDone, ends := m.ends,
     walks := m.walks, origins := m.origins, members := m.members, endedBindings := m.endedBindings,
-    launches := m.launches.map fun (k, q) => (k, pointOf q) }
+    memberWindows := m.memberWindows, launches := m.launches.map fun (k, q) => (k, pointOf q) }
 
 end Kernel.Prelude.LinkedPoints

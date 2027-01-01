@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Start
+public import Whitefoot.WindowEvents
 
 /-!
 # Rows and what one step of a row does (EXEC-5)
@@ -287,6 +288,9 @@ that gives nothing has an entry that receives nothing. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
+  /-- A selected supplied entry and its operands in declaration order.
+  The second point is the continuation of the call that selected it. -/
+  windowEntry : C → P → P → Option (WinOp × List String × Bool) := fun _ _ _ => none
   consts : C → List (String × Owned) := fun _ => []
   consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
   consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
