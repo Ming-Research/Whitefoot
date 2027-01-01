@@ -339,13 +339,13 @@ theorem atomPart_sound {f : RelFrame σ} {p : Bool × Rel} {r : Rel} {b : Bool} 
 
 /-- Each numbered term its integer, each numbered atom its truth. -/
 def interpOf (f : RelFrame σ) (T : Table) : Der.Interp where
-  val k := (T.terms[k]?.map (intOf σ f)).getD 0
+  val k := (T.terms[k]?.map (Bounds.intOf σ f)).getD 0
   dom k _ := (T.atoms[k]?.map fun r => evalRel σ f r == some true).getD false
   mem _ _ := 0
 
 theorem affineOf_eval (f : RelFrame σ) (T : Table) : ∀ (ps : List (Term × Int)) (acc e : Der.Affine),
     affineOf T.terms ps acc = some e →
-    e.eval (interpOf f T).val = acc.eval (interpOf f T).val + sumL (intOf σ f) ps
+    e.eval (interpOf f T).val = acc.eval (interpOf f T).val + sumL (Bounds.intOf σ f) ps
   | [], acc, e, h => by
     cases h
     simp [sumL]
@@ -357,8 +357,8 @@ theorem affineOf_eval (f : RelFrame σ) (T : Table) : ∀ (ps : List (Term × In
       rw [hk] at h
       rw [affineOf_eval f T ps _ e h, Der.Affine.add_def, Der.Affine.eval_add, Der.Affine.eval_term]
       obtain ⟨t, ht, hb⟩ := findAt_spec hk
-      have hv : (interpOf f T).val k = intOf σ f p.1 := by
-        show (T.terms[k]?.map (intOf σ f)).getD 0 = _
+      have hv : (interpOf f T).val k = Bounds.intOf σ f p.1 := by
+        show (T.terms[k]?.map (Bounds.intOf σ f)).getD 0 = _
         rw [ht, term_beq_iff.1 hb]
         rfl
       rw [hv]
@@ -367,7 +367,7 @@ theorem affineOf_eval (f : RelFrame σ) (T : Table) : ∀ (ps : List (Term × In
 
 theorem affine_lin {f : RelFrame σ} {T : Table} {l : Lin} {e : Der.Affine}
     (h : affineOf T.terms l.terms (Der.Affine.ofConst l.k) = some e) :
-    e.eval (interpOf f T).val = linVal (intOf σ f) l := by
+    e.eval (interpOf f T).val = linVal (Bounds.intOf σ f) l := by
   rw [affineOf_eval f T _ _ _ h, Der.Affine.eval_ofConst]
   rfl
 
@@ -445,16 +445,16 @@ theorem knownInt_sound {f : RelFrame σ} {T : Table} (hT : IntsHold f T) {t : Te
   rw [term_beq_iff.1 hb, lin_other h hw p hp] at h1
   cases h1
 
-theorem linVal_noInt {f : RelFrame σ} {l : Lin} (h : NoInt σ f l.terms) : linVal (intOf σ f) l = l.k := by
+theorem linVal_noInt {f : RelFrame σ} {l : Lin} (h : NoInt σ f l.terms) : linVal (Bounds.intOf σ f) l = l.k := by
   unfold linVal
-  have : ∀ ps : List (Term × Int), NoInt σ f ps → sumL (intOf σ f) ps = 0 := by
+  have : ∀ ps : List (Term × Int), NoInt σ f ps → sumL (Bounds.intOf σ f) ps = 0 := by
     intro ps
     induction ps with
     | nil => intro _; rfl
     | cons p ps ih =>
       intro hn
-      have h0 : intOf σ f p.1 = 0 := by
-        unfold intOf
+      have h0 : Bounds.intOf σ f p.1 = 0 := by
+        unfold Bounds.intOf
         rw [hn p List.mem_cons_self]
         rfl
       simp only [sumL, h0, ih fun q hq => hn q (List.mem_cons_of_mem _ hq)]

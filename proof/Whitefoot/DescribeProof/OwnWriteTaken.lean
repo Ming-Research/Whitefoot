@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ExchangeOrigin
+public import Whitefoot.ExchangeDestination
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.OwnWriteHistory
 public import Whitefoot.DescribeProof.RootTypes.Proved
@@ -385,10 +385,11 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
     (known : site.last.WritesTyped pending.cut.st)
     (target : ((pending.cut.st.tyOf (pending.cut.st.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty)
-    (written : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
-      WrittenAt pending.cut.st v a site.q (some (.owned site.x)) site.last ∧
-      TemporaryResolves (R.setting src) pending.cut.st v a site.ref ∧
-      ValueTyped pending.cut.st v (site.name ++ " operand 0"))
+    (destination : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      Destination pending.cut.st a v site.ref site.right.path site.q)
+    (saved : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      contentIn (evalAll (R.setting src) v pending.cut.st) (pending.cut.st.canon (site.name ++ " operand 0")) =
+        some (.owned site.x) ∧ ValueTyped pending.cut.st v (site.name ++ " operand 0"))
     {t store : Store}
     (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc site.q (some (.owned site.x)) t)
     (kept : KeepsReferences (pending.cut.st.perform site.last) f.readAct t store)
@@ -400,6 +401,15 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
       a1.store = store ∧ a1.place = a.place ∧
       ValidOn m s f.readAct acc (changeRecords site.q (some (.owned site.x))) pending.cut.st a
         (pending.cut.st.perform site.last) a1 := by
+  have written : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      WrittenAt pending.cut.st v a site.q (some (.owned site.x)) site.last ∧
+      TemporaryResolves (R.setting src) pending.cut.st v a site.ref ∧
+      ValueTyped pending.cut.st v (site.name ++ " operand 0") := by
+    intro v hv cv
+    obtain ⟨content, value⟩ := saved v hv cv
+    obtain ⟨at_, resolves, _⟩ := pending.destination hv
+      (fun _ _ _ _ _ _ _ _ => destination v hv cv) content
+    exact ⟨at_, resolves, value⟩
   obtain ⟨a1, stored, entry, place, took, after, valid⟩ :=
     change_arrival K ready found outside row (fun v hv cv => (written v hv cv).1) put
   refine ⟨a1, _, pending.take (last := a1) ?_, stored, place, valid t made kept⟩

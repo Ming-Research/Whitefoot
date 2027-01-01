@@ -32,7 +32,7 @@ namespace Kernel
 namespace CallWrites
 
 open StateHeld Strands StrandLocal
-open FrameStep (Edits WrittenAt)
+open FrameStep (Edits)
 open StepCounts (stepEvents_append)
 open WritesUnder (Under Spared)
 
@@ -278,7 +278,7 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
   have edits := rel.edits r fun act name eq => ⟨there act name eq, stands act name eq⟩
   rw [events] at edits ⊢
   -- A write in the old root is under a selected place.
-  have under : ∀ p v, WrittenAt new p v → p.root = r → ∃ c, w.chosen c ∧ c.covers p = true := by
+  have under : ∀ p v, FrameStep.WrittenAt new p v → p.root = r → ∃ c, w.chosen c ∧ c.covers p = true := by
     rintro p v ⟨e, he, a, kind, writes, rfl, _⟩ root
     obtain ⟨c, hc, over, _⟩ := (all e he).spares.changes a kind
       (fun read => by simp [Access.writes, read] at writes) (by rw [root]; exact old)
