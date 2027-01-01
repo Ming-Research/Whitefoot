@@ -30,7 +30,7 @@ section Acts
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
 
 /-- The one operation after acts that make none is the last act. -/
-private theorem last_row {name name' r r' : String} {args args' : List String} {ty ty' : σ.Ty} :
+theorem last_row {name name' r r' : String} {args args' : List String} {ty ty' : σ.Ty} :
     ∀ {xs pre post : List (Act σ)}, RowFree xs →
       xs ++ [.row name r args ty] = pre ++ .row name' r' args' ty' :: post →
       pre = xs ∧ r' = r ∧ args' = args ∧ ty' = ty

@@ -2263,6 +2263,8 @@ public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.MemberGuard
 public import Whitefoot.SafetyProof.SiteResults
 public import Whitefoot.SafetyProof.ExprResults
+public import Whitefoot.SafetyProof.BlockResults
+public import Whitefoot.SafetyProof.EdgeResults
 public import Whitefoot.SafetyProof.FirstTurnInputs
 public import Whitefoot.SafetyProof.StarterFacts
 public import Whitefoot.SafetyProof.StarterLanded
@@ -3430,6 +3432,7 @@ public import Whitefoot.DescribeProof.Expressions.LengthStatements
 public import Whitefoot.DescribeProof.Expressions.LengthTransfers
 public import Whitefoot.DescribeProof.Expressions.RowBlocks
 public import Whitefoot.DescribeProof.Expressions.RowLists
+public import Whitefoot.DescribeProof.Expressions.ReadTypes
 public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures

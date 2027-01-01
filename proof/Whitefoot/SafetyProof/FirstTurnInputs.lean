@@ -9,6 +9,7 @@ public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.MemberAttempt
 public import Whitefoot.SafetyProof.FirstStop
 public import Whitefoot.SafetyProof.SiteSource
+public import Whitefoot.SafetyProof.BlockResults
 
 @[expose] public section
 
@@ -452,12 +453,6 @@ theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k r
 
 #print axioms valuesFromCuts
 
-theorem _root_.Kernel.SiteEdges.ResultsTyped.ofRowFree {source : Source} {st : SiteState source} {pre : List (Act (siteStateSetting source))}
-    (free : RowFree pre) : ResultsTyped st pre := by
-  intro before name r args ty after occ row rt split
-  have plain := free (.row name r args ty) (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-  cases plain
-
 /-- Only the executed prefix needs result types. Its edge already
 provides the shape of each action, including those that write. -/
 theorem FirstCut.measuredPrefix (c : FirstCut w src start received env m b y k row)
@@ -524,7 +519,6 @@ theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
       (ran trivial) (ResultsTyped.first (results _ _ whole))
   exact ⟨st, pre, post, out, z, whole, rfl, pub, beside, measured, input, cover⟩
 
-#print axioms SiteEdges.ResultsTyped.ofRowFree
 #print axioms FirstCut.measuredPrefix
 #print axioms FirstCut.measuredAt
 

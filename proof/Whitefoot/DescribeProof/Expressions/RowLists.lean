@@ -20,7 +20,7 @@ namespace Kernel.DescribeProof.RowBlocks
 
 open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
 open RootTypes (chainOf_none chainOf_some)
-open ListedActs (listsOf At)
+open ListedActs (listsOf)
 open LengthEdges (DropsLeaves unchanged)
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
@@ -53,18 +53,23 @@ variable (prm sp src f) in
 /-- The list has no operation, or it is the acts of an edge that leaves from its
 point, without some scope exits. -/
 def Whole (x : SPt × List (Act σ)) : Prop :=
-  RowFree x.2 ∨ ∃ e, e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧ At e x.1 ∧
+  RowFree x.2 ∨ ∃ e, e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧ x.1 = SPt.of e.src ∧
     ∃ keep, DropsLeaves keep ∧ x.2 = e.acts.filter keep
 
 /-- Each operation of such a list is of an expression its point's row evaluates,
 or of a counted binder's step. -/
 theorem Whole.laid {x : SPt × List (Act σ)} (h : Whole prm sp src f x) :
     Laid (Evaluates prm sp src (PointReads prm sp src f { fn := x.1.fn, pos := x.1.pos, phase := x.1.phase })) x.2 := by
-  rcases h with free | ⟨e, here, _, caller, ⟨_, pos, phase⟩, keep, drops, eq⟩
+  rcases h with free | ⟨e, here, _, caller, at_, keep, drops, eq⟩
   · exact .free free
-  · rw [SPt.of_plain caller] at pos phase
-    rw [eq, pos, phase]
+  · rw [SPt.of_plain caller] at at_
+    rw [eq, at_]
     exact ((symEdges_blocks prm sp src f e.src e here).1.filter drops).mono fun _ => Evaluates.mono fun _ _ h => h
+
+/-- A list with an operation leaves from a point of a statement, and none on the way. -/
+theorem Whole.plain {x : SPt × List (Act σ)} (h : Whole prm sp src f x) : RowFree x.2 ∨ x.1.tag = "" := by
+  refine h.imp_right fun ⟨_, _, _, caller, at_, _⟩ => ?_
+  rw [at_, SPt.of_plain caller]
 
 theorem Whole.part {p : SPt} {acts : List (Act σ)} (h : Whole prm sp src f (p, acts)) {keep : Act σ → Bool}
     (drops : DropsLeaves keep) : Whole prm sp src f (p, acts.filter keep) := by
@@ -105,7 +110,7 @@ theorem passChain_whole (f' : SourceFn) (inv : SPos → Option LocalInvariant) (
 theorem edge_whole {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f)) :
     Whole prm sp src f (SPt.of e.src, e.acts) := by
   obtain ⟨here, fn, caller, _⟩ := edge_at prm sp src f mem
-  exact .inr ⟨e, here, fn, caller, ⟨rfl, rfl, rfl⟩, fun _ => true, fun _ h => by cases h,
+  exact .inr ⟨e, here, fn, caller, rfl, fun _ => true, fun _ h => by cases h,
     (List.filter_eq_self.2 fun _ _ => rfl).symm⟩
 
 theorem after_free {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f)) {c : SymCall σ}
