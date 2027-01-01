@@ -42,7 +42,7 @@ def SiteAnswers.direct (prm : RowParams) (src : Source) : SiteAnswers src where
 /-! ## The members of one function -/
 
 /-- What is known of a member, each part formed where it is first asked for. -/
-structure MemberFacts (I : ChapterInput) where
+structure MemberAnswers (I : ChapterInput) where
   code : Thunk (SrcCode I.chapterSetting)
   states : Thunk (List (SPt × State I.chapterSetting))
   launch : Thunk (Option (State I.chapterSetting × Option (String × String)))
@@ -67,7 +67,7 @@ section Members
 variable {I : ChapterInput} (prm : RowParams) (src : Source) (f : SourceFn) (sp : SourceStateParams I.chapterSetting)
 
 /-- What is known of the member `m` entered from the code `around`. -/
-def memberFacts (around : Thunk (SrcCode I.chapterSetting)) (m : SoloMember) : MemberFacts I :=
+def memberAnswers (around : Thunk (SrcCode I.chapterSetting)) (m : SoloMember) : MemberAnswers I :=
   let code := Thunk.mk fun _ => enterAloneIn I f.name around.get m
   let derives := Thunk.mk fun _ => siteDerivationIn code.get
   let states := Thunk.mk fun _ => siteStatesOf code.get derives.get
@@ -76,7 +76,7 @@ def memberFacts (around : Thunk (SrcCode I.chapterSetting)) (m : SoloMember) : M
 
 /-- A member with those that lie inside it. -/
 inductive MemberTree (I : ChapterInput) where
-  | node (facts : MemberFacts I) (inside : Thunk (List (SoloMember × MemberTree I)))
+  | node (facts : MemberAnswers I) (inside : Thunk (List (SoloMember × MemberTree I)))
 
 /-- The members among `all` that `inside` admits, entered from the code `around`.
 `fuel` bounds how deep they lie. -/
@@ -84,12 +84,12 @@ def MemberTree.build (all : List SoloMember) :
     Nat → Thunk (SrcCode I.chapterSetting) → (SoloMember → Bool) → List (SoloMember × MemberTree I)
   | 0, _, _ => []
   | fuel + 1, around, inside => (all.filter inside).map fun m =>
-      (m, .node (memberFacts prm src f sp around m)
-        (Thunk.mk fun _ => build all fuel (memberFacts prm src f sp around m).code fun x =>
+      (m, .node (memberAnswers prm src f sp around m)
+        (Thunk.mk fun _ => build all fuel (memberAnswers prm src f sp around m).code fun x =>
           m.region.isPrefixOf x.region && x != m))
 
 /-- The member a path leads to. -/
-def MemberTree.find : List (SoloMember × MemberTree I) → List SoloMember → Option (MemberFacts I)
+def MemberTree.find : List (SoloMember × MemberTree I) → List SoloMember → Option (MemberAnswers I)
   | _, [] => none
   | among, m :: rest =>
     match among.find? (·.1 == m) with
@@ -99,10 +99,10 @@ def MemberTree.find : List (SoloMember × MemberTree I) → List SoloMember → 
 /-- What a path leads to is known of its last member, entered from the code that
 the members before it are entered in. -/
 theorem MemberTree.find_build (all : List SoloMember) : ∀ (path : List SoloMember) (fuel : Nat)
-    (around : Thunk (SrcCode I.chapterSetting)) (inside : SoloMember → Bool) (x : MemberFacts I),
+    (around : Thunk (SrcCode I.chapterSetting)) (inside : SoloMember → Bool) (x : MemberAnswers I),
     MemberTree.find (MemberTree.build prm src f sp all fuel around inside) path = some x →
       ∃ outer m, path = outer ++ [m] ∧
-        x = memberFacts prm src f sp (Thunk.mk fun _ => outer.foldl (enterAloneIn I f.name) around.get) m := by
+        x = memberAnswers prm src f sp (Thunk.mk fun _ => outer.foldl (enterAloneIn I f.name) around.get) m := by
   intro path
   induction path with
   | nil =>
@@ -177,7 +177,7 @@ def SiteTable.fn? {I : ChapterInput} (t : SiteTable I) (n : String) : Option (Fn
   (t.find? (·.1 == n)).map (·.2)
 
 def SiteTable.member? {I : ChapterInput} (t : SiteTable I) (n : String) (outer : List SoloMember) (m : SoloMember) :
-    Option (SourceFn × MemberFacts I) :=
+    Option (SourceFn × MemberAnswers I) :=
   (t.fn? n).bind fun x => (MemberTree.find x.members.get (outer ++ [m])).map (x.fn, ·)
 
 theorem siteTable_fn {I : ChapterInput} {prm : RowParams} {src : Source} {sp : SourceStateParams I.chapterSetting}
@@ -192,9 +192,9 @@ theorem siteTable_fn {I : ChapterInput} {prm : RowParams} {src : Source} {sp : S
   exact ⟨f, by rw [← same, ← here]; exact named, made.symm⟩
 
 theorem siteTable_member {I : ChapterInput} {prm : RowParams} {src : Source} {sp : SourceStateParams I.chapterSetting}
-    {n : String} {outer : List SoloMember} {m : SoloMember} {f : SourceFn} {x : MemberFacts I}
+    {n : String} {outer : List SoloMember} {m : SoloMember} {f : SourceFn} {x : MemberAnswers I}
     (h : (siteTableIn prm src sp).member? n outer m = some (f, x)) :
-    src.fn? n = some f ∧ x = memberFacts prm src f sp
+    src.fn? n = some f ∧ x = memberAnswers prm src f sp
       (Thunk.mk fun _ => outer.foldl (enterAloneIn I f.name) (siteSymIn sp prm src f)) m := by
   unfold SiteTable.member? at h
   obtain ⟨t, entry, h⟩ := Option.bind_eq_some_iff.mp h
@@ -243,9 +243,9 @@ theorem withheldCode_none (prm : RowParams) (src : Source) (f : SourceFn) (ms : 
   exact ite_eq_left rfl
 
 theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers prm src = .direct prm src := by
-  have known : ∀ {n outer m f} {x : MemberFacts (siteInput src)},
+  have known : ∀ {n outer m f} {x : MemberAnswers (siteInput src)},
       (siteTableIn prm src (siteStateParams src prm)).member? n outer m = some (f, x) →
-        src.fn? n = some f ∧ x = memberFacts prm src f (siteStateParams src prm)
+        src.fn? n = some f ∧ x = memberAnswers prm src f (siteStateParams src prm)
           (Thunk.mk fun _ => soloCode prm src f outer) m := fun h => siteTable_member h
   apply SiteAnswers.ext
   · funext n
@@ -292,7 +292,7 @@ theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers pr
           obtain ⟨named, rfl⟩ := known entry
           show _ = (src.fn? n).map _
           rw [named]
-          have states : (memberFacts prm src f (siteStateParams src prm)
+          have states : (memberAnswers prm src f (siteStateParams src prm)
                 (Thunk.mk fun _ => soloCode prm src f outer) m).states =
               Thunk.mk fun _ => SitePair.states prm src { f, outer, first := [m], second := [m] } false := by
             refine congrArg Thunk.mk (funext fun _ => ?_)
@@ -302,7 +302,7 @@ theorem tabledAnswers_direct (prm : RowParams) (src : Source) : tabledAnswers pr
               (siteDerivationFor src (withheldCode prm src f (outer ++ [m]) {}))
             rw [code]
             rfl
-          have launch : (memberFacts prm src f (siteStateParams src prm)
+          have launch : (memberAnswers prm src f (siteStateParams src prm)
                 (Thunk.mk fun _ => soloCode prm src f outer) m).launch =
               Thunk.mk fun _ => SitePair.launch prm src { f, outer, first := [m], second := [m] } := by
             refine congrArg Thunk.mk (funext fun _ => ?_)
