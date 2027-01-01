@@ -321,21 +321,24 @@ private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row
   exact first.2 ⟨k, earlier, a, at_, writes, ov_covers_trans over above⟩
 
 private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
-    {prog : Prog T K} {r : Realization T P} {s now : Store} {fn : String} {i : Nat} {b : BodyView T} {d : Place}
-    (heads : ∀ q : Place, q.covers d = true → RowKept.SameHead (s.get? q) (now.get? q))
-    (layouts : CutStorage prog r s now fn i b d (fun step => step.baseTy? ≠ none)) :
-    CutStorage prog r s now fn i b d (fun _ => True) := by
-  intro X mem m small l res step hs _ q above
+    {prog : Prog T K} {r : Realization T P} {M : Machine P} {fr : Frame P} {now : Store} {fn : String} {i : Nat} {b : BodyView T} {d : Place}
+    (heads : ∀ q : Place, q.covers d = true → RowKept.SameHead (M.store.get? q) (now.get? q))
+    (layouts : CutStorage prog r M fr now fn i b d (fun step => step.baseTy? ≠ none)) :
+    CutStorage prog r M fr now fn i b d (fun _ => True) := by
+  intro X mem rooted m small l res pre step tail _ inside q above atBase
   by_cases base : step.baseTy? = none
-  · refine ⟨fun t ht => by rw [base] at ht; cases ht, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_⟩
+    · intro t ht
+      rw [base] at ht
+      cases ht
     · intro k t ps agg
       have same := heads q above
       rw [agg] at same
-      generalize s.get? q = v at same ⊢
+      generalize M.store.get? q = v at same ⊢
       cases same <;> exact ⟨_, _, _, rfl⟩
     · rintro t j v rfl
       simp [StepR.baseTy?] at base
-  exact layouts X mem m small l res step hs base q above
+  exact layouts X mem rooted m small l res pre step tail base inside q above atBase
 
 /-- The actual returning node and the access in its own prefix store.
 When that root still has its input value, the node path covers the
@@ -357,7 +360,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
         now.root? x.place.root = (ms e).store.root? x.place.root) ∧
       (∀ q : Place, q.covers x.place = true → RowKept.SameHead ((ms e).store.get? q) (now.get? q)) ∧
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
-        CutStorage (R.functions src) r (ms e).store now name j b x.place (fun step => step.baseTy? ≠ none) →
+        CutStorage (R.functions src) r (ms e) fr now name j b x.place (fun step => step.baseTy? ≠ none) →
         NodePath (R.functions src) r (ms e) fr (ms e).store name j b true x.place)
 
 /-- From the store the arguments were read in to the end of the last row, a
