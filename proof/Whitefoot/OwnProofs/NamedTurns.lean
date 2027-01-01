@@ -212,21 +212,21 @@ theorem Reading.row (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {o
 /-! ## Atomic statements -/
 
 /-- How a strand's mode is read beside its frames. -/
-structure ModeMap (md : Mode P → Mode Q) (f : Strand P → Strand Q) : Prop where
-  mode : ∀ st x, f { st with mode := x } = { f st with mode := md x }
+structure ModeMap (md : StrandId → Mode P → Mode Q) (f : Strand P → Strand Q) : Prop where
+  mode : ∀ st x, f { st with mode := x } = { f st with mode := md st.id x }
   holding : ∀ st os b, f { st with holding := os, readOnly := b } = { f st with holding := os, readOnly := b }
 
-theorem ModeMap.holding_eq {md : Mode P → Mode Q} (M : ModeMap md f) (st : Strand P) : (f st).holding = st.holding :=
+theorem ModeMap.holding_eq {md : StrandId → Mode P → Mode Q} (M : ModeMap md f) (st : Strand P) : (f st).holding = st.holding :=
   congrArg Strand.holding (M.holding st st.holding st.readOnly)
 
 section Atomics
 
-variable {md : Mode P → Mode Q} {env env' : Env} {st : Strand P} {a : Frame P} {as : List (Frame P)} {b : Frame Q}
+variable {md : StrandId → Mode P → Mode Q} {env env' : Env} {st : Strand P} {a : Frame P} {as : List (Frame P)} {b : Frame Q}
   {bs : List (Frame Q)} {xs xs' : List Access} {es es' : List Effect} {next : P} {next' : Q}
 
 theorem Reading.atomicBegin (h : Reading g f m n) (F : StrandMap g k f) (M : ModeMap md f) {o : ObjId}
     {header header' : Atomic} (held : header'.held o = header.held o)
-    (mode : md (.atomic o header [] next) = .atomic o header' [] next')
+    (mode : md st.id (.atomic o header [] next) = .atomic o header' [] next')
     (ok : applyControl env m st a as (.atomicBegin o header next) xs es = .next m' es') :
     ∃ n', applyControl env' n (f st) b bs (.atomicBegin o header' next') xs' es = .next n' es' ∧
       Reading g f m' n' := by
@@ -268,22 +268,23 @@ end Atomics
 
 /-! ## Strands with every name changed -/
 
-/-- A strand's mode in other names, its points read by `p`. What the host has
-produced names no binding of its own. -/
-def namedMode (g : Root → Root) (p : P → Q) : Mode P → Mode Q
+/-- A strand's mode in other names, its points read by `p`. `hd` gives the
+header its atomic statement has there: the header's test is a function of what
+it reads, so it is the one the strand's own row gave. -/
+def namedMode (g : Root → Root) (p : P → Q) (hd : Atomic → Atomic) : Mode P → Mode Q
   | .run => .run
   | .joining ids cells next => .joining ids cells (p next)
   | .host call dest writes next produced =>
     .host call (dest.renamed g) (writes.map (Place.renamed g)) (p next) (produced.map (Held.renamed g))
-  | .atomic o header seen next => .atomic o header (seen.map fun x => (x.1.renamed g, x.2)) (p next)
+  | .atomic o header seen next => .atomic o (hd header) (seen.map fun x => (x.1.renamed g, x.2)) (p next)
 
 /-- A strand in the names the source's statements have: its frames by `k`, and
 the places of its debts, of its mode and of its result renamed too. -/
-def namedStrand (g : Root → Root) (p : P → Q) (k : List (Frame P) → List (Frame Q))
+def namedStrand (g : Root → Root) (p : P → Q) (hd : StrandId → Atomic → Atomic) (k : List (Frame P) → List (Frame Q))
     (steps : StrandId → Nat → Nat) (st : Strand P) : Strand Q where
   id := st.id
   frames := k st.frames
-  mode := namedMode g p st.mode
+  mode := namedMode g p (hd st.id) st.mode
   pending := st.pending.map (Pending.renamed g)
   holding := st.holding
   readOnly := st.readOnly
@@ -299,8 +300,9 @@ def namedStrand (g : Root → Root) (p : P → Q) (k : List (Frame P) → List (
   steps := steps st.id st.steps
   windows := st.windows
 
-theorem namedStrand_map (p : P → Q) (steps : StrandId → Nat → Nat) (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) :
-    StrandMap g k (namedStrand g p k steps) where
+theorem namedStrand_map (p : P → Q) (hd : StrandId → Atomic → Atomic) (steps : StrandId → Nat → Nat)
+    (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) :
+    StrandMap g k (namedStrand g p hd k steps) where
   id _ := rfl
   reach _ := rfl
   redirect _ := rfl
@@ -309,8 +311,8 @@ theorem namedStrand_map (p : P → Q) (steps : StrandId → Nat → Nat) (empty 
   completed _ _ := rfl
   empty := empty
 
-theorem namedStrand_modes (p : P → Q) (steps : StrandId → Nat → Nat) :
-    ModeMap (namedMode g p) (namedStrand g p k steps) where
+theorem namedStrand_modes (p : P → Q) (hd : StrandId → Atomic → Atomic) (steps : StrandId → Nat → Nat) :
+    ModeMap (fun s => namedMode g p (hd s)) (namedStrand g p hd k steps) where
   mode _ _ := rfl
   holding _ _ _ := rfl
 

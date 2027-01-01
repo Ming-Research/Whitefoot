@@ -743,8 +743,8 @@ theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
     (fix : Fixed g (a.origin, (m.counts a.origin).acts))
     (stack : k ({ point := entry, act := (a.origin, (m.counts a.origin).acts), dests, origin := a.origin } ::
         { a with point := resume } :: as) =
-      { point := entry', act := (b.origin, (n.counts b.origin).acts), dests := dests.map (Place.renamed g),
-        origin := b.origin } :: { b with point := resume' } :: bs)
+      { point := entry', act := (a.origin, (m.counts a.origin).acts), dests := dests.map (Place.renamed g),
+        origin := a.origin } :: { b with point := resume' } :: bs)
     (ok : applyControl env m st a as (.call entry args dests resume) xs es = .next m' es') :
     ∃ n', applyControl env' n (f st) b bs
         (.call entry' (args.map fun x => (x.1, x.2.renamed g)) (dests.map (Place.renamed g)) resume') xs' es =
@@ -752,7 +752,6 @@ theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
   obtain ⟨point, act, sent, children, o⟩ := b
   change o = a.origin at origin
   subst origin
-  simp only [h.counts] at stack
   simp only [applyControl, h.counts] at ok ⊢
   cases ok
   exact ⟨_, rfl, (((h.bind R fix args).emit st.id (f st).id _ _).setCounts a.origin _).setFrames F stack⟩
