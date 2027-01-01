@@ -48,7 +48,7 @@ theorem hidden_at_entry {C P : Type} [Code C P] (c : C) :
   have bad := safe (.frozen ([], 1)) (.owned (.handle ([], 0))) rfl ⟨([], 1), Or.inl rfl⟩
   exact Bool.false_ne_true bad.symm
 
-example : HandleOrigin.FrozenContents (retained false) := by
+theorem scalarContents : HandleOrigin.FrozenContents (retained false) := by
   intro i x get _ o mem
   cases i with
   | zero => cases get; cases mem
@@ -69,8 +69,8 @@ private def contents (i : Nat) := if i = 0 then Ty.u64 else handle
 /-- The body can be the actual nullary entry, regardless of its nodes.
 Only the shared state contributes a StatesMeet obligation. -/
 theorem hiddenStart (b : Body Ty) (params : b.params = [])
-    (meets : (Nat → Ty) → Prop) (ok : meets contents) :
-    StartFormed actual (some b) (retained true) meets where
+    (meets : (Nat → Ty) → Prop) (ok : meets contents) (constants : List (String × Ty × Owned) := []) :
+    StartFormed actual (some b) (retained true) meets constants where
   formed := formed_of_check (by decide +kernel)
   kept := by
     intro b' eq x t h mem
@@ -514,10 +514,11 @@ private def nullary : SuppliedCallStates.Prog :=
   { what := "leave the caller untouched", env := ends 0 0
     text := FirstCaseCorners.textOf (mainOf [exits "0_u8"]) }
 
-example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (store : Store) :
+private theorem hiddenFormed (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) (h : nullary.setting.History) (store : Store) :
     StartFormed actual (some b) (retained true)
-      (StatesMeet (σ := nullary.setting) MT.ownedTy? h store (retained true)) := by
-  apply hiddenStart b params
+      (StatesMeet (σ := nullary.setting) MT.ownedTy? h store (retained true)) constants := by
+  apply hiddenStart b params (constants := constants)
   intro i x get kind ty eq
   match i with
   | 0 =>
@@ -534,6 +535,29 @@ example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (st
     | ref | unread => cases eq
   | 1 => cases get; cases kind
   | _ + 2 => cases get
+
+/-- Fix the nullary program and its constants. Each case uses its own
+initial store and trace. The same signature admits both storage typings,
+but the frozen content test distinguishes them. -/
+private theorem retainedPair (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) (history : Bool → nullary.setting.History)
+    (store : Bool → Store) :
+    (∀ hidden, StartFormed actual (some b) (retained hidden)
+      (StatesMeet (σ := nullary.setting) MT.ownedTy? (history hidden) (store hidden) (retained hidden))
+      constants) ∧
+    (∀ hidden, HandleOrigin.FrozenContents (retained hidden) ↔ hidden = false) := by
+  constructor
+  · intro hidden
+    cases hidden
+    · exact (InitialObjects.retainedStarts b params constants (σ := nullary.setting)
+        MT.ownedTy? (history false) (store false)).1
+    · exact hiddenFormed b params constants (history true) (store true)
+  · intro hidden
+    cases hidden
+    · exact ⟨fun _ => rfl, fun _ => scalarContents⟩
+    · exact ⟨fun h => (hiddenContents h).elim, fun h => by cases h⟩
+
+#print axioms retainedPair
 
 private def sourceEntry (p : SuppliedCallStates.Prog) (l : Linked) (input : EntryStart)
     (m : Machine SourcePt) : Bool := Id.run do
