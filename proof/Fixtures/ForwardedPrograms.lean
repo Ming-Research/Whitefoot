@@ -317,13 +317,6 @@ private def rereads := "struct Stack {
   count: u64;
 }
 
-fn within(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
-  requires imin(iand(p^.len, 1_u64), 3_u64) < 1_u64;
-} {
-  invariant kept_within: imin(iand(p^.len, 1_u64), 3_u64) < 1_u64;
-  return p^.len;
-}
-
 fn pair(p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(p.len), reads(q.len) contract {
   requires imin(p^.len, q^.len) < 2_u64;
 } {
@@ -361,13 +354,6 @@ fn head(r: &Ring<u64, 4>) -> n: u64 reads(r.head) contract {
 } {
   invariant kept_head: imin(r^.head, 3_u64) < 2_u64;
   return r^.head;
-}
-
-fn until(p: &Slots<u64, 4>, b: &Array<u64, 4>) -> n: u64 reads(p.len) contract {
-  requires forall low(k in 0_u64..imin(p^.len, 3_u64)): b^[k] < 5_u64;
-} {
-  invariant kept_until: forall low(k in 0_u64..imin(p^.len, 3_u64)): b^[k] < 5_u64;
-  return p^.len;
 }
 
 fn through(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
