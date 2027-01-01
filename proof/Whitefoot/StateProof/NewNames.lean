@@ -763,6 +763,7 @@ private theorem prepared (s : State σ) (m : ReadMap) (versions : String → Opt
   cases made : ContractMeasures.prepareOne acc.1 m versions u with
   | none => exact refl _
   | some pair =>
+    obtain ⟨st, b⟩ := pair
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := ContractMeasures.prepareOne_spec made
     exact checkedNames checked
 
