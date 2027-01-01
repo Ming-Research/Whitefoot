@@ -27,11 +27,6 @@ def byLen (ref at_ : String) (post : String) : String :=
 def one (kind top : String) (more : List String) (goal : String) : String :=
   fnProgram s!"same(a: {kind}, b: {kind}) -> made: u64 pure"
     (more ++ [s!"requires forall low(k in 0_u64..{top}): a[k] <= 3_u64", s!"ensures forall still(k in 0_u64..{top}): {goal}"]) ["return 0_u64;"]
-#eval say "LEN one array, literal" (one "Array<u64, 2>" "2_u64" [] "a[k] <= 3_u64")
-#eval say "LEN one array, length" (one "Array<u64, 2>" "a.len" [] "a[k] <= 3_u64")
-#eval say "LEN rows, lengths equal" ((byLen "" "" "a[k] == b[k]").replace "contract {" "contract {\n  requires a.len == b.len;")
-#eval say "LEN rows, one field, lengths equal" ((byLen "" "" "a[k].g0 == b[k].g0").replace "contract {" "contract {\n  requires a.len == b.len;")
-
 def wideOf (w : Nat) : String := "struct Wide {\n" ++ String.join ((List.range w).map (s!"  g{·}: u64;\n")) ++ "}\n\n"
 def ownedRows (w : Nat) (posts body : List String) : String :=
   fnProgram "same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure"
@@ -42,8 +37,8 @@ def besideRows (w : Nat) (_ body : List String) : String :=
 
 def timed (what : String) (text : Nat → String) : IO Unit := do
   let mut last := 0
-  for w in [2, 4, 6, 8, 12, 16, 24] do
-    if last < 5000 then
+  for w in [16, 24, 28, 30, 32, 33, 34, 36, 38, 39, 40] do
+    if last < 8000 then
       let t0 ← IO.monoMsNow
       let p := (Judged.problems { what, text := text w }).length
       IO.print s!"WIDTH {what} {w}: {p} "
@@ -53,9 +48,15 @@ def timed (what : String) (text : Nat → String) : IO Unit := do
       let t2 ← IO.monoMsNow
       IO.println s!"judge {t1 - t0} ms, unfinished {t2 - t1} ms"
       last := t2 - t0
-#eval timed "clauses at an exit" (ownedRows · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
-#eval timed "clauses, no goal" (ownedRows · [] [])
+def less (w : Nat) (posts : List String) : String :=
+  ((ownedRows w posts []).replace s!"  requires forall same{w - 1}(k in 0_u64..2_u64): a[k].g{w - 1} == b[k].g{w - 1};\n" "")
+def equalLengths (t : String) : String := t.replace "contract {" "contract {\n  requires a.len == b.len;"
+def post : List String := ["ensures forall whole(k in 0_u64..a.len): a[k] == b[k]"]
 #eval timed "fact beside" (besideRows · [] ["invariant low: a[0_u64].g0 <= 3_u64;"])
-#eval timed "fact, no goal" (besideRows · [] [])
+#eval timed "fact beside, too low" (besideRows · [] ["invariant low: a[0_u64].g0 <= 2_u64;"])
+#eval timed "lengths" (fun w => equalLengths (ownedRows w post []))
+#eval timed "lengths, less one" (fun w => equalLengths (less w post))
+#eval timed "literal" (ownedRows · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
+#eval timed "literal, less one" (less · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"])
 
 end WholeValuesProbe
