@@ -6,78 +6,82 @@ struct DigitPrefix {
   invariant coefficient_below_scale(prefix): prefix.coefficient < prefix.scale;
 }
 
-fn decimal_from_u64(value: u64) -> result: Decimal pure contract {
+fn decimal_from_u64<const capacity: u64>(value: u64) -> result: Decimal<capacity> pure contract {
+  requires 20_u64 <= capacity;
   requires 1_u64 <= value;
-  requires value <= 100000000000000000_u64;
   ensures 1_u64 <= result.count;
-  ensures result.count <= 18_u64;
   ensures 1_i64 <= result.point;
-  ensures result.point <= 18_i64;
+  ensures result.point <= 20_i64;
   ensures forall leading(k in 0_u64..1_u64): 1_u8 <= result.digits[k];
 } {
   doc "Builds a positive decimal integer by placing its digits before the empty decimal.";
-  let decimal = decimal_new();
-  let length = prepend_digits(decimal: &decimal, value: value);
+  let decimal = decimal_new::<capacity>();
+  let length = prepend_digits::<capacity>(decimal: &decimal, value: value);
   set decimal.point = cvt::<u64, i64>(length);
   return decimal;
 }
 
-fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure contract {
+fn digits_binary_decimal<const capacity: u64>(mantissa: u64, exponent: i64) -> result: Decimal<capacity> pure contract {
+  requires 20_u64 <= capacity;
   requires 1_u64 <= mantissa;
-  requires mantissa <= 36028797018963966_u64;
-  requires -1076_i64 <= exponent;
-  requires exponent <= 971_i64;
-  ensures -341_i64 <= result.point;
-  ensures result.point <= 360_i64;
+  requires -20000_i64 <= exponent;
+  requires exponent <= 20000_i64;
+  ensures result.point <= 6500_i64;
+  ensures -6500_i64 <= result.point;
+  ensures bor(0_i64 < exponent, result.point <= 20_i64);
+  ensures bor(exponent < 0_i64, 1_i64 <= result.point);
+  ensures bor(0_i64 < exponent, 19_i64 * exponent <= 60_i64 * result.point + 1061_i64);
+  ensures bor(exponent < 0_i64, 60_i64 * result.point <= 19_i64 * exponent + 2321_i64);
 } {
-  doc "Expands mantissa times two to exponent exactly. At most eighteen shifts of at most sixty bits suffice. Each shift changes the decimal point by at most nineteen, and the 800-digit store exceeds the longest expansion of a binary64 value or one of its two rounding midpoints.";
-  let decimal = decimal_from_u64(value: mantissa);
+  doc "Expands mantissa times two to exponent exactly when the capacity holds the expansion: 800 digits for a binary64 value or one of its two rounding midpoints, 11,520 for an 80-bit extended value. Each shift takes at most sixty bits and changes the decimal point by at most nineteen, and every shift but the last takes sixty.";
+  let decimal = decimal_from_u64::<capacity>(value: mantissa);
+  if exponent == 0_i64 {
+    return decimal;
+  }
+  if exponent < 0_i64 {
+    let remaining = 0_i64 - exponent;
+    loop @divide (
+      invariant positive: 1_i64 <= remaining,
+      invariant started: remaining + exponent <= 0_i64,
+      invariant point_floor: 60_i64 + 19_i64 * exponent + 19_i64 * remaining <= 60_i64 * decimal.point,
+      invariant point_ceiling: decimal.point <= 20_i64,
+      invariant positive_count: 1_u64 <= decimal.count,
+      invariant count_bound: decimal.count <= capacity,
+      invariant forall small(k in 0_u64..decimal.digits.len): decimal.digits[k] <= 9_u8,
+      invariant forall nonzero(k in 0_u64..1_u64): 1_u8 <= decimal.digits[k]
+    ) {
+      if remaining <= 60_i64 {
+        let shift = cvt::<i64, u32>(remaining);
+        decimal_right::<capacity>(decimal: &decimal, shift: shift);
+        return decimal;
+      }
+      decimal_right::<capacity>(decimal: &decimal, shift: 60_u32);
+      set remaining = remaining - 60_i64;
+    }
+  }
   let remaining = exponent;
-  for (
-    step in 0_u64..18_u64,
-    invariant remaining_floor: -1080_i64 + 60_i64 * step <= remaining,
-    invariant remaining_ceiling: remaining <= 1080_i64 - 60_i64 * step,
-    invariant point_floor: 1_i64 - 19_i64 * step <= decimal.point,
-    invariant point_ceiling: decimal.point <= 18_i64 + 19_i64 * step,
+  loop @multiply (
+    invariant positive: 1_i64 <= remaining,
+    invariant started: remaining <= exponent,
+    invariant point_floor: 1_i64 <= decimal.point,
+    invariant point_ceiling: 60_i64 * decimal.point + 19_i64 * remaining <= 1200_i64 + 19_i64 * exponent,
     invariant positive_count: 1_u64 <= decimal.count,
-    invariant count_bound: decimal.count <= 800_u64,
+    invariant count_bound: decimal.count <= capacity,
     invariant forall small(k in 0_u64..decimal.digits.len): decimal.digits[k] <= 9_u8,
     invariant forall nonzero(k in 0_u64..1_u64): 1_u8 <= decimal.digits[k]
   ) {
-    if remaining == 0_i64 {
+    if remaining <= 60_i64 {
+      let shift = cvt::<i64, u32>(remaining);
+      let multiplier = ishl(1_u64, shift);
+      decimal_left::<capacity>(decimal: &decimal, multiplier: multiplier);
       return decimal;
     }
-    if remaining < 0_i64 {
-      let magnitude = 0_i64 - remaining;
-      let amount = if 60_i64 < magnitude {
-        give 60_i64;
-      } else {
-        give magnitude;
-      }
-      let shift = cvt::<i64, u32>(amount);
-      decimal_right(decimal: &decimal, shift: shift);
-      set remaining = remaining + amount;
-      invariant next_floor: -1080_i64 + 60_i64 *(step + 1_u64) <= remaining;
-      invariant next_ceiling: remaining <= 1080_i64 - 60_i64 *(step + 1_u64);
-    } else {
-      let amount = if 60_i64 < remaining {
-        give 60_i64;
-      } else {
-        give remaining;
-      }
-      let shift = cvt::<i64, u32>(amount);
-      let multiplier = ishl(1_u64, shift);
-      decimal_left(decimal: &decimal, multiplier: multiplier);
-      set remaining = remaining - amount;
-      invariant next_floor: -1080_i64 + 60_i64 *(step + 1_u64) <= remaining;
-      invariant next_ceiling: remaining <= 1080_i64 - 60_i64 *(step + 1_u64);
-    }
+    decimal_left::<capacity>(decimal: &decimal, multiplier: 1152921504606846976_u64);
+    set remaining = remaining - 60_i64;
   }
-  invariant exhausted: remaining == 0_i64;
-  return decimal;
 }
 
-fn digits_prefix(decimal: &Decimal, count: u64) -> result: DigitPrefix reads(decimal) contract {
+fn digits_prefix(decimal: &Decimal<800>, count: u64) -> result: DigitPrefix reads(decimal) contract {
   requires 1_u64 <= count;
   requires count <= 17_u64;
 } {
@@ -121,32 +125,28 @@ fn digits_prefix(decimal: &Decimal, count: u64) -> result: DigitPrefix reads(dec
   return DigitPrefix(coefficient: coefficient, scale: scale);
 }
 
-fn digits_round_up(decimal: &Decimal, count: u64, coefficient: u64) -> result: Bool reads(decimal) contract {
-  requires 1_u64 <= count;
-  requires count <= 17_u64;
-} {
-  doc "Rounds the omitted tail to nearest, breaking an exact half by the parity of the kept coefficient. A nonzero discarded digit means the tail is strictly above a half.";
-  if decimal^.count <= count {
+fn decimal_round_up<const capacity: u64>(decimal: &Decimal<capacity>, position: u64, odd: Bool) -> result: Bool reads(decimal) {
+  doc "Whether the digits from position on round the kept digits before it up, to nearest, breaking an exact half by the parity of the kept digits, odd when odd is True. A nonzero later digit means the tail is strictly above a half.";
+  if decimal^.count <= position {
     return False();
   }
-  let first = decimal^.digits[count];
+  let first = decimal^.digits[position];
   if 5_u8 < first {
     return True();
   }
   if first < 5_u8 {
     return False();
   }
-  let after = count + 1_u64;
-  for (position in after..decimal^.count) {
-    if decimal^.digits[position] != 0_u8 {
+  let after = position + 1_u64;
+  for (later in after..decimal^.count) {
+    if decimal^.digits[later] != 0_u8 {
       return True();
     }
   }
   if decimal^.truncated {
     return True();
   }
-  let parity = coefficient % 2_u64;
-  return parity != 0_u64;
+  return odd;
 }
 
 fn digits_candidate(negative: Bool, coefficient: u64, scale: u64, count: u64, point: i64) -> result: FloatDigits pure contract {
@@ -155,7 +155,7 @@ fn digits_candidate(negative: Bool, coefficient: u64, scale: u64, count: u64, po
   requires 1_u64 <= scale;
   requires scale <= 100000000000000000_u64;
   requires coefficient <= scale;
-  requires -341_i64 <= point;
+  requires -360_i64 <= point;
   requires point <= 360_i64;
 } {
   doc "Normalizes the one possible carry from rounding and preserves the requested significant-digit count.";
@@ -169,12 +169,12 @@ fn digits_candidate(negative: Bool, coefficient: u64, scale: u64, count: u64, po
   return FloatDigits(negative: negative, digits: coefficient, count: count, exponent: exponent);
 }
 
-fn digits_compare(candidate: FloatDigits, bound: &Decimal) -> result: i64 reads(bound) {
+fn digits_compare(candidate: FloatDigits, bound: &Decimal<800>) -> result: i64 reads(bound) {
   doc "Compares a positive candidate with a normalized exact decimal boundary. Missing digits denote zeros. The result is negative, zero or positive in the same order as candidate minus boundary.";
   if candidate.digits == 0_u64 {
     return -1_i64;
   }
-  let decimal = decimal_from_u64(value: candidate.digits);
+  let decimal = decimal_from_u64::<800>(value: candidate.digits);
   let signed_count = cvt::<u64, i64>(candidate.count);
   let point = candidate.exponent + signed_count;
   if point < bound^.point {
@@ -204,7 +204,7 @@ fn digits_compare(candidate: FloatDigits, bound: &Decimal) -> result: i64 reads(
   return 0_i64;
 }
 
-fn digits_inside(candidate: FloatDigits, lower: &Decimal, upper: &Decimal, inclusive: Bool) -> result: Bool reads(lower), reads(upper) {
+fn digits_inside(candidate: FloatDigits, lower: &Decimal<800>, upper: &Decimal<800>, inclusive: Bool) -> result: Bool reads(lower), reads(upper) {
   doc "A binary64 rounding interval includes both endpoints exactly when the significand is even. This also handles the asymmetric lower half interval at a normal power of two.";
   let low_order = digits_compare(candidate: candidate, bound: lower);
   let high_order = digits_compare(candidate: candidate, bound: upper);
@@ -256,9 +256,11 @@ fn f64_significant(value: f64, count: u64) -> digits: Result<FloatDigits, NonFin
     let unbiased = signed - 1075_i64;
     give unbiased;
   }
-  let decimal = digits_binary_decimal(mantissa: mantissa, exponent: exponent);
+  let decimal = digits_binary_decimal::<800>(mantissa: mantissa, exponent: exponent);
   let prefix = digits_prefix(decimal: &decimal, count: count);
-  let upward = digits_round_up(decimal: &decimal, count: count, coefficient: prefix.coefficient);
+  let odd_bit = prefix.coefficient % 2_u64;
+  let odd = odd_bit != 0_u64;
+  let upward = decimal_round_up::<800>(decimal: &decimal, position: count, odd: odd);
   let coefficient = if upward {
     let next = prefix.coefficient + 1_u64;
     give next;
@@ -304,7 +306,7 @@ fn f64_shortest(value: f64) -> digits: Result<FloatDigits, NonFinite> pure {
     let unbiased = signed - 1075_i64;
     give unbiased;
   }
-  let decimal = digits_binary_decimal(mantissa: mantissa, exponent: exponent);
+  let decimal = digits_binary_decimal::<800>(mantissa: mantissa, exponent: exponent);
   let fourfold = mantissa * 4_u64;
   let lower_mantissa = if mantissa == 4503599627370496_u64 {
     if -1074_i64 < exponent {
@@ -320,8 +322,8 @@ fn f64_shortest(value: f64) -> digits: Result<FloatDigits, NonFinite> pure {
   }
   let upper_mantissa = fourfold + 2_u64;
   let boundary_exponent = exponent - 2_i64;
-  let lower = digits_binary_decimal(mantissa: lower_mantissa, exponent: boundary_exponent);
-  let upper = digits_binary_decimal(mantissa: upper_mantissa, exponent: boundary_exponent);
+  let lower = digits_binary_decimal::<800>(mantissa: lower_mantissa, exponent: boundary_exponent);
+  let upper = digits_binary_decimal::<800>(mantissa: upper_mantissa, exponent: boundary_exponent);
   let parity = mantissa % 2_u64;
   let inclusive = parity == 0_u64;
   for (count in 1_u64..17_u64) {
@@ -333,7 +335,9 @@ fn f64_shortest(value: f64) -> digits: Result<FloatDigits, NonFinite> pure {
     let above_inside = digits_inside(candidate: above, lower: &lower, upper: &upper, inclusive: inclusive);
     if below_inside {
       if above_inside {
-        let upward = digits_round_up(decimal: &decimal, count: count, coefficient: prefix.coefficient);
+        let odd_bit = prefix.coefficient % 2_u64;
+        let odd = odd_bit != 0_u64;
+        let upward = decimal_round_up::<800>(decimal: &decimal, position: count, odd: odd);
         if upward {
           return Ok<FloatDigits, NonFinite>(value: above);
         }
@@ -345,7 +349,9 @@ fn f64_shortest(value: f64) -> digits: Result<FloatDigits, NonFinite> pure {
     }
   }
   let prefix = digits_prefix(decimal: &decimal, count: 17_u64);
-  let upward = digits_round_up(decimal: &decimal, count: 17_u64, coefficient: prefix.coefficient);
+  let odd_bit = prefix.coefficient % 2_u64;
+  let odd = odd_bit != 0_u64;
+  let upward = decimal_round_up::<800>(decimal: &decimal, position: 17_u64, odd: odd);
   let coefficient = if upward {
     let next = prefix.coefficient + 1_u64;
     give next;

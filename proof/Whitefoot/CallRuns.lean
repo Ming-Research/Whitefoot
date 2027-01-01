@@ -77,7 +77,7 @@ structure CallsRunCovered [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
-  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
+  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q) (FunctionAt c env ms p)
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p

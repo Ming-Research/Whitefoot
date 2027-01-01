@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.StrandTurns
 public import Whitefoot.CallProof.Standing
+public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.ConcurrencyProof.LateSteps
 public import Whitefoot.ConcurrencyProof.MemberStands
 
@@ -30,11 +31,12 @@ def RowAt (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P) (fr
   RunningFrame c env m s st fr ∧
     ∃ store evs, execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl
 
-/-- Before turn `t`, a row of activation `a` ended with a control that names
-place `d` among the places `names` gives. -/
+/-- Before turn `t`, a step ran a row of activation `a` that ended with a
+control that names place `d` among the places `names` gives. -/
 def NamedAt (names : Control P → List Place) (c : C) (env : Env) (ms : Nat → Machine P) (t : Nat) (a : ActId)
     (d : Place) : Prop :=
-  ∃ j s st fr ctl, j < t ∧ RowAt c env (ms j) s st fr ctl ∧ fr.act = a ∧ ∃ q ∈ names ctl, d = st.reached q
+  ∃ j s st fr ctl, j < t ∧ stepBy c env (ms j) s = some (ms (j + 1)) ∧ RowAt c env (ms j) s st fr ctl ∧
+    fr.act = a ∧ ∃ q ∈ names ctl, d = st.reached q
 
 theorem NamedAt.mono {names : Control P → List Place} {t u : Nat} {a : ActId} {d : Place}
     (h : NamedAt names c env ms t a d) (le : t ≤ u) : NamedAt names c env ms u a d := by
@@ -91,6 +93,20 @@ theorem ran_row {m n : Machine P} {src : StepSource} (reach : Reaches c env (Mac
     {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (ran : StepUses.Ran c m x f fs store evs ctl) : RowAt c env m src.concerns x f ctl :=
   ⟨⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩, store, evs, ran.row⟩
+
+/-- A step whose strand runs a row is that strand's own. -/
+theorem ran_step {m n : Machine P} {src : StepSource} (step : stepAt c env m src = some n) (live : src ≠ .terminate)
+    {x : Strand P} (look : m.strand? src.concerns = some x) (mode : x.mode = .run) :
+    stepBy c env m src.concerns = some n := by
+  cases src with
+  | strand s => exact step
+  | host s =>
+    exfalso
+    obtain ⟨x₀, _, _, _, _, _, _, _, here, _, _, _, _, _, _, _, _, host⟩ := StepQueue.host_shape step
+    obtain rfl := Option.some.inj (look.symm.trans here)
+    rw [mode] at host
+    cases host
+  | terminate => exact absurd rfl live
 
 /-- An activation with a number before turn `t` was begun by an earlier step
 than that from it. -/
@@ -171,6 +187,10 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
         exact ⟨f, rest, frames, fun i hi => grown was rfl (present was (.inl (mode ▸ joined hi))) (each i hi)⟩
       · obtain ⟨f, rest, frames, each⟩ := K.hosts k d ts next v mode
         exact ⟨f, rest, frames, fun q hq => (each q hq).mono (Nat.le_succ t)⟩
+    by_cases live : src = .terminate
+    · subst live
+      rw [HeldLive.terminateStrands step] at mem
+      exact stays mem
     rcases step_turn reach step with keep | ⟨x, look, keep | ⟨X, eid, ered, _, turn, all⟩⟩
     · exact stays (keep y mem)
     · exact stays (keep y mem)
@@ -204,7 +224,7 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
             NamedAt names c env ms (t + 1) f.act (y.reached q) := by
           intro names q hq
           rw [reached_same ered]
-          exact ⟨t, _, x, f, ctl, Nat.lt_succ_self t, row, rfl, q, hq, rfl⟩
+          exact ⟨t, _, x, f, ctl, Nat.lt_succ_self t, ran_step step live look ran.mode, row, rfl, q, hq, rfl⟩
         have top : f ∈ x.frames := by rw [ran.frames]; exact List.mem_cons_self
         have below : ∀ h ∈ fs, h ∈ x.frames := fun h hh => by rw [ran.frames]; exact List.mem_cons_of_mem _ hh
         have kid : ∀ i, i ∈ f.children ∨ Kid ctl (ms (t + 1)) i → KidNamed c env ms (t + 1) y f.act i := by

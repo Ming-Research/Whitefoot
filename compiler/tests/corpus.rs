@@ -71,6 +71,8 @@ mod programs {
     // The witness counts kernel rings, and only Linux runs two drivers.
     #[cfg(target_os = "linux")]
     mod busy_ring_receive;
+    #[cfg(unix)]
+    mod extended_float;
     mod file_replacement;
     #[cfg(unix)]
     mod float_text;

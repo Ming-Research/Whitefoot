@@ -1,0 +1,11 @@
+fn read_state(state: &Shared<u64>) -> result: u64 reads(state) repeatable {
+  let seen = 0_u64;
+  atomic count = &state^ {
+    set seen = count^;
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
