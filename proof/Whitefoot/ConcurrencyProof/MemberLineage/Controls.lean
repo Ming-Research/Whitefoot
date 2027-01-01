@@ -321,4 +321,95 @@ theorem prefixCases {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   · exact ordinary
   · exact Classical.byContradiction fun bad => exception ⟨m, n, t, turn, mode, pending, ret, bad⟩
 
+/-- The last test of a call guard inspects its delivered result.
+This is a property of the test, independent of the earlier call rows. -/
+def ReadsResult (a : GuardAttempt P) : Prop :=
+  ∀ holding store b reads, evalTest holding (a.header.test []) store [] = .ok (b, reads) →
+    ∀ acc ∈ reads, acc.place.root = a.result
+
+private theorem resultTrace {a : GuardAttempt P} {reads : List Access} (w : Machine P)
+    (s : StrandId) (onlyResult : ∀ acc ∈ reads, acc.place.root = a.result) :
+    Trace Any a.receiver.1 [] w (guardCut w s a reads) := by
+  let v := { w with store := w.store.setRoot a.result none }
+  refine (Trace.same (m := w) (n := v) rfl).trans (Quiet.emit v s (a.resultEvents reads) ?_).trace
+  have near : ∀ p : Place, p.root = a.result → Local a.receiver.1 p := by
+    intro p eq act name bound
+    have same : Root.binding a.receiver a.name = .binding act name := eq.symm.trans bound
+    cases same
+    exact self _
+  intro k hk
+  rcases List.mem_append.mp hk with listed | last
+  · obtain ⟨acc, mem, rfl⟩ := List.mem_map.mp listed
+    exact Or.inl (near _ (onlyResult acc mem))
+  rcases List.mem_cons.mp last with rfl | last
+  · exact Or.inl (near ⟨a.result, []⟩ rfl)
+  obtain rfl := List.mem_singleton.mp last
+  intro root mem
+  exact ⟨a.receiver, a.name, List.mem_singleton.mp mem, .inl rfl⟩
+
+/-- The return pops only its own frame. Both publication and retry
+protect outside activations, including the final read and consumption
+of the result in the caller. -/
+theorem Decides.protect {y : StrandId} (decision : Decides c env last m n st)
+    (tests : ∀ a, st.attempt = some a → ReadsResult a)
+    (live : Active m y) (outside : ¬ y <+: st.origin) : Protected m n y := by
+  obtain ⟨u, f, g, gs, results, eff, b, w, a, r, ret, q⟩ := decision
+  have first : Quiet Any st.origin [] m (u.emit st.id (activationEnd u f.act)) :=
+    r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
+  have trace : Trace Any st.origin [] m w :=
+    first.trace.trans ((Trace.same (n := popped u st.id f.act) rfl).trans q.trace)
+  have changed : Changes m w st.origin [] := by
+    refine Changes.pop (r.stack.head.origin.trans r.origin.symm) ?_
+    intro act ne
+    rw [(q.store ((first.store r.turn.state.roots).1.drop f.act)).2]
+    change _ ↔ act ∈ ((u.emit st.id (activationEnd u f.act)).store.dropActivation f.act).acts
+    simp [Store.dropActivation, (first.store r.turn.state.roots).2, ne]
+  have safe := protectOutside trace changed (r.turn.state.used live.present) outside (by simp)
+  obtain ⟨p, hp, delivered⟩ := List.any_eq_true.mp ret.delivered
+  have sub : a.receiver.1 <+: st.origin := by
+    rw [r.origin]
+    exact r.stack.head.dest p hp a.receiver a.name (beq_iff_eq.mp delivered)
+  obtain ⟨answer, reads, eval, run⟩ := ret.decision
+  have cut := resultTrace (a := a) w st.id (tests a ret.active _ _ _ _ eval)
+  have tailTrace : Trace Any a.receiver.1 [] w n ∧ n.store.acts = w.store.acts := by
+    have acts := (guardCut_roots st.id a reads
+      (q.store ((first.store r.turn.state.roots).1.drop f.act)).1).2
+    simp only [settleGuard] at run
+    split at run
+    · simp only [Yields] at run
+      rw [run]
+      have publish : Quiet Any a.receiver.1 [] (guardCut w st.id a reads)
+          ((guardCut w st.id a reads).emit st.id (a.header.effects a.target)) := by
+        refine .emit _ _ _ ?_
+        intro k hk
+        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+        exact True.intro
+      exact ⟨(cut.trans publish.trace).trans (.same rfl),
+        (congrArg Store.acts (Machine.emit_store (guardCut w st.id a reads) st.id (a.header.effects a.target))).trans acts⟩
+    · split at run
+      · simp only [Yields] at run
+        rw [run]
+        exact ⟨cut.trans (.same rfl), acts⟩
+      · cases run
+  obtain ⟨later, acts⟩ := tailTrace
+  obtain ⟨es, ext, _⟩ := id trace
+  obtain ⟨more, after, _⟩ := id later
+  have splitEvents := FrameStep.stepEvents_extend (a := m) (m := w) (n := n) ⟨es, ext.symm⟩ after
+  have suffixEvents : stepEvents w n = more := by
+    unfold stepEvents
+    rw [after, ← Array.length_toList (xs := w.trace), List.drop_left]
+  rw [← suffixEvents] at splitEvents
+  intro act pre
+  refine ⟨by rw [acts]; exact (safe act pre).1, ?_⟩
+  intro e he acc access name
+  rw [splitEvents] at he
+  rcases List.mem_append.mp he with old | late
+  · exact (safe act pre).2 e old acc access name
+  have ok := later.kind late fun _ _ _ eq => by rw [access] at eq; cases eq
+  rw [access] at ok
+  change Allowed a.receiver.1 [] acc.place at ok
+  rcases ok with here | ⟨_, impossible, _⟩
+  · exact (here.extend sub).apart pre outside name
+  · cases impossible
+
 end Kernel.Lineage

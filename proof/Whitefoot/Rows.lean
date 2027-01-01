@@ -2374,6 +2374,26 @@ def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     | none => .result true
   { readOnly, resultBinding, test := fun _ => test }
 
+/-- Even without a typing or liveness premise, any successful decision
+of a call guard has just the read of its result binding. -/
+theorem atomicHeader_result_read {prm : RowParams} {src : Source} {pt : SourcePt}
+    {act : ActId} {pi : PosInfo} {ro : Bool} {name : String} {store : Store} {b : Bool}
+    {holding : List ObjId} {seen : List Held} {reads : List Access}
+    (selected : (atomicHeader prm src pt act pi ro).resultBinding = some name)
+    (run : evalTest holding ((atomicHeader prm src pt act pi ro).test seen) store [] =
+      .ok (b, reads)) :
+    reads = [{ kind := .read, place := Place.binding act name }] := by
+  simp only [atomicHeader] at selected
+  cases hg : atomicGuard? pi.stmt with
+  | none => simp [hg] at selected
+  | some g =>
+    rw [hg] at selected
+    simp only [atomicHeader, hg, selected, rowTest] at run
+    rw [evalTest] at run
+    split at run <;> try contradiction
+    unfold guardAnswer at run
+    split at run <;> simp only [rowTest, evalTest] at run <;> cases run <;> rfl
+
 /-- The decision reads the delivered Boolean exactly once. No argument
 or guard operand is re-evaluated at the point of effect. -/
 theorem atomicHeader_delivered {prm : RowParams} {src : Source} {pt : SourcePt}

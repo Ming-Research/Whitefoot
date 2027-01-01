@@ -332,8 +332,8 @@ theorem launch_below {m n : Machine P} {src : StepSource} {o : StrandId} {i : Na
     by_cases same : o = g.origin
     · subst o
       have bound : i < g.base.sites := by simpa [child] using low
-      simp [child, bound]
-    · simp [child, same]
+      simp [bound]
+    · simp [same]
 
 /-- Each recorded launch was taken by a frame that stood at the site, on the
 way to the machine. -/
