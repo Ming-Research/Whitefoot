@@ -395,18 +395,24 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
             exact .done ⟨rfl, es.length, num, rfl⟩
         exact all
     · cases h with
-      | binding found tail =>
+      | @binding name b x steps es found tail =>
         rw [withPlace]
         simp only [Tree.kids, found]
         have list := tail.list (off := offsetReads N.kw N.c N.st) ends_root
         rw [resolveWith_binding, List.nil_append] at list
-        exact list ▸ walks _ _ _ _ k tail stands_binding
-      | constant free found tail =>
+        have whole : resolveAccesses N.kw N.c N.st ⟨.binding b, es⟩ =
+            moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st ⟨.binding b, []⟩ es := list
+        rw [whole]
+        exact walks _ _ _ _ k tail stands_binding
+      | @constant name x v steps es free found tail =>
         rw [withPlace]
         simp only [Tree.kids, free, found]
         have list := tail.list (off := offsetReads N.kw N.c N.st) ends_root
         rw [resolveWith_constant, List.nil_append] at list
-        exact list ▸ walks _ _ _ _ k tail stands_constant
+        have whole : resolveAccesses N.kw N.c N.st ⟨.constant x.text, es⟩ =
+            moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st ⟨.constant x.text, []⟩ es := list
+        rw [whole]
+        exact walks _ _ _ _ k tail stands_constant
     · cases h with
       | nil =>
         rw [withSteps, extend_nil]
@@ -427,6 +433,8 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         refine (offsets _ _ _ offset).append fun row' now at_ => ?_
         obtain ⟨rfl, n, num, rfl⟩ := at_
         obtain ⟨len, hd, cp, desc, below, fits⟩ := sup.room _ _ _ _ slot here
+        show Follows _ _ _ (withSlot (N.c.tc.subscript t) q.place n.toNat fun q' =>
+          withSteps N.prm N.src act N.scope fuel { place := q', keys := q.keys } rest k) _ _
         rw [num]
         refine (here.subscript (k := fun q' => withSteps N.prm N.src act N.scope fuel { place := q', keys := q.keys } rest k)
           straight sup.kept desc below fits whole flat one).append fun row' now at_ => ?_
