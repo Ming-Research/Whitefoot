@@ -34,6 +34,7 @@ mod receipts;
 mod references;
 mod relation_formation;
 pub(in crate::semantic) mod repairs;
+mod repeatable;
 mod separations;
 mod spawn;
 mod support;
@@ -185,6 +186,9 @@ struct FunctionSignature {
     /// [WAIT-1] whether the declaration writes `waits`: a waiting function,
     /// whose calls are admitted only in the body of another waiting function.
     waits: bool,
+    /// [REP-1] whether the declaration writes `repeatable`: a function whose
+    /// calls a guard and another repeatable function may make.
+    repeatable: bool,
     /// A callable hypothesis used only while checking generic source spelling.
     /// Concrete calls always select a verified source function instead.
     formal_parameter: Option<generics::GenericParameterKey>,
@@ -764,6 +768,11 @@ struct BodyChecker {
     /// Every place a write, a move or a call inside an atomic statement being
     /// checked writes, with where it does.
     atomic_writes: Vec<(NodeId, Places)>,
+    /// [SHARE-2] whether the expression being checked is a guard, and the call
+    /// of a function that is not repeatable it holds, as a guard holds at most
+    /// one call [GRAM-5, GRAM-9].
+    checking_guard: bool,
+    unrepeatable_guard_call: Option<repeatable::UnrepeatableCall>,
     table_set_borrow: Option<NodeId>,
     /// What the function's loop headers state without obligation records,
     /// published with its finished body. Every retry starts empty.
@@ -2071,6 +2080,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             }
         }
         self.types.validate_release_graphs(&checked.statements)?;
+        if signature.repeatable && !declaration_only {
+            self.types
+                .check_repeatable_releases(check_context, &checked.statements)?;
+        }
         // [EFF-1] the row has exactly two categories, and [STOR-8] gives
         // allocation no entry in it, so [EFF-2]'s judgment is over `reads`
         // and `writes` alone. The allocation fact is [EFF-3] checked-program
@@ -2223,6 +2236,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 waits: signature.waits,
                 ..std::mem::take(&mut self.body.waiting)
             },
+            repeatable: signature.repeatable,
             obligations: Vec::new(),
         };
         Ok(CheckedFunctionInventory {

@@ -5428,7 +5428,7 @@ theorem sources_returned :
   cases List.mem_singleton.mp hm'
   have hu' : u ∈ [(⟨[], "arg", read, some false⟩ : ReadUse)] := hu
   obtain rfl := List.mem_singleton.mp hu'
-  exact ⟨⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+  exact .inl ⟨⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     selection_returned _ rfl rfl⟩
 
 -- The caller has no node named i. The substituted write uses the
@@ -5902,11 +5902,14 @@ theorem not_sourced : ¬ CallReadSources cx before info (val a []) frame := by
   intro h
   have hs : ((post.atResult "out").1, some "Branch") ∈ info.returnClauses := List.mem_cons_self
   have hu : referentRead (deref "q") ∈ (post.atResult "out").1.readUses := List.mem_cons_self
-  obtain ⟨e, ty, w, he, _, _, hw, _⟩ := (h _ _ hs _ hu).1
-  have he' : some { entryOf "q" (T.ref u64) (.ref (pl "s")) with root := rootOf "rs" } = some e := he
-  cases he'
-  have hw' : (none : Option Owned) = some w := hw
-  cases hw'
+  rcases h _ _ hs _ hu with ⟨⟨e, ty, w, he, _, _, hw, _⟩, _⟩ | ⟨_, _, _, ⟨early, _, _, _, _, _, _, count, _⟩, _⟩
+  · have he' : some { entryOf "q" (T.ref u64) (.ref (pl "s")) with root := rootOf "rs" } = some e := he
+    cases he'
+    have hw' : (none : Option Owned) = some w := hw
+    cases hw'
+  · -- it reads the referent, not a length
+    have count' : (none : Option (String × Bool)) = some ("q", early) := count
+    cases count'
 
 def arrPost : Ensures :=
   { route := some rt, body := .rel (.cmp .le (.index (deref "q") (n "bt")) (lit 9)) }
@@ -5934,14 +5937,14 @@ theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := b
   cases List.mem_singleton.mp hm'
   have hu' : u ∈ [referentRead (.index (deref "q") subscript), (⟨[], "out", subscript, none⟩ : ReadUse)] := hu
   rcases List.mem_cons.mp hu' with rfl | hu'
-  · refine ⟨⟨arrArg, T.arr u64, arrV [3, 7], rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+  · refine .inl ⟨⟨arrArg, T.arr u64, arrV [3, 7], rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     intro atEntry hsel r hr _
     cases hsel
     have hr' : some "rs" = some r := hr
     cases hr'
     exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
   · obtain rfl := List.mem_singleton.mp hu'
-    refine ⟨⟨rfl, fun e he _ => ?_⟩, fun _ hsel => nomatch hsel⟩
+    refine .inl ⟨⟨rfl, fun e he _ => ?_⟩, fun _ hsel => nomatch hsel⟩
     have he' : some (entryOf "out" T.insn (.owned (jump 4))) = some e := he
     cases he'
     exact ⟨_, rfl⟩
@@ -6115,7 +6118,7 @@ def frame : RelFrame cx.toRelSetting :=
 /-- What the statement asks of the call's clauses holds here, whatever the
 frame of the state's values. -/
 theorem clauses_agree (g : RelFrame cx.toRelSetting) : ∀ c ∈ info.returnClauses,
-    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g "out" c := by
+    ReturnClauseAgrees cx (callReadMap cx before info).2 frame g info.contract c := by
   intro c hc
   have hc' : c ∈ [(clause, (none : Option String))] := hc
   obtain rfl := List.mem_singleton.mp hc'

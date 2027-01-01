@@ -105,16 +105,16 @@ theorem member_root (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
           (startBase m s o site cells r k entry args).store := Machine.emit_store _ _ _
       rw [same] at old
       rcases FrameReach.bind_root (t := m.store) (act := (o ++ [(m.counts o).started], 0)) old with
-        was | ⟨name, eq, a, ha, eqh⟩
+        was | ⟨name, eq, ha⟩
       · exact .inl was
       · refine .inr ⟨0, (entry, args), rfl, ⟨name, eq⟩, ?_⟩
         rcases List.mem_append.mp ha with arg | init
-        · exact .inl ⟨a, arg, eqh⟩
+        · exact .inl ⟨(name, h), arg, rfl⟩
         · obtain ⟨⟨j, cl⟩, hj, eqj⟩ := List.mem_filterMap.mp init
           refine .inr ⟨cl, (List.of_mem_zip hj).2, ?_⟩
-          have eqj : cl.initialCopy.map (fun h => (copyName j, h)) = some a := eqj
+          have eqj : cl.initialCopy.map (fun h => (copyName j, h)) = some (name, h) := eqj
           obtain ⟨w, copy, pair⟩ := Option.map_eq_some_iff.mp eqj
-          rw [copy, ← eqh, ← pair]
+          rw [copy, (Prod.mk.inj pair).2]
     · refine .inr ⟨i + 1, e, at_, ⟨name, ?_⟩, why⟩
       rw [eq, StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i]
 

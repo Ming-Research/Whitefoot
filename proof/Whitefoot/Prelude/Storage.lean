@@ -188,13 +188,27 @@ def fetchSlots : List (Place × Bool) → (List Owned → Row P) → Row P
       | _ => Row.outside "expected an owned window operand"
     if take then .consume q go else .read q go
 
+def clearedOwners (vs : List Owned) : List (String × Owned) :=
+  vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+
 /-- The clear row gives the elements with nonempty releases in logical
 order. Stage each as an owner and let pending releases run before return. -/
 def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
-  let work := vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+  let work := clearedOwners vs
   let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
   work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
+
+/-- The suffix executed after the slots have been read: the writes of the
+edit in order, then the operation's exit. `vs` are the values of the slots. -/
+def windowWrites (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
+    (vs : List Owned) (writes : List (Place × Owned)) (result : Owned) (next : P) : Row P :=
+  let last := if row.op == .clear then
+      match tys.head?.bind winElem with
+      | some elem => clearExit a (releaseWalk tc elem) (vs.filter Owned.releaseWork) next
+      | none => .outside "missing window element type"
+    else Row.finish (.ret [result])
+  writes.foldr (fun (q, v) rest => Row.write q (.owned v) rest) last
 
 def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     (args : List Held) (next : P) : Row P :=
@@ -204,13 +218,7 @@ def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     | some edit => fetchSlots edit.inputs fun vs =>
       match edit.finish vs with
       | none => .outside "window operation outside its domain"
-      | some (writes, result) =>
-        let last := if row.op == .clear then
-            match tys.head?.bind winElem with
-            | some elem => clearExit a (releaseWalk tc elem) (vs.filter Owned.releaseWork) next
-            | none => .outside "missing window element type"
-          else Row.finish (.ret [result])
-        writes.foldr (fun (q, v) rest => Row.write q (.owned v) rest) last
+      | some (writes, result) => windowWrites tc row tys a vs writes result next
 
 /-- Check emptiness before consuming the owning binding `x`. The release
 of an empty boxed window includes the box itself. -/

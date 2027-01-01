@@ -63,7 +63,7 @@ theorem orderedValues {b : Started SiteCode} {env : Env} {ty : SourceTyping}
       ∀ x ∈ names, ∃ v, (ms n).store.root? (.binding (homeIn f.point.inside f.act x) x) = some v := by
   obtain ⟨⟨reach, live, found, pending, mode, callers, frames⟩, none_⟩ := frame
   have mem : st ∈ (ms n).strands := List.mem_of_find?_eq_some found
-  have good := DescribeProof.MemberStacks.goodFor (DescribeProof.MemberStacks.linked_keeps
+  have good := DescribeProof.MemberStacks.goodFor (DescribeProof.MemberStacks.tracked_keeps
     inputs.accepts inputs.formed inputs.texts inputs.once) reach (.refl _) none_
   have straight : st.reach.redirect = [] := by
     have plain := (good.stands st mem).straight

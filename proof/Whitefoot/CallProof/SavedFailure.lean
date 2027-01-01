@@ -116,7 +116,7 @@ private theorem belowCompleted {t : StrandId} {z : Strand P} (log : StrandTrace.
 /-- While running cleanup or joining whole-statement starts, the forwarding
 strand has no active member below it. The event-name theorem then excludes
 even reads of its binding by an independently stepping source. -/
-private theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSource}
+theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSource}
     (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) (live : src ≠ .terminate) (ne : src.concerns ≠ s)
     (here : m.strand? s = some x) (frame : f ∈ x.frames)

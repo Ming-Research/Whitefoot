@@ -130,10 +130,16 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
+import Fixtures.MemberRunKept
+import Fixtures.HandBackNone
+import Fixtures.LentAccess
+import Fixtures.MemberNodes
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
+import Fixtures.CopyValues
+import Fixtures.StateReach
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
@@ -328,6 +334,7 @@ import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.InOrderRuns
+import Fixtures.MemberAnswers
 import Fixtures.MembersRealize
 import Fixtures.ParallelCaseRealizes
 import Fixtures.LaunchedRuns
@@ -350,6 +357,7 @@ import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.TerminalCaptures
 import Fixtures.CaptureWaits
+import Fixtures.CapturePrefixes
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
@@ -385,6 +393,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -475,6 +484,8 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.CaptureJoins
+import Fixtures.UnselectedRoots
 import Fixtures.QueryAnswers
 import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
@@ -643,6 +654,10 @@ import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.CapturedReturn
+import Fixtures.CapturedFootprint
+import Fixtures.ScopedCountExit
+import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
@@ -736,6 +751,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
+import Fixtures.BorrowRoots
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections

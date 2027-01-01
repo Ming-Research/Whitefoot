@@ -48,6 +48,54 @@ def Advances (own : Realized C P Ty) (m n : Machine P) (act : ActId) (old next :
     ∀ fn j b, own.nodeOf.stateNode g'.point = some (fn, j) → own.prog[fn]? = some b →
       Update b j old next
 
+/-- An activation that no row of its own moved has its earlier assignment, or
+the one with the ordinary operands of the node it stands at installed. -/
+def Resumes (own : Realized C P Ty) (n : Machine P) (act : ActId) (old next : Valuation) : Prop :=
+  next = old ∨ ∃ s st g fn k c reads, n.strand? s = some st ∧ g ∈ st.frames ∧ g.act = act ∧
+    own.nodeOf g.point = some (fn, k) ∧ own.prog[fn]? = some c ∧ CaptureFresh.sourceShape c = true ∧
+    CaptureFresh.compatible c k reads = true ∧
+    next = CaptureFresh.renew k (fun _ => (none : Option (Loc Ty))) reads old
+
+/-- A strand at a join or at the guard of an atomic statement. A strand that
+waits for the host already stands at its continuation and has no such record. -/
+inductive Halted (y : Strand P) : Prop where
+  | join {ids : List StrandId} {cells : List Cell} {p : P} (mode : y.mode = .joining ids cells p)
+  | guard {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {p : P} (mode : y.mode = .atomic o hd seen p)
+
+/-- The control of a row that stops its own strand. -/
+def Halts (c : Control P) : Prop :=
+  ∃ p, c = .join p ∨ (∃ q, c = .joinOne q p) ∨ ∃ o hd, c = .atomicBegin o hd p
+
+omit [PointReading P] in
+theorem not_halts {c : Control P} (all : ∀ p, c ≠ .join p) (one : ∀ q p, c ≠ .joinOne q p)
+    (guard : ∀ o hd p, c ≠ .atomicBegin o hd p) : ¬ Halts c := by
+  rintro ⟨p, eq | ⟨q, eq⟩ | ⟨o, hd, eq⟩⟩
+  · exact all p eq
+  · exact one q p eq
+  · exact guard o hd p eq
+
+/-- A row whose control lets its own strand go on at `p`. -/
+def GoesOn (c : Control P) (p : P) : Prop :=
+  p ∈ c.continuations ∧ ¬ Halts c
+
+/-- The turn moved no frame of the activation to another node: where the turn was
+the activation's own, its stack stands halted after it. -/
+def Idle (m n : Machine P) (src : StepSource) (act : ActId) : Prop :=
+  ∀ s st f rest, src = .strand s → m.strand? s = some st → st.frames = f :: rest → f.act = act →
+    st.mode = .run ∨ Halted st → st.pending = [] →
+    ∀ y, n.strand? s = some y → (∃ g ∈ speakers y.frames, g.readAct = act) → Halted y
+
+/-- A row that did not halt gave the next node its values: positions renewed at
+that node from the ones before, and the integers read there. -/
+def Renews (b : Body Ty) (k : Nat) (old next : Valuation) : Prop :=
+  ∃ rs, CaptureFresh.Renews b k rs old next
+
+omit [DecidableEq Ty] in
+theorem Renews.update {b : Body Ty} {k : Nat} {old next : Valuation} (h : Renews b k old next) :
+    Update b k old next := by
+  obtain ⟨rs, shape, comp, picked, eq⟩ := h
+  exact .inr ⟨picked, rs, shape, comp, eq⟩
+
 variable {own : Realized C P Ty} {ms : Nat → Machine P} {ss : Nat → StepSource}
     {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
     {reads : Nat → ActId → List (Nat × Nat)}
@@ -204,12 +252,14 @@ theorem initial_accounts {R : SeqRun C P Ty} {b : Body Ty}
     (rs : ActId → List (Nat × Nat))
     (consistent : ∀ act i v w, (i, v) ∈ rs act → (i, w) ∈ rs act → v = w) :
     ∀ act, ∃ v, Account R.toRealized (Machine.start R.code) act
-      (FromArgument b (Machine.start R.code : Machine P).store act) (rs act) v := by
+      (FromArgument b (Machine.start R.code : Machine P).store act) (rs act) v ∧
+        CaptureFresh.Draws (rs act) (fun _ => 0) v := by
   intro act
   let v := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) (rs act) (fun _ => 0)
   have comp : CaptureFresh.compatible b 0 (rs act) = true :=
     CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) (consistent act)
-  refine ⟨v, fun _ _ hit => CaptureFresh.formed comp (fun _ => none) (fun _ => 0) hit, ?_⟩
+  refine ⟨v, ⟨fun _ _ hit => CaptureFresh.formed comp (fun _ => none) (fun _ => 0) hit, ?_⟩,
+    CaptureFresh.renew_draws 0 _ _ _⟩
   intro t st g found member same fn j c a point prog settled
   have one : st ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
   obtain rfl := List.mem_singleton.mp one

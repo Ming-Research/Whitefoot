@@ -61,12 +61,12 @@ def sameEnd : Option Bool := do
 #guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
 
-private def order (parentFirst : Bool) : Nat → StrandId
+def order (parentFirst : Bool) : Nat → StrandId
   | 0 => []
   | 1 => if parentFirst then [] else [0]
   | _ => if parentFirst then [0] else []
 
-private def turn (first : Bool) (i : Nat) : Machine Pt :=
+def turn (first : Bool) (i : Nat) : Machine Pt :=
   (walk ((List.range i).map (order first))).getD (Machine.start fork)
 
 private theorem scheduled (first : Bool) :

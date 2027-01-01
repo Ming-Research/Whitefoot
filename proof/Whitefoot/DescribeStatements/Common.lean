@@ -568,7 +568,8 @@ did is in it, as of a row that returns what a call it makes in place gives, and
 the end of the activation's bindings, which its control makes next, is not.
 
 `last` says that the row was executed at `n`: at no later machine before the
-newest is the frame about to execute it. Other strands may step while it is, and
+newest is this same installation about to execute it. A later installation
+may have the identical frame after this one retires. Other strands may step while it is, and
 a row that reads a one-word cell can then return another value [SHARE-3]
 (`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -576,7 +577,8 @@ structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
-  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length →
+    (FrameSlot.mk s under.frames.tail.length h.act).Through (n :: later) (n' :: later') → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧

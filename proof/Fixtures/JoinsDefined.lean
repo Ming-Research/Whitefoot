@@ -188,7 +188,7 @@ specification's rules only [SHARE-2] refuses it: a guard writes no path, and a
 consumption is a write [EXEC-3]. -/
 private def consumingGuard := body
   ("nocopy struct Token {\n  n: u64;\n}\n\n" ++
-    "fn spent(token: Token) -> result: Bool pure {\n  return token.n == 0_u64;\n}\n\n")
+    "fn spent(token: Token) -> result: Bool pure repeatable {\n  return token.n == 0_u64;\n}\n\n")
   ["let t = Token(n: 1_u64);", "atomic value = &cell when spent(token: move t) {", "  set value^ = 1_u64;", "}"]
 
 /-- A starting call of an operation, which [WAIT-3] refuses. -/
