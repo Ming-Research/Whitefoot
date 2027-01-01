@@ -275,50 +275,42 @@ namespace Kernel.ReadProgram.Fixtures.Review2428
 
 /-- The caller has an instance key containing the directory. Both calls
 select the same external declaration with opposite argument orders. -/
-def hostProgram (dir : String) : SourceProgram :=
+def hostProgram (dir : String) (adjacent : Bool) : SourceProgram :=
+  let between := if adjacent then "" else "  let saved = a;\n"
   let root := [dir]
   let std := Modules.Reader.stdDir
   Modules.Fixtures.Forms.inputOf (.graph root) [root, std, std ++ ["a"]]
     [((root, "modules.wfg"), "pkg: [std::a];\n\nentry main = pkg::run;\n"),
      ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
      ((root, "main.wf"),
-       "fn ask(x: u64, y: u64) -> result: u64 pure {\n  let a = std::a::probe(p: x, q: y);\n  let b = std::a::probe(p: y, q: x);\n  return b;\n}\n\nfn run() -> result: u64 pure {\n  let n = ask(x: 3_u64, y: 7_u64);\n  return n;\n}\n"),
+       "fn ask(x: u64, y: u64) -> result: u64 pure {\n  let a = std::a::probe(p: x, q: y);\n" ++ between ++ "  let b = std::a::probe(p: y, q: x);\n  return b;\n}\n\nfn run() -> result: u64 pure {\n  let n = ask(x: 3_u64, y: 7_u64);\n  return n;\n}\n"),
      ((std, "modules.wfg"), "pkg::a: [];\n"),
      ((std ++ ["a"], "module.wfm"),
        "public fn probe(p: u64, q: u64) -> result: u64 pure doc \"Asks.\";\n")]
 
-def hostTrace (dir : String) : Bool := Id.run do
-  let p := hostProgram dir
+/-- Adjacent calls form a site. Even in source order each member has
+its own origin and makes its first call. With an intervening copy the
+two calls instead use successive inputs of the initial origin. -/
+def hostTrace (dir : String) (adjacent : Bool) : Bool := Id.run do
+  let p := hostProgram dir adjacent
   let .ok r := readParallel (choose p) p | return false
   let word := Owned.int 64 false
-  let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
+  let env : Env := { inputs := { hostOutcome := fun o k =>
+    .owned (word (if o == [1] || k == 1 then 19 else 11)) } }
   let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | return false
   let calls := m.trace.toList.filterMap fun e => match e.kind with
-    | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
+    | .hostNow fn args k v ws _ => some (e.origin, fn, args, k, v, ws)
     | _ => none
   let host : Modules.Inst := ⟨.decl ⟨Modules.Reader.stdDir, ["a"]⟩ "probe", [], []⟩
   let key := String.ofList ('@' :: ReadRecords.instanceChars host [])
-  return calls == [(key, [word 3, word 7], 0, .owned (word 11), []),
-                   (key, [word 7, word 3], 1, .owned (word 19), [])]
+  let first := if adjacent then [0] else []
+  let second := if adjacent then [1] else []
+  return calls == [(first, key, [word 3, word 7], 0, .owned (word 11), []),
+                   (second, key, [word 7, word 3], if adjacent then 0 else 1, .owned (word 19), [])]
 
-#guard_msgs in
-#eval show String from Id.run do
-  let p := hostProgram "dir"
-  let result := readParallel (choose p) p
-  let .ok r := result | return match result with
-    | .error es => reprStr (es.map ReadBodies.UnreadForm.form)
-    | _ => "missing"
-  let word := Owned.int 64 false
-  let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
-  match Kernel.runFrom r.code env 500 (startWith r.code {}) with
-  | .ended vs m => return reprStr (vs == [.owned (word 19)], m.trace.toList.filterMap fun e => match e.kind with
-      | .hostNow fn args k v ws _ => some (fn, k, args == [word 3, word 7],
-          args == [word 7, word 3], v == .owned (word 11), v == .owned (word 19), ws.length)
-      | _ => none)
-  | .stopped ss _ => return reprStr ss
-  | .outOfFuel _ => return "fuel"
-
-#guard hostTrace "dir"
-#guard hostTrace "x#~ ?^&$"
+#guard hostTrace "dir" false
+#guard hostTrace "x#~ ?^&$" false
+#guard hostTrace "dir" true
+#guard hostTrace "x#~ ?^&$" true
 
 end Kernel.ReadProgram.Fixtures.Review2428
