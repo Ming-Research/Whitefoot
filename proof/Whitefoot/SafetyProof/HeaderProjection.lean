@@ -98,7 +98,7 @@ theorem projectedCounts {P : Type} {b q : Machine P}
       change some h = some v at get
       have hv := Option.some.inj get
       subst v
-      exact renamedRootCount counts hit
+      exact renamedRootCount (m := m) counts hit
 
 
 section Prefix
@@ -110,6 +110,12 @@ renaming at the time of that lookup, even across later rebindings. -/
 def RetainedAt (ms : Nat → Machine SourcePt) (n : Nat) (k : InOrder.Kept) : Prop :=
   ∀ e ∈ k.roots, ∃ i < n, (ms i).asSource.store.root? e.1 = some e.2
 
+theorem RetainedAt.step {old : InOrder.Kept} (earlier : RetainedAt ms n old)
+    (part : k.roots.Sublist old.roots) : RetainedAt ms (n + 1) k := by
+  intro e mem
+  obtain ⟨i, lt, hit⟩ := earlier e (part.subset mem)
+  exact ⟨i, Nat.lt_succ_of_lt lt, hit⟩
+
 theorem RetainedAt.finish {old : InOrder.Kept} {now : Store}
     (base : ActId) (ended : List Root) (earlier : RetainedAt ms n old)
     (part : k.roots.Sublist old.roots)
@@ -118,15 +124,14 @@ theorem RetainedAt.finish {old : InOrder.Kept} {now : Store}
   intro e mem
   rcases List.mem_append.mp mem with new | kept
   · exact ⟨n, Nat.lt_succ_self _, Store.root?_of_mem once (List.mem_filter.mp new).1⟩
-  · obtain ⟨i, lt, hit⟩ := earlier e (part.subset kept)
-    exact ⟨i, Nat.lt_succ_of_lt lt, hit⟩
+  · exact earlier.step part e kept
 
 theorem RetainedAt.counts (earlier : RetainedAt ms n k)
     (physical : ∀ i ≤ n, ∀ p h, (ms i).store.get? p = some h → h.counted) :
     ∀ e ∈ k.roots, e.2.counted := by
   rintro ⟨r, h⟩ mem
   obtain ⟨i, lt, hit⟩ := earlier _ mem
-  exact renamedRootCount (physical i lt.le) hit
+  exact renamedRootCount (m := ms i) (physical i lt.le) hit
 
 /-- A projection boundary and the intervening stores during a change of
 iteration. Dropping an activation and writing the next binder need no
