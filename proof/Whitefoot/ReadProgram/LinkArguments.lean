@@ -88,7 +88,7 @@ theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
 
 /-- Follow only dependencies of the ceiling calculation. A nested type
 argument behind a fixed-size wrapper need not be a layout dependency. -/
-theorem pageLayout {e : SuccessfulEntry} {i : Instance} {t root : Ty}
+theorem pageLayout {e : SuccessfulEntry} {i : L3.Instance} {t root : Ty}
     (reach : e.reaches i) (value : e.rootAt i root)
     (path : Reach (layoutStepTys e.inv) root t) : ∃ pair, layoutOf e.inv t = some pair := by
   obtain ⟨sel, u, pass⟩ := e.modules
@@ -102,7 +102,7 @@ theorem pageLayout {e : SuccessfulEntry} {i : Instance} {t root : Ty}
 
 /-- A scalar used only as a type argument of paged_page_len has no
 corresponding value in the caller. Its key and property row suffice. -/
-theorem scalarPageLayout {e : SuccessfulEntry} {i : Instance} {t : Ty}
+theorem scalarPageLayout {e : SuccessfulEntry} {i : L3.Instance} {t : Ty}
     (reach : e.reaches i) (mem : t ∈ typeParts i.args)
     (scalar : match t with
       | .int .. | .float _ | .unit => True

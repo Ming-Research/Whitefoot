@@ -113,6 +113,74 @@ private theorem boundOfSource {r : DeclRef} {sc : NameScope} {ρ : List CArg} {c
     · exact .inl (operands hn).2
     · cases hk
 
+/-- The module checks alone bound a traced const, before any instance. -/
+private theorem writtenPlain {sel u} (passed : ModulesPass pr l3 sel p u) {m f d}
+    (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) {src : NameScope} {σ : List CArg}
+    (ctx : ConstContext (NameScope.of pr l3 p m f d) [] src σ) {slot ty c}
+    (written : WrittenConst src slot ty)
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok c) :
+    PlainConst c := by
+  obtain ⟨a, read, _, reports, _, noName⟩ :=
+    written_facts constApplicationSources constNameValues passed hm hd ctx written
+  cases elaborated.symm.trans read
+  exact written_plain reports read noName
+
+private theorem closedPlain {sel u} (passed : ModulesPass pr l3 sel p u) {c : CArg}
+    (h : ClosedConst pr l3 p c) : PlainConst c := by
+  induction h with
+  | written m f d slot ty c hm hd _ written elaborated =>
+    exact writtenPlain passed hm hd (.inl ⟨rfl, rfl⟩) written elaborated
+  | left _ _ _ _ ih => exact ih.1
+  | right _ _ _ _ ih => exact ih.2
+
+private theorem forwardsPlain {sc : NameScope} {gi : Nat} {g : Modules.Generic}
+    (kind : g.kind = "interface") : ∀ x ∈ constants (forwards sc gi g), PlainConst x := by
+  rw [constants_forwards sc gi g kind]
+  intro x hx
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+  exact trivial
+
+theorem sourcePlain {sel u} (passed : ModulesPass pr l3 sel p u) {r : DeclRef} {sc : NameScope}
+    (scope : ScopeOf pr l3 p r sc) {c : CArg} (h : ConstFrom sc c) : PlainConst c := by
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
+  induction h with
+  | param => exact trivial
+  | written slot ty c written elaborated =>
+    exact writtenPlain passed hm hd (.inl ⟨rfl, rfl⟩) written elaborated
+  | member gi g r src slot ty c index kind group written elaborated =>
+    exact (writtenPlain passed hm hd (.inr ⟨gi, g, r, index, kind, group, rfl⟩) written
+      elaborated).subst (forwardsPlain kind)
+  | memberClosed gi g r src c _ kind _ hc => exact (closedPlain passed hc).subst (forwardsPlain kind)
+  | closed c hc => exact closedPlain passed hc
+  | left _ _ _ _ ih => exact ih.1
+  | right _ _ _ _ ih => exact ih.2
+
+private theorem partPlain {a v : CArg} (part : Subterm (.constant a) (.constant v))
+    (h : PlainConst a) : PlainConst v := by
+  induction a with
+  | lit | param | named => cases part; exact h
+  | op o x y ihx ihy =>
+    cases part with
+    | self => exact h
+    | left _ _ _ _ inner => exact ihx inner h.1
+    | right _ _ _ _ inner => exact ihy inner h.2
+
+def Plain (xs : List Argument) : Prop :=
+  ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → PlainConst c
+
+/-- At any plain argument list, so also at an instance no entry reaches. A
+failed operation may remain, and no named const does. -/
+theorem substitutedPlain {sel u} (passed : ModulesPass pr l3 sel p u) {r : DeclRef}
+    {sc : NameScope} (scope : ScopeOf pr l3 p r sc) {xs : List Argument} (plain : Plain xs)
+    {a b : Argument} (used : (∃ s, Use sc s a) ∨ SignatureItem sc a)
+    (sub : substitute xs a = some b) {v : CArg} (part : Subterm b (.constant v)) :
+    PlainConst v := by
+  rcases const_origin part rfl sub with ⟨y, hy, prev⟩ | ⟨c, hc, prev⟩
+  · exact plain _ hy _ prev
+  · exact partPlain prev ((sourcePlain passed scope
+      ((traced_at constsTraced passed scope).1 a used c hc)).subst fun x hx =>
+        plain _ (GeneratedProof.constant_mem hx) x (.self _))
+
 def Bounded (xs : List Argument) : Prop :=
   ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n ∧ n < 2^64
 
@@ -176,6 +244,7 @@ theorem Origin.bound {e : SuccessfulEntry} {x : Argument} (source : Origin e x)
     exact substituted e hi (reached e i hi) defined used sub (nested.trans part)
       (const_closed_of part closed)
 
+#print axioms substitutedPlain
 #print axioms Origin.bound
 #print axioms reached
 
