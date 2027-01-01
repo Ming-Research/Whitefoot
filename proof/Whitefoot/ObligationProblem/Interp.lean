@@ -389,7 +389,7 @@ theorem valList_prefix (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuati
 
 mutual
 theorem Spelled.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < i, val a = val' a) :
-    ∀ s : Spelled, s.below i = true → s.fill val = s.fill val'
+    ∀ s : Spelled, s.atomsBelow i = true → s.fill val = s.fill val'
   | .term _, _ => rfl
   | .int b s e, hs => by
     simp only [Spelled.atomsBelow] at hs
@@ -403,7 +403,7 @@ theorem Spelled.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < 
     simp only [Spelled.fill, Spelled.fill_congr h a hs.1, Spelled.fill_congr h b hs.2]
 
 theorem SpelledArgs.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < i, val a = val' a) :
-    ∀ s : SpelledArgs, s.below i = true → s.fill val = s.fill val'
+    ∀ s : SpelledArgs, s.atomsBelow i = true → s.fill val = s.fill val'
   | .nil, _ => rfl
   | .cons s r, hs => by
     simp only [SpelledArgs.atomsBelow, Bool.and_eq_true] at hs
