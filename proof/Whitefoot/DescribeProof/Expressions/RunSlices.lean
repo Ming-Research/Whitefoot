@@ -144,6 +144,22 @@ theorem RunActsOf.bare_at_ends (given : OperandPremises env start received m pri
     exact value
   · cases empty.symm.trans path
 
+/-- A non-range target forces the check of the operand's referent,
+even before choosing a valuation of the projected state. -/
+private theorem slice_referent {σ : StateSetting} {S : State σ} {tr : σ.Ty} {t : RefTarget}
+    (formed : (Act.slice name len ref mode lo hi tr (.sub (.name hi) (.name lo))).formedIn S = true)
+    (member : t ∈ S.targetsOf S.nodes.length ref) (single : t.capture.isRun = false) :
+    ∃ b, (S.tyOf (S.canon ref)).bind σ.referent = some b := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t member)).1
+  unfold State.sliceFormed at ok
+  cases modeEq : t.capture.mode? with
+  | some m => simp [Capture.isRun, modeEq] at single
+  | none =>
+    rw [modeEq] at ok
+    obtain ⟨b, bound, _⟩ := (Option.any_eq_true _ _).1 ok
+    exact ⟨b, bound⟩
+
 /-- For a slice of a single place the formation check compares the
 element of the storage cell with that of the resulting reference. -/
 theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
@@ -169,6 +185,32 @@ theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
   obtain rfl : el' = cell := laws.same_ty _ _ same
   have ranged : tc.rangeKind b = some mode := eq_of_beq kind
   exact ⟨ranged, laws.range_element tc b _ target cells (.inr (by rw [ranged]; simp)) stored element⟩
+
+/-- A projection followed by a slice produces at least one target,
+all single places. Recover the storage type and element from the two
+formation checks, without assuming the projection has been executed. -/
+theorem projected_slice_types {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+    (well : S.WellFormed = true) {parent : String} {path : SPath} {tr ty target el : σ.Ty}
+    (part : (Act.refPart ref parent path tr).formedIn S = true)
+    (formed : (Act.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))).formedIn
+      (S.perform (.refPart ref parent path tr)) = true)
+    {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+    (refers : σ.referent ty = some target) (element : σ.element target = some el) :
+    let T := S.perform (.refPart ref parent path tr)
+    ∃ b, σ.referent tr = some b ∧ (T.tyOf (T.canon ref)).bind σ.referent = some b ∧
+      tc.rangeKind b = some mode ∧ σ.element b = some el := by
+  let T := S.perform (.refPart ref parent path tr)
+  obtain ⟨source, singles⟩ := KnownReferents.FixedSource.part part
+  have after := (RootTypes.perform_wf laws (wellFormed_iff.mp well) part).wellFormed
+  obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil _ source.nonempty
+  have member : t ∈ T.targetsOf T.nodes.length ref := by
+    rw [produced_targets after source.node]
+    exact mem
+  obtain ⟨b, bound⟩ := slice_referent formed member (singles t mem)
+  refine ⟨b, ?_, bound, slice_elements laws formed member (singles t mem) bound cells refers element⟩
+  unfold State.tyOf at bound
+  rw [source.canon, source.node] at bound
+  exact bound
 
 /-- Read the storage type from the reference at the endpoint cut. One
 covered valuation suffices to recover the element check, which applies
@@ -454,6 +496,31 @@ def SliceCaptures {σ : StateSetting} (S : State σ) (a : ArrivalAt σ) (out : S
   ∀ v, out v → CoversUnder σ S a v → ∀ r d, (S.rootVer r).isSome = true → S.formal? r = some d →
     a.capture d = contentIn (evalAll σ v S) d.capture
 
+/-- The optional projection only adds a value. The old capture is
+already present at the earlier cut, so evaluating it commutes with the
+fresh inputs of the projection. -/
+theorem SliceCaptures.after {σ : StateSetting} (laws : StateLaws σ) {S : State σ} {a : ArrivalAt σ}
+    {before mid : SValuation → Prop} {pre : List (Act σ)}
+    (captures : SliceCaptures S a before) (well : S.WellFormed = true)
+    (formed : S.actsFormed pre = true) (still : ∀ act ∈ pre, steady act = true)
+    (taken : ActsTaken σ S pre a a before mid) : SliceCaptures (S.applyAll pre) a mid := by
+  intro w holds covers r d current formal
+  obtain ⟨v, prior, covered, kept⟩ := later_of_acts laws taken well formed still w holds covers
+  rw [kept.quiet.formal?] at formal
+  rw [kept.quiet.rootVer] at current
+  obtain ⟨_, root⟩ := Option.isSome_iff_exists.mp current
+  obtain ⟨_, _, _, _, content, _⟩ := HeldReferences.formal_captured covered (mem_of_lookup _ root) formal
+  rw [kept.content (Iterations.has_of_content content)]
+  exact captures v prior covered r d current formal
+
+theorem RunForm.still {σ : StateSetting} {rd : ActReads σ} {run : RunBorrow} {made : RunSource}
+    {ty : σ.Ty} {form : List (Act σ)} (forms : RunForm rd name run made lo hi ty form) :
+    ∀ act ∈ form, steady act = true := by
+  cases forms <;> intro act mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  · subst act; rfl
+  · subst act; rfl
+  · rcases mem with rfl | rfl <;> rfl
+
 /-- The last act is common to a bare slice and one following a projection.
 Only a nonempty run below a formal needs a separate proof about the version's slots. -/
 theorem slice_storage_named (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -520,7 +587,7 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
     (at_ : ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v →
       SliceAt (st.applyAll pre) a v ref p ks base)
     (same : ∀ sub, (R.params src).subscript (R.source src) run.step = some sub → tc.subscript base = sub)
-    (captures : SliceCaptures (st.applyAll pre) a mid)
+    (captures : SliceCaptures st a out)
     (slots : ∀ result, z.toNat ≤ u.toNat →
       RunMade ((R.params src).subscript (R.source src) run.step) a.store z u (.ref p ks) result →
       z < u → ∀ v, mid v → CoversUnder (R.setting src) (st.applyAll pre) a v → ∀ t,
@@ -547,8 +614,10 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
     have ok := (RootTypes.formed_append formed).1
     have lower := type_kept prem.laws wf ok quiet words.lower
     have upper := type_kept prem.laws wf ok quiet words.upper
+    have kept := captures.after prem.laws wf ok
+      (fun act mem => forms.still act (List.mem_append_left _ mem)) projection
     refine slice_storage_named given versions (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
-      kind element refers elements ordinary at_ order runMade captures required
+      kind element refers elements ordinary at_ order runMade kept required
     intro v holds covers
     obtain ⟨⟨l, _, lt, lv⟩, h, _, ht, hv⟩ := words.after prem.laws projection wf ok quiet v holds covers
     cases Option.some.inj (lt.symm.trans lower)
