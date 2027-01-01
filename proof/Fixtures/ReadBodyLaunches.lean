@@ -1088,6 +1088,20 @@ private def stoppedHeader (range : String) (copies : Nat) : Except String Unit :
   match stepStrand code env m last.id with
   | .stop .exhausted => pure ()
   | _ => throw "wrong stop at the header"
+  -- Remove each input in turn from a copy of the store. The row must
+  -- stop at that read, with all earlier answers and no later ones.
+  let some f := last.frames.head? | throw "missing header frame"
+  let row := code.rowAt f.point f.act
+  let inputs := fun store => (row.keyInputs last.reach store).map fun z => (z.1.place, z.2)
+  let full := inputs m.store
+  unless full.length == 2 + copies do throw "wrong header input count"
+  for ((place, _), i) in full.zipIdx do
+    let missing := m.store.setRoot place.root none
+    unless inputs missing == full.take i do throw s!"wrong prefix before input {i}"
+    match execRow last.reach row missing [] with
+    | .stuck why =>
+      unless stuckOwner why == some .ownership do throw s!"wrong stop at input {i}"
+    | _ => throw s!"read past missing input {i}"
   let stopped := { p with machines := ms }
   let comparisons := stopped.each fun R u strand =>
     if u.exhausted env then (comparedRow { R with env } u strand).toList else []
