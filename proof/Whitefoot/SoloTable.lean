@@ -526,6 +526,13 @@ private theorem member_order {c : SrcCode σ} (fn : String) (m : SoloMember)
       exact early.2 pre post cut
     · exact h
 
+theorem enter_ordered {src : Source} {c : SrcCode (siteStateSetting src)} {fn : String} {m : SoloMember}
+    (old : SymCode.Ordered c) (start : Entrance fn c.order m) :
+    (enterAlone src fn c m).order = c.order ∧ SymCode.Ordered (enterAlone src fn c m) := by
+  obtain ⟨same, ordered⟩ := member_order fn m old start
+  exact enterAlone_cases (fun k => k.order = c.order ∧ SymCode.Ordered k) ⟨same, ordered⟩
+    fun d => ⟨(without_points _ d).trans same, without_order ordered d⟩
+
 theorem solo_ordered (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
     (old : SymCode.Ordered (siteSym prm src f))
     (start : ∀ m ∈ path, Entrance f.name (siteSym prm src f).order m) :
@@ -536,16 +543,11 @@ theorem solo_ordered (prm : RowParams) (src : Source) (f : SourceFn) (path : Lis
     induction ms generalizing c with
     | nil => exact ok
     | cons m rest ih =>
-      obtain ⟨eq, ordered⟩ := member_order f.name m ok (each m List.mem_cons_self)
-      have tail : ∀ n ∈ rest, Entrance f.name (m.code f.name c).order n := by
-        rw [eq]
-        exact fun n mem => each n (List.mem_cons_of_mem _ mem)
+      obtain ⟨eq, ordered⟩ := enter_ordered (src := src) (fn := f.name) (m := m) ok (each m List.mem_cons_self)
       rw [List.foldl_cons]
-      apply ih
-      · exact enterAlone_cases SymCode.Ordered ordered fun d => without_order ordered d
-      · refine enterAlone_cases (fun k => ∀ n ∈ rest, Entrance f.name k.order n) tail fun d => ?_
-        rw [without_points]
-        exact tail
+      apply ih _ ordered
+      rw [eq]
+      exact fun n mem => each n (List.mem_cons_of_mem _ mem)
   exact walkOrder path _ old start
 
 theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)

@@ -428,3 +428,56 @@ theorem sharedEntry {src : Source} {a b : SrcCode (siteStateSetting src)}
 #print axioms sharedEntry
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A statement strictly after the first cannot redirect a point at or
+before the launch in the enclosing order. -/
+private theorem beforeRedirect {fn : String} {first here : SPos} {pre post : List SPt} {q : SPt}
+    {order : List SPt} (once : order.Nodup)
+    (cut : order = pre ++ { fn, pos := first } :: post)
+    (entrance : SoloTable.Entrance fn order (.statement first here))
+    (mem : q ∈ pre ++ [{ fn, pos := first }]) (ne : first ≠ here) : q ≠ { fn, pos := here } := by
+  intro eq
+  subst q
+  rcases List.mem_append.mp mem with earlier | same
+  · obtain ⟨l, r, splitAt⟩ := List.append_of_mem earlier
+    have seen := (entrance ne).2 l (r ++ { fn, pos := first } :: post) (by
+      rw [cut, splitAt, List.append_assoc, List.cons_append])
+    rw [cut] at once
+    exact (List.nodup_append.mp once).2.2 _ (by rw [splitAt]; exact List.mem_append_left _ seen)
+      _ List.mem_cons_self rfl
+  · exact ne (congrArg SPt.pos (List.mem_singleton.mp same)).symm
+
+theorem statementAgreement {src : Source} (c : SrcCode (siteStateSetting src)) (fn : String)
+    (first x y : SPos) {pre post : List SPt} (ordered : SymCode.Ordered c)
+    (cut : c.order = pre ++ { fn, pos := first } :: post)
+    (entrances : ∀ z ∈ [x, y], SoloTable.Entrance fn c.order (.statement first z))
+    (outside : ∀ q ∈ pre ++ [{ fn, pos := first }], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [x, y], (SoloMember.statement first z).holds fn q = false)
+    (plain : ∀ q ∈ pre ++ [{ fn, pos := first }], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) :
+    let a := enterAlone src fn c (.statement first x)
+    let b := enterAlone src fn c (.statement first y)
+    let p : SPt := { fn, pos := first }
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
+  let p : SPt := { fn, pos := first }
+  have same (z : SPos) (member : z ∈ [x, y]) :
+      let d := enterAlone src fn c (.statement first z)
+      SiteSteps.siteAt c (siteDerivationFor src c) p = SiteSteps.siteAt d (siteDerivationFor src d) p := by
+    obtain ⟨order, formed⟩ := SoloTable.enter_ordered ordered (entrances z member)
+    refine sharedEntry ordered formed cut ?_ plain
+    intro q mem
+    refine ⟨?_, (SiteWithdrawal.statement_before src fn c first z q
+      (beforeRedirect ordered.1 cut (entrances z member) mem)
+      (fun e acts h eq => outside q mem e acts h eq z member)).2.symm⟩
+    rw [order, cut]
+    rcases List.mem_append.mp mem with left | right
+    · exact List.mem_append_left _ left
+    · rw [List.mem_singleton.mp right]
+      exact List.mem_append_right _ List.mem_cons_self
+  exact (same x List.mem_cons_self).symm.trans (same y (List.mem_cons_of_mem _ List.mem_cons_self))
+
+#print axioms statementAgreement
+
+end Kernel.MemberEntry
