@@ -98,7 +98,12 @@ theorem without_into (c : SrcCode σ) (final : List (SPt × Nat)) (p : SPt) :
     cases i with
     | header e acts h => exact cut_all fun _ _ => rfl
     | _ => rfl
-  · exact find_mapped (cut final p) (fun x => (x.1, cut final x.1 x.2)) (fun _ => rfl) (fun _ => rfl) rfl c.table
+  · refine Eq.trans (congrArg (fun rows : List (SPt × Into σ SPt) =>
+        ((rows.find? (·.1 == p)).map (·.2)).getD (.step p []))
+      (List.map_congr_left (g := fun x => (x.1, cut final x.1 x.2)) ?_))
+      (find_mapped (cut final p) (fun x => (x.1, cut final x.1 x.2)) (fun _ => rfl) (fun _ => rfl) rfl c.table)
+    rintro ⟨q, i⟩ _
+    cases i <;> rfl
 
 theorem without_order (c : SrcCode σ) (final : List (SPt × Nat)) : (c.without final).order = c.order := by
   unfold SrcCode.without
@@ -348,14 +353,30 @@ private theorem walker_some {s : HeaderWalkState src} {into : Into (siteStateSet
     (headerWalker src fn m c s p).1 = (p, st) :: s.1 := by
   obtain ⟨states, available, failed⟩ := s
   dsimp only at base made
+  have whole := made
+  unfold walkMade scaledCode at whole
   simp only [headerWalker]
   rw [base]
   dsimp only
-  split
-  · rename_i found
-    rw [Option.some.inj (found.symm.trans made)]
-  · rename_i found
-    exact nomatch found.symm.trans made
+  first
+    | (rw [whole]; done)
+    | (rw [whole]; rfl)
+    | (simp only [whole]; done)
+    | (simp only [whole]; rfl)
+    | (unfold walkMade at made
+       cases scaled : scaledCode c with
+       | true =>
+         rw [scaled, ite_eq_left rfl] at made
+         split
+         · rw [made]
+         · rename_i no
+           exact absurd scaled no
+       | false =>
+         rw [scaled, ite_eq_right Bool.false_ne_true] at made
+         split
+         · rename_i yes
+           exact absurd (yes.symm.trans scaled) (by decide)
+         · rw [made])
 
 private theorem walker_none {s : HeaderWalkState src} {into : Into (siteStateSetting src) SPt}
     {lost : List (SPt × Nat)}
@@ -364,13 +385,30 @@ private theorem walker_none {s : HeaderWalkState src} {into : Into (siteStateSet
     (headerWalker src fn m c s p).1 = s.1 := by
   obtain ⟨states, available, failed⟩ := s
   dsimp only at base made
+  have whole := made
+  unfold walkMade scaledCode at whole
   simp only [headerWalker]
   rw [base]
   dsimp only
-  split
-  · rename_i found
-    exact nomatch found.symm.trans made
-  · rfl
+  first
+    | (rw [whole]; done)
+    | (rw [whole]; rfl)
+    | (simp only [whole]; done)
+    | (simp only [whole]; rfl)
+    | (unfold walkMade at made
+       cases scaled : scaledCode c with
+       | true =>
+         rw [scaled, ite_eq_left rfl] at made
+         split
+         · rw [made]
+         · rename_i no
+           exact absurd scaled no
+       | false =>
+         rw [scaled, ite_eq_right Bool.false_ne_true] at made
+         split
+         · rename_i yes
+           exact absurd (yes.symm.trans scaled) (by decide)
+         · rw [made])
 
 private theorem step_same (s : HeaderWalkState src) (mine : ∀ x ∈ final, m.holds fn x.1 = true)
     (failed : s.2.2 = final)
