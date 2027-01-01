@@ -101,8 +101,28 @@ private theorem through_value (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
   exact walk.calm_of_not_declare mem fun _ _ _ _ eq => by cases eq
 
-/-- Direct writes never use a referent name. The caller's formal names
-survive argument evaluation, the call and the prefix before the write. -/
+/-- The caller's formal names survive argument evaluation, the call and
+any prefix of the continuation. A name that stands for no referent is
+none of them. -/
+private theorem ordinary_at_cut (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    {first : List (Act (R.setting src))} {r : String} (binding : referentBinding r = none)
+    (prefixFormed : (callContinuation (R.setting src) (st.applyAll before) info).actsFormed first = true) :
+    ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first).formal? r = none := by
+  have wf := accepted_wellFormed R src accepts reads laws
+  have known := FormsProof.states_referents laws (acceptedCodeFormed R src accepts reads) wf _ _ at_.state
+  have w := StateProof.Extend.wellFormed_iff.mp (wf _ _ at_.state)
+  obtain ⟨called, transfer⟩ := CallWriteApart.call_formed accepts reads at_.into at_.state
+  have formed := transfers_formed R src accepts reads _ _ _ transfer
+  have argsWF := RootTypes.applyAll_wf laws w formed
+  have quiet := StateProof.Extend.callContinuation_quiet laws argsWF called
+  have names := (known.acts laws w formed).same (quiet.1.known.trans
+    (StateProof.CallReads.callValued_versions argsWF.wellFormed info
+      (StateProof.Extend.callFormed_of called).formed.nodes).known)
+  exact (names.acts laws quiet.2 prefixFormed).own binding
+
+/-- Direct writes never use a referent name. -/
 private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src))
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
@@ -117,17 +137,7 @@ private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
     cases eq : referentBinding r with
     | none => rfl
     | some x => exact absurd (AtomicPoints.referent_name eq) ((walk.writes mem).2.1 x)
-  have wf := accepted_wellFormed R src accepts reads laws
-  have known := FormsProof.states_referents laws (acceptedCodeFormed R src accepts reads) wf _ _ at_.state
-  have w := StateProof.Extend.wellFormed_iff.mp (wf _ _ at_.state)
-  obtain ⟨called, transfer⟩ := CallWriteApart.call_formed accepts reads at_.into at_.state
-  have formed := transfers_formed R src accepts reads _ _ _ transfer
-  have argsWF := RootTypes.applyAll_wf laws w formed
-  have quiet := StateProof.Extend.callContinuation_quiet laws argsWF called
-  have names := (known.acts laws w formed).same (quiet.1.known.trans
-    (StateProof.CallReads.callValued_versions argsWF.wellFormed info
-      (StateProof.Extend.callFormed_of called).formed.nodes).known)
-  exact ⟨(names.acts laws quiet.2 prefixFormed).own binding, binding⟩
+  exact ⟨ordinary_at_cut accepts reads laws at_ binding prefixFormed, binding⟩
 
 /-- An assignment of the result to a whole binding checks its type
 during formation, even when no valuation covers the continuation. -/
@@ -182,7 +192,8 @@ theorem whole_binding_destination (accepts : R.Accepts src) (reads : R.Reads src
   rfl
 
 /-- Only the calling machine needs a description here. No value or
-history of an actual return is used to obtain the binding placement. -/
+history of an actual return is used to obtain the binding placement.
+A write at a binding and a write through a reference to one agree here. -/
 theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
     (frames : FramesAgree) (reach : ParametersReachStorage)
@@ -192,14 +203,16 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     (ready : Ready made s g)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (same : a1.sameBut a2) {held : Held} {first rest : List (Act (R.setting src))}
-    {r : String} {path : SPath} {kind : WriteKind} {ver : String}
-    (cut : after = first ++ .write r path kind ver :: rest) {out : SValuation → Prop}
+    {act : Act (R.setting src)} (cut : after = first ++ act :: rest) {out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
       (FromCall (st.applyAll before) info a1 a2 held args) out)
     {u : SValuation} (hu : out u)
-    (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u)
-    : WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
-      (.write r path kind ver) := by
+    (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u) :
+    let S := (callContinuation (R.setting src) (st.applyAll before) info).applyAll first
+    (∀ r path kind ver, act = .write r path kind ver → WriteBackApart S u b act) ∧
+      ∀ ref path kind ver, act = .through ref path kind ver → ∀ t p, referentBinding t.root = none →
+        throughPlace (R.setting src) S u b.store ref t path = some p →
+          attributedWrite S b t.root p true = true ∧ PlaceApart S b t.root p := by
   have runs := h.runsAt free (newest_reached past.execution)
   have outside := EntryRecords.reading_outside runs.toLandsAt past.execution ready
   obtain ⟨i, j, body, fn, view, n, o, node⟩ := nodeRow_of runs (h.rowsApart free past.inOrder) ready
@@ -211,13 +224,20 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
   rw [State.actsFormed, Bool.and_eq_true] at written
   rw [cut] at closed
   have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
-  have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
-  obtain ⟨ordinary, binding⟩ := direct_binding h.accepts h.reads h.laws at_ cut formed.1
-  exact binding_writeback reaches outside (fun x => .inl (congrFun placed x)) h.laws cov
-    (formed_rooted written.1 rfl) ordinary binding path kind ver
+  have places := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
+  have placed : RootsPlaced R src made earlier s g b := fun x => .inl (congrFun places x)
+  intro S
+  refine ⟨?_, ?_⟩
+  · rintro r path kind ver rfl
+    obtain ⟨ordinary, binding⟩ := direct_binding h.accepts h.reads h.laws at_ cut formed.1
+    exact binding_writeback reaches outside placed h.laws cov (formed_rooted written.1 rfl) ordinary binding path kind ver
+  · rintro ref path kind ver rfl t p binding found
+    exact binding_through reaches outside placed h.laws cov (formed_rooted written.1 rfl)
+      (ordinary_at_cut h.accepts h.reads h.laws at_ binding formed.1) binding found
 
-/-- At an arbitrary cut the only remaining case is a value written
-through a reference. The choice of result is still unrestricted. -/
+/-- At an arbitrary cut the only remaining case is a value written through
+a reference to a referent: storage a reference parameter was passed, or an
+opened state. The choice of result is still unrestricted. -/
 theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
     (frames : FramesAgree) (reach : ParametersReachStorage)
@@ -235,15 +255,22 @@ theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u)
     (through : ∀ ref path x ver, act = .through ref path (.value x) ver →
       KnownReferents.WrittenStem ver →
-      WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
-        (.through ref path (.value x) ver)) :
+      let S := (callContinuation (R.setting src) (st.applyAll before) info).applyAll first
+      ∀ t p name, referentBinding t.root = some name →
+        (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll (R.setting src) u S)) = [t] →
+        throughPlace (R.setting src) S u b.store ref t path = some p →
+          attributedWrite S b t.root p true = true ∧ PlaceApart S b t.root p) :
     WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act := by
+  have own := binding_at_cut frames reach h free past ready at_ same cut taken hu cov
   cases act with
-  | write => exact binding_at_cut frames reach h free past ready at_ same cut taken hu cov
+  | write r path kind ver => exact own.1 r path kind ver rfl
   | through ref path kind ver =>
     have mem : Act.through ref path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
     obtain ⟨stem, x, rfl⟩ := through_value h.accepts h.reads h.laws at_ mem
-    exact through ref path x ver rfl stem
+    intro t p only found
+    cases root : referentBinding t.root with
+    | none => exact own.2 ref path _ ver rfl t p root found
+    | some name => exact through ref path x ver rfl stem t p name root only found
   | _ => exact True.intro
 
 end Kernel.DescribeProof.Returns

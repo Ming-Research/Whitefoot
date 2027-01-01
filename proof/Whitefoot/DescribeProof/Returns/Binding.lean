@@ -22,7 +22,7 @@ theorem nonwriting_apart {act : Act σ} (no : act.writes = false) :
 
 private theorem ordinary_root {r : String} {base p : Place} {path : SPath}
     (ordinary : st.formal? r = none) (here : v.place r = some base)
-    (found : placeUnder σ st v r path = some p) : p.root = base.root := by
+    (found : placeAtPath σ st v r path = some p) : p.root = base.root := by
   have plain : st.projectionOf r = none := by
     cases proj : st.projectionOf r with
     | none => rfl
@@ -30,7 +30,7 @@ private theorem ordinary_root {r : String} {base p : Place} {path : SPath}
       obtain ⟨_, formal, _⟩ := projection_formal proj
       rw [ordinary] at formal
       cases formal
-  unfold placeUnder placeAtPath at found
+  unfold placeAtPath at found
   rw [here] at found
   cases version : st.rootVer r with
   | none => rw [version] at found; cases found
@@ -46,16 +46,34 @@ private theorem ordinary_root {r : String} {base p : Place} {path : SPath}
         rfl
       · cases found
 
+/-- A write through a reference stays under the binding its target names,
+also where the reference captured a run. -/
+private theorem through_root {ref : String} {t : RefTarget} {base p : Place} {path : SPath}
+    (ordinary : st.formal? t.root = none) (here : v.place t.root = some base)
+    (found : throughPlace σ st v a.store ref t path = some p) : p.root = base.root := by
+  rcases Writes.throughPlace_at found with ⟨_, direct⟩ | ⟨_, _, q, address⟩
+  · exact ordinary_root ordinary here direct
+  have plain : st.projectionOf t.root = none := by
+    cases proj : st.projectionOf t.root with
+    | none => rfl
+    | some ref =>
+      obtain ⟨_, formal, _⟩ := projection_formal proj
+      rw [ordinary] at formal
+      cases formal
+  have lands := Writes.rangeAddress_lands here address
+  unfold Writes.Lands at lands
+  rw [plain] at lands
+  dsimp only at lands
+  rw [lands]
+
 /-- The valuation already covers every formal at this cut. Use those
 typed observations even when the continuation has no actual result. -/
-theorem ordinary_writeback (laws : StateLaws σ) (cov : CoversUnder σ st a v)
+private theorem ordinary_spared (laws : StateLaws σ) (cov : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {r : String} {base : Place}
     (ordinary : st.formal? r = none) (here : a.place r = some base)
     (off : ∀ other, r ≠ other → ∀ q, a.place other = some q → base.root ≠ q.root)
-    (path : SPath) (kind : WriteKind) (ver : String) :
-    WriteBackApart st v a (.write r path kind ver) := by
-  intro p found
-  have root := ordinary_root ordinary (show v.place r = some base by rw [cov.2.1, here]) found
+    {p : Place} (root : p.root = base.root) :
+    attributedWrite st a r p true = true ∧ PlaceApart st a r p := by
   refine ⟨by simp [attributedWrite, ordinary], List.all_eq_true.mpr fun ⟨other, version⟩ mem => ?_⟩
   show (other == r || match st.formal? other with
     | none => (a.place other).all fun q => !q.overlaps p
@@ -87,6 +105,30 @@ theorem ordinary_writeback (laws : StateLaws σ) (cov : CoversUnder σ st a v)
       rw [eq, (ov_covers_iff.mp (held_covered parts.held e he)).1]
       exact ne
 
+/-- A binding of the activation is at a root of its own, whatever
+the continuation observes at this cut. -/
+private theorem binding_spared {R : Reader} {w : Witness R} {src : SourceProgram}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat}
+    {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    {state : State (R.setting src)} {atCut : ArrivalAt (R.setting src)}
+    (reach : ParametersReach R w src m prior s f body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    (placed : RootsPlaced R src m prior s f atCut) (laws : StateLaws (R.setting src))
+    (cov : CoversUnder (R.setting src) state atCut v) (rooted : state.formalsRooted = true)
+    {r : String} (ordinary : state.formal? r = none) (binding : referentBinding r = none)
+    {p : Place} (root : p.root = (Place.binding f.readAct r).root) :
+    attributedWrite state atCut r p true = true ∧ PlaceApart state atCut r p := by
+  have here := value_place placed binding
+  refine ordinary_spared laws cov rooted ordinary here ?_ root
+  intro other ne q found
+  cases ref : referentBinding other with
+  | none =>
+    rw [value_place placed ref] at found
+    cases found
+    exact fun same => ne (Root.binding.inj same).2
+  | some name => exact value_state reach outside placed binding ref here found
+
 /-- Both consumption and assignment use the placement at the given
 continuation cut. Neither requires a value to have been put there. -/
 theorem binding_writeback {R : Reader} {w : Witness R} {src : SourceProgram}
@@ -101,14 +143,27 @@ theorem binding_writeback {R : Reader} {w : Witness R} {src : SourceProgram}
     {r : String} (ordinary : state.formal? r = none) (binding : referentBinding r = none)
     (path : SPath) (kind : WriteKind) (ver : String) :
     WriteBackApart state v atCut (.write r path kind ver) := by
-  have here := value_place placed binding
-  refine ordinary_writeback laws cov rooted ordinary here ?_ path kind ver
-  intro other ne q found
-  cases ref : referentBinding other with
-  | none =>
-    rw [value_place placed ref] at found
-    cases found
-    exact fun same => ne (Root.binding.inj same).2
-  | some name => exact value_state reach outside placed binding ref here found
+  intro p found
+  refine binding_spared reach outside placed laws cov rooted ordinary binding ?_
+  exact ordinary_root ordinary
+    (show v.place r = some (Place.binding f.readAct r) by rw [cov.2.1, value_place placed binding]) found
+
+/-- The same for the selected target of a reference to a binding. -/
+theorem binding_through {R : Reader} {w : Witness R} {src : SourceProgram}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat}
+    {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    {state : State (R.setting src)} {atCut : ArrivalAt (R.setting src)}
+    (reach : ParametersReach R w src m prior s f body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    (placed : RootsPlaced R src m prior s f atCut) (laws : StateLaws (R.setting src))
+    (cov : CoversUnder (R.setting src) state atCut v) (rooted : state.formalsRooted = true)
+    {ref : String} {t : RefTarget} (ordinary : state.formal? t.root = none)
+    (binding : referentBinding t.root = none) {path : SPath} {p : Place}
+    (found : throughPlace (R.setting src) state v atCut.store ref t path = some p) :
+    attributedWrite state atCut t.root p true = true ∧ PlaceApart state atCut t.root p := by
+  refine binding_spared reach outside placed laws cov rooted ordinary binding ?_
+  exact through_root ordinary
+    (show v.place t.root = some (Place.binding f.readAct t.root) by rw [cov.2.1, value_place placed binding]) found
 
 end Kernel.DescribeProof.Returns
