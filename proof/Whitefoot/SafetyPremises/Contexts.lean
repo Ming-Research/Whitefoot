@@ -17,7 +17,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-- Every path into the endpoint supplies only its strict predecessors.
 The comparison uses their original views and denotations. -/
-def MemberPast {Q T : Type} (c : Started SiteCode) (env : Env) (J : Judges Q)
+def MemberPast {Q T : Type} [DecidableEq T] (c : Started SiteCode) (env : Env) (J : Judges Q)
     (r : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
   ∃ D : CellDomain, PrefixInduction.Before c env (fun u =>
     (¬ Race u.trace ∧ HandlesInOrder u) ∧
@@ -25,7 +25,7 @@ def MemberPast {Q T : Type} (c : Started SiteCode) (env : Env) (J : Judges Q)
       MemberFacts c env.noExhaustion J (viewsAt c r.views u)
         (denotesAt c env (launchDenotes r) u) D u)) m
 
-theorem MemberPast.compare {Q T : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+theorem MemberPast.compare {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env} {J : Judges Q}
     {r : LaunchReading SourcePt Q T} {m u v : Machine SourcePt} {src : StepSource}
     (past : MemberPast c env J r m) (match_ : MemberPrefixesMatch)
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
