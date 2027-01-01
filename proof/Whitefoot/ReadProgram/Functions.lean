@@ -136,7 +136,7 @@ def StatementReader.visit (s : StatementReader) (cur : CallCursor) (atNode : Nat
     Option CallCursor := do
   let (phase, j) := atNode
   let prior ← s.prior j
-  let use ← s.useAt j (prior.getD 0)
+  let some use := s.useAt j (prior.getD 0) | none
   let effects ← s.accesses cur phase j use
   let aliases := if use.env.aliases.isEmpty then cur.out.aliases else (j, use.env.aliases) :: cur.out.aliases
   let out := { cur.out with effects, aliases, answers := (j, use.node) :: cur.out.answers }

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ArgumentOffsets
+public import Whitefoot.ReadProgram.ReaderLinks
 
 /-! # The source occurrence of a call in the final function view -/
 
@@ -37,7 +38,8 @@ theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCurso
   obtain ⟨ph, k⟩ := p
   unfold visit at run
   obtain ⟨prior, hp, run⟩ := Option.bind_eq_some_iff.mp run
-  obtain ⟨use, hu, run⟩ := Option.bind_eq_some_iff.mp run
+  split at run <;> try contradiction
+  rename_i use hu
   obtain ⟨effects, _, run⟩ := Option.bind_eq_some_iff.mp run
   cases prior with
   | none =>
@@ -206,5 +208,52 @@ theorem readFunction_origin {ps : Points} {b : Built} {o : Outer} {I : ChapterIn
     split at checked
     · assumption
     · contradiction
+
+private theorem boundary_cons (f : Fn Ty RelClause) (fs : Prog Ty RelClause) (name : String) :
+    boundaryOf (f :: fs) name = if f.name == name then some f.boundary else boundaryOf fs name := by
+  simp only [boundaryOf, Prog.fn?, List.find?_cons]
+  split <;> rfl
+
+/-- Installing the resolved bodies leaves every declaration lookup intact,
+including first-match order and the supplied and host functions. -/
+theorem installed_boundary (b : Built) (o : Outer) (bodies : String → Option (BodyView Ty)) (name : String) :
+    boundaryOf (functionsOf b o bodies) name = boundaryOf (functionsOf b o (fun _ => none)) name := by
+  unfold functionsOf
+  generalize b.callables = cs
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons]
+    by_cases bodied : c.bodied = true
+    · cases h : b.boundary? c <;>
+        simp only [bodied, ↓reduceIte, h, Option.map_none, Option.map_some,
+          List.cons_append, boundary_cons, ih]
+    · cases h : b.hostFn c <;>
+        simp only [bodied, ↓reduceIte, h, List.cons_append, boundary_cons, ih]
+
+/-- A call of the completed reading, with its ordinal in the statement,
+the phase and event at which it was made and the declaration it used. -/
+theorem FunctionReader.Origin.call {d : FunctionReader} {pos : SPos} {j : Nat}
+    {node : NodeView Ty} {site : CallSite} (origin : d.Origin pos j node)
+    (atSite : node.callSite? = some site) :
+    ∃ i stmt tree calls (pre : List (Nat × Nat)) ph post c prior use callee,
+      d.r.statement pos = some (i, stmt) ∧ stmtAt d.f.body pos = some tree ∧
+      d.r.boundaryCalls i stmt = some calls ∧ d.subnodes pos = some (pre ++ (ph, j) :: post) ∧
+      ∃ s : StatementReader, s.reader = d ∧ s.pos = pos ∧ s.i = i ∧ s.stmt = stmt ∧ s.tree = tree ∧
+        calls[(pre.filter s.consumes).length]? = some c ∧
+        s.prior j = some (some prior) ∧ s.useAt j prior = some use ∧
+        callTarget d.r.built d.o d.r.caller.inst c = some site.callee ∧
+        boundaryOf d.prog site.callee = some callee ∧ CallGroups use.places callee c site := by
+  obtain ⟨s, calls, pre, ph, post, c, rfl, rfl, stmt, tree, selected, nodes, atCall,
+    prior, use, event, used, inserted⟩ := origin
+  obtain ⟨callee, target, boundary, groups⟩ := RecordBody.callNode_groups inserted atSite
+  exact ⟨s.i, s.stmt, s.tree, calls, pre, ph, post, c, prior, use, callee, stmt, tree, selected,
+    nodes, s, rfl, rfl, rfl, rfl, rfl, atCall, event, used, target, boundary, groups⟩
+
+theorem reading_boundary {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
+    (read : readCallsChecked b o sites = .ok calls) (name : String) :
+    boundaryOf calls.functions name = boundaryOf (functionsOf b o (fun _ => none)) name := by
+  rw [(Declarations.callFunctions read).1]
+  exact installed_boundary _ _ _ _
 
 end Kernel.ReadProgram
