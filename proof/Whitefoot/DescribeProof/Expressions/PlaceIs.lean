@@ -97,24 +97,6 @@ def SpotPaths (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
   ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
 
-theorem spot_present {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h) :
-    ∀ x ∈ h.typedPlaces ty, (ownedAt s x.1).isSome = true := by
-  obtain ⟨w, got, typed⟩ := there
-  intro x mem
-  cases h with
-  | owned _ => cases mem
-  | ref p ks =>
-    obtain rfl := List.mem_singleton.mp mem
-    change ownedAt s p = some w at got
-    exact Option.isSome_iff_exists.mpr ⟨w, got⟩
-  | range b es ks =>
-    obtain ⟨_, _, el, elem, all⟩ := typed
-    rw [Held.typedPlaces, elem] at mem
-    simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
-    obtain ⟨u, hu, _⟩ := all p hp
-    exact Option.isSome_iff_exists.mpr ⟨u, hu⟩
-
 /-- A place selected from what a reference refers to is the one the reference's selected
 target names. -/
 theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ActsRead
-public import Whitefoot.DescribeProof.Expressions.ExchangeChild
+public import Whitefoot.DescribeProof.Expressions.ExchangeTransfer
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.RowReads
@@ -133,7 +133,7 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     (saved : ValueTyped e.read v (e.name ++ " operand 1"))
     (backing : ExchangeBacking e v)
     (safe : e.p.covers e.q = true → e.p = e.q)
-    (temporary : TemporaryResolves σ (e.read.perform e.put) z b e.ref)
+    (origins : ExchangeOrigins e.read (e.read.perform e.put) v z e.atReads b e.ref)
     (version : ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
         (RefTarget.selected v (evalAll σ v e.read)) = [t] →
       throughPlace σ e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
@@ -145,24 +145,15 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     backing tg g tr ty one oldAddress value type refers sel
   have placed := settled.places
   have replacement := saved _ _ captured.right captured.rightType
-  have carry : Carried e.read (e.read.perform e.put) v z :=
-    ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
-      fun _ _ => by rw [memo], took, places⟩
-  have node := has_of_tyOf type
-  have now := (filter_carried carry (known_of_content value) node).trans one
+  obtain ⟨now,content,newType,moved,physical⟩ :=
+    exchange_moved_target (b := b) (path := e.right.path) laws wf write memo places took aligned led put safe
+      one value type settled sel spared
   have chosen := (List.mem_filter.1 (show tg ∈
       ((e.read.perform e.put).targetsOf (e.read.perform e.put).nodes.length e.ref).filter
         (RefTarget.selected z (evalAll σ z (e.read.perform e.put))) by rw [now]; exact List.mem_singleton_self _)).2
-  have content : contentIn (evalAll σ z (e.read.perform e.put)) ((e.read.perform e.put).canon e.ref) = some g := by
-    rw [write.rooted.canon, carry.content node, value]
   have refer : ((e.read.perform e.put).tyOf ((e.read.perform e.put).canon e.ref)).bind σ.referent = some ty := by
-    rw [write.rooted.canon, carry.type node, type]
+    rw [newType]
     exact refers
-  have physical : selectedPlace σ b.store (contentIndex (evalAll σ z (e.read.perform e.put))) ty g
-      (e.right.path.canonical (e.read.perform e.put).canon) = some e.q := by
-    obtain ⟨_, indices⟩ := known_subscripts (selectedPlace_indexed sel)
-    rw [write.rooted.canon, selectedPlace_congr fun x hx => carry.index (indices x hx)]
-    exact source_kept laws aligned led put sel (fun _ x mem _ => placed x mem) safe (fun h => nomatch h)
   have address : throughPlace σ (e.read.perform e.put) z b.store e.ref tg e.right.path = some e.q := by
     apply (exchange_selected (path := e.right.path) chosen content refer physical).2
     have mem : tg ∈ e.read.targetsOf e.read.nodes.length e.ref :=
@@ -172,12 +163,15 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     · exact exchange_same_version laws wf before write memo places took aligned led put safe sameRoot mem
         oldAddress value type refers sel (ownedAt_some e.oldRight) settled (version tg one oldAddress sameRoot)
     exact exchange_other_version_at (b := b) wf write memo places took put safe sameRoot mem oldAddress
+  have storage := exchange_storage (ref := e.ref) (r := tg.root) (g := g) (ty := ty) laws wf write same put aligned led
+    (by rw [ownedAt_some e.oldLeft]; rfl)
+    replacement content refer was placed spared paths formal
+  have temporary := exchange_temporary_resolves (b := b) write put spared
+    (captured.rightPlace.2 e.ref e.indirect).2.2 origins one value type refers now content newType moved.at_ storage
   refine ⟨⟨⟨tg, now, address⟩, temporary⟩, ?_⟩
   intro target selected
   cases (List.cons.inj (now.symm.trans selected)).1
-  exact exchange_storage (ref := e.ref) (r := tg.root) (g := g) (ty := ty) laws wf write same put aligned led
-    (by rw [ownedAt_some e.oldLeft]; rfl)
-    replacement content refer was placed spared paths formal
+  exact storage
 
 /-- A successful resolution supplies an actual path type. The write
 typing rule equates it to the type of the left name, retained across
@@ -256,7 +250,7 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
       z.place = v.place → z.took = v.took →
       ∀ root old ty base path, Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old ty base e.p path
         (some (.owned e.y)) → ExchangeBacking e v ∧
-          TemporaryResolves (R.setting src) (e.read.perform e.put) z mid e.ref ∧
+          ExchangeOrigins e.read (e.read.perform e.put) v z e.atReads mid e.ref ∧
           ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
               (RefTarget.selected v (evalAll (R.setting src) v e.read)) = [t] →
             throughPlace (R.setting src) e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
@@ -307,11 +301,11 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     intro z hz cv
     obtain ⟨v, hv, before, memo, place, took, root, _, old, ty, base, path, change⟩ :=
       exchange_wrote laws wf e.writeLeft formed.1 first placed edit (fun w hw cw => (writtenLeft w hw cw).1) hz cv
-    obtain ⟨backing, temporary, version⟩ :=
+    obtain ⟨backing, origins, version⟩ :=
       second mid out first same placed next z hz cv v hv before memo place took root old ty base path change
     obtain ⟨_, _, step⟩ := FormsProof.prepare_one first v hv before
     exact exchange_resolved laws e wf change (exchange_same e.writeLeft step) edit memo place took
-      before (both v hv before) (sy v hv before).2 backing safe temporary version
+      before (both v hv before) (sy v hv before).2 backing safe origins version
   have single : e.read.actsFormed [e.put] = true := Bool.and_eq_true_iff.mpr ⟨formed.1, rfl⟩
   have saved := FormsProof.valued_kept laws first wf single
     (rootless_one (writing_rootless _ _ _ _ e.writeLeft))

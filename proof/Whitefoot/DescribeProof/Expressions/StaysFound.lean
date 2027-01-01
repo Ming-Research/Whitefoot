@@ -26,6 +26,24 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 
 variable {σ : StateSetting}
 
+theorem spot_present {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h) :
+    ∀ x ∈ h.typedPlaces ty, (ownedAt s x.1).isSome = true := by
+  obtain ⟨w, got, typed⟩ := there
+  intro x mem
+  cases h with
+  | owned _ => cases mem
+  | ref p ks =>
+    obtain rfl := List.mem_singleton.mp mem
+    change ownedAt s p = some w at got
+    exact Option.isSome_iff_exists.mpr ⟨w, got⟩
+  | range b es ks =>
+    obtain ⟨_, _, el, elem, all⟩ := typed
+    rw [Held.typedPlaces, elem] at mem
+    simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨u, hu, _⟩ := all p hp
+    exact Option.isSome_iff_exists.mpr ⟨u, hu⟩
+
 /-! ## The state after acts that only read -/
 
 /-- Whether an act gives no root a version and names what it makes itself. -/
