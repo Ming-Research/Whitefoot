@@ -1,0 +1,126 @@
+module
+
+public import Whitefoot.SafetyProof.ReaderWindows
+public import Whitefoot.DescribeProof.Moments
+
+/-! # Validity at the last machine or moment of a walk
+
+A walk can have been extended by several machines without taking an
+edge. Locate the actual earlier reading before comparing validity.
+A machine at a call member's return may itself name a continuation. -/
+
+@[expose] public section
+
+namespace Kernel.SafetyAssembly.Input
+
+open DescribeProof Formed ReferentVersions StateProof
+
+variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path}
+  {s : StrandId} {f : Frame SourcePt} {act : ActId} {p : SPt}
+  {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+
+/-- Only bindings of fixed parameters need to be followed. A return
+with a plain point cannot end a walk at that point. -/
+structure BindingHistory (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+    (s : StrandId) (f : Frame SourcePt) (x : String) : Prop where
+  since : ∀ u ys, u :: ys <:+ xs → ∀ g, Ready u s g ∨ Reader.WaitsAtGuard u s g →
+    g.readAct = f.readAct → (∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs) →
+    Kernel.refValid m.trace (.binding f.readAct x) = true →
+    Kernel.refValid u.trace (.binding f.readAct x) = true
+  moment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
+    g.readAct = f.readAct → ∀ t ends, R.Moment src u ys s g t ends →
+    ∀ st, R.stateAt src (SPt.of f.point) = some st → BindingBack u g t ends st x
+  member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
+    ∀ ms, ms <:+ m :: xs → ∀ q b before, R.Walked src s f.readAct ms q b before →
+    ∀ a1 args a2 c out,
+      SymReturn (R.symbolic src) (R.derives src) q b before a1 args a2 (SPt.of f.point) c out →
+      R.CallEnded src s f.readAct ms q (SPt.of f.point) b a1 args a2 →
+      Kernel.refValid m.trace (.binding f.readAct x) = true →
+      (R.setting src).refValid c.history (.binding f.readAct x) = true
+
+private theorem BindingHistory.at_reading {x : String} (h : BindingHistory R src m xs s f x)
+    {u : Event} {ys : Path} (sub : u :: ys <:+ m :: xs) {g : Frame SourcePt}
+    (ready : Ready u s g ∨ Reader.WaitsAtGuard u s g) (same : g.readAct = f.readAct)
+    (trace : ∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs)
+    (now : Kernel.refValid m.trace (.binding f.readAct x) = true) :
+    Kernel.refValid u.trace (.binding f.readAct x) = true := by
+  rcases List.suffix_cons_iff.mp sub with eq | earlier
+  · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    exact now
+  exact h.since u ys earlier g ready same trace now
+
+theorem BindingHistory.at_walk {x : String} (h : BindingHistory R src m xs s f x)
+    (reads : R.Reads src) (validity : ReadsTrace (R.setting src) (R.history src))
+    {ms : Path} (walk : R.Walked src s act ms p a inputs)
+    (same : act = f.readAct) (point : p = SPt.of f.point) (sub : ms <:+ m :: xs)
+    {st : State (R.setting src)} (state : R.stateAt src p = some st)
+    {ver : String} (root : (x, ver) ∈ st.roots)
+    (now : Kernel.refValid m.trace (.binding f.readAct x) = true) :
+    (R.setting src).refValid a.history (.binding f.readAct x) = true := by
+  subst act
+  induction walk with
+  | entry ms p sig a into _ _ _ =>
+    obtain ⟨fn, mem, _, part⟩ := RootsLive.in_function reads into (fun eq => by cases eq)
+    obtain ⟨_, table, _, _⟩ := part_nexts R src fn
+    obtain ⟨_, entry, _⟩ := reads.entry fn mem
+    rw [table] at part
+    have tag := entry_class entry part
+    rw [point] at tag
+    unfold SPt.of at tag
+    dsimp only at tag
+    exfalso
+    split at tag <;> revert tag <;> decide
+  | later u ys p a inputs _ ih =>
+    exact ih point ((List.suffix_cons _ _).trans sub) state
+  | settles u ys g a inputs prev ready eq _ _ _ _ =>
+    exact (validity u.trace (.binding f.readAct x)).1.trans (h.at_reading sub ready eq ⟨_, _, _, prev.traced⟩ now)
+  | edge u ys g p q a b before after prev ready arrives eq _ way _ _ =>
+    obtain ⟨_, t, ends, moment, _, valid, _⟩ := way
+    subst q
+    have back := (h.moment u ys sub g ready arrives eq t ends moment st state).1
+    have old := h.at_reading sub (.inl ready) eq ⟨_, _, _, prev.traced⟩ now
+    rw [← eq] at old ⊢
+    exact (beq_iff_eq.mp (List.all_eq_true.mp (valid st state).2.1 (x, ver) root)).trans (back old)
+  | returned ms q p b c before out a1 args a2 prev ret ended _ =>
+    subst p
+    by_cases member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true
+    · exact h.member member ms sub q b before prev a1 args a2 c out ret ended now
+    cases ret with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ =>
+      obtain ⟨fn, mem, _, part⟩ := RootsLive.in_function reads into (fun eq => by cases eq)
+      obtain ⟨_, table, _, _⟩ := part_nexts R src fn
+      obtain ⟨_, entry, _⟩ := reads.entry fn mem
+      rw [table] at part
+      exact (continuation_class entry part (by unfold SPt.of; dsimp only; rw [ite_eq_right member]; rfl)).elim
+
+/-- Settling uses the named binding only for a parameter that cannot
+be rebound. The walk determines which history to compare. -/
+theorem HistoryRows.settlement {w : Witness R} {track : ActId → FormalTracking}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {n : Event} {ys : Path} (rows : HistoryRows w src (m :: xs) track)
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (sub : n :: ys <:+ m :: xs)
+    (walk : R.Walked src s f.readAct (n :: ys) (SPt.of f.point) a inputs)
+    (place : (R.reading src n ys s f).place = a.place)
+    (bindings : ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
+      BindingHistory R src n ys s f d.parameter) :
+    (track f.readAct).before a (R.reading src n ys s f) := by
+  obtain ⟨st, _, state, _⟩ := know.covered _ _ _ (traced_run walk.traced)
+  obtain ⟨fn, _, member, name, _, eq, _⟩ := rows _ _ _ _ _ _ sub walk.traced st state
+  rw [eq] at bindings ⊢
+  intro r d used found live
+  have lookup : (knownOf R src fn).lookup r = some d := found
+  obtain ⟨wf, known⟩ := known_state accepts know.reads know.laws state member name
+  obtain ⟨⟨ver, root⟩, _⟩ := parameter_roots accepts know.reads know.laws state r d (by
+    rw [KnownReferents.formal_known wf, known]
+    exact lookup)
+  have now := (unended_iff know accepts ex walk.traced sub member name place lookup).mp live
+  apply (unended_iff know accepts ex walk.traced sub member name (b := a) rfl lookup).mpr
+  exact (bindings r d used found).at_walk know.reads validity walk rfl rfl
+    (List.suffix_refl _) state root ((validity n.trace (.binding f.readAct d.parameter)).1.symm.trans now)
+
+#print axioms HistoryRows.settlement
+
+end Kernel.SafetyAssembly.Input

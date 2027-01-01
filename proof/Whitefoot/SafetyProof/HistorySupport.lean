@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SafetyProof.ReaderWindows
+public import Whitefoot.SafetyProof.EdgeSettling
 
 /-! # From the rows on one history to support at its suffixes
 
@@ -40,7 +40,7 @@ def HeaderUnwritten {σ : StateSetting} (t : FormalTracking) (a : ArrivalAt σ)
 /-- The trace and all four cuts come from the same installation.
 For an alternative return the post-call writes may have a different
 input predicate. No uniqueness of returned values is required. -/
-theorem HistoryRows.support {env : Env} {start : EntryStart}
+theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.Formed}
     (rows : HistoryRows w src (m :: xs) track)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
@@ -72,10 +72,11 @@ theorem HistoryRows.support {env : Env} {start : EntryStart}
       CallReturned (R.setting src) (st.applyAll pre) info u a1 a2 params result →
       FillsAt (callContinuation (R.setting src) (st.applyAll pre) info) post a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args))
-    (valid : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f → ∀ a inputs,
-      R.Walked src s f.readAct (n :: ys) (SPt.of f.point) a inputs →
-      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src n ys s f) →
-      R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src n ys s f)) :
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
+      ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
+        BindingHistory R src n ys s f d.parameter) :
     EdgeSupport R src track n ys := by
   have casesAt : ∀ s act p a inputs, R.Traced src s act (n :: ys) p a inputs →
       ∀ st, R.stateAt src p = some st →
@@ -122,9 +123,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart}
         u params result given cover returned))⟩
   · intro s f ready act same a inputs walk settles
     subst act
-    obtain ⟨st, _, state, _⟩ := know.covered _ _ _ (traced_run walk.traced)
-    exact (casesAt _ _ _ _ _ walk.traced st state).settled _ _ _ _ _ sub walk.traced rfl
-      settles.2.1 (valid s f ready a inputs walk settles)
+    exact rows.settlement know accepts ex validity sub walk settles.2.1 (bindings s f ready)
 
 #print axioms HistoryRows.support
 
