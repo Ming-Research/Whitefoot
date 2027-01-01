@@ -9,7 +9,7 @@ storage is restored. The host outcome is still the execution's own. -/
 
 namespace Kernel.HeapCase
 
-abbrev Point := CallPoint SourcePt
+abbrev Point := Prelude.CallPoint SourcePt
 
 variable {start : EntryStart} {m n : M} {env : Env} {st : Strand Point} {f : Frame Point}
   {stack : List (Frame Point)} {acc : List Access} {eff es : List Effect}
@@ -100,12 +100,10 @@ theorem extend_control (args : start.args = []) {ctl : Control Point}
         simp only [h, Bool.false_eq_true, ↓reduceIte, extend_emit] at step ⊢ <;> cases step <;> rfl
     · cases step
   | host fn vs waits dest writes next =>
-    cases waits with
-    | true => cases valid
-    | false => skip
-    cases writes with
-    | cons => cases valid
-    | nil => skip
+    cases waits
+    case true => cases valid
+    cases writes
+    case cons => cases valid
     simp only [applyControl, same, Bool.false_eq_true, ↓reduceIte, List.map_nil,
       List.zip_nil_left, writePairs, extend_counts, extend_emit] at step ⊢
     split at step

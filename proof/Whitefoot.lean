@@ -429,6 +429,7 @@ public import Whitefoot.ThirdCaseProof.Frame
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes
 public import Whitefoot.ThirdCaseProof.Rows
+public import Whitefoot.ThirdCaseProof.Steps
 public import Whitefoot.ThirdCaseProof.Trace
 public import Whitefoot.ThirdCaseProof.Turns
 public import Whitefoot.Prelude.LinkedPoints
