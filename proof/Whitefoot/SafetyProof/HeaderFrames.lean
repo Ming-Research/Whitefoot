@@ -122,12 +122,11 @@ theorem statementHeader {code : SiteCode} {m : Machine SourcePt} {f : Frame Sour
       ∃ done exit, code.rowAt g.point g.act =
         headerReads (Place.binding g.act i) (Place.binding g.act top)
           (fun _ => g.act) (usedRefs fn [f.point.pos]) done exit := by
-  let g := m.statementFrame f
   obtain ⟨name, pos, two, member, homes⟩ := headerFrameParts m role phase
   refine ⟨name, pos, two, ?_⟩
-  have atBody : code.base.source.fn? g.point.fn = some fn := by rw [name]; exact body
-  have atInfo : posInfo fn g.point.pos = some pi := by rw [pos]; exact info
-  have row := headerLocations g.act (noHeaderLaunch member two) member atBody two
+  have atBody : code.base.source.fn? (m.statementFrame f).point.fn = some fn := by rw [name]; exact body
+  have atInfo : posInfo fn (m.statementFrame f).point.pos = some pi := by rw [pos]; exact info
+  have row := headerLocations (m.statementFrame f).act (noHeaderLaunch member two) member atBody two
     (by rw [name, pos]; exact loop) atInfo
   simpa only [homes, pos] using row
 
