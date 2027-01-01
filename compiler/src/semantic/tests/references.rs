@@ -890,8 +890,7 @@ fn an_unproved_borrow_offset_separation_suggests_binding_the_offset_first() {
   number: u64;
 }
 
-fn exchange(offsets: &Array<Token, 2>, v: Array<Token, 1>, i: u64, j: u64)
-  -> result: unit writes(offsets) contract {
+fn exchange(offsets: &Array<Token, 2>, v: Array<Token, 1>, i: u64, j: u64) -> result: unit writes(offsets) contract {
   requires i < 2_u64;
   requires j < 2_u64;
   requires offsets^[i].number < 1_u64;
