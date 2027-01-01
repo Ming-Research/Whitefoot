@@ -342,6 +342,26 @@ def revivedCode (early : Bool) : SiteCode :=
       (shortest.map fun _ => (false, false, false))
     expect s!"{what}: the field at the launch" (standsAt start a.place) (!early)
 
+-- PROBE
+#eval show IO Unit from do
+  let mut out : List String := []
+  for early in [false, true] do
+    let L ← IO.ofExcept (launchedOf (revivedCode early) [4] 1)
+    let some (_, k) := (L.ms (L.j + 1)).members.find? fun e => e.1 == L.y
+      | throw <| IO.userError s!"no member"
+    for (pos, operand) in [([5, 0, 0], movedAt L.ctx [5, 0, 0]), ([5, 0, 1], assignedAt L.ctx [5, 0, 1]),
+        ([5, 0, 2], assignedAt L.ctx [5, 0, 2]), ([4], assignedAt L.ctx [4])] do
+      let some (some q) := operand | out := out ++ [s!"{early} {pos}: none {operand.isSome}"]; continue
+      let key := L.ctx.name pos q
+      let dest := Place.binding L.g.act (binderName "a" [0])
+      let v := (L.c.code.launchView L.g.point).member k.index
+      let first := seenAt L.y key.fn key.offsets (L.ms (L.j + 1)) []
+      let visit := fun n => (visitUntil L.c taking.unordered L.y key n (L.ms (L.j + 1)) first).isSome
+      let birth := (rowFrame? (L.ms (L.j + 1)) (.strand L.y)).map fun f => (f.point.pos, f.point.phase)
+      out := out ++ [s!"{early} {pos}: view {decide (v = L.ctx.view)} sizes {v.accesses.length} {L.ctx.view.accesses.length} waits {v.mayWait} {L.ctx.view.mayWait} calls {v.calls.length} {L.ctx.view.calls.length} positions {L.ctx.member.positions L.ctx.f} root {decide (q.place.root = .binding (binderName "a" [0]))} inner {L.ctx.inner} cell {(L.ctx.cellOf q).isNone} offsets {key.offsets.length} selects {selectsPlace L.c (L.ms L.j) L.g key dest} atomic {inAtomicBody L.c.code.base.source L.g.point} visit {(List.range 60).find? visit} birth {birth} k {k.index}"]
+  throw <| IO.userError ("\n".intercalate out)
+-- END PROBE
+
 #print axioms recorded_writers
 #print axioms other_writer_refused
 #print axioms no_basis
