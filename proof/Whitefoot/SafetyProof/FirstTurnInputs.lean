@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.MemberAttempt
+public import Whitefoot.SafetyProof.FirstStop
+public import Whitefoot.SafetyProof.SiteSource
 
 @[expose] public section
 
@@ -57,5 +59,96 @@ theorem firstTurnBirth (accepted : R.Accepts src) (rows : RowPremises w src env 
   exact ⟨lt, strict, layers, batch, inputs, launchValues w accepted base run L inputs⟩
 
 #print axioms firstTurnBirth
+
+open StateProof QuotientProof SiteEdges
+
+private theorem inputPrefix {src : Source} {st here : SiteState src}
+    {act : Act (siteStateSetting src)} {acts : List (Act (siteStateSetting src))}
+    (mem : (here, act) ∈ siteActInputs st acts) :
+    ∃ pre post, acts = pre ++ act :: post ∧ here = siteActs st pre := by
+  induction acts generalizing st with
+  | nil => cases mem
+  | cons b bs ih =>
+    cases bs with
+    | nil =>
+      cases List.mem_singleton.mp mem
+      exact ⟨[], [], rfl, rfl⟩
+    | cons c cs =>
+      change (here, act) ∈ (st, b) :: siteActInputs (siteAct st b) (c :: cs) at mem
+      rcases List.mem_cons.mp mem with eq | tail
+      · cases eq
+        exact ⟨[], c :: cs, rfl, rfl⟩
+      obtain ⟨pre, post, split, atCut⟩ := ih tail
+      exact ⟨b :: pre, post, congrArg (List.cons b) split, atCut⟩
+
+private theorem rowPrefixAt {ctx : MemberCtx} (d : OperationInput ctx) :
+    ∃ pre post, d.acts = pre ++ post ∧ d.here = siteActs d.start pre := by
+  obtain ⟨_, _, _, hit⟩ := d.input
+  have mem := mem_of_mem_zipIdx hit
+  unfold siteInputsFor at mem
+  obtain ⟨pre, post, split, atCut⟩ := inputPrefix mem
+  have all := congrArg List.reverse (List.takeWhile_append_dropWhile
+    (l := d.acts.reverse) (p := fun a => !siteOwes a))
+  rw [List.reverse_append, List.reverse_reverse] at all
+  rw [split] at all
+  exact ⟨pre, _, all.symm.trans (List.append_assoc _ _ _), atCut⟩
+
+private theorem operandRows {σ : StateSetting} (s : State σ) (args : List String) :
+    RowsFrom s (s.bindOperands args).1 := by
+  unfold State.bindOperands
+  generalize args.zipIdx = xs
+  induction xs with
+  | nil => exact RowsFrom.refl s
+  | cons x xs ih =>
+    obtain ⟨x, i⟩ := x
+    exact ih.trans (RowsFrom.bindOperand _ s!"operand {i}" s!"operand version {i}" x)
+
+private theorem askedRows {σ : StateSetting} {s t : State σ} {act : Act σ}
+    (ask : SoloMember.Asked s act t) : RowsFrom s t := by
+  cases ask with
+  | row _ _ args _ => exact operandRows s args
+  | index _ len => exact (RowsFrom.lengthAt len).trans (RowsFrom.bindOperand _ _ _ _)
+  | @ends _ lo hi _ _ => exact (RowsFrom.bindOperand s "the lower endpoint" "the lower endpoint's version" lo).trans
+      (RowsFrom.bindOperand _ "the upper endpoint" "the upper endpoint's version" hi)
+  | upper _ len => exact (RowsFrom.lengthAt len).trans (RowsFrom.bindOperand _ _ _ _)
+  | page read => exact (RowsFrom.bindMeasured read).trans (RowsFrom.bindOperand _ _ _ _)
+  | segment len => exact (RowsFrom.lengthAt len).trans (RowsFrom.bindOperand _ _ _ _)
+
+variable {ctx : MemberCtx} {bound : List (String × Owned)} {D : SPt → Prop}
+  {a : ArrivalAt (siteStateSetting ctx.src)} {prior : SValuation → Prop} {v : SValuation}
+
+theorem OperationInput.modelAtCut (d : OperationInput ctx)
+    (reads : SiteReads ctx.src ctx.prm bound) (laws : StateLaws (siteStateSetting ctx.src))
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D d.point d.start
+      d.acts)
+    (cut : Measured d.here a prior v) : d.LocalModel v := by
+  obtain ⟨pre, post, split, atCut⟩ := rowPrefixAt d
+  rw [split] at edge
+  have pub : Published d.here.facts := by
+    rw [atCut]
+    exact edge.published reads laws hf starts formed
+  exact ⟨laws, SoloMember.Instances.ofPublished (pub.rows (operandRows d.here d.args)),
+    cut.wf.wellFormed, a, cut.covered, cut.stores⟩
+
+theorem ActInput.modelAtCut (d : ActInput ctx)
+    (reads : SiteReads ctx.src ctx.prm bound) (laws : StateLaws (siteStateSetting ctx.src))
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D d.point d.start
+      ((d.pre ++ d.rest) ++ d.act :: d.post))
+    (cut : Measured (siteActs d.start d.pre) a prior v) : d.LocalModel v := by
+  rw [List.append_assoc] at edge
+  have pub := edge.published reads laws hf starts formed
+  exact ⟨laws, fun _ ask => SoloMember.Instances.ofPublished (pub.rows (askedRows ask)),
+    cut.wf.wellFormed, a, cut.covered, cut.stores⟩
+
+#print axioms OperationInput.modelAtCut
+#print axioms ActInput.modelAtCut
 
 end Kernel.MemberEntry
