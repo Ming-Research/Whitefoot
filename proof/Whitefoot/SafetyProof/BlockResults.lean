@@ -57,18 +57,30 @@ theorem ResultsTyped.laid {E : List (Act (siteStateSetting src)) → Prop} {acts
     rw [State.applyAll_append] at one
     exact one
 
+private theorem owned_of {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
+  cases t with
+  | owned _ =>
+    cases h
+    rfl
+  | ref _ => cases h
+  | unread _ => cases h
+
 theorem counted_results (laws : StateLaws (siteStateSetting src)) {xs : List (Act (siteStateSetting src))}
     (h : RowBlocks.Counted (siteSourceParams src prm) xs) (wf : WF st) (formed : st.actsFormed xs = true) :
     ResultsTyped st xs := by
   obtain ⟨root, a, one, next, ty, _, rfl⟩ := h
   intro pre name r args ty' post occ row rt eq read selected _
-  change [.read a root [], .lit one (.int 64 false 1) ty] ++ [.row next (rowKeyOf "+" []) [a, one] ty] = _ at eq
-  change st.actsFormed ([.read a root [], .lit one (.int 64 false 1) ty] ++
-    [.row next (rowKeyOf "+" []) [a, one] ty]) = true at formed
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := SiteResults.last_row (RowBlocks.free_cons rfl (RowBlocks.free_cons rfl
-    RowBlocks.free_nil)) eq
-  obtain ⟨_, literal, _⟩ := last_formed laws (acts := [.read a root []]) wf (formed_append formed).1
-  have value : valueTy (st.applyAll [.read a root [], .lit one (.int 64 false 1) ty']) one = some ty' :=
+  obtain ⟨before, key, names, type⟩ := SiteResults.last_row
+    (xs := ([.read a root [], .lit one (.int 64 false 1) ty] : List (Act (siteStateSetting src))))
+    (RowBlocks.free_cons rfl (RowBlocks.free_cons rfl RowBlocks.free_nil)) eq
+  rw [before, key, names] at read
+  rw [type]
+  have operands : st.actsFormed
+      ([.read a root []] ++ [.lit one (.int 64 false 1) ty] : List (Act (siteStateSetting src))) = true :=
+    (formed_append (xs := [.read a root [], .lit one (.int 64 false 1) ty]) (ys := [.row next _ [a, one] ty])
+        formed).1
+  obtain ⟨_, literal, _⟩ := last_formed laws wf operands
+  have value : valueTy (st.applyAll [.read a root [], .lit one (.int 64 false 1) ty]) one = some ty :=
     value_lit literal
   obtain ⟨spelled, _, operands, _⟩ := readOccurrence_spec read
   rw [List.mapM_cons] at operands
@@ -81,7 +93,7 @@ theorem counted_results (laws : StateLaws (siteStateSetting src)) {xs : List (Ac
   cases rest
   cases last
   have types : occ.tys = [t, u] := (Option.some.inj both).symm
-  have owned : MT.ownedTy? ty' = some u :=
+  have owned : MT.ownedTy? ty = some u :=
     (congrArg (fun x : Option MT => x.bind MT.ownedTy?) value).symm.trans second
   have add : occ.op = .add := by
     rw [count_parts] at spelled
@@ -98,15 +110,10 @@ theorem counted_results (laws : StateLaws (siteStateSetting src)) {xs : List (Ac
   dsimp only at admitted
   split at admitted
   · next both =>
-    have same : t = u := eq_of_beq (Bool.and_eq_true_iff.1 both).2
+    have same : t = u := (Ty.beq_iff _ _).1 (Bool.and_eq_true_iff.1 both).2
     have result : t = rt := Option.some.inj admitted
     rw [← result, same]
-    cases ty' with
-    | owned _ =>
-      cases owned
-      rfl
-    | ref _ => cases owned
-    | unread _ => cases owned
+    exact owned_of owned
   · cases admitted
 
 #print axioms ResultsTyped.laid
