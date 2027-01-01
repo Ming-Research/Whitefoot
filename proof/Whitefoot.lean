@@ -2932,13 +2932,6 @@ public import Whitefoot.DescribeProof.BodyWrites
 public import Whitefoot.DescribeProof.WriteBackStore
 public import Whitefoot.DescribeProof.WriteBackTaken
 public import Whitefoot.DescribeProof.ReturnApart
-public import Whitefoot.DescribeProof.ArgumentBlocks
-public import Whitefoot.DescribeProof.ArgumentCaptures
-public import Whitefoot.DescribeProof.ArgumentExtent
-public import Whitefoot.DescribeProof.ArgumentNodes
-public import Whitefoot.DescribeProof.ArgumentOffsets
-public import Whitefoot.DescribeProof.ArgumentReads
-public import Whitefoot.DescribeProof.ArgumentReplay
 public import Whitefoot.DescribeProof.ArgumentVersions
 public import Whitefoot.DescribeProof.BodyDelivery
 public import Whitefoot.DescribeProof.HeldCalls
@@ -2977,6 +2970,7 @@ public import Whitefoot.DescribeProof.Returns.Ancestors
 public import Whitefoot.DescribeProof.Returns.Arrival
 public import Whitefoot.DescribeProof.Returns.BeforeCall
 public import Whitefoot.DescribeProof.Returns.Body
+public import Whitefoot.DescribeProof.Returns.BodyApart
 public import Whitefoot.DescribeProof.Returns.CallerRoots
 public import Whitefoot.DescribeProof.Returns.Compared
 public import Whitefoot.DescribeProof.Returns.ComparedWrites
