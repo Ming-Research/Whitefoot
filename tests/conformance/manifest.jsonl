@@ -5522,3 +5522,6 @@
 {"id":"eff5-neg-borrow-endpoint-beside-a-write","rules":["EFF-5","REF-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"The borrow endpoint reads the length another argument lets the callee write."}
 {"id":"eff5-neg-borrow-offset-beside-a-field-move","rules":["EFF-5","WIN-3"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"A borrowed element reads a sibling field of the field moved by another argument."}
 {"id":"eff5-pos-bound-borrow-offset-beside-a-field-move","rules":["EFF-5","WIN-3"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Earlier captures separate the call from the owner consumed by another argument."}
+{"id":"eff5-neg-swap-borrow-offset-beside-target","rules":["EFF-5","OP-11"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"The offset read of one exchange argument overlaps the other exchange target."}
+{"id":"eff2-neg-uncovered-borrow-endpoint-beside-call-conflict","rules":["EFF-2","EFF-5","DIAG-1"],"expect":{"kind":"reject","rule":"EFF-2"},"status":"runnable","doc":"An undeclared endpoint read takes precedence over a call's offset conflict."}
+{"id":"eff5-neg-covered-borrow-endpoint-beside-call-conflict","rules":["EFF-5","EFF-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Declaring both endpoint reads leaves the call's offset conflict."}

@@ -1110,3 +1110,31 @@ private def twoOffsets (other : Nat) : SourceProgram :=
 #eval expectComparison (twoOffsets 1) ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def swapWithOffset (offset : String) := bundle
+  ("nocopy struct Token { number: u64; }\n" ++
+   "fn exchange(v: &Array<Token, 1>) -> result: unit writes(v) {\n" ++
+   "  let t = Token(number: 0_u64);\n" ++
+   "  let k = t.number;\n" ++
+   "  swap(first: &v^[" ++ offset ++ "], second: &t);\n  return unit;\n}\n")
+
+#guard (callVerdicts (swapWithOffset "t.number")).any fun vs =>
+  vs.length == 1 && vs.all (·.startsWith "EFF-5 ")
+#guard callVerdicts (swapWithOffset "k") == some []
+
+def endpointRow (row : String) := bundle
+  ("struct Bounds { lo: u64; data: Array<u64, 1>; }\n" ++
+   "fn reset(run: &[u64], lo: &u64) -> result: unit writes(lo) {\n" ++
+   "  set lo^ = 0_u64;\n  return unit;\n}\n" ++
+   "fn example(s: &Bounds) -> result: unit " ++ row ++ " contract {\n" ++
+   "  requires s^.lo <= 1_u64;\n} {\n" ++
+   "  let v = array_filled::<u64, 1>(value: 0_u64);\n" ++
+   "  reset(run: &v[s^.lo..s^.data.len], lo: &s^.lo);\n  return unit;\n}\n")
+
+#guard callVerdicts (endpointRow "writes(s.lo)") == some ["EFF-2"]
+#guard (callVerdicts (endpointRow "reads(s.data.len), writes(s.lo)")).any fun vs =>
+  vs.length == 1 && vs.all (·.startsWith "EFF-5 ")
+
+end Kernel.ReadProgram.Fixtures
