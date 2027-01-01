@@ -166,11 +166,27 @@ private def joinedTransfer (part : Bool) : List String := Id.run do
   let [join] := atPhase (if part then afterPartMove else 0) | return ["missing join"]
   let [last] := atPhase 16 | return ["missing transfer after join"]
   let some call := last.call | return ["missing argument walk"]
+  let held := binderName "#held0" pos
+  let ticket := if part then held else "t"
+  if part then
+    let [capture] := atPhase 0 | return ["missing part capture"]
+    let [.read v pair [.field "kept"], .declare _ root value _, .write owner [] .consumed _] := capture.acts
+      | return ["expected one selection of pair.kept"]
+    unless pair == binderName "pair" [3] && owner == pair && root == held && v == value &&
+        capture.dst.phase == afterPartMove && capture.call.isNone do return ["wrong held value"]
+  let [.read n nr [], .read t tr [], .write moved [] .consumed _] := last.acts
+    | return ["expected one read per argument and one move"]
+  unless nr == binderName "next" [2] && tr == ticket && moved == ticket &&
+      call.info.values == [("n", n), ("t", t)] do return ["wrong argument sources"]
+  let released := match call.after with
+    | [.leave root] => part && root == held
+    | [] => !part
+    | _ => false
   let c := Kernel.srcCode prm sp src
   let [p] := (c.continuations.filter (fun e => e.1.fn == "go" && e.2.2.callee == "go")).map (·.1)
     | return ["expected one call to go in go"]
   return problem (join.call.isNone && join.exit.isNone && join.acts.isEmpty && join.dst.phase == 16 &&
-      last.exit.isSome && !last.acts.isEmpty && call.after.length == (if part then 1 else 0) &&
+      last.exit.isSome && released &&
       p.pos == pos && p.phase == 16) "incorrect join, call, or release of a held argument" ++
     differs "joined transfer" text {} prm
 
@@ -237,12 +253,68 @@ private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
 
 /-! ## Transfers above a waiting frame and on another strand [FN-10, WAIT-3] -/
 
-private def chain (child : Bool) (n : Nat) : String := textOf (
-  ["fn down(n: u64) -> r: u8 pure waits {", "  if n == 0_u64 {", "    return 7_u8;", "  }",
-   "  let next = n - 1_u64;", "  return musttail down(n: next);", "}", "",
-   "fn outer(n: u64) -> r: u8 pure waits {",
-   s!"  let r = {if child then "spawn " else ""}down(n: n);", "  return r;", "}", ""] ++
-  CallForms.mainOf [s!"  let r = outer(n: {n}_u64);", CallForms.exits "r"] " waits")
+private def chain (child : Bool) (n : Nat) (whole := false) : String := textOf (
+  ["fn down(n: u8) -> r: u8 pure waits contract {", "  ensures r <= n;", "} {",
+   "  if n == 0_u8 {", "    return n;", "  }",
+   "  let next = n - 1_u8;", "  return musttail down(n: next);", "}", "",
+   "fn outer(n: u8) -> r: u8 pure waits {", "  let seed = n;",
+   (if whole then "  spawn down(n: seed);" else s!"  let r = {if child then "spawn " else ""}down(n: seed);"),
+   "  set seed = 1_u8;", (if whole then "  return seed;" else "  return r;"), "}", ""] ++
+  CallForms.mainOf [s!"  let r = outer(n: {n}_u8);", CallForms.exits "r"] " waits")
+
+/-- The launch passes 2, the starter then stores 1, and the final activation
+receives 0. Only a bound join publishes the relation to the launch value. -/
+private def published (whole : Bool) : Bool := Id.run do
+  let some tree := DeclaredPlaces.treeOf (chain true 2 whole) | return false
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let c := Kernel.srcCode (paramsFor []) sp src
+  let states := statesOf c srcDerives
+  let [(site, _, info)] := c.starts.filter (fun x => x.1.fn == "outer") | return false
+  let [("n", arg)] := info.values | return false
+  let some launched := states.get? { fn := "outer", pos := [2] } | return false
+  let saved := launched.canon arg
+  let calls := c.continuations.filter fun x => x.1.fn == "outer" && x.2.2.callee == "down"
+  if site.pos != [1] || info.contract.ensures.isEmpty then return false
+  if whole then
+    let some joined := states.get? { fn := "outer", pos := [3], phase := 9 } | return false
+    return calls.isEmpty && !joined.facts.any (fun f =>
+      f.stated.names.contains saved || f.stated.names.contains info.result)
+  let [(p, _, result)] := calls | return false
+  let some waiting := states.get? p | return false
+  let some joined := states.get? { p with phase := 6 } | return false
+  let post := fun (st : State (sourceStateSettingOf d)) => st.facts.any fun f =>
+    f.stated.names.contains saved && f.stated.names.contains result.result
+  return p.phase == 5 && p.pos == site.pos && result.values == info.values &&
+    launched.rootVer (binderName "seed" [0]) != joined.rootVer (binderName "seed" [0]) &&
+    !post waiting && post joined
+
+#guard published false
+#guard published true
+
+/-- Run the child ahead of its starter up to the first pending drop.
+The starter takes one step before the child can clear it. -/
+private def interleaved (l : CallForms.Linked) (env : Env) : Bool := Id.run do
+  let some launch := (picked l.code env 100 (Machine.start l.code)).find? (fun m => (m.strand? [0]).isSome)
+    | return false
+  let mut m := launch
+  for _ in [:20] do
+    let some st := m.strand? [0] | return false
+    if !st.pending.isEmpty then
+      let [.drop old] := st.pending | return false
+      let [g] := st.frames | return false
+      let some other := stepBy l.code env m [] | return false
+      let some still := other.strand? [0] | return false
+      let [.drop due] := still.pending | return false
+      let some cleared := stepBy l.code env other [0] | return false
+      let ready := fun (x : Machine (Kernel.Prelude.CallPoint SourcePt)) =>
+        ((readyOf x).filter (fun a => a.1 == [0])).map (fun a => a.2.act)
+      return old == ([0], 0) && g.act == ([0], 1) && due == old && still.frames.map (·.act) == [g.act] &&
+        (ready m).isEmpty && (ready other).isEmpty && ready cleared == [g.act]
+    let some next := stepBy l.code env m [0] | return false
+    m := next
+  return false
 
 /-- Count only actual steps of the transferring strand. A ready row may be
 seen more than once while a different strand runs. Check the replacement
@@ -252,6 +324,18 @@ private def chainProblems (child : Bool) (n : Nat) : List String := Id.run do
   let some l := CallForms.link text | return ["could not link the chain"]
   let env := CallForms.answering []
   let ms := picked l.code env 100 (Machine.start l.code)
+  if child then
+    unless interleaved l env do return ["the child did not first become ready after the intervening step and drop"]
+    let some finish := ms.getLast? | return ["no end of chain"]
+    for (i, value) in ([(0, 2), (2, 0)] : List (Nat × Int)) do
+      unless ms.any (fun m => (readyOf m).any fun (_, f) =>
+          f.act == ([0], i) && m.store.root? (.binding f.act "n") == some (.owned (CallForms.codeV value))) do
+        return ["wrong entry value on the started strand"]
+    let dest := Place.binding ([], 1) (binderName "r" [1])
+    let writes := finish.trace.toList.filter fun e => match e.kind with
+      | .access a => a.kind == .write && a.place == dest
+      | _ => false
+    unless writes.length == 1 do return ["expected one delivery to the bound result"]
   let mut transfers := 0
   for (m, next) in ms.zip ms.tail do
     for st in m.strands do
@@ -269,10 +353,11 @@ private def chainProblems (child : Bool) (n : Nat) : List String := Id.run do
            else st.id.isEmpty && rest.length == 2 && !f.dests.isEmpty) do
         return ["incorrect replacement"]
       transfers := transfers + 1
-  return problem (transfers == n) s!"expected {n} transfers, saw {transfers}" ++ CallForms.checkEnd text [] 7
+  return problem (transfers == n) s!"expected {n} transfers, saw {transfers}" ++ CallForms.checkEnd text [] 0
 
 #eval expectNone "direct return" (chainProblems false 0)
 #eval expectNone "nested transfers" (chainProblems false 2)
 #eval expectNone "transfers on a started strand" (chainProblems true 2)
+#eval expectNone "discard a transferring child's result" (CallForms.checkEnd (chain true 2 true) [] 1)
 
 end SelfTailStates
