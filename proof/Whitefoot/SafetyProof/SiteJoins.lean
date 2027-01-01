@@ -32,6 +32,23 @@ section Joined
 
 variable {σ : StateSetting} {s t : State σ} {j : String}
 
+/-- Two lists of states that differ in such facts, one by one. -/
+inductive AllDiffer : List (State σ) → List (State σ) → Prop
+  | nil : AllDiffer [] []
+  | cons {s t : State σ} {ss ts : List (State σ)} :
+      FactsDiffer s t → AllDiffer ss ts → AllDiffer (s :: ss) (t :: ts)
+
+theorem AllDiffer.source {ss ts : List (State σ)} (same : AllDiffer ss ts) :
+    ∀ t ∈ ts, ∃ s ∈ ss, FactsDiffer s t := by
+  induction same with
+  | nil => exact fun _ h => by cases h
+  | cons one _ ih =>
+    intro t mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact ⟨_, List.mem_cons_self, one⟩
+    · obtain ⟨s, among, differ⟩ := ih t mem
+      exact ⟨s, List.mem_cons_of_mem _ among, differ⟩
+
 /-- The facts of an operation name no join that none of the others names. -/
 theorem names_no_join (h : FactsDiffer s t) (no : s.namesJoin j = false) : t.namesJoin j = false := by
   have beside := h.2
@@ -56,18 +73,9 @@ theorem not_prefixed {x : String} (word : Worded j) (point : Pointed x) : x.star
 
 /-- **A join formed of states is formed of the same states with the facts of
 operations beside them.** -/
-theorem joined_differ {fork : State σ} {ss ts : List (State σ)} (same : List.Forall₂ FactsDiffer ss ts)
+theorem joined_differ {fork : State σ} {ss ts : List (State σ)} (same : AllDiffer ss ts)
     (word : Worded j) (formed : joinFormed j fork ss = true) : joinFormed j fork ts = true := by
-  have from_ : ∀ t ∈ ts, ∃ s ∈ ss, FactsDiffer s t := by
-    clear formed
-    induction same with
-    | nil => exact fun _ h => by cases h
-    | cons one _ ih =>
-      intro t mem
-      rcases List.mem_cons.1 mem with rfl | mem
-      · exact ⟨_, List.mem_cons_self, one⟩
-      · obtain ⟨s, among, differ⟩ := ih t mem
-        exact ⟨s, List.mem_cons_of_mem _ among, differ⟩
+  have from_ := same.source
   have some_ : ts.isEmpty = ss.isEmpty := by cases same <;> rfl
   unfold joinFormed at formed ⊢
   simp only [Bool.and_eq_true, List.all_eq_true] at formed ⊢
@@ -118,7 +126,7 @@ theorem edges_differ {lookup : SPt → Option (SiteState src)} :
     (∀ x ∈ ins, ∀ t, lookup x.1 = some t → FactsDiffer (t.applyAll x.2) (siteActs t x.2)) →
     (ins.mapM fun (p, acts) => (lookup p).map fun st => siteActs st acts) = some ts →
       ∃ ss, (ins.mapM fun (p, acts) => (lookup p).map (·.applyAll acts)) = some ss ∧
-        List.Forall₂ FactsDiffer ss ts
+        AllDiffer ss ts
   | [], ts, _, made => by
     cases made
     exact ⟨[], rfl, .nil⟩
@@ -163,15 +171,7 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
   simp only [Bool.and_eq_true] at joined
   have formed := joined_differ same named.2 joined.1.1
   refine ⟨formed, fun t mem => ?_, fun t mem => ?_⟩
-  · obtain ⟨s, among, differ⟩ : ∃ s ∈ ss, FactsDiffer s t := by
-      clear ordinary joined formed states
-      induction same with
-      | nil => cases mem
-      | cons one _ ih =>
-        rcases List.mem_cons.1 mem with rfl | mem
-        · exact ⟨_, List.mem_cons_self, one⟩
-        · obtain ⟨s, among, differ⟩ := ih mem
-          exact ⟨s, List.mem_cons_of_mem _ among, differ⟩
+  · obtain ⟨s, among, differ⟩ := same.source t mem
     have rooted := List.all_eq_true.1 joined.1.2 s among
     obtain ⟨⟨F, rfl⟩, _⟩ := differ
     exact rooted
