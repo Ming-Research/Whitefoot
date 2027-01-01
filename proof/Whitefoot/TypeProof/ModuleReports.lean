@@ -78,16 +78,16 @@ private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
   | none => rfl
   | some _ => rw [e] at h; contradiction
 
+set_option maxHeartbeats 800000 in
 theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
     bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m → DeclarationReports (NameScope.of pr l3 p m f d) := by
-  simp only [moduleStaged, ModuleChecks.staged] at h
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks] at h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
   obtain ⟨per, cycles⟩ := List.append_eq_nil_iff.mp rest
   refine ⟨cycles, ?_⟩
-  dsimp only [moduleChecks] at per
   intro f d hd
   let sc := NameScope.of pr l3 p m f d
   let inv := Inventory.ofProgram pr l3 p
