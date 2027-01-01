@@ -136,7 +136,7 @@ theorem owned_referent (h : DescribePremises w permits src env start received)
     h.bindings g hg (entryOf g) i j body (Formed.entry_point g).1 node code
   have own : ((R.setting src).referent xty).bind (R.ownType src) = some b :=
     each x xty b .ref (fixed rootTy pageTy ⟨pages, given⟩)
-      (StructuralRow.param_decl (boundNames_nodup (h.ownership.realizes free).2.1 (List.mem_of_getElem? code)) param)
+      (StructuralRow.param_decl (boundNames_nodup (h.ownership.realizes free h.unlaunched).2.1 (List.mem_of_getElem? code)) param)
   rw [referent] at own
   exact own
 
