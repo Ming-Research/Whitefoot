@@ -467,6 +467,109 @@ private theorem check_pair {tc : TypeCells Nat} {v : Valuation} {s : Store} {act
   simp only [left, right, Option.all_some, Bool.and_eq_true] at cuts
   exact ⟨cuts_sound cuts.1, cuts_sound cuts.2⟩
 
+/-! A member follows the handle in slot zero. The other member
+writes the next slot, which is slot one in this store. -/
+namespace FrozenSlots
+
+def path : Q := ⟨.binding "w", [.index 0 0, .content]⟩
+def headPath : Q := ⟨.binding "w", [.measure Layout.head]⟩
+def headWord := wPlace.below [Layout.head]
+def value : Place := ⟨.frozen ([], 0), []⟩
+
+def machine : Machine Pt :=
+  { store :=
+      { roots := [(.binding ([], 0) "w", .owned (OwnFixture.storage 1 2 0 [some (.handle ([], 0)), none])),
+          (.frozen ([], 0), .owned (OwnFixture.u 7))],
+        acts := [([], 0)] } }
+
+def reading : LaunchReading Pt Q Nat :=
+  .ofLaunch (fun _ => twoMembers [wNext] path) (fun _ => pairState) (fun _ q => some (.path q))
+    (fun _ _ => paramVal 0) fun _ _ _ => none
+
+theorem grounds : LaunchGroundsAt pairJudges reading machine launchFrame := by
+  have facts : LaunchFactsHoldAt pairJudges reading machine launchFrame := by
+    refine ⟨SuffixCounter.lawfulA, ?_, ?_, fun _ _ _ _ _ _ _ _ => rfl, ?_, by decide +kernel⟩
+    · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
+      exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+    · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
+      have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
+      subst q
+      decide +kernel
+    · intro _ _ _ _ _ _ _ _ answered
+      have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
+      cases e
+  refine facts.grounds ?_ (separatesAt_own7 (states := fun _ => pairState) launchFrame.point)
+  intro _ _ _ _ _ _ _ _ answered
+  have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
+  cases e
+
+private def places := placesB reading machine launchFrame (paramVal 0)
+
+private theorem selected {l : Loc Nat} {x : Place}
+    (h : reading.Selects machine launchFrame (paramVal 0) l x) : x ∈ places l := by
+  obtain ⟨sel, hit, y, mem, rfl⟩ := h
+  unfold places placesB
+  rw [hit]
+  exact mem
+
+theorem spares : WritesSpareWordsAt reading machine launchFrame := by
+  rintro k j p q a y ⟨listed, l, v, el, rfl, _, _, wl, hw, ha⟩
+    ⟨other, l', v', el', rfl, _, hy⟩ ⟨u, hu, _, _, wr⟩
+  cases el
+  cases el'
+  have mem : a ∈ (((Loc.path p).duringCall.positionReads SuffixCounter.tcA).flatMap places) :=
+    List.mem_flatMap.mpr ⟨wl, hw, selected ha⟩
+  rcases lists_two (show (twoMembers [wNext] path).Lists j q from other) with ⟨rfl, hq⟩ | ⟨rfl, rfl⟩
+  · cases List.mem_singleton.mp hq
+    have ok : [wNext, path].all (fun t =>
+        (((Loc.path t).duringCall.positionReads SuffixCounter.tcA).flatMap places).all fun x =>
+          (places (Loc.path wNext).duringCall).all fun z => !x.covers z) = true := by decide +kernel
+    have hp : p ∈ [wNext, path] := by
+      rcases lists_two (show (twoMembers [wNext] path).Lists k p from listed) with ⟨_, hp⟩ | ⟨_, rfl⟩
+      · exact List.mem_cons.mpr (.inl (List.mem_singleton.mp hp))
+      · exact List.mem_cons.mpr (.inr List.mem_cons_self)
+    simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp ok p hp) a mem) y (selected hy)
+  · have eq : u = { use := .read, place := some path } := List.mem_singleton.mp hu
+    rw [eq] at wr
+    cases wr
+
+theorem found : (launchDenotes reading machine launchFrame).found 1 path value headWord := by
+  refine ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩,
+    .path path, paramVal 0, rfl, rfl, ⟨?_, rfl⟩,
+    ⟨.one value, rfl, value, List.mem_singleton.mpr rfl, rfl⟩,
+    ⟨.one value, rfl⟩, .path headPath, ?_, .one headWord, rfl, headWord, List.mem_singleton.mpr rfl, rfl⟩ <;>
+    decide +kernel
+
+theorem strict : headWord.overlaps (slot wPlace 1) = false := by
+  have other : launchDenotes reading machine launchFrame 0 wNext (slot wPlace 1) :=
+    denotes_of (r := reading) (m₀ := machine) (f := launchFrame) (l := .path wNext)
+      (v := paramVal 0) (x := slot wPlace 1) ⟨_, List.mem_cons_self, rfl⟩ rfl rfl
+      (by decide +kernel) (by decide +kernel)
+  obtain ⟨listed, l, v, loc, val, stands, _, words⟩ := found
+  exact ov_unfrozen_right rfl ((grounds.positions spares).1 [] 0 1 0 path wNext headWord (slot wPlace 1)
+    (by decide) ⟨listed, l, v, loc, val, stands, words⟩ other
+    ⟨{ use := .write, place := some wNext }, List.mem_cons_self, rfl, rfl, rfl⟩ (.inl (by decide +kernel)))
+
+-- The final value is outside the window, but replacing the window
+-- destroys the prefix used to find it. Writing the word itself also fails.
+#guard !wPlace.overlaps value
+#guard !spareCuts SuffixCounter.tcA (paramVal 0) machine.store launchFrame.act path (.one wPlace)
+#guard pairJudges.separate path w != .proved
+def headWriter : LaunchReading Pt Q Nat :=
+  { reading with views := fun _ => twoMembers [headPath] path }
+
+theorem head_refused : ¬ WritesSpareWordsAt headWriter machine launchFrame := by
+  intro safe
+  obtain ⟨_, l, v, loc, val, stands, _, words⟩ := found
+  have bad := safe 1 0 path headPath headWord headWord
+    ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩, l, v, loc, val, stands, words⟩
+    (denotes_of (r := headWriter) (l := .path headPath) (x := headWord) (v := paramVal 0)
+      ⟨_, List.mem_cons_self, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel))
+    ⟨{ use := .write, place := some headPath }, List.mem_cons_self, rfl, rfl, rfl⟩
+  exact Bool.eq_false_iff.mp bad (ov_covers_refl _)
+
+end FrozenSlots
+
 /-- With `i = 1` below the length, `a.free` is apart from `b[i]` as `a.next`
 is. -/
 theorem rowApart_widened : WidenedApartHoldsAt paramJudges (paramReading 1) sameWindow paramFrame := by

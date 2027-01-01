@@ -447,7 +447,8 @@ theorem anchor_spares {entry : Store} {pr : Query T → Bool} (facts : RowFacts 
         cases u with
         | one => cases hb
         | elems base es =>
-          obtain rfl : base = b := hb
+          have sameBase : base = b := Option.some.inj hb
+          subst base
           rcases reach_under enc z hz nf with ⟨p, hp, cov⟩ | ⟨c, _, same, _, rfl⟩
           · have len := (ov_covers_iff.mp cov).2.length_le
             rw [ov_cell_depth sibs hp] at len
