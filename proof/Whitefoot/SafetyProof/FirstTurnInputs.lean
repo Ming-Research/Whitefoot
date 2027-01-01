@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.SitePoints
 public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.MemberAttempt
 public import Whitefoot.SafetyProof.FirstStop
@@ -151,5 +152,43 @@ theorem ActInput.modelAtCut (d : ActInput ctx)
 
 #print axioms OperationInput.modelAtCut
 #print axioms ActInput.modelAtCut
+
+open SiteSteps
+variable {m b : Machine SourcePt} {row : Row SourcePt}
+
+/-- One valuation for all queries at the state reached by this prefix. The
+arrival uses the residual store even when the prefix has written to it. -/
+theorem FirstCut.modelsAfter (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : SitePoint table alive st a prior v)
+    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out) :
+    ∃ z, SitePoint table alive (siteActs st pre) { finish with store := c.t } out z ∧
+      KeepsInputs st v z ∧ (∀ n ∈ st.nodes, n ∈ (siteActs st pre).nodes) ∧
+      (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
+      (∀ d : RangeInput ctx, d.here = siteActs st pre → d.toAct.LocalModel z) ∧
+      (∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z) := by
+  obtain ⟨z, point, keep, nodes⟩ := SitePoint.acts rules initial ran
+  have pub := edge.published reads rules.laws hf starts formed
+  have cut := point.measured
+  have actions : ∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z := by
+    intro d eq
+    simp only [ActInput.LocalModel, eq]
+    exact ⟨rules.laws, fun _ ask => SoloMember.Instances.ofPublished (pub.rows (askedRows ask)),
+      cut.wf.wellFormed, _, cut.covered, cut.stores⟩
+  refine ⟨z, point, keep, nodes, ?_, fun d eq => actions d.toAct eq, actions⟩
+  intro d eq
+  simp only [OperationInput.LocalModel, eq]
+  exact ⟨rules.laws, SoloMember.Instances.ofPublished (pub.rows (operandRows _ d.args)),
+    cut.wf.wellFormed, _, cut.covered, cut.stores⟩
+
+#print axioms FirstCut.modelsAfter
 
 end Kernel.MemberEntry
