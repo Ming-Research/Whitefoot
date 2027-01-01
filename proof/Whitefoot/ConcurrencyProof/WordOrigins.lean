@@ -190,13 +190,14 @@ structure Region (c : C) [Code C P] (env : Env) (last : Machine P) (y : StrandId
     ∀ q, m.heldAt o (.place q) = true → ReadLeaf m n q → inside q ∨ Port tc rootTy J calls m q
 
 /-- The same creation history and occupied roots as in the shared
-handle proof, at the source of each turn. -/
+handle proof, at the source of each turn. The count is asked only of
+machines that a step on the way leaves, so not of `last` itself. -/
 structure History (c : C) [Code C P] (env : Env) (last : Machine P)
     (tc : TypeCells T) (rootTy : Machine P → Root → Option T) : Prop where
   made : HandlesNotMade c env last
   rows : RowsStayLocalIn c env last
   guards : GuardsNameNoWord c
-  counts : ∀ u, PassesThrough c env last u → HandlesCountedIn u
+  counts : ∀ m n src, StepOn c env last m n src → HandlesCountedIn m
   types : ∀ m n src, StepOn c env last m n src →
     ∃ H, CreationTypesAt m H ∧ HandleOrigin.RootEvidence tc rootTy m H
 
@@ -208,12 +209,17 @@ def LocalWords (m : Machine P) (inside : Place → Prop) (y : StrandId) : Prop :
 
 theorem Region.localWords (r : Region c env last y tc rootTy J calls inside)
     (history : History c env last tc rootTy) (silent : J.reachesWord calls = false)
-    (path : PassesThrough c env last m) : LocalWords m inside y := by
-  refine SerialJoins.along (I := fun u => LocalWords u inside y) ?_ path.1 (.refl _) ?_ path.2
+    (next : StepOn c env last m n src) : LocalWords m inside y := by
+  have tail : Reaches c env m last := .step _ _ _ _ next.step next.after
+  have counted : ∀ v, Reaches c env (Machine.start c) v → Reaches c env v m → HandlesCountedIn v := by
+    intro v from_ path
+    cases path with
+    | refl => exact history.counts _ _ _ next
+    | step _ w _ t first rest => exact history.counts _ _ _ ⟨from_, first, Lineage.append rest tail⟩
+  refine SerialJoins.along (I := fun u => LocalWords u inside y) ?_ next.before (.refl _) ?_ (.refl _)
   · intro u v s before step after ih i kind live q inner held
-    have on : StepOn c env last u v s := ⟨before, step, after⟩
-    have pre : PassesThrough c env last u := ⟨before, .step _ _ _ _ step after⟩
-    have post : PassesThrough c env last v := ⟨before.tail step, after⟩
+    have on : StepOn c env last u v s := ⟨before, step, Lineage.append after tail⟩
+    have pre : PassesThrough c env last u := ⟨before, .step _ _ _ _ step on.after⟩
     cases found : u.obj? i with
     | none =>
       obtain ⟨ob, present, _⟩ := id kind
@@ -247,7 +253,7 @@ theorem Region.localWords (r : Region c env last y tc rootTy J calls inside)
         obtain ⟨z, rfl, how⟩ := moves h has takes
         exact use z has how
       obtain ⟨e, mem, created' | copied⟩ := HandleSteps.put_makes before step
-        (history.counts _ pre) (history.counts _ post) live _ held put
+        (history.counts _ _ _ on) (counted v (before.tail step) after) live _ held put
         (fun h has => Bool.eq_false_iff.mpr fun ht => taken ⟨h, has, ht⟩)
       · obtain ⟨_, low, seen⟩ := HandleOrder.step_index mem
         have gone := (HandleOrder.create_new before step low seen created').1
@@ -291,7 +297,7 @@ theorem Region.access (r : Region c env last y tc rootTy J calls inside)
     change y.isPrefixOf o.1 = true
     apply List.isPrefixOf_iff_prefix.mpr
     rcases r.read u v s on org o word ⟨_, event, .inr (.inr ⟨a, kind, root, shared⟩)⟩ q held read with inn | port
-    · exact r.localWords history silent ⟨turn.before, .step _ _ _ _ turn.step on.after⟩
+    · exact r.localWords history silent on
         o word (HandleOrder.live_of_root live) q inn held
     obtain ⟨_, types, roots⟩ := history.types _ _ _ on
     exact absurd (port.visible types roots held word) (by rw [silent]; decide)

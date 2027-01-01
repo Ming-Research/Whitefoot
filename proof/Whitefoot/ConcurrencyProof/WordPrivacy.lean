@@ -523,22 +523,37 @@ theorem wordCalls {track : Machine P → CreationList T → Prop} {initial : Cre
     (path : PassesThrough c env last m) : wordCallsIn J V m = true :=
   (calls_iff history regions path).mpr (privateCreations R history.made nodes rows exports path)
 
+/-- Word calls are told at each cut up to the end of one step from a
+machine with no race. The handles are counted at the machines before that
+end, so a proof by induction on the steps can use this to reach it. -/
+theorem WordInputs.atEdge {T Q : Type} {code : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} {tc : TypeCells T} (I : WordInputs code env J views tc)
+    {m n : Machine SourcePt} {src : StepSource} (past : Reaches code env (Machine.start code) m)
+    (free : ¬ Race m.trace) (step : stepAt code env m src = some n) (places : RowsStayLocalIn code env n)
+    (counted : ∀ u v s, StepOn code env n u v s → HandlesCountedIn u)
+    (rows : WaitingRowsIn code (viewsAt code views n) env n) :
+    ∀ u, PassesThrough code env n u → wordCallsIn J (viewsAt code views n) u = true := by
+  obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
+  intro u path
+  obtain ⟨R, regions, exports⟩ := facts m n src past free step
+  have history : History code env n tc rootTy :=
+    siteHistory places counted (I.handles m n src past free step)
+      R.first R.history fun a b s on H tracked types =>
+        (R.roots a ⟨on.before, .step _ _ _ _ on.step on.after⟩ H tracked types).1
+  exact wordCalls history regions R nodes rows exports path
+
 /-- Word calls are told without the write typing and without the local
 facts of the member simulation. -/
 theorem WordInputs.words {T Q : Type} {code : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} {tc : TypeCells T} (I : WordInputs code env J views tc)
     (places : RowsNameTheirPlaces (P := SourcePt) code env)
     (counted : HandlesAreCounted (P := SourcePt) code env)
-    (rows : MembersWaitAsTold code env views) : WordCallsAreTold code env J views := by
-  obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
-  intro m n src past free step u path
-  obtain ⟨R, regions, exports⟩ := facts m n src past free step
-  have history : History code env n tc rootTy :=
-    siteHistory (places m n src past free step) (counted m n src past free step) (I.handles m n src past free step)
-      R.first R.history fun a b s on H tracked types =>
-        (R.roots a ⟨on.before, .step _ _ _ _ on.step on.after⟩ H tracked types).1
-  exact wordCalls history regions R nodes (rows m n src past free step) exports path
+    (rows : MembersWaitAsTold code env views) : WordCallsAreTold code env J views :=
+  fun m n src past free step => I.atEdge past free step (places m n src past free step)
+    (fun u _ _ on => counted m n src past free step u ⟨on.before, .step _ _ _ _ on.step on.after⟩)
+    (rows m n src past free step)
 
+#print axioms WordInputs.atEdge
 #print axioms WordInputs.words
 #print axioms privateCreations
 #print axioms wordCalls

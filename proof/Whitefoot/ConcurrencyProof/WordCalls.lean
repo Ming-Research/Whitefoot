@@ -27,7 +27,7 @@ variable {C P Q T : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 theorem siteHistory {code : Started SiteCode} {last : Machine SourcePt}
     {decl : Machine SourcePt → Root → Option T} {track : Machine SourcePt → CreationList T → Prop}
     {initial : CreationList T} (rows : RowsStayLocalIn code env last)
-    (counted : ∀ u, PassesThrough code env last u → HandlesCountedIn u)
+    (counted : ∀ u v src, StepOn code env last u v src → HandlesCountedIn u)
     (facts : ActualRowHandleFacts code env last)
     (first : CreationTypesAt (Machine.start code) initial)
     (history : CreationHistory code env last track initial)

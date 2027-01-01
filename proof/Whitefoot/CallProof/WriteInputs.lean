@@ -178,10 +178,10 @@ inductive OwnReading (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g :
 member, whose context is `ctx`.
 
 * `own`: the syntax of a statement whose own row, control or return writes
-  outside the member (#2173, and #2410 for the turn that ends the member).
+  outside the member (#2173, and #2448 for the turn that ends the member).
 * `calls`: the write of a callee passes a parameter the call's row names,
   through the reference the call passed, or an effect the row leaves
-  unresolved (#2173, #2410).
+  unresolved (#2173 for the syntax, #2448 for the execution).
 * `hosts`: the declared writing part of a library operation (#2379).
 * `accumulations`: each cell of a nested site has an accumulating statement
   in a member of that site (#2173).
@@ -303,7 +303,8 @@ execution.
 
 * `words`: the origin of a one-word cell a program write uses.
 * `roots`: the root is one the declaration reader calls external at the
-  write, and the activation of a binding stood at the launch (#2169, #2118).
+  write, and the activation of a binding stood at the launch (#2448, and
+  #2118 after a taken launch).
 * `statements`: the frames of each launched member (`MemberFrames`) and the
   source of its statements (`StatementReadings`).
 * `copies`: the declarations read where copies are created (#2173, #2118). -/
