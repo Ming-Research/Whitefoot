@@ -3461,7 +3461,8 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
     (hi : xs[i]? = some (.ref p)) (ht : ts[i]? = some t) :
     ∃ now x, before (n + (earlierAccesses (keyWidths val) c s.input xs i).length) = some now ∧
       RowEdit.fresh c val st now (rt now) act s.refs p = some x ∧
-      RowEdit.selectionPlaced c.tc now (rt now) t x = true := by
+      RowEdit.selectionPlaced c.tc now (rt now) t x = true ∧
+      argumentSetSource c val st now (rt now) act s.refs p = true := by
   induction xs generalizing i n ts with
   | nil => simp at hi
   | cons a xs ih =>
@@ -3473,10 +3474,12 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hi ht
         subst a u
         rw [argumentSources] at h
-        obtain ⟨now, snap, source⟩ := any_witness (Bool.and_eq_true_iff.mp h).1
+        obtain ⟨typed, keys⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
+        obtain ⟨now, snap, source⟩ := any_witness typed
+        rw [snap] at keys
         unfold sourceTyped at source
         obtain ⟨x, fresh, ty⟩ := any_witness source
-        exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, placed_of_source ty⟩
+        exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, placed_of_source ty, keys⟩
       | succ i =>
         simp only [List.getElem?_cons_succ] at hi ht
         cases a with
@@ -3492,7 +3495,7 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
 /-- Recover the checked formation at a written argument, even when the
 call invalidates its holder. Parameter zero of an update has already
 been read or taken, and has no position in the written list. -/
-theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
+theorem RowWhole.referenceSources [Code C P] (d : RowWhole C P Ty)
     {e : Ev Ty} {fa i : Nat} {ws : List (RPlace Ty)} {p : RPlace Ty} {t : Ty} {name : String}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some b)
@@ -3503,7 +3506,9 @@ theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
     ∃ now x, d.snapshot n = some now ∧
       RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
         d.f.act s.refs p = some x ∧
-      RowEdit.selectionPlaced d.R.tc now (d.R.rootTy d.st.frames now) t x = true := by
+      RowEdit.selectionPlaced d.R.tc now (d.R.rootTy d.st.frames now) t x = true ∧
+      argumentSetSource d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
+        d.f.act s.refs p = true := by
   let s := d.captures d.node.evs.dropLast
   have source := d.event_source_checks (pre := d.node.evs.dropLast) (post := []) (split_last last)
   have check : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames)
@@ -3527,6 +3532,21 @@ theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
     rw [List.getElem?_drop, Nat.add_comm]
     simp only [paramTys, body, Option.map_some, Option.getD_some, List.getElem?_map, ht]
   exact argumentSources_at check hi ty
+
+theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
+    {e : Ev Ty} {fa i : Nat} {ws : List (RPlace Ty)} {p : RPlace Ty} {t : Ty} {name : String}
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some b)
+    (hi : (callActuals e)[i]? = some (.ref p))
+    (ht : b.params[i + callOffset e]? = some (name, t, BindMode.ref)) :
+    let s := d.captures d.node.evs.dropLast
+    let n := argumentStart d.widths d.context s e + (earlierAccesses d.widths d.context s.input (callActuals e) i).length
+    ∃ now x, d.snapshot n = some now ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
+        d.f.act s.refs p = some x ∧
+      RowEdit.selectionPlaced d.R.tc now (d.R.rootTy d.st.frames now) t x = true := by
+  obtain ⟨now, x, snap, source, placed, _⟩ := d.referenceSources last callee body hi ht
+  exact ⟨now, x, snap, source, placed⟩
 
 omit [DecidableEq Ty] in
 /-- The written arguments and offset of an event that calls, in the

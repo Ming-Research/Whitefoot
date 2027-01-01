@@ -2054,7 +2054,7 @@ every argument it consumes (`argSetsApart`) [EFF-5]. -/
 theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
     (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb) {p : RPlace Ty}
     (passed : Arg.ref p ∈ callActuals e) {k : SelectionDep Ty}
-    (dep : k ∈ dependenciesOf (stateBeforeLast d.context d.input d.node.evs) p) {q : RPlace Ty}
+    (dep : k ∈ argumentDependencies d.b (stateBeforeLast d.context d.input d.node.evs) p) {q : RPlace Ty}
     (consumed : (true, q) ∈ e.argPlaces d.context) :
     ∀ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) q,
       overlapsLoc d.context.tc d.context.proves l k.selector = false := by
@@ -2085,7 +2085,7 @@ theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
     | update => exact List.mem_filterMap.mpr ⟨_, passed, rfl⟩
     | _ => simp [Ev.callee] at callee
   intro l hl
-  have apart := sets p reference k (List.mem_append_left _ dep) q
+  have apart := sets p reference k dep q
     (List.mem_append_right _ (List.mem_filterMap.mpr ⟨(true, q), consumed, by simp⟩)) l hl
   exact (Bool.not_eq_true' _).mp apart
 
@@ -2139,41 +2139,20 @@ theorem CheckedCall.argumentKeysLive
   have passed := List.mem_of_getElem? actual
   have origin := h.origin actual typed arg
   have ready := origin.ready good
-  have keys := arg.keys
-  have quiet (empty : pathSelectors d.store d.f.act (fun _ => none) p = []) :
-      selectorRootsLive d.store v = true := by
-    unfold selectorRootsLive
-    rw [keys, empty]
-    rfl
-  cases origin with
-  | own x _ xs _ _ nd =>
-    apply quiet
-    cases xs with
-    | nil => rfl
-    | cons a _ =>
-      cases a with
-      | deref => exact absurd List.mem_cons_self nd
-      | _ => rfl
-  | constant _ _ xs => exact quiet (by cases xs <;> rfl)
-  | holder g _ xs hd hg hv _ _ =>
-    change v.selectors = ((d.store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at keys
-    cases stored : d.store.root? (.binding d.f.act g.name) with
-    | none =>
-      unfold selectorRootsLive
-      rw [keys, stored]
-      rfl
-    | some held =>
-    rw [stored] at keys
-    change v.selectors = held.selectors at keys
-    suffices live : selectorRootsLive d.store held = true by
-      unfold selectorRootsLive at live ⊢
-      rw [keys]
-      exact live
-    by_cases ref : held.sel? = none
-    · cases held with
-      | owned => rfl
-      | ref => simp [Held.sel?] at ref
-      | range => simp [Held.sel?] at ref
+  obtain ⟨_, _, _, loc, _⟩ := arg.location
+  apply List.all_eq_true.mpr
+  intro q hq
+  rcases KeySetCalls.selector_source (args := callActuals e)
+      (st := stateBeforeLast d.context d.input d.node.evs) h.accepted passed arg.keys hq
+      (KeySetCalls.typed_direct typed.referent) ready.1 ready.2 loc with
+      ⟨_, sel⟩ | ⟨g, hg, hv, isRef, ⟨held, stored, inherited⟩, lift⟩
+  · exact sel.backed
+  · have ref : held.sel? ≠ none := by
+      intro none
+      cases held with
+      | owned => cases inherited
+      | ref => cases none
+      | range => cases none
     have span := RowDone.callSpan (d := d) last callee cut
     have held0 : before.root? (.binding d.f.act g.name) = some held :=
       RowDone.referenceBefore (d := d) last callee cut stored ref
@@ -2196,9 +2175,7 @@ theorem CheckedCall.argumentKeysLive
         d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true :=
       d.sharedAtCut shared.1 cut
     obtain ⟨facts, roots⟩ := d.comparisonAt cut
-    apply List.all_eq_true.mpr
-    intro q hq
-    apply span.forward (fun s => selectorBacked (s.get? q) = true) (List.all_eq_true.mp live q hq)
+    apply span.forward (fun s => selectorBacked (s.get? q) = true) (List.all_eq_true.mp live q inherited)
     intro a lo _ backed
     by_cases same : a.before = a.after
     · rw [← same]
@@ -2207,12 +2184,9 @@ theorem CheckedCall.argumentKeysLive
     · exact absurd eq same
     suffices misses : a.access.place.covers q = false from
       (edit.head (by rw [misses]; exact Bool.false_ne_true)).backed backed
-    rcases keyed g hg' hv w.held held0 q hq with entry | selects
+    rcases keyed g hg' hv w.held held0 q inherited with entry | selects
     · exact RowKeySets.entry_apart d.toRowContext.toInput shared.2.2 a writes entry
-    have found := good.holders.lookup hg
-    have holder : holderOf d.context ⟨.binding g.name, .deref :: xs⟩ = some g.name := by
-      simp [holderOf, Body.isRef, hd]
-    obtain ⟨k, hk, _, u, vals, reads⟩ := StateLanding.hasSet_deps holder found selects
+    obtain ⟨k, hk, _, u, vals, reads⟩ := lift _ selects
     have factsAt : RowComparison.Facts d.R.tc d.context.proves u d.m.store before d.f.act :=
       ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext.toInput vals, fun _ _ _ _ ha hx hy =>
         RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext.toInput u before (StatesApart.at_boundary d.toRowContext.toInput cut)) ha (hx.comparedAt roots)
@@ -2984,9 +2958,9 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
     have here : (entryName x.1, w) ∈ bindings := which.elim (fun e => e.symm ▸ one) (fun e => e.symm ▸ two)
     have same : held = w := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup here))
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
-    obtain ⟨w', hm, j, b, _, actual, typed, arg, _⟩ := call.atParam bind hk
+    obtain ⟨w', hm, j, b, offset, actual, typed, arg, _⟩ := call.atParam bind hk
     have same' : w = w' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
-    rw [same, same', arg.keys] at hq
+    rw [same, same'] at hq
     obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
     have passed : b ∈ e.refArgs := by
       have member := List.mem_of_getElem? actual
@@ -3019,9 +2993,37 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
         (RowKeySets.resolved_state (d := d.toRowContext.toInput) (List.dropLast_prefix _)
           (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named))
           (by rw [stEq]; exact loc')) stored entry
-    exact KeySetCalls.argument_missed shared (RowDone.callNoBegin (d := d) last callee) events cut
+    obtain ⟨_, target, _, loc, _⟩ := arg.location
+    refine KeySetCalls.argument_missed (args := callActuals e) (target := target) shared (RowDone.callNoBegin (d := d) last callee) events cut
       passed (KeySetCalls.typed_direct typed.referent) nd (by rw [stEq]; exact valid) (final := d.store)
-      (fun _ _ _ get ref => RowDone.referenceBefore (d := d) last callee cut get ref) sub written within left hy clear hq
+      (fun _ _ _ get ref => RowDone.referenceBefore (d := d) last callee cut get ref) sub written within left hy clear
+      (by rw [stEq]; exact call.accepted) (List.mem_of_getElem? actual) (by rw [stEq]; exact loc)
+      arg.keys hq ?_ (d.sharedAt shared.1 cut)
+    intro keys sel
+    obtain ⟨now, _, snap, _, _, source⟩ :=
+      d.toRowWhole.referenceSources last callee body actual (by rw [← offset]; exact hk)
+    have eval := call.evaluation (d := d) last callee cut j snap
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨n, sp, terminal, slot⟩ := sel.slot
+    simp only [argumentSetSource, terminal, slot, Option.any_some] at source
+    obtain ⟨z, fresh⟩ := Option.isSome_iff_exists.mp source
+    have formed := sel.selected
+    have nd := sel.nd
+    cases hh : holderOf d.context keys with
+    | some name =>
+      obtain ⟨rest, rfl, ref⟩ := RowBinding.holder_shape hh
+      simp only [writtenSteps, hh] at nd
+      exact (eval.through (name := name) law cut ref nd fresh formed).2.1
+    | none =>
+      simp only [writtenSteps, hh] at nd
+      have start : ∃ x, ∀ st, rootSel st d.f.act keys.root = some x := by
+        cases hr : keys.root with
+        | binding name => exact ⟨.one (Place.binding d.f.act name), fun _ => rfl⟩
+        | constant name => exact ⟨.one ⟨.constant name, []⟩, fun _ => rfl⟩
+        | state name => exact absurd hr (sel.root name)
+        | refParam name => exact absurd hr (sel.direct name)
+      obtain ⟨x, root⟩ := start
+      exact (eval.direct (p := keys) law nd root fresh formed).2.1
 
 /-- Part 5c4e: the node induction's witnesses, the running frame's map, the
 tests at two covers of one identity and the call projection. -/

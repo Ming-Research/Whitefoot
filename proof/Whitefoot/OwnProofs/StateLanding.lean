@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.StateOrigins
 public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.HoldingChanges
@@ -1980,13 +1979,14 @@ theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entriesP
 /-- The key set of a direct argument is itself a written operand. -/
 structure DirectSet (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (p keys : RPlace Ty) (q : Place) : Prop where
-  inner : keys ∈ p.innerPlaces c.body
+  slot : ∃ n sp, p.steps.getLast? = some (.keys (.at n)) ∧ c.body.offset? (.at n) = some (keys, sp)
   root : ∀ x, keys.root ≠ .state x
   direct : ∀ x, keys.root ≠ .refParam x
   nd : .deref ∉ (writtenSteps c keys).2
   selected : resolveFormation c val store act [] keys = some (.one q)
   backed : selectorBacked (store.get? q) = true
 
+omit [DecidableEq Ty] in
 theorem selector_cases {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
     {p : RPlace Ty} {ks : List Place} (ok : some ks = argumentSelectors c val store act p) :
     ks = pathSelectors store act (fun _ => none) p ∨
@@ -2008,21 +2008,18 @@ theorem selector_cases {c : Ctx Ty} {val : Valuation} {store : Store} {act : Act
             obtain ⟨root, nd⟩ := Bool.and_eq_true_iff.mp pair
             obtain ⟨set, read, _⟩ := any_witness capture
             obtain ⟨ps, rfl, _⟩ := Prelude.KeySet.ofOwned_parts read
-            refine .inr ⟨keys, q, ⟨?_, ?_, ?_, by simpa using nd, selected, by rw [get]; rfl⟩, Option.some.inj ok⟩
-            · apply List.mem_flatMap.mpr
-              refine ⟨i, List.mem_flatMap.mpr ⟨.keys i, List.mem_of_getLast? last, by simp [StepR.offsets, StepR.syms]⟩, ?_⟩
-              cases i with
+            refine .inr ⟨keys, q, ⟨?_, ?_, ?_, ?_, selected, by rw [get]; rfl⟩, Option.some.inj ok⟩
+            · cases i with
               | header => cases slot
-              | «at» n =>
-                unfold Body.offsetPlaces
-                rw [Body.foldOffset, slot]
-                exact List.mem_cons_self
+              | «at» n => exact ⟨n, sp, last, slot⟩
             · intro x eq
               rw [eq] at root
               cases root
             · intro x eq
               rw [eq] at root
               cases root
+            · intro mem
+              cases List.all_eq_true.mp nd .deref mem
           · cases ok
         · cases ok
       · cases ok
@@ -2325,7 +2322,8 @@ theorem ref_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
 
 theorem direct_valid {c : Ctx Ty} {st : AState Ty} {args : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom c args st []).2 = []) {p keys : RPlace Ty}
-    (mem : Arg.ref p ∈ args) (inner : keys ∈ p.innerPlaces c.body) :
+    (mem : Arg.ref p ∈ args) {val : Valuation} {store : Store} {act : ActId} {q : Place}
+    (direct : DirectSet c val store act p keys q) :
     (holderOf c keys).all (fun r =>
       (st.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
   obtain ⟨xs, ys, hxs⟩ := List.append_of_mem mem
@@ -2340,13 +2338,37 @@ theorem direct_valid {c : Ctx Ty} {st : AState Ty} {args : List (Arg Ty)}
       · cases last
       · assumption
   unfold accessRejection at access
-  have ready := (OffsetReads.checked_source (kw := oneRead) (a := a)
-    (Option.or_eq_none_iff.mp access).2 inner).1
+  obtain ⟨n, sp, terminal, slot⟩ := direct.slot
+  have mem : StepR.keys (.at n) ∈ (writtenSteps c p).2 := by
+    have hs := List.mem_of_getLast? terminal
+    cases through : holderOf c p with
+    | none => simp [writtenSteps, through, hs]
+    | some r =>
+      obtain ⟨_, _, rest, eq⟩ := RowOperands.holder_some through
+      simp only [writtenSteps, through, eq]
+      simpa [eq] using hs
+  have checked : offsetRejection c a (.at n) = none :=
+    List.findSome?_eq_none_iff.mp (Option.or_eq_none_iff.mp access).2 _ mem
+  unfold offsetRejection at checked
+  rw [Body.foldOffset, slot] at checked
+  have placed : placeRejection c a keys = none := by
+    cases h : placeRejection c a keys with
+    | none => rfl
+    | some bad => simp [h] at checked
   cases hh : holderOf c keys with
   | none => rfl
   | some r =>
-    obtain ⟨g, found, valid⟩ := ready.1 r hh
-    exact RowOperands.steps_valid steps r (by simp [found, valid])
+    unfold placeRejection at placed
+    split at placed
+    · cases placed
+    · rw [hh] at placed
+      refine RowOperands.steps_valid steps r ?_
+      cases found : a.holders.find? (·.name == r) with
+      | none => simp [found] at placed
+      | some g =>
+        cases valid : g.invalid with
+        | none => simp [valid]
+        | some why => simp [found, valid] at placed
 
 /-- The values a call or an update passes, read through what its arguments
 match, select only states with an origin. -/
@@ -2387,7 +2409,7 @@ theorem event_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
   have inherited := selector_origin d tin he quiet (nd p mem) (arg_valid d clean mem) (q := q) (o := o)
   rcases selector_cases ok with rfl | ⟨keys, set, direct, rfl⟩
   · exact inherited hq root
-  have valid := direct_valid clean mem direct.inner
+  have valid := direct_valid clean mem direct
   rcases List.mem_append.mp hq with prev | own
   · rcases List.mem_append.mp prev with via | via
     · exact inherited via root

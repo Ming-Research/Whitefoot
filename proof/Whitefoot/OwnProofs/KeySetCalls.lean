@@ -95,6 +95,62 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.2 test
   exact (RowComparison.noPrefix beside).1 q hq z (List.mem_singleton_self _)
 
+/-- A selector is either the set read at the argument or one inherited
+through a valid reference. In the second case retain the association with
+this argument, including selectors inherited from the set operand. -/
+theorem selector_source {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId}
+    {st : AState Ty} {args : List (Arg Ty)} {p : RPlace Ty} {ks : List Place} {q : Place}
+    (clean : (RowEditEvents.argsFrom c args st []).2 = []) (mem : Arg.ref p ∈ args)
+    (ok : some ks = argumentSelectors c val s act p) (key : q ∈ ks)
+    (direct : ∀ x, p.root ≠ .refParam x) (nd : .deref ∉ (writtenSteps c p).2)
+    (valid : (holderOf c p).all (fun r =>
+      (st.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
+    {l : Loc Ty} (target : l ∈ resolve st p) :
+    (∃ keys, StateLanding.DirectSet c val s act p keys q) ∨
+    ∃ g ∈ st.holders, g.invalid = none ∧ c.body.isRef g.name = true ∧
+      (∃ held, s.root? (.binding act g.name) = some held ∧ q ∈ held.selectors) ∧
+      ∀ P : Loc Ty → Prop, HasSet P g.dependencies → HasSet P (argumentDependencies c.body st p) := by
+  have source : ∃ a, q ∈ pathSelectors s act (fun _ => none) a ∧
+      (∀ x, a.root ≠ .refParam x) ∧ .deref ∉ (writtenSteps c a).2 ∧
+      (holderOf c a).all (fun r => (st.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
+      (∀ P : Loc Ty → Prop, HasSet P (dependenciesOf st a) → HasSet P (argumentDependencies c.body st p)) ∨
+      (∃ keys, StateLanding.DirectSet c val s act p keys q) := by
+    have base : ∀ P : Loc Ty → Prop, HasSet P (dependenciesOf st p) → HasSet P (argumentDependencies c.body st p) := by
+      rintro P ⟨k, hk, h⟩
+      exact ⟨k, List.mem_append_left _ hk, h⟩
+    rcases StateLanding.selector_cases ok with rfl | ⟨keys, set, sel, rfl⟩
+    · exact ⟨p, .inl ⟨key, direct, nd, valid, base⟩⟩
+    rcases List.mem_append.mp key with prev | own
+    · rcases List.mem_append.mp prev with via | via
+      · exact ⟨p, .inl ⟨via, direct, nd, valid, base⟩⟩
+      refine ⟨keys, .inl ⟨via, sel.direct, sel.nd, StateLanding.direct_valid clean mem sel, ?_⟩⟩
+      rintro P ⟨k, hk, h⟩
+      obtain ⟨n, sp, last, slot⟩ := sel.slot
+      refine ⟨⟨l, k.selector⟩, ?_, h⟩
+      unfold argumentDependencies
+      simp only [last, slot]
+      apply List.mem_append_right
+      simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+      unfold selectionDependencies
+      exact List.mem_flatMap.mpr ⟨l, target, List.mem_map.mpr ⟨k.selector,
+        List.mem_append_right _ (List.mem_map_of_mem hk), rfl⟩⟩
+    · obtain rfl := List.mem_singleton.mp own
+      exact ⟨p, .inr ⟨keys, sel⟩⟩
+  obtain ⟨a, src⟩ := source
+  rcases src with ⟨via, plain, steps, live, lift⟩ | own
+  · rcases StateLanding.pathSel_cases steps via with ⟨r, hh, ⟨_, look, _⟩ | ⟨_, held, get, hq⟩⟩ | ⟨x, root, _⟩
+    · cases look
+    · rw [hh] at live
+      obtain ⟨g, found, hv⟩ := StateLanding.found_valid live
+      have name : g.name = r := by simpa using List.find?_some found
+      refine .inr ⟨g, List.mem_of_find?_eq_some found, hv, ?_, ⟨held, by rw [name]; exact get, hq⟩,
+        fun P has => lift P (StateLanding.hasSet_deps hh found has)⟩
+      rw [name]
+      obtain ⟨_, _, ref⟩ := RowBinding.holder_shape hh
+      exact ref
+    · exact absurd root (plain x)
+  · exact .inl own
+
 /-- A place a `writes` entry of the callee's row selects at a call covers no
 key set a reference argument of the call brings with it, read in a store that
 holds each reference variable as the boundary before the call does, where it
@@ -115,10 +171,15 @@ theorem argument_missed
     {l : Loc Ty} (hl : l ∈ resolve (d.captures pre).input p) {y : Sel}
     (left : RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l y) {q : Place} (hq : q ∈ y.places)
     (clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false)
-    {z : Place} (key : z ∈ pathSelectors final d.f.act (fun _ => none) a) : q.covers z = false := by
-  rcases StateLanding.pathSel_cases nd key with ⟨r, hh, ⟨keys, look, _⟩ | ⟨_, held, get, hk⟩⟩ | ⟨x, root, _⟩
-  · cases look
-  · have mem : e ∈ d.node.evs := by rw [events]; simp
+    {args : List (Arg Ty)} (clean : (RowEditEvents.argsFrom d.context args (d.captures pre).input []).2 = [])
+    (member : Arg.ref a ∈ args) {target : Loc Ty} (resolved : target ∈ resolve (d.captures pre).input a)
+    {ks : List Place} (ok : some ks = argumentSelectors d.context (d.R.val d.m d.f) final d.f.act a)
+    {z : Place} (key : z ∈ ks)
+    (replay : ∀ keys, StateLanding.DirectSet d.context (d.R.val d.m d.f) final d.f.act a keys z →
+      resolveFormation d.context (d.R.val d.m d.f) s d.f.act [] keys = some (.one z))
+    (targets : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s)
+      d.b d.f.act G (d.captures pre).input = true) : q.covers z = false := by
+    have mem : e ∈ d.node.evs := by rw [events]; simp
     have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
     obtain ⟨_, _, _, _, _, _, recorded, compared, _⟩ := d.reached.1
     have place : p ∈ e.places := by
@@ -134,26 +195,11 @@ theorem argument_missed
         cases eq
         exact List.mem_append_left _ (List.mem_cons_of_mem _ named)
       | _ => cases called
-    rw [hh] at valid
-    obtain ⟨g, found, ok⟩ := StateLanding.found_valid valid
-    have name : g.name = r := by simpa using List.find?_some found
-    obtain ⟨_, _, isRef⟩ := RowBinding.holder_shape hh
-    have ref : held.sel? ≠ none := by
-      intro none
-      cases held with
-      | owned => cases hk
-      | ref => cases none
-      | range => cases none
-    have stored : s.root? (.binding d.f.act g.name) = some held := by
-      rw [name]
-      exact kept r isRef held get ref
     have stEq := (d.toRowRun.capturePositions pre).2.2.1
-    have hl' := hl
-    rw [stEq] at hl'
-    rcases boundaries_keyed d.toRowContext.toInput shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) ok held stored z hk
-      with entry | selected
-    · exact clear z entry
-    · obtain ⟨k, dep, selects⟩ := StateLanding.hasSet_deps hh found selected
+    have apart (k : SelectionDep Ty) (dep : k ∈ argumentDependencies d.b (d.captures pre).input a) :
+        overlapsLoc d.R.tc d.context.proves l k.selector = false := by
+      have hl' := hl
+      rw [stEq] at hl' dep
       unfold refArgsApart at compared
       have check := RowOwners.evs_check _ compared d.body d.atNode
         (Realized.ins_of_stateAt d.body d.state) events
@@ -161,11 +207,36 @@ theorem argument_missed
       have sets := check.1.1
       unfold argSetsApart at sets
       simp only [List.all_eq_true] at sets
-      rw [stEq] at dep
-      have test := sets a passed k (List.mem_append_left _ dep) p
+      have test := sets a passed k dep p
         (List.mem_append_left _ (List.mem_filterMap.mpr ⟨(i, .writes, p), writes, by simp⟩)) l hl'
-      exact dependency_missed events cut place hl left hq selects ((Bool.not_eq_true' _).mp test)
-  · exact absurd root (direct x)
+      exact (Bool.not_eq_true' _).mp test
+    rcases selector_source clean member ok key direct nd valid resolved with
+        ⟨keys, sel⟩ | ⟨g, hg, live, isRef, ⟨held, get, hk⟩, lift⟩
+    · obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context)
+        (RowEdit.prefix_good (d := d.toRowRun) hp) targets sel.nd
+        (StateLanding.direct_valid clean member sel) (replay keys sel)
+      have dep : SelectionDep.mk target r ∈ argumentDependencies d.b (d.captures pre).input a := by
+        obtain ⟨n, sp, last, slot⟩ := sel.slot
+        change d.b.offset? (.at n) = some (keys, sp) at slot
+        unfold argumentDependencies
+        apply List.mem_append_right
+        simp only [last, slot, Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+        unfold selectionDependencies
+        exact List.mem_flatMap.mpr ⟨target, resolved, List.mem_map.mpr ⟨r, List.mem_append_left _ hr, rfl⟩⟩
+      have clear := (RowComparison.compare (d.comparisonAt cut).1 left right).2.2 (apart _ dep)
+      exact (RowComparison.noPrefix clear).1 q hq z (List.mem_singleton_self _)
+    · have ref : held.sel? ≠ none := by
+        intro none
+        cases held with
+        | owned => cases hk
+        | ref => cases none
+        | range => cases none
+      have stored := kept g.name isRef held get ref
+      rcases boundaries_keyed d.toRowContext.toInput shared noBegin pre s prior cut g hg live held stored z hk
+        with entry | selected
+      · exact clear z entry
+      · obtain ⟨k, dep, selects⟩ := lift _ selected
+        exact dependency_missed events cut place hl left hq selects (apart k dep)
 
 /-- A typed reference argument starts at no parameter of the body. -/
 theorem typed_direct {b : Body Ty} {p : RPlace Ty} (typed : argumentReferentTyped b p = true) :

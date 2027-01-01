@@ -437,7 +437,7 @@ theorem argumentSources_noDeref {c : Ctx Ty} {val : Valuation} {entry : Store}
         rcases List.mem_cons.mp m with e | m'
         · have same : p = q := Arg.ref.inj e
           subst same
-          obtain ⟨now, _, typed⟩ := any_witness h.1
+          obtain ⟨now, _, typed⟩ := any_witness h.1.1
           obtain ⟨y, hy, _⟩ := any_witness typed
           exact RowOperands.fresh_noDeref hy
         · exact ih _ _ p h.2 m'

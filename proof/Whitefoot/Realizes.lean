@@ -3638,7 +3638,7 @@ def argumentSelectors (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActI
         match store.get? q with
         | some (.owned v) =>
           if (match keys.root with | .binding _ | .constant _ => true | _ => false) &&
-              !((writtenSteps c keys).2.contains .deref) &&
+              ((writtenSteps c keys).2.all fun | .deref => false | _ => true) &&
               (Prelude.KeySet.ofOwned v).any (fun set => val i == set.capture)
           then some (inherited ++ pathSelectors store act (fun _ => none) keys ++ [q])
           else none
@@ -4414,6 +4414,15 @@ def sourceTyped (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root �
     (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) (t : Ty) : Bool :=
   (RowEdit.fresh c val entry now rt act refs p).any (sourcePlaced c.tc now rt c.body p t)
 
+/-- A direct selection also walks the written KeySet operand at the
+argument cut. The walk checks its parents without reading a temporary. -/
+def argumentSetSource (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty)
+    (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) : Bool :=
+  match p.steps.getLast? with
+  | some (.keys i) => (c.body.offset? i).any fun (keys, _) =>
+      (RowEdit.fresh c val entry now rt act refs keys).isSome
+  | _ => true
+
 /-- Each argument is formed after the accesses of the preceding arguments.
 For an update the target has already been read or taken [OP-12]. -/
 def argumentSources (c : Ctx Ty) (val : Valuation) (entry : Store) (rt : Store → Root → Option Ty)
@@ -4423,7 +4432,8 @@ def argumentSources (c : Ctx Ty) (val : Valuation) (entry : Store) (rt : Store �
   | n, _ :: ts, .own l :: args =>
     argumentSources c val entry rt act before s (n + (leafAccesses (keyWidths val) c s.input l).length) ts args
   | n, t :: ts, .ref p :: args =>
-    (before n).any (fun now => sourceTyped c val entry now (rt now) act s.refs p t) &&
+    ((before n).any (fun now => sourceTyped c val entry now (rt now) act s.refs p t) &&
+      (before n).any (fun now => argumentSetSource c val entry now (rt now) act s.refs p)) &&
       argumentSources c val entry rt act before s (n + (resolveAccesses (keyWidths val) c s.input p).length) ts args
   | _, [], _ :: _ => false
 

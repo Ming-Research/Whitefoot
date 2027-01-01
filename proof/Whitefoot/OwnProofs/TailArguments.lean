@@ -82,32 +82,17 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
   refine call.passed bind (Q := fun v => selectorRootsLive d.store v = true) (fun _ => rfl) ?_
   intro i x p v t mem actual typed arg
   have origin := call.origin actual typed arg
-  have keys := arg.keys
-  have quiet (empty : pathSelectors d.store d.f.act (fun _ => none) p = []) :
-      selectorRootsLive d.store v = true := by
-    unfold selectorRootsLive
-    rw [keys, empty]
-    rfl
-  cases origin with
-  | own x _ xs _ _ nd =>
-    apply quiet
-    cases xs with
-    | nil => rfl
-    | cons a _ =>
-      cases a with
-      | deref => exact absurd List.mem_cons_self nd
-      | _ => rfl
-  | constant _ _ xs => exact quiet (by cases xs <;> rfl)
-  | holder g _ xs hd hg hv _ _ =>
-    change v.selectors = ((d.store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at keys
-    cases stored : d.store.root? (.binding d.f.act g.name) with
-    | none =>
-      unfold selectorRootsLive
-      rw [keys, stored]
-      rfl
-    | some held =>
-    rw [stored] at keys
-    change v.selectors = held.selectors at keys
+  have ready := origin.ready (RowEdit.prefix_good (d := d.toRowRun) hp)
+  have passed := List.mem_of_getElem? actual
+  obtain ⟨_, _, _, loc, _⟩ := arg.location
+  apply List.all_eq_true.mpr
+  intro q hq
+  rcases KeySetCalls.selector_source (args := eargs) (st := (d.captures pre).input)
+      call.accepted passed arg.keys hq
+      (KeySetCalls.typed_direct typed.referent) ready.1 ready.2 loc with
+      ⟨_, sel⟩ | ⟨g, hg, hv, isRef, ⟨held, stored, inherited⟩, lift⟩
+  · exact sel.backed
+  · obtain ⟨_, hd⟩ := RowOperands.isRef_decl isRef
     obtain ⟨w, sel, live⟩ := backed pre before prior hp cut g hg hv
     have same : before.root? (.binding d.f.act g.name) = d.store.root? (.binding d.f.act g.name) := by
       apply agree
@@ -118,15 +103,12 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
     obtain rfl : held = w.held := Option.some.inj (stored.symm.trans (same.symm.trans sel.root))
     obtain ⟨ts, _, targets, _⟩ := arg.location
     have outside := (StackOrder.tail_outside d.toRowWhole ctl (x, v) mem ts targets).2
-    apply List.all_eq_true.mpr
-    intro q hq
     have away := outside_root (List.all_eq_true.mp outside q (List.mem_append_right _ hq))
-    rw [keys] at hq
     have kept : before.get? q = d.store.get? q := by
       unfold Store.get?
       rw [agree q.root fun y _ => away y]
     rw [← kept]
-    exact List.all_eq_true.mp live q hq
+    exact List.all_eq_true.mp live q inherited
 
 /-- Each range a self-tail transfer passes keeps its base and its elements. -/
 theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (String × Held)}

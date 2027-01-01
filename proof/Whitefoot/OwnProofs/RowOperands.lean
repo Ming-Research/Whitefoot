@@ -513,7 +513,7 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store â
     subst ha
     subst ht
     simp only [argumentSources, Bool.and_eq_true] at h
-    simpa using h.1
+    simpa using h.1.1
   | a :: as, t0 :: ts, n, i + 1, p, t, h, ha, ht => by
     simp only [List.getElem?_cons_succ] at ha ht
     cases a with

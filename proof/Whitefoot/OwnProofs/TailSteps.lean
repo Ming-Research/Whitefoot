@@ -324,7 +324,7 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
     obtain ⟨w', hm, j, c, _, actual, typed, arg, _⟩ := call.atParam bind hk
     have same' : w = w' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
-    rw [same, same', arg.keys] at hq
+    rw [same, same'] at hq
     obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
     have passed : c ∈ (Ev.call d.fn eargs ws dest true).refArgs :=
       List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩
@@ -345,9 +345,39 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
       · rintro y ⟨t, own⟩ eq
         obtain ⟨_, rfl⟩ := Root.binding.inj eq
         simp [Body.isRef, own] at isRef
-    exact KeySetCalls.argument_missed shared (no_begin ctl) events cut passed
+    obtain ⟨ts, target, places, loc, _⟩ := arg.location
+    have away := outside_root (List.all_eq_true.mp
+      (StackOrder.tail_outside d.toRowWhole ctl _ hm ts places).2 q (List.mem_append_right _ hq))
+    refine KeySetCalls.argument_missed (args := eargs) shared (no_begin ctl) events cut passed
       (KeySetCalls.typed_direct typed.referent) nd valid (final := d.store) kept
-      (sub := substRow d.b eargs 0) (ws := ws) (by simp [Ev.calledRow, d.body]) written within left hy clear hq
+      (sub := substRow d.b eargs 0) (ws := ws) (by simp [Ev.calledRow, d.body]) written within left hy clear
+      call.accepted (List.mem_of_getElem? actual) loc arg.keys hq ?_ (d.sharedAt shared.1 cut)
+    intro keys sel
+    have formed := sel.selected
+    have start : RowOperands.startSel d.context before d.f.act [] keys =
+        RowOperands.startSel d.context d.store d.f.act [] keys := by
+      unfold RowOperands.startSel
+      cases hh : holderOf d.context keys with
+      | none =>
+        cases hr : keys.root with
+        | binding | constant => rfl
+        | state x => exact absurd hr (sel.root x)
+        | refParam x => exact absurd hr (sel.direct x)
+      | some n =>
+        have ref := (RowOperands.holder_some hh).1
+        have eq := early (.binding d.f.act n) (by
+          rintro y ⟨t, own⟩ he
+          obtain ⟨_, rfl⟩ := Root.binding.inj he
+          simp [Body.isRef, own] at ref)
+        simp only [List.lookup, eq]
+    unfold resolveFormation at formed ⊢
+    rw [RowOperands.resolve_split, start]
+    rw [RowOperands.resolve_split] at formed
+    cases hs : RowOperands.startSel d.context d.store d.f.act [] keys with
+    | none => rw [hs, RowOperands.foldl_none] at formed; cases formed
+    | some z =>
+      rw [hs] at formed
+      exact RowOperands.fold_congr _ z (.one q) sel.nd formed (early q.root fun y _ => away y).symm
 
 /-! ## The frames that wait -/
 
