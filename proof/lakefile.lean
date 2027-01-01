@@ -55,8 +55,12 @@ lean_lib SpecText
 lean_lib RunChecks where
   globs := #[.submodules `RunChecks]
 
--- The reader of the conformance cases that `syntax` and `runs` share.
+-- The reader of the conformance cases that `syntax`, `runs` and `reader` share.
 lean_lib Cases
+
+-- The comparison of a case with the syntactic stages that `syntax` and
+-- `reader` share.
+lean_lib CaseSyntax
 
 -- `lake exe coverage` checks the model's sentence coverage of the
 -- specification; `Whitefoot/coverage.txt` describes it.
@@ -84,3 +88,10 @@ lean_exe runs where
 @[default_target]
 lean_exe «syntax» where
   root := `Syntax
+
+-- `lake exe reader CASE...` judges the named conformance cases, or programs
+-- by their paths, with the reader of source programs and reports each failing
+-- check; `CaseReader.lean` describes it. The check does not run it.
+@[default_target]
+lean_exe reader where
+  root := `CaseReader

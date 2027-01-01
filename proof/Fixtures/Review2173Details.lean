@@ -85,7 +85,7 @@ def compareScope (p : SourceProgram) :=
 
 #guard [true,false].all fun b =>
   let p := generic b
-  checksPass (R p) p && p.records.all record && verdict p == "ok"
+  checksPass (R p) p && p.records.all recordPasses && verdict p == "ok"
 #guard ["u8","i32","f32","Bool"].map concreteCarries == [some 1,some 1,some 0,some 0]
 #guard ask == some (true,0,2,(false,false,none),true,false,some 2)
 #guard [true,false].all fun w =>

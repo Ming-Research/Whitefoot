@@ -805,6 +805,7 @@ import Fixtures.ReadRegions
 import Fixtures.WindowInputs
 import Fixtures.BoundaryWalk
 import Fixtures.ProgramReaderDefs
+import Fixtures.ProgramReports
 import Fixtures.ProgramReader
 import Fixtures.ProgramCorrespondenceDefs
 import Fixtures.ProgramCorrespondence

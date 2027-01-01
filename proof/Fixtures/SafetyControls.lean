@@ -10,6 +10,7 @@ import Whitefoot.FirstCaseProof.Segments
 import Whitefoot.SyntaxProof.Compose
 import Whitefoot.SyntaxProof.LiteralRecord
 import Whitefoot.FirstCaseDivisionStuck
+import Whitefoot.ReadProgram.Checks
 
 /-!
 # Controls of the safety statement
@@ -408,43 +409,6 @@ theorem trusted {σ : StateSetting} {sp : SourceStateParams σ}
     cases taken
 
 /-! ## A reader that accepts too much -/
-
-/-- The rejections of a symbolic code's loop headers, decided over its
-table. -/
-def headersPass {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) : Bool :=
-  c.table.all fun x =>
-    match x.2 with
-    | .header e eacts h =>
-      match stateAt c derives e with
-      | some est => (headerRejection derives h (est.applyAll eacts)
-          ((SymCode.nextInputs c x.1).filterMap fun (p, acts) =>
-            (stateAt c derives p).map (·.applyAll acts))).isNone
-      | none => true
-    | _ => true
-
-theorem headersAccepted {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
-    (h : headersPass c derives = true) : HeadersAccepted σ c derives := by
-  intro q e eacts hd est into state
-  have into : ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q []) = .header e eacts hd := into
-  cases found : c.table.find? (·.1 == q) with
-  | none =>
-    rw [found] at into
-    cases into
-  | some x =>
-    rw [found] at into
-    have kind : x.2 = .header e eacts hd := into
-    have point : x.1 = q := by simpa using List.find?_some found
-    have pass := List.all_eq_true.mp h x (List.mem_of_find?_eq_some found)
-    simp only [kind, state, point, Option.isNone_iff_eq_none] at pass
-    exact pass
-
-/-- Whether the modules' check accepts, as a truth value. -/
-def isAccept : Modules.Verdict → Bool
-  | .accept => true
-  | _ => false
-
-theorem eq_accept {v : Modules.Verdict} (h : isAccept v = true) : v = .accept := by
-  cases v <;> first | rfl | cases h
 
 theorem zeroDivision_modules : isAccept (Modules.check (reader zeroDivisionCode).moduleParams 1
     (fun _ => none) [] (reader zeroDivisionCode).instances (fun _ => false)
