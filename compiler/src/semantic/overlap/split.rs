@@ -882,12 +882,12 @@ impl<'s, 'f> Updates<'s, 'f> {
             CheckedExpression::ContainerMeasure { root, .. } => {
                 self.places.resolve(root.root, &container_steps(root))
             }
-            CheckedExpression::RangeMeasure { root, .. } => self
-                .places
-                .resolve(PlaceRoot::Binding(root.binding), &root.place_path()),
-            CheckedExpression::RangeElementMeasure { place, .. } => self
-                .places
-                .resolve(PlaceRoot::Binding(place.root.binding), &place.place_path()),
+            CheckedExpression::RangeMeasure { root, .. } => {
+                self.places.resolve(root.root, &root.place_path())
+            }
+            CheckedExpression::RangeElementMeasure { place, .. } => {
+                self.places.resolve(place.root.root, &place.place_path())
+            }
             _ => return false,
         };
         !measured.is_empty()

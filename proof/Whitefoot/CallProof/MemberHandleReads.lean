@@ -88,7 +88,7 @@ theorem StoredBy.frozen (h : StoredBy ms j t v q)
 
 theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
     (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (lt : t < p) (made : MadeAt ms t n s x a)
+    (lt : t < p) (acts : ActsAt ms t s)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (V : MemberLaunch c env ms p j st g members cells next v l)
@@ -110,7 +110,7 @@ theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
     rw [eq] at vz
     have len : v.length = y.length := by rw [L.id, V.id]; simp
     exact ne (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
-  have clear := cut.before_other run lt ut made prior distinct (Nat.le_refl u)
+  have clear := cut.before_other run lt ut acts prior distinct (Nat.le_refl u)
   have write : d.writes = true := by simp [Access.writes, kind]
   have named : ¬ OwnRelease (ms u) z d := fun h => by cases kind.symm.trans h.1
   have actual := (history u m (.inl ut) z w d prior write named).2 _ _ _ _ _ _ _ _ V ju free vz
@@ -123,17 +123,19 @@ theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
   simp [Place.overlaps, ov_covers_refl] at impossible
 
 /-- The exact holder under a frozen link points to another object
-of this member. The chain ends in a mutable binding or state. -/
-theorem selection_source
+of this member. The chain ends in a mutable binding or state, or at an object
+that a route keeps, which is this member's as well. -/
+theorem selection_source {kept : ObjId → Prop}
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (V : MemberLaunch c env ms p j st g members cells next v l) (free : ¬ Race (ms j).trace)
     (holders : ∀ i : ObjId, v <+: i.1 → (ms t).liveAt i = true →
       ∀ q, (ms t).heldAt i (.place q) = true → StoredBy ms j t v q)
     {z : Strand SourcePt} {f : Frame SourcePt} {source : Place → Prop} {o : ObjId}
-    (sel : SelectsHandle (ms t).store z f source o)
+    (sel : SelectsHandle kept (ms t).store z f source o)
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → v <+: o.1 →
-      ∃ q, source q ∧ q.root.immutableB = false ∧ (∀ w, q.root ≠ .word w) ∧ ∃ d, q.covers d = true ∧ StoredBy ms j t v d := by
+      (∃ q, source q ∧ q.root.immutableB = false ∧ (∀ w, q.root ≠ .word w) ∧
+        ∃ d, q.covers d = true ∧ StoredBy ms j t v d) ∨ ∃ i, kept i ∧ v <+: i.1 := by
   induction sel with
   | @selected q h i from_ _ get has root =>
     intro live own
@@ -143,18 +145,23 @@ theorem selection_source
     have noWord : ∀ w, q.root ≠ .word w := by
       intro w
       rcases root with ⟨_, _, eq⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> simp
-    exact ⟨q, from_, plain, noWord, d, cov, holders i own live d held⟩
+    exact .inl ⟨q, from_, plain, noWord, d, cov, holders i own live d held⟩
   | @frozen u q h i _ from_ root get has ih =>
     intro live own
     obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
     exact ih (links q u from_ root) ((holders i own live d held).frozen history V free
       ((ov_covers_iff.mp cov).1.trans root))
+  | @field u q h i here _ root get has =>
+    intro live own
+    obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
+    exact .inr ⟨u, here, (holders i own live d held).frozen history V free
+      ((ov_covers_iff.mp cov).1.trans root)⟩
 
 /-- Only the mutable source needs a read witness. At every frozen link,
 the exact handle place determines the owner of the next object. -/
 theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
     (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (lt : t < p) (made : MadeAt ms t n s x a)
+    (lt : t < p) (acts : ActsAt ms t s)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (V : MemberLaunch c env ms p j st g members cells next v l)
@@ -162,16 +169,19 @@ theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
     (holders : ∀ i : ObjId, v <+: i.1 → (ms t).liveAt i = true →
       ∀ q, (ms t).heldAt i (.place q) = true → StoredBy ms j t v q)
     {z : Strand SourcePt} {f : Frame SourcePt} {source : Place → Prop} {o : ObjId}
-    (sel : SelectsHandle (ms t).store z f source o)
+    {kept : ObjId → Prop} (sel : SelectsHandle kept (ms t).store z f source o)
+    (away : ∀ i, kept i → ¬ v <+: i.1)
     (reads : ∀ q, source q → q.root.immutableB = false →
       ∃ b : Access, b.place.covers q = true ∧
         ListedAt view.views (physical c view.views (launchDenotes view)) (ms p) (ms j) g y k b)
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → ¬ v <+: o.1 := by
   intro live own
-  obtain ⟨q, from_, plain, _, d, cov, stored⟩ := selection_source history V free holders sel links live own
+  rcases selection_source history V free holders sel links live own with
+    ⟨q, from_, plain, _, d, cov, stored⟩ | ⟨i, here, below⟩
+  case inr => exact away i here below
   obtain ⟨b, over, read⟩ := reads q from_ plain
-  exact I.holder_apart run cut lt made history L V ne ys free read (ov_covers_trans over cov) stored
+  exact I.holder_apart run cut lt acts history L V ne ys free read (ov_covers_trans over cov) stored
 
 #print axioms MemberInputs.selection_apart
 

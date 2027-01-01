@@ -7343,8 +7343,7 @@ def atChoice (st : Cx) (h : HeaderInfo) (i : Nat) :=
   | _ => false
 #guard [0, 1].all fun i => covers (header cx never joined loop) (atSlot i) (atChoice joined loop i)
 
--- A holder has one location for a root. Another place below the root makes
--- it a known prefix.
+-- Two ordinary locations of the same root join at their common prefix.
 def anywhere : HeaderLoc := { root := "xs", steps := [], cover := true }
 #guard !({ loop with summaries := [("r", [elementOf "xs", anywhere])] }).formedIn joined []
 #guard joinLoc [elementOf "xs"] { root := "xs", steps := [] } == [anywhere]

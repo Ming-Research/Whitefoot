@@ -300,15 +300,14 @@ impl Representation<'_, '_> {
         place: &'p IrPlace,
         state: &State,
     ) -> Result<Option<RangeThrough<'p>>, RewriteFailure> {
-        if let Some((slice, steps)) = self.range_base(place, state)? {
-            return Ok(Some((slice, steps, None)));
+        if Self::selection(&place.steps).is_some() {
+            let mut deferred = self.take_offsets(out, place);
+            let formed = self.formed_below(out, place, state, &mut deferred)?;
+            return Ok(formed.map(|(slice, steps)| (slice, steps, Some(deferred))));
         }
-        if Self::segment_position(place).is_none() {
-            return Ok(None);
-        }
-        let mut deferred = self.take_offsets(out, place);
-        let formed = self.formed_below(out, place, state, &mut deferred)?;
-        Ok(formed.map(|(slice, steps)| (slice, steps, Some(deferred))))
+        Ok(self
+            .range_base(place, state)?
+            .map(|(slice, steps)| (slice, steps, None)))
     }
 
     /// What the run holds whose measure ends `place`, where `place` selects
@@ -319,7 +318,12 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<Option<IrAddressed>, RewriteFailure> {
-        if self.range_base(place, state)?.is_some() {
+        if self.range_base(place, state)?.is_some()
+            || place
+                .steps
+                .iter()
+                .any(|step| matches!(step, IrStep::Range { .. }))
+        {
             return Ok(None);
         }
         // The last selection the place makes, of a run reached through any
@@ -360,20 +364,12 @@ impl Representation<'_, '_> {
         Ok(Some(referent))
     }
 
-    /// Where `place` first selects a segment of a `Segments` run or a page
-    /// of a paged run before its last step, past the range a holder holds.
-    fn segment_position(place: &IrPlace) -> Option<usize> {
-        Self::selection(&place.steps)
-    }
-
-    /// Where `steps` first select a segment or a page before their last step.
+    /// The first selector that supplies a run to a later step.
     fn selection(steps: &[IrStep]) -> Option<usize> {
         let position = steps.iter().position(Self::selects)?;
         (position + 1 < steps.len()).then_some(position)
     }
 
-    /// Whether `step` selects a segment of a `Segments` run, every segment of
-    /// it, or a page of a paged run [REF-4, TYPE-9].
     const fn selects(step: &IrStep) -> bool {
         matches!(
             step,
@@ -382,13 +378,12 @@ impl Representation<'_, '_> {
                 ..
             } | IrStep::All
                 | IrStep::Page(_)
+                | IrStep::Range { .. }
         )
     }
 
-    /// [REF-4, TYPE-9] the segment or page `place` selects before its last
-    /// step, formed where the place is used: the run's address, the
-    /// segment's or page's index, then its descriptor; and the steps below
-    /// it.
+    /// Form the runs a place traverses, leaving the steps relative to its
+    /// innermost run for the consuming read, borrow or write.
     pub(super) fn formed_below<'p>(
         &mut self,
         out: &mut Output,
@@ -396,37 +391,61 @@ impl Representation<'_, '_> {
         state: &State,
         deferred: &mut Deferred,
     ) -> Result<Option<(IrValueId, &'p [IrStep])>, RewriteFailure> {
-        if self.range_base(place, state)?.is_some() {
-            return Ok(None);
-        }
-        let Some(position) = Self::segment_position(place) else {
-            return Ok(None);
-        };
-        let run = IrPlace {
-            base: place.base,
-            steps: place.steps[..position].to_vec(),
-            possible_roots: place.possible_roots.clone(),
-        };
-        let (address, referent, steps) = self.place_base(out, &run, state)?;
-        let (mut segments, mut referent) =
-            self.project_steps(out, address, referent, &steps, deferred)?;
-        let mut position = position;
-        // A selection of a run an element of an earlier one holds is formed
-        // from that element's address.
-        loop {
-            let slice = self.select(out, place.steps[position], segments, referent, deferred)?;
-            let rest = &place.steps[position + 1..];
-            let Some(next) = Self::selection(rest) else {
-                return Ok(Some((slice, rest)));
+        let (mut slice, mut rest) = if let Some((slice, steps)) = self.range_base(place, state)? {
+            if Self::selection(steps).is_none() {
+                return Ok(None);
+            }
+            (slice, steps)
+        } else {
+            let Some(position) = Self::selection(&place.steps) else {
+                return Ok(None);
             };
-            (segments, referent) =
-                self.range_address(out, slice, &rest[..next], deferred, false)?;
-            position += 1 + next;
+            let base = IrPlace {
+                base: place.base,
+                steps: place.steps[..position].to_vec(),
+                possible_roots: place.possible_roots.clone(),
+            };
+            let (address, referent, steps) = self.place_base(out, &base, state)?;
+            let (address, referent) =
+                self.project_steps(out, address, referent, &steps, deferred)?;
+            let selected = self.select(out, place.steps[position], address, referent, deferred)?;
+            (selected, &place.steps[position + 1..])
+        };
+        while let Some(next) = Self::selection(rest) {
+            slice = match (next, rest[next]) {
+                (0, IrStep::Range { start, end }) => {
+                    self.cut_slice(out, slice, start, end, deferred)?
+                }
+                (_, step) => {
+                    let (address, referent) =
+                        self.range_address(out, slice, &rest[..next], deferred, false)?;
+                    self.select(out, step, address, referent, deferred)?
+                }
+            };
+            rest = &rest[next + 1..];
         }
+        Ok(Some((slice, rest)))
+    }
+
+    fn cut_slice(
+        &mut self,
+        out: &mut Output,
+        slice: IrValueId,
+        start: IrValueId,
+        end: IrValueId,
+        deferred: &mut Deferred,
+    ) -> Result<IrValueId, RewriteFailure> {
+        Self::put_offset(out, deferred, start);
+        Self::put_offset(out, deferred, end);
+        self.define(
+            out,
+            self.value_type(slice)?,
+            IrOperation::SliceRange { slice, start, end },
+        )
     }
 
     /// The descriptor of what `step` selects of the run at `segments`, which
-    /// holds `referent`: one segment, every segment, or one page.
+    /// holds `referent`: a range, one segment, every segment, or one page.
     fn select(
         &mut self,
         out: &mut Output,
@@ -435,6 +454,10 @@ impl Representation<'_, '_> {
         referent: IrAddressed,
         deferred: &mut Deferred,
     ) -> Result<IrValueId, RewriteFailure> {
+        if let IrStep::Range { start, end } = step {
+            let (slice, _) = self.run_slice(out, segments, referent)?;
+            return self.cut_slice(out, slice, start, end, deferred);
+        }
         let operation = match (step, referent) {
             (IrStep::Index { offset, .. }, IrAddressed::Segments { .. }) => {
                 Self::put_offset(out, deferred, offset);

@@ -202,8 +202,15 @@ theorem identity_position (read : Reading tc own b pr j heads E I h input) (A : 
   · exfalso
     rw [← parts.2] at later
     obtain ⟨tags, e, rfl, long⟩ := headerSteps_sym rest _ i later
-    obtain ⟨d', hd', rooted, _, short⟩ := identity_source read A mem req hr key
-    obtain rfl := one_location A.ok hr hd' hd (read.distinct ls _ hr d' hd' d hd _ rooted m.root)
+    obtain ⟨d', hd', rooted, named, short⟩ := identity_source read A mem req hr key
+    have root := read.distinct ls _ hr d' hd' d hd _ rooted m.root
+    have number : d.numbered = false := by
+      cases number : d.numbered with
+      | false => rfl
+      | true =>
+        rw [read.numbers ls _ hr d hd number d' hd' root] at named
+        cases named
+    obtain rfl := one_location A.ok hr hd' hd root ((unnumbered named).trans number.symm)
     rw [spine.length] at short
     simp at long
     omega

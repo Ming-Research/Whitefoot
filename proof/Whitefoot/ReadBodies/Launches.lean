@@ -216,7 +216,8 @@ def inMember (r : ReadBodies Ty) (pt : SourcePt) : Option String :=
 
 /-- Where control is after the member a point is of, as the body has it: at
 the next statement of its run, where the starter goes on after the last, or at
-the update of its loop. -/
+the update of its loop. A run that ends the body of a launched loop goes on at
+that loop's update too. -/
 def afterMember (pt : SourcePt) : Option SourcePt := do
   let region ← match pt.caller with
     | some (.call _) => some pt.pos
@@ -230,7 +231,9 @@ def afterMember (pt : SourcePt) : Option SourcePt := do
   let f ← c.base.source.fn? pt.fn
   let next := (stmtContinuation posInfo f region (← followingWith f.body region)).1
   let called := (posInfo f region).any fun pi => callStatement c.base.params c.base.source pi.stmt
-  return { fn := pt.fn, pos := next.1, phase := if next == (region, 1) && !called then runLeavePhase else next.2 }
+  let phase := if next == (region, 1) && !called then runLeavePhase
+    else if next.2 == 3 && c.isLoop pt.fn next.1 then loopLaunchPhase else next.2
+  return { fn := pt.fn, pos := next.1, phase }
 
 /-- The node after the statement of the member a point is of. The next member of
 a run is at its own node, where no other site starts. -/

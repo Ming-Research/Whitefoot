@@ -116,13 +116,20 @@ def FnTy.textList : List FnTy → List String
   | f :: fs => FnTy.text f :: FnTy.textList fs
 end
 
+/-- Split at nonoverlapping double colons from the left, retaining empty
+components. Structural recursion lets the kernel compute host identities. -/
+def pathComponents : List Char → List Char → List String
+  | [], acc => [String.ofList acc.reverse]
+  | ':' :: ':' :: rest, acc => String.ofList acc.reverse :: pathComponents rest []
+  | c :: rest, acc => pathComponents rest (c :: acc)
+
 /-- The declaration a nominal type's identity names, as part L13 names it: a
 host module's declaration in its standard library module. -/
 def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
   | .program m n => .decl m n
   | .prelude n => .prel n
   | .host path =>
-    let cs := (path.splitOn "::").drop 1
+    let cs := (pathComponents path.toList []).drop 1
     .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
 
 /-- The identity a lookup's target names: a prelude declaration, a host

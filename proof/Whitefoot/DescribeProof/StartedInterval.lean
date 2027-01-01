@@ -52,7 +52,7 @@ theorem supplied_outside {next n : Machine SourcePt} {before later : List (Machi
   have eq : fn = fn' := by
     rcases began.how with initial | ⟨_, _, _, _, _, _, _, _, _, begins, _, _, _, lt, _⟩ |
         ⟨_, _, _, _, _, _, _, begins, _, _, _, lt⟩
-    · obtain ⟨_, _, at₀⟩ := began.entry turns initial hi
+    · obtain ⟨_, _, _, at₀⟩ := began.entry turns initial hi
       obtain rfl := Option.some.inj (lookup.symm.trans at₀.fn)
       exact (Option.some_ne_none _ (at₀.body.symm.trans body)).elim
     · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)

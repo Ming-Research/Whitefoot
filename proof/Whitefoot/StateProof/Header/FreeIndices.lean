@@ -95,12 +95,12 @@ theorem arrival_parent {root ev c : String} (hr : E.rootVer root = some ev)
 variable {r : String} {ls : List HeaderLoc}
 
 theorem arrival_choice (hr : (r, ls) ∈ h.summaries) {l : HeaderLoc} (hl : l ∈ ls) :
-    contentIn (evalAll σ (h.atArrival E I a v ix) (headerSummaries E h)) (h.choiceName r l.root) =
-      contentIn (evalAll σ (h.atArrival E I a v iy) (headerSummaries E h)) (h.choiceName r l.root) := by
-  have hx : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+    contentIn (evalAll σ (h.atArrival E I a v ix) (headerSummaries E h)) (h.choiceName r l.root l.numbered) =
+      contentIn (evalAll σ (h.atArrival E I a v iy) (headerSummaries E h)) (h.choiceName r l.root l.numbered) := by
+  have hx : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   obtain ⟨ty, hty⟩ := (A.ok.typed r ls hr).1
   have node := (summariesShape A.ok).choices r ls hr _ hx ty hty
-  have off : h.choiceName r l.root ∉ h.indices := fun mem =>
+  have off : h.choiceName r l.root l.numbered ∉ h.indices := fun mem =>
     (A.ok.apart.index _ mem).2.1 (capture_mem hr hx)
   rw [own_content A.wfS _ node, own_content A.wfS _ node, arrival_own off ix iy]
 
@@ -155,7 +155,7 @@ theorem arrival_reads (hr : (r, ls) ∈ h.summaries) {l : HeaderLoc} (hl : l ∈
             (headerBases_made (wellFormed_iff.1 A.wf) (headerOk_of A.formed)).rooted.projectionOf l.root
           rw [same] at projected
           exact arrival_parent A ix iy hev (Option.mem_toList.1 projected)
-      · have one : y = h.choiceName r l.root := by
+      · have one : y = h.choiceName r l.root l.numbered := by
           simpa [t, HeaderInfo.target, choiceReads] using chosen
         rw [one]
         exact arrival_choice A ix iy hr hl

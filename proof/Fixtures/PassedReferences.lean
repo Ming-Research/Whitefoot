@@ -114,7 +114,7 @@ private def consumedPath (m : Machine SourcePt) (f : Frame SourcePt) (events : L
 /-- Read the boundary from the declaration and the argument paths from
 the executed row. All effects in this fragment name whole parameters. No pair
 depends on comparing the endpoints of two runs. -/
-private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (fn : String)
+private def effectsAt (prm : RowParams) (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (fn : String)
     (args : List (String × Held)) (events : List RowEvent) (arrayProbe : Bool) : Except String (Bool × Bool) := do
   let some decl := src.decls.find? (fun d => d.prod == "fn_decl" && (readFn d).name == fn)
     | throw s!"missing declaration {fn}"
@@ -137,8 +137,11 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
       let base ← pathOf b.toPlace
       return .ref [{ base with steps := base.steps ++ [.range "lo" (if es.isEmpty then "lo" else "hi")] }]
     | _, _ => throw s!"wrong mode of {fn}.{x}"
-  let site : CallSite := { callee := fn, args := actuals }
   let some caller := src.fn? f.point.fn | throw "no caller"
+  let some statement := stmtAt caller.body f.point.pos | throw "no caller statement"
+  let updates := (updateOf prm src statement.stmt).isSome ||
+    (targetUpdateOf? prm src caller.name statement.stmt).isSome
+  let site : CallSite := { callee := fn, args := actuals, updates }
   let self := bnd [] [] caller.waits
   let prog : Prog FTy Clause := { name := caller.name, boundary := self, body := some (callBody site) } ::
     calleesOf [(fn, target)]
@@ -170,7 +173,7 @@ private def passedIn (prm : RowParams) (r : Followed) (change : Change) (arrayPr
     let some strand := k.prev.strand? [] | return []
     let .ok store events (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
     if !info.refs.isEmpty then
-      let found ← effectsAt r.src k.prev f info.callee args events arrayProbe
+      let found ← effectsAt prm r.src k.prev f info.callee args events arrayProbe
       unless found == change.judgments do
         throw s!"{info.callee}: callCheck and coarseCallsOk gave {repr found}"
     let st ← r.stateOf f
@@ -708,7 +711,7 @@ private def writtenSlot (moved : String) : Except String (Bool × Bool × Bool �
     unless pt.fn == "put" do continue
     let some (.ref q ks) := args.lookup "slot" | throw "not one selected place"
     let [a] := (RowEvent.accesses events).filter (·.kind == .consume) | throw "no unique move"
-    let (ok, coarse) ← effectsAt src m f "put" args events false
+    let (ok, coarse) ← effectsAt code.params src m f "put" args events false
     let ended := (Held.ref q ks).endedBy (.consume a.place)
     unless sameHeld (m.store.get? q) (some (.owned (.int 64 false 8))) do throw "wrong initial slot"
     let wrote := ms.any fun n => n.trace.toList.any fun e => match e.kind with

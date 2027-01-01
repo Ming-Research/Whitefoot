@@ -28,13 +28,10 @@ def EmptySuffixes (ls : List HeaderLoc) : Prop := ∀ l ∈ ls, l.suffix = []
 theorem join_empty {ls : List HeaderLoc} (ok : EmptySuffixes ls) (l : HeaderLoc) :
     EmptySuffixes (joinLoc ls l) := by
   intro d hd
-  unfold joinLoc at hd
-  split at hd
-  · obtain ⟨t, ht, eq⟩ := List.mem_map.1 hd
-    split at eq <;> subst d <;> exact ok t ht
-  · rcases List.mem_append.1 hd with old | new
-    · exact ok d old
-    · rw [List.mem_singleton.1 new]
+  rcases joinLoc_from hd with old | rfl | ⟨t, ht, rfl⟩
+  · exact ok d old
+  · rfl
+  · exact ok t ht
 
 theorem join_many (ds : List HeaderLoc) {ls : List HeaderLoc} (ok : EmptySuffixes ls) :
     EmptySuffixes (ds.foldl joinLoc ls) := by

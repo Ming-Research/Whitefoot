@@ -846,7 +846,7 @@ entry. Every activation was begun from the entry's, so no strand steps beside
 it, and what the call passed is the caller's, whose activation no step began. -/
 theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
     EntryCallKeptAt c env prog r e ms (n + 1) := by
-  intro used fn f b at₀
+  intro used fn f b j at₀
   have less : n ≤ n + 1 := Nat.le_succ _
   have G' := G.before less
   have usedn := used_back G.run used (start_allocated G.run less)
@@ -902,13 +902,13 @@ theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e m
     M.chosen x paths arg, l, l', step, ts, res, held, target, through, reads, hw⟩) with
     keeps | ⟨src, y, sty, fr, rest, taken, _, look, _, frames, holds, how⟩
   · rw [← M.cells]
-    exact keeps fn b.entry
+    exact keeps fn j
   exfalso
   have P' : Passing prog r c env ms n 0 (startFrame (P := P) c).act f x u w :=
     { le := Nat.zero_le _
       has := start_has G.run
       known := fun _ _ le began => by
-        obtain ⟨f', b', at'⟩ := began.entry G'.run rfl le
+        obtain ⟨f', b', _, at'⟩ := began.entry G'.run rfl le
         obtain ⟨rfl, _⟩ := at₀.same at'
         exact at₀.fn
       after := fun _ _ _ _ _ => Nat.zero_le _
@@ -950,7 +950,7 @@ theorem ArgumentPrefix.kept (G : ArgumentPrefix prog c r env e ms p)
     (siblings : ∀ n, n < p → SiblingStep prog c r env e ms n) : PathsKept prog c r env e ms p := by
   induction p with
   | zero =>
-    refine ⟨fun _ _ j _ _ _ _ _ _ _ _ _ _ _ lt => absurd lt (Nat.not_lt_zero j), fun _ fn f b at₀ => ?_⟩
+    refine ⟨fun _ _ j _ _ _ _ _ _ _ _ _ _ _ lt => absurd lt (Nat.not_lt_zero j), fun _ fn f b _ at₀ => ?_⟩
     rw [G.run.1]
     obtain ⟨formed, selects⟩ := (G.made fn f b at₀).selects
     refine ⟨formed, fun w cv x u cover root hu => ?_⟩

@@ -44,7 +44,7 @@ def workSite : CallSite := { callee := "work", args := [.ref [named arrayA], .re
 
 /-- `put`: its assignment, its return, the return sink and the normal exit. -/
 def putBody : BodyView String where
-  nodes := [.other, .ret [(.owned, "unit")]]
+  nodes := [.other, .ret [(.owned, "unit")], .other]
   statements := [0, 1]
   entry := 0
   normalExit := 3
@@ -58,7 +58,8 @@ reads what the nested group's members are given and 6 launches them; 7 is the
 call, 8 the assignment beside it and 9 the release of the call's result; 10 is
 the return, 11 the return sink and 12 the normal exit. -/
 def workBody : BodyView String where
-  nodes := [.other, .other, .other, .other, .other, .other, .other, .call putSite 1, .other, .other, .ret [(.owned, "unit")]]
+  nodes := [.other, .other, .other, .other, .other, .other, .other, .call putSite 1, .other, .other, .ret [(.owned, "unit")],
+    .other]
   statements := [0, 7, 8, 10]
   entry := 0
   normalExit := 12
@@ -71,7 +72,7 @@ def workBody : BodyView String where
 and 4 the release of its result; 5 is the return, 6 the return sink and 7 the
 normal exit. -/
 def mainBody : BodyView String where
-  nodes := [.other, .other, .other, .call workSite 1, .other, .ret [(.owned, "u64")]]
+  nodes := [.other, .other, .other, .call workSite 1, .other, .ret [(.owned, "u64")], .other]
   statements := [1, 2, 3, 5]
   entry := 0
   normalExit := 7
@@ -851,22 +852,42 @@ theorem placed_of {n : SourcePt} {fn : String} {l : List Nat}
       exact ⟨x.2, by rw [← h.1], List.contains_iff_mem.mp h.2⟩
   · exact .inr (eq_of_beq h)
 
+/-- Every point of the layout is at a node of its body. -/
+theorem site_within {pt : SourcePt} {fn : String} {i : Nat} (h : real.site pt = some (fn, i)) :
+    i < (bodyOf fn).nodes.length := by
+  obtain ⟨e, mem, _, eq⟩ := of_lookup h
+  have all : (layout.all fun e => decide (e.2.2 < (bodyOf e.2.1).nodes.length)) = true := by decide +kernel
+  have one : e.2.2 < (bodyOf e.2.1).nodes.length := of_decide_eq_true (List.all_eq_true.mp all e mem)
+  rw [eq] at one
+  exact one
+
+theorem at_entry {e : SourcePt} {fn : String} (site : real.site e = some (fn, (bodyOf fn).entry)) :
+    ∃ j, real.site e = some (fn, j) ∧ EntryPath (bodyOf fn) (bodyOf fn).entry j :=
+  ⟨_, site, .here (site_within site)⟩
+
+theorem reached_of {n : SourcePt} {fn : String} {i : Nat}
+    (h : (∃ j, real.site n = some (fn, j) ∧ j ∈ (bodyOf fn).succ i) ∨ real.memberEnd n = some fn) :
+    (∃ j, real.site n = some (fn, j) ∧ ∃ k ∈ (bodyOf fn).succ i, EntryPath (bodyOf fn) k j) ∨
+      real.memberEnd n = some fn :=
+  h.imp (fun ⟨j, site, edge⟩ => ⟨j, site, j, edge, .here (site_within site)⟩) id
+
 theorem structural : ControlCellsStructural termCode prog real := by
-  refine ⟨⟨"main", mainF, mainBody, by kernel_rfl, rfl, by kernel_rfl, by kernel_rfl⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨"main", mainF, mainBody, by kernel_rfl, rfl, by kernel_rfl, 0, by kernel_rfl, .here (by decide +kernel)⟩,
+    ?_, ?_, ?_⟩
   · intro fn f b e hf hb entry
     obtain ⟨_, rfl, _, one⟩ := known hf hb
     rcases one with rfl | rfl | rfl
     · cases (show some _ = some e from entry)
-      kernel_rfl
+      exact at_entry (by kernel_rfl)
     · cases (show some _ = some e from entry)
-      kernel_rfl
+      exact at_entry (by kernel_rfl)
     · cases (show some _ = some e from entry)
-      kernel_rfl
+      exact at_entry (by kernel_rfl)
   · intro pt act fn i f b site hf hb
     obtain ⟨_, rfl, _, _⟩ := known hf hb
     cases spec site with
     | goes _ row =>
-      exact rowEnds_mono (fun ctl fit => ⟨fun n mem => placed_of (Bool.and_eq_true_iff.mp (fit.next n mem)).1,
+      exact rowEnds_mono (fun ctl fit => ⟨fun n mem => reached_of (placed_of (Bool.and_eq_true_iff.mp (fit.next n mem)).1),
         fun n mem => placed_of (Bool.and_eq_true_iff.mp (fit.entries n mem)).2⟩) (fun _ _ => trivial) (row act)
     | keeps kept left freed sink v ret row _ =>
       simp only [Bool.and_eq_true, beq_iff_eq] at ret
@@ -874,7 +895,7 @@ theorem structural : ControlCellsStructural termCode prog real := by
       rw [row act]
       refine .write _ _ _ (.finish _ ⟨fun n mem => ?_, fun n mem => by cases mem⟩)
       obtain rfl := List.mem_singleton.mp mem
-      exact .inl ⟨_, sinkAt, List.contains_iff_mem.mp next⟩
+      exact reached_of (.inl ⟨_, sinkAt, List.contains_iff_mem.mp next⟩)
     | returns v _ row =>
       rw [row act]
       exact .finish _ ⟨fun n mem => (by cases mem), fun n mem => by cases mem⟩
