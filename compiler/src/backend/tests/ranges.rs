@@ -1391,10 +1391,16 @@ fn opaque_u64(value: u64) -> result: u64 pure {
 /// [REF-4, OP-4] A place that selects through a range step reads and writes the
 /// cell the base holds at the range's start plus the subscript, for a field
 /// below the element, a heap array, a constant and a run that moves with a loop.
+/// Exit 12 checks that both nonzero relative offsets use the starts captured
+/// at the borrow even after the endpoint variable is reassigned.
 #[test]
 fn direct_range_places_read_and_write_the_original_storage() {
     let source = br#"struct Row {
   cells: Array<u64, 3>;
+}
+
+struct WideRow {
+  cells: Array<u64, 4>;
 }
 
 const table: Array<u64, 4> =[31_u64, 37_u64, 41_u64, 43_u64];
@@ -1472,6 +1478,16 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   if rows[0_u64].cells[1_u64] != 2_u64 {
     return std::process::exit_status(code: 11_u8);
+  }
+  let wide_cells = array_filled::<u64, 4>(value: 0_u64);
+  let wide_row = WideRow(cells: wide_cells);
+  let wide_rows = array_filled::<WideRow, 3>(value: wide_row);
+  let start = 1_u64;
+  let cell = &wide_rows[start..3_u64][1_u64].cells[start..4_u64][2_u64];
+  set start = 0_u64;
+  set cell^ = 9_u64;
+  if wide_rows[2_u64].cells[3_u64] != 9_u64 {
+    return std::process::exit_status(code: 12_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }
@@ -2159,30 +2175,4 @@ fn irregular_compute_matches_independent_sort_and_graph_oracles() {
             std::fs::remove_dir_all(directory).expect("remove irregular-compute test files");
         }
     }
-}
-
-/// [REF-4, OP-4] One execution distinguishes both nonzero relative offsets
-/// and a borrowed element that outlives the original endpoint values.
-#[test]
-fn nested_element_address_survives_rebinding() {
-    let source = br#"struct Row {
-  cells: Array<u64, 4>;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let cells = array_filled::<u64, 4>(value: 0_u64);
-  let row = Row(cells: cells);
-  let rows = array_filled::<Row, 3>(value: row);
-  let start = 1_u64;
-  let cell = &rows[start..3_u64][1_u64].cells[start..4_u64][2_u64];
-  set start = 0_u64;
-  set cell^ = 9_u64;
-  if rows[2_u64].cells[3_u64] != 9_u64 {
-    return std::process::exit_status(code: 1_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    let output = compile_and_run(&emit_with_overlap(source));
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
