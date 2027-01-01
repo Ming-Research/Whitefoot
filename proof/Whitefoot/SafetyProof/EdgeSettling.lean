@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.ReaderWindows
-public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.SafetyProof.EdgeReleases
 
 /-! # Validity at the last machine or moment of a walk
 
@@ -23,15 +23,10 @@ variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path}
 with a plain point cannot end a walk at that point. -/
 structure BindingCuts (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) (x : String) : Prop where
-  exitMoment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
+  exitOwner : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
     g.readAct = f.readAct → ∀ n earlier h strand store events names rel next,
     CallRow R src ys s g.readAct n earlier h strand store events (.scopeExit names rel next) →
-    ∀ st, R.stateAt src (SPt.of f.point) = some st →
-    Kernel.refValid u.trace (.binding g.readAct x) = true →
-    let gone := names.map (Root.binding g.readAct)
-    let left := R.leftView src n s g strand.reach store events gone rel
-    Kernel.refValid (left.trace.push ⟨[], .scopeEnd (endedIn st g.readAct gone), [], false⟩)
-      (.binding g.readAct x) = true
+    names ≠ [] → h.act = g.readAct
   member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
     ∀ ms, ms <:+ m :: xs → ∀ q b before, R.Walked src s f.readAct ms q b before →
     ∀ a1 args a2 c out,
@@ -49,7 +44,7 @@ def FixedSteps (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     FrameStep.Allocated u act →
     ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b
 
-private theorem fixed_since {env : Env} {start : EntryStart} {received : start.Formed}
+private theorem fixed_extension {env : Env} {start : EntryStart} {received : start.Formed}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (formed : SitesFormed (R.code src))
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
@@ -57,19 +52,19 @@ private theorem fixed_since {env : Env} {start : EntryStart} {received : start.F
     {x : String} (steps : FixedSteps R src m xs s act x)
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     {u : Event} {ys : Path} (sub : u :: ys <:+ m :: xs)
-    (trace : R.Traced src s act (u :: ys) p a inputs)
-    (now : Kernel.refValid m.trace (.binding act x) = true) :
-    Kernel.refValid u.trace (.binding act x) = true := by
+    (trace : R.Traced src s act (u :: ys) p a inputs) :
+    ∃ new : List Kernel.Event, m.trace = u.trace ++ new.toArray ∧
+      ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ .binding act x := by
   induction xs generalizing m with
   | nil =>
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · cases eq
-      exact now
+      exact ⟨[], by simp, by simp⟩
     exact (List.cons_ne_nil _ _ (List.suffix_nil.mp shorter)).elim
   | cons n zs ih =>
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · cases eq
-      exact now
+      exact ⟨[], by simp, by simp⟩
     have prev := noneTaken_suffix (n :: zs) m n zs ex none_ (List.suffix_cons _ _)
     obtain ⟨⟨_, step⟩, earlier⟩ := ex
     have atSource : R.Traced src s act (n :: zs) p a inputs := by
@@ -84,11 +79,31 @@ private theorem fixed_since {env : Env} {start : EntryStart} {received : start.F
       rw [← FrameStep.trace_toList_append] at append
       have roundtrip (t : History) : t.toList.toArray = t := by simp
       simpa only [roundtrip] using congrArg List.toArray append.symm
-    rw [grows] at now
-    have old := (valid_since events n.trace (r := .binding act x)
-      (fun e mem q ts b bind eq => quiet e mem ts b (eq ▸ bind)) now).1
-    exact ih (fun v w rest sub' => steps v w rest (sub'.trans (List.suffix_cons _ _)))
-      earlier prev shorter old
+    obtain ⟨prevEvents, prior, safe⟩ := ih
+      (fun v w rest sub' => steps v w rest (sub'.trans (List.suffix_cons _ _))) earlier prev shorter
+    refine ⟨prevEvents ++ events, ?_, ?_⟩
+    · rw [grows, prior, Array.append_assoc]
+      simp
+    intro e mem q ts b bind eq
+    rcases List.mem_append.mp mem with old | recent
+    · exact safe e old q ts b bind eq
+    exact quiet e recent ts b (eq ▸ bind)
+
+private theorem fixed_since {env : Env} {start : EntryStart} {received : start.Formed}
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {x : String} (steps : FixedSteps R src m xs s act x)
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    {u : Event} {ys : Path} (sub : u :: ys <:+ m :: xs)
+    (trace : R.Traced src s act (u :: ys) p a inputs)
+    (now : Kernel.refValid m.trace (.binding act x) = true) :
+    Kernel.refValid u.trace (.binding act x) = true := by
+  obtain ⟨new, grows, quiet⟩ :=
+    fixed_extension know accepts formed texts once steps ex none_ sub trace
+  rw [grows] at now
+  exact (valid_since new u.trace quiet now).1
 
 /-- The first reading of this trace precedes every ready frame
 reading that activation on the same history. Restrict just the entry,
@@ -177,8 +192,35 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     by_cases exits : ∃ names rel next, c = .scopeExit names rel next
     · obtain ⟨names, rel, next, rfl⟩ := exits
       obtain ⟨rfl, rfl⟩ := what
-      exact cuts.exitMoment u ys sub g ready arrives same n earlier h strand store events
-        names rel next row st state old
+      have own := cuts.exitOwner u ys sub g ready arrives same n earlier h strand store events
+        names rel next row
+      have run := execution_suffix _ u ys ex sub
+      have reach := newest_reached (execution_suffix _ n earlier ex
+        (row.before.trans ((List.suffix_cons u ys).trans sub)))
+      obtain ⟨v, source, within, step, live, changed⟩ :=
+        left_changed run ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
+      have mine : source.concerns = s := by
+        apply Classical.byContradiction
+        intro other
+        exact changed ((StrandSteps.otherKeeps reach step row.running (Ne.symm other)).trans row.running.symm)
+      have turn := MemberStacks.readyStep row.ready step mine live
+      have record := (FrameReach.struct_reaches reach).inv.record
+      obtain ⟨y, _, found, mode, _, due, _, scopes, growth, silent, ends⟩ :=
+        exit_step record row.ready row.running row.row turn
+      have path := ObjectsMade.reaches_between ys u run within
+      have localSteps : FixedSteps R src u ys s f.readAct x :=
+        fun v' w zs under => steps v' w zs (under.trans sub)
+      obtain ⟨new, grows, quiet⟩ := fixed_extension know accepts formed texts once localSteps
+        run (noneTaken_suffix xs m u ys ex none_ sub) within
+        (.later v _ _ _ _ entry)
+      rw [← same] at quiet
+      refine exit_valid (strand := strand) (rel := rel) record growth grows silent quiet ends own ?_
+        st ((R.stateAt src (SPt.of g.point)).elim (names.map (Root.binding g.readAct))
+          (endedIn · g.readAct (names.map (Root.binding g.readAct)))) old
+      intro z hz
+      refine released_before_ready (reach.tail step) path found mode (walk := z.2) ?_ ready grows
+      rw [due]
+      exact List.mem_map.mpr ⟨z, hz, rfl⟩
     by_cases joins : ∃ next, c = .join next
     · obtain ⟨next, rfl⟩ := joins
       obtain ⟨rfl, v, within, rfl⟩ := what

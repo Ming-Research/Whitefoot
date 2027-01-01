@@ -2160,6 +2160,7 @@ public import Whitefoot.SafetyProof.WalkPath
 public import Whitefoot.SafetyProof.EdgeEntries
 public import Whitefoot.SafetyProof.EdgeInstallations
 public import Whitefoot.SafetyProof.EdgeTransfers
+public import Whitefoot.SafetyProof.EdgeReleases
 public import Whitefoot.SafetyProof.EdgeSettling
 public import Whitefoot.SafetyProof.EdgeTracking
 public import Whitefoot.SafetyProof.EdgeFacts
