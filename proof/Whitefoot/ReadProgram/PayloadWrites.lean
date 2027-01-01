@@ -69,30 +69,31 @@ def writtenUses (e : Ev Ty) : List (RPlace Ty) :=
   | .update p f args _ => (Ev.update p f args []).places
   | _ => e.places
 
-/-- Positive evidence only. At a join retain identical histories on
-all incoming paths. A loop head starts afresh. An empty list does not
+/-- Stop at the first witnessed reselection in body order. Subsequent
+events can depend on a holder the rejected formation never created. At a join retain identical histories on
+all incoming paths. A loop head starts afresh. Absence of a witness does not
 establish the presence of a variant fact. -/
-def FunctionInput.payloadWrites {ps : Points} (a : FunctionInput ps) :
-    Option (List PayloadWrite) := do
+def FunctionInput.firstPayloadWrite {ps : Points} (a : FunctionInput ps) :
+    Except String (Option PayloadWrite) := do
   let flow := a.points.flow
   let mut outs : Array (List ArmSelection) := #[]
-  let mut found : List PayloadWrite := []
   for (node, j) in flow.body.nodes.zipIdx do
     let mut arms : List ArmSelection := []
     if (backPreds flow.body j).isEmpty then
       if let first :: rest := preds flow.body j then
-        let prior ← outs[first]?
+        let some prior := outs[first]? | throw s!"missing predecessor {first} of {j}"
         arms := prior.filter fun arm => rest.all fun k => outs[k]?.any (·.contains arm)
     let c : Ctx Ty :=
       { tc := flow.cells, pr := flow.answers, body := flow.body, node := j, counted := countedAt flow.body j }
     for (e, i) in node.evs.zipIdx do
-      let st ← flow.atOccurrence j i
+      let some st := flow.atOccurrence j i | throw s!"missing state at {j}/{i}"
       for arm in arms do
         if let some atWrite := arm.ended then
           if (writtenUses e).any (arm.selectedAgain st) then
-            found := found ++ [PayloadWrite.mk arm.node atWrite (j, i)]
+            return some (PayloadWrite.mk arm.node atWrite (j, i))
       if !arms.isEmpty then
-        let ws ← ReadBodies.eventWrites ps.bodies.prog c st e
+        let some ws := ReadBodies.eventWrites ps.bodies.prog c st e |
+          throw s!"unresolved write at {j}/{i}"
         arms := arms.map (·.after c i ws)
       if let .scopeExit scopes := e then
         arms := arms.filter fun arm => !arm.binders.any scopes.flatten.contains
@@ -102,6 +103,6 @@ def FunctionInput.payloadWrites {ps : Points} (a : FunctionInput ps) :
         if let [.path q] := locs then
           arms := ⟨j, v, .path q, bs.map Prod.fst, none⟩ :: arms
     outs := outs.push arms
-  return found
+  return none
 
 end Kernel.ReadProgram

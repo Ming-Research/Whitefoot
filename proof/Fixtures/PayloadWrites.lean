@@ -23,16 +23,15 @@ private def reselected (text written expectedLine : String) (cascade : Option St
     return lineAt src (← b.siteOf stmt)
   let issues := bodies.flatMap fun a => a.failures.map fun (issue, pt) =>
     (issue.rule, line pt)
-  let some histories := bodies.mapM (fun a => a.payloadWrites.map fun hits =>
-    hits.map fun h => (h.rejection.rule, line (ps.sourcePoint a.number h.write.1),
-      line (ps.sourcePoint a.number h.rejection.node))) |
-    throw (IO.userError "incomplete write projection")
+  let histories ← IO.ofExcept (bodies.mapM fun a => a.firstPayloadWrite.map fun hit =>
+    hit.map fun h => (h.rejection.rule, line (ps.sourcePoint a.number h.write.1),
+      line (ps.sourcePoint a.number h.rejection.node)))
   let expected := match cascade with
     | some useLine => [("REF-1", some expectedLine), ("REF-2", some useLine)]
     | none => []
   let states := refused src
   let unread := unreadSource given src ++ b.unread o (selectedOf b)
-  unless issues == expected && histories.flatten == [("REF-1", some written, some expectedLine)] &&
+  unless issues == expected && histories.filterMap id == [("REF-1", some written, some expectedLine)] &&
       states.isEmpty && unread.isEmpty do
     throw (IO.userError s!"payload: {reprStr histories} {reprStr issues}, {states}, {reprStr unread}")
 
@@ -42,10 +41,10 @@ private def saved (text : String) : IO Unit := do
     s!"unread payload body: {reprStr forms}")
   let ps := r.calls.points
   let inputs := ps.inputs r.built r.outer r.input
-  let some histories := r.built.source.fns.mapM (fun f =>
-      (prepareFunction ps r.built inputs f).bind FunctionInput.payloadWrites) |
+  let some bodies := r.built.source.fns.mapM (prepareFunction ps r.built inputs) |
     throw (IO.userError "incomplete saved-reference analysis")
-  unless histories.flatten.isEmpty do throw (IO.userError "saved payload was selected again")
+  let histories ← IO.ofExcept (bodies.mapM FunctionInput.firstPayloadWrite)
+  unless histories.all Option.isNone do throw (IO.userError "saved payload was selected again")
   letI := r.built.typeSys
   let answers : Nat → Nat → Query Ty → Bool := fun k j q =>
     let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
