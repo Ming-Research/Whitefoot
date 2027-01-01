@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.KnownReferents.SpotActs
 public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
@@ -106,48 +107,87 @@ theorem called_through {caller : String} {dc : DeclaredCall σ} (called : declar
   · next hk => exact absurd hk (no _)
   · rfl
 
-/-- A match through a reference gives each binder a reference to the payload: of
-the place's root, or below the reference that reaches it. -/
-theorem matched_parts {refOf : σ.Ty → Option σ.Ty} (through : scrutineeThrough? e = some p) (is : p.prod = "place") :
-    Gives (matchedOf rd refOf fuel tmp v e) fun m => ∀ name variant field take,
-      m.payload name variant field = some take → MakesPart F take name := by
-  have shape : (dispatchedExpr e).kids = [.node "atom" [p]] := by
+/-- The reference `take` forms for the name `name`, after the acts `A` and any more, is to
+the place `path` below `R`. -/
+def TakesSpot (F : Fixes) (A : List (Act σ)) (take : Act σ) (name R : String) (path : SPath) : Prop :=
+  ∀ mid, SpotMade F (A ++ mid ++ [take]) name R path
+
+/-- A match through a reference whose payload the source finds below a root forms each
+reference to it at that place: of the root, or below the binding the scrutinee was read
+through. -/
+theorem matched_spot {refOf : σ.Ty → Option σ.Ty} {name r b variant field : String} {steps : List Tree}
+    {acts : List (Act σ)} {rp : ReferentPlace} {y : Tok} (scope : rd = RootTypes.scopeReads prm sp src f q)
+    (through : scrutineeThrough? e = some p) (is : p.prod = "place")
+    (S : SourceOf (prm.storage src) f r rp q s p [.payload variant field] y b steps) (off : rp.run = false)
+    (read : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr e) = some (acts, v)) {k : Nat}
+    (most : acts.length - 1 ≤ k) :
+    Gives (matchedOf rd refOf fuel tmp v e) fun m => ∀ binder take, m.payload binder variant field = some take →
+      TakesSpot (sourceFixes prm src sp f) (acts.take k) take binder rp.root rp.path := by
+  subst scope
+  obtain ⟨pk, rfl⟩ := RootTypes.node_of is (by decide)
+  have shape : (dispatchedExpr e).kids = [.node "atom" [.node "place" pk]] := by
     rw [dispatchedExpr, through]
     rfl
+  rw [exprActs, shape] at read
+  change atomActs (RootTypes.scopeReads prm sp src f q) name fuel (.node "atom" [.node "place" pk]) = some (acts, v) at read
+  -- Where the place is reached through a binding, the acts kept start with its read.
+  have first : StartsThrough (RootTypes.scopeReads prm sp src f q) (.node "place" pk) b →
+      ∃ t, acts.take k = .read (v ++ " reference") b [] :: t := by
+    intro starts
+    obtain ⟨same, as, x, eq⟩ := starts.read (prm := prm) (src := src) rfl read
+    rw [eq, List.length_append, List.length_singleton, Nat.add_sub_cancel] at most
+    cases k with
+    | zero => exact absurd most (Nat.not_succ_le_zero _)
+    | succ k =>
+      rw [eq, same]
+      exact ⟨(as ++ [x]).take k, rfl⟩
   unfold matchedOf
   extract_lets byRef place
   have on : byRef = true := by simp [byRef, through]
-  have good : ∀ p, Gives (place p) fun m => ∀ name variant field take,
-      m.payload name variant field = some take → MakesPart F take name := by
-    intro p
+  have good : Gives (place (.node "place" pk)) fun m => ∀ binder take, m.payload binder variant field = some take →
+      TakesSpot (sourceFixes prm src sp f) (acts.take k) take binder rp.root rp.path := by
     simp only [place]
-    refine Formed.gives_bind (Formed.gives_any _) fun ⟨_, at_⟩ _ => ?_
+    refine Formed.gives_bind (fun _ found => found) fun ⟨_, at_⟩ got => ?_
+    obtain ⟨offset, opened, rooted, reached⟩ := S.reached off got
+    have named : ∀ i, SStep.index i ∉ at_.path ++ [.payload variant field] := by
+      intro i mem
+      rcases List.mem_append.1 mem with mem | mem
+      · exact offset i mem
+      · cases List.mem_singleton.1 mem
     dsimp only
     cases hx : at_.through.or (if byRef then some v else none) with
     | none => cases h : at_.through <;> simp [h, on] at hx
-    | some y =>
+    | some ref =>
       cases root : at_.root with
       | none =>
-        refine Formed.gives_some fun name variant field take pay => ?_
+        refine Formed.gives_some fun binder take pay mid => ?_
         unfold Matched.payload at pay
         simp only [on, Bool.not_true, Bool.false_eq_true, ite_false] at pay
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 pay
-        exact .inr (.inl ⟨_, _, _, rfl⟩)
-      | some r =>
-        refine Formed.gives_some fun name variant field take pay => ?_
+        obtain ⟨held, thr⟩ := opened root
+        obtain ⟨is, starts, front, way, path⟩ := reached held thr
+        rw [thr] at hx
+        have same : ref = v ++ " reference" := (Option.some.inj (show some held = some ref from hx)).symm.trans is
+        obtain ⟨t, cut⟩ := first starts
+        rw [same, cut, path]
+        exact way.made (pre := []) (as := t ++ mid) named
+      | some R =>
+        refine Formed.gives_some fun binder take pay mid => ?_
         unfold Matched.payload at pay
         simp only at pay
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 pay
-        exact .inl ⟨_, _, _, rfl⟩
+        obtain ⟨eq, path⟩ := rooted R root
+        rw [eq, path]
+        exact .form named
   split
   · next w p' hk =>
     rw [shape] at hk
     cases hk
   · next p' hk =>
     rw [shape] at hk
-    have same : p' = p := (List.cons.inj (Tree.node.inj (List.cons.inj hk).1).2).1.symm
-    rw [same, ite_eq_left (show (p.prod == "place") = true by rw [is]; rfl)]
-    exact good p
+    have same : p' = .node "place" pk := (List.cons.inj (Tree.node.inj (List.cons.inj hk).1).2).1.symm
+    rw [same, ite_eq_left (show ((Tree.node "place" pk).prod == "place") = true from rfl)]
+    exact good
   · next no => exact absurd shape (no _)
 
 /-- The reference `take` forms for the name `name` is to a payload of what a run has, and

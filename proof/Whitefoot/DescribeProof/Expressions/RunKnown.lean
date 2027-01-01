@@ -302,8 +302,9 @@ theorem known_place (given : OperandPremises env start received m prior s f K fn
         (source_sound H.accepts H.reads H.laws) (source_walks R src H.accepts H.reads H.laws) hf
         (SPt.of f.point) initial _ pre _ transfer ident rfl
       obtain ⟨selected, unknown⟩ := part_reading listed root place
-      have part : PartOf ((R.params src).storage (R.source src)) fn r := selected_part selected off named unknown
-      obtain ⟨_, z, ty, ts, fixed, plain⟩ := good.parts r ver part version
+      have spot : SpotOf ((R.params src).storage (R.source src)) fn r rp.root rp.path :=
+        selected_spot selected off named unknown
+      obtain ⟨z, ty, ts, fixed, plain⟩ := (good.parts r _ _ ver spot version).2.off
       obtain ⟨_, _, _, all⟩ := fixed_targets H.laws wf fixed own version formed
       obtain ⟨t, mem, run⟩ := targets cut v admit covers rb es ks value
       rw [all] at mem

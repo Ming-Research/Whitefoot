@@ -51,10 +51,6 @@ abbrev fixesOf (R : Reader) (prog : SourceProgram) (f : SourceFn) : Fixes :=
 def RunsIn (R : Reader) (prog : SourceProgram) (f : SourceFn) (st : State (R.setting prog)) : Prop :=
   Runs (fixesOf R prog f) (RootTyped (R.params prog) (R.stateParams prog) (R.source prog) f) st
 
-theorem run_no_part (reads : R.Reads prog) (hf : f ∈ (R.source prog).fns) {r : String}
-    (run : (fixesOf R prog f).run r) : ¬ (fixesOf R prog f).part r :=
-  RunOf.no_part reads hf run
-
 /-- Each state on the way through a list of acts of a function has the types of its roots. -/
 theorem list_typed (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
     (hf : f ∈ (R.source prog).fns) {p : SPt} {o : Option (State (R.setting prog))} {acts : List (Act (R.setting prog))}
@@ -70,7 +66,7 @@ theorem list_runs (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Stat
     {st : State (R.setting prog)} (part : PartList R prog f (p, o, acts)) (at_ : o = some st)
     (formed : st.actsFormed acts = true) (walks : Walks (fixesOf R prog f) acts) (wf : WF st)
     (g : Good (fixesOf R prog f) st) (runs : RunsIn R prog f st) : AtParts st acts (RunsIn R prog f) :=
-  walks.runs laws (source_sound accepts reads laws f hf) (fun _ run => run_no_part reads hf run) wf g formed
+  walks.runs laws (source_sound accepts reads laws f hf) wf g formed
     (list_typed accepts reads laws hf part at_ formed) runs
 
 theorem runs_measured {a b : State (R.setting prog)} (laws : StateLaws (R.setting prog)) (m : Measured a b) (wf : WF a)

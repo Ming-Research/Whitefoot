@@ -539,9 +539,11 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
             (matched_ok I input (value_ok reads hf formal pt.pos v)) (w.take _) w.after
           cases found.symm.trans expr
           have place := (RootTypes.back_dispatch reads hf hs back dispatched expr through).1
-          refine ⟨named, matched_parts through place, fun b steps scope from_ inside =>
-            matched_run through place from_ inside (by rw [scope]; rfl) made ?_⟩
-          exact Nat.sub_le_sub_left (Nat.le_trans (List.length_filter_le _ _) (by rw [List.length_drop]; omega)) _
+          have most : ∀ keep : Act σ → Bool,
+              acts.length - 1 ≤ acts.length - ((acts.drop (acts.length - 1)).filter keep).length := fun keep =>
+            Nat.sub_le_sub_left (Nat.le_trans (List.length_filter_le _ _) (by rw [List.length_drop]; omega)) _
+          exact ⟨named, fun scope S off => matched_spot scope through place S off made (most _),
+            fun b steps scope from_ inside => matched_run through place from_ inside (by rw [scope]; rfl) made (most _)⟩
         · exact edges_nil
     · exact edges_nil
   · have back := row.other (by rw [dispatched]; decide)

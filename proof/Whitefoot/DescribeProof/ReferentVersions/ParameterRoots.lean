@@ -126,7 +126,7 @@ theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownRe
     ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st → HasParams F (st.applyAll as) := by
   refine walks.each (motive := fun as => ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st →
     HasParams F (st.applyAll as)) (fun _ _ h => h) (fun a as c ih => ?_) (fun b d as c p ih => ?_)
-    (fun x r v ver as _ ih => ?_) fun before x r v ver as _ ih0 ih => ?_
+    fun before x r v ver as ih0 ih => ?_
   · intro st w formed h
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn st && (st.perform a).actsFormed as) = true from formed)
     exact ih (RootTypes.perform_wf laws w one) rest (calm_params laws w c one h)
@@ -143,11 +143,6 @@ theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownRe
       cases eq
     · obtain ⟨_, _, _, _, rfl, _⟩ := p
       cases eq
-  · intro st w formed h
-    obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1
-      (show ((Act.declare x r v ver).formedIn st && (st.perform (.declare x r v ver)).actsFormed as) = true from formed)
-    refine ih (RootTypes.perform_wf laws w one) rest fun e he x hx => ?_
-    exact perform_some laws w one (fun r eq => by cases eq) (fun n k eq => by cases eq) (h e he x hx)
   · intro st w formed h
     rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
     have first := RootTypes.applyAll_wf laws w formed.1

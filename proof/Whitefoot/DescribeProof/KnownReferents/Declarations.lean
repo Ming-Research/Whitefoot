@@ -142,62 +142,6 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     exact walk.append (.pair clear ⟨x, r, _, ver, rfl, fun _ _ => version, apart,
       .inl ⟨R, ty, rfl, plain, same⟩⟩ .nil)
 
-/-- The last act that evaluates the initializer of a reference to a fixed part gives
-the value it binds: the formation of a reference to a place, or the read of a binding
-of the same kind. -/
-theorem part_acts {F : Fixes} {ak steps : List Tree} {y : Tok} {b : String}
-    (refers : referredPlace? (.node "atom" ak) = some p) (kids : p.kids = .node "pbase" [.leaf y] :: steps)
-    (hb : (scopeAt f q).lookup y.text = some b) (plain : PlainPlace (prm.storage src) p)
-    (copied : ∀ step, steps = [step] → isReferentStep step = true → F.part b)
-    (made : atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v)) :
-    ∃ as a, acts = as ++ [a] ∧ MakesPart F a v := by
-  unfold referredPlace? at refers
-  split at refers
-  · next amp _ hak =>
-    cases refers
-    have hak : ak = [.node "borrow_expr" [amp, p]] := hak
-    subst ak
-    cases fuel with
-    | zero => cases made
-    | succ fuel =>
-      rw [atomActs] at made
-      simp only [Tree.kids, plain.run, plain.entries, show (scopeReads prm sp src f q).descriptorFor p = none by
-        unfold ActReads.descriptorFor; split <;> first | rfl | exact plain.descriptor] at made
-      obtain ⟨⟨before, at_⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨form, formed, made⟩ := Option.bind_eq_some_iff.1 made
-      cases made
-      refine ⟨before, form, rfl, ?_⟩
-      unfold PlaceAt.forming at formed
-      split at formed
-      · cases formed
-        exact .inl ⟨_, _, _, rfl⟩
-      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 formed
-        exact .inr (.inl ⟨_, _, _, rfl⟩)
-  · next base hak =>
-    cases refers
-    have hak : ak = [.node "place" [base]] := hak
-    subst ak
-    obtain ⟨eq, rest⟩ := List.cons.inj (show [base, .node "psuffix" [wordLeaf "^"]] = _ from kids)
-    subst base
-    have part : F.part b := copied _ rest.symm (by first | rfl | decide)
-    let p := Tree.node "place" [.node "pbase" [.leaf y]]
-    cases fuel with
-    | zero => cases made
-    | succ fuel =>
-      change (do
-        let (as, at_) ← placeActs (scopeReads prm sp src f q) name fuel p
-        return (as ++ [← at_.reading name], name)) = some (acts, v) at made
-      cases fuel with
-      | zero => cases made
-      | succ n =>
-        have hk : p.kids = [.node "pbase" [.leaf y]] := rfl
-        rw [placeActs, hk] at made
-        simp only [scopeReads, hb, Option.bind_some] at made
-        cases made
-        exact ⟨[], _, rfl, .inr (.inr ⟨b, rfl, part⟩)⟩
-  · cases refers
-
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
 

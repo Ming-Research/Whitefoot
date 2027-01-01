@@ -6,13 +6,14 @@ public import Whitefoot.DescribeProof.KnownReferents.RunActs
 /-!
 # The bindings that refer to a fixed place (part L8, #2272)
 
-The source search finds one place for some bindings, below no unknown subscript. `PartOf`
-says that the place is below the binding's root and that the way to it forms no run, by a
-range or a descriptor, and `RunOf` that it forms one. `SourceOf` has what the statement
+The source search finds one place for some bindings, below no unknown subscript. `SpotOf`
+gives the root and the path of such a place strictly below the root, where the way to it
+forms no run, by a range or a descriptor; `PartOf` says that there is one, and `RunOf` that
+the way forms a run. `SourceOf` has what the statement
 that introduces such a binding then borrows (`selected_source`): a place whose steps are
 known, through a binding the source finds a place for in the same way. A binding of a part
-borrows a place that ends in no range, no selection of map entries and no descriptor, or
-copies another binding of a part (`SourceOf.plain`, `SourceOf.copied`).
+borrows a place that ends in no range, no selection of map entries and no descriptor
+(`SourceOf.plain`).
 -/
 
 @[expose] public section
@@ -38,10 +39,15 @@ def ownedPath (cells : Tree → Option SelectorCells) (f : SourceFn) (n : Nat) (
 def formedDescriptor (cells : Tree → Option SelectorCells) (p : Tree) (payload : SPath) : Option DescriptorBorrow :=
   if payload.isEmpty = true then descriptorBorrow? cells p else none
 
+/-- The binding `r` refers to the place `path`, which is not empty, below the root `R`, and
+to no run. -/
+def SpotOf (cells : Tree → Option SelectorCells) (f : SourceFn) (r R : String) (path : SPath) : Prop :=
+  ∃ q rp, selectedReferent cells f q r = some rp ∧ rp.run = false ∧ rp.path ≠ [] ∧
+    rp.path.contains (.index "*") = false ∧ rp.root = R ∧ rp.path = path
+
 /-- The binding `r` refers to a fixed place strictly below a root, and to no run. -/
 def PartOf (cells : Tree → Option SelectorCells) (f : SourceFn) (r : String) : Prop :=
-  ∃ q rp, selectedReferent cells f q r = some rp ∧ rp.run = false ∧ rp.path ≠ [] ∧
-    rp.path.contains (.index "*") = false
+  ∃ R path, SpotOf cells f r R path
 
 /-- The binding `r` refers to a fixed place that a run is formed on the way to. -/
 def RunOf (cells : Tree → Option SelectorCells) (f : SourceFn) (r : String) : Prop :=
@@ -68,16 +74,17 @@ theorem selected_parts {rp : ReferentPlace} (h : selectedReferent cells f pos r 
 theorem selected_make {old : ReferentPlace} (hit : referentPlaceAt f pos r = some old) :
     ∃ rp, selectedReferent cells f pos r = some rp ∧
       rp.path = ownedPath cells f ((fnPositions f).length + 1) r old.path ∧
-      rp.run = (old.run || (bindingOwner cells f ((fnPositions f).length + 1) r old.path).isSome) := by
+      rp.run = (old.run || (bindingOwner cells f ((fnPositions f).length + 1) r old.path).isSome) ∧
+      rp.root = old.root := by
   cases made : selectedReferent cells f pos r with
   | none =>
     unfold selectedReferent at made
     rw [hit] at made
     cases made
   | some rp =>
-    obtain ⟨old', hit', path, run, _⟩ := selected_parts made
+    obtain ⟨old', hit', path, run, root, _⟩ := selected_parts made
     cases hit.symm.trans hit'
-    exact ⟨rp, rfl, path, run⟩
+    exact ⟨rp, rfl, path, run, root⟩
 
 /-- A binding of the whole of a root is corrected by no owner, and where the source finds no
 run and no path it finds the whole of one. -/
@@ -88,16 +95,17 @@ theorem selected_whole {rp : ReferentPlace} (h : selectedReferent cells f pos r 
   simp [referentAt, hit, whole, off]
 
 theorem part_place (h : PartOf cells f r) : ∃ q p, referentPlaceAt f q r = some p ∧ p.path ≠ [] := by
-  obtain ⟨q, rp, sel, off, below, _⟩ := h
+  obtain ⟨_, _, q, rp, sel, off, below, _⟩ := h
   obtain ⟨old, hit, _, _, _, same⟩ := selected_parts sel
   obtain rfl := same off
   exact ⟨q, _, hit, below⟩
 
 /-- What the acts read of a binding, where it is no run, no subscript is unknown and the
 acts know no root of it. -/
-theorem selected_part {rp : ReferentPlace} (h : selectedReferent cells f pos r = some rp) (off : rp.run = false)
-    (known : rp.path.contains (.index "*") = false) (nowhere : referentAt f pos r = none) : PartOf cells f r := by
-  refine ⟨pos, rp, h, off, fun whole => ?_, known⟩
+theorem selected_spot {rp : ReferentPlace} (h : selectedReferent cells f pos r = some rp) (off : rp.run = false)
+    (known : rp.path.contains (.index "*") = false) (nowhere : referentAt f pos r = none) :
+    SpotOf cells f r rp.root rp.path := by
+  refine ⟨pos, rp, h, off, fun whole => ?_, known, rfl, rfl⟩
   cases nowhere.symm.trans (selected_whole h off whole)
 
 theorem mapM_mem {α β : Type} {g : α → Option β} : ∀ {l : List α} {r : List β}, l.mapM g = some r →
@@ -381,7 +389,7 @@ theorem part_apart (h : PartOf cells f r) (R : String) : ¬ Points f r R := by
 
 /-- Nor is a binding of a run one of a part, or of the whole of a root. -/
 theorem RunOf.no_part (h : RunOf cells f r) : ¬ PartOf cells f r := by
-  rintro ⟨_, _, sel', off, _⟩
+  rintro ⟨_, _, _, _, sel', off, _⟩
   obtain ⟨_, _, sel, on, _⟩ := h
   cases selected_unique reads hf sel sel'
   rw [off] at on
@@ -414,7 +422,8 @@ end Found
 /-- What introduces a binding `r` the source finds the place `rp` for: the statement `s` at
 `q` borrows the place `p`, or a payload of it, whose steps below the binding `b` are
 known. Where the first of them is the referent of `b`, the source finds a place for that
-too. A run is formed on the way exactly where the statement borrows a descriptor, one of
+too. Where no run is formed on the way, the place is the one the steps lead to from `b`, or
+from the place of its referent. A run is formed on the way exactly where the statement borrows a descriptor, one of
 the steps is a range, or one is formed on the way to the referent of `b`. -/
 structure SourceOf (cells : Tree → Option SelectorCells) (f : SourceFn) (r : String) (rp : ReferentPlace) (q : SPos)
     (s p : Tree) (payload : SPath) (y : Tok) (b : String) (steps : List Tree) : Prop where
@@ -424,17 +433,20 @@ structure SourceOf (cells : Tree → Option SelectorCells) (f : SourceFn) (r : S
   scope : (scopeAt f q).lookup y.text = some b
   known : formedDescriptor cells p payload = none → KnownSteps steps
   base : ∀ a rest, steps = a :: rest → isReferentStep a = true → ∃ rb, selectedReferent cells f q b = some rb ∧
-    rb.path.contains (.index "*") = false ∧ (rp.run = false → rb.run = false) ∧
-    (rest = [] → payload = [] → formedDescriptor cells p payload = none → rb.path = rp.path)
+    rb.path.contains (.index "*") = false ∧ (rp.run = false → rb.run = false)
   on : rp.run = true → (formedDescriptor cells p payload).isSome = true ∨
     (∃ s ∈ steps, hasNode s.kids "range_tail" = true) ∨ ∃ a rest rb, steps = a :: rest ∧ isReferentStep a = true ∧
       selectedReferent cells f q b = some rb ∧ rb.run = true
   off : rp.run = false → formedDescriptor cells p payload = none ∧ ∀ s ∈ steps, hasNode s.kids "range_tail" = false
+  spot : rp.run = false → ∃ sfx, wildPath (if steps.head?.any isReferentStep then steps.drop 1 else steps) = some sfx ∧
+    ((steps.head?.any isReferentStep) = false → rp.root = b ∧ rp.path = sfx ++ payload) ∧
+    ∀ rb, (steps.head?.any isReferentStep) = true → selectedReferent cells f q b = some rb →
+      rp.root = rb.root ∧ rp.path = rb.path ++ (sfx ++ payload)
 
 theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {q0 : SPos} {rp : ReferentPlace}
     (h : selectedReferent cells f q0 r = some rp) (known : rp.path.contains (.index "*") = false)
     (part : rp.path ≠ [] ∨ rp.run = true) : ∃ q s p payload y b steps, SourceOf cells f r rp q s p payload y b steps := by
-  obtain ⟨old, hit, path_, run_, _⟩ := selected_parts h
+  obtain ⟨old, hit, path_, run_, root_, _⟩ := selected_parts h
   have named : SStep.index "*" ∉ rp.path := by simpa using known
   unfold referentPlaceAt at hit
   rw [referentWithin] at hit
@@ -466,6 +478,7 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
       below = (if steps.head?.any isReferentStep then steps.drop 1 else steps) ∧ wildPath below = some sfx ∧
       old.path = front.path ++ sfx ++ payload ∧
       old.run = (front.run || !(below.partition fun s => hasNode s.kids "range_tail").1.isEmpty) ∧
+      old.root = front.root ∧
       ((steps.head?.any isReferentStep) = true →
         referentWithin f (fnPositions f) (fnPositions f).length q b = some front) ∧
       ((steps.head?.any isReferentStep) = false → front = { root := b }) := by
@@ -475,7 +488,7 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
       cases start
       obtain ⟨path, sel, hit⟩ := Option.bind_eq_some_iff.1 hit
       cases hit
-      exact ⟨{ root := b }, [], path, rfl, wild_selected sel, rfl, rfl, fun bad => (by cases bad), fun _ => rfl⟩
+      exact ⟨{ root := b }, [], path, rfl, wild_selected sel, rfl, rfl, rfl, fun bad => (by cases bad), fun _ => rfl⟩
     | cons a rest =>
       dsimp only at hit
       split at hit
@@ -486,7 +499,7 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
         obtain ⟨path, sel, hit⟩ := Option.bind_eq_some_iff.1 hit
         cases hit
         have thr : ((a :: rest).head?.any isReferentStep) = true := ref
-        exact ⟨above, rest, path, by rw [ite_eq_left thr]; rfl, wild_selected sel, rfl, rfl, fun _ => earlier,
+        exact ⟨above, rest, path, by rw [ite_eq_left thr]; rfl, wild_selected sel, rfl, rfl, rfl, fun _ => earlier,
           fun bad => by rw [thr] at bad; cases bad⟩
       · next no =>
         obtain ⟨_, start, hit⟩ := Option.bind_eq_some_iff.1 hit
@@ -494,9 +507,9 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
         obtain ⟨path, sel, hit⟩ := Option.bind_eq_some_iff.1 hit
         cases hit
         have thr : ¬ ((a :: rest).head?.any isReferentStep) = true := no
-        exact ⟨{ root := b }, a :: rest, path, by rw [ite_eq_right thr], wild_selected sel, rfl, rfl,
+        exact ⟨{ root := b }, a :: rest, path, by rw [ite_eq_right thr], wild_selected sel, rfl, rfl, rfl,
           fun yes => absurd yes thr, fun _ => rfl⟩
-  obtain ⟨front, below, sfx, isBelow, sel, oldPath, oldRun, earlier, plain⟩ := built
+  obtain ⟨front, below, sfx, isBelow, sel, oldPath, oldRun, oldRoot, earlier, plain⟩ := built
   have parts := owner_parts (cells := cells) (n := (fnPositions f).length) (front := front.path) source hk hb
     (isBelow ▸ sel)
   rw [← oldPath, ← path_] at parts
@@ -512,21 +525,31 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
   have through : ∀ a rest, steps = a :: rest → isReferentStep a = true →
       ∃ rb, selectedReferent cells f q b = some rb ∧
         rb.path = ((priorOwner cells f (fnPositions f).length steps b front.path).map fun o => o.1.val).getD front.path ∧
-        rb.run = (front.run || (priorOwner cells f (fnPositions f).length steps b front.path).isSome) := by
+        rb.run = (front.run || (priorOwner cells f (fnPositions f).length steps b front.path).isSome) ∧
+        rb.root = front.root := by
     intro a rest eq ref
     have thr : (steps.head?.any isReferentStep) = true := by
       rw [eq]
       exact ref
     have found := earlier thr
-    obtain ⟨rb, chosen, path, run⟩ := selected_make (cells := cells) (within_full (Nat.le_succ _) found)
+    obtain ⟨rb, chosen, path, run, root⟩ := selected_make (cells := cells) (within_full (Nat.le_succ _) found)
     have more := owner_more (cells := cells) reads hf _ _ _ _ front.path found
     unfold ownedPath at path
     rw [more] at path run
     unfold priorOwner
     rw [ite_eq_left thr]
-    exact ⟨rb, chosen, path, run⟩
+    exact ⟨rb, chosen, path, run, root⟩
+  have bare : rp.run = false → formedDescriptor cells p payload = none := by
+    intro off
+    rw [run_] at off
+    have desc := (Bool.or_eq_false_iff.1 (Bool.or_eq_false_iff.1 off).2).2
+    cases d : formedDescriptor cells p payload with
+    | none => rfl
+    | some _ =>
+      rw [d] at desc
+      cases desc
   refine ⟨q, s, p, payload, y, b, steps, hs, from_, hk, hb, fun none_ => ?_, fun a rest eq ref => ?_, fun on => ?_,
-    fun off => ?_⟩
+    fun off => ?_, fun off => ?_⟩
   · have rest := wild_known sel fun mem => named (by rw [ends none_]; simp [mem])
     intro x mem range referent
     refine rest x ?_ range referent
@@ -541,22 +564,14 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
           cases referent
         · exact mem
     · exact mem
-  · obtain ⟨rb, chosen, path, run⟩ := through a rest eq ref
-    refine ⟨rb, chosen, ?_, fun off => ?_, fun last whole none_ => ?_⟩
+  · obtain ⟨rb, chosen, path, run, _⟩ := through a rest eq ref
+    refine ⟨rb, chosen, ?_, fun off => ?_⟩
     · have out : SStep.index "*" ∉ rb.path := fun mem => named (inside _ (path ▸ mem))
       simpa using out
     · rw [run_] at off
       simp only [Bool.or_eq_false_iff] at off
       rw [run, off.1.1, off.2.1]
       rfl
-    · subst last
-      subst whole
-      have empty : below = [] := by
-        rw [isBelow, eq, ite_eq_left (show (([a] : List Tree).head?.any isReferentStep) = true from ref)]
-        rfl
-      rw [empty] at sel
-      have none' : sfx = [] := by simpa [wildPath] using sel.symm
-      rw [ends none_, none', path, List.append_nil, List.append_nil]
   · rw [run_] at on
     have viaBase : front.run = true ∨ (priorOwner cells f (fnPositions f).length steps b front.path).isSome = true →
         ∃ a rest rb, steps = a :: rest ∧ isReferentStep a = true ∧ selectedReferent cells f q b = some rb ∧
@@ -578,7 +593,7 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
           cases thr
         | cons a rest =>
           rw [eq] at thr
-          obtain ⟨rb, chosen, _, run⟩ := through a rest eq thr
+          obtain ⟨rb, chosen, _, run, _⟩ := through a rest eq thr
           refine ⟨a, rest, rb, rfl, thr, chosen, ?_⟩
           rw [run]
           exact Bool.or_eq_true_iff.2 some_
@@ -588,17 +603,10 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
       exact .inr (.inl ⟨x, belongs x mem, yes⟩)
     · exact .inr (.inr (viaBase (.inr on)))
     · exact .inl on
-  · rw [run_] at off
-    obtain ⟨off, owner⟩ := Bool.or_eq_false_iff.1 off
-    have range := ranges_none (Bool.or_eq_false_iff.1 off).2
-    have desc := (Bool.or_eq_false_iff.1 owner).2
-    refine ⟨?_, fun x mem => ?_⟩
-    · cases d : formedDescriptor cells p payload with
-      | none => rfl
-      | some _ =>
-        rw [d] at desc
-        cases desc
-    · cases referent : isReferentStep x with
+  · refine ⟨bare off, fun x mem => ?_⟩
+    rw [run_] at off
+    have range := ranges_none (Bool.or_eq_false_iff.1 (Bool.or_eq_false_iff.1 off).1).2
+    cases referent : isReferentStep x with
       | true =>
         unfold isReferentStep at referent
         split at referent
@@ -619,6 +627,25 @@ theorem selected_source (reads : StateReading src prm sp bound) (hf : f ∈ src.
               cases referent
             · exact mem
         · exact mem
+  · refine ⟨sfx, isBelow ▸ sel, fun direct => ?_, fun rb thr chosen => ?_⟩
+    · have start := plain direct
+      have prior : priorOwner cells f (fnPositions f).length steps b front.path = none := by
+        unfold priorOwner
+        exact ite_eq_right (by rw [direct]; exact Bool.false_ne_true)
+      have empty : front.path = [] := congrArg ReferentPlace.path start
+      have done := congrArg (fun above : SPath => above ++ sfx ++ payload) empty
+      refine ⟨(root_.trans oldRoot).trans (congrArg ReferentPlace.root start), ?_⟩
+      rw [ends (bare off), prior]
+      exact done
+    · cases eq : steps with
+      | nil =>
+        rw [eq] at thr
+        cases thr
+      | cons a rest =>
+        rw [eq] at thr
+        obtain ⟨_, chosen', path, _, root⟩ := through a rest eq thr
+        cases chosen.symm.trans chosen'
+        exact ⟨(root_.trans oldRoot).trans root.symm, by rw [ends (bare off), ← path, List.append_assoc]⟩
 
 /-- The place `p` ends in no range, no selection by a key set and no descriptor. -/
 structure PlainPlace (cells : Tree → Option SelectorCells) (p : Tree) : Prop where
@@ -671,15 +698,6 @@ theorem SourceOf.plain (S : SourceOf cells f r rp q s p payload y b steps) (run 
       · cases placed
   · subst whole
     exact none_
-
-/-- A binding of a part that copies another copies one of a part. -/
-theorem SourceOf.copied (S : SourceOf cells f r rp q s p payload y b steps) (run : rp.run = false) (below : rp.path ≠ [])
-    (whole : payload = []) : ∀ step, steps = [step] → isReferentStep step = true → PartOf cells f b := by
-  intro step eq ref
-  obtain ⟨rb, chosen, known, off, same⟩ := S.base step [] eq ref
-  refine ⟨q, rb, chosen, off run, ?_, known⟩
-  rw [same rfl whole (S.off run).1]
-  exact below
 
 end Source
 

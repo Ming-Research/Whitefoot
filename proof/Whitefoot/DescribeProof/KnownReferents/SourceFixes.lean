@@ -54,7 +54,7 @@ The entry supplies the captures, while the source fixes the points-to relation
 and the names of the versions. -/
 def sourceFixes (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) : Fixes where
   refers := Points f
-  part := PartOf (prm.storage src) f
+  spot := SpotOf (prm.storage src) f
   run := RunOf (prm.storage src) f
   version := Version f
   passed := fun y => y ∈ f.params ∧ Points f y (referentName y)
@@ -170,11 +170,13 @@ theorem source_site {at_ : SPos} {rp : ReferentPlace} (selected : selectedRefere
 
 include reads hf in
 /-- The statement that binds a reference to a part is the one that introduces it. -/
-theorem part_site (part : PartOf (prm.storage src) f r) (site : AtStmt f r q) (hs : stmtAt f.body q = some s) :
-    ∃ rp p payload y b steps, SourceOf (prm.storage src) f r rp q s p payload y b steps ∧ rp.run = false ∧ rp.path ≠ [] := by
-  obtain ⟨_, rp, selected, off, below, known⟩ := part
+theorem spot_site {path : SPath} (spot : SpotOf (prm.storage src) f r R path) (site : AtStmt f r q)
+    (hs : stmtAt f.body q = some s) :
+    ∃ rp p payload y b steps, SourceOf (prm.storage src) f r rp q s p payload y b steps ∧ rp.run = false ∧
+      rp.path ≠ [] ∧ rp.root = R ∧ rp.path = path := by
+  obtain ⟨_, rp, selected, off, below, known, root, is⟩ := spot
   obtain ⟨p, payload, y, b, steps, S⟩ := source_site reads hf selected known (.inl below) site hs
-  exact ⟨rp, p, payload, y, b, steps, S, off, below⟩
+  exact ⟨rp, p, payload, y, b, steps, S, off, below, root, is⟩
 
 include reads hf in
 /-- And so is that of a run. -/
@@ -196,8 +198,8 @@ include reads hf in
 /-- An atomic statement binds references to whole states only. -/
 theorem atomic_whole (site : AtStmt f r q) (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt") :
     ¬ PartOf (prm.storage src) f r := by
-  intro part
-  obtain ⟨_, _, _, _, _, _, S, _⟩ := part_site reads hf part site hs
+  rintro ⟨_, _, spot⟩
+  obtain ⟨_, _, _, _, _, _, S, _⟩ := spot_site reads hf spot site hs
   exact S.not_atomic reads hf is
 
 include reads hf in
@@ -210,7 +212,7 @@ theorem atomic_run (site : AtStmt f r q) (hs : stmtAt f.body q = some s) (is : s
 include reads hf in
 /-- A parameter refers to the whole of what it is passed. -/
 theorem param_whole (mem : r ∈ f.params) : ¬ PartOf (prm.storage src) f r := by
-  rintro ⟨_, _, selected, _, below, known⟩
+  rintro ⟨_, _, _, _, selected, _, below, known, _⟩
   obtain ⟨_, _, _, _, _, _, _, S⟩ := selected_source reads hf selected known (.inl below)
   exact (S.site reads hf).localName reads hf mem
 
@@ -243,7 +245,7 @@ theorem SourceOf.names {rp : ReferentPlace} {p : Tree} {payload : SPath} {y : To
     refine .inr ⟨?_, rb, chosen, on, known⟩
     by_cases whole : rb.path = []
     · exact .inl ⟨rb.root, q, selected_whole chosen on whole⟩
-    · exact .inr ⟨q, rb, chosen, on, whole, known⟩
+    · exact .inr ⟨rb.root, rb.path, q, rb, chosen, on, whole, known, rfl, rfl⟩
 
 include reads hf in
 /-- The place the statement that introduces a binding of a run borrows leads into a run. -/

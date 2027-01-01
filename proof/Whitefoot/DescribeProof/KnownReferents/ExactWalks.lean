@@ -9,7 +9,7 @@ public import Whitefoot.DescribeProof.RootTypes.Evaluated
 The source fixes which bindings refer to a run whose start its own acts keep
 (`Fixes.run`), and `RunMade` has the acts that give such a run. After each part of a list
 of acts the walk admits, the state says of each such binding that it holds an `ExactRun`
-(`WalksFrom.runs`): the run is formed of storage, or divides, slices or copies one the
+(`Walks.runs`): the run is formed of storage, or divides, slices or copies one the
 state already says this of. Such a binding may also hold a reference to the number of the
 entries a selection has (`Count`), since the source finds its place below the same run.
 -/
@@ -22,18 +22,6 @@ namespace Kernel.DescribeProof.KnownReferents
 open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
 
 variable {σ : StateSetting} {F : Fixes} {types : String → σ.Ty → Prop} {st T : State σ}
-
-/-- The target `t` is the number of the entries a reference to selected entries names. -/
-def CountTarget (st : State σ) (t : RefTarget) : Prop :=
-  ∃ parent view, t.capture = .element parent [.field "len"] ∧ (st.tyOf parent).bind σ.referent = some view ∧
-    σ.entriesLength view [.field "len"] = true
-
-/-- The reference value `x` is of the number of entries some selection has. Such a
-reference has the place of a length for its source, and can be neither divided nor
-followed further. -/
-def Count (st : State σ) (x : String) : Prop :=
-  ∃ ts ty, st.node? x = some ⟨x, .val (.ref ts), ty⟩ ∧ ts ≠ [] ∧ σ.referent ty = some (σ.int 64 false) ∧
-    ∀ t ∈ ts, CountTarget st t
 
 /-- The reference value `x` is of a run whose start is a fixed place, or of the number of
 entries of a selection. -/
@@ -48,13 +36,6 @@ def RunName (F : Fixes) (types : String → σ.Ty → Prop) (st : State σ) (v :
 such a value. -/
 def Runs (F : Fixes) (types : String → σ.Ty → Prop) (st : State σ) : Prop :=
   ∀ r ver, F.run r → st.rootVer r = some ver → ∃ x ty ts, FixedValue st ver x ty ts ∧ RunValue F types st x
-
-theorem Count.kept (k : NodesKept st T) {x : String} (h : Count st x) : Count T x := by
-  obtain ⟨ts, ty, node, nonempty, number, each⟩ := h
-  refine ⟨ts, ty, k _ _ node, nonempty, number, fun t mem => ?_⟩
-  obtain ⟨parent, view, capture, typed, counts⟩ := each t mem
-  obtain ⟨u, ofType, refers⟩ := Option.bind_eq_some_iff.1 typed
-  exact ⟨parent, view, capture, by rw [k.tyOf _ ofType]; exact refers, counts⟩
 
 theorem RunValue.kept (k : NodesKept st T) {x : String} (h : RunValue F types st x) : RunValue F types T x :=
   h.imp (fun ⟨root, path, exact_⟩ => ⟨root, path, exact_.kept k⟩) (·.kept k)
@@ -179,7 +160,8 @@ theorem read_start (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Good F 
         exact formal_exact node atRoot whole capture (by
           unfold Fixes.passedRun
           rw [known, Option.bind_some, mode, Option.map_some, is])
-  · exact .inl (makes_off laws S wf g (.inr (.inr ⟨y, rfl, part⟩)) formed)
+  · obtain ⟨_, _, spot⟩ := part
+    exact .inl (read_spot laws S wf g spot formed).off
 
 theorem OffRuns.divides (wf : WF st) {name len root x lo hi : String} {path : SPath} {ty : σ.Ty} {mode : RangeMode}
     {e : Term} (off : OffRuns st x)
@@ -195,13 +177,6 @@ theorem OffRuns.divides (wf : WF st) {name len root x lo hi : String} {path : SP
   unfold Capture.isRun at no
   rw [one.1.1.2] at no
   cases no
-
-theorem Count.off {x : String} (h : Count st (st.canon x)) : OffRuns st x := by
-  obtain ⟨ts, ty, node, nonempty, _, each⟩ := h
-  refine ⟨_, ty, ts, rfl, node, nonempty, fun t mem => ?_⟩
-  obtain ⟨_, _, capture, _⟩ := each t mem
-  rw [capture]
-  rfl
 
 /-- A named run that an act divides at a place below a root starts at that place. -/
 theorem RunName.divided (wf : WF st) {name len root y lo hi : String} {path : SPath} {ty : σ.Ty} {mode : RangeMode}
@@ -275,93 +250,11 @@ the number of the entries. -/
 theorem part_exact (laws : StateLaws σ) (wf : WF st) {name x : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.refPart name x path ty).formedIn st = true) (off : State.startsAtOffset path = false)
     (h : RunName F types st x) : RunName F types (st.perform (.refPart name x path ty)) name := by
-  have keeps := RootTypes.keeps_act laws wf formed
-  have source := (FixedSource.part formed).1
-  obtain ⟨ts, tx, node, nonempty⟩ := RunValue.node h
-  have targets := named_targets wf node
-  simp only [Act.formedIn, Bool.and_eq_true] at formed
-  have all := formed.2
-  rw [targets] at all
-  have counts : ∀ {view : σ.Ty} {p : SPath}, σ.entriesLength view p = true → p = [.field "len"] := fun h => by
-    unfold StateSetting.entriesLength at h
-    exact eq_of_beq (Bool.and_eq_true_iff.1 h).2
-  have number : ∀ {parent : String} {view : σ.Ty} {part : RefTarget}, part.capture = .element parent [.field "len"] →
-      (st.tyOf parent).bind σ.referent = some view → σ.entriesLength view [.field "len"] = true →
-      st.placeFormed part ty = true → σ.referent ty = some (σ.int 64 false) := by
-    intro parent view part capture typed counts formed
-    unfold State.placeFormed State.placeTy at formed
-    rw [capture] at formed
-    simp only [typed, Option.bind_some, counts, eq_self, ite_true, Bool.and_eq_true, Option.any_some] at formed
-    obtain ⟨u, refers, same⟩ := (Option.any_eq_true _ _).1 formed.2
-    rw [refers, laws.same_ty _ _ same]
-  -- Each target read below `x` is the number of entries of a run.
-  have each : ∀ t ∈ ts, ∃ parent view, (st.tyOf parent).bind σ.referent = some view ∧
-      σ.entriesLength view [.field "len"] = true ∧ σ.referent ty = some (σ.int 64 false) ∧
-      ∀ u, st.partTarget (st.canon x) (path.canonical st.canon) t = some u →
-        u.capture = .element parent [.field "len"] := by
-    intro t mem
-    obtain ⟨starts, one⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 all t mem)
-    obtain ⟨part, made, placed⟩ := (Option.any_eq_true _ _).1 one
-    rcases h with ⟨root, steps, exact_⟩ | ⟨ts', ty', node', _, _, count⟩
-    · obtain ⟨ts', ty', node', _, runs⟩ := exact_.value
-      cases node.symm.trans node'
-      have run := (runs t mem).isRun
-      have unheld : st.offsetHeld t path = false := by
-        unfold State.offsetHeld
-        rw [off]
-        rfl
-      rw [run, unheld] at starts
-      obtain ⟨view, typed, len⟩ := (Option.any_eq_true _ _).1
-        (show ((st.tyOf (st.canon x)).bind σ.referent).any (fun ty => σ.entriesLength ty path) = true by simpa using starts)
-      obtain rfl := counts len
-      have shape : ∀ q : SPath, ∀ u, st.partTarget (st.canon x) q t = some u → u.capture = .element (st.canon x) q := by
-        intro q u eq
-        unfold State.partTarget at eq
-        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
-        cases kind : t.capture <;> rw [kind] at run <;> first | rfl | cases run
-      exact ⟨st.canon x, view, typed, len,
-        number (shape _ _ made) typed len placed, shape _⟩
-    · cases node.symm.trans node'
-      obtain ⟨parent, view, capture, typed, len⟩ := count t mem
-      have shape : ∀ q : SPath, ∀ u, st.partTarget (st.canon x) q t = some u →
-          u.capture = .element parent ([.field "len"] ++ q) := by
-        intro q u eq
-        unfold State.partTarget at eq
-        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
-        rw [capture] <;> rfl
-      have last : path = [] := by
-        cases path with
-        | nil => rfl
-        | cons s rest =>
-          exfalso
-          have capture := shape _ _ made
-          unfold State.placeFormed State.placeTy at placed
-          rw [capture] at placed
-          have no : σ.entriesLength view ([.field "len"] ++ s :: rest) = false := by
-            cases yes : σ.entriesLength view ([.field "len"] ++ s :: rest) with
-            | false => rfl
-            | true => cases counts yes
-          obtain ⟨el, entries⟩ : ∃ el, σ.entryElement view = some el := by
-            unfold StateSetting.entriesLength at len
-            exact Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 len).1).1
-          have none_ : pathTy σ view ([.field "len"] ++ s :: rest) = none := by
-            show (σ.field view "len").bind _ = none
-            rw [laws.entries_no_field _ _ _ entries]
-            rfl
-          simp only [typed, Option.bind_some, no, Bool.false_eq_true, ite_false, none_, Option.any_none, Bool.and_false]
-            at placed
-      subst last
-      exact ⟨parent, view, typed, len,
-        number (shape [] _ made) typed len placed, shape []⟩
-  refine .inr ⟨_, ty, by rw [source.canon]; exact source.node, source.nonempty, ?_, fun u mem => ?_⟩
-  · obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
-    obtain ⟨_, _, _, _, is, _⟩ := each t mem
-    exact is
-  · obtain ⟨t, inside, made⟩ := List.mem_filterMap.1 mem
-    rw [targets] at inside
-    obtain ⟨parent, view, typed, len, _, shape⟩ := each t inside
-    obtain ⟨v, ofType, refers⟩ := Option.bind_eq_some_iff.1 typed
-    exact ⟨parent, view, shape u made, by rw [keeps.nodes.tyOf _ ofType]; exact refers, len⟩
+  refine .inr (number_below laws wf ?_ off formed)
+  rcases h with ⟨_, _, exact_⟩ | ⟨ts, tx, node, nonempty, _, each⟩
+  · obtain ⟨ts, tx, node, nonempty, runs⟩ := exact_.value
+    exact ⟨_, tx, ts, rfl, node, nonempty, fun t mem => Or.inl (runs t mem).isRun⟩
+  · exact ⟨_, tx, ts, rfl, node, nonempty, fun t mem => Or.inr (each t mem)⟩
 
 /-- What holds after each part of a list of acts. -/
 def AtParts (st : State σ) (as : List (Act σ)) (P : State σ → Prop) : Prop :=
@@ -446,29 +339,26 @@ theorem RunMade.exact_ (laws : StateLaws σ) (S : F.Sound) {as : List (Act σ)} 
     exact part_exact laws (RootTypes.applyAll_wf laws wf f1) (RootTypes.formed_one f2) off
       (ih wf f1 good.left runs.left typed.left)
 
-/-- After each part of such a list each binding of a run holds an exact one. `apart` says
-that no binding is of a run and of a fixed part. -/
-theorem WalksFrom.runs (laws : StateLaws σ) (S : F.Sound) (apart : ∀ r, F.run r → ¬ F.part r)
-    {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) :
-    ∀ {st : State σ}, WF st → Good F st → (∀ v, ok v → OffRuns st v) → st.actsFormed as = true →
+/-- After each part of such a list each binding of a run holds an exact one. -/
+theorem Walks.runs (laws : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) :
+    ∀ {st : State σ}, WF st → Good F st → st.actsFormed as = true →
       AtParts st as (RootTypes.Typed types) → Runs F types st → AtParts st as (Runs F types) := by
   induction h with
   | nil =>
-    intro st _ _ _ _ _ h pre post eq
+    intro st _ _ _ _ h pre post eq
     cases (List.append_eq_nil_iff.1 eq.symm).1
     exact h
-  | @calm ok a as calm _ ih =>
-    intro st wf g given formed typed h pre post eq
+  | @calm a as calm _ ih =>
+    intro st wf g formed typed h pre post eq
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn st && (st.perform a).actsFormed as) = true from formed)
     cases pre with
     | nil => exact h
     | cons b pre =>
       obtain ⟨rfl, rest⟩ := List.cons.inj eq
       exact ih (RootTypes.perform_wf laws wf h1) (calm_good laws S wf g calm h1)
-        (fun v old => old.elim (fun makes => makes_off laws S wf g makes h1) fun old => (given v old).act laws wf h1)
         h2 (AtParts.right (as := [a]) typed) (calm_runs laws wf g h calm h1) pre post rest
-  | @pair ok b d as calm pair _ ih =>
-    intro st wf g given formed typed h pre post eq
+  | @pair b d as calm pair _ ih =>
+    intro st wf g formed typed h pre post eq
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
       (show (b.formedIn st && (st.perform b).actsFormed (d :: as)) = true from formed)
     obtain ⟨h2, h3⟩ := Bool.and_eq_true_iff.1
@@ -486,42 +376,25 @@ theorem WalksFrom.runs (laws : StateLaws σ) (S : F.Sound) (apart : ∀ r, F.run
       | nil => exact r1
       | cons d' pre =>
         obtain ⟨rfl, last⟩ := List.cons.inj rest
-        exact ih (RootTypes.perform_wf laws w1 h2) (pair_good laws S wf g calm pair h1 h2)
-          (fun v h => (h.elim (fun makes => makes_off laws S wf g makes h1) fun old =>
-            (given v old).act laws wf h1).act laws w1 h2) h3
+        exact ih (RootTypes.perform_wf laws w1 h2) (pair_good laws S wf g calm pair h1 h2) h3
           (AtParts.right (as := [b, d]) typed) r2 pre post last
-  | @part ok x r v ver as part version off made _ ih =>
-    intro st wf g given formed typed h pre post eq
-    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
-      (show ((Act.declare x r v ver).formedIn st && (st.perform (.declare x r v ver)).actsFormed as) = true from formed)
-    cases pre with
-    | nil => exact h
-    | cons b pre =>
-      obtain ⟨rfl, rest⟩ := List.cons.inj eq
-      exact ih (RootTypes.perform_wf laws wf h1) (part_good laws wf g version off (given v made) h1)
-        (fun v old => (given v old).act laws wf h1) h2 (AtParts.right (as := [.declare x r v ver]) typed)
-        (declare_runs laws wf h h1 fun run => absurd part (apart r run)) pre post rest
-  | @run ok x r v ver before as first run version off part made _ ih0 ih =>
-    intro st wf g given formed typed h pre post eq
+  | @bound before d as first made _ ih0 ih =>
+    obtain ⟨x, r, v, ver, rfl, version, off, spots, ran⟩ := made
+    intro st wf g formed typed h pre post eq
     obtain ⟨h0, formed⟩ := RootTypes.formed_append formed
-    have before_ := ih0 wf g given h0 typed.left h
+    have before_ := ih0 wf g h0 typed.left h
     rcases cut_around eq with ⟨rest, eq⟩ | ⟨more, rfl, last⟩
     · exact before_ pre rest eq
-    have good := first.good laws S wf g given h0
+    have good := first.good laws S wf g h0
     obtain ⟨w1, g1⟩ := good before [] (List.append_nil _).symm
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
       (show ((Act.declare x r v ver).formedIn (st.applyAll before) &&
         ((st.applyAll before).perform (.declare x r v ver)).actsFormed as) = true from formed)
-    have value := made.exact_ laws S wf h0 (fun pre post eq => (good pre post eq).2) before_ typed.left
+    have value := fun (run : F.run r) => (ran run).exact_ laws S wf h0 (fun pre post eq => (good pre post eq).2) before_ typed.left
     rw [RootTypes.applyAll_append]
-    exact ih (RootTypes.perform_wf laws w1 h1) (run_good laws w1 g1 version off part h1)
-      (fun v h => (h.elim (made_off laws S good h0) fun old => (given v old).acts laws wf h0).act laws w1 h1) h2
-      (AtParts.right (as := [.declare x r v ver]) typed.right) (declare_runs laws w1 before_.all h1 fun _ => value)
+    exact ih (RootTypes.perform_wf laws w1 h1) (bound_good laws w1 g1 version off
+      (fun R path spot => (spots R path spot).held laws S good h0) h1) h2
+      (AtParts.right (as := [.declare x r v ver]) typed.right) (declare_runs laws w1 before_.all h1 value)
       more post last
-
-theorem Walks.runs (laws : StateLaws σ) (S : F.Sound) (apart : ∀ r, F.run r → ¬ F.part r) {as : List (Act σ)}
-    (h : Walks F as) (wf : WF st) (g : Good F st) (formed : st.actsFormed as = true)
-    (typed : AtParts st as (RootTypes.Typed types)) (runs : Runs F types st) : AtParts st as (Runs F types) :=
-  WalksFrom.runs laws S apart h wf g (fun _ => False.elim) formed typed runs
 
 end Kernel.DescribeProof.KnownReferents

@@ -57,6 +57,29 @@ theorem step_plain {s : Tree} {st : SStep} (h : StepAs s st) :
         split at wild <;> cases wild
     · cases one
 
+/-- Known steps give the path of the acts that take them one by one. -/
+theorem steps_wild : ∀ {steps : List Tree} {path : SPath}, StepsAs steps path → KnownSteps steps →
+    wildPath steps = some path
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => False.elim h
+  | _ :: _, [], h, _ => False.elim h
+  | s :: rest, st :: path, h, known => by
+    obtain ⟨one, more⟩ := h
+    have later := steps_wild more fun x mem => known x (List.mem_cons_of_mem _ mem)
+    have plain := step_plain one
+    have here : wildStep s = some st := by
+      cases st with
+      | field _ | payload _ _ => exact one.2.2
+      | index i =>
+        obtain ⟨step, wild, no⟩ := known s List.mem_cons_self plain.1 plain.2
+        obtain ⟨_, _, star, _⟩ := one
+        exact absurd (Option.some.inj (wild.symm.trans star)) no
+    unfold wildPath at later ⊢
+    have kept : (s :: rest).filter (fun s => !hasNode s.kids "range_tail") =
+        s :: rest.filter fun s => !hasNode s.kids "range_tail" := by
+      rw [List.filter_cons, plain.1] <;> rfl
+    rw [kept, List.mapM_cons, here, later] <;> rfl
+
 /-- The steps the acts take one by one are no range and no referent, and a path of known
 steps has no offset. -/
 theorem steps_plain {name : String} {fuel j : Nat} {steps : List Tree} {as : List (Act σ)} {path : SPath}
@@ -86,14 +109,6 @@ theorem steps_plain {name : String} {fuel j : Nat} {steps : List Tree} {as : Lis
           obtain ⟨_, _, star, _⟩ := one
           exact no (Option.some.inj (wild.symm.trans star))
         · exact named (fun x inside => known x (List.mem_cons_of_mem _ inside)) i mem
-
-theorem no_offset {path : SPath} (h : ∀ i, SStep.index i ∉ path) : State.startsAtOffset path = false := by
-  cases path with
-  | nil => rfl
-  | cons s rest =>
-    cases s with
-    | index i => exact absurd List.mem_cons_self (h i)
-    | field _ | payload _ _ => rfl
 
 /-! ## A place the source names -/
 

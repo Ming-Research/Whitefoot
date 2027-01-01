@@ -185,7 +185,7 @@ theorem binding_named (given : OperandPremises env start received m prior s f K 
         show (∃ R', Points fn r R') ∨ KnownReferents.PartOf _ fn r
         by_cases whole : rp.path = []
         · exact .inl ⟨rp.root, f.point.pos, selected_whole selected kind whole⟩
-        · exact .inr ⟨f.point.pos, rp, selected, kind, whole, known⟩
+        · exact .inr ⟨rp.root, rp.path, f.point.pos, rp, selected, kind, whole, known, rfl, rfl⟩
       rcases read_start (types := rootsOf R src fn) H.laws sound wf good from_ one with off | exact_
       · exact absurd (off.acts H.laws w1 more) on
       · exact exact_.kept keeps

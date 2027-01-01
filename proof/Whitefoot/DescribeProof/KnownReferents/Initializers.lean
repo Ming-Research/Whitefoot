@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.Declarations
+public import Whitefoot.DescribeProof.KnownReferents.SpotActs
 public import Whitefoot.DescribeProof.KnownReferents.Syntax
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 
@@ -160,23 +161,23 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     rcases fixed with ⟨_, point⟩ | part | run
     · exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
     · have part : PartOf (prm.storage src) f r := part
-      obtain ⟨_, p, payload, z, b, steps, S, off, below⟩ := part_site reads hf part init.site hs
+      have version : Version f r s!"{q}.{0} {"version"}" :=
+        .inr ⟨q, s0, init.site, hs, .inl ⟨.inr ⟨p0, origin⟩, by rw [is]; rfl⟩⟩
+      have walks := expr_walks (source_inputs reads hf names) init.args made
+      refine .bound walks ⟨_, _, _, _, rfl, version, fun R point => part_apart reads hf part R point, fun R path spot => ?_,
+        fun run => (RunOf.no_part reads hf run part).elim⟩ .nil
+      obtain ⟨_, p, payload, z, b, steps, S, off, below, rfl, rfl⟩ := spot_site reads hf spot init.site hs
       have from_ : FromLet s0.stmt q r p ∧ payload = [] := by
         rcases S.from_ with h | arm
         · exact h
         · exact (arm_apart reads hf hs arm (.inr ⟨p0, origin⟩)).elim
       obtain ⟨let_, rfl⟩ := from_
-      have version : Version f r s!"{q}.{0} {"version"}" :=
-        .inr ⟨q, s0, init.site, hs, .inl ⟨.inr ⟨p, let_⟩, by rw [is]; rfl⟩⟩
-      have walks := expr_walks (source_inputs reads hf names) init.args made
       obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, refers⟩ := let_
       cases right.symm.trans right'
       cases expr.symm.trans expr'
       rw [exprActs, atom] at made
       change atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) at made
-      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes prm src sp f) refers S.kids S.scope (S.plain off rfl)
-        (S.copied off below rfl) made
-      exact walks.bind_last makes part version fun R point => part_apart reads hf part R point
+      exact S.atom_spot off below refers made
     · have run : RunOf (prm.storage src) f r := run
       obtain ⟨_, p, payload, z, b, steps, S, on⟩ := run_site reads hf run init.site hs
       have from_ : FromLet s0.stmt q r p ∧ payload = [] := by
@@ -209,8 +210,8 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
         exact last
       have gives := atom_run (F := sourceFixes prm src sp f) refers (fun none_ => S.names reads hf none_)
         (S.inside reads hf on) selector made
-      exact WalksFrom.run walks run version (fun R point => RunOf.no_points reads hf run R point)
-        (RunOf.no_part reads hf run) gives .nil
+      exact .bound walks ⟨_, _, _, _, rfl, version, fun R point => RunOf.no_points reads hf run R point,
+        fun _ _ spot => (RunOf.no_part reads hf run ⟨_, _, spot⟩).elim, fun _ => gives⟩ .nil
   · exact (expr_walks (source_inputs reads hf names) init.args made).append (walks_one fixed)
 
 end Kernel.DescribeProof.KnownReferents

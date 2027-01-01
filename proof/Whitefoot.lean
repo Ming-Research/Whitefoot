@@ -3494,6 +3494,7 @@ public import Whitefoot.DescribeProof.KnownReferents.Declared
 public import Whitefoot.DescribeProof.KnownReferents.RunActs
 public import Whitefoot.DescribeProof.KnownReferents.Projected
 public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
+public import Whitefoot.DescribeProof.KnownReferents.SpotActs
 public import Whitefoot.DescribeProof.KnownReferents.Places
 public import Whitefoot.DescribeProof.KnownReferents.Typed
 public import Whitefoot.DescribeProof.KnownReferents.Captures
