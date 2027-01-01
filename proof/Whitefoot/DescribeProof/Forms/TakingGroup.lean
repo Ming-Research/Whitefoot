@@ -86,12 +86,8 @@ theorem part_leads (named : pt.fn = fn.name) (stands : stmtAt fn.body pt.pos = s
   obtain rfl : phase = 0 := first
   obtain rfl : name = fn.name := named
   dsimp only at stands listed moves
-  have ordinary : stagedList? prm src fn.name s0.stmt = none := by
-    cases hs : stagedList? prm src fn.name s0.stmt with
-    | none => rfl
-    | some es => simp [listStage?, hs] at listed
   unfold symEdgesOf at mem
-  simp only [stands, listed, statementMove?, ordinary, Option.isSome_none, moves, beq_self_eq_true, ↓reduceIte] at mem
+  simp only [stands, listed, statementMove_at_zero rfl listed, moves, beq_self_eq_true, ↓reduceIte] at mem
   split at mem
   · obtain rfl := List.mem_singleton.1 mem
     rfl
@@ -119,7 +115,7 @@ theorem Here.past_read (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨pi, is, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
     exact ⟨pi, _, _, _, is.trans (RootTypes.rowStmt_none moved).symm, read⟩
   | some pm =>
-    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
+    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (pm := pm) (sp := R.stateParams src) h.caller h.fn_ h.stands
       listed (by simp [statementMove?, stagedList?, notReturn, moved]) past other
     exact ⟨pi, rd, fuel, written, is.trans (RootTypes.rowStmt_some moved).symm, read⟩
 
@@ -292,8 +288,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
               dsimp only
               rw [listed]
               dsimp only
-              rw [moved]
-              rfl
+              simp only [statementMove_none moved, Option.toList_none]
             unfold rowReads at mem
             rw [h.stands] at mem
             dsimp only at mem

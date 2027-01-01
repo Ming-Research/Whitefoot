@@ -135,8 +135,11 @@ theorem binding_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     simp only [stmtRow, early0, stmt, kind, init, expr, call, object, library, scope, fuels,
       Nat.reduceBEq, Bool.or_self, Bool.false_eq_true, ↓reduceIte] <;> rfl
   | ordinary _ _ _ _ kind form noValue kids right expr =>
+    have ends : savedOperandEnds posInfo fn pos (scopeAt fn pos) = [] := by
+      dsimp only at info scope
+      simp [savedOperandEnds, info, scope]
     simp only [stmtRow, early0, stmt, kind, form, noValue, kids, right, expr, call, spawn, object, library, noStart,
-      next, scope, fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
+      next, scope, fuels, ends, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
 
 theorem binding_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}

@@ -251,7 +251,7 @@ theorem stage_operation {w : Witness R} {permits : HostPermits} {env : Env}
   have source := here.row ran ordinary
   have phase : g.point.phase ≠ 2 := by
     intro two
-    simp [listStage?, two] at stage
+    simp [listStage_eq, two] at stage
   have shape := source.resolve_right (fun x => phase x.1)
   unfold sourceRowOf sourceRowWith at shape
   simp only [here.caller, here.fn_, pos, atPoint] at shape

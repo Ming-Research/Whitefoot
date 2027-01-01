@@ -353,7 +353,8 @@ theorem row_settles (straight : r.redirect = []) (reads : ReadsOff m s r start X
           some (.node "ordinary_let_rhs" cs) := by simp [Tree.prod]
       have expr : (Tree.node "ordinary_let_rhs" cs).kids.find? (·.prod == "expr") = some e := found
       refine .inr ⟨fun h => .write (Place.binding act (binderName y.text pos)) h
-        (edge (fun q _ => q) prm posInfo fn act pos 0 [] pi.next), settles_write straight leaves_edge, ?_⟩
+        (edge (fun q _ => q) prm posInfo fn act pos 0 [] pi.next [] (savedOperandEnds posInfo fn pos pi.scope)),
+        settles_write straight leaves_edge, ?_⟩
       simp only [stmtRow, early0, kind, bound, noValue, ks, rhs, expr, call, spawn, object, library, starting,
         Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
     · have some_ : propagated? (.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "propagate_let_rhs" cs]) = some e := by
