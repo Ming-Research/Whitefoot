@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.ReaderLinks
+public import Whitefoot.ViewsProof.Program
 
 /-! # The build selection and the first callable [PROG-3, MOD-9] -/
 
@@ -318,9 +319,38 @@ theorem processIndex {g : Given} {src : SourceProgram} {o : Outer}
     split at read <;> cases read
     exact pointsFirst head name body boundary hp
 
+/-- Match the entry signature to the ownership body selected by the
+actual numbering, including launches that change the placement of rows. -/
+theorem processModes {g : Given} {src : SourceProgram} {r : Parallel} {vm : ViewMap}
+    {b : Body Ty} {sig : EntrySig r.input.chapterSetting}
+    (read : readParallel g src = .ok r)
+    (entry : (r.code.base.source.fn? "main").bind r.params.entry = some sig)
+    (number : vm.name 0 = (r.calls.points.bodies.parts[0]?.map Prod.fst).getD "")
+    (signatures : signaturesAgree r.calls.points.bodies.prog r.calls.functions vm = true)
+    (first : r.calls.points.bodies.prog[0]? = some b) :
+    vm.name 0 = "main" ∧
+    sig.params.map (fun p => (p.1,p.2.2)) = b.params.map (fun p => (p.1,p.2.2 == .ref)) := by
+  obtain ⟨built, _, calls, source, _⟩ := parallelOrigin read
+  obtain ⟨f, found, got⟩ := Option.bind_eq_some_iff.mp entry
+  change (r.built.callable? f.name).bind
+    (signatureOf r.built r.outer r.input.chapterSetting some) = some sig at got
+  rw [source, built] at found
+  rw [built] at calls got
+  have index := number.trans (processIndex calls found)
+  obtain ⟨_, _, _, bd, fn, _, _, _, _, _, _, _, lookup, eq, _, modes⟩ :=
+    processFunction calls found
+  rw [← index] at lookup
+  have checked := ViewsProof.functionsAll_at signatures first lookup
+  try dsimp only at checked
+  have params : b.params = fn.boundary.bodyParams :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+  rw [params, eq]
+  exact ⟨index, modes r.input sig got⟩
+
 end Kernel.ReadProgram.Declarations
 
 #print axioms Kernel.ReadProgram.Declarations.processCallable
 #print axioms Kernel.ReadProgram.Declarations.signatureBodyModes
 #print axioms Kernel.ReadProgram.Declarations.processFunction
 #print axioms Kernel.ReadProgram.Declarations.processIndex
+#print axioms Kernel.ReadProgram.Declarations.processModes
