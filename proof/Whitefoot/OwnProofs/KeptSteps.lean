@@ -111,6 +111,10 @@ theorem rebinds_none {es : List EvKind} {r : Root} (no : ∀ e ∈ es, binds r e
 theorem rebinds_access {a : Access} (r : Root) (no : (a.kind == .write) = false) : rebinds [.access a] r = false := by
   simp [rebinds, binds, no]
 
+theorem rebinds_read (p : Place) (es : List EvKind) (r : Root) :
+    rebinds (.access { kind := .read, place := p } :: es) r = rebinds es r := by
+  simp [rebinds, binds]
+
 theorem rebinds_ofWrite (a : Access) (v : Held) (r : Root) (w : a.kind = .write) :
     rebinds (EvKind.ofWrite a a.place v) r = (a.place.path.isEmpty && (some v).isSome && a.place.root == r) := by
   cases hp : a.place.path with
@@ -223,14 +227,14 @@ theorem put_store (k : Kept) {p : Place} {w : Option Held} (put : s.put p w = so
         | none =>
           simp only [Store.put, found] at put
           obtain ⟨v', set, rfl⟩ := Option.map_eq_some_iff.mp put
-          exact ⟨some (.owned v'), rfl, fun h => absurd h (List.cons_ne_nil _ _), fun _ => live, by
+          exact ⟨some (.owned v'), rfl, fun h => absurd h (List.cons_ne_nil _ _), fun _ => Option.some_ne_none _, by
             simp only [Store.put, found', set, Option.map_some]⟩
         | some y =>
           cases y with
           | owned y =>
             simp only [Store.put, found] at put
             obtain ⟨v', set, rfl⟩ := Option.map_eq_some_iff.mp put
-            exact ⟨some (.owned v'), rfl, fun h => absurd h (List.cons_ne_nil _ _), fun _ => live, by
+            exact ⟨some (.owned v'), rfl, fun h => absurd h (List.cons_ne_nil _ _), fun _ => Option.some_ne_none _, by
               simp only [Store.put, found', set, Option.map_some]⟩
           | _ => simp [Store.put, found] at put
       | _ => cases w <;> simp [Store.put, found] at put
@@ -286,7 +290,7 @@ theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Extra k₀ k 
           | some _ => rfl
         simp [e, path, some_]
       · have ne : ¬ p.root = x.1 := fun q => e q.symm
-        simp [e, ne]
+        rw [bne_iff_ne.mpr e, beq_eq_false_iff_ne.mpr ne, Bool.and_false, Bool.not_false]
     simp only [Kept.store, less, same]
   · intro r none_ no
     by_cases e : r = p.root
@@ -368,19 +372,16 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
     rename_i v d held
     simp only [defined_store k d, get_store k held]
     split at ok
-    · rename_i same
-      simp only [same]
-      refine ih v ?_ ok
+    · refine ih v ?_ ok
       rw [notes_add, notes_add]
       exact h.emit (h.calm (a := { kind := .write, place := p.redirectBy r.redirect, claim := true })
         (live_of_get held))
-    · rename_i new changed
-      split at ok <;> try contradiction
+    · split at ok <;> try contradiction
       rename_i u put
       obtain ⟨k', put', h'⟩ := h.edit
         (es := [.access { kind := .write, place := p.redirectBy r.redirect, claim := true }]) put
         (fun e => by cases e) (fun z => by simp [rebinds, binds])
-      simp only [changed, put']
+      simp only [put']
       refine ih v ?_ ok
       rw [notes_add, notes_add]
       exact h'
@@ -448,9 +449,14 @@ theorem bindArgs_store {act : ActId} (fresh : ∀ x ∈ k.roots, ∀ n, x.1 ≠ 
   | nil => exact fun _ => rfl
   | cons x xs ih =>
     intro s
-    have all : k.roots.filter (·.1 != .binding act x.1) = k.roots :=
-      List.filter_eq_self.mpr fun y mem => bne_iff_ne.mpr (fresh y mem x.1)
-    rw [List.foldl_cons, List.foldl_cons, setRoot_store, all]
+    obtain ⟨n, v⟩ := x
+    have all : k.roots.filter (·.1 != .binding act n) = k.roots :=
+      List.filter_eq_self.mpr fun y mem => bne_iff_ne.mpr (fresh y mem n)
+    have first : (k.store s).setRoot (.binding act n) (some v) = k.store (s.setRoot (.binding act n) (some v)) := by
+      rw [setRoot_store, all]
+    rw [List.foldl_cons, List.foldl_cons]
+    dsimp only
+    rw [first]
     exact ih _
 
 theorem Extra.bind {act : ActId} (h : Extra k₀ k s D E) (fresh : ∀ r ∈ k.ended, ∀ n, r ≠ .binding act n)
@@ -1053,7 +1059,7 @@ theorem reduceOne (h : Beside k₀ k m n) (plain : Plain k₀) {r : StrandReach}
     split at ok <;> try contradiction
     rename_i whole
     simp only [h.get held, copy]
-    obtain ⟨k', n', e', h'⟩ := (h.emit _ _ fun z _ => calm z).write ok
+    obtain ⟨k', n', e', h'⟩ := (h.emit _ _ fun z _ => (rebinds_read _ _ z).trans (calm z)).write ok
     exact ⟨k', n', (ite_eq_right whole).trans e', h'⟩
   | mark constant =>
     simp only [fam] at ok ⊢
@@ -1261,7 +1267,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)} 
       obtain ⟨begun, frames, new⟩ := base.inOrder (site := (m.counts f.origin).sites) (ms := members) (i := 0) fresh
       rw [frames]
       refine ⟨_, _, rfl, ((begun.emit _ _ fun z mem => rebinds_flat fun x at_ => ?_).note _ _ _).setStrand _⟩
-      exact rebinds_bindEvents (new x.1 (List.of_mem_zip (p := x) at_).1 z (begun.extra.ended z mem))
+      exact rebinds_bindEvents (new x.1 (List.of_mem_zip (a := x.1) (b := x.2) at_).1 z (begun.extra.ended z mem))
   case create kind walk value dest next =>
     rw [h.counts]
     split at ok <;> try contradiction
@@ -1567,8 +1573,7 @@ theorem terminated {env : Env} (h : Beside k₀ k m n) (made : terminateStep env
   obtain ⟨E, rfl, x⟩ := h.out
   unfold terminateStep at made ⊢
   split at made <;> try contradiction
-  rename_i lim status given
-  simp only [given]
+  dsimp only
   split at made <;> try contradiction
   rename_i le
   cases made
@@ -1647,7 +1652,7 @@ order: it makes alike events and carries what is left. -/
 theorem Stands.goes [Code C P] {c : C} {env : Env} {src : StepSource} {q : Machine P} (h : k.Stands m.store scope)
     (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) (numbered : Numbered k m)
     (taken : stepAt c env m src = some m') (turn : Turn m.store m'.store scope next) :
-    ∃ l q', stepAt c env q src = some q' ∧ l.Carries m' q' ∧ l.Stands m'.store next ∧
+    ∃ (l : Kept) (q' : Machine P), stepAt c env q src = some q' ∧ l.Carries m' q' ∧ l.Stands m'.store next ∧
       l.roots.Sublist k.roots ∧ EventsAlike (stepEvents m m') (stepEvents q q') := by
   obtain ⟨l, n, step, b⟩ := h.step numbered taken
   obtain ⟨q', step', carries', events⟩ := carries.step (h.add_distinct once) once' step b.alike

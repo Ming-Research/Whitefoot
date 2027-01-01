@@ -47,17 +47,20 @@ example : (KeptSteps.less kept rebind).roots = [] := by decide
 /-- The name of the owner stays among the ended ones. -/
 example : (KeptSteps.less kept rebind).ended = [root "b"] := by decide
 
+/-- What a row leaves in a store, or that it is no step there. -/
+def leaves (row : Row Nat) (s : Store) : Option (List (Root × Held)) :=
+  match execRow {} row s [] with
+  | .ok t _ _ => some t.roots
+  | .stuck _ => none
+
 /-- A row that binds the name again leaves the same store with the reference
 beside as without it. A row that reads the name is no step without the reference
 and is one with it, so the two are compared only where the first goes on. -/
-example :
-    let binds : Row Nat := .write ⟨root "r", []⟩ element (.finish (.goto 1))
-    let reads : Row Nat := .read ⟨root "r", []⟩ fun _ => .finish (.goto 1)
-    let roots := fun (row : Row Nat) (s : Store) => match execRow { redirect := [] } row s [] with
-      | .ok t _ _ => some t.roots
-      | .stuck _ => none
-    roots binds (kept.store now) = roots binds now ∧ (roots binds now).isSome = true ∧
-      roots reads now = none ∧ (roots reads (kept.store now)).isSome = true := by decide
+def binds : Row Nat := .write ⟨root "r", []⟩ element (.finish (.goto 1))
+def reads : Row Nat := .read ⟨root "r", []⟩ fun _ => .finish (.goto 1)
+
+#guard (leaves binds now).isSome && leaves binds (kept.store now) == leaves binds now
+#guard (leaves reads now).isNone && (leaves reads (kept.store now)).isSome
 
 /-- A binding of the iteration whose scope ended and which holds nothing after
 it is among the ended names, whether a reference or not. -/
