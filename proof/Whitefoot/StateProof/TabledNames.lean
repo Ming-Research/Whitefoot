@@ -58,20 +58,20 @@ theorem untabled {id : String} {c : Char} (h : stem id = some c) (one : c ≠ 't
     exact two (Option.some.inj same)
 
 theorem tabled_result (name : String) (i : Nat) : Tabled s!"{name}:result{i}" :=
-  .inl ((stem_number (name ++ ":result") i).trans (stem_word name ":result" (by decide) (by decide)))
+  .inl ((stem_number (name ++ ":result") i).trans (stem_word name ":result" (c := 't') (by decide) (by decide)))
 
 theorem tabled_application (name : String) (i : Nat) : Tabled s!"{name}:application{i}" :=
-  .inr ((stem_number (name ++ ":application") i).trans (stem_word name ":application" (by decide) (by decide)))
+  .inr ((stem_number (name ++ ":application") i).trans (stem_word name ":application" (c := 'n') (by decide) (by decide)))
 
 theorem untabled_type (site : String) (i : Nat) : ¬ Tabled s!"{site}:type{i}" :=
-  untabled ((stem_number (site ++ ":type") i).trans (stem_word site ":type" (by decide) (by decide)))
+  untabled ((stem_number (site ++ ":type") i).trans (stem_word site ":type" (c := 'e') (by decide) (by decide)))
     (by decide) (by decide)
 
 theorem untabled_part (site : String) (i : Nat) : ¬ Tabled s!"{site}:{i}" :=
-  untabled ((stem_number (site ++ ":") i).trans (stem_word site ":" (by decide) (by decide))) (by decide) (by decide)
+  untabled ((stem_number (site ++ ":") i).trans (stem_word site ":" (c := ':') (by decide) (by decide))) (by decide) (by decide)
 
 theorem untabled_invariant (site : String) (i : Nat) : ¬ Tabled s!"{site} invariant {i}" :=
-  untabled ((stem_number (site ++ " invariant ") i).trans (stem_word site " invariant " (by decide) (by decide)))
+  untabled ((stem_number (site ++ " invariant ") i).trans (stem_word site " invariant " (c := ' ') (by decide) (by decide)))
     (by decide) (by decide)
 
 /-! ## Steps that state no such fact -/
@@ -93,7 +93,7 @@ theorem trans {s t u : State σ} (h : Plainly s t) (h' : Plainly t u) : Plainly 
 theorem addFact (s : State σ) {id : String} (no : ¬ Tabled id) (c : Cond) (f : Stated) (src : FactSource)
     (route : Option (String × String) := none) : Plainly s (s.addFact id c f src route) := by
   intro g mem
-  rcases (addFact_mem s id c f src route g).1 mem with old | ⟨eq, _⟩
+  rcases (mem_addFact s id c f src route g).1 mem with old | ⟨eq, _⟩
   · exact .inl old
   · rw [eq]
     exact .inr no

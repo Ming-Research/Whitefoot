@@ -162,8 +162,8 @@ theorem trans {s t u : State σ} (h : Ordinary s t) (h' : Ordinary t u) : Ordina
 
 theorem addFact (s : State σ) {id : String} (no : ¬ RowFactId id) (c : Cond) (f : Stated) (src : FactSource)
     (route : Option (String × String)) : Ordinary s (s.addFact id c f src route) := by
-  refine ⟨fun g mem => (addFact_mem s id c f src route g).2 (.inl mem), fun g mem => ?_⟩
-  rcases (addFact_mem s id c f src route g).1 mem with old | ⟨eq, _⟩
+  refine ⟨fun g mem => (mem_addFact s id c f src route g).2 (.inl mem), fun g mem => ?_⟩
+  rcases (mem_addFact s id c f src route g).1 mem with old | ⟨eq, _⟩
   · exact .inl old
   · rw [eq]
     exact .inr no
