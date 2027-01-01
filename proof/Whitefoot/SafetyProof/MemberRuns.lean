@@ -478,15 +478,15 @@ theorem plain_invariant (rules : SiteRules src) (named : NamedCode c) {D : SPt �
   have sound : DerivesSound (siteStateSetting src) check := by
     intro s o fr w proved
     by_cases valid : QuotientProof.Published s.facts
-    · exact QuotientProof.row_sound rules.laws valid (by simpa only [check, if_pos valid] using proved)
-    · simp only [check, if_neg valid, Bool.false_eq_true] at proved
+    · exact QuotientProof.row_sound rules.laws valid (by simpa only [check, ite_eq_left valid] using proved)
+    · simp only [check, ite_eq_right valid, Bool.false_eq_true] at proved
   have same : (owedAtInvariant inv).all (siteDerivationFor src c (siteActs st acts)) =
       (owedAtInvariant inv).all (check (siteActs st acts)) := by
     apply Bool.eq_iff_iff.mpr
     rw [List.all_eq_true, List.all_eq_true]
     refine forall_congr' fun o => forall_congr' fun mem => ?_
     rw [plain_questions (c := c) plain _ o mem]
-    simp only [check, if_pos published]
+    simp only [check, ite_eq_left published]
   have eq : State.localInvariant (siteDerivationFor src c) (siteActs st acts) inv site =
       State.localInvariant check (siteActs st acts) inv site := by
     unfold State.localInvariant
