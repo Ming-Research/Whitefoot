@@ -1,0 +1,259 @@
+module
+
+public import Whitefoot.SafetyProof.MemberReads
+public import Whitefoot.SafetyProof.MemberReturns
+public import Whitefoot.SafetyProof.SiteSource
+
+/-!
+# A member's own run, edge by edge [STATE-1, STATE-5, PAR-1]
+
+`MemberRun` is a run from where a member begins (`RunFrom`) with what the loops it
+is in keep: `LoopsKeep` of each, and its first visit (`FirstSeen`). Each kind of edge
+carries it on. What an edge takes is what the run itself shows there: the acts it
+took, the values it read and the places it wrote. That a further iteration has the
+loop's roots, binder and joins is concluded (`MemberRun.next`), and so is the state's
+cover of each arrival (`MemberRun.point`).
+
+`judged_formed` gives what the form of a header asks from the member's judgment. -/
+
+@[expose] public section
+
+
+namespace Kernel.SiteEdges
+
+open StateProof StateProof.SourceEdges StateProof.Extend StateProof.Iterations DescribeProof.Formed SiteSteps
+open DescribeProof.AtomicPoints (Flat)
+
+variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember}
+
+/-- **The judgment of a member gives the form of each header inside it**, where it
+rejects no invariant of the header. -/
+theorem judged_formed (laws : StateLaws (siteStateSetting src)) {D : SPt → Prop} {m : SoloMember} {q e : SPt}
+    {info : HeaderInfo} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+    (ok : m.owesNothing prm src f (soloCode prm src f ms) = true) (to : m.holds f.name q = true)
+    (inside : q ∈ (soloCode prm src f ms).order) (from_ : m.holds f.name e = true)
+    (froms : ∀ x ∈ SymCode.nextInputs (soloCode prm src f ms) q, m.holds f.name x.1 = true)
+    (into : SymCode.into (soloCode prm src f ms) q = Into.header e acts info)
+    (at_ : codeAt prm src f ms (siteJudge prm src f ms) e = some st)
+    (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D)
+    (mine : ∀ p, m.holds f.name p = true → D p)
+    (accepted : headerRejection (siteJudge prm src f ms) info (siteActs st acts)
+      (nextStates (soloCode prm src f ms) (siteJudge prm src f ms) q) = none) :
+    HeaderFormed (siteJudge prm src f ms) (siteActs st acts) info
+      (nextStates (soloCode prm src f ms) (siteJudge prm src f ms) q) := by
+  obtain ⟨formed, kept, apart⟩ := judged_header ok to inside from_ froms into at_ (siteJudge prm src f ms)
+  refine ⟨formed, kept, fun t mem => ?_, apart, accepted⟩
+  obtain ⟨⟨p, back⟩, listed, found⟩ := List.mem_filterMap.1 mem
+  change (codeAt prm src f ms (siteJudge prm src f ms) p).map (fun st => siteActs st back) = some t at found
+  obtain ⟨s, look, rfl⟩ := Option.map_eq_some_iff.1 found
+  have edge := (judged_edge ok (froms _ listed) to inside (List.mem_append_right _ listed) look).edge
+  exact (edge_wf laws edge (siteTable_wf laws (solo_named prm src f ms) F
+    (siteTable_some.2 ⟨mine _ (froms _ listed), look⟩))).wellFormed
+
+/-! ## The run -/
+
+variable {derive : SiteState src → Obligation → Bool} {D : SPt → Prop}
+
+/-- What a run of a member needs of its code and of where it begins. None of it
+speaks of an edge of the run. -/
+structure RunGround (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry) (alive : String → Prop)
+    (base : Option (Entered src)) (bound : List (String × Owned)) : Prop where
+  reads : SiteReads src prm bound
+  rules : SiteRules src
+  listed : f ∈ src.fns
+  flat : Flat f.body
+  starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true
+  runs : Runs ms
+  formed : PointsFormed (soloCode prm src f ms) derive D
+  sound : DerivesSound (siteStateSetting src) derive
+  begun : ∀ m, base = some m → codeAt prm src f ms derive m.point = some m.state ∧
+    SitePoint row alive m.state m.at_ m.prior m.value
+
+/-- A run of a member, with what its loops keep since their last visits. -/
+structure MemberRun (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry) (alive : String → Prop)
+    (id : ActId) (base : Option (Entered src)) (p : SPt) (a : ArrivalAt (siteStateSetting src))
+    (prior : SValuation → Prop) (loops : List (OpenLoop src)) : Prop where
+  run : RunFrom (soloCode prm src f ms) derive row alive id base p a prior loops
+  keep : LoopsKeep prm src f ms derive D loops p a prior
+  first : ∀ loop ∈ loops, FirstSeen loop
+
+namespace MemberRun
+
+variable {row : List RowEntry} {alive : String → Prop} {id : ActId} {base : Option (Entered src)}
+  {bound : List (String × Owned)} {loops : List (OpenLoop src)} {p r : SPt}
+  {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {st : SiteState src}
+  {acts : List (Act (siteStateSetting src))}
+
+/-- The run stands where the member begins. -/
+theorem begin_ {m : Entered src} (is : base = some m) :
+    MemberRun prm src f ms derive D row alive id base m.point m.at_ m.prior [] :=
+  ⟨.member m is, .begin_, fun _ mem => (List.not_mem_nil mem).elim⟩
+
+/-- The run leaves the innermost loop. -/
+theorem leave {loop : OpenLoop src}
+    (h : MemberRun prm src f ms derive D row alive id base p a prior (loop :: loops)) :
+    MemberRun prm src f ms derive D row alive id base p a prior loops :=
+  ⟨.leave p a prior loop loops h.run, h.keep.leave, fun old mem => h.first old (List.mem_cons_of_mem _ mem)⟩
+
+section Edges
+
+variable (G : RunGround prm src f ms derive D row alive base bound)
+  (h : MemberRun prm src f ms derive D row alive id base p a prior loops)
+include G h
+
+/-- **The state the code has at a point covers each arrival of the run there.** -/
+theorem point (look : codeAt prm src f ms derive p = some st) : ∃ v, SitePoint row alive st a prior v ∧
+    Visited (soloCode prm src f ms) derive row alive base loops st v :=
+  run_covered G.rules G.formed.listed.once G.sound h.run G.begun st look
+
+/-- A step of the code. -/
+theorem step (inside : r ∈ (soloCode prm src f ms).order)
+    (into : SymCode.into (soloCode prm src f ms) r = .step p acts) (look : codeAt prm src f ms derive p = some st)
+    (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+    (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+    MemberRun prm src f ms derive D row alive id base r b out loops := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  exact ⟨.step p r acts st a b prior out loops inside into look h.run edge,
+    h.keep.step G.reads G.rules G.listed G.flat G.starts G.runs G.formed into look point edge within, h.first⟩
+
+/-- An invariant statement. -/
+theorem invariant {inv : LocalInvariant} {site : String} (inside : r ∈ (soloCode prm src f ms).order)
+    (into : SymCode.into (soloCode prm src f ms) r = .invariant p acts inv site)
+    (look : codeAt prm src f ms derive p = some st) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+    (apart : (siteActs st acts).bindingsApart (Stated.rel inv.rel).names = true)
+    (available : ReadsAvailable _ (siteActs st acts) b [.rel inv.rel] out)
+    (held : ReadsHeld _ (siteActs st acts) b ((siteActs st acts).readsFor [.rel inv.rel]))
+    (tracked : ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+      (TracksSelection row alive (siteActs st acts)))
+    (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+    MemberRun prm src f ms derive D row alive id base r b (FromInput (siteActs st acts) b out) loops := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  exact ⟨.invariant p r acts inv site st a b prior out loops inside into look h.run edge apart available held tracked,
+    h.keep.invariant G.reads G.rules G.listed G.flat G.starts G.runs G.formed into look point edge within, h.first⟩
+
+/-- A join, by the input the run took. -/
+theorem join {j : String} {fork : SPt} {fs : SiteState src}
+    {inputs : List (SPt × List (Act (siteStateSetting src)))} {sts : List (SiteState src)} {i : Nat}
+    (inside : r ∈ (soloCode prm src f ms).order) (into : SymCode.into (soloCode prm src f ms) r = .join j fork inputs)
+    (atFork : codeAt prm src f ms derive fork = some fs)
+    (states : edgeStates (soloCode prm src f ms) derive inputs = some sts) (formed : joinFormed j fs sts = true)
+    (wfs : ∀ s ∈ sts, s.WellFormed = true) (rooted : ∀ s ∈ sts, s.knownRooted = true)
+    (selected : inputs[i]? = some (p, acts)) (look : codeAt prm src f ms derive p = some st)
+    (free : (siteActs st acts).namesJoin j = false) (held : ∀ m, base = some m → m.region r)
+    (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+    (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+    MemberRun prm src f ms derive D row alive id base r (joinArrival b j i)
+      (fun w => ∃ v, out v ∧ CoversUnder _ (siteActs st acts) b v ∧ w = v.atJoin (siteActs st acts) b j i) loops := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  exact ⟨.join r j fork fs inputs sts i p acts st a b prior out loops inside into atFork states formed wfs rooted
+      selected look free held h.run edge,
+    h.keep.join G.reads G.rules G.listed G.flat G.starts G.runs G.formed inside into atFork states formed wfs rooted
+      selected look free point edge within, h.first⟩
+
+/-- A call that returned, where `site_returned` gives what its arguments'
+valuations show and `site_guaranteed` what the callee promises. -/
+theorem returned {a1 a2 : ArrivalAt (siteStateSetting src)} {args : SValuation → Prop}
+    {before after : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    {params : List (RootEntry (siteRelSetting src))} {result : RootEntry (siteRelSetting src)}
+    (inside : r ∈ (soloCode prm src f ms).order)
+    (into : SymCode.into (soloCode prm src f ms) r = .continuation p before info after)
+    (look : codeAt prm src f ms derive p = some st)
+    (edge : SiteSteps.SiteEdge row id st before a a1 prior args) (formed : info.formedIn (siteActs st before) = true)
+    (back : ∀ v, args v → CoversUnder _ (siteActs st before) a1 v →
+      CallReturned _ (siteActs st before) info v a1 a2 params result ∧ ReturnArgs _ (siteActs st before) info v params ∧
+        ReturnCuts row alive (siteActs st before) info v a1 a2)
+    (promised : ResultEntry _ info result ∧
+      PostconditionsAtReturn _ info (returnFrame _ params result a1.store a2.store a2.history) ∧
+      InvariantsAtReturn _ info (returnFrame _ params result a1.store a2.store a2.history))
+    (finish : SiteSteps.SiteEdge row id (callContinuation _ (siteActs st before) info) after a2 b
+      (FromCall (siteActs st before) info a1 a2 result.held args) out)
+    (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+    MemberRun prm src f ms derive D row alive id base r b out loops := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  obtain ⟨res, posts, invs⟩ := promised
+  exact ⟨.returned p r before info after st a a1 a2 b prior args out params result loops inside into look h.run edge
+      formed back res posts invs finish,
+    h.keep.returned G.reads G.rules G.listed G.flat G.starts G.runs G.formed into look point edge formed back res posts
+      invs finish within, h.first⟩
+
+/-- Other strands took steps that the state's reads do not see. -/
+theorem others (look : codeAt prm src f ms derive p = some st) (entry : b.entry = a.entry) (place : b.place = a.place)
+    (took : b.took = a.took)
+    (away : ∀ st, codeAt prm src f ms derive p = some st → ∀ v, prior v → CoversUnder _ st a v →
+      Untouched _ st v a b) :
+    MemberRun prm src f ms derive D row alive id base p b
+      (fun v => prior v ∧ ∀ st, codeAt prm src f ms derive p = some st → CoversUnder _ st a v) loops := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  exact ⟨.others p a b prior loops h.run entry place took away,
+    h.keep.others G.rules G.formed look point.measured.wf entry place took fun x _ _ is =>
+      absurd (is.symm.trans (no_constants x)) (Option.some_ne_none _), h.first⟩
+
+/-- **The run enters any loop.** `enter_reads` gives what the visit reads. -/
+theorem enter {info : HeaderInfo} {H : SiteState src} (inside : r ∈ (soloCode prm src f ms).order)
+    (into : SymCode.into (soloCode prm src f ms) r = .header p acts info) (clear : Clear f.name ms r)
+    (judged : ∀ x, x = r ∨ BodyOf prm src f r x → D x) (look : codeAt prm src f ms derive p = some st)
+    (at_ : codeAt prm src f ms derive r = some H) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+    (formed : HeaderFormed derive (siteActs st acts) info (nextStates (soloCode prm src f ms) derive r))
+    (binder : BinderHolds _ info (siteActs st acts) b false)
+    (asked : ReadsHeld _ (siteActs st acts) b ((siteActs st acts).valueReads info.endpoints) ∧
+      VisitReads row alive derive (siteActs st acts) (siteActs st acts) (baseBatchState (siteActs st acts) info) info
+        (nextStates (soloCode prm src f ms) derive r) b out
+        ((baseBatchState (siteActs st acts) info).readsFor info.stated))
+    (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+    MemberRun prm src f ms derive D row alive id base r b
+      (FromHeader (siteActs st acts) (siteActs st acts) info b out)
+      (⟨r, siteActs st acts, info, b, FromHeader (siteActs st acts) (siteActs st acts) info b out⟩ :: loops) := by
+  obtain ⟨_, point, _⟩ := h.point G look
+  refine ⟨.enter p r acts info st a b prior out loops inside into look h.run edge formed binder asked.1 asked.2,
+    h.keep.enter G.reads G.rules G.listed G.flat G.starts G.runs G.formed inside into clear judged look at_ point edge
+      within, fun loop mem => ?_⟩
+  rcases List.mem_cons.1 mem with rfl | mem
+  · exact .enter r _ info b out
+  · exact h.first loop mem
+
+end Edges
+
+/-- **The run visits the header of the loop it is in again.** The user gives what
+the visit reads (`again_reads`), from what is concluded here of the edge: nothing
+the loop keeps has changed, the counter is one more, and each valuation comes of
+one of the last visit. -/
+theorem next (G : RunGround prm src f ms derive D row alive base bound) {loop : OpenLoop src}
+    (h : MemberRun prm src f ms derive D row alive id base p a prior (loop :: loops))
+    (mem : (p, acts) ∈ SymCode.nextInputs (soloCode prm src f ms) loop.point)
+    (look : codeAt prm src f ms derive p = some st) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+    (names : ∀ t ∈ nextStates (soloCode prm src f ms) derive loop.point, ∀ y ∈ loop.info.endpoints,
+      t.names.lookup y = loop.enter.names.lookup y)
+    (live : ∀ c, loop.info.counted = some c → RootLive _ (siteActs st acts) b c.next false)
+    (asked : UnwrittenKept _ loop.enter loop.info loop.at_ b → BinderHolds _ loop.info loop.enter b true →
+      (∀ v, out v → CoversUnder _ (siteActs st acts) b v →
+        ∃ u a0 v0, FromFirst loop.enter loop.info a0 v0 loop.at_ u ∧ KeepsInputs loop.enter u v) →
+      VisitReads row alive derive loop.enter (siteActs st acts) (nextBatchState (siteActs st acts) loop.info) loop.info
+        (nextStates (soloCode prm src f ms) derive loop.point) b out
+        ((nextBatchState (siteActs st acts) loop.info).readsFor loop.info.stated ++
+          (nextBatchState (siteActs st acts) loop.info).valueReads loop.info.endpoints)) :
+    MemberRun prm src f ms derive D row alive id base loop.point b
+      (FromHeader loop.enter (siteActs st acts) loop.info b out)
+      ({ loop with at_ := b, last := FromHeader loop.enter (siteActs st acts) loop.info b out } :: loops) := by
+  have laws := G.rules.laws
+  obtain ⟨v, point, open_⟩ := h.point G look
+  obtain ⟨unwritten, binder, counts, took⟩ := member_next G.reads G.rules G.listed G.flat G.starts G.runs G.formed
+    h.keep open_ mem look point edge names live
+  have back := h.keep.first_back laws G.formed (h.first loop List.mem_cons_self) look point.measured.wf edge.run
+  obtain ⟨_, _, L, _⟩ := h.keep.stay loop List.mem_cons_self
+  obtain ⟨_, _, _, formed⟩ := L.start laws G.formed
+  refine ⟨.next p acts st a b prior out loop loops mem look h.run edge unwritten binder counts took
+      (asked unwritten binder back),
+    h.keep.next G.reads G.rules G.listed G.flat G.starts G.runs G.formed mem look point edge, fun old there => ?_⟩
+  rcases List.mem_cons.1 there with rfl | there
+  · exact .next (fun e he x hx => ((headerParts_of laws formed).params e he x hx).1) unwritten back
+  · exact h.first old (List.mem_cons_of_mem _ there)
+
+end MemberRun
+
+#print axioms judged_formed
+#print axioms MemberRun.returned
+#print axioms MemberRun.next
+
+end Kernel.SiteEdges
