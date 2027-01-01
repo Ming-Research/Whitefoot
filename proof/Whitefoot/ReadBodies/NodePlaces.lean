@@ -428,9 +428,12 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         have both := steps _ 0 _ ss q m m' h mine rfl (root _) fresh final
         exact both.placed fun tail => .binding (by rw [tb.scope]; exact found) tail
       · rename_i free
-        obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := bind_ok h
+        replace h := bind_ok h
+        obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := h
         obtain ⟨type, rfl⟩ := placeTy_ok ty
-        obtain ⟨_, m₂, add, h⟩ := bind_ok h
+        dsimp only at h
+        replace h := bind_ok h
+        obtain ⟨_, m₂, add, h⟩ := h
         obtain ⟨v, value⟩ := tb.constant mine rfl free type
         have both := steps _ 0 _ ss q m₂ m' h mine rfl (root _) (fresh.grown (Grows.constant x.text t _ _ _ add)) final
         exact both.placed fun tail => .constant (by rw [tb.scope]; exact free) value tail
@@ -489,8 +492,10 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       | false => exact .deref shape ref (leads kind) (one kind)
       | true => exact .run shape ref (runs_ kind) (run kind)
     · rename_i dot x shape
-      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := bind_ok h
+      replace h := bind_ok h
+      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := h
       obtain ⟨type, rfl⟩ := placeTy_ok ty
+      dsimp only at h
       cases hf : at_.types.field t x.text with
       | some i =>
         simp only [hf] at h
@@ -515,14 +520,18 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
           repeat' first
             | exact Both.none asks (other h fun _ => nofun) rfl
             | exact (throw_ok h).elim
-            | (obtain ⟨_, _, _, h⟩ := bind_ok h)
+            | (replace h := bind_ok h; obtain ⟨_, _, _, h⟩ := h)
             | split at h
             | dsimp only at h
     · rename_i dot v dot' x shape
-      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := bind_ok h
+      replace h := bind_ok h
+      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := h
       obtain ⟨type, rfl⟩ := placeTy_ok ty
-      obtain ⟨⟨k, i⟩, m₂, found, h⟩ := bind_ok h
-      obtain ⟨found, rfl⟩ := need_ok found
+      dsimp only at h
+      replace h := bind_ok h
+      obtain ⟨⟨k, i⟩, m₂, needed, h⟩ := h
+      obtain ⟨found, rfl⟩ := need_ok needed
+      dsimp only at h
       have row := tb.payload mine at_s shape type found
       refine Both.step (longer h) (fun _ => nofun) (tail h (fun _ => nofun) fresh) fun w init seen _ reads => ?_
       refine reads.cons (fun _ _ two => by rw [shape] at two; cases two) fun es eq one _ => ?_
@@ -530,8 +539,10 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       refine ⟨fun _ => .payload shape row (one ?_), fun run => by rw [off] at run; cases run⟩
       simp [Running, RPlace.extend]
     · rename_i br a more _ _ shape
-      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := bind_ok h
+      replace h := bind_ok h
+      obtain ⟨⟨t, mode⟩, m₁, ty, h⟩ := h
       obtain ⟨type, rfl⟩ := placeTy_ok ty
+      dsimp only at h
       have atom : ∀ {c : Tree} {i : Sym} {u u' : Made Ty}, (offsetOf at_ fuel c).run u = .ok (i, u') →
           ∃ an ak, c = .node an ak := fun {c} _ _ _ h => by
         cases c with
@@ -544,7 +555,8 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
           | succ fuel =>
             rw [offsetOf] at h
             dsimp only [Tree.kids] at h
-            obtain ⟨_, _, atom, _⟩ := bind_ok h
+            replace h := bind_ok h
+            obtain ⟨_, _, atom, _⟩ := h
             cases fuel with
             | zero =>
               rw [atomOf] at atom
@@ -555,8 +567,10 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
       have mine_a : Mine a := tb.kid mine_s (by rw [shape]; simp)
       split at h
       · rename_i name d b found
-        obtain ⟨lo, m₁, low, h⟩ := bind_ok h
-        obtain ⟨hi, m₂, high, h⟩ := bind_ok h
+        replace h := bind_ok h
+        obtain ⟨lo, m₁, low, h⟩ := h
+        replace h := bind_ok h
+        obtain ⟨hi, m₂, high, h⟩ := h
         obtain ⟨an, ak, rfl⟩ := atom low
         obtain ⟨rfl, some_⟩ := tb.offset mine_s shape
         have fresh₁ := fresh.grown (grows.2.2.2 _ _ _ _ low)
@@ -598,11 +612,12 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         · repeat' first
             | exact Both.none asks (other h fun _ => nofun) rfl
             | exact (throw_ok h).elim
-            | (obtain ⟨_, _, _, h⟩ := bind_ok h)
+            | (replace h := bind_ok h; obtain ⟨_, _, _, h⟩ := h)
             | split at h
             | dsimp only at h
         · rename_i keyed
-          obtain ⟨i, m₁, low, h⟩ := bind_ok h
+          replace h := bind_ok h
+          obtain ⟨i, m₁, low, h⟩ := h
           split at h
           · exact Both.none asks (other h fun _ => nofun) rfl
           · obtain ⟨an, ak, rfl⟩ := atom low
@@ -638,7 +653,8 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         | .val (.use p sp) => capture at_ a none (some (p, sp))
         | .ref _ => throw (.form "an offset that is a reference") : Rd Ty Sym).run m = .ok (i, m') →
         NamesOffset N a i := fun h => by
-      obtain ⟨o, m₁, atom, h⟩ := bind_ok h
+      replace h := bind_ok h
+      obtain ⟨o, m₁, atom, h⟩ := h
       have fresh₁ := fresh.grown (grows.1 _ _ _ _ atom)
       cases fuel with
       | zero =>
