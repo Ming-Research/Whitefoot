@@ -664,11 +664,15 @@ four workers, then once under ThreadSanitizer on four.
 | `early_reference` | the pointer behind `&b.inner`, formed on every path and used on one | the iteration that replaced `b` | 1 | 0 | 53062160368 |
 | `ancestor_scalar` | nothing that a run showed: the scalar beside a `Box`, copied with its owner | one outer iteration | 0 | 0 | 53062160368 |
 | `own_windows` | the length of a window the iteration itself appended to | the same iteration | 0 | 0 | 53062160368 |
+| `callee_records` | the length of every `t[i].gate`, for a copy of `t` made in a callee | another outer iteration, in its own record | 12, run 53081865141 | 0 | 53081865141 |
+| `callee_boxes` | the pointer of every `t[i].cells`, for a copy of `t` made in a callee | another outer iteration, in its own record | 14, run 53081865141 | 0 | 53081865141 |
+| `beside_records` | the length of every `t[i].gate`, for a copy of `t` made in a callee | an adjacent call, in another record | 1, run 53081865141 | 0 | 53081865141 |
 
 `conditional_helper`, whose helper reads the length of a sibling window under
 a condition, was run in two forms: that whose helper's row names the whole
 array showed 1 race before, the other none, and neither showed one after (run
-53064107412). The program as a whole showed 22 races before and none after in run 53073812274.
+53064107412). The program as a whole showed 50 races before and none after in
+run 53081865141.
 
 ### Repair
 
@@ -680,6 +684,9 @@ array showed 1 race before, the other none, and neither showed one after (run
 3. What is still read early is compared with the writes of the other
    iterations and statements, by the prover and in the state that judged the
    permission, in a certified loop too. Permission itself does not change.
+   For a call, that is the length of each window a written entry of the
+   callee's row goes into, and what a copy made in the callee keeps: a copy
+   keeps a length or pointer of every element, where the row names it of one.
    A write that accumulates reaches no measure (PAR-4) and is left out, so a
    row as wide as `writes(flags)` takes no layer away.
 4. A conflict of a loop that turns out not to split is dropped. For the
@@ -691,21 +698,38 @@ array showed 1 race before, the other none, and neither showed one after (run
    loop.
 
 The 215 other programs under `tests/programs` have the same `--par-ledger`
-lines on both compilers (run 53075292907).
+lines on the unfixed compiler, on this one without the comparison of a
+callee's copies (run 53075292907), and with it (run 53081865141).
 
 ### A split in a callee of a loop
 
-No outer loop was found whose iterations may overlap while a split in a callee
-reads early what another iteration writes. Such a callee's row names
-`w[i]`, so the call must show `i < w.len`. Where another iteration changes
-that length, the proof either reads the length in the source, and the
-permission compares that read, or rests on an invariant of the loop, and the
-permission refuses a proof that rests on an earlier iteration. Loops with such
-an invariant were refused with and without a certificate (run 53064107412). A
-type invariant does not help: after the append it is no longer known at the
-loop's head (run 53065998446). An empty range of `w`, which needs no length, is
-rejected with a certificate and refused overlap without one; a `Box` replaced
-beside a row behind its pointer meets that row whatever the range (run
-53072050542). A guard that reads the length inside the iteration was not run;
-that the permission refuses it is inferred from PAR-2. Should such a loop
-exist, it runs in order and the loop in its callee still splits.
+A callee's split may read two kinds of word early that the callee's row does
+not name, and the conflict is then between that split and the outer loop.
+
+What a copy keeps of every element. In `callee_records` each iteration appends
+to the window of its own record `t[i]` and calls `gated_row`, whose row reads
+`t[i].gate.len` and writes `t[i].flags`. Every iteration touches its own record,
+so the permission grants the loop. The split inside the callee gives each leaf
+a copy of `t` that keeps the length of every record's window. Comparing the
+row's own entry misses this, and an earlier state of this repair did: 16 races
+on the program alone, 15 for `callee_boxes`, where the word is a pointer, and 1
+for `beside_records`, an adjacent statement (run 53081865141). Each such word is
+now compared. It counts only where a split in the callee makes a copy that
+keeps it: a callee given its own record alone, one that names the record by a
+reference before its loop, and one that reads the length itself and copies it
+for no leaf keep the outer loop's split.
+
+The outer loop then runs in order and the callee's loop splits.
+
+The length of a window that a written entry goes into. No outer loop was found
+that meets this one. The row names `w[i]`, so the call must show `i < w.len`.
+Where another iteration changes that length, the proof either reads the length
+in the source, and the permission compares that read, or rests on an invariant
+of the loop, and the permission refuses a proof that rests on an earlier
+iteration. Loops with such an invariant were refused with and without a
+certificate (run 53064107412). A type invariant does not help: after the append
+it is no longer known at the loop's head (run 53065998446). An empty range of
+`w`, which needs no length, is rejected with a certificate and refused overlap
+without one; a `Box` replaced beside a row behind its pointer meets that row
+whatever the range (run 53072050542). A guard that reads the length inside the
+iteration was not run; that the permission refuses it is inferred from PAR-2.

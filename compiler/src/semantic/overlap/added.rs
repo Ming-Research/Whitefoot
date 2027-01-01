@@ -347,9 +347,12 @@ impl<'f> Readers<'f> {
                 exact,
                 word,
             } => match self.target(function, call)? {
-                Some(target) => {
-                    self.copier(target, *argument, (*exact, word.clone()), &mut HashSet::new())
-                }
+                Some(target) => self.copier(
+                    target,
+                    *argument,
+                    (*exact, word.clone()),
+                    &mut HashSet::new(),
+                ),
                 None => Some(call.clone()),
             },
         }?;
@@ -449,7 +452,11 @@ impl<'f> Readers<'f> {
                         })
                         .collect(),
                 };
-                below.extend(inner.into_iter().map(|word| (call.target.0, argument, word)));
+                below.extend(
+                    inner
+                        .into_iter()
+                        .map(|word| (call.target.0, argument, word)),
+                );
             }
         }
         below

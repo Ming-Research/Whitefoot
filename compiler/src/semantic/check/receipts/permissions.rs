@@ -23,7 +23,8 @@ use crate::semantic::kernel::permission::{
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::model::{
-    CheckedConst, CheckedElement, CheckedMeasure, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
+    CheckedConst, CheckedElement, CheckedMeasure, CheckedType, CheckedValue, FloatType,
+    IntegerType, NominalId,
 };
 use crate::semantic::overlap::added::{CopiedEnd, CopiedWord};
 use crate::semantic::overlap::storage::{

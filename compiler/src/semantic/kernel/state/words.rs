@@ -104,12 +104,12 @@ impl State<'_> {
         (row, entry, at): (Entries, usize, usize),
         path: &KeptPath,
     ) -> Result<Option<Vec<(Word, CopiedWord)>>, StateFailure> {
-        let Some((from, pages)) = self.entry_node(call, position, (row, entry, at))? else {
+        let Some((from, named, pages)) = self.entry_node(call, position, (row, entry, at))? else {
             return Ok(None);
         };
         let mut words = Words::new(pages);
         Ok(self
-            .path_words(from, path, &mut words)?
+            .path_words((from, named), path, &mut words)?
             .then(|| words.found.into_iter().zip(words.named).collect()))
     }
 
@@ -120,7 +120,7 @@ impl State<'_> {
         call: &IrAnalysisCall,
         position: usize,
         (row, entry, at): (Entries, usize, usize),
-    ) -> Result<Option<((PlaceId, Named), Pages)>, StateFailure> {
+    ) -> Result<Option<(PlaceId, Named, Pages)>, StateFailure> {
         let Some((mut naming, pages)) = self.argument_named(call, position)? else {
             return Ok(None);
         };
@@ -133,7 +133,9 @@ impl State<'_> {
         };
         below.truncate(at);
         naming.below.extend(below);
-        Ok(self.whole_node(&naming)?.map(|node| (node, pages)))
+        Ok(self
+            .whole_node(&naming)?
+            .map(|(node, named)| (node, named, pages)))
     }
 
     /// The length of the window that the first `at` steps of the entry
@@ -146,7 +148,7 @@ impl State<'_> {
         position: usize,
         (entry, at): (usize, usize),
     ) -> Result<Option<Vec<Word>>, StateFailure> {
-        let Some(((node, named), pages)) =
+        let Some((node, named, pages)) =
             self.entry_node(call, position, (Entries::Writes, entry, at))?
         else {
             return Ok(None);

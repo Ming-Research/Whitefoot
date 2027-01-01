@@ -278,10 +278,10 @@ fn a_copy_in_a_callee_reads_every_element() {
         assert_eq!(splits(program, name), 0, "{:?}", program.actualization);
         let line = line(
             program,
-            &[&format!("PAR split       {name}  "), "  declined: "],
+            &[&format!("PAR split       {name}  "), "reached by"],
         );
         for part in [
-            "reached by",
+            "  declined: ",
             call,
             "first reads a length or pointer of every element of what it copies",
             write,
