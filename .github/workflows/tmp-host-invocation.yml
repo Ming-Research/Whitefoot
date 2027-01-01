@@ -204,4 +204,5 @@ jobs:
           end
           IN
           cat hostpaths
-          tail -n +2 hostpaths | diff -u - <(printf '%s\n' 'string x64' 'string x66' directory-pair opened 'read 2 x4100' unit unit unit directory-read opened 'read 2 x4100' unit unit directory-pair unit unit directory-read unit)
+          head -n 1 hostpaths | grep -qx ready
+          tail -n +3 hostpaths | diff -u - <(printf '%s\n' 'string x64' 'string x66' directory-pair opened 'read 2 x4100' unit unit unit directory-read opened 'read 2 x4100' unit unit directory-pair unit unit directory-read unit)

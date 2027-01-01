@@ -283,6 +283,54 @@ static struct slice slice(void) {
     return (struct slice){{buf, n}, start, end};
 }
 
+static void host_path(const char *fn) {
+    if (inputs.host_paths.tag != WF_OPTION_SOME) fail("no host paths");
+    wf_value *factory = &inputs.handles, *paths = &inputs.host_paths.value;
+    uint64_t id = number();
+    wf_value *base = directory(DIR_READ, 0);
+    wf_open_result single;
+    wf_directory_result pair;
+    enum { OPEN_FILE, OPEN_READ_DIR, OPEN_PAIR } result = OPEN_FILE;
+    if (strstr(fn, "_bytes")) {
+        struct slice a = slice();
+        uint64_t encoding = number();
+        if (encoding > 1) fail("path encoding");
+        if (!strcmp(fn, "fs.open_host_read_bytes")) {
+            wf__body_open_host_read_bytes(&single, factory, paths, base, &a.view, a.start, a.end, encoding);
+        } else if (!strcmp(fn, "fs.open_host_directory_read_bytes")) {
+            result = OPEN_READ_DIR;
+            wf__body_open_host_directory_read_bytes(&single, factory, paths, base, &a.view, a.start, a.end, encoding);
+        } else if (!strcmp(fn, "fs.open_host_directory_bytes")) {
+            result = OPEN_PAIR;
+            wf__body_open_host_directory_bytes(&pair, factory, paths, base, &a.view, a.start, a.end, encoding);
+        } else fail("unsupported host request");
+        free(a.view.data);
+    } else {
+        wf_value *path = &lookup(STRING)->value;
+        if (!strcmp(fn, "fs.open_host_read")) {
+            wf__body_open_host_read(&single, factory, paths, base, path);
+        } else if (!strcmp(fn, "fs.open_host_directory_read")) {
+            result = OPEN_READ_DIR;
+            wf__body_open_host_directory_read(&single, factory, paths, base, path);
+        } else if (!strcmp(fn, "fs.open_host_directory")) {
+            result = OPEN_PAIR;
+            wf__body_open_host_directory(&pair, factory, paths, base, path);
+        } else fail("unsupported host request");
+    }
+    if (result == OPEN_PAIR) {
+        if (pair.tag) io_error(pair.err.error);
+        else {
+            retain(id, DIR_READ, pair.ok.value.read);
+            retain(id + 1, DIR_WRITE, pair.ok.value.write);
+            fputs("directory-pair", answers);
+        }
+    } else if (single.tag) io_error(single.err.error);
+    else {
+        retain(id, result == OPEN_READ_DIR ? DIR_READ : FILE_READ, single.ok.value);
+        fputs(result == OPEN_READ_DIR ? "directory-read" : "opened", answers);
+    }
+}
+
 static void file_call(const char *fn) {
     wf_value *factory = &inputs.handles;
     wf_close_result r;
@@ -552,7 +600,8 @@ static void dispatch_native(const char *fn) {
         free(data);
         if (r.tag) io_error(r.err.error);
         else fprintf(answers, "progress %" PRIu64, r.ok.value);
-    } else if (!strncmp(fn, "fs.", 3)) file_call(fn);
+    } else if (!strncmp(fn, "fs.open_host_", 13)) host_path(fn);
+    else if (!strncmp(fn, "fs.", 3)) file_call(fn);
     else fail("unsupported host request");
 }
 

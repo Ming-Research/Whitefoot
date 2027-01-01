@@ -170,6 +170,18 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     let src ← byteArgument r "from"
     let dst ← byteArgument r "to"
     return s!"{fn} {root} {src} {a} {b} {target}{dst} {c} {d}"
+  | "fs.open_host_read", [] | "fs.open_host_directory_read", [] | "fs.open_host_directory", [] =>
+    let _ ← refId "paths" "fs::HostPaths"
+    let base ← directoryId ids (← referent r "base") false
+    let path ← refId "path" "text::HostString"
+    return s!"{fn} {serial} {base} {path}"
+  | "fs.open_host_read_bytes", [Owned.int 64 false lo, Owned.int 64 false hi, Owned.agg false enc .nil]
+  | "fs.open_host_directory_read_bytes", [Owned.int 64 false lo, Owned.int 64 false hi, Owned.agg false enc .nil]
+  | "fs.open_host_directory_bytes", [Owned.int 64 false lo, Owned.int 64 false hi, Owned.agg false enc .nil] =>
+    let _ ← refId "paths" "fs::HostPaths"
+    let base ← directoryId ids (← referent r "base") false
+    let data ← byteArgument r "path"
+    return s!"{fn} {serial} {base} {data} {lo} {hi} {enc}"
   | "fs.open_read", [] =>
     let root ← directoryId ids (← referent r "root") false
     let path ← refId "path" "fs::RelativePath"
@@ -272,6 +284,11 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
     return make (pack [result] okTag) (if accepted then [receive, sender, peer] else [receive, sender])
   | ["address"] => return make (pack []) [item [] "std::net::SocketAddress" (.resource serial)]
   | ["path"] => return make (pack [pack []] okTag) [item [0] "std::fs::RelativePath" (.resource serial)]
+  | ["directory-pair"] =>
+    let rd := item [0, 0] "std::fs::DirectoryRead" (.resource serial)
+    let wr := Identity.mk (.result r.origin r.call) ⟨[0, 1], "std::fs::DirectoryWrite"⟩
+      (serial + 1) (some (.resource (serial + 1)))
+    return make (pack [pack [pack [], pack []]] okTag) [rd, wr]
   | ["directory-read"] | ["directory-write"] | ["writable"] =>
     let ty := if words == ["writable"] then "std::fs::WriteFile"
       else if words == ["directory-read"] then "std::fs::DirectoryRead" else "std::fs::DirectoryWrite"
