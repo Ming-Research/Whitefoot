@@ -48,8 +48,10 @@ theorem passedAs_owned (p : BoundaryParam Ty) : (passedAs p != .owned) = (p.mode
   · rfl
 
 theorem passedAs_value {p : BoundaryParam Ty} (owned : p.mode = .owned) : passedAs p = .owned := by
-  unfold passedAs
-  rw [owned]
+  obtain ⟨_, mode, type⟩ := p
+  change mode = .owned at owned
+  subst mode
+  rfl
 
 def step : String → Option RStep
   | ".len" => some (.measure "len")
