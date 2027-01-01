@@ -717,15 +717,19 @@ private def questions (a b : Term) : List (String × Stated) :=
    ("domain of both", .rel (.defined "-defined" a b)), ("domain query", .rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons a .nil)))),
    ("row", .rel (.cmp .le (row "imin" a (n 3)) b)), ("same row", .rel (.cmp .eq (row "imin" a (n 3)) (row "imin" b (n 3)))),
    ("row of both", .rel (.cmp .eq (row "imin" a b) (row "imin" b b))),
-   ("row in a row", .rel (.cmp .eq (row "imin" (row "iand" a (n 1)) (n 3)) (row "imin" (row "iand" b (n 1)) (n 3)))),
-   ("row of a sum", .rel (.cmp .eq (row "imin" (.add a (n 1)) (n 3)) (row "imin" (.add b (n 1)) (n 3)))),
-   ("row of a product", .rel (.cmp .eq (row "imin" (.mul a b) (n 3)) (row "imin" (.mul b a) (n 3)))),
-   ("row of another sum", .rel (.cmp .eq (row "imin" (.add a (n 1)) (n 3)) (row "imin" (.add b (n 2)) (n 3)))),
    ("either", .rel (.truth2 .bor (.cmp .eq a (n 0)) (.cmp .lt (n 0) b))),
    ("negation", .rel (.truth1 .bnot (.cmp .eq a (n 0)))), ("defined", .rel (.paired a b)),
    ("range", .range ⟨"", [⟨"i", n 0, a⟩], [], [.cmp .lt i b]⟩),
    ("guard", .range ⟨"", [⟨"i", n 0, n 4⟩], [.cmp .lt i a], [.cmp .lt i b]⟩),
    ("two binders", .range ⟨"", [⟨"i", n 0, a⟩, ⟨"j", i, b⟩], [], [.cmp .lt j a]⟩)]
+
+/-- Rows of a row and of arithmetic, which no source writes. Each is an integer
+only where a premise says so. -/
+private def composed (a : Term) : List (String × Stated) :=
+  let n (k : Int) := Term.lit 64 false k
+  let low (what : String) (x : Term) := (what, Stated.rel (.cmp .lt (.row "imin" [] (.cons x (.cons (n 3) .nil))) (n 2)))
+  [low "a row" (.row "iand" [] (.cons a (.cons (n 1) .nil))), low "a sum" (.add a (n 1)), low "another sum" (.add a (n 2)),
+   low "a difference" (.sub a (n 1)), low "a product" (.mul a a)]
 
 /-- How many forwarded lengths a program's calls read, and each question a judgment
 answers otherwise of them than of the parameter's own length. -/
@@ -756,13 +760,15 @@ private def answers (text : String) : Nat × List String := Id.run do
         for ((name, direct), others) in (questions own own).zip
             ((questions passed passed).zip ((questions own passed).zip (questions passed own))) do
           let expected := ask direct
-          let known := [("row in a row", true), ("row of a sum", true), ("row of a product", true), ("row of another sum", false)]
-          if (known.lookup name).any (· != expected) then bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} of {name} is {expected}"]
           let got := [others.1.2, others.2.1.2, others.2.2.2].map ask
           unless got.all (· == expected) do
             bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} of {name} is {expected}, forwarded {got}"]
         if what != "basis" && !(ask (.rel (.cmp .eq own passed))) then
           bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} does not equate the two lengths"]
+      for ((what, premise), k) in (composed own ++ composed passed).zipIdx do
+        for ((goalOf, goal), l) in (composed own ++ composed passed).zipIdx do
+          if derivesHeld view [premise] goal != (k % 5 == l % 5) then
+            bad := bad ++ [s!"{p.fn} {p.pos} {x}: {goalOf} ({l}) from {what} ({k}) is not {k % 5 == l % 5}"]
   return (count, bad)
 
 #eval demand <| [("domains", domains, 7), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1)].flatMap fun (what, text, least) =>
