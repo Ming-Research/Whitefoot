@@ -121,9 +121,9 @@ theorem exchange_entry_part {src : RangeSource} {idx : String → Option Int} {l
               rw [now]
               refine Bool.and_eq_true_iff.2 ⟨by rw [numbers]; exact head,?_⟩
               by_cases empty : rest.isEmpty = true
-              · rw [if_pos empty] at last ⊢
+              · rw [ite_eq_left empty] at last ⊢
                 exact last
-              · rw [if_neg empty] at last ⊢
+              · rw [ite_eq_right empty] at last ⊢
                 exact exchange_entry_tail (tail := k.drop slot.length) edit (by rw [eq]; exact safe) ne now
                   (numbers.trans (of_decide_eq_true layout)) last
             · cases check

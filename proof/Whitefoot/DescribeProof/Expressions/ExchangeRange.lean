@@ -200,6 +200,69 @@ theorem exchange_address_edit (laws : StateLaws σ) {idx : String → Option Int
 
 open StateProof.Growing StateProof.Extend FormsProof
 
+/-- A sparse parent seen after a proper edit was already sparse. The
+edit may have inserted or removed a cell, but kept its default. -/
+private theorem exchange_parent_before {d : Path} {n : Sparse}
+    (edit : A.setAt path (some y) = some B) (off : ¬ path <+: d)
+    (now : B.at? d = some (.keyed n)) :
+    ∃ m, A.at? d = some (.keyed m) ∧ n.numbers = m.numbers := by
+  by_cases pre : d <+: path
+  · obtain ⟨tail,rfl⟩ := pre
+    cases tail with
+    | nil => exact (off (by simp)).elim
+    | cons i rest =>
+      obtain ⟨_,_,prev,after,sub⟩ := setAt_above d i rest A B _ edit
+      cases Option.some.inj (after.symm.trans now)
+      rcases setAt_tag sub with ⟨_,_,bad⟩ | ⟨m,_,rfl,_⟩
+      · cases bad
+      exact ⟨m,prev,setAt_numbers sub⟩
+  obtain ⟨i,r,rfl⟩ := List.exists_cons_of_ne_nil (setAt_ne_nil edit)
+  exact ⟨n,((setAt_reads r i A B _ edit).2 d off pre).symm.trans now,rfl⟩
+
+/-- Check the physical slot in the store produced by the first write,
+then transfer its layout to the updated version of the same root. -/
+theorem exchange_same_backed {T : State σ} {a : ArrivalAt σ} {w : SValuation}
+    {old ref : String} {ty : σ.Ty} {steps : SPath} {store : Store}
+    (write : Wrote S T a w root old ty base p path (some (.owned y)))
+    (loc : w.place root = some base) (safe : p.covers q = true → p = q)
+    (put : a.store.put p (some (.owned y)) = some store)
+    (found : rangeAddress σ S w (S.rangeSource root ref) steps = some (q,k))
+    (backed : slotBacked ((S.rootVer root).bind (contentValue (evalAll σ w S))) a.store q k = true)
+    (whole : path = [] → y.partAt [] = true) :
+    slotBacked ((T.rootVer root).bind (contentValue (evalAll σ w T))) store q k = true := by
+  have off := exchange_lands write.lands (rangeAddress_lands loc found) safe
+  have actual := exchange_backed put safe found backed
+  obtain ⟨new,now⟩ := Option.isSome_iff_exists.1 (write.keeps root (by rw [write.rootVer]; rfl))
+  obtain ⟨_,written⟩ := write.mine (root,new) (mem_of_lookup _ now) rfl
+  dsimp only at written
+  change slotBacked ((S.rootVer root).bind (contentValue (evalAll σ w S))) store q k = true at actual
+  rw [write.rootVer,Option.bind_some,contentValue_eq] at actual
+  rw [now,Option.bind_some,contentValue_eq]
+  rcases written with ⟨nil,value⟩ | ⟨V,B,ne,before,value,edit⟩
+  · have eq := (off (by rw [nil]; exact List.nil_prefix)).symm.trans nil
+    rw [eq,value]
+    have part := whole nil
+    cases y <;> first | rfl | cases (Bool.and_eq_true_iff.1 part).1
+  have above : ¬ path <+: k.dropLast := by
+    intro pre
+    have le := pre.length_le
+    have same := off (pre.trans (List.dropLast_prefix _))
+    rw [same,List.length_dropLast] at le
+    exact ne (same.trans (List.length_eq_zero_iff.mp (by omega)))
+  rw [before] at actual
+  rw [value]
+  change slotBacked (some V) store q k = true at actual
+  change slotBacked (some B) store q k = true
+  unfold slotBacked at actual ⊢
+  simp only [Option.bind_some] at actual ⊢
+  split
+  · next n here =>
+    obtain ⟨m,prev,numbers⟩ := exchange_parent_before edit above here
+    rw [prev] at actual
+    rw [numbers]
+    exact actual
+  · rfl
+
 theorem exchange_range_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {w : SValuation}
     {old ref : String} {ty : σ.Ty} {steps : SPath}
     (wf : S.WellFormed = true)
@@ -248,7 +311,7 @@ theorem exchange_range_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt 
   simp only [State.rangeSource,canon_of_has wf has_] at kept
   rw [value,kept]
   simp only [Option.bind_some,Option.any_some]
-  apply if_pos
+  apply ite_eq_left
   rcases edit with edit | ⟨nil,rfl,rfl⟩
   · rcases Bool.or_eq_true_iff.1 part with plain | entry
     · apply Bool.or_eq_true_iff.2
