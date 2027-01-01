@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, never a module or a part of a name; a conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`; a test that walks the whole corpus or takes over 10 s (`.github/fast-whole-walks.txt`) runs only in the full check, so name the cases your change touches; the C runtime's tests, the static checks and the Lean proofs run as the checks `runtime`, `static` and `proof`"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, never a module or a part of a name; a conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`; a test that walks the whole corpus or takes over 10 s (`.github/fast-whole-walks.txt`) runs only in the full check, so name the cases your change touches; a Lean file by its path, such as `proof/Whitefoot/Syntax.lean`, which checks it and its imports only; the C runtime's tests, the static checks and the Lean proofs run as the checks `runtime`, `static` and `proof`"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
