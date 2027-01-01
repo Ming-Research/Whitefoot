@@ -1345,7 +1345,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// The review's join witness: the owner and reference have distinct block
 /// parameters, so definition tracing cannot recover their common storage.
-/// The selector is `main`'s parameter so that both arms are lowered and
+/// The selector comes from `main`'s input so that both arms are lowered and
 /// joined.
 #[test]
 fn joined_reference_preserves_borrowed_call_entry_order() {
@@ -1359,10 +1359,10 @@ fn consume(value: Box<u64>) -> result: unit pure {
   return unit;
 }
 
-fn main(pick: u64) -> status: std::process::ExitStatus pure {
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
   doc "Keeps an owner alive until a joined reference enters its call.";
   let p = box_new::<u64>(value: 0_u64);
-  let q = if pick == 1_u64 {
+  let q = if inputs.drivers == 1_u64 {
     give &p.inner;
   } else {
     give &p.inner;
@@ -1377,7 +1377,7 @@ fn main(pick: u64) -> status: std::process::ExitStatus pure {
 
 /// A joined reference can name either owner. Keeping only one alternative
 /// would allow the other owner's release to race the borrowed call's entry.
-/// The selector is `main`'s parameter, so neither alternative is decided.
+/// The selector comes from `main`'s input, so neither alternative is decided.
 #[test]
 fn joined_reference_retains_every_borrowed_origin() {
     for consumed in ["left", "right"] {
@@ -1392,11 +1392,11 @@ fn consume(value: Box<u64>) -> result: unit pure {{
   return unit;
 }}
 
-fn main(pick: u64) -> status: std::process::ExitStatus pure {{
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {{
   doc "Orders either origin's release after joined borrowed call entry.";
   let left = box_new::<u64>(value: 0_u64);
   let right = box_new::<u64>(value: 1_u64);
-  let q = if pick == 1_u64 {{
+  let q = if inputs.drivers == 1_u64 {{
     give &left.inner;
   }} else {{
     give &right.inner;

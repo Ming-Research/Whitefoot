@@ -13,6 +13,18 @@ const MAIN: &[u8] = br#"fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 pub(super) const KIND_COVERAGE: &[RepairPair] = &[
+    RepairPair {
+        name: "unit-entry.wf",
+        rejected: b"fn main() -> status: unit pure {\n  return unit;\n}\n",
+        rule: "PROG-3",
+        sentences: &[
+            "]: InvalidEntrySignature\n",
+            "\n  signature: fn main() -> status: unit pure\n",
+            "\n  required_signature: nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus\n",
+            "\n  mechanical_fix: use a nongeneric entry and return a status built with std::process::exit_status\n",
+        ],
+        repaired: &[MAIN],
+    },
     // [SHARE-2] a target whose handle is read through an earlier binding.
     RepairPair {
         name: "atomic-handle-read-through-a-binding.wf",

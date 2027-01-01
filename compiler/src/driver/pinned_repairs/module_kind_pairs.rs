@@ -235,7 +235,7 @@ entry main = pkg::main;
         sentences: &[],
         repaired: &[&[(
             "modules.wfg",
-            b"pkg: [];
+            b"pkg: [std::process];
 
 entry main = pkg::main;
 ",
@@ -250,7 +250,7 @@ entry main = pkg::main;
         sentences: &[],
         repaired: &[&[(
             "modules.wfg",
-            b"pkg: [];
+            b"pkg: [std::process];
 
 entry main = pkg::main;
 ",
