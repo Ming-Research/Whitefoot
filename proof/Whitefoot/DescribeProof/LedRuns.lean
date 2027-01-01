@@ -151,7 +151,7 @@ theorem projected_path (laws : StateLaws σ) {st : State σ} (well : st.WellForm
   unfold placeUnder placeAtPath formalPlace
   rw [placed, at_, formal]
   simp only [projection, source, rangeAddress, at_, Option.bind_eq_bind, Option.bind_some, value, saved,
-    Option.any_some, typed, actual]
+    Option.any_some, typed, actual, bne_self_eq_false, Bool.false_and, Bool.or_false]
   apply run_selection (src := ⟨root, d.capture, some d.capture, []⟩) (ref := d.capture)
     (i := st.canon i) (rest := rest.canonical st.canon) laws rfl apart refers element count store
   intro z q offset nonneg picked more X held fitsX

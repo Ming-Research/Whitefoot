@@ -111,8 +111,8 @@ theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     (alike : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
       PlainAlike σ st v a t path)
     (address : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-      t.capture ≠ .plain → (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-          (t.capture.below ++ path.canonical st.canon)).map Prod.fst = some p ∧
+      t.capture ≠ .plain → backedAddress a.store σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ path.canonical st.canon) = some p ∧
         heldWithin σ st v t (t.capture.source (st.canon ref)) = true) :
     (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t path = some p) ∧
@@ -307,8 +307,8 @@ structure RefBase (σ : StateSetting) (prm : RowParams) (source : Source) (at_ :
     t.capture ≠ .plain →
     selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (at_.path.canonical st.canon) = some p →
     ownedAt a.store p = some u →
-    (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-      (t.capture.below ++ at_.path.canonical st.canon)).map Prod.fst = some p
+    backedAddress a.store σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+      (t.capture.below ++ at_.path.canonical st.canon) = some p
   within : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     t.capture ≠ .plain → heldWithin σ st v t (t.capture.source (st.canon ref)) = true
   root : ∀ r p u, at_.root = some r →

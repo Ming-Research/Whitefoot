@@ -130,8 +130,8 @@ theorem whole_target (P : ThroughPremises R src m prior s f fn rd q written)
     heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true ∧
       ∀ e u, selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
           (at_.path.canonical st.canon) = some e → ownedAt c.store e = some u →
-        (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-          (t.capture.below ++ at_.path.canonical st.canon)).map Prod.fst = some e := by
+        backedAddress c.store (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ at_.path.canonical st.canon) = some e := by
   by_cases number : ∃ w, HoldsNumber c.store h w
   · obtain ⟨w, held⟩ := number
     rcases P.numbers cut empty v holds covers h w t content held one other with
