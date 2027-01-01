@@ -62,6 +62,7 @@ inductive Cell where
   deriving DecidableEq
 
 instance : TypeSys Cell where
+  rangeReferent _ := false
   intRange
     | .byte => some (0, 255)
     | .word => some (0, 18446744073709551615)

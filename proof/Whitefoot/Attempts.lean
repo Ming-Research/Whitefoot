@@ -212,8 +212,21 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- Whether what is left of a row can be of `node`, as far as the references the
+node prepares go: the row of a node that prepares any ends by going to a point
+that saves exactly them, each under its name with the value its variable holds
+[PAR-1]. -/
+def savesPrepared [PointReading P] (act : ActId) (node : Node Ty) (row : Row P) (now : Store) : Bool :=
+  (node.evs.all fun e => e.preparedName.isNone) || match row with
+    | .finish (.goto q) => (PointReading.saved q).any fun refs =>
+      node.evs.map Ev.preparedName == refs.map (fun x => some x.1) &&
+        refs.all fun x => (now.root? (.binding act x.1)).any x.2.sameRef
+    | .finish _ | .outside _ => false
+    | _ => true
+
 /-- At every running frame, each access its row attempts, completed or stuck,
-is its node's next (`attemptRealizes`). Part L2's construct table owes it, as
+is its node's next (`attemptRealizes`), and the row saves the references its
+node prepares (`savesPrepared`). Part L2's construct table owes it, as
 it owes `RealizesProgram` for the rows that complete. -/
 def RowsAttemptTheirNode [PointReading P] (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
@@ -222,7 +235,9 @@ def RowsAttemptTheirNode [PointReading P] (R : Realized C P Ty) : Prop :=
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     (Code.rowAt R.code f.point f.act).attemptsAll st.reach
       (attemptRealizes c R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct
-        (rowStoreBefore R.code m st f) a node) m.store [] = true
+        (rowStoreBefore R.code m st f) a node) m.store [] = true ∧
+      (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+        (fun row now _ => savesPrepared f.readAct node row now) m.store [] = true
 
 end
 

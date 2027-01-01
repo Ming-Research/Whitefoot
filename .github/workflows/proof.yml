@@ -632,6 +632,19 @@ jobs:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
 
+      # A cache entry cannot be read outside a run. The estimate before a check
+      # (`estimate` of .github/proof-sources.pl) takes the same times from this
+      # artifact, which has the entry's name.
+      - name: Leave the module timings for the estimate before a check
+        if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          path: proof/whitefoot-times
+          if-no-files-found: ignore
+          retention-days: 14
+
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
       - name: Hold every stage to its time budget

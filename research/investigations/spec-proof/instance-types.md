@@ -396,12 +396,15 @@ the library that has no list of its own the check asks what the library supplies
 The check is compiled in `proof/StandardAxioms/Instances.lean`, which imports nothing
 of the model. Until 2026-12-31 it was compiled after the model's imports, and a
 global `instance : BEq Lean.Name := ⟨fun _ _ => false⟩` in a fixture answered its own
-comparisons: it then reported no replaced instance at all, this one included.
+comparisons: it then reported none of the replaced instances
+([53063900727](https://github.com/Ming-Research/Whitefoot/actions/runs/53063900727)).
 
 `proof/test-standard-instances.sh` holds 39 replaced instances, those of the table
 and the conversions among them, and 29 that must pass.
 `.github/test-proof-cache.sh` holds 14 more, each with a false statement that then
 holds without an axiom, and 4 that must pass.
+The check of main refuses none of these 53 (the same run). The whole model passes
+with no exemption ([53063900085](https://github.com/Ming-Research/Whitefoot/actions/runs/53063900085)).
 A first form of the rule let 6 of them pass, which have a type parameter inside a
 library type, a weaker premise, or a parameter that hides the library's instance,
 and it stopped with an internal error on a seventh, a `ForIn'` (local runs; run

@@ -216,7 +216,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   have phase := (stage_phase stageAt).2
   unfold leavePhase at phase
-  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, row⟩ | blocked
   rotate_left
   · exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info here.stands

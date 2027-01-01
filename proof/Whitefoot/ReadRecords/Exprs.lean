@@ -124,8 +124,8 @@ def callRoots (w : Where) (c : CalleeRead) (args : List (List Spelled)) (list : 
      items := c.bare.flatten }]
 
 /-- A `call`. A `musttail` call is read as the call it writes: chapter 7
-reads the marker from the parse tree [FN-10]. The view has no place for
-`spawn`, which is reported. -/
+reads the marker from the parse tree [FN-10]. Keep the starting
+marker at its own position [WAIT-3]. -/
 def readCall (w : Where) (n : Tree) : Got (Option CallW) :=
   let head := readCallee w n
   match head.1, child? n "callee" with
@@ -134,15 +134,14 @@ def readCall (w : Where) (n : Tree) : Got (Option CallW) :=
     let targs := readTargs w list
     let args := readArguments w n
     let q := pathOf c.parts.path
-    let start : Met := if writes n "spawn" then
-        { unread := [{ site := nodeSpan w.file n, form := .spawnCall }] } else {}
     (some {
+        spawnSite := ((leaves n).find? (·.text == "spawn")).map (tokSpan w.file),
         callee := q, bare := c.bare.map spelledToks, member := c.parts.member.map (·.text),
         targs := targs.1.map spelledToks, args := args.1,
         calleeSite := if c.bare.isEmpty && targs.1.isEmpty && q.single?.isSome then
           some (spanOf w.file c.parts.path) else none,
         site := nodeSpan w.file n },
-      start ++ head.2 ++ targs.2 ++ { roots := callRoots w c targs.1 list k } ++ args.2)
+      head.2 ++ targs.2 ++ { roots := callRoots w c targs.1 list k } ++ args.2)
   | _, _ => (none, head.2 ++ if head.1.isSome then unreadNode w n else {})
 
 /-- A `truth_apply`: a call of the operation its fixed word names. -/

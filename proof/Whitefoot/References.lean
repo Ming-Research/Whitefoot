@@ -853,6 +853,13 @@ def Body.statementBinders (b : Body Ty) (x : String) : List String :=
     | .atomicBegin y _ g => if y == x then g.beside.map (·.1) else []
     | _ => []
 
+/-- The judgment of a copy of the reference variable `x` before a launch. The
+copy makes no use of the reference, which may have ended, but takes the value
+the variable holds, so every way here must have bound it [PAR-1]. -/
+def preparationRejection (c : Ctx Ty) (st : AState Ty) (x : String) : Option OwnRejection :=
+  if (st.holders.find? (·.name == x)).any (·.bound) then none
+  else some (c.reject "REF-1" s!"a copy of the reference {x}, which some way here does not bind")
+
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
 /-- The judgments and the effect of one event. A binding an event
@@ -882,7 +889,8 @@ statement's exclusive access ends there [SHARE-3], and the object may end its
 life with it, where the statement was the last of its handles [EXEC-2]. A close
 consumes the binding that holds the handle and binds its result, as an
 initialization from that binding does; the value its row writes is its own
-(`evWrites`). A read or a claim of a decision cell's word reads the cell's
+(`evWrites`). A copy of a reference variable before a launch asks that every
+way here has bound it (`preparationRejection`). A read or a claim of a decision cell's word reads the cell's
 handle; the word is a root of its own that the handle forms no path to, so no
 reference ends and no binding changes [SHARE-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
@@ -914,6 +922,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
       let out := writeEffect c (writeEffect c st p) q
       ({ out with boundWrites := .exchange (boundOperand c st p) (boundOperand c st q) :: st.boundWrites }, [])
   | .read p => (st, (accessRejection c st p).toList)
+  | .prepareRef x => (st, (preparationRejection c st x).toList)
   | .formRef r p => formRef c st r p
   | .formRange r b lo hi => formRange c st r b lo hi
   | .formEntries r m keys i =>
@@ -997,14 +1006,17 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
            dependencies := (a.dependencies ++ b.dependencies).eraseDups,
            capturedRange := a.capturedRange && b.capturedRange,
+           bound := a.bound && b.bound,
            invalid := match a.invalid with
              | some w => some w
              | none => b.invalid }
 
 /-- A reference variable's description on an edge into a join that does not
-bind it: no longer valid, since that edge gives it no reference. -/
+bind it: no longer valid and not bound on every way, since that edge gives it
+no reference. An earlier reason of its invalidity stays. -/
 def unboundOnEdge (h : Holder Ty) : Holder Ty :=
   { h with capturedRange := false,
+           bound := false,
            invalid := match h.invalid with
              | some w => some w
              | none => some "an incoming edge does not bind it" }
@@ -1252,6 +1264,7 @@ def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder
              dependencies := (b.dependencies.filter fun d => !g.dependencies.contains d).foldl
                (contributeDep h g.name) acc.dependencies,
              capturedRange := acc.capturedRange && b.capturedRange,
+             bound := acc.bound && b.bound,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
@@ -1317,6 +1330,7 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
                dependencies := g.dependencies.foldl (contributeDep h e.name) e.dependencies,
                capturedRange := e.capturedRange && g.capturedRange,
+               bound := e.bound && g.bound,
                invalid := match e.invalid with
                  | some w => some w
                  | none =>
@@ -1334,7 +1348,8 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
 each variable the head held (`headerHolders`), and, as it was, the summary of
 each variable the head did not hold in this round. None is dropped, so a
 round adds a variable, adds a root to one, turns a root's shape into a cover,
-shortens a cover, ends a validity or loses the guarantee of a captured range.
+shortens a cover, ends a validity, or loses the guarantee of a captured range
+or of a binding on every way.
 It does not narrow what the backedges added [REF-1]. -/
 def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
   old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
@@ -1473,7 +1488,8 @@ events bind, with locations of at most `roots` roots, the reference
 parameters' targets and the roots the binding events write. Each holder has
 one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
-variable, ends a validity, loses the guarantee of a captured range,
+variable, ends a validity, loses the guarantee of a captured range or of a
+binding on every way,
 adds a root to a description, turns a root's shape
 into a cover once, shortens a cover's prefix, or marks a cover once as one
 that crossed a measure. A location a pass delivers
@@ -1492,7 +1508,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
+  4 * b.nodes.length * names + slots * (grow * (slots + 1) + 3) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured

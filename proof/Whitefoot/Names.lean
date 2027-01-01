@@ -399,6 +399,7 @@ def localSort : Modules.LocalSort → DeclSort
   | .result => .result
   | .contractDef => .contractDef
   | .binding => .localBinding
+  | .atomicBinder => .atomicBinder
   | .armBinder => .armBinder
   | .loopBinder => .loopBinder
   | .label => .label
@@ -424,7 +425,7 @@ def Modules.LocalName.decl (l : Modules.LocalName) : LocalDecl :=
   | .stmt i sc inner =>
     { base with
       scope := match l.sort with
-        | .armBinder => .block (sc ++ [inner])
+        | .armBinder | .atomicBinder => .block (sc ++ [inner])
         | .loopBinder | .label => .loopHeader i
         | _ => .block sc,
       region := DeclSort.region sort i sc inner, point := some i }

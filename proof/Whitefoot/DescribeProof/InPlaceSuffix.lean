@@ -945,6 +945,7 @@ theorem opened_call_row {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : N
         rw [call] at begins
         exact begins
     some_ := opened.some_ some_
+    ordinary := here.after_start (by simp [phase, afterPartMove])
     opening := fun _ => .inr ⟨phase, move, held, inside, stmt, rfl⟩
     expressions, writes
     reads := opened.reads }
