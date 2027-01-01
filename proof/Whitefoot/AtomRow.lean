@@ -31,12 +31,13 @@ structure Plain (c : FnReads) (p : SPos) (entry : Bool) (t : Tree) : Prop where
 
 section Offsets
 
-variable {N : Place → Place} {x : MemberCtx} {p : SPos} {act : ActId} {now : String → Option TargetPlace}
+variable {N : Place → Place} {O : Place → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
+  {now : String → Option TargetPlace}
   {L : List (FootAccess SitePlace)} {entry : Bool} {n : Nat}
 
 theorem offset_told {a : Tree} {o : SiteOffset} (is : x.offsetOf p entry a = some o) (atom : a.prod = "atom") {m : Nat}
     (sub : ∀ u ∈ x.treeAccesses p m entry a, u ∈ L) :
-    AnyWrite L ∨ ∀ d s, Names act [o] d → ToldBy N x p act now L ⟨false, d, s⟩ := by
+    AnyWrite L ∨ ∀ d s, Names act [o] d → ToldBy N O x p act now L ⟨false, d, s⟩ := by
   cases m with
   | zero => exact .inl (.of_zero sub)
   | succ m =>
@@ -47,13 +48,13 @@ theorem offset_told {a : Tree} {o : SiteOffset} (is : x.offsetOf p entry a = som
     exact .binding r y found .read (fun no => by cases no) (sub _ (offset_listed is atom m)) rfl
 
 /-- Each offset that the reading gives a step of the place is told. -/
-def StepsTold (N : Place → Place) (x : MemberCtx) (p : SPos) (act : ActId) (now : String → Option TargetPlace)
-    (L : List (FootAccess SitePlace)) (entry : Bool) (t : Tree) : Prop :=
+def StepsTold (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
+    (now : String → Option TargetPlace) (L : List (FootAccess SitePlace)) (entry : Bool) (t : Tree) : Prop :=
   ∀ s ∈ t.kids.drop 1, ∀ a o, Offset s a → x.offsetOf p entry a = some o →
-    ∀ d s', Names act [o] d → ToldBy N x p act now L ⟨false, d, s'⟩
+    ∀ d s', Names act [o] d → ToldBy N O x p act now L ⟨false, d, s'⟩
 
 theorem steps_told {t : Tree} (place : PlaceShape t) (sub : ∀ u ∈ visits x p n entry t.kids, u ∈ L)
-    (none_ : ¬ AnyWrite L) : StepsTold N x p act now L entry t := by
+    (none_ : ¬ AnyWrite L) : StepsTold N O x p act now L entry t := by
   intro s mem a o offset is
   have by_ : Evaluates s a := by
     cases offset with
@@ -99,11 +100,11 @@ theorem place_seen {Q : Type} {s : Store} {t : Tree} {target : Option TargetPlac
     (read : x.readFrom p t target entry = some r) (agree : PlaceWalk.PlaceAgrees x.toFnReads p t)
     (unkeyed : ∀ y b es keys, through? x.f p t = some y →
       s.get? (N (Place.binding act y)) = some (.range b es keys) → b.keyed = false)
-    (steps : StepsTold N x p act now L entry t) (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat}
+    (steps : StepsTold N O x p act now L entry t) (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat}
     {k : KeyedPlace → Row Q}
     (go : PlaceWalk.Goes (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k)) :
     ∃ kp ps, Seen (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k) ps (k kp) ∧
-      (∀ d ∈ ps, ToldBy N x p act now L ⟨false, d, s⟩) ∧
+      (∀ d ∈ ps, ToldBy N O x p act now L ⟨false, d, s⟩) ∧
       Nonempty (Selected (fun d => s.get? (N d)) x.toFnReads p act t target r kp.place) := by
   obtain ⟨start, from_, first, next, begins, before, kp, ps, added, os, nums, ds, F⟩ := place_walk read agree unkeyed go
   refine ⟨kp, first ++ ps, before.trans F.seen, ?_,
@@ -273,15 +274,16 @@ end Runs
 
 section Atom
 
-variable {Q : Type} {I : Store → Prop} {N : Place → Place} {V : Held → Held} {x : MemberCtx} {p : SPos} {act : ActId}
+variable {Q : Type} {I : Store → Prop} {N : Place → Place} {O : Place → Prop} {V : Held → Held} {x : MemberCtx}
+  {p : SPos} {act : ActId}
   {now : String → Option TargetPlace} {L : List (FootAccess SitePlace)} {entry : Bool} {R : Row Q → Store → Prop}
   {s : Store}
 
 /-- An atom that gives an offset makes the read told of it. -/
 theorem offset_follows {a : Tree} {o : SiteOffset} (is : x.offsetOf p entry a = some o)
-    (told : ∀ d s, Names act [o] d → ToldBy N x p act now L ⟨false, d, s⟩) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy N x p act now L) (k h) s R) :
-    Follows I N V (ToldBy N x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
+    (told : ∀ d s, Names act [o] d → ToldBy N O x p act now L ⟨false, d, s⟩) {fuel : Nat} {k : Held → Row Q}
+    (next : ∀ h, Follows I N V (ToldBy N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
   refine .goes fun go => ?_
   obtain ⟨h, ps, seen, _, _, names⟩ := atom_seen is go
   exact .seen seen (fun d mem => told d s (names d mem)) (next h)
@@ -312,10 +314,10 @@ structure Given (I : Store → Prop) (N : Place → Place) (x : MemberCtx) (p : 
 
 theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {target : Option TargetPlace}
     {r : ResolvedPlace} (given : Given I N x p act entry now) (read : x.readFrom p t target entry = some r)
-    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold N x p act now L entry t)
+    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold N O x p act now L entry t)
     (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy N x p act now L) (k h) s R) :
-    Follows I N V (ToldBy N x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by
+    (next : ∀ h, Follows I N V (ToldBy N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy N O x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by
   cases fuel with
   | zero =>
     rw [withRunOf]
@@ -339,7 +341,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
         -- The endpoints, once the base is known.
         have tail_ : ∀ {ss : List Tree} {q : ResolvedPlace}, last' ∈ t.kids.drop 1 →
             Agrees x.toFnReads q.ty (ss ++ [last']) → x.selectSteps p entry q (ss ++ [last']) = some r →
-            ∀ base, Follows I N V (ToldBy N x p act now L)
+            ∀ base, Follows I N V (ToldBy N O x p act now L)
               (withAtom x.prm x.src act (scopeAt x.f p) n lo fun lo =>
                 withAtom x.prm x.src act (scopeAt x.f p) n hi fun hi =>
                   withRun (x.prm.subscript x.src last') base lo hi k) s R := by
@@ -367,8 +369,8 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
               unfold isReferentStep
               rw [shape]
             have single : ∀ {prod : String} {k' : KeyedPlace → Row Q},
-                Follows I N V (ToldBy N x p act now L) (k' { place := Place.binding act b }) s R →
-                Follows I N V (ToldBy N x p act now L)
+                Follows I N V (ToldBy N O x p act now L) (k' { place := Place.binding act b }) s R →
+                Follows I N V (ToldBy N O x p act now L)
                   (withPlace x.prm x.src act (scopeAt x.f p) n (.node prod [.node "pbase" [.leaf y]]) k') s R :=
               fun h => follows_whole rfl scope h
             cases above with
@@ -430,7 +432,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                     dsimp only
                     rw [ite_eq_left referent]
                     exact less
-                  obtain ⟨kp, ps, seen, told, _⟩ := place_seen (L := L) (now := now) resolved agree'
+                  obtain ⟨kp, ps, seen, told, _⟩ := place_seen (O := O) (L := L) (now := now) resolved agree'
                     (fun y' b' es keys thr got => given.unkeyed s holds _ _ _ y' b' es keys resolved thr got)
                     (fun z mem => steps z (by
                       rw [kids]
@@ -479,7 +481,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                   dsimp only
                   rw [ite_eq_right referent, types]
                   exact less
-                obtain ⟨kp, ps, seen, told, _⟩ := place_seen (L := L) (now := now) resolved agree'
+                obtain ⟨kp, ps, seen, told, _⟩ := place_seen (O := O) (L := L) (now := now) resolved agree'
                   (fun y' b' es keys thr got => given.unkeyed s holds _ _ _ y' b' es keys resolved thr got)
                   (fun z mem => steps z (by
                     rw [kids]
@@ -513,8 +515,8 @@ theorem measured_kids {prm : RowParams} {src : Source} {t b : Tree} {how : Measu
 /-- The length of a run kept in a variable is read of the variable alone. -/
 theorem captured_told {ts : List Tree} (captured : x.capturedLength p (.node "place" ts) = true)
     (through : ∀ u ∈ x.throughRead p (.node "place" ts), u ∈ L) {n : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy N x p act now L) (k h) s R) :
-    Follows I N V (ToldBy N x p act now L)
+    (next : ∀ h, Follows I N V (ToldBy N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy N O x p act now L)
       (withAtom x.prm x.src act (scopeAt x.f p) (n + 1) (.node "atom" [.node "place" ts]) k) s R := by
   unfold MemberCtx.capturedLength at captured
   split at captured
@@ -573,8 +575,8 @@ theorem Given.picks (given : Given I N x p act entry now) (t : Tree) : ∃ targe
 theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act entry now)
     (plain : ∀ q, PlaceOf a q → PlaceShape q → Plain x.toFnReads p entry q) {m : Nat}
     (sub : ∀ u ∈ x.treeAccesses p m entry a, u ∈ L) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h t, Follows I N V (ToldBy N x p act now L) (k h) t R) :
-    Follows I N V (ToldBy N x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
+    (next : ∀ h t, Follows I N V (ToldBy N O x p act now L) (k h) t R) :
+    Follows I N V (ToldBy N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
   by_cases any : AnyWrite L
   · refine (all_reads (fun _ _ => any.told _) given.keep fuel).atom ⟨fun _ _ _ => .inl fun _ _ => any.told _, ?_⟩ next
     exact fun _ _ _ _ _ _ _ => .inl fun _ _ => any.told _
@@ -594,7 +596,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
     · exact next _ _
     · exact .stop
   | @move o q place =>
-    obtain ⟨y, r, kids, found, told⟩ := ((move_told (N := N) (act := act) (now := now) (.move o place) sub).resolve_left
+    obtain ⟨y, r, kids, found, told⟩ := ((move_told (N := N) (O := O) (act := act) (now := now) (.move o place) sub).resolve_left
       any) o q rfl
     rw [withAtom]
     dsimp only [Tree.kids]
@@ -641,7 +643,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
         simp [withAtom, Tree.kids, (rows.last target r read).1]
       rw [row]
       refine .given fun holds => .goes fun go => ?_
-      obtain ⟨kp, ps, seen, told, selected⟩ := place_seen (L := L) (now := now) read rows.agree
+      obtain ⟨kp, ps, seen, told, selected⟩ := place_seen (O := O) (L := L) (now := now) read rows.agree
         (fun y b es keys thr got => given.unkeyed s holds _ _ _ y b es keys read thr got)
         (steps_told place below any) through go
       refine .seen seen told (.read ?_ fun h _ => next h s)
@@ -687,7 +689,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
       · rename_i run is
         exact run_told is given read rows.agree (steps_told place below any) through fun h => next h s
       · refine .given fun holds => .goes fun go => ?_
-        obtain ⟨kp, ps, seen, told, _⟩ := place_seen (L := L) (now := now) read rows.agree
+        obtain ⟨kp, ps, seen, told, _⟩ := place_seen (O := O) (L := L) (now := now) read rows.agree
           (fun y b es keys thr got => given.unkeyed s holds _ _ _ y b es keys read thr got)
           (steps_told place below any) through go
         exact .seen seen told (next _ s)

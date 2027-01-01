@@ -24,10 +24,11 @@ open FormedRows (AtomShape PlaceShape StepShape)
 
 /-! ## What a list of accesses tells -/
 
-/-- An access of a row that the list `L` tells. `now` is what each reference
-variable refers to. -/
-inductive ToldBy (N : Place → Place) (x : MemberCtx) (p : SPos) (act : ActId) (now : String → Option TargetPlace)
-    (L : List (FootAccess SitePlace)) (a : Act) : Prop
+/-- An access of a row that the list `L` tells, or one of a place that `O` holds
+of, which needs no entry. `now` is what each reference variable refers to. -/
+inductive ToldBy (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
+    (now : String → Option TargetPlace) (L : List (FootAccess SitePlace)) (a : Act) : Prop
+  | own (is : O a.place)
   | any (u : FootAccess SitePlace) (mem : u ∈ L) (no : u.place = none) (out : u.own = false)
       (kind : a.writes = true → u.use.writes = true)
   | binding (r : String) (y : Tok) (found : List.lookup y.text (scopeAt x.f p) = some r) (use : Use)
@@ -48,14 +49,15 @@ def AnyRead (L : List (FootAccess SitePlace)) : Prop := ∃ u ∈ L, u.place = n
 
 section Told
 
-variable {N : Place → Place} {x : MemberCtx} {p : SPos} {act : ActId} {now : String → Option TargetPlace}
+variable {N : Place → Place} {O : Place → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
+  {now : String → Option TargetPlace}
   {L : List (FootAccess SitePlace)} {entry : Bool}
 
-theorem AnyWrite.told (h : AnyWrite L) (a : Act) : ToldBy N x p act now L a :=
+theorem AnyWrite.told (h : AnyWrite L) (a : Act) : ToldBy N O x p act now L a :=
   have ⟨u, mem, no, out, kind⟩ := h
   .any u mem no out fun _ => kind
 
-theorem AnyRead.told (h : AnyRead L) (d : Place) (s : Store) : ToldBy N x p act now L ⟨false, d, s⟩ :=
+theorem AnyRead.told (h : AnyRead L) (d : Place) (s : Store) : ToldBy N O x p act now L ⟨false, d, s⟩ :=
   have ⟨u, mem, no, out⟩ := h
   .any u mem no out fun is => by cases is
 
@@ -159,7 +161,8 @@ end Entries
 
 section Offsets
 
-variable {N : Place → Place} {x : MemberCtx} {p : SPos} {act : ActId} {now : String → Option TargetPlace}
+variable {N : Place → Place} {O : Place → Prop} {x : MemberCtx} {p : SPos} {act : ActId}
+  {now : String → Option TargetPlace}
   {L : List (FootAccess SitePlace)} {entry : Bool} {n : Nat}
 
 theorem atom_node {a : Tree} (h : AtomShape a) : a.prod = "atom" := by
@@ -320,7 +323,7 @@ theorem atom_visits {a q : Tree} (atom : AtomShape a) {m : Nat} (sub : ∀ u ∈
 theorem move_told {a : Tree} (atom : AtomShape a) {m : Nat} (sub : ∀ u ∈ x.treeAccesses p m entry a, u ∈ L) :
     AnyWrite L ∨ ∀ o q, a.kids = [.leaf o, q] → ∃ y r, q.kids = [.node "pbase" [.leaf y]] ∧
       List.lookup y.text (scopeAt x.f p) = some r ∧
-      ∀ s, ToldBy N x p act now L ⟨true, Place.binding act r, s⟩ := by
+      ∀ s, ToldBy N O x p act now L ⟨true, Place.binding act r, s⟩ := by
   cases m with
   | zero => exact .inl (.of_zero sub)
   | succ m =>
@@ -392,13 +395,13 @@ theorem offsets_told {t a : Tree} (below : Below t a) : ∀ {n : Nat}, PlaceShap
       · exact below place' sub'
 
 theorem consumes_told {t : Tree} {n : Nat} (place : PlaceShape t) (sub : ∀ u ∈ visits x p n entry t.kids, u ∈ L) :
-    OffsetsTold (ToldBy N x p act now L) act (scopeAt x.f p) t := by
+    OffsetsTold (ToldBy N O x p act now L) act (scopeAt x.f p) t := by
   intro a below o q kids
   rcases offsets_told below place sub with any | none_ | ⟨atom, m, listed⟩
   · exact .inl fun d s => any.told _
   · rw [none_] at kids
     cases kids
-  · rcases move_told (N := N) (act := act) (now := now) atom listed with any | whole
+  · rcases move_told (N := N) (O := O) (act := act) (now := now) atom listed with any | whole
     · exact .inl fun d s => any.told _
     · exact .inr (whole o q kids)
 
