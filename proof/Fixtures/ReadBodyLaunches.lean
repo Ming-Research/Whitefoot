@@ -953,6 +953,33 @@ private def headerControls (R : Realized (Started SiteCode) SourcePt Ty) (m : Ma
   unless found.take 2 == expected && found.length == 10 && (found.drop 2).all (!·.2) do
     throw (IO.userError s!"the header of a loop with two references: {found}")
 
+-- W2253 trial. Compare the static walk with the names this header reads.
+private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
+    List (List Nat × List Bool) :=
+  match st.frames with
+  | [] => []
+  | f :: _ =>
+    let code := R.code.code
+    let pt := f.point
+    if pt.pos != [4] || pt.phase != 2 || !code.isLoop pt.fn pt.pos ||
+        pt.caller.isSome || (code.siteAt pt).isSome then [] else
+    match code.base.source.fn? pt.fn, (R.nodeOf pt).bind (fun p => nodeAt? R.tc R.prog R.pr p.1 p.2) with
+    | some fn, some (ctx, state, node) =>
+      let allRefs := usedRefs fn [pt.pos]
+      let actual := code.headerNames m.store f.act pt
+      let tape := fun names => nodeTape sourceWidths ctx (fun _ => none) state (node.preparing names)
+      let walk := loopHeaderWalk R.tc fn pt
+      [([allRefs.length, actual.length, (tape []).length, (tape actual).length, (tape allRefs).length],
+        [walk.sound (tape []), walk.sound (tape actual), walk.sound (tape allRefs)])]
+    | _, _ => []
+
+#eval show IO Unit from do
+  for (range, n) in [("0_u64 .. 4_u64", 2), ("2_u64 .. 2_u64", 0)] do
+    let .ok p := sited (twoReferences range) twoSites | throw (IO.userError "no loop")
+    let found := p.each headerTapes
+    unless found.head? == some ([2, n, 2, 2 + n, 4], [false, n == 2, true]) do
+      throw (IO.userError s!"{range} header walks: {found}")
+
 #print axioms rowsAttemptTheirStatement_iff
 #print axioms statementRealizes_plain
 #print axioms orderedReturn_plain
