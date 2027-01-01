@@ -187,13 +187,14 @@ theorem listed_signed {b : Built} {o : Outer} {prm : RowParams}
 private theorem sign_chain {σ : StateSetting} {ok : BoundActual σ → Prop}
     (step : ∀ y, ok y → UsedAtReturn y.given → BoundActual.Signed y ∧ UsedAtReturn y.declared)
     {ys : List (BoundActual σ)} {sig target : EntrySig σ} {given runs : DeclaredFn σ}
-    (chain : BoundActual.Leads ok ys sig given target runs) (used : UsedAtReturn given) :
+    (chain : BoundActual.Leads (fun y => ok y ∧ y.declared.params = y.declared.contract.params)
+      ys sig given target runs) (used : UsedAtReturn given) :
     BoundActual.Leads (fun y => ok y ∧ BoundActual.Signed y) ys sig given target runs := by
   induction chain with
-  | last yes meets => exact .last ⟨yes, (step _ yes used).1⟩ meets
+  | last yes meets => exact .last ⟨yes.1, (step _ yes.1 used).1⟩ meets
   | next yes meets _ ih =>
-    obtain ⟨signed, nextUsed⟩ := step _ yes used
-    exact .next ⟨yes, signed⟩ meets (ih nextUsed)
+    obtain ⟨signed, nextUsed⟩ := step _ yes.1 used
+    exact .next ⟨yes.1, signed⟩ meets (ih nextUsed)
 
 /-- In a program whose bindings have no rejection, each link stands for a binding
 that was read. -/
@@ -221,9 +222,15 @@ theorem formals_lead {b : Built} {prm : RowParams}
     {decl : String → DeclaredFn (chapterInput b (outerOf b) prm).chapterSetting}
     (same : ∀ y, (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) → BoundActual.ReadAs sign decl y)
     {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
-    ∃ ys, BoundActual.Leads (fun y => ∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm)
-      ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) :=
-  BoundActual.Leads.of_chain (fun _ _ link => link_listed accepted link) same (formals_chained read mem).2.2
+    ∃ ys, BoundActual.Leads (fun y => (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) ∧
+      y.declared.params = y.declared.contract.params)
+      ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) := by
+  refine BoundActual.Leads.of_chain (fun _ _ link => ?_) (fun y h => same y h.1) (formals_chained read mem).2.2
+  obtain ⟨y, listed, formal, actual⟩ := link_listed accepted link
+  refine ⟨y, ⟨listed, ?_⟩, formal, actual⟩
+  obtain ⟨_, member⟩ := listed
+  obtain ⟨_, _, eq⟩ := List.mem_map.1 member
+  exact (actual_shape (Prod.mk.inj eq).2).2.2.1
 
 /-- For a returning call, the caller's continuation starts the proof of
 formation. Every subsequent link uses the previous binding's call. -/

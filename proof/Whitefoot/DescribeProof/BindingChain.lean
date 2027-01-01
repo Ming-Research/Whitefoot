@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.BindingLink
 public import Whitefoot.DescribeProof.BindingReturn
+public import Whitefoot.DescribeProof.EntrySelections
 public import Whitefoot.ReadProgram.Bound
 
 /-!
@@ -161,10 +162,11 @@ structure Meets (b : BoundActual σ) (next : EntrySig σ) : Prop where
   entered : EntryFrame.Entered next b.call
   ranges : ∀ p y i, ((p, y), i) ∈ b.pairs → next.ranges.lookup y = b.formal.ranges.lookup p.1
 
-theorem Meets.named {b : BoundActual σ} {next : EntrySig σ} (h : Meets b next) (signed : Signed b) :
+theorem Meets.named {b : BoundActual σ} {next : EntrySig σ} (h : Meets b next)
+    (named : b.declared.params = b.declared.contract.params) :
     b.declared.params = names next := by
   have same : b.declared.contract.params = next.contract.params := h.entered.named
-  exact signed.names.trans (same.trans (CalleeEnds.signature_names h.entered.formed).1)
+  exact named.trans (same.trans (CalleeEnds.signature_names h.entered.formed).1)
 
 /-- Bindings that lead from a formal to a function, each signature with its
 entry and its declaration: the function a binding binds is the formal of the
@@ -184,15 +186,16 @@ theorem Leads.head (h : Leads ok bs sig given target runs) : ∃ b ∈ bs, b.for
   | next _ _ _ => exact ⟨_, List.mem_cons_self, rfl⟩
 
 /-- Each signature on the way has as many parameters as the function that runs. -/
-theorem Leads.count {derives : State σ → Obligation → Bool} (accepted : ∀ b, ok b → Accepted derives b ∧ Signed b)
+theorem Leads.count {derives : State σ → Obligation → Bool}
+    (accepted : ∀ b, ok b → Accepted derives b ∧ b.declared.params = b.declared.contract.params)
     (h : Leads ok bs sig given target runs) : sig.params.length = (names target).length := by
   induction h with
   | last yes meets =>
-    obtain ⟨one, signed⟩ := accepted _ yes
-    rw [(read_formed one.unread).1, meets.named signed]
+    obtain ⟨one, named⟩ := accepted _ yes
+    rw [(read_formed one.unread).1, meets.named named]
   | next yes meets _ ih =>
-    obtain ⟨one, signed⟩ := accepted _ yes
-    rw [(read_formed one.unread).1, meets.named signed, ← ih]
+    obtain ⟨one, named⟩ := accepted _ yes
+    rw [(read_formed one.unread).1, meets.named named, ← ih]
     unfold names
     rw [List.length_map]
 
@@ -220,11 +223,12 @@ theorem arrival_of (laws : StateLaws σ) (read : EntryFrame.Read σ) {sig : Entr
     entry_available laws read.constants read.counts stand counted formed same given⟩
 
 /-- The arrival that the next signature reads follows the one the formal reads. -/
-theorem follows_next (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unread = none) (signed : Signed b)
+theorem follows_next (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unread = none)
+    (named : b.declared.params = b.declared.contract.params)
     {next : EntrySig σ} (meets : Meets b next) {zs : List String} (len : b.formal.params.length = zs.length)
     {a : ArrivalAt σ} (same : a.entry = a.store) (arrival : BindingArrival σ b.formal (seen (names b.formal) zs a)) :
     Follows b (seen (names b.formal) zs a) (seen (names next) zs a) := by
-  have params := meets.named signed
+  have params := meets.named named
   have formed := meets.entered.formed
   have len' : (names next).length = zs.length := by
     rw [← params, ← (read_formed unread).1]
@@ -240,7 +244,7 @@ theorem follows_next (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unre
   obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 hy'
   have mem := List.mem_of_getElem? hq
   refine (params_apart formed).2.1 r hr q mem ?_
-  obtain ⟨_, passed, _, _, args, each⟩ := arguments laws unread signed.names arrival
+  obtain ⟨_, passed, _, _, args, each⟩ := arguments laws unread named arrival
   have listed : (q.1, q.2.1) ∈ passed.map (fun e => (e.name, e.ty)) := by
     rw [args.1, ← meets.entered.params]
     exact List.mem_map.2 ⟨q, mem, rfl⟩
@@ -251,7 +255,7 @@ theorem follows_next (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unre
   rw [name] at pair
   have here : ((p, q.1), i) ∈ b.pairs :=
     List.mk_mem_zipIdx_iff_getElem?.2 (List.getElem?_zip_eq_some.2 ⟨hp, hy⟩)
-  rw [← (pair_unique (declared_once unread signed.names) here pair).1] at type'
+  rw [← (pair_unique (declared_once unread named) here pair).1] at type'
   rw [← ((params_apart formed).2.2 q mem).2, ← type, type',
     ((params_apart arrival.1).2.2 _ (List.mem_of_getElem? hp)).2]
   exact isRef
@@ -261,7 +265,7 @@ arrival, so has each signature on the way, and the function that runs is entered
 with its parameters as declared, its requirements met and its parameters' type
 invariants held. -/
 theorem Leads.enters (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : State σ → Obligation → Bool}
-    (sound : DerivesSound σ derives) (accepted : ∀ b, ok b → Accepted derives b ∧ Signed b)
+    (sound : DerivesSound σ derives) (accepted : ∀ b, ok b → Accepted derives b ∧ b.declared.params = b.declared.contract.params)
     (h : Leads ok bs sig given target runs) {a : ArrivalAt σ} (store : EntryStore a) :
     BindingArrival σ sig (seen (names sig) (names target) a) →
     (∀ b ∈ bs, (comparisonParts σ b.formal a.entry
@@ -273,27 +277,27 @@ theorem Leads.enters (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives 
   induction h with
   | @last b target yes meets =>
     intro first _
-    obtain ⟨one, signed⟩ := accepted _ yes
-    have params := meets.named signed
+    obtain ⟨one, named⟩ := accepted _ yes
+    have params := meets.named named
     have len : b.formal.params.length = (names target).length := by rw [(read_formed one.unread).1, params]
     have at_ : ∀ (i : Nat) y z, b.declared.params[i]? = some y → (names target)[i]? = some z → y = z := by
       intro i y z hy hz
       rw [params, hz] at hy
       exact (Option.some.inj hy).symm
-    refine ⟨entered laws read sound one.unread one.before signed.names meets.entered meets.ranges first
+    refine ⟨entered laws read sound one.unread one.before named meets.entered meets.ranges first
       (follows_seen first.1 len store.same rfl rfl rfl (fun i y z hy hz => by rw [at_ i y z hy hz])
         fun i _ y z _ _ hy hz => by rw [at_ i y z hy hz]) store.folds store.stand store.counted, fun c hc => ?_⟩
     rw [List.mem_singleton.1 hc]
     exact first
   | @next b bs sig target runs yes meets rest ih =>
     intro first observed
-    obtain ⟨one, signed⟩ := accepted _ yes
+    obtain ⟨one, named⟩ := accepted _ yes
     have len : b.formal.params.length = (names target).length := by
-      rw [(read_formed one.unread).1, meets.named signed, ← rest.count accepted]
+      rw [(read_formed one.unread).1, meets.named named, ← rest.count accepted]
       unfold names
       rw [List.length_map]
-    obtain ⟨parameters, clauses⟩ := entered laws read sound one.unread one.before signed.names meets.entered
-      meets.ranges first (follows_next laws one.unread signed meets len store.same first) store.folds store.stand
+    obtain ⟨parameters, clauses⟩ := entered laws read sound one.unread one.before named meets.entered
+      meets.ranges first (follows_next laws one.unread named meets len store.same first) store.folds store.stand
       store.counted
     obtain ⟨c, hc, formal⟩ := rest.head
     have parts := observed c (List.mem_cons_of_mem _ hc)
@@ -534,7 +538,7 @@ theorem Leads.delivers (laws : StateLaws σ) {derives : State σ → Obligation 
     obtain ⟨one, signed⟩ := accepted _ yes
     refine ⟨signed.result ▸ value, BoundActual.delivers laws sound plain one signed ?_ store after
       (arrivals b List.mem_cons_self) (run b List.mem_cons_self) value gave⟩
-    rw [(read_formed one.unread).1, meets.named signed]
+    rw [(read_formed one.unread).1, meets.named signed.names]
   | @next b bs sig target runs yes meets rest ih =>
     intro value gave arrivals run
     obtain ⟨one, signed⟩ := accepted _ yes
@@ -542,7 +546,8 @@ theorem Leads.delivers (laws : StateLaws σ) {derives : State σ → Obligation 
       fun c hc => run c (List.mem_cons_of_mem _ hc)
     refine ⟨signed.result ▸ value', BoundActual.delivers laws sound plain one signed ?_ store after
       (arrivals b List.mem_cons_self) (run b List.mem_cons_self) value' gave'⟩
-    rw [(read_formed one.unread).1, meets.named signed, ← rest.count accepted]
+    rw [(read_formed one.unread).1, meets.named signed.names,
+      ← rest.count (derives := derives) (fun b hb => ⟨(accepted b hb).1, (accepted b hb).2.names⟩)]
     unfold names
     rw [List.length_map]
 
@@ -552,11 +557,25 @@ section Program
 
 variable {R : Reader} {src : SourceProgram}
 
+/-- Entering a binding needs only its argument names, even at a call
+without a continuation. -/
+def ListedAtEntry (R : Reader) (src : SourceProgram) (b : BoundActual (R.setting src)) : Prop :=
+  (∃ site, (site, some b) ∈ R.bindings src) ∧ b.declared.params = b.declared.contract.params
+
 /-- A binding the program lists, read from its signatures. -/
 def Listed (R : Reader) (src : SourceProgram) (b : BoundActual (R.setting src)) : Prop :=
   (∃ site, (site, some b) ∈ R.bindings src) ∧ Signed b
 
-theorem listed_accepted (accepts : R.Accepts src) : ∀ b, Listed R src b → Accepted (R.derives src) b ∧ Signed b := by
+/-- The return uses the arrivals proved at entry for this same list. -/
+theorem Leads.atEntry {ys : List (BoundActual (R.setting src))} {first last : EntrySig (R.setting src)}
+    {start finish : DeclaredFn (R.setting src)} (chain : Leads (Listed R src) ys first start last finish) :
+    Leads (ListedAtEntry R src) ys first start last finish := by
+  induction chain with
+  | last yes meets => exact .last ⟨yes.1, yes.2.names⟩ meets
+  | next yes meets _ ih => exact .next ⟨yes.1, yes.2.names⟩ meets ih
+
+theorem listed_accepted {P : BoundActual (R.setting src) → Prop} (accepts : R.Accepts src) :
+    ∀ b, (∃ site, (site, some b) ∈ R.bindings src) ∧ P b → Accepted (R.derives src) b ∧ P b := by
   rintro b ⟨⟨site, mem⟩, signed⟩
   obtain ⟨c, same, unread, before, after⟩ := bindingRejections_nil accepts.bindings mem
   cases same
@@ -623,11 +642,12 @@ theorem through_entered (accepts : R.Accepts src) (laws : StateLaws (R.setting s
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (owed : (p, before, info) ∈ (R.symbolic src).owedCalls) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) {bs : List (BoundActual (R.setting src))} {sig target : EntrySig (R.setting src)}
-    {given runs : DeclaredFn (R.setting src)} (chain : Leads (Listed R src) bs sig given target runs)
+    {given runs : DeclaredFn (R.setting src)} (chain : Leads (ListedAtEntry R src) bs sig given target runs)
     (signature : EntryFrame.Entered sig info) {v : SValuation} {a1 a : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} (store : EntryStore a)
     (passes : CallerPasses (st.applyAll before) info v a1 params sig (seen (names sig) (names target) a))
-    (observed : ∀ b ∈ bs, (comparisonParts (R.setting src) b.formal a.entry
+    (observed : ∀ b ∈ bs, (∃ x ty, (x, ty, true) ∈ b.formal.params) →
+      (comparisonParts (R.setting src) b.formal a.entry
       (entryFrame (R.setting src) b.formal (seen (names b.formal) (names target) a)).roots).any (fun _ => true) = true) :
     (ParametersGiven (R.setting src) target a ∧
       (∀ s ∈ target.contract.requires, Holds (R.setting src).toRelSetting (entryFrame (R.setting src) target a) s) ∧
@@ -639,11 +659,20 @@ theorem through_entered (accepts : R.Accepts src) (laws : StateLaws (R.setting s
       (EntryRows.owed_apart accepts owed state) formed signature (EntryRows.owed_derived accepts owed state)
       passes.args passes.arrived passes.kept passes.constants passes.source passes.counted)
   obtain ⟨b, hb, formal⟩ := chain.head
-  have parts := observed b hb
+  have allParts : ∀ c ∈ bs, (comparisonParts (R.setting src) c.formal a.entry
+      (entryFrame (R.setting src) c.formal (seen (names c.formal) (names target) a)).roots).any
+        (fun _ => true) = true := by
+    intro c hc
+    by_cases refs : ∃ x ty, (x, ty, true) ∈ c.formal.params
+    · exact observed c hc refs
+    rw [EntryArguments.values_only (sig := c.formal) (fun x ty h => refs ⟨x, ty, h⟩)]
+    rfl
+  have parts := allParts b hb
   rw [formal] at parts
-  exact chain.enters laws read sound (listed_accepted accepts) store
+  exact chain.enters laws read sound
+    (listed_accepted (P := fun b => b.declared.params = b.declared.contract.params) accepts) store
     (arrival_of laws read signature.formed store.same store.folds store.stand store.counted
-      (EntryFrame.parameters_given formed passes.args signature passes.arrived) parts clauses) observed
+      (EntryFrame.parameters_given formed passes.args signature passes.arrived) parts clauses) allParts
 
 /-- **The return at a call through a function parameter of an accepted program.**
 The function that runs returned with what its declaration gives, and the caller
@@ -662,7 +691,7 @@ theorem through_delivered (accepts : R.Accepts src) (laws : StateLaws (R.setting
     (run : ∀ b ∈ bs, Returned act (names target) a a' root held b) :
     PostconditionsAtReturn (R.setting src) info (returnOf given act (names target) a a' root held) ∧
       InvariantsAtReturn (R.setting src) info (returnOf given act (names target) a a' root held) := by
-  have out := (chain.delivers laws sound plain (listed_accepted accepts) store after value gave arrivals run).2
+  have out := (chain.delivers laws sound plain (listed_accepted (P := Signed) accepts) store after value gave arrivals run).2
   constructor
   · have posts := out.1
     unfold PostconditionsAtReturn at posts ⊢
