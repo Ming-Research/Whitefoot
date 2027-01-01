@@ -291,6 +291,24 @@ theorem RetainedOperand.completed
   rw [pos] at old
   exact { old with retained := kept }
 
+/-- A retained name selects the same source operand even when the two
+lookups are made at different continuations of the return. -/
+theorem RetainedOperand.unique {pos pos' : SPos} {phase phase' j' k' : Nat}
+    {m' : PartMove} {y : String × Tree} {ty' : σ.Ty}
+    (a : RetainedOperand prm sp src fn pos es phase j k m x root ty)
+    (b : RetainedOperand prm sp src fn pos' es phase' j' k' m' y root ty') :
+    pos = pos' ∧ j = j' ∧ k = k' ∧ m = m' ∧ x = y := by
+  have key := a.binding.symm.trans b.binding
+  rw [a.numbered k x a.operand, b.numbered k' y b.operand] at key
+  obtain ⟨rfl, rfl, rfl⟩ := listed_binding_injective key
+  obtain ⟨e₁, at₁, made₁⟩ := a.retained.2
+  obtain ⟨e₂, at₂, made₂⟩ := b.retained.2
+  have same := Option.some.inj (at₁.symm.trans at₂)
+  subst e₂
+  have move := Option.some.inj (made₁.symm.trans made₂)
+  subst m'
+  exact ⟨rfl, rfl, rfl, rfl, Option.some.inj (a.operand.symm.trans b.operand)⟩
+
 end SavedTypes
 
 open DescribeProof.RootTypes in

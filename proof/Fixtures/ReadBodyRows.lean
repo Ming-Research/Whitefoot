@@ -176,6 +176,14 @@ private def boxCalls :=
   (boxResults boxCalls "Two" "x: Box<u8>, y: Box<u64>" "h(a: move q.right), g(a: move p.left)")
   (some [(8, 44), (64, 11)])
 
+#eval expectEq "same callee and type retain distinct box origins"
+  (boxResults boxCalls "Two" "x: Box<u64>, y: Box<u64>" "g(a: move q.left), g(a: move p.left)")
+  (some [(64, 33), (64, 11)])
+
+#eval expectEq "a direct box survives a later call"
+  (boxResults boxCalls "Two" "x: Box<u8>, y: Box<u64>" "move q.right, g(a: move p.left)")
+  (some [(8, 44), (64, 11)])
+
 #eval expectEq "a whole box after a partial move"
   (boxResults boxCalls "Box<u8>" "x: Box<u64>, y: Box<u8>" "g(a: move p.left), h(a: move q)" true)
   (some [(64, 11), (8, 44)])

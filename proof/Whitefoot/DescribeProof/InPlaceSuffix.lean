@@ -498,8 +498,12 @@ private theorem binding_cut {S : State (R.setting src)} {vs out : SValuation →
     simp only [Option.toList_some, List.map_cons, List.map_nil, List.mem_singleton] at mem
     subst ed
     let gone := leavingRootsBy posInfo fn g.point.pos 0 pos ph []
-    let d : SymEdge (R.setting src) := { src := g.point, k := 0, dst := { fn := g.point.fn, pos, phase := ph },
-      passed, acts := first ++ (ends ++ gone).map Act.leave }
+    let d : SymEdge (R.setting src) := {
+      src := g.point
+      k := 0
+      dst := { fn := g.point.fn, pos, phase := ph }
+      passed
+      acts := first ++ (ends ++ gone).map Act.leave }
     have go : ∀ control, Leads [] (ends ++ gone) d.dst control →
         leftOwed strand.reach (S.applyAll d.acts) g.readAct control = [] →
         GoingCut R src made earlier s g S vs (some b) strand.reach d last.store es control
