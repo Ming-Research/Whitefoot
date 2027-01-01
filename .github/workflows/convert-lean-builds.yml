@@ -190,8 +190,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OLD_ID: ${{ matrix.build.id }}
+          ANCHOR: ${{ matrix.build.anchor }}
         run: |
           test "${{ steps.difference.outputs.cache-hit }}" = true
           test "${{ steps.kept.outputs.cache-hit }}" = true
           diff -r verified proof-difference
+          # Checks start from differences on the two newest anchors only.
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&ref=$GITHUB_REF&key=${ANCHOR%-a*}-a&sort=created_at&direction=desc" --jq '.actions_caches[:2][].key' | grep -Fxq "$ANCHOR"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$OLD_ID"

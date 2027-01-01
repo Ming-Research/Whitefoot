@@ -1473,6 +1473,10 @@ start_case expect_start 'a whole partial stays eligible' fast 'partial-9 fast:he
 entries formal:main1 formal:root
 add_anchor "$(tree_of head)"
 start_case expect_start 'an old formal whole stays eligible' formal 'full formal:head formal:main1 formal:root'
+entries formal:main2
+add_anchor "$(tree_of main2)"
+start_case expect_start 'equal work favors an anchor over an old whole' fast 'none formal:main2 formal:main2'
+grep -Fq "proof-lake-v2-Linux-cfg-a1.1-$(tree_of main2)" "$work/start-output" || start_case fail 'the old whole was chosen'
 entries fast:head:5 formal:main1
 add_anchor "$(tree_of merge)"
 start_case expect_start 'equal work favors a difference' fast 'partial-5 fast:head-partial-5 formal:merge formal:main1' 5
@@ -2089,6 +2093,11 @@ entries fast:a1 fast:a3 formal:root
 jq '.[1].key |= sub("on-a1.1-[0-9a-f]+-"; "")' "$work/entries" > "$work/new"
 mv "$work/new" "$work/entries"
 start_case expect_sweep 'a newer whole work supersedes an older difference' '' '' 'fast:a1'
+entries fast:a3:9 fast:a3:9 formal:root
+jq '.[1].key |= sub("on-a1.1-[0-9a-f]+-"; "")' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_sweep 'a whole build and its difference' '' '' 'fast:a3-partial-9'
+! grep -q -- '-on-' "$work/deleted" || start_case fail 'the difference was deleted'
 # A newer trial has the sources of a work's own commit and names no work.
 held w1=tree/a3 trial="$(git commit-tree 'tree/a3^{tree}' -p tree/a3 -m trial)"
 entries fast:a1 fast:a3

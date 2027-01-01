@@ -161,7 +161,7 @@
 # times of the modules that changed since or that a failed build did not finish,
 # and of all that import them, each counted once. For a key without roots it is
 # the larger of the changed modules' times and the unfinished seconds.
-# Prefer a difference on equal cost. If listing fails, try the exact
+# Prefer a difference or an anchor on equal cost. If listing fails, try the exact
 # old formal key. The decision is
 # lean-builds-start-from-the-closest-history in
 # design/decisions/development/verification.md.
@@ -945,7 +945,7 @@ sub ranked_starts {
         $start->{cost} = max($start->{cost}, 1000 * $start->{unfinished})
             if defined $start->{unfinished} && !defined $start->{roots};
     }
-    @starts = sort { $a->{cost} <=> $b->{cost} || defined $b->{base} <=> defined $a->{base}
+    @starts = sort { $a->{cost} <=> $b->{cost} || defined($b->{base} // $b->{anchor}) <=> defined($a->{base} // $a->{anchor})
         || defined $a->{unfinished} <=> defined $b->{unfinished}
         || $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $b->{key} cmp $a->{key} } @starts;
     return (\@starts, $searched);
@@ -1575,8 +1575,9 @@ sub sweep {
             next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
             # Two checks of the same sources may finish in either order: of them,
-            # a build supersedes only one that finished no more than it did.
-            next if $entry->{tree} eq $kept->{tree} && (!defined $entry->{unfinished}
+            # a build supersedes only one that finished no more than it did, and a
+            # whole one no difference: the conversion deletes the whole one.
+            next if $entry->{tree} eq $kept->{tree} && (!defined $entry->{unfinished} || $entry->{base} && !$kept->{base}
                 || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
             $gone{ $entry->{key} } = 1;
             my $status = system('gh', 'api', '--method', 'DELETE',
