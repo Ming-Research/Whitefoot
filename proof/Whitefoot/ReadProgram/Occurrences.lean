@@ -235,12 +235,36 @@ theorem literalSpan_bounds {n lo hi size : Int} (h : literalSpan n lo hi = some 
     refine ⟨?_, ?_, ?_, rfl, ?_, ?_⟩ <;> omega
   · cases h
 
+/-- A constant has no activation version. For a fixed extent, require the
+ownership operand and the expanded declaration to agree on its type. -/
+def constantProjection (I : ChapterInput) (body : Body Ty) (x : String) : Option (Term × MT) := do
+  let t ← body.consts.lookup x
+  let (.owned u, _) ← I.consts x | none
+  if t = u then some (.name x, .owned t) else none
+
+theorem constantProjection_origin {I : ChapterInput} {body : Body Ty} {x : String}
+    {out : Term × MT} (h : constantProjection I body x = some out) :
+    ∃ t k, body.consts.lookup x = some t ∧ I.consts x = some (.owned t, k) ∧
+      out = (.name x, .owned t) := by
+  unfold constantProjection at h
+  obtain ⟨t, localTy, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨ty, k⟩, declared, h⟩ := Option.bind_eq_some_iff.mp h
+  cases ty with
+  | owned u =>
+    by_cases eq : t = u
+    · subst u
+      exact ⟨t, k, localTy, declared, by simpa using h.symm⟩
+    · simp [eq] at h
+  | ref | unread => cases h
+
 /-- Walk declared fields and payloads in their actual layout order.
 Only a type-fixed length can start this calculation. Never carry that
 length across a slice, or replace a nonliteral capture by a new read. -/
 def projectedLength (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (st : State I.chapterSetting) (p : RPlace Ty) : Option Term := do
-  let (base, mode) ← rootTerm st p.root
+  let (base, mode) ← match p.root with
+    | .constant x => constantProjection I part.body x
+    | _ => rootTerm st p.root
   let mut t := base
   let mut ty : MT := mode
   let mut ranges := p.steps

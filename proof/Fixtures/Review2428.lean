@@ -177,6 +177,33 @@ private def constantSlice := bundle
   let result := execute constantSlice
   unless result == "30" do throw (IO.userError s!"constant slice returned {result}")
 
+-- Holding the slice across statements requires the formation proof before
+-- the call can resolve its actual argument.
+private def heldSlice (hi : Nat) := bundle
+  ("const data: Array<u8, 3> =[10_u8, 20_u8, 30_u8];\n\n" ++
+   "fn at(p: &[u8], k: u64) -> r: u8 reads(p[k]) contract {\n  requires k < p^.len;\n} {\n  return p^[k];\n}\n\n" ++
+   "fn main() -> r: u8 pure {\n  let part = &data[1_u64.." ++ toString hi ++
+   "_u64];\n  let x = at(p: part, k: 1_u64);\n  return x;\n}\n")
+
+private def checkHeld (hi : Nat) : IO Unit := do
+  let p := heldSlice hi
+  let b := builtOf given p
+  let o := outerOf b
+  let ps ← IO.ofExcept ((readPointsChecked b o (programSites b o)).mapError reprStr)
+  let inputs := ps.inputs b o (chapterInput b o ps.code.base.params)
+  let some f := b.source.fn? "main" | throw (IO.userError "missing main")
+  let some a := prepareFunction ps b inputs f | throw (IO.userError "missing analysis")
+  let issues := a.failures.map fun (issue, pt) => (issue.rule, pt.map (·.pos))
+  if hi == 3 then
+    unless issues.isEmpty do throw (IO.userError s!"valid slice {reprStr issues}")
+    let result := execute p
+    unless result == "30" do throw (IO.userError s!"held slice returned {result}")
+  else
+    unless issues.contains ("REF-4", some [0]) do throw (IO.userError s!"bad slice {reprStr issues}")
+
+#eval checkHeld 3
+#eval checkHeld 4
+
 -- A bad table must stop the reading even when its values are never addressed.
 private def invalidTable (values : List (String × Owned)) : Bool :=
   let b := builtOf given scalar
