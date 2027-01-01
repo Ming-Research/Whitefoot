@@ -1,0 +1,127 @@
+import Fixtures.Examples
+
+/-!
+# Reusing the numbers of a guard that released its reservation
+
+The writer owns the first turn. The reader may reserve before the writer
+and see either false or a true answer it cannot use yet. Both members of
+its helper read the held state and deliver to separate local bindings.
+-/
+
+namespace Probe.GuardSchedules
+
+open Kernel
+
+private def header (a : ActId) : Atomic :=
+  { resultBinding := some "ready"
+    test := fun _ => .read (v a "ready") fun h =>
+      if h == .owned (.bool true) then .result true
+      else if h == .owned (.bool false) then .result false
+      else .outside "missing guard result" }
+
+private def program (initial : Int) : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 initial) (v a "h") (0, 1)),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o (header a) (0, 4))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .finish (.call (2, 0) [("p", .ref ⟨.state o, []⟩)] [v a "ready"] (0, 5))),
+    fun _ => .finish (.atomicEnd (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun a => .finish (.call (4, 0) [] [v a "byte"] (0, 8)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "later") (0, 9)),
+    fun a => .finish (.input (v a "input") (0, 10)),
+    fun a => .finish (.host "now" [] false (v a "time") [] (0, 11)),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles), (v a "later", Owned.handles)] (0, 12)),
+    fun a => .read (v a "byte") fun h => match h with
+      | .owned (.int 8 false n) => .finish (.ret [statusOwned n])
+      | _ => .outside "missing parity" ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "p") fun p => .finish (.overlap
+      [((3, 0), [("from", p), ("to", .ref (v a "x"))]),
+       ((3, 0), [("from", p), ("to", .ref (v a "y"))])] [] (2, 1)),
+    fun a => .read (v a "x") fun x => .read (v a "y") fun y =>
+      .finish (.ret [.bool (x == .owned (u8 1) && y == x)]) ],
+  [ fun a => .read (v a "from") fun src => .read (v a "to") fun dst =>
+      match src, dst with
+      | .ref p _, .ref q _ => .read p fun h => .write q h (.finish (.goto (3, 1)))
+      | _, _ => .outside "missing member reference",
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.ret [u8 (Int.ofNat (a.2 % 2))]) ]
+]⟩
+
+private def drive (c : Script) (env : Env) (m : Machine Pt) (ids : List StrandId) :=
+  ids.foldlM (stepBy c env) m
+
+private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
+    Option (Machine Pt) := do
+  let launched ← drive c env m [[], [], []]
+  let parent ← launched.strand? []
+  guard (parent.attempt.isSome && parent.holding == [([], 3)] && launched.shared == m.shared)
+  guard (launched.ended.isNone && (stepBy c env launched [2]).isNone)
+  guard (launched.members == [([3], ⟨[], 4, 0, taken⟩), ([4], ⟨[], 4, 1, taken⟩)] &&
+    launched.launches == [(([], 4), (2, 0))])
+  let joined ← drive c env launched (if taken then [[4], [3], [3], [4], []] else [[], [], [], []])
+  guard (joined.store.get? (v ([], 6) "x") == joined.store.root? (.state ([], 3)) &&
+    joined.store.get? (v ([], 6) "y") == joined.store.root? (.state ([], 3)))
+  stepBy c env joined []
+
+-- Run cleanup through the last pending release, allowing no extra steps
+-- once the writer has returned or the execution has ended.
+private def drain (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Machine Pt :=
+  (List.range 12).foldl (fun u _ => (stepBy c env u s).getD u) m
+
+private def schedule (record taken early : Bool) (initial : Int) : Option Bool := do
+  let c := program initial
+  let env : Env := {
+    overlap := fun o i => taken && o == [] && i == 4
+    inputs := {
+      sharedOrder := [[2], []]
+      hostOrder := [[], []]
+      firstEnd := [[]]
+      inputValue := fun _ i => .owned (u8 (Int.ofNat i))
+      hostOutcome := fun _ i => .owned (u8 (Int.ofNat i)) } }
+  let start := (Machine.start c record).setCounts []
+    { acts := 6, started := 2, creations := 3, sites := 4, inputs := 5, hostCalls := 6 }
+  let begun ← drive c env start [[], [], [], [], [2]]
+  let waiting ← if early then do
+    let failed ← attempt c env taken begun
+    let st ← failed.strand? []
+    let k := failed.counts []
+    guard (st.holding.isEmpty && st.attempt.isNone && failed.shared == 0 &&
+      st.waitTurn.isSome == (initial == 1) && st.waitStates.isSome == (initial == 0) &&
+      (stepBy c env failed []).isNone && failed.ended.isNone)
+    guard (k.acts == 6 && k.started == 3 && k.sites == 4 && failed.members.isEmpty &&
+      failed.launches.isEmpty && (failed.strand? [3]).isNone && (failed.strand? [4]).isNone)
+    pure failed
+  else pure begun
+  let written := drain c env waiting [2]
+  guard (written.shared == 1)
+  let accepted ← attempt c env taken written
+  guard (accepted.shared == 2 && (accepted.store.get? (v ([], 0) "ready")).isNone)
+  let called ← drive c env accepted [[], [], [], []]
+  let f ← (called.strand? []).bind (·.frames.head?)
+  guard (f.point == (4, 0) && f.act == ([], 7))
+  let observed ← drive c env called [[], [], [], []]
+  let k := observed.counts []
+  guard (k.acts == 8 && k.started == 5 && k.sites == 5 && k.creations == 5 &&
+    k.inputs == 6 && k.hostCalls == 7 &&
+    observed.store.get? (v ([], 0) "later") == some (.owned (.handle ([], 4))) &&
+    observed.store.get? (v ([], 0) "input") == some (.owned (u8 5)) &&
+    observed.store.get? (v ([], 0) "time") == some (.owned (u8 6)))
+  let ended := drain c env observed []
+  return ended.ended == some [status 1] && ended.record == record && ended.hostDone == 2 &&
+    ended.objects.length == 2 && ended.objects.all (fun o => !o.2.live)
+
+#guard [false, true].all fun record => [false, true].all fun taken =>
+  schedule record taken false 0 == some true
+#guard [false, true].all fun record => [false, true].all fun taken =>
+  schedule record taken true 0 == some true
+#guard [false, true].all fun record => [false, true].all fun taken =>
+  schedule record taken true 1 == some true
+
+end Probe.GuardSchedules

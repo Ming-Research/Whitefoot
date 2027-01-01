@@ -1024,7 +1024,8 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
             refine w.set h hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
             · rw [goto_id]; exact hid
             · rw [goto_pending]; exact owesNone
-            · exact FramesFrom.goto (.of_eq hfr) _
+            · refine FramesFrom.goto ?_ _
+              exact .of_eq hfr
             · exact admitted_of_nil (by rw [goto_pending]; exact hp)
             · apply FunctionsFrom.run
               · unfold Strand.goto; split <;> rfl
