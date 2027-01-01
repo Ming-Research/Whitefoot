@@ -16,6 +16,7 @@ public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.StateCallLengths
 public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Typed
 
 /-! # Conditional construction of the safety statements
 
@@ -75,16 +76,16 @@ def EndsAreCodeEnds : Prop :=
   ∀ m s st f name, RunningFrame i.code i.env m s st f →
     d.memberEnd f.point = some name → i.code.code.memberEnd f.point = some name
 
-/-- The selected function and its first ownership body, read at the
-same node. The reading uses the ordinary invocation of that function. -/
-def ProcessReading : Prop :=
-  ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
-    EntryBindings.processParams inputs b.params ∧
-    (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
-    d.nodes (Code.entry i.code) = some (0, 0) ∧
-    (R.functions i.src).fn? (d.views.name 0) = some f ∧ f.body = some view ∧
-    d.entry = CallProof.processCall (d.views.name 0) f.boundary
-      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
+/-- The reader supplies the entry point and its invocation. The body and
+function lookups follow from the point bounds and agreement of views. -/
+structure ProcessReading : Prop where
+  entry : d.nodes (Code.entry i.code) = some (0, 0)
+  invocation : ∀ b f view, (R.bodies i.src)[0]? = some b →
+    (R.functions i.src).fn? (d.views.name 0) = some f → f.body = some view →
+    ∃ inputs, EntryBindings.processParams inputs b.params ∧
+      (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
+      d.entry = CallProof.processCall (d.views.name 0) f.boundary
+        ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
 
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
@@ -102,6 +103,7 @@ structure Static : Prop where
   written : letI := R.bodyTypes i.src;
             ∀ f ∈ R.functions i.src, f.boundary.NamesNoSummary
   process : i.ProcessReading d
+  nonempty : ∀ b, (R.bodies i.src)[0]? = some b → 0 < b.nodes.length
   opens : letI := R.bodyTypes i.src;
           OpensOnlyWhereWaiting (R.functions i.src) (i.calls d)
   unkeyed : letI := R.bodyTypes i.src;
@@ -123,11 +125,30 @@ structure Static : Prop where
 
 variable {i d}
 
+theorem Static.processAt (s : i.Static d) :
+    ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
+    EntryBindings.processParams inputs b.params ∧
+    (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
+    d.nodes (Code.entry i.code) = some (0, 0) ∧
+    (R.functions i.src).fn? (d.views.name 0) = some f ∧ f.body = some view ∧
+    d.entry = CallProof.processCall (d.views.name 0) f.boundary
+      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc := by
+  letI := R.bodyTypes i.src
+  have entry := s.process.entry
+  have first := List.getElem?_eq_getElem (s.listed _ _ _ entry)
+  have node := List.getElem?_eq_getElem (s.nonempty _ first)
+  have clauses := ViewsProof.clauses s.views.agree.program
+  obtain ⟨f, view, fn, body, _⟩ := ViewsProof.view_exists clauses.functions clauses.numbered first node
+  obtain ⟨inputs, shape, modes, call⟩ := s.process.invocation _ f view first fn body
+  exact ⟨_, inputs, f, view, first, shape, modes, entry, fn, body, call⟩
+
+#print axioms Static.processAt
+
 theorem Static.made (s : i.Static d) :
     letI := R.bodyTypes i.src
     EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, f, view, first, shape, modes, entry, fn, body, call⟩ := s.process
+  obtain ⟨b, inputs, f, view, first, shape, modes, entry, fn, body, call⟩ := s.processAt
   have node : AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
       (d.views.name 0) (d.views.node 0 0) f view := ⟨s.runs.site _ _ _ entry, fn, body⟩
   have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
@@ -701,17 +722,16 @@ caller storage is present. Cell laws come from the corresponding view. -/
 structure Input.EntryLayout {R : Reader} (i : Input R) : Prop where
   program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
   names : namesFormed (R.bodies i.src) = true
-  nonempty : ∀ b, (R.bodies i.src)[0]? = some b → 0 < b.nodes.length
 
 theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
     (layout : i.EntryLayout) (s : i.Static (i.startReading d)) :
     i.Initial (i.startReading d) := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, _, _, first, shape, modes, entry, _⟩ := s.process
+  obtain ⟨b, inputs, _, _, first, shape, modes, entry, _⟩ := s.processAt
   have cells := s.lawful ((i.startReading d).views.name 0) ((i.startReading d).views.node 0 0)
   rw [s.views.agree.cells] at cells
   obtain ⟨_, _, _, _, initial, _⟩ := Input.initialReading (i := i) (d := d)
-    layout.program layout.names entry cells first (layout.nonempty b first) shape modes
+    layout.program layout.names entry cells first (s.nonempty b first) shape modes
   exact initial
 
 #print axioms Input.EntryLayout.initial
