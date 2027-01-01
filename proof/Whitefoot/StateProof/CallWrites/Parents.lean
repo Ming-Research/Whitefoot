@@ -70,6 +70,6 @@ theorem write_content_ext {A B : Option Owned}
       (writeShapeAt A x = writeShapeAt B x ∧ (writeShapeAt A x).join.isSome = true)) : A = B := by
   cases A <;> cases B
   case some.some a b => exact congrArg some (write_value_ext a.size a b (.inl (Nat.le_refl _)) h)
-  all_goals first | rfl | simpa [Writes.bind_at_nil, writeShapeAt_nil] using h []
+  all_goals first | rfl | simpa [Owned.at?, writeShapeAt_nil] using h []
 
 end Kernel.StateProof.CallWrites

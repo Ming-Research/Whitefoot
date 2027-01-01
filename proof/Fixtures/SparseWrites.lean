@@ -215,6 +215,11 @@ example :
 table contains a new entry, a removal or a consumed slot. -/
 example : (at97 7).overlay (at97 41) (Sparse.payloadFrom []) = some (at97 41) := by rfl
 
+/-- The former aggregate-only comparison fails at the parent itself. -/
+example : (shapeAt (some (cellsAt97 7)) []).join.isSome = false ∧
+    (writeShapeAt (some (cellsAt97 7)) []).join.isSome = true := by
+  exact ⟨rfl, rfl⟩
+
 /-- A call updates the payload through the same sparse key. A table
 with a different default cannot supply the entry. -/
 example :

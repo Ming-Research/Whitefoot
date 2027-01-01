@@ -386,10 +386,9 @@ theorem joined_differs {j : String} {ins : List String}
 
 /-- The row selects each place in `w`, the version before the call. Its
 parts are taken one at a time in the version that earlier writes left. -/
-theorem takeParts_differs {w post : Owned} (closed : ∀ r s, N r → N (r ++ s))
-    (before : DiffersAt N R o w) (f : Place → Option Path) :
+theorem takeParts_differs {post : Owned} (f : Place → Option Path) :
     ∀ (ps : List Place) {a y : Owned}, DiffersAt N R o a →
-      (∀ z ∈ ps, ∀ q, f z = some q → w.unmapped q = true → N (tagsTo (some o) q)) →
+      (∀ z ∈ ps, ∀ q, f z = some q → N (tagsTo (some o) q)) →
       ps.foldlM (fun (acc : Owned) z => (f z).map (takeShared post acc)) a = some y →
       DiffersAt N R o y
   | [], a, y, prior, _, got => by
@@ -400,20 +399,14 @@ theorem takeParts_differs {w post : Owned} (closed : ∀ r s, N r → N (r ++ s)
         (fun b => ps.foldlM (fun (acc : Owned) p => (f p).map (takeShared post acc)) b) = some y := got
     obtain ⟨b, hb, tail⟩ := Option.bind_eq_some_iff.1 step
     obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 hb
-    refine takeParts_differs closed before f ps (prior.takeShared ?_)
+    refine takeParts_differs f ps (prior.takeShared (listed z List.mem_cons_self q hq))
       (fun p mem => listed p (List.mem_cons_of_mem _ mem)) tail
-    intro clear
-    apply Classical.byContradiction
-    intro out
-    have plain := DiffersAt.unmapped_before closed before prior out clear
-    exact out (listed z List.mem_cons_self q hq plain)
 
 /-- An owned result of an effect comes from applying the selected parts to
 the old version. The comparison only needs the places of the entry where
 those selections succeeded. -/
 theorem region_differs {src : RangeSource} {before : String} {row : RowRegion}
-    (closed : ∀ r s, N r → N (r ++ s)) (typed : types before = some ty)
-    (start : AtPlaces N R o (contentIn memo before)) (prior : AtPlaces N R o (contentIn memo old))
+    (typed : types before = some ty) (prior : AtPlaces N R o (contentIn memo old))
     (listed : ∀ (h : Held) (arr : σ.Ty) (w sel : Owned) (idx : String → Option Int) (ps : List Place),
       contentValue memo before = some w → contentIn memo src.ref = some h →
       (types src.ref).bind σ.referent = some arr →
@@ -422,7 +415,7 @@ theorem region_differs {src : RangeSource} {before : String} {row : RowRegion}
       src.selected (v.place src.root) (src.projection.bind (contentIn memo)) h w = some sel →
       row.places σ idx arr h (some sel) = some ps →
       ∀ z ∈ ps, ∀ q, src.versionPath (v.place src.root) (src.projection.bind (contentIn memo)) z = some q →
-        w.unmapped q = true → N (tagsTo (some o) q)) :
+        N (tagsTo (some o) q)) :
     AtPlaces N R o (nodeContent σ v memo types ⟨name, .ver (.region old before src row), ty⟩) := by
   intro y got
   simp only [nodeContent, typed] at got
@@ -444,7 +437,7 @@ theorem region_differs {src : RangeSource} {before : String} {row : RowRegion}
       obtain ⟨out, fold, eq⟩ := Option.map_eq_some_iff.1 got
       cases eq
       obtain ⟨a, ha, fold⟩ := Option.bind_eq_some_iff.1 fold
-      exact takeParts_differs closed (start.value hw) _ ps (prior.value ha)
+      exact takeParts_differs _ ps (prior.value ha)
         (listed h arr w sel _ ps hw cap ref within selected places) fold
 
 /-- Where the locations name the whole change, the row gives another
@@ -460,24 +453,22 @@ theorem listed_region (laws : StateLaws σ) {src : RangeSource} {before : String
     AtPlaces (namedAt σ cs src.projection.isSome ty) (roomsAt σ cs src.projection.isSome ty) o
       (nodeContent σ v memo types ⟨name, .ver (.region old before src row), ty⟩) := by
   obtain ⟨places, changes, includes⟩ := CallWrites.any_some listed
-  refine region_differs (named_closed _ _ _) typed start prior ?_
-  intro h arr w sel idx ps hw _ ref within selected at_ z mem q hq plain
-  have named := listed_named ok includes (row_named laws apart within some_ changes ref selected at_ mem hq plain)
+  refine region_differs typed prior ?_
+  intro h arr w sel idx ps hw _ ref within selected at_ z mem q hq
+  have named := listed_named ok includes (row_named laws apart within some_ changes ref selected at_ mem hq)
   exact (named_back (named_closed _ _ _) (start.value hw) named).elim id id
 
 /-- For an entry whose window the table row will supply, the check keeps
 the path to the window as an extra permitted change. -/
 theorem window_region {src : RangeSource} {before : String} {row : RowRegion}
-    (locs : src.locs.isEmpty = false) (closed : ∀ r s, N r → N (r ++ s)) (apart : ApartIn (src.projection.bind (contentIn memo)))
-    (typed : types before = some ty) (start : AtPlaces N R o (contentIn memo before))
+    (locs : src.locs.isEmpty = false) (_closed : ∀ r s, N r → N (r ++ s)) (apart : ApartIn (src.projection.bind (contentIn memo)))
+    (typed : types before = some ty) (_start : AtPlaces N R o (contentIn memo before))
     (prior : Tracks v memo N R o (.window src before none) (contentIn memo old)) :
     Tracks v memo N R o (.window src before none)
       (nodeContent σ v memo types ⟨name, .ver (.region old before src row), ty⟩) := by
   refine ⟨fun p ks q cap hq => ?_, fun _ eq => nomatch eq⟩
-  have more := window_closed closed src o q
-  have begins := (tracks_listed (v := v) (memo := memo) start (.window src before none)).1 p ks q cap hq
-  refine region_differs more typed begins (prior.1 p ks q cap hq) ?_
-  intro h arr w sel idx ps _ held _ _ _ places z mem path at_ _
+  refine region_differs typed (prior.1 p ks q cap hq) ?_
+  intro h arr w sel idx ps _ held _ _ _ places z mem path at_
   obtain rfl : h = .ref p ks := Option.some.inj (held.symm.trans cap)
   obtain ⟨part, _, _, place⟩ := places_part places mem
   have eq : (⟨p.root, p.path ++ part.path⟩ : Place) = z := Option.some.inj place

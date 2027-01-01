@@ -932,13 +932,13 @@ theorem strict_below (laws : StateLaws σ) {idx : String → Option Int} (s : Ob
           rw [List.length_append, List.length_cons] at hl
           omega
 
-/-- A map's keys on the way to a part are ones it stores an entry for. -/
-def KeysStored (w : Option Owned) (base path : Path) : Prop :=
+/-- The wildcard traversal includes each key needed above a part. -/
+def KeysStored (w : Option Owned) (base path : Path) (extra : List Nat := []) : Prop :=
   ∀ q s k, (w.bind fun a => a.at? q) = some (.keyed s) → base ++ (q ++ [k]) <+: path →
-    k ∈ s.keys ∨ base ++ (q ++ [k]) = path
+    k ∈ (Owned.keyed s).wildNumbers extra ∨ base ++ (q ++ [k]) = path
 
-theorem KeysStored.below {w : Option Owned} {base path : Path} (h : KeysStored w base path) (t : Path) :
-    KeysStored (w.bind fun a => a.at? t) (base ++ t) path := by
+theorem KeysStored.below {extra : List Nat} {w : Option Owned} {base path : Path} (h : KeysStored w base path extra) (t : Path) :
+    KeysStored (w.bind fun a => a.at? t) (base ++ t) path extra := by
   intro q s k hq hp
   rw [← bind_at_append] at hq
   rw [List.append_assoc, ← List.append_assoc t q [k]] at hp ⊢
@@ -946,12 +946,12 @@ theorem KeysStored.below {w : Option Owned} {base path : Path} (h : KeysStored w
 
 /-- An observation along the changed place's path meets the part at one that
 `wildParts` lists. -/
-theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : ObservationPath}
+theorem walk_part {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {tail : ObservationPath}
     (hev : ObservationStep.every ∉ tail) {part : ObservedPart} (hn : part.support = false) :
     ∀ (S : ObservationPath) (P : SPath), StepsOf S P → (tail = [] → ∀ x, P.getLast? ≠ some (.index x)) →
-      ∀ (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool), KeysStored w base part.path →
+      ∀ (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool), KeysStored w base part.path extra →
         part ∈ observePath σ idx (S ++ tail) base ty w projected →
-        ∃ x ∈ wildParts σ projected w ty P,
+        ∃ x ∈ wildParts σ projected w ty P extra,
           part ∈ observePath σ idx tail (base ++ x.1) x.2 (w.bind fun a => a.at? x.1) (projected && P.isEmpty)
   | [], [], _, _, base, ty, w, projected, _, h => by
     refine ⟨([], ty), by simp [wildParts], ?_⟩
@@ -965,7 +965,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
     -- What the rest of the path gives below the part at `q`, of type `el`.
     have next : ∀ (q : Path) (el : σ.Ty),
         part ∈ observePath σ idx (S ++ tail) (base ++ q) el (w.bind fun a => a.at? q) false →
-        ∃ x ∈ wildParts σ false (w.bind fun a => a.at? q) el P,
+        ∃ x ∈ wildParts σ false (w.bind fun a => a.at? q) el P extra,
           part ∈ observePath σ idx tail (base ++ (q ++ x.1)) x.2 (w.bind fun a => a.at? (q ++ x.1))
             (projected && (t :: P).isEmpty) := by
       intro q el h
@@ -1049,10 +1049,11 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
       | some e =>
         rw [slotAt_eq, bind_at_append] at hw
         obtain ⟨slots, h1, h2⟩ := Option.bind_eq_some_iff.1 hw
-        have hmem : k ∈ slots.partNumbers := by
+        have hmem : k ∈ slots.wildNumbers extra := by
           cases slots with
           | agg hp tg ps =>
             rw [at_part] at h2
+            rw [show (Owned.agg hp tg ps).wildNumbers extra = List.range ps.length by cases extra <;> rfl]
             refine List.mem_range.2 ?_
             cases hg : ps.get? k with
             | none =>
@@ -1060,7 +1061,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
               cases h2
             | some o => exact get?_lt ps k o hg
           | keyed m =>
-            -- The part lies below the entry, so the map stores the entry.
+            -- The key is stored or supplied by the observed path.
             have hbelow := observe_prefix idx _ _ el _ part h
             rw [slotAt_eq] at hbelow
             refine (hk _ m k h1 hbelow).resolve_right fun he => ?_
@@ -1102,8 +1103,8 @@ where
 
 /-- A part observed from one that a path names lies at or below it, where it
 lies at or below the place the path starts at. -/
-theorem from_part {idx : String → Option Int} {P : SPath} {projected : Bool} {o W : Option Owned} {ty t : σ.Ty}
-    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected o ty P) {base : Path} {tail : ObservationPath}
+theorem from_part {extra : List Nat} {idx : String → Option Int} {P : SPath} {projected : Bool} {o W : Option Owned} {ty t : σ.Ty}
+    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected o ty P extra) {base : Path} {tail : ObservationPath}
     {part : ObservedPart} (hb : base <+: part.path)
     (hp : part ∈ observePath σ idx tail (base ++ x.1) t W (projected && P.isEmpty)) : base ++ x.1 <+: part.path := by
   cases hf : (projected && P.isEmpty) with
@@ -1118,12 +1119,12 @@ theorem from_part {idx : String → Option Int} {P : SPath} {projected : Bool} {
 
 /-- Where an entry's steps start with a place's, its parts lie at or below
 those of the place. -/
-theorem contents_covered (laws : StateLaws σ) {idx : String → Option Int} {S : ObservationPath} {P : SPath}
+theorem contents_covered {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {S : ObservationPath} {P : SPath}
     (hS : StepsOf S P) {tail : ObservationPath} (hev : ObservationStep.every ∉ tail) {base : Path} {ty : σ.Ty}
     {w : Owned} {projected : Bool} {part : ObservedPart} (hn : part.support = false)
-    (hk : KeysStored (some w) base part.path) (hb : base <+: part.path)
+    (hk : KeysStored (some w) base part.path extra) (hb : base <+: part.path)
     (h : part ∈ observePath σ idx (S ++ tail) base ty (some w) projected) :
-    ∃ p ∈ ({ path := P } : ChangedPlace).partsFrom σ projected w ty, base ++ p <+: part.path := by
+    ∃ p ∈ ({ path := P } : ChangedPlace).partsFrom σ projected w ty extra, base ++ p <+: part.path := by
   by_cases hl : ∃ y, P.getLast? = some (.index y)
   · obtain ⟨y, hl⟩ := hl
     have hP := last_split P _ hl
@@ -1212,13 +1213,13 @@ theorem changed_above {base : SPath} {r : RowRegion} {c : ChangedPlace} (hc : r.
 
 /-- Below a value at any path, the changed place of an entry covers what the
 entry selects there. -/
-theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Term → Option Int} {start : Path}
+theorem row_covered {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {ev : Term → Option Int} {start : Path}
     {ty : σ.Ty} {w : Owned} {projected : Bool} {base : SPath} {r : RowRegion} {c : ChangedPlace}
     (hc : r.changed base = some c) {part : ObservedPart} (hn : part.support = false)
-    (hk : KeysStored (some w) start part.path) (hb : start <+: part.path)
+    (hk : KeysStored (some w) start part.path extra) (hb : start <+: part.path)
     (h : part ∈ observePath σ idx (({ r with path := base ++ r.path } : RowRegion).region ev) start ty (some w)
       projected) :
-    ∃ p ∈ c.partsFrom σ projected w ty, start ++ p <+: part.path := by
+    ∃ p ∈ c.partsFrom σ projected w ty extra, start ++ p <+: part.path := by
   obtain ⟨path, sel, suffix⟩ := r
   rw [region_split] at h
   have h : part ∈ observePath σ idx (pathSteps ev (base ++ path) ++ selSteps sel ++ pathSteps ev suffix) start ty

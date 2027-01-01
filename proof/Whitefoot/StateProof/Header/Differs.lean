@@ -889,26 +889,13 @@ theorem DiffersAt.unmapped_before {o w a : Owned} {q : Path} (closed : ∀ r s, 
   obtain ⟨s, hs⟩ := (current.map_at closed x away).1 ((before.map_at closed x away).2 ⟨m, hm⟩)
   exact unmapped_iff.1 clear x r eq ne s hs
 
-/-- The effect of a row at one selected path. When a part is taken, the
-shape check gives an aggregate at each step above it. -/
+/-- A row takes only a listed path, including through a sparse parent. -/
 theorem DiffersAt.takeShared {o a post : Owned} {q : Path} (current : DiffersAt N R o a)
-    (listed : a.unmapped q = true → N (tagsTo (some o) q)) :
+    (here : N (tagsTo (some o) q)) :
     DiffersAt N R o (Kernel.takeShared post a q) := by
   unfold Kernel.takeShared
   split
-  · next alike =>
-    have clear : a.unmapped q = true := by
-      refine unmapped_iff.2 fun x r eq ne m hm => ?_
-      have shorter : x ≠ q := by
-        have pos := List.length_pos_iff.2 ne
-        have len := congrArg List.length eq
-        rw [List.length_append] at len
-        intro same
-        have := congrArg List.length same
-        omega
-      have shape := ((CallWrites.takes_of_alike alike).above x ⟨r, eq.symm⟩ shorter).2
-      simp [shapeAt, hm, Owned.shape] at shape
-    have here := listed clear
+  · next =>
     cases q with
     | nil => exact .named here
     | cons i rest =>
