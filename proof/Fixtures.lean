@@ -843,3 +843,4 @@ import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
 import Fixtures.WholeValuesTesting
 import Fixtures.RunArrangement
+import Fixtures.HostRunSource
