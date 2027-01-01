@@ -414,7 +414,8 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     have quiet : ∃ es : List Event, n.trace = m.trace ++ es.toArray ∧ ∀ e ∈ es, Elsewhere g.act e := by
       by_cases own : from_ = .strand st.id
       · subst from_
-        obtain ⟨es, trace, silent⟩ := owed_unbinding (ExitHistory.recording owned) found due step
+        obtain ⟨es, trace, silent⟩ := owed_unbinding (R := (w.realized src env start received).run)
+          (ExitHistory.recording owned) found due step
         exact ⟨es, trace, fun e he => elsewhere_of_unbinding (silent e he)⟩
       · obtain ⟨es, trace, apart⟩ := source_elsewhere owned run next step own found
           (by rw [top]; exact List.cons_ne_nil _ _)

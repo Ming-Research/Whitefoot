@@ -347,8 +347,18 @@ theorem return_step (h : DescribePremises w permits src env start received)
         (ready_away ret.ready ret.running) step
       have same := record_kept (R := (w.realized src env start received).run)
         (h.runsAt free reach).source ret.running other away step live
-      obtain ⟨_, st, found, facts⟩ := ret.ready
-      exact ret.last x (n :: later) sub (Nat.lt_succ_self _) ⟨live, st, same.trans found, facts⟩
+      obtain ⟨_, st, found, active, due, mode, rest, stack⟩ := ret.ready
+      obtain rfl := Option.some.inj (ret.running.symm.trans found)
+      have stays : (FrameSlot.mk s under.frames.tail.length k.act).Through (n :: later) (x :: n :: later) := by
+        rw [stack, List.tail_cons]
+        refine ⟨List.suffix_cons _ _, fun u l left right => ?_⟩
+        rcases List.suffix_cons_iff.mp right with eq | old
+        · cases eq
+          exact FrameSlot.at_top (same.trans found) stack
+        · cases old.eq_of_length_le left.length_le
+          exact FrameSlot.at_top found stack
+      exact ret.last x (n :: later) sub (Nat.lt_succ_self _) stays
+        ⟨live, under, same.trans found, active, due, mode, rest, stack⟩
     subst from_
     exact ⟨x, sub, live, step⟩
 
