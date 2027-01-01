@@ -1,3 +1,4 @@
+import Fixtures.ChapterSetting
 import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 
@@ -14,6 +15,24 @@ the slot sequence itself or the tag of the entry. -/
 
 section
 open StateProof
+
+/-- Both keys are absent. Their order in the capture differs from
+their order by slot number. The map itself has no integer index. -/
+private def table : Place := .binding ([], 0) "table"
+
+private def selectedAddress (keys : Prelude.KeySet) (i : Int) : Option (Place × Path) :=
+  let src : RangeSource := ⟨"table", "picked", none, []⟩
+  let view : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
+  src.address ChapterSettingCases.input.chapterSetting (fun _ => some i) (some table) none
+    (some ((Sel.entries table keys).capture [])) (some view) (some (.emptyMap 0)) [.index "i"]
+
+private def ordered : Prelude.KeySet := ⟨2, 17, [[97], []]⟩
+
+example : selectedAddress ordered 0 = some (table.entry [97], [Layout.slots, Sparse.index [97]]) := by rfl
+example : selectedAddress ordered 1 = some (table.entry [], [Layout.slots, Sparse.index []]) := by rfl
+example : selectedAddress ordered 2 = none := by rfl
+example : selectedAddress ordered (-1) = none := by rfl
+example : selectedAddress {} 0 = none := by rfl
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)

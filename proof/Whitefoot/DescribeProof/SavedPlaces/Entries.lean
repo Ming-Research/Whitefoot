@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Slice
-public import Whitefoot.StateProof.Header.NamedEntries
+public import Whitefoot.StateProof.Header.SavedEntries
 
 /-! # The location inherited by a key-set selection [PRE-1, REF-1]
 
