@@ -464,14 +464,14 @@ theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp program).2).1
   have first := typed
   rw [found] at first
-  obtain ⟨stack, empty, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
+  obtain ⟨stack, _, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
     (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
     first shape (modes sig named) received plain rows member
   refine ⟨program, names, entry, ⟨domain, ⟨ct, ot, typed, meets, caller, objects⟩, ?_, ?_⟩,
     stack, cells, b, found, nonempty⟩
   · intro other eq
     obtain rfl := Option.some.inj (eq.symm.trans found)
-    exact .inr fun q mem => by rw [empty] at mem; cases mem
+    exact .inr fun q mem => ⟨a.constants q mem, a.unfrozen q mem⟩
   · intro other eq
     obtain rfl := Option.some.inj (eq.symm.trans found)
     exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩

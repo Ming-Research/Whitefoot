@@ -337,6 +337,46 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
 
+/-- The value restriction at invocation, independent of the types chosen
+for the caller. It applies even to objects kept only by the caller. -/
+def FrozenContents (s : EntryStart) : Prop :=
+  ∀ i x, s.objects[i]? = some x → x.kind = .frozen →
+    ∀ o ∈ x.value.handles, ∀ j y, o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
+
+theorem FrozenContents.excludes (safe : FrozenContents (Code.entryStart (P := P) c))
+    {i : Nat} {x : StartObject} (get : (Code.entryStart c).objects[i]? = some x)
+    (frozen : x.kind = .frozen) :
+    (Machine.start c : Machine P).holdsShared (.owned x.value) = false := by
+  apply List.any_eq_false.mpr
+  intro o mem
+  cases found : (Machine.start c : Machine P).obj? o with
+  | none => rfl
+  | some ob =>
+    obtain ⟨j, y, eq, atIndex, rfl⟩ := Machine.start_obj?_some found
+    simp [safe i x get frozen o mem j y eq atIndex]
+
+/-- One-word objects have no handles by their actual declaration and
+positive count. Only frozen contents need the invocation restriction. -/
+theorem initial_frozen (agree : HandleTypeAgreement tc table number valid decision)
+    {ct : String → T} {ot : Nat → T} {H : CreationList T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart (P := P) c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
+    (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
+    (safe : FrozenContents (Code.entryStart c)) :
+    FrozenHoldsNoShared (Machine.start c : Machine P) := by
+  rintro r h lookup ⟨o, root⟩
+  rcases Machine.start_root?_some lookup with source | ⟨_, _, _, eq, _⟩
+  · rcases root with frozen | word
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .frozen) (o := o) frozen
+      exact safe.excludes get kind
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .word) (o := o) word
+      have fit := startValue_fits (typed.objects i x get).1
+      rw [entry_word agree (Code.entryStart_formed c) held types get kind] at fit
+      simp [Machine.holdsShared, Held.handleList, decision_empty agree fit]
+  · rw [eq] at root
+    rcases root with frozen | word <;> contradiction
+
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)

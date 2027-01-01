@@ -48,6 +48,16 @@ theorem hidden_at_entry {C P : Type} [Code C P] (c : C) :
   have bad := safe (.frozen ([], 1)) (.owned (.handle ([], 0))) rfl ⟨([], 1), Or.inl rfl⟩
   exact Bool.false_ne_true bad.symm
 
+example : HandleOrigin.FrozenContents (retained false) := by
+  intro i x get _ o mem
+  cases i with
+  | zero => cases get; cases mem
+  | succ => cases get
+
+example : ¬ HandleOrigin.FrozenContents (retained true) := by
+  intro safe
+  exact safe 1 _ rfl rfl ([], 0) List.mem_cons_self 0 _ rfl rfl rfl
+
 private def contents (i : Nat) := if i = 0 then Ty.u64 else handle
 
 /-- The body can be the actual nullary entry, regardless of its nodes.
