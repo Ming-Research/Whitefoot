@@ -291,7 +291,7 @@ def constantText : String :=
 #eval expectEq "borrow a declared constant before reading the next argument"
   (match judgeRecord .source (bytesOf constantText) with
     | .derived tree _ =>
-      let q := { prm with constant := fun _ x => if x == "limit" then some (u 2) else none }
+      let q := { prm with constants := [("limit", u 2)] }
       match sourceRowOf q (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
       | .read p _ => if p == Place.binding ([], 0) "b" then "reads b" else "other read"
       | .outside why => why

@@ -513,10 +513,40 @@ structure RowParams where
   which the row reports, until that part gives it. A statement that names one
   handle does not ask. `NamedHandle.settles` is the judgment's own field. -/
   settles : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
-  /-- Part L3, consts: the value of the const item a source names so
-  [CONST-2], which a match's arm labelled by that name selects [GRAM-12];
-  none, which the row reports, until that part gives it. -/
-  constant : Source → String → Option Owned := fun _ _ => none
+  /-- Named items and instantiated const parameters [CONST-2, FN-2]. -/
+  constants : List (String × Owned) := []
+
+/-- Use the same table for the initial roots and for match labels. Even
+handwritten parameters must satisfy both invariants of Code. An invalid
+table supplies no constants, so it cannot certify a required declaration. -/
+def RowParams.installed (p : RowParams) : List (String × Owned) :=
+  if (p.constants.map (·.1)).Nodup ∧ p.constants.all (fun x => !x.2.releaseWork) = true
+  then p.constants else []
+
+theorem RowParams.installed_names (p : RowParams) : (p.installed.map (·.1)).Nodup := by
+  unfold installed
+  split
+  next h => exact h.1
+  · exact List.nodup_nil
+
+theorem RowParams.installed_static (p : RowParams) :
+    p.installed.all (fun x => !x.2.releaseWork) = true := by
+  unfold installed
+  split
+  next h => exact h.2
+  · rfl
+
+def RowParams.constant (p : RowParams) (_src : Source) (x : String) : Option Owned :=
+  (p.installed.find? (·.1 == x)).map (·.2)
+
+theorem RowParams.constant_mem {p : RowParams} {src : Source} {x : String} {v : Owned}
+    (found : p.constant src x = some v) : (x, v) ∈ p.installed := by
+  unfold constant at found
+  obtain ⟨⟨y, w⟩, hit, eq⟩ := Option.map_eq_some_iff.mp found
+  have name : y = x := by simpa using List.find?_some hit
+  change w = v at eq
+  subst y w
+  exact List.mem_of_find?_eq_some hit
 
 /-- What a transfer passes on its way to the point it reaches, neither of
 which makes a step of its own: the header of an ordinary loop whose body it
@@ -3095,6 +3125,9 @@ structure SourceCode where
 
 instance : Code SourceCode SourcePt where
   entry c := c.source.entryPt
+  consts c := c.params.installed
+  consts_names c := c.params.installed_names
+  consts_static c := c.params.installed_static
   rowAt c pt act := sourceRowOf c.params c.source c.memo.info pt act
 
 /-- A source's code that reads each statement position's data off the
@@ -3106,6 +3139,9 @@ structure SourceCodeK where
 
 instance : Code SourceCodeK SourcePt where
   entry c := c.source.entryPt
+  consts c := c.params.installed
+  consts_names c := c.params.installed_names
+  consts_static c := c.params.installed_static
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
 
 end Kernel

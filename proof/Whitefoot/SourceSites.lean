@@ -650,7 +650,15 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
 
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
+  consts c := Code.consts c.base
+  consts_names c := Code.consts_names c.base
+  consts_static c := Code.consts_static c.base
   rowAt := SiteCode.rowAt
+
+theorem SiteCode.start_constant {c : SiteCode} {x : String} {v : Owned} (record : Bool)
+    (found : c.base.params.constant c.base.source x = some v) :
+    (Machine.start c record).store.root? (.constant x) = some (.owned v) :=
+  Machine.start_root?_of_mem (c := c) (RowParams.constant_mem found)
 
 /-- A source's own rows name no window operation. -/
 instance : RecordFree SiteCode SourcePt := ⟨fun _ _ _ => rfl⟩
