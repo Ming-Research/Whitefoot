@@ -1701,6 +1701,13 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.R
     SymCode.Ordered c :=
   SiteSteps.bodyOrder accepts read sites listed
 
+/-- A live destination without a header survives predecessor deduplication. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) (later : e.dst ≠ entryOf fn)
+    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → headerOf other.passed = none) :
+    SPt.of e.dst ∈ (fnJoined prm sp src fn).map (·.1.1) :=
+  SiteSteps.liveJoin prm sp src fn live later plain
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
