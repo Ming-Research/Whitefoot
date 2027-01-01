@@ -391,8 +391,13 @@ def payloads : List Judged := [
     text := ofChoice written (whereTaken "p^" ["set p^ = Missing();", "return p^.Taken.spare;"]), refused := { payload := 1 } },
   { what := "a payload read in a loop in the arm",
     text := ofChoice byRef (whereTaken "p^" ["let k = 0_u64;", "for (i in 0_u64..2_u64) {", "  set k = p^.Taken.amount;", "}", "return k;"]) },
+  -- The backedge write ends the outer match's refinement at the header [STATE-5, REF-1].
   { what := "a payload written in a loop in the arm",
-    text := ofChoice written (whereTaken "p^" ["for (i in 0_u64..2_u64) {", "  set p^.Taken.amount = i;", "}", "return 0_u64;"]) },
+    text := ofChoice written (whereTaken "p^" ["for (i in 0_u64..2_u64) {", "  set p^.Taken.amount = i;", "}", "return 0_u64;"]),
+    refused := { payload := 1 } },
+  { what := "a payload written after matching again inside the loop",
+    text := ofChoice written (["for (i in 0_u64..2_u64) {"] ++
+      (whereTaken "p^" ["set p^.Taken.amount = i;"]).map ("  " ++ ·) ++ ["}", "return 0_u64;"]) },
   { what := "a payload of an element", text := ofChoice "of(v: &Array<Choice, 2>, i: u64) -> r: u64 reads(v)"
       (["if i >= 2_u64 {", "  return 0_u64;", "}"] ++ whereTaken "v^[i]" ["return v^[i].Taken.amount;"]) },
   { what := "matching one element gives no variant for its neighbour",
