@@ -124,10 +124,31 @@ theorem exchange_selected {σ : StateSetting} {st : State σ} {v : SValuation} {
   refine Option.bind_eq_some_iff.2 ⟨(), by rw [chosen]; rfl, Option.bind_eq_some_iff.2 ⟨g, value,
     Option.bind_eq_some_iff.2 ⟨ty, type, Option.bind_eq_some_iff.2 ⟨p, physical, ?_⟩⟩⟩⟩
   rcases version with ⟨plain, addr⟩ | ⟨other, within, q, addr, backed⟩
-  · simp only [plain, ↓reduceIte, addr, Option.bind_some]
+  · simp only [plain, ↓reduceIte, addr]
     simp [guard]
   · simp only [other, Bool.false_eq_true, ↓reduceIte, addr, Option.bind_some, backed, within]
     simp [guard]
+
+/-- At a pending cut, either constructor must resolve the original
+address under every covered input. Fresh names cannot change the
+selection or repair a mismatch between version and physical slot. -/
+theorem exchange_finish_address {σ : StateSetting} {e : ExchangeOrigin.Site σ}
+    {mid : ArrivalAt σ} {out : SValuation → Prop} {last : ExchangeOrigin.Cut σ}
+    (p : ExchangeOrigin.Pending e mid out) (run : ActsTaken.At p.cut [e.last] last)
+    {v : SValuation} (input : out v) (cover : CoversUnder σ p.cut.st mid v)
+    {t : RefTarget} (one : (p.cut.st.targetsOf p.cut.st.nodes.length e.ref).filter
+      (RefTarget.selected v (evalAll σ v p.cut.st)) = [t]) :
+    ExchangeVersion p.cut.st v mid.store e.ref t e.right.path e.q := by
+  obtain ⟨batch, fresh, step, _⟩ := run.pending_one.2.1.prepare_one v input cover
+  change ExchangeOrigin.SecondWrite e p.cut.st (v.supply batch) mid last.arrival at step
+  obtain ⟨target, selected, address, _⟩ := step.address
+  have memo := evalAll_supply v p.cut.st batch fresh
+  rw [memo] at selected
+  change (p.cut.st.targetsOf p.cut.st.nodes.length e.ref).filter
+    (RefTarget.selected v (evalAll σ v p.cut.st)) = [target] at selected
+  cases (List.cons.inj (one.symm.trans selected)).1
+  rw [Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl memo] at address
+  exact Writes.throughPlace_backed address
 
 open StateProof.Growing StateProof.Extend FormsProof HeldReferences in
 /-- The first write changes the store but retains the reference node

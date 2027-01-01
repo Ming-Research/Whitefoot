@@ -33,6 +33,28 @@ theorem ended_destination {σ : StateSetting} {s : ExchangeOrigin.Site σ}
   rw [ended] at valid
   cases valid
 
+/-- Even with a pending first write and an address returning the
+right place, a rejected slot rules out both forms of the second step. -/
+theorem wrong_slot {σ : StateSetting} {e : ExchangeOrigin.Site σ}
+    {mid : ArrivalAt σ} {out : SValuation → Prop} {last : ExchangeOrigin.Cut σ}
+    (p : ExchangeOrigin.Pending e mid out) {v : SValuation} (input : out v)
+    (cover : CoversUnder σ p.cut.st mid v) {t : RefTarget}
+    (one : (p.cut.st.targetsOf p.cut.st.nodes.length e.ref).filter
+      (RefTarget.selected v (evalAll σ v p.cut.st)) = [t])
+    (other : (t.capture == .plain) = false) {path : Path}
+    (address : rangeAddress σ p.cut.st v (p.cut.st.rangeSource t.root (t.capture.source (p.cut.st.canon e.ref)))
+      (t.capture.below ++ e.right.path.canonical p.cut.st.canon) = some (e.q, path))
+    (bad : slotBacked ((p.cut.st.rootVer t.root).bind (contentValue (evalAll σ v p.cut.st)))
+      mid.store e.q path = false) : ¬ ActsTaken.At p.cut [e.last] last := by
+  intro run
+  rcases DescribeProof.exchange_finish_address p run input cover one with
+    ⟨plain, _⟩ | ⟨_, _, q, found, backed⟩
+  · rw [other] at plain
+    cases plain
+  · cases (Prod.mk.inj (Option.some.inj (address.symm.trans found))).2
+    rw [bad] at backed
+    cases backed
+
 /-- Either execution constructor supplies an output satisfying the exact
 postcondition, even when an ordinary step at this cut is impossible. -/
 theorem covered_finish {σ : StateSetting} {s : ExchangeOrigin.Site σ}
@@ -93,6 +115,8 @@ theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
 #print axioms Kernel.DescribeProof.exchange_root_places
 #print axioms Kernel.DescribeProof.exchange_storage
 #print axioms Kernel.DescribeProof.exchange_same
+#print axioms Kernel.DescribeProof.exchange_finish_address
+#print axioms wrong_slot
 #print axioms Kernel.DescribeProof.exchange_selected
 #print axioms Kernel.DescribeProof.exchange_resolved
 #print axioms Kernel.DescribeProof.exchange_storage_paths
