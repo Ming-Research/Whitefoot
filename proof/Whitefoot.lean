@@ -2303,6 +2303,7 @@ public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.Forms.Stores
 public import Whitefoot.DescribeProof.Forms.Unreferred
 public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.AddedTaken
 public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.DescribeProof.Forms.HeldSlots
 public import Whitefoot.DescribeProof.Forms.Owned
@@ -2925,6 +2926,7 @@ public import Whitefoot.StateProof.NamedClauses
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.NewNames
 public import Whitefoot.StateProof.AddedFacts
+public import Whitefoot.StateProof.TabledNames
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames

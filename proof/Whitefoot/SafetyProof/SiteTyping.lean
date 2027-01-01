@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.SiteNames
 public import Whitefoot.SiteFactForms
+public import Whitefoot.SiteRowTypes
 public import Whitefoot.SiteSeparation
 public import Whitefoot.DescribeProof.RootTypes.Entered
 public import Whitefoot.DescribeProof.RootTypes.Proved

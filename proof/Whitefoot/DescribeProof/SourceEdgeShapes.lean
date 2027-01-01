@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.PointedNames
+public import Whitefoot.StateProof.TabledNames
 public import Whitefoot.DescribeProof.EdgeMeasures
 public import Whitefoot.DescribeProof.RootTypes.Edges
 public import Whitefoot.SoloArgumentNames
@@ -10,8 +10,9 @@ public import Whitefoot.SoloArgumentNames
 Follow the source constructors, including the acts that move to a
 continuation when a call is present. The expression cases use the
 same induction that establishes root preservation. Each operation is
-named by the program point of its edge, and every name an act gives is unlike
-the variable a quotient's certificate binds (`Shaped`).
+named by the program point of its edge, every name an act gives is unlike
+the variable a quotient's certificate binds, and an arm and a counted binder's
+edge name their facts as no operation's row does (`Shaped`).
 -/
 
 @[expose] public section
@@ -21,9 +22,11 @@ namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed SoloArgumentNames
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-/-- An operation is named by the point it stands at. -/
+/-- An operation is named by the point it stands at, and an arm and a counted
+binder's edge have no name of a fact of an operation's row. -/
 def Operated : Act σ → Prop
   | .row name _ _ _ => Pointed name
+  | .arm _ _ _ site | .binder _ _ _ site => ¬ Tabled site
   | _ => True
 
 /-- An act of the shape a source edge gives it, with the names it gives. -/
@@ -31,6 +34,11 @@ structure Shaped (act : Act σ) : Prop where
   edge : EdgeShape act
   names : ActNames Unlike act
   point : Operated act
+
+theorem Shaped.site {act : Act σ} (h : Shaped act) : PlainSite act := by
+  cases act <;> first
+    | exact h.point
+    | exact trivial
 
 def Batch (acts : List (Act σ)) : Prop := ∀ a ∈ acts, Shaped a
 
@@ -57,12 +65,24 @@ theorem atStart_name (pos : SPos) (tag : String) : PointName s!"{pos}.0 {tag}" :
     exact List.mem_append_right _ (by decide)
   exact Marked.more dot tag
 
+/-- A name at a point that ends with a word is none of a fact of a row. -/
+theorem site_word (pos : SPos) (phase : Nat) (w : String) {c : Char} (last : w.toList.reverse.head? = some c)
+    (no : c.isDigit = false) (one : c ≠ 't') (two : c ≠ 'n') : ¬ Tabled s!"{pos}.{phase} {w}" :=
+  untabled (stem_word (toString pos ++ "." ++ toString phase ++ " ") w last no) one two
+
+/-- Nor is the name of an arm, which ends with its number. -/
+theorem site_arm (pos : SPos) (phase k : Nat) : ¬ Tabled s!"{pos}.{phase} {s!"arm {k}"}" := by
+  show ¬ Tabled (toString pos ++ "." ++ toString phase ++ " " ++ ("arm " ++ toString k))
+  rw [← String.append_assoc]
+  exact untabled ((stem_number _ k).trans (stem_word _ "arm " (by decide) (by decide))) (by decide) (by decide)
+
 theorem _root_.Kernel.SoloArgumentNames.Marked.unlike {name : String} (h : Marked name) : Unlike name :=
   ⟨'.', h, by decide⟩
 
-/-- Whether an act is none of an evaluation's, or an operation. -/
+/-- Whether an act is none of an evaluation's, or an operation, or a counted
+binder's edge. -/
 def operates : Act σ → Bool
-  | .row .. => true
+  | .row .. | .binder .. => true
   | act => outsideEvaluation act
 
 /-- The acts are an evaluation without an operation, as that of an operand. -/
@@ -542,6 +562,15 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   have hM : ∀ tag, Marked (nm tag) := fun tag => (hnm tag).marked
   have hU : ∀ tag, Unlike (nm tag) := fun tag => (hnm tag).unlike
   have hU0 : ∀ tag, Unlike (nm0 tag) := fun tag => (hnm0 tag).unlike
+  have hArm : ∀ k : Nat, ¬ Tabled (nm s!"arm {k}") := fun k => site_arm pt.pos pt.phase k
+  have hSuccess : ¬ Tabled (nm "success") :=
+    site_word pt.pos pt.phase "success" (c := 's') (by decide) (by decide) (by decide) (by decide)
+  have hFailure : ¬ Tabled (nm "failure") :=
+    site_word pt.pos pt.phase "failure" (c := 'e') (by decide) (by decide) (by decide) (by decide)
+  have hInside : ¬ Tabled (nm "inside") :=
+    site_word pt.pos pt.phase "inside" (c := 'e') (by decide) (by decide) (by decide) (by decide)
+  have hOutside : ¬ Tabled (nm "outside") :=
+    site_word pt.pos pt.phase "outside" (c := 'e') (by decide) (by decide) (by decide) (by decide)
   have hTag : ∀ i t, Marked (tag i t) := fun i t => hM (if i = 0 then t else s!"{t} {i}")
   have hEdge : ∀ (k : Nat) q acts call owns, Batch acts → After call → Edges (edge k q acts call owns) :=
     fun _ _ _ _ _ h post => mkEdge_batch h post
@@ -574,11 +603,11 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     cases m with
     | none =>
       cases armBinders a with
-      | nil => exact gives_some (batch_cons ⟨good, trivial, trivial⟩ ha)
+      | nil => exact gives_some (batch_cons ⟨good, trivial, hArm k⟩ ha)
       | cons _ _ => exact gives_none
     | some m =>
       exact gives_map (bind_batch (fun t => hM s!"arm {k} {t}") (hm m rfl) ha) fun _ h =>
-        batch_cons ⟨good, trivial, trivial⟩ h
+        batch_cons ⟨good, trivial, hArm k⟩ h
   have hArms : ∀ acts after v m, Batch acts → Batch after → HoldsBatch m → Edges (armEdges acts after v m) := by
     intro acts after v m h ha hm
     simp only [armEdges]
@@ -594,12 +623,12 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   have outcomeShape : ∀ p ∈ outcomeArms, ArmLiteral p := by
     simp [outcomeArms, ArmLiteral]
   have hSucceeded : ∀ v, Batch (succeeded v) := fun v => batch_flat fun x _ =>
-    batch_cons ⟨outcomeShape, trivial, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩
+    batch_cons ⟨outcomeShape, trivial, hSuccess⟩ (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩
       (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil))))
   have hFailed : ∀ v, Batch (failed v) := by
     intro v
     simp only [failed]
-    refine batch_cons ⟨outcomeShape, trivial, trivial⟩ ?_
+    refine batch_cons ⟨outcomeShape, trivial, hFailure⟩ ?_
     cases failure with
     | none => exact batch_nil
     | some p =>
@@ -746,6 +775,8 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact batch_map fun _ => ⟨rfl, trivial, trivial⟩
       | refine batch_cons ⟨rfl, hU _, trivial⟩ ?_
       | refine batch_cons ⟨rfl, trivial, trivial⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hInside⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hOutside⟩ ?_
       | refine batch_cons ⟨rfl, hU _, (hnm _).pointed⟩ ?_
       | split
       | (dsimp only)
