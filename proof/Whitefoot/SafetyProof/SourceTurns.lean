@@ -315,6 +315,16 @@ theorem good (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRows.
   (SourceStops.settled (siteCode_rowsSettle (c := b) I.accepts I.formed (sitesFollow_of_formed I.formed) I.texts
     I.once) B.reach st (List.mem_of_find?_eq_some found)).1 a (by rw [frames]; exact List.mem_cons_self)
 
+private theorem begun {pt q : SourcePt} {d : Control SourcePt} {o : ObjId} {h : Atomic}
+    (ends : InOrder.control pt none d = .atomicBegin o h (.own q)) : d = .atomicBegin o h q := by
+  cases d with
+  | atomicBegin _ _ _ =>
+    simp only [InOrder.control] at ends
+    cases ends
+    rfl
+  | overlap ms _ _ => cases ms <;> simp [InOrder.control] at ends
+  | _ => simp [InOrder.control] at ends
+
 /-- A turn at a statement of a function's own activation. -/
 theorem ownTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRows.Inputs b ty)
     (rd : RowsAlong.ReaderFollows b.code.base.params) (found : (ms i).strand? s = some st)
@@ -352,13 +362,24 @@ theorem ownTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRo
     cases follows with
     | atomicBegin _ _ _ =>
       have given := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) row
-      have given' := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) (s := n.store) (by
-        show execRow st.reach (b.code.rowAt a.point a.act) n.store [] = _
-        rw [is]
-        exact ran')
-      have here := congrArg Atomic.test given
-      have there := congrArg Atomic.test given'
-      exact there.trans here.symm
+      have read := ran'
+      rw [InOrder.exec] at read
+      cases out : execRow st.reach (sourceRowOf b.code.base.params b.code.base.source posInfo a.point a.act)
+          n.store [] with
+      | stuck why =>
+        rw [out] at read
+        cases read
+      | ok t' evs' d =>
+        rw [out] at read
+        injection read with _ _ ends
+        have given' := own_execRow_finishes st.reach (b.code.givesHeaders a.point a.act) (s := n.store) (by
+          show execRow st.reach (b.code.rowAt a.point a.act) n.store [] = _
+          rw [is]
+          exact out)
+        rw [begun ends] at given'
+        have here := congrArg Atomic.test given
+        have there := congrArg Atomic.test given'
+        exact there.trans here.symm
   refine B.turns here found owes runs frames (namedStack_plain caller as) rfl row (pt := a.point) (ctl' := ctl')
     ?_ (beside_plain follows fun q at_ => ⟨rfl, (goes q at_).1⟩) plainStacks (fun _ => plainAlone caller fixed)
     (fun e at_ => (enters e at_).1) begins

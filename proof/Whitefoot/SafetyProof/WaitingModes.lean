@@ -113,7 +113,7 @@ theorem results_plain (reach : Reaches b env (Machine.start b) m) :
         · exact ih y (List.mem_of_find?_eq_some look) v was
         · exact none_
       · exact ih x old v res
-      · rw [(FrameReach.moved_born moved x born).result] at res
+      · rw [(FrameReach.Struct.moved_born moved x born).result] at res
         cases res
 
 theorem value_renamed {v : Held} (plain : v.targets = none) : v.renamed g = v := by
@@ -186,8 +186,9 @@ theorem guardTurn (B : Before b env env' ms i nodes tests steps n s) (I : Callee
   obtain ⟨is, _⟩ := List.cons.inj (frames.symm.trans stack)
   rw [← is, b.code.headerAt_source (by intro w is; rw [plain] at is; cases is)] at same
   have words : header.words = [] := (congrArg Atomic.words same).trans (atomicHeaderBy_words _ _ _ _ _)
-  have test : header.test = (atomicHeaderBy posInfo b.code.base.params b.code.base.source a.point a.act).test :=
-    congrArg Atomic.test same
+  have test : header.test = (atomicHeaderBy posInfo b.code.base.params b.code.base.source a.point a.act).test := by
+    have tests_ := congrArg Atomic.test same
+    exact tests_
   have names : Names (viewNames (ms i).running) := ⟨viewNames_rootMap _, viewNames_injective _⟩
   obtain ⟨n', step, more⟩ := B.read.stepGuard (d := InOrder.Program.mk b) (namedStack_empty nodes _)
     readStrand_origin B.orders here.inv.nd B.taken B.ready found owes mode words frames (namedStack_plain plain as)

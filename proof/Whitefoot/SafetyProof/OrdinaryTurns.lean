@@ -89,7 +89,7 @@ theorem member_keeps (I : CalleeRows.Inputs b ty) (rd : RowsAlong.ReaderFollows 
     RowsAlong.sourceRow_along (fun _ => rfl) (rd.marking (c := b.code)) RootMap.id _
   have ends := along_left (along_ends source
     (member_ends I.accepts (sitesFollow_of_formed I.formed) I.texts rd stay inside steady a.act))
-  rw [member_row (own := a.act) site caller has phase ord]
+  rw [Before.member_row (own := a.act) site caller has phase ord]
   refine w.row_finishes a.act ?_ ends
   rintro c ⟨c', follows, stays, onto, _⟩
   obtain ⟨goes, enters⟩ := along_points follows onto
