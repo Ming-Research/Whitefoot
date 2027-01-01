@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.CloseHandback
+public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.ReadProgram.Released
 public import Whitefoot.Prelude.LinkedLayout
 
@@ -15,7 +16,7 @@ private theorem closingTarget {b : Built} {o : Outer} {sel : Selected}
     {caller : String} {offset : Nat} {t : CallTarget}
     (lookup : (rowInputs b o sel).target caller offset = some t)
     (closes : t.closes = true) :
-    ∃ i app, (o.apps.map Prod.fst)[i]? = some app ∧ app.id = t.name ∧ app.name = "shared_close" := by
+    ∃ (i : Nat) (app : Application), (o.apps.map Prod.fst)[i]? = some app ∧ app.id = t.name ∧ app.name = "shared_close" := by
   simp only [rowInputs, linkedParams] at lookup
   split at lookup
   · rename_i j _
@@ -69,6 +70,86 @@ end Kernel.ReadProgram.Parallel
 namespace Kernel.SuppliedRunsFor
 open FrameSlot Prelude StrandLocal
 
+/-- The entry record for shared_close contains just the installed handle.
+The supplied point reads its own activation. -/
+theorem closeArgument {R : Reader} {src : SourceProgram} {sig : EntrySig (R.setting src)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {i : Nat} {o : ObjId}
+    {argTy : (R.setting src).Ty}
+    (point : f.point = suppliedPt i)
+    (signature : sig.params = [("shared", argTy, false)])
+    (installed : m.store.get? (Place.binding f.act "shared") = some (.owned (.handle o))) :
+    ∃ e, R.enteredWith src sig m s f = [e] ∧ e.held = .owned (.handle o) := by
+  let a := arrivalRead (R.setting src) (R.history src) referentBinding none s f m
+  have place : a.place "shared" = some (Place.binding f.act "shared") := by
+    have act : f.readAct = f.act := by unfold Frame.readAct; rw [point]; rfl
+    change placesAt m.store [] f.readAct referentBinding "shared" = _
+    rw [act]
+    rfl
+  have get : a.store.get? (Place.binding f.act "shared") = some (.owned (.handle o)) := installed
+  change ∃ e, (_root_.Kernel.entryFrame (R.setting src) sig a).roots = [e] ∧ e.held = .owned (.handle o)
+  simp only [Kernel.entryFrame, signature, List.filterMap_cons, place, get, Option.map_some,
+    List.filterMap_nil]
+  exact ⟨_, rfl, rfl⟩
+
+/-- Even a different witness of the handback must name the same object. -/
+theorem closeObject {R : Reader} {src : SourceProgram} {sig : EntrySig (R.setting src)}
+    {m n : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {i : Nat} {o other : ObjId}
+    {argTy ty : (R.setting src).Ty} {first last prior : List (Machine SourcePt)} {v : Owned}
+    (point : f.point = suppliedPt i)
+    (signature : sig.params = [("shared", argTy, false)])
+    (installed : m.store.get? (Place.binding f.act "shared") = some (.owned (.handle o)))
+    (back : HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m s f)
+      first last v ty other n prior) : other = o := by
+  obtain ⟨e, one, value⟩ := closeArgument (R := R) (src := src) (s := s) (sig := sig)
+    point signature installed
+  obtain ⟨x, mem, held⟩ := back.handle
+  rw [one, List.mem_singleton] at mem
+  subst x
+  exact Owned.handle.inj (Held.owned.inj (held.symm.trans value))
+
+#print axioms closeArgument
+#print axioms closeObject
+
+private theorem createdAlong {c : Started LinkedSites} {env : Env} {T : Type}
+    {prog : OwnProgram T} {nodes : NodeMap SourcePt T} {m n : Machine SourcePt}
+    {o : ObjId} {own : T} (path : Reaches c env m n)
+    (birth : CreatedAs c env prog nodes m o own) : CreatedAs c env prog nodes n o own := by
+  induction path with
+  | refl => exact birth
+  | step _ _ _ _ first _ ih => exact ih (CreatedAs.later birth first)
+
+/-- Transfer the installed object's creation type to every handback cut.
+Uniqueness is only needed at the running endpoint of the same history. -/
+theorem closeTypeAt {R : Reader} {src : SourceProgram} {sig : EntrySig (R.setting src)}
+    {c : Started LinkedSites} {env : Env} {nodes : NodeMap SourcePt R.BodyTy}
+    {m₀ m n : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {i : Nat} {o other : ObjId}
+    {argTy ty state : (R.setting src).Ty} {before later prior : List (Machine SourcePt)}
+    {v : Owned} {own : R.BodyTy}
+    (point : f.point = suppliedPt i)
+    (signature : sig.params = [("shared", argTy, false)])
+    (installed : m₀.store.get? (Place.binding f.act "shared") = some (.owned (.handle o)))
+    (history : Execution c env (m :: later))
+    (there : m₀.obj? o ≠ none)
+    (birth : CreatedAs c env (R.bodies src) nodes m₀ o own)
+    (unique : ∀ t, CreatedAs c env (R.bodies src) nodes m o t → t = own)
+    (payload : R.ownType src state = some own)
+    (back : HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m₀ s f)
+      (m₀ :: before) (m :: later) v ty other n prior) :
+    n.obj? other ≠ none ∧ CreatedAs c env (R.bodies src) nodes n other own ∧
+      (∀ t, CreatedAs c env (R.bodies src) nodes n other t → t = own) ∧
+      R.ownType src state = some own := by
+  have eq := closeObject (R := R) (src := src) (sig := sig) (s := s) point signature installed back
+  subst other
+  have cut := DescribeProof.execution_suffix _ _ _ history back.untilReturn
+  have entry := DescribeProof.execution_suffix _ _ _ cut back.since
+  have left := DescribeProof.ObjectsMade.reaches_between _ _ cut back.since
+  have right := DescribeProof.ObjectsMade.reaches_between _ _ history back.untilReturn
+  have inv := OtherStep.Inv.path (DescribeProof.newest_reached entry) (OtherStep.Inv.start c)
+  exact ⟨DescribeProof.ObjectsMade.stays left inv there, createdAlong left birth,
+    fun t ht => unique t (createdAlong right ht), payload⟩
+
+#print axioms closeTypeAt
+
 /-- Apply the handback proof directly to the close predicate in CloseReturnsFor. -/
 theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {c : LinkedSites} {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt}
@@ -90,7 +171,9 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
     {o : ObjId} {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
     (installed : m₀.store.get? (st₀.reached (Place.binding f₀.act "shared")) =
       some (.owned (.handle o)))
-    (handle : ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, e.held = .owned (.handle o))
+    {argTy : (R.setting src).Ty}
+    (signature : sig.params = [("shared", argTy, false)])
+    (localArg : st₀.reached (Place.binding f₀.act "shared") = Place.binding f₀.act "shared")
     (apart : (st₀.reached (Place.binding f₀.act "shared")).overlaps
       (st₀.reached (resultPlace f₀.act)) = false)
     (binding : H (st₀.reached (Place.binding f₀.act "shared")).root)
@@ -115,6 +198,12 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
       (m₀ :: before) (m :: later) (packResults rs) ty o n prior := by
   obtain ⟨i, app, sel, p, point, index, chosen, name, params, named, _⟩ :=
     ReadProgram.Parallel.closeInstance read library targets prepared closes h.entry
+  have direct := installed
+  rw [localArg] at direct
+  obtain ⟨e, one, held⟩ := closeArgument (R := R) (src := src) (sig := sig) (s := s₀)
+    point signature direct
+  have handle : ∃ x ∈ R.enteredWith src sig m₀ s₀ f₀, x.held = .owned (.handle o) :=
+    ⟨e, by rw [one]; exact List.mem_singleton_self _, held⟩
   rw [← named] at installed apart binding
   exact h.closeHandback formed prepared history same point index chosen name params returned
     installed handle apart binding root keepHandle
