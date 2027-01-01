@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
 import Whitefoot.DescribeProof.SavedPlaces.MapTypes
 import Whitefoot.DescribeProof.Returns.PassedLocations
@@ -27,6 +28,8 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms SavedInput.NamesSelection.backedge_placed
 #print axioms DescribeProof.Returns.passedWithin_of_locations
+#print axioms DescribeProof.Returns.ArgumentLocation.of_selection
+#print axioms DescribeProof.HeldReferences.entries_parts
 
 /-- A successful lookup in the captured keys suffices even when the
 table has never had a stored entry. -/

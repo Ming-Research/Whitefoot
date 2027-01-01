@@ -50,6 +50,40 @@ inductive ArgumentLocation (st : State σ) (v : SValuation) (r : String) (t : Re
       (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
       (proj : t.projection.isSome = true → ((st.tyOf ver).bind σ.element).isSome = true)
 
+/-- Recover the projection checks at the argument valuation. In particular
+a projected selection with no keys still has a typed root and a disjoint
+entry capture. -/
+theorem ArgumentLocation.of_selection (laws : StateLaws σ) {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) (version : st.rootVer t.root = some ver)
+    {p : Place} {keys : Prelude.KeySet} {selectors : List Place}
+    {el view : σ.Ty} {other : Option Owned}
+    (read : contentIn (evalAll σ v st) (st.canon r) = some ((Sel.entries p keys).capture selectors))
+    (names : NamesSelection st t (st.canon r) (v.place t.root)
+      (t.projection.bind (contentIn (evalAll σ v st))) (st.tyOf ver) p el
+      [contentValue (evalAll σ v st) ver, other])
+    (projection : st.projectionOf t.root = t.projection)
+    (href : (st.tyOf (st.canon r)).bind σ.referent = some view)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el) :
+    ArgumentLocation st v r t ver := by
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (t.root, ver) (mem_of_lookup _ version)
+  have current := versionOf_of_agreement laws agree
+  refine .entries read names projection ?_ href viewed elem ?_
+  · intro b es ks captured
+    rw [← projection] at captured
+    cases hp : st.projectionOf t.root with
+    | none => rw [hp] at captured; cases captured
+    | some c =>
+      obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
+      rw [hp] at captured
+      exact versionOf_apart current formal captured
+  · intro projected
+    obtain ⟨c, hp⟩ := Option.isSome_iff_exists.1 projected
+    obtain ⟨d, formal, mode, _⟩ := projection_formal (projection.trans hp)
+    obtain ⟨_, _, _, _, _, _, _, typed, _⟩ := names
+    obtain ⟨_, _, _, _, _, _, _, element, _⟩ := versionOf_projected current formal mode typed
+    rw [typed, Option.bind_some, element]
+    rfl
+
 theorem ArgumentLocation.within (laws : StateLaws σ) (wf : st.WellFormed = true)
     (loc : ArgumentLocation st v r t ver) :
     SourceWithin st v (st.writeSource (st.locationsOf t) t.root (st.canon r)) ver := by
