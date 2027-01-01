@@ -127,7 +127,7 @@ theorem realized_target (h : DescribePremises w permits src env entryStart recei
       rcases enters with ⟨_, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, same⟩ <;> cases same <;> rfl
     have own : f.name = fn := by simpa using List.find?_some found
     rw [point, own] at atEntry
-    have placed := h.calls.structural.2.1 _ _ _ entry found code atEntry
+    obtain ⟨_, placed, _⟩ := h.calls.structural.2.1 _ _ _ entry found code atEntry
     have absent := h.base.supplied.1 entry (by simp [mark])
     cases absent.symm.trans placed
   | call site' _ =>
