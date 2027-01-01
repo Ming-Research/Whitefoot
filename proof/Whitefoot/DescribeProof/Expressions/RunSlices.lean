@@ -154,7 +154,10 @@ theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t member)).1
   unfold State.sliceFormed at ok
-  have none_ : t.capture.mode? = none := Option.isSome_eq_false_iff.1 single
+  have none_ : t.capture.mode? = none := by
+    cases modeEq : t.capture.mode? with
+    | none => rfl
+    | some m => simp [Capture.isRun, modeEq] at single
   rw [none_, type, cells] at ok
   dsimp only [Option.any_some] at ok
   obtain ⟨kind, elementAt⟩ := Bool.and_eq_true_iff.1 ok
