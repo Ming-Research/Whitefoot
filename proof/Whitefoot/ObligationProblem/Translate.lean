@@ -183,6 +183,8 @@ structure Env (σ : StateSetting) where
   doms : List (DomKey σ) := []
   /-- Measures read by the premises of this obligation. -/
   premiseMeasures : List (Term × String) := []
+  /-- Size of the largest relation whose applications can be matched. -/
+  relationSize : Nat := 0
 
 /-- The first number of a range clause's own atoms, above every atom a list
 numbers. -/
@@ -2929,15 +2931,31 @@ def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
     let r ← relTr E { cond := c } (E.states n)
     return (ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))
 
-/-- Each reached row links its result to its immediate operands. Refer to
-an earlier result by its state name so a shared computation stays shared.
-A literal carries its value even when it has no source binding. -/
-def Env.operandTerm (E : Env σ) (x : String) : Term :=
+/-- Build one operand from already named results. A larger application
+than every written relation cannot occur as a subterm of one. Such a result
+keeps its state name, with the link to its own operands in its row fact. -/
+def Env.operandStep (E : Env σ) (prior : String → Term) (x : String) : Term :=
   let t := match E.st.node? (E.st.canon x) with
     | some ⟨_, .val (.lit (.float w b)), _⟩ => Term.flt w b
+    | some ⟨_, .val (.row r args), _⟩ =>
+      match σ.rowKey r with
+      | some (q, tys) =>
+        let app := Term.row q tys (args.foldr (fun a acc => .cons (prior a) acc) .nil)
+        if app.size ≤ E.relationSize then app else E.st.termOf x
+      | none => E.st.termOf x
     | _ => E.st.termOf x
   if (typeOf σ.toRelSetting (E.typeName { needs := true }) t).any fun ty => (E.st.tyOf (E.st.canon x)).any (σ.sameTy ty)
   then t else E.st.termOf x
+
+/-- Cache immediate results oldest first. Repeated arguments retrieve the
+same term. Even the size and type walks see at most the written relation
+size per cached argument, independently of the depth of the state graph. -/
+def Env.operandTable (E : Env σ) (ns : List (SNode σ)) : String → Term :=
+  ns.foldr (fun n prior =>
+    let t := E.operandStep prior n.name
+    fun x => if x == n.name then t else prior x) E.st.termOf
+
+def Env.operandTerm (E : Env σ) : String → Term := E.operandTable E.st.nodes
 
 /-- Whether the problem reads a result of a row. -/
 def Env.readsRow (E : Env σ) (q : String) : Bool :=
@@ -3008,7 +3026,8 @@ def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
     | some (q, tys) =>
       if E.readsRow q || E.repeats n.name r args then do
         let C : Ctx := { needs := true }
-        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm a) acc) .nil
+        let operands := E.operandTerm
+        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (operands a) acc) .nil
         let x ← rowOperands E C ts
         let a ← rowResult E C q tys ts x
         let typed := E.typed.contains n.name
@@ -3618,10 +3637,15 @@ once. -/
 def Env.sound (E : Env σ) : Bool :=
   noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
 
+def relationSizeOf : Stated → Nat
+  | .rel r => r.size
+  | .range c => (c.guards ++ c.concl).foldl (fun n r => max n r.size) 0
+
 def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
   let ps := (facts.drop st.facts.length).map (·.stated) ++ held
-  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
+  let relationSize := (goal :: facts.map (·.stated) ++ held).foldl (fun n s => max n (relationSizeOf s)) 0
+  let E : Env σ := { st, typed, made, relationSize, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool

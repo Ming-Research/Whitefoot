@@ -324,11 +324,11 @@ def comparedPairs (k : Nat) : ComparedOperands :=
   let E : Env σ := { st, typed := [] }
   E.compareOperands st.nodes.length a b []
 
-#guard (let (st, a, _) := twins 16
-        let E : Env σ := { st, typed := [] }
+#guard (let (st, a, _) := twins 20
+        let E : Env σ := { st, typed := [], relationSize := 31 }
         match E.operandTerm a with
         | .name x => x == a
-        | _ => false)
+        | t => decide (t.size ≤ 31))
 #guard (comparedPairs 16).length == 17
 #guard (comparedPairs 16).all fun p => !p.2
 

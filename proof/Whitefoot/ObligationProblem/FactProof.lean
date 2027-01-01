@@ -452,12 +452,19 @@ theorem operands_value {f : RelFrame σ.toRelSetting} (g : String → Term) : �
 
 /-- A term over the operands of the rows that computed a value has that value, and
 reads it at its type. -/
-theorem Base.operandTerm_value (B : Base E v entry now hist)
+theorem Base.operandTable_value (B : Base E v entry now hist)
     (hT : ∀ x a b, (frameOf σ E.st (evalAll σ v E.st) entry now hist).tyOf x = some a →
-      E.typeName { needs := true } x = some b → a = b) : ∀ (x : String) (w : Owned),
+      E.typeName { needs := true } x = some b → a = b) : ∀ (ns : List (SNode σ)) (x : String) (w : Owned),
     E.st.isVal x = true → operandValue σ (evalAll σ v E.st) E.st.tyOf x = some w →
-    ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.operandTerm x) w := by
-    intro x w hx hw
+    ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.operandTable ns x) w
+  | [], x, w, hx, hw =>
+    ⟨termOf_value B.wf v entry now hist hx (operandValue_some hw).1, termOf_typed B.wf v entry now hist hx hw⟩
+  | n :: ns, x, w, hx, hw => by
+    change ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (if x == n.name then E.operandStep (E.operandTable ns) n.name else E.operandTable ns x) w
+    split
+    case isFalse => exact B.operandTable_value hT ns x w hx hw
+    next eq =>
+    rw [← beq_iff_eq.1 eq]
     have base : ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.st.termOf x) w :=
       ⟨termOf_value B.wf v entry now hist hx (operandValue_some hw).1, termOf_typed B.wf v entry now hist hx hw⟩
     obtain ⟨hc, tx, htx, htw⟩ := operandValue_some hw
@@ -478,7 +485,7 @@ theorem Base.operandTerm_value (B : Base E v entry now hist)
         subst h3
         exact val_ty hT t ty _ h1 ht
       · exact base
-    unfold Env.operandTerm
+    unfold Env.operandStep
     rw [hcan]
     refine close _ ?_
     split
@@ -488,6 +495,21 @@ theorem Base.operandTerm_value (B : Base E v entry now hist)
       have h2 : Held.owned (.float n b) = .owned w := Option.some.inj h1
       cases h2
       simp only [evalVal, Val.ofOwned]
+    · next nm r args ty hnode =>
+      obtain ⟨hm, rfl⟩ := node?_mem hnode
+      split
+      · next q tys hkey =>
+        obtain ⟨ws, h1, h2⟩ := B.row_applied hm hc
+        obtain ⟨h3, h4⟩ := operandValues_some args ws h1
+        have hvals := B.row_vals hm
+        obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
+          (E.operandTable ns) args ws (mapM_length h3) fun p hp =>
+            B.operandTable_value hT ns p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
+        dsimp only
+        split
+        · exact B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
+        · exact base.1
+      · exact base.1
     · exact base.1
 
 theorem valFits_of_typed (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true)
@@ -575,7 +597,7 @@ theorem Base.row_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
   have hvals := fun a (ha : a ∈ E.rowArgs name r args) => B.row_vals hn a (rowArgs_mem ha)
   obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
     E.operandTerm (E.rowArgs name r args) ws (mapM_length h3) fun p hp =>
-      B.operandTerm_value R.agree p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
+      B.operandTable_value R.agree E.st.nodes p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
   have hu := B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
   have D := rowResult_den R ha (rowOperands_den B.laws R _ x hx fun l hl => hh l (List.mem_append_right _ hl))
   have S := B.named_sub hJ hn (Growing.contentValue_some hw) ho

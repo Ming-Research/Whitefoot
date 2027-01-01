@@ -2991,6 +2991,7 @@ theorem effect_spec {c : Cond} {n : SNode σ} {k : String × SPath} (h : E.effec
   split at h
   · next old before src path suffix hn =>
     obtain ⟨P, hP, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
     split at h
     · next ok =>
       cases h
