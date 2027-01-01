@@ -171,16 +171,71 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
   let missing := defaults.filter fun p => (positions.lookup p.1).isNone
   return ⟨positions ++ missing, captures, terms⟩
 
+/-- Literal endpoints are immutable captures. Each range is relative
+to the previous run, including a run with a nonzero lower endpoint. -/
+def literalSpan (n lo hi : Int) : Option Int :=
+  if 0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ n then some (hi - lo) else none
+
+theorem literalSpan_bounds {n lo hi size : Int} (h : literalSpan n lo hi = some size) :
+    0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ n ∧ size = hi - lo ∧ 0 ≤ size ∧ size ≤ n := by
+  unfold literalSpan at h
+  split at h
+  · cases h
+    refine ⟨?_, ?_, ?_, rfl, ?_, ?_⟩ <;> omega
+  · cases h
+
+/-- Walk declared fields and payloads in their actual layout order.
+Only a type-fixed length can start this calculation. Never carry that
+length across a slice, or replace a nonliteral capture by a new read. -/
+def projectedLength (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+    (st : State I.chapterSetting) (p : RPlace Ty) : Option Term := do
+  let (base, mode) ← rootTerm st p.root
+  let mut t := base
+  let mut ty : MT := mode
+  let mut ranges := p.steps
+  for step in p.steps do
+    match step with
+    | .field i =>
+      let .owned u := ty | none
+      let field ← (← I.inv.declOf u).fields[i]?
+      let (ordinal, next) ← I.field ty field.name
+      guard (ordinal == i)
+      ty := next
+      t := .field t field.name
+    | .payload v i =>
+      let variant ← (← I.tagged ty)[v]?
+      let field ← variant.fields[i]?
+      let (ordinal, next) ← I.payloadField ty variant.name field.name
+      guard (ordinal == i)
+      ty := next
+      t := .payload t variant.name field.name
+    | .range .. => break
+    | _ => none
+    ranges := ranges.drop 1
+  let .lit 64 false n ← fixedLen I.chapterSetting ty t | none
+  let mut size := n
+  for step in ranges do
+    let .range u lo hi := step | none
+    let .owned current := ty | none
+    guard (current == u)
+    let .lit 64 false a ← literalCapture part lo | none
+    let .lit 64 false b ← literalCapture part hi | none
+    size ← literalSpan size a b
+    ty := .owned (← rangeReference I.inv u)
+  return .lit 64 false size
+
 def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
   let term := fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
   let base := fun p => placeTerm part.body j st p
+  let bound := fun op i p => lenObligation I.chapterSetting op (term i) (base p) <|>
+    cmpObligation op (term i) (projectedLength I part st p)
   match q with
   | .ne x y => cmpObligation .ne (term x) (term y)
   | .lt x y => cmpObligation .lt (term x) (term y)
   | .le x y => cmpObligation .le (term x) (term y)
-  | .ltLen i p => lenObligation I.chapterSetting .lt (term i) (base p)
-  | .leLen i p => lenObligation I.chapterSetting .le (term i) (base p)
+  | .ltLen i p => bound .lt i p
+  | .leLen i p => bound .le i p
   | .ltPageCount _ i p => pageCountObligation I.chapterSetting (term i) (base p)
   | _ => none
 
