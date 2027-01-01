@@ -881,6 +881,8 @@ jobs:
         id: build
         env:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+          # The job `proof` runs only where the whole proof is asked for.
+          JOINED: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
         run: |
           touch "$RUNNER_TEMP/mark"
           export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
@@ -892,6 +894,7 @@ jobs:
           # builds what is missing and decides. A module stopped on another
           # machine ends with 137 here too.
           log=$RUNNER_TEMP/proof-logs/proof-build-part.log
+          [ "$JOINED" = true ] || exit "$status"
           grep -qx 'error: Lean exited with code 137' "$log" || exit "$status"
           ! grep '^error: ' "$log" | grep -vxE 'error: (Lean exited with code 137|build failed)' || exit "$status"
           echo "::warning::Memory ran out; the job proof builds what this machine did not."
