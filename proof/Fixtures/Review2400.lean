@@ -45,7 +45,7 @@ example (b : SourceCodeK) :
     Wraps parent.readAct (frame gone).point ∧
     ¬ Stack ledger (code b) (some parent) [frame gone] := by
   refine ⟨Stack.child (good b root) ⟨"main", [0], rfl⟩ saved (List.prefix_append [] [0])
-    ⟨rfl, _, List.mem_cons_self⟩, good b gone, ⟨"main", [0], rfl⟩, ?_⟩
+    (Seated.free rfl rfl) rfl ⟨rfl, _, List.mem_cons_self⟩, good b gone, ⟨"main", [0], rfl⟩, ?_⟩
   intro st
   rcases st.homes.1 (table gone) rfl "x" gone List.mem_cons_self with
     ⟨_, impossible, _⟩ | ⟨_, eq, bad⟩

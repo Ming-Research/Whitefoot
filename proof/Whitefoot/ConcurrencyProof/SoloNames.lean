@@ -315,18 +315,21 @@ open SoloAgreement SoloNames Lineage
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n p q e : Machine P} {a : StepSource}
   {j : Nat} {y : StrandId} {k : MemberKey}
 
-/-- A member's run alone from one launch is its run alone from any other that
-steps recording no events bring together with it, and the two machines agree
-for the member at the end. What is asked of the rows is asked along the first
-run only. -/
-theorem Meet.alone (h : Meet c env m n) (I : Inputs c env) (left : Reached c env m) (right : Reached c env n)
+/-- The two machines in which launches brought together by steps recording no
+events leave a member agree for it but in activations it does not reach. Along
+its run alone from the first, no step names a binding of those, and none is of
+an origin at or above the one the member runs in, on its side of each context.
+What is asked of the rows is asked along that run only. -/
+theorem Meet.twins (h : Meet c env m n) (I : Inputs c env) (left : Reached c env m) (right : Reached c env n)
     (free : ¬ Race m.trace) (free' : ¬ Race n.trace) (first : stepAt c env.unordered m a = some p)
     (second : stepAt c env.unordered n a = some q) (live : a ≠ .terminate) (vx : stepEvents m p ≠ [])
     (vy : stepEvents n q ≠ []) (running : p.ended = none) (new : (m.counts (m.originOf a.concerns)).started ≤ j)
     (id : y = m.originOf a.concerns ++ [j]) (there : Present p y) (listed : (y, k) ∈ p.members)
-    (path : StepsAlone c env.solo y (fun _ => True) p e)
     (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) p u → SoloRow c env u y) :
-    ∃ e', StepsAlone c env.solo y (fun _ => True) q e' ∧ Agree (fun act => ¬ Same act p q) y e e' := by
+    Agree (fun act => ¬ Same act p q) y p q ∧ (∀ act, ¬ Same act p q → ¬ y <+: act.1) ∧
+    ∀ b, StepsAlone c env.solo y (fun _ => True) p b → Kept p y b ∧
+      (∀ act : ActId, y <+: act.1 ∨ (act.1 <+: b.originOf y ∧ Ordinary.Same p y act.1) → Same act p q) ∧
+      ∀ d, stepBy c env.solo b y = some d → Local (fun act => ¬ Same act p q) y b d := by
   obtain ⟨clear, near⟩ := h.births I left right free free' first second live vx vy running new
   rw [← id] at clear
   obtain ⟨kept, apart⟩ := born I.values left first live (I.rows m p a left free first) running new id there listed
@@ -358,25 +361,47 @@ theorem Meet.alone (h : Meet c env m n) (I : Inputs c env) (left : Reached c env
         rw [foundId hs] at used
         have := used (m.originOf a.concerns) j ⟨[], (List.append_nil _).trans eq.symm⟩
         omega
-  refine clear.agree.1.path (.reached (left.tail first)) (.reached (right.tail second)) clear.agree.2 path
-    fun b d pre step _ => ?_
-  have at_ := kept.along I.values nonroot apart pre rows
-  obtain ⟨_, named⟩ := at_.step I.values nonroot apart (rows b pre) step
-  refine ⟨fun ev hev act name hit differ => ?_, at_.idle.1, at_.idle.2⟩
-  apply differ
-  by_cases under : y <+: act.1
-  · exact clear.under act under
-  · obtain ⟨pre', side⟩ := (named ev hev act name hit).resolve_left under
-    obtain ⟨x, _, hx, _⟩ := (StrandOrigins.moved at_.sound.inv at_.sound.everyone
-      (show stepAt c env.solo b (.strand y) = some d from step)).resolve_left (by simp)
-    have hx : b.strand? y = some x := hx
-    have own' := ((at_.sound.everyone y x hx).origin at_.sound.inv hx).under
-    have pre'' : act.1 <+: y := by
+  have reached : ∀ b, Kept p y b → ∀ act : ActId,
+      y <+: act.1 ∨ (act.1 <+: b.originOf y ∧ Ordinary.Same p y act.1) → Same act p q := by
+    intro b at_ act own
+    by_cases under : y <+: act.1
+    · exact clear.under act under
+    obtain ⟨pre', side⟩ := own.resolve_left under
+    refine near act (close act under ?_ side)
+    cases look : b.strand? y with
+    | none =>
+      unfold Machine.originOf at pre'
+      rw [look] at pre'
+      exact pre'
+    | some x =>
+      have own' := ((at_.sound.everyone y x look).origin at_.sound.inv look).under
       rcases Nat.le_total act.1.length y.length with le | ge
       · exact shorter pre' own' le
       · exact absurd (shorter own' pre' ge) under
-    exact near act (close act under pre'' side)
+  refine ⟨clear.agree.1, clear.agree.2, fun b pre => ?_⟩
+  have at_ := kept.along I.values nonroot apart pre rows
+  refine ⟨at_, reached b at_, fun d step => ?_⟩
+  obtain ⟨_, named⟩ := at_.step I.values nonroot apart (rows b pre) step
+  exact ⟨fun ev hev act name hit differ => differ (reached b at_ act (named ev hev act name hit)),
+    at_.idle.1, at_.idle.2⟩
 
+/-- A member's run alone from one launch is its run alone from any other that
+steps recording no events bring together with it, and the two machines agree
+for the member at the end. -/
+theorem Meet.alone (h : Meet c env m n) (I : Inputs c env) (left : Reached c env m) (right : Reached c env n)
+    (free : ¬ Race m.trace) (free' : ¬ Race n.trace) (first : stepAt c env.unordered m a = some p)
+    (second : stepAt c env.unordered n a = some q) (live : a ≠ .terminate) (vx : stepEvents m p ≠ [])
+    (vy : stepEvents n q ≠ []) (running : p.ended = none) (new : (m.counts (m.originOf a.concerns)).started ≤ j)
+    (id : y = m.originOf a.concerns ++ [j]) (there : Present p y) (listed : (y, k) ∈ p.members)
+    (path : StepsAlone c env.solo y (fun _ => True) p e)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) p u → SoloRow c env u y) :
+    ∃ e', StepsAlone c env.solo y (fun _ => True) q e' ∧ Agree (fun act => ¬ Same act p q) y e e' := by
+  obtain ⟨agree, far, along⟩ := h.twins I left right free free' first second live vx vy running new id there
+    listed rows
+  exact agree.path (.reached (left.tail first)) (.reached (right.tail second)) far path
+    fun b d pre step _ => (along b pre).2.2 d step
+
+#print axioms Meet.twins
 #print axioms Meet.alone
 
 end Kernel.AccessComparison

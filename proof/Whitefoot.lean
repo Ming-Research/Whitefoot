@@ -647,6 +647,7 @@ public import Whitefoot.ConcurrencyProof.ObjectBirths
 public import Whitefoot.ConcurrencyProof.ReplayAdvance
 public import Whitefoot.ConcurrencyProof.SoloAgreement
 public import Whitefoot.ConcurrencyProof.BirthAgreement
+public import Whitefoot.ConcurrencyProof.NewMembers
 public import Whitefoot.ConcurrencyProof.SoloNames
 public import Whitefoot.ConcurrencyProof.SoloHeld
 public import Whitefoot.ConcurrencyProof.ReplayCleanup
@@ -1948,6 +1949,9 @@ public import Whitefoot.CalleeStack
 public import Whitefoot.CalleeInstall
 public import Whitefoot.CalleeControl
 public import Whitefoot.CalleeSteps
+public import Whitefoot.MemberHomes
+public import Whitefoot.LedgerAgreement
+public import Whitefoot.VisitAgreement
 public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
 public import Whitefoot.CalleeWork

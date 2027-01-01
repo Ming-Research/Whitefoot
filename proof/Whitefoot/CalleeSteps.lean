@@ -181,6 +181,7 @@ theorem Inputs.start (i : Inputs c ty) (future : Future ms (Machine.start c)) : 
   · apply Stack.single
     · exact settle.entry
     · exact memberOf_plain c.code.entry_caller
+    · rfl
 
     · rintro ⟨_, key, hk⟩
       have bad := future.earlier ([], key) hk (reservedNil _)
