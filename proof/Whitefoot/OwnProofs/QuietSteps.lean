@@ -121,17 +121,20 @@ def EventApart (Z : Root → Prop) (e : Event) : Prop :=
 variable {Z : Root → Prop}
 
 private theorem eventApart_of_kind {e : Event} (h : KindApart Z e.kind) : EventApart Z e :=
-  ⟨⟨h.1.1, h.1.2.1, h.1.2.2, fun o ends => (h.2.2 o ends).elim⟩, h.2.1, fun o ends => (h.2.2 o ends).elim⟩
+  ⟨⟨h.1.1, h.1.2.1, h.1.2.2, fun o ends => (h.2.2.1 o ends).elim, h.2.2.2⟩, h.2.1,
+    fun o ends => (h.2.2.1 o ends).elim⟩
 
 theorem plain_kind {k : EvKind} (bind : ∀ q ts b, k ≠ .refBind q ts b) (access : ∀ a, k ≠ .access a)
-    (scope : ∀ rs, k ≠ .scopeEnd rs) (completes : ∀ o, k ≠ .atomicEnd o := by simp) : KindApart Z k :=
+    (scope : ∀ rs, k ≠ .scopeEnd rs) (completes : ∀ o, k ≠ .atomicEnd o := by simp)
+    (windows : ∀ w, k ≠ .window w := by simp) : KindApart Z k :=
   ⟨⟨fun q ts b h => (bind q ts b h).elim, fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩,
-    ⟨fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩, completes⟩
+    ⟨fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩, completes,
+    fun w h => (windows w h).elim⟩
 
 private theorem access_kind {a : Access} (h : a.kind ≠ .read → ¬ Z a.place.root) (stays : a.kind ≠ .consume) :
     KindApart Z (.access a) := by
   refine ⟨⟨fun _ _ _ e => (by cases e), fun b e => ?_, fun _ e => (by cases e)⟩, ⟨fun b e => ?_,
-    fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
+    fun _ e => (by cases e)⟩, fun _ e => (by cases e), fun _ e => (by cases e)⟩
   · cases e
     exact h
   · cases e

@@ -405,7 +405,6 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
   obtain ⟨atEnd, _⟩ := h.under.through_same h.reached path reach run res ours
   exact h.ready.edits_above path reach run res rfl ⟨_, Nat.le_refl _, atEnd, ours⟩ older there (h.unmoved older)
 
-omit [Code C P] in
 theorem Checked.original {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     (checked : Checked w before args rt) : ∀ {y T}, (y, T, BindMode.ref) ∈ w.body.params → ∀ {u}, (entryName y, u) ∈ args → (y, u) ∈ args := by
   intro y T mem u copy

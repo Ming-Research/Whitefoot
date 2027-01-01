@@ -253,7 +253,7 @@ private theorem path_checks {view : OverlapAt FTy} (same : view.resolve = exact)
 
 theorem routes (twice : Bool) : CallProof.CheckedRoutes prog (code twice) real {} entryCall (ms twice) 1 where
   entry := by
-    intro fn f b at_
+    intro fn f b _ at_
     have here : real.site (Code.entry (code twice) : Pt) = some ("main", 0) := by cases twice <;> decide +kernel
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans at_.site))
     obtain rfl := Option.some.inj (main_fn.symm.trans at_.fn)

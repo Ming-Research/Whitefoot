@@ -800,7 +800,7 @@ theorem facts_of_runs
     exact (k.outside (last := last) _ _).symm.trans (known.outsideState s _ g fn j runs (k.node.trans at_))
   rotate_left
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
-    rcases h.rows last reach (.refl _) limit s st f rest running frames with
+    rcases (h.rows last reach (.refl _) limit s st f rest running frames).2 with
       ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩ | lib
     · obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
         (h.speaks_at h.passed_last running frames (by rw [at_]; simp))

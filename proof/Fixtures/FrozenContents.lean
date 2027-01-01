@@ -639,7 +639,7 @@ private def bare (x : String) : RPlace String := ⟨.refParam x, []⟩
   p.heldAt ringCells Sym.own frozenArgs readerAct &&
     (concretize ringCells Sym.own frozenArgs readerAct p).any fun z => z.places == [byte child]
 #guard Query.holds ringCells Sym.own frozenArgs readerAct (.apart (bare "p") (bare "q"))
-#guard (byte child).overlaps (byte child) && !(Access.admitted ⟨.write, byte child, false, false⟩ [])
+#guard (byte child).overlaps (byte child) && !(Access.admitted { kind := .write, place := byte child } [])
 
 private def atHead : RPlace String :=
   RPlace.atHeader 1 "r" ⟨.binding "a", [.index "Links" 0, .content]⟩

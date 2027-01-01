@@ -144,7 +144,9 @@ theorem OrdinaryRoots.clip {z : Sel} {t : T} {lo hi : Nat} (h : OrdinaryRoots z)
     split at clip
     · cases clip
     · obtain rfl := Option.some.inj clip
-      exact ⟨fun p hp => h.1 p (List.mem_of_mem_drop (List.mem_of_mem_take hp)), h.2⟩
+      exact ⟨fun p hp => h.1 p (List.mem_of_mem_drop (List.mem_of_mem_take hp)), fun b' hb => by
+        obtain rfl := Option.some.inj hb
+        exact h.2 b rfl⟩
 
 variable [DecidableEq T]
 
@@ -349,7 +351,7 @@ variable [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat} {e : 
 the prefix. Neither condition compares a pair of arguments. -/
 structure CheckedRoutes (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
-  entry : ∀ fn (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+  entry : ∀ fn (f : Fn T K) (b : BodyView T) {j : Nat}, AtNode prog r (Code.entry c : P) fn j f b →
     callRoutes e.state (fun _ => none) e.site f.boundary = true
   call : ∀ j, j ≤ p → ∀ s st g gn k gf gb site callee, RunningFrame c env (ms j) s st g →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
@@ -361,7 +363,7 @@ the external entry and the target map at each running frame. -/
 theorem CheckedRoutes.of_views {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
     {bodies : OwnProgram T} {vm : ViewMap}
     (views : ViewsAgree tc pr bodies prog r.states vm)
-    (entry : ∀ fn (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    (entry : ∀ fn (f : Fn T K) (b : BodyView T) {j : Nat}, AtNode prog r (Code.entry c : P) fn j f b →
       callRoutes e.state (fun _ => none) e.site f.boundary = true)
     (mapped : ∀ j, j ≤ p → ∀ s st g gn k gf gb site callee, RunningFrame c env (ms j) s st g →
       AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
@@ -384,7 +386,7 @@ theorem Setting.writtenParameters (H : Setting prog c r env e ms p)
       RunningFrame c env (ms q) s st fr → fr.act = a → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
       WrittenParameters f.boundary (ms q).store a := by
   induction began with
-  | @start n fn f b at₀ =>
+  | @start n fn f b j at₀ _ =>
     intro path used s st fr i f' b' run same at' reached
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
@@ -406,17 +408,19 @@ theorem Setting.writtenParameters (H : Setting prog c r env e ms p)
       rfl
     have routes := checked.call j (Nat.le_of_lt lt) _ _ _ _ _ _ _ _ _ begins.running at₀ node resolved
     intro ent he w x hx
-    obtain ⟨⟨args, arg⟩, _, still⟩ := linked.passed _ _ _ x (row_cover he) rfl (by rw [rootSel_recall]; exact hx)
+    rw [Frame.rooted_plain (g := g) fun _ => rfl, Store.renamed_id] at linked
+    obtain ⟨⟨args, arg⟩, _, still⟩ := linked.passed _ _ _ x (row_cover he) rfl ((rootSel_recall _ _ _ _).trans hx)
     obtain ⟨l, u, res, _, _, sel, pre⟩ := still (.inl ⟨ent, he, rfl⟩)
     have chosen := linked.chosen _ _ arg
     obtain ⟨route, mapped⟩ := argument_route routes he w arg chosen res
-    refine prefix_roots pre (WriteStarts.selected (starts_of_route route mapped ?_) sel)
-    rw [rootSel_recall, H.paths.rooted _ _ _ _ res]
+    refine prefix_roots pre (WriteStarts.selected (starts_of_route route mapped fun y hy => ?_) sel)
+    have hy : rootSel (ms j).store g.act l.known.root = some y := (rootSel_recall _ _ _ _).symm.trans hy
+    rw [H.paths.rooted _ _ _ _ res] at hy
     obtain ⟨effect, mem, eq⟩ := row_access he arg chosen
     have root := contribution_root (accepted_row H.laid.accepted at₀.fn at₀.body)
       (call_bound node) (call_contributes node resolved mem) (by simp [eq, w]) params
     rw [eq] at root
-    exact root
+    exact root y hy
   | @member j n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>
     intro path used s st fr i f b run same at' reached
     subst same

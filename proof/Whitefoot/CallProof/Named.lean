@@ -155,10 +155,10 @@ theorem inside_location {l l' : Loc T} {step : StepR T} {ts : List (StepR T)} {w
       cases x with
       | one q => exact low q (enc.1 q List.mem_cons_self nf) nf
       | elems b es =>
-        rcases enc.2 b rfl nf with under | ⟨_, same⟩
+        rcases enc.2 b rfl nf with under | ⟨_, _, same, at_, _⟩
         · exact low b under nf
         · cases same
-          exact nf
+          exact (congrArg (fun q : Place => q.root.isFrozen) at_).trans nf
     rw [eq] at sy
     exact (inside_place hwf (r := p.root) (as := p.steps) sy hw outside).under enc xs nf
   cases l' with

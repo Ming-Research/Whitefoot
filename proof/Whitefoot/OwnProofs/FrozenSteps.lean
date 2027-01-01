@@ -308,6 +308,7 @@ theorem step_frozen (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStran
           have running : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f

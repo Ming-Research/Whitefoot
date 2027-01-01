@@ -380,7 +380,8 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
   intro reaches
   have reached := (H.known le run at₀).2
   have after : j ≤ t := P'.after t _ le from_ (running_allocated run)
-  obtain ⟨v, hv, roots⟩ := reaches_root P'.inside.ordinary (H.paths.rooted gn k a.path) reaches
+  obtain ⟨v, hv, roots⟩ := reaches_root ((g.rooted_isFrozen w.root).trans P'.inside.ordinary)
+    (H.paths.rooted gn k a.path) reaches
   rw [rootSel_recall] at hv
   cases root : a.path.root with
   | binding y =>

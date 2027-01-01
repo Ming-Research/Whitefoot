@@ -65,7 +65,13 @@ theorem sibling (f : Facts c env J V den m) {origin : StrandId}
       have sep := JoinSiblingsApart.viewsApart f.sound f.positions f.sites f.permitted launch
         left right ne.symm mem other writer cov (.inl write)
         (fun outside cl hc both => far.resolve_left outside cl hc both.1)
-      have bad := ov_apart_of_covers sep over h
+      have notOwn : ¬ OwnRoot z w.place.root := by
+        rw [← root, (ov_covers_iff.mp over).1]
+        exact Ordinary.notOtherRoot right left ne cov other
+      have plain : w.place.root.isFrozen = false := by
+        have mutable := writer.notImmutable notOwn write
+        cases e : w.place.root <;> first | rfl | simp [e, Root.immutableB] at mutable
+      have bad := ov_apart_of_covers (sep plain) over h
       simp [Place.overlaps, ov_covers_refl] at bad
     · exact (Ordinary.notOtherRoot left right ne.symm writer mem (root ▸ own)).elim
     · obtain own | ⟨_, u, listed', out, writes, unknown | ⟨q, x, place, reads, cover⟩⟩ := writer.ofWrite write
