@@ -181,27 +181,51 @@ def inputs (b : Binding) (st : SiteState source) : SValuation :=
       | .owned n => some n
       | _ => none }
 
-def agrees (b : Binding) : Bool :=
-  (edge b).any fun (st, acts) =>
+def sameStore (s t : Store) : Bool := decide (s.roots = t.roots ∧ s.acts = t.acts)
+
+theorem sameStore_eq {s t : Store} (h : sameStore s t = true) : s = t := by
+  obtain ⟨roots, acts⟩ := of_decide_eq_true h
+  cases s
+  cases t
+  simp_all
+
+def matchesEdge (b : Binding) (st : SiteState source) (acts : List (Act (siteStateSetting source))) : Bool :=
+  quiet st acts && acts.all simple && coversB st (arrival b) (inputs b st) &&
     (replay (ValidityDigest.ofTrace b.after.trace) st acts (arrival b) (inputs b st)).any fun result =>
-      result.store.roots == b.after.store.roots && result.store.acts == b.after.store.acts
+      sameStore result.store b.after.store
+
+/-- The input constraint has a witness. The replay gives an edge ending
+in the actual machine store and supports every action of that edge. -/
+theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Binding}
+    {st : SiteState source} {acts : List (Act (siteStateSetting source))}
+    (ok : matchesEdge b st acts = true) :
+    CoversUnder _ st (arrival b) (inputs b st) ∧
+    ∃ (result : ArrivalAt (siteStateSetting source)) out, result.store = b.after.store ∧
+      SiteEdge [] b.frame.act st acts (arrival b) result (fun v => v = inputs b st) out := by
+  simp only [matchesEdge, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨support, shapes⟩, covered⟩, done⟩ := ok
+  obtain ⟨result, ran, after⟩ := Option.any_eq_true_iff.mp done
+  have pinned : Pinned st (arrival b) (fun v => v = inputs b st) (inputs b st) :=
+    ⟨rfl, rfl, by rintro _ rfl _ _ _; rfl⟩
+  obtain ⟨out, run⟩ := replay_sound laws pinned ran
+  refine ⟨coversB_sound covered, result, out, sameStore_eq after, run, ?_, supported support _ _ _⟩
+  intro act mem
+  have plain := List.all_eq_true.mp shapes act mem
+  cases act with
+  | read | declare => rfl
+  | _ => cases plain
+
+def agrees (b : Binding) : Bool :=
+  (edge b).any fun (st, acts) => matchesEdge b st acts
 
 #eval show IO Unit from do
-  let some b := binding 1 | return
-  let some (st, acts) := edge b | return
-  let mut t := st
-  let mut v := inputs b st
-  let mut a := arrival b
-  let hist : HistoryOf (siteStateSetting source) := fun _ _ _ _ => ValidityDigest.ofTrace b.after.trace
-  for act in acts do
-    let w := v.supply (supplied t act LaunchRun.blank)
-    IO.println s!"binding checks {simple act} {t.WellFormed} {act.formedIn t} {t.has "%quotient bound"} {pinsB t act (supplied t act LaunchRun.blank)} {State.makesPinned t act} {(takeAct hist LaunchRun.blank t w a act).isSome}"
-    IO.println s!"binding nodes {repr (evalAll _ w (t.perform act))}"
-    let some (next, val) := pinAct hist LaunchRun.blank t act a v | return
-    t := siteAct t act
-    a := next
-    v := val
-  IO.println s!"binding stores {repr a.store.roots} {repr b.after.store.roots}"
+  for i in [0, 1] do
+    let some b := binding i | continue
+    let some (st, _) := edge b | continue
+    for problem in (checkCovers _ st (arrival b) (inputs b st) id).problems do
+      IO.println s!"member {i}: {problem}"
+
+#print axioms matchesEdge_sound
 
 #guard (binding 1).any agrees
 #guard (binding 0).any agrees
