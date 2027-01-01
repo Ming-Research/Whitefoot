@@ -114,7 +114,7 @@ This separates both its targets and their contents from the write. -/
 theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S u a A track)
     {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
-    (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
+    {p : Place} (under : placeUnder σ S u r [] = some p)
     (apart : PlaceApart S a r p) (asks : PutsWith S track r [] x) (hasS : S.has (S.canon x) = true)
     {tg : RefTarget} {h : Held} {el : σ.Ty}
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
@@ -157,13 +157,13 @@ theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuati
 theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
-    (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
+    {p : Place} (under : placeUnder σ S u r [] = some p)
     (apart : PlaceApart S a r p) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
     {tg : RefTarget} {h : Held} {el : σ.Ty}
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (settled : Settled σ S u a.store A tg h el) :
     ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
-  exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one settled.at_
+  exact PutsWith.outside wS cover al hr ht under apart asks hasS one settled.at_
 
 /-- A reference to places outside the binding a consumption takes refers to nothing in
 that binding's store root. Another binding lies apart from it (`PlaceApart`), and so does a
@@ -406,7 +406,7 @@ theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : State
           | none => rw [ref_] at ref; cases ref
           | some el =>
           obtain ⟨tg, one, hit⟩ := rules.source asks.tracked h ty el content typeX ref_ knownX
-          exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one hit
+          exact PutsWith.outside wS cover al hr ht under apart asks hasS one hit
         have contents : contentIn (evalAll σ w T) v = contentIn (evalAll σ w T) (S.canon x) :=
           content_node wT w node rfl
         have typeXT : T.tyOf (S.canon x) = some ty := by

@@ -185,7 +185,7 @@ def elsewhere : List String :=
 
 /-- What an edge that moves a binding before it divides a run says: whether each use there is
 of a reference that has not ended, the same with the binding of the run's storage in place of
-each binding moved, and that again without the acts that divide a run. The last tells a
+each binding moved after it, and that again without the acts that divide a run. The last tells a
 refusal of the division from one of the move. Then whether the run outlives the consumption of
 the binding the edge moves, and that of the root its storage is in (`State.beside`). -/
 def movedBetween (source : String) : Option (Bool × Bool × Bool × Bool × Bool) := do
@@ -193,14 +193,17 @@ def movedBetween (source : String) : Option (Bool × Bool × Bool × Bool × Boo
   let c := symOf tree
   let states := Kernel.statesOf c srcDerives
   let (p, acts) ← (c.table.flatMap (·.2.edges)).find? fun (_, acts) =>
-    ((acts.dropWhile (·.makesReference?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
+    ((acts.dropWhile (·.forms?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
   let st ← states.lookup p
-  let before := acts.takeWhile (·.consumes?.isNone)
+  -- The held endpoints are consumed before the run is formed, and the held offsets after it.
+  let forming := acts.takeWhile (·.forms?.isNone)
+  let rest := acts.drop forming.length
+  let before := forming ++ rest.takeWhile (·.consumes?.isNone)
   let here := st.applyAll before
   let run ← (before.filterMap Act.forms?).getLast?
-  let own ← acts.findSome? Act.consumes?
+  let own ← rest.findSome? Act.consumes?
   let root := (← (here.targetsOf here.nodes.length run).head?).root
-  let moved := acts.map fun act => match act with
+  let moved := forming ++ rest.map fun act => match act with
     | .write _ [] .consumed ver => .write root [] .consumed ver
     | act => act
   return (st.temporariesKept [] acts, st.temporariesKept [] moved,

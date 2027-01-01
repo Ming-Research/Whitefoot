@@ -209,7 +209,7 @@ theorem number_capture {src : RangeSource} {base : Option Place} {parent capture
           unfold StateSetting.entriesLength at declared
           refine .inr ⟨eq_of_beq (Bool.and_eq_true_iff.1 declared).2, ?_⟩
           split at view
-          · next es _ =>
+          · next es _ _ =>
             obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
             cases Option.some.inj view
             exact ⟨es, rfl⟩

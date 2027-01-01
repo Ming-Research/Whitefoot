@@ -270,7 +270,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
             S.placesKnown (S.canon x) = true → ∀ z, z ∈ anchors g ∨ z ∈ heldPlaces g → z.root ≠ p.root := by
           intro g el content refer known
           obtain ⟨tg, one, settled⟩ := asks.tracked.atTarget content typeX refer known
-          exact asks.outside wf cover al hr ht refers under apart has one settled.hit
+          exact asks.outside wf cover al hr ht under apart has one settled.hit
         refine ⟨by rw [eqr, formals]; exact asks.binding, ?_⟩
         refine NamedValue.bound wt (node?_mem node).1 (has_of_sub adds.nodes has)
           ((tyOf_cases wf wt adds.nodes (.inl has)).trans typeX) ?_

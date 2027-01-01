@@ -160,7 +160,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, hit⟩ := (asks.tracked.selected laws content typeX ref known).1
-        have outside := asks.outside wf cover al hr ht refers under apart has one hit
+        have outside := asks.outside wf cover al hr ht under apart has one hit
         refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
         intro q mem z at_ ok
         have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
