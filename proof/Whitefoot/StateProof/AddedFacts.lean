@@ -278,7 +278,7 @@ theorem measureKnown (h : FactsDiffer s t) : t.measureKnown = s.measureKnown := 
 
 theorem refReadAt (h : FactsDiffer s t) : @State.refReadAt σ t = @State.refReadAt σ s := by
   funext ty ref suffix origin target m
-  unfold State.refReadAt
+  unfold State.refReadAt State.refReadVersion
   rw [h.rootVer, h.isVer, h.isVal, h.versionRead, h.measureKnown, h.tyOf, h.plainSource, h.offsetHeld,
     h.rangeSource]
 

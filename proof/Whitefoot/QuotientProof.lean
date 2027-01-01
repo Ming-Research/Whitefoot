@@ -73,7 +73,6 @@ private theorem selection (picked : rowProblem s o = some t) : FromFacts s t := 
   unfold selectedFamilies at picked
   dsimp only at picked
   obtain ⟨_, _, picked⟩ := Option.bind_eq_some_iff.mp picked
-  obtain ⟨_, _, picked⟩ := Option.bind_eq_some_iff.mp picked
   obtain ⟨⟨_, _⟩, _, picked⟩ := Option.bind_eq_some_iff.mp picked
   obtain ⟨⟨rows, _⟩, gather, picked⟩ := Option.bind_eq_some_iff.mp picked
   have origins : Collected s.facts rows := by

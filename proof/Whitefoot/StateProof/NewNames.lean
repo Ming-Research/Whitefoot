@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.CheckedPreparation
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.Growing
 public import Whitefoot.StateProof.Selections
@@ -186,12 +187,12 @@ theorem measure (s : State σ) {name : String} (h : Unlike name) (x m : String) 
     exact addFact_nodes _ _ _ _ _
   · exact refl _
 
-theorem measureRead (s : State σ) {name : String} (h : Unlike name) (x m : String) (linked : Bool) :
-    NamesFrom s (s.measureRead name x m linked) := by
+theorem measureRead (s : State σ) {name : String} (h : Unlike name) (x m : String) (linked : Bool)
+    (base : String := s.canon x) : NamesFrom s (s.measureRead name x m linked base) := by
   unfold State.measureRead
   dsimp only
   split
-  · refine (value s h (.measure (s.canon x) m) (σ.int 64 false)).over ?_
+  · refine (value s h (.measure base m) (σ.int 64 false)).over ?_
     refine foldl_preserves State.nodes ?_ _ _
     rintro st ⟨_, _⟩
     exact addFact_nodes _ _ _ _ _
@@ -716,6 +717,63 @@ private theorem readBack (s : State σ) {info : CallInfo σ} (h : Unlike info.re
       exact old
     · exact alternatives _ _ _ _ _
 
+private theorem privateName (s : State σ) {hint : String} (h : Unlike hint) (kind : NodeKind) (ty : σ.Ty) :
+    NamesFrom s (s.privateNode hint kind ty).1 := by
+  unfold State.privateNode
+  split
+  · exact refl _
+  · exact node s (unused s h _) kind ty
+
+private theorem checkedNames {versions : String → Option String} {ref actual label k : String} {suffix : SPath}
+    (made : s.checkedBase versions ref actual suffix label = some (t, k)) : NamesFrom s t := by
+  unfold State.checkedBase at made
+  obtain ⟨⟨ty, sv⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨base, _, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp made
+  let path := suffix.canonical s.canon
+  let sel := s.privateOperand ("selected for " ++ actual) sv ty
+  have first : NamesFrom s sel.1 :=
+    privateName s (Unlike.append (x := "selected for ") ⟨'s', by decide, by decide⟩ actual) (.val sv) ty
+  let obs := if path.isEmpty then (sel.1, actual) else
+    let (u, ver) := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+    u.privateOperand ("part of " ++ actual) (.read ver path) ty
+  have middle : NamesFrom sel.1 obs.1 := by
+    unfold obs
+    split
+    · exact refl _
+    · let snap := sel.1.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+      exact (privateName sel.1 (Unlike.append (x := "snapshot of ") ⟨'s', by decide, by decide⟩ actual)
+        (.ver (.value actual)) base).trans
+        (privateName snap.1 (Unlike.append (x := "part of ") ⟨'p', by decide, by decide⟩ actual)
+          (.val (.read snap.2 path)) ty)
+  have out : obs.1.privateNode ("checked " ++ label ++ " of " ++ actual)
+      (.val (.checkedMeasure obs.2 sel.2 label)) ty = (t, k) := Option.some.inj result
+  have last := privateName obs.1
+    (((Unlike.append (x := "checked ") ⟨'c', by decide, by decide⟩ label).append " of ").append actual)
+    (.val (.checkedMeasure obs.2 sel.2 label)) ty
+  rw [out] at last
+  exact first.trans (middle.trans last)
+
+private theorem prepared (s : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    NamesFrom s (ContractMeasures.prepare s m versions uses).1 := by
+  refine folded Prod.fst (ContractMeasures.step m versions) ?_ uses (s, [])
+  intro acc u
+  unfold ContractMeasures.step
+  cases made : ContractMeasures.prepareOne acc.1 m versions u with
+  | none => exact refl _
+  | some pair =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := ContractMeasures.prepareOne_spec made
+    exact checkedNames checked
+
+private theorem post (s : State σ) (bs : List ContractMeasures.Binding) (id : String) (body : Stated)
+    (m : ReadMap) (route : Option (String × String)) :
+    NamesFrom s (ContractMeasures.addPost s bs id body m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact same (addRead_nodes_eq _ _ _ _ _ _)
+  · exact refl _
+
 theorem callContinuation (s : State σ) {info : CallInfo σ} (h : Unlike info.result) :
     NamesFrom s (callContinuation σ s info) := by
   have read := readBack s h
@@ -723,11 +781,13 @@ theorem callContinuation (s : State σ) {info : CallInfo σ} (h : Unlike info.re
   generalize callReadMap σ s info = pair at read ⊢
   obtain ⟨u, m⟩ := pair
   dsimp only at read ⊢
-  refine (read.trans (fold _ ?_ _)).trans (fold _ ?_ _)
+  unfold ContractMeasures.posts
+  refine ((read.trans (prepared u m s.rootVer (info.returnClauses.flatMap fun p => p.1.readUses))).trans
+    (fold _ ?_ _)).trans (fold _ ?_ _)
   · rintro s ⟨e, k⟩ _
-    exact mapped _ _ _ _ _ _
+    exact post _ _ _ _ _ _
   · rintro s ⟨body, k⟩ _
-    exact mapped _ _ _ _ _ _
+    exact post _ _ _ _ _ _
 
 /-! ## The measures a state's facts read -/
 
@@ -743,7 +803,7 @@ private theorem measuresRead : ∀ (n : Nat) (todo : List (String × String)) (s
     unfold State.measuresRead
     dsimp only
     split
-    · exact (measureRead _ (unused _ (Unlike.append (x := "measure ") ⟨'m', by decide, by decide⟩ _) _) _ _ _).trans
+    · exact (measureRead _ (unused _ (Unlike.append (x := "measure ") ⟨'m', by decide, by decide⟩ _) _) y m true (s.scalarBase y m)).trans
         (measuresRead n _ _)
     · exact measuresRead n _ _
 
