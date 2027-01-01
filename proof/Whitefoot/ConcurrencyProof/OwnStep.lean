@@ -750,7 +750,7 @@ theorem SeqRun.At.attemptFresh (h : R.At m) {y : Strand P} (hy : y ∈ m.strands
       obtain ⟨i, bound, pre⟩ := (StepWalk.child_iff g t).mp hit
       rw [base] at bound
       exact False.elim (Nat.not_lt_of_ge bound (reserved g.origin i pre))
-  refine ⟨u, past, base, fun t ht => outside t (past.1.inv.ids t ht), ?_⟩
+  refine ⟨u, past, base, fun t ht => outside t.id (past.1.inv.ids t ht), ?_⟩
   intro act allocated
   have older : act.1 = g.origin → ¬ g.base.acts ≤ act.2 := by
     intro same

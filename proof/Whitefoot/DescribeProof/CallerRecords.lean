@@ -356,7 +356,7 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
         obtain ⟨hend, st', hst, hid, hc, hp, hmode, rest, hf⟩ := mem_stepArrivals ha
         rw [← hid]
         exact ready_of_mem nd hst hend hc hp hmode hf
-      have get := into_get_self (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) _ w
+      have get := into_get_self (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) _ (w.surviving m0 m)
         (stepArrivals_strands nd) ha
       rw [step_get_self] at get
       rw [es, ea] at h'
@@ -370,8 +370,10 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
         rw [get]
         split <;> rfl
     · have kept := into_get_other (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) (s := s) (act := act)
-        _ w fun a ha e => arr ⟨a, ha, e⟩
-      rw [kept] at h'
+        _ (w.surviving m0 m) fun a ha e => arr ⟨a, ha, e⟩
+      rw [kept, ArrivalState.get_surviving] at h'
+      split at h'
+      · cases h'
       have h0 : (recordsAt joinOf preds opens (m0 :: before)).bind (·.get (s, act)) = some r := by
         rw [hw, Option.bind_some]
         exact h'

@@ -35,6 +35,73 @@ namespace ReadyArrivalsProof
 
 variable {C P : Type}
 
+/-! ## Guard returns and live arrival keys -/
+
+/-- The scan for a retry finds exactly the returning strand's attempt.
+A different strand that existed both before and after the step cannot
+have changed its record, even if its own guard is also running. -/
+theorem retry_found {m n : Machine P} {s : StrandId} {x y : Strand P} {g : GuardAttempt P}
+    (nd : (m.strands.map (·.id)).Nodup) (records : StepRecords m n s)
+    (before : m.strand? s = some x) (active : x.attempt = some g)
+    (after : n.strand? s = some y) (clear : y.attempt = none)
+    (wait : y.mode = .atomic g.target g.header [] g.entry) :
+    retiredAttempt? m n = some g := by
+  cases scan : retiredAttempt? m n with
+  | none =>
+    unfold retiredAttempt? at scan
+    have miss := List.findSome?_eq_none_iff.mp scan x (List.mem_of_find?_eq_some before)
+    simp only [active, StepWalk.found_id before, after, Option.bind_eq_bind, Option.bind_some, wait, clear] at miss
+    cases miss
+  | some a =>
+    unfold retiredAttempt? at scan
+    obtain ⟨z, hz, hit⟩ := List.exists_of_findSome?_eq_some scan
+    have old := strand?_of_nodup nd hz
+    by_cases same : z.id = s
+    · rw [same, before] at old
+      have xz := Option.some.inj old
+      subst z
+      simp only [active, same, after, Option.bind_eq_bind, Option.bind_some, wait, clear] at hit
+      exact hit.symm
+    · cases next : n.strand? z.id with
+      | none =>
+        simp only [next] at hit
+        cases h : z.attempt <;> rw [h] at hit <;> cases hit
+      | some t =>
+        have eq : n.strand? z.id = m.strand? z.id := by
+          refine Classical.byContradiction fun changed => ?_
+          have missing := (records.started same changed next).1
+          rw [old] at missing
+          cases missing
+        rw [eq, old] at next
+        have zt := Option.some.inj next
+        subst t
+        cases h : z.attempt with
+        | none => rw [h] at hit; cases hit
+        | some a' =>
+          simp only [eq, old, h, Option.bind_eq_bind, Option.bind_some] at hit
+          cases mode : z.mode <;> simp only [mode] at hit <;> cases hit
+
+/-- Before applying any new arrivals the retry drops records for private
+activations and member strands, including members reading a caller's
+activation. All records allocated at the saved wait survive unchanged. -/
+theorem retry_lookup {Ty : Type} [Code C P] {R : SeqRun C P Ty}
+    {m n : Machine P} {s : StrandId} {x y : Strand P} {g : GuardAttempt P}
+    (here : R.At m) (goes : R.Goes m (.strand s) n)
+    (before : m.strand? s = some x) (active : x.attempt = some g)
+    (after : n.strand? s = some y) (clear : y.attempt = none)
+    (wait : y.mode = .atomic g.target g.header [] g.entry) (w : ArrivalState P) :
+    (∀ key, g.ownsRecord key = true → (w.surviving m n).get key = none) ∧
+    ∃ u, R.StrictlyBefore m u ∧ g.base = u.counts g.origin ∧
+      ∀ t ∈ u.strands, ∀ act, FrameStep.Allocated u act →
+        (w.surviving m n).get (t.id, act) = w.get (t.id, act) := by
+  have scan := retry_found here.strandIds_nodup ((here.steps goes).rel here.inv).records
+    before active after clear wait
+  obtain ⟨u, past, base, ids, acts⟩ := here.attemptFresh (y := x)
+    (List.mem_of_find?_eq_some before) active
+  refine ⟨fun key privateKey => ?_, u, past, base, fun t ht act allocated => ?_⟩
+  · simp [ArrivalState.get_surviving, scan, Option.any, privateKey]
+  · simp [ArrivalState.get_surviving, scan, Option.any, GuardAttempt.ownsRecord, ids t ht, acts act allocated]
+
 /-! ## An execution from its start -/
 
 theorem snoc_get {α : Type} (l : List α) (a : α) (i : Nat) :
