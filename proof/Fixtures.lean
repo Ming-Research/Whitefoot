@@ -854,4 +854,6 @@ import Fixtures.HostIdentities
 import Fixtures.HostInvocation
 import Fixtures.HostArguments
 import Fixtures.HostProcess
+import Fixtures.HostSamples
 import Fixtures.HostNativeTesting
+import Fixtures.HostTextTesting

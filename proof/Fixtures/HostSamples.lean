@@ -1,0 +1,42 @@
+import Fixtures.HostProcess
+import Fixtures.HostArguments
+
+namespace Kernel.ReadProgram.Fixtures.HostSamples
+open HostReplay
+
+private def check (exe : String) (c : Conformance.Case) : IO Unit := do
+  let source ← IO.FS.readFile s!"../{c.source}"
+  let inv := HostArguments.invocationOf c.id (HostRunSource.fromCase source) (c.arrange.getD {})
+  let record ← Native.run exe inv 10000
+  let again ← HostReplay.verify inv record
+  let some expected := c.exit | throw (IO.userError "missing comparison")
+  IO.ofExcept (compareExit c.id expected again)
+  IO.println s!"{c.id}: {again.steps} steps, {again.repeated} repeated, {again.answers.size} replies"
+  if c.id == "run-sysarg-count-and-get" then
+    let some args := inv.arrange.argv | throw (IO.userError "missing argv")
+    let short := { inv with arrange := { inv.arrange with argv := some args.dropLast } }
+    let other ← HostReplay.verify short (← Native.run exe short 10000)
+    unless other.exit == 10 do throw (IO.userError s!"short argv exit {other.exit}")
+  if c.id == "run-sysout-redirect-same-sink-order" then
+    let bytes := again.answers.toList.flatMap fun a => a.writes.filterMap fun w =>
+      match w.value with
+      | .int 8 false n => some n.toNat
+      | _ => none
+    unless bytes == [65,65,66,66] do throw (IO.userError s!"read back {bytes}")
+    let split := { inv with arrange := { inv.arrange with stderr := some "separate" } }
+    let other ← HostReplay.verify split (← Native.run exe split 10000)
+    unless other.exit == 12 do throw (IO.userError s!"split stream exit {other.exit}")
+
+def samples (ids : List String) : IO Unit := do
+  let build ← IO.Process.output { cmd := "make", args := #["-C", "../compiler", "CC=clang", "lean-host"] }
+  unless build.exitCode == 0 do throw (IO.userError build.stderr)
+  let exe ← IO.FS.realPath "../compiler/.scratch/completion-test/lean-host"
+  let cases ← IO.ofExcept (← Conformance.load)
+  let mut errors := #[]
+  for id in ids do
+    let some c := cases.find? (·.id == id) | throw (IO.userError s!"missing {id}")
+    try check exe.toString c
+    catch e => errors := errors.push s!"{id}: {e}"
+  unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors.toList))
+
+end Kernel.ReadProgram.Fixtures.HostSamples

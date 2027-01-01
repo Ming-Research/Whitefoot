@@ -71,6 +71,11 @@ tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting
-tests/conformance/manifest.jsonl HostNativeTesting
-proof/host.c HostNativeTesting
-compiler/Makefile HostNativeTesting
+tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting
+proof/host.c HostNativeTesting HostTextTesting
+compiler/Makefile HostNativeTesting HostTextTesting
+tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
+tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
+tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting
+tests/conformance/cases/run-syshost-copyutf8-invalid-unchanged.wf HostTextTesting
+tests/conformance/cases/run-syshost-copyutf8-toosmall-unchanged.wf HostTextTesting
