@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Modules.CompositionProof
+public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.TypeProof.ModuleReports
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.SignatureLaws
 
@@ -143,5 +145,87 @@ theorem selected_process {α : Type} {g : Given} {p : Modules.Program} {r : Decl
   obtain ⟨⟨m, f, d⟩, found⟩ := (selected_records selected).2
   exact ⟨m, f, d, found, Modules.check_processSignature selects checked
     (entryOf_candidate selected) found⟩
+
+/-- Typing changes the call records of a declaration, preserving both
+search orders and the entire written header. This also covers a private
+selection without a named entry's closure. -/
+private theorem erasedLookup (p : Modules.Program) (m : ModId) (files : List FileId)
+    (test : DeclView → Bool) (same : ∀ d, test d.untyped = test d) :
+    (files.findSome? fun f =>
+      ((p.untyped.view f).decls.find? test).map fun d => (m, f, d)) =
+    (files.findSome? fun f =>
+      ((p.view f).decls.find? test).map fun d => (m, f, d)).map
+        (fun x => (x.1, x.2.1, x.2.2.untyped)) := by
+  induction files with
+  | nil => rfl
+  | cons f fs ih =>
+    have eq : test ∘ DeclView.untyped = test := funext same
+    rw [List.findSome?_cons, List.findSome?_cons, ReportModules.view, ReportModules.decls,
+      List.find?_map, eq]
+    cases (p.view f).decls.find? test with
+    | none => exact ih
+    | some => rfl
+
+private theorem erasedDefinition (p : Modules.Program) (r : DeclRef) :
+    Modules.definitionOf p.untyped r = (Modules.definitionOf p r).map
+      (fun x => (x.1, x.2.1, x.2.2.untyped)) := by
+  cases r with
+  | prel => rfl
+  | decl m name =>
+    exact erasedLookup p m (p.implRecords m)
+      (fun d => d.name == name && d.kind == .func && d.body) (fun _ => rfl)
+
+private theorem erasedDeclaration (p : Modules.Program) (r : DeclRef) :
+    Modules.entryDeclaration p.untyped r = (Modules.entryDeclaration p r).map
+      (fun x => (x.1, x.2.1, x.2.2.untyped)) := by
+  cases r with
+  | prel => rfl
+  | decl m name =>
+    exact erasedLookup p m (if p.isBundleModule m then p.implRecords m else m.interfaceFile :: p.implRecords m)
+      (fun d => d.name == name && d.kind == .func) (fun _ => rfl)
+
+private theorem erasedValue (pr : Modules.Params) (p : Modules.Program) (m : ModId) (f : FileId)
+    (x : Modules.Param) (name : String) :
+    Modules.processValue pr p.untyped m f x name = Modules.processValue pr p m f x name := by
+  unfold Modules.processValue
+  congr 1
+  split
+  · rename_i q _
+    rw [ReportModules.resolvedPath]
+    cases Modules.resolvePath pr p m f .typeName q with
+    | none => rfl
+    | some t => cases t <;> rfl
+  · rfl
+
+private theorem erasedSignature (pr : Modules.Params) (p : Modules.Program) (m : ModId) (f : FileId)
+    (d : DeclView) :
+    Modules.processSignature pr p.untyped m f d.untyped = Modules.processSignature pr p m f d := by
+  have eq : Modules.processValue pr p.untyped m f = Modules.processValue pr p m f :=
+    funext fun x => funext fun name => erasedValue pr p m f x name
+  simp only [Modules.processSignature, eq, Modules.DeclView.untyped, Modules.DeclView.generic]
+
+/-- Return the actual callable definition and the checked declaration in
+the raw records read by callableAt. Each search retains its own file. -/
+theorem selected_raw {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
+    {sel : Modules.Select} {others : List Modules.ModuleJudgment}
+    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
+    (selects : Modules.SelectsByContent sel)
+    (checked : Modules.check g.modules g.fuel sel others checks supplied (typedProgram g src) g.entry = .accept)
+    (selected : entryOf g (typedProgram g src) = some r) :
+    let raw := (partsOf g src).raw
+    (∃ m f d, Modules.definitionOf raw r = some (m, f, d) ∧ declarationOf raw r = some (m, f, d)) ∧
+    ∃ m f d, Modules.entryDeclaration raw r = some (m, f, d) ∧
+      Modules.processSignature g.modules raw m f d = true := by
+  have back : (typedProgram g src).untyped = (partsOf g src).raw :=
+    L3.roundTrip g.modules g.types _ (ReadRecords.readProgram_format src)
+  dsimp only
+  rw [← back]
+  obtain ⟨⟨m, f, d⟩, defn⟩ := (selected_records selected).1
+  obtain ⟨n, k, h, found, fit⟩ := selected_process selects checked selected
+  refine ⟨⟨m, f, d.untyped, ?_, ?_⟩, n, k, h.untyped, ?_, ?_⟩
+  · rw [erasedDefinition, defn] <;> rfl
+  · rw [declarationOf, erasedDefinition, defn] <;> rfl
+  · rw [erasedDeclaration, found] <;> rfl
+  · rw [erasedSignature]; exact fit
 
 end Kernel.ReadProgram.Declarations
