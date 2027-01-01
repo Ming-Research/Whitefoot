@@ -767,9 +767,9 @@ theorem guardTraceEndpoints {bound : List (String × Owned)}
   intro x mem l after lt ev listed
   obtain ⟨a, hit, _, read⟩ :=
     guardLogged inputs run L atSite loop found lookup counter caller here changed stable reads x mem
-  apply guardSpared (pre (r := i.val+1) i.isLt le_rfl) free apart hit read
-  rw [JoinFrozen.eventsSplit (pre (r := i.val+1) after (Nat.le_of_lt lt)) (pre (Nat.le_of_lt lt) le_rfl),
-    JoinFrozen.eventsSplit (pre (Nat.le_succ l) lt) (pre (r := l+1) lt le_rfl)]
+  apply guardSpared (pre (r := i.val+1) i.isLt (Nat.le_refl j)) free apart hit read
+  rw [JoinFrozen.eventsSplit (pre (r := i.val+1) after (Nat.le_of_lt lt)) (pre (Nat.le_of_lt lt) (Nat.le_refl j)),
+    JoinFrozen.eventsSplit (pre (Nat.le_succ l) lt) (pre (r := l+1) lt (Nat.le_refl j))]
   exact List.mem_append_right _ (List.mem_append_left _ listed)
 
 /-- Other binding roots may be witnessed by an earlier word in the same activation. -/

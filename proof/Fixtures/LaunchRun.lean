@@ -1606,6 +1606,9 @@ example {bound : List (String × Owned)}
   MemberEntry.guardTraceEndpoints inputs run L atSite loop found lookup counter caller here changed stable
     reads free apart
 
+example : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.kind ≠ .join st.id :=
+  MemberEntry.guardNoJoin run L stable
+
 end
 
 example
