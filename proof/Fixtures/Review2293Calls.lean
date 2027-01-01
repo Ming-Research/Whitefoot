@@ -225,3 +225,40 @@ private def rulesOf (body : String) (instance_ := false) : List String :=
   unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
 
 end Review2293.Owners
+
+namespace HeldSubscriptsTesting
+
+open Kernel Fixture DeclaredPlaces Probe.Calls
+
+/-- Hold the same arguments in all three calls. The legacy projection checks
+the zipped names, which can conceal an omitted label. Offset attribution must
+remain available independently of that check. -/
+def labelledLook (labels : Bool) (name : String) : String :=
+  let args := if labels then name ++ ": &v[s.k], token: move s.token" else "&v[s.k], move s.token"
+  text ("look(" ++ args ++ ")")
+
+private def restoredLabels (labels : Bool) (name : String) : Option (List (Option String) × Bool × Bool) := do
+  let tree ← treeOf (labelledLook labels name)
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let [m] := heldMoves DeclaredPlaces.params src f [3] afterPartMove | none
+  let [e] := rowExprs m.stmt | none
+  let w ← writtenCallAt DeclaredPlaces.params src f [3] afterPartMove e
+  let [.node "call" ck] := w.kids | none
+  let p := loc "s" [.field "k"]
+  let paths : OffsetTargets := fun k i a =>
+    if k == 0 && i == 0 && a.tokens.map (·.text) == ["s", ".", "k"] then some [p] else none
+  let got := sourceReads paths DeclaredPlaces.params src f [3] afterPartMove e "look"
+  return ((callArgs ck).map Prod.fst, (suppliedOperands DeclaredPlaces.params src "look" w).isSome,
+    got == some [(0, p)])
+
+#eval show IO Unit from do
+  let mut errors := []
+  for (labels, name) in [(true, "at"), (true, "to"), (false, "")] do
+    let got := restoredLabels labels name
+    let want := if labels then [some name, some "token"] else [none, none]
+    unless got == some (want, name != "to", true) do
+      errors := errors ++ [s!"look {name}, labels / legacy projection / source reads: {reprStr got}"]
+  unless errors.isEmpty do throw (IO.userError ("\n".intercalate errors))
+
+end HeldSubscriptsTesting
