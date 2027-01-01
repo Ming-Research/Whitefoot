@@ -245,4 +245,34 @@ example (c : FirstCut w src start received env m b y k row)
       CoversUnder _ ordinary { finish with store := c.t } z :=
   c.measuredAt (finish := finish) reads rules hf starts formed results atCut
 
+example {u : SValuation} {source : Source} {st : SiteState source} {acts : List (Act (siteStateSetting source))}
+    (laws : StateLaws (siteStateSetting source)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (ran : RowsRan st acts u)
+    (typed : ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
+      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
+    (checked : ∀ xs name r args ty ys occ selected rt,
+      acts = xs ++ .row name r args ty :: ys →
+      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
+      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
+  SiteEdges.ResultsTyped.ofRan laws wf formed ran typed checked
+
+example {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
+    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
+    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
+    (laws : StateLaws (siteStateSetting source))
+    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
+    (initial : Measured st first prior v)
+    (taken : ActsTaken _ st acts first last prior out)
+    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
+    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
+      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
+      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
+    (checked : ∀ xs name r args ty ys occ selected rt,
+      acts = xs ++ .row name r args ty :: ys →
+      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
+      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
+      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts :=
+  SiteEdges.ResultsTyped.ofTaken laws edge initial taken ran typed checked
+
 end Kernel.MemberEntry
