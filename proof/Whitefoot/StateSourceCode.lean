@@ -987,6 +987,54 @@ def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some hs => buildFn prm sp src f hs
     | none => { c with settled := false }
 
+/-- What `sp` declares of each function of a source, read when it is first
+asked. -/
+def SourceStateParams.declaredTable {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn) :
+    List (String × Thunk (Option (DeclaredFn σ))) :=
+  fns.map fun f => (f.name, Thunk.mk fun _ => sp.declared f.name)
+
+/-- `sp.declared` with the names of `fns` looked up in their table. -/
+def SourceStateParams.declaredBy {σ : StateSetting} (sp : SourceStateParams σ)
+    (table : List (String × Thunk (Option (DeclaredFn σ)))) (n : String) : Option (DeclaredFn σ) :=
+  match table.lookup n with
+  | some d => d.get
+  | none => sp.declared n
+
+theorem SourceStateParams.declaredBy_table {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn) :
+    sp.declaredBy (sp.declaredTable fns) = sp.declared := by
+  funext n
+  induction fns with
+  | nil => rfl
+  | cons f rest ih =>
+    unfold declaredBy declaredTable at ih ⊢
+    rw [List.map_cons, List.lookup_cons]
+    by_cases h : n = f.name
+    · subst h
+      simp only [beq_self_eq_true]
+      rfl
+    · simp only [beq_eq_false_iff_ne.mpr h]
+      exact ih
+
+/-- `settledFn` for compiled code: each edge that returns asks what its function
+declares, and the source's declaration is read for that once, not once an
+edge. -/
+def settledFnTable {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
+    (f : SourceFn) : FnCode σ :=
+  let table := sp.declaredTable src.fns
+  let sp := { sp with declared := sp.declaredBy table }
+  let c := buildFn prm sp src f
+  if !c.headers.any (·.2.readsStates) then c
+  else
+    match c.settle steps with
+    | some hs => buildFn prm sp src f hs
+    | none => { c with settled := false }
+
+@[csimp] theorem settledFn_eq_table : @settledFn = @settledFnTable := by
+  funext σ prm sp src steps f
+  unfold settledFnTable
+  simp only [SourceStateParams.declaredBy_table]
+  rfl
+
 /-- The symbolic code of a source, under the rows' parameters and what the
 parts that type and judge it give. `steps` bounds the steps each function
 writes. -/

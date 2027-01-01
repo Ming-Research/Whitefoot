@@ -1473,6 +1473,7 @@ public import Whitefoot.DerivationParts
 public import Whitefoot.DerivationProof.Affine
 public import Whitefoot.DerivationProof.Solve
 public import Whitefoot.DerivationProof.FM
+public import Whitefoot.DerivationProof.QuickFM
 public import Whitefoot.DerivationProof.Theory
 public import Whitefoot.DerivationProof.Elaborate
 public import Whitefoot.DerivationProof.Names

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.StateJoin
 public import Whitefoot.Derivation
+public import Whitefoot.DerivationProof.QuickFM
 
 /-!
 # DER-1's theory step over relations (parts L8 and L9)

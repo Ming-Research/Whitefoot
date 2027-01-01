@@ -162,6 +162,180 @@ def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
           s.certificatesHold prm src)
   | none => false
 
+/-! ### The judgment for compiled code
+
+Whether a member proves its obligations is the dearest question of the judgment
+and the last that `Judges.pairPermits` needs, yet `memberOf` answers it with the
+view. `sitePermittedLater` forms the views first and asks it only of a site whose
+accesses and other conditions permit it. -/
+
+/-- The judges that take every member's obligations as proved. -/
+def Judges.ignoring {Q : Type} (J : Judges Q) : Judges Q := { J with obligations := fun _ => .proved }
+
+section Ignoring
+
+variable {Q : Type} (J : Judges Q)
+
+theorem Member.barred_ignoring (m : Member Q) (h : m.barred J = false) : m.barred J.ignoring = false := by
+  unfold Member.barred at h ⊢
+  simp only [Bool.or_eq_false_iff] at h ⊢
+  exact ⟨h.1, rfl⟩
+
+theorem Judges.pairPermits_ignoring {serves : Serves} {all : List (Member Q)} {x y : Member Q}
+    (h : J.pairPermits serves all x y = true) : J.ignoring.pairPermits serves all x y = true := by
+  unfold Judges.pairPermits at h ⊢
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+  exact ⟨⟨Member.barred_ignoring J x h.1.1, Member.barred_ignoring J y h.1.2⟩, h.2⟩
+
+theorem Judges.runPermits_ignoring {ms : List (Member Q)} (h : J.runPermits ms = true) :
+    J.ignoring.runPermits ms = true := by
+  unfold Judges.runPermits at h ⊢
+  simp only [List.all_eq_true, Bool.or_eq_true] at h ⊢
+  intro i hi j hj
+  refine (h i hi j hj).imp id fun e => ?_
+  revert e
+  cases ms[i]? with
+  | none => exact id
+  | some x =>
+    cases ms[j]? with
+    | none => exact id
+    | some y => exact Judges.pairPermits_ignoring J
+
+/-- What the judgment permits it also permits with every obligation taken as
+proved. -/
+theorem SiteView.permits_ignoring (v : SiteView Q) (h : v.permits J = true) : v.permits J.ignoring = true := by
+  cases v with
+  | run ms => exact Judges.runPermits_ignoring J h
+  | loop it => exact Judges.pairPermits_ignoring J h
+  | certified l =>
+    have h : J.certifiedPermits l = true := h
+    show J.ignoring.certifiedPermits l = true
+    unfold Judges.certifiedPermits at h ⊢
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+    exact ⟨h.1, Member.barred_ignoring J l.iteration h.2⟩
+
+end Ignoring
+
+/-- Every obligation proved, the judges are those that ignore what is not. -/
+theorem judgesOf_proved (prm : RowParams) (src : Source) (vs : List (Member SitePlace))
+    (ms : List (Member SitePlace × Bool)) (loops : List CertifiedAt) :
+    judgesOf prm src (vs.map (·, true)) loops = (judgesOf prm src ms loops).ignoring := by
+  have none : ((vs.map (·, true)).filter fun x => !x.2).map (·.1) = [] :=
+    List.map_eq_nil_iff.mpr (List.filter_eq_nil_iff.mpr fun x hx => by
+      obtain ⟨m, _, rfl⟩ := List.mem_map.mp hx
+      simp)
+  unfold judgesOf
+  rw [none]
+  simp [siteJudges, Judges.ignoring]
+
+/-- A member's view with the question whether its obligations are proved, which
+is answered when it is asked. -/
+abbrev ViewLater := Member SitePlace × Thunk Bool
+
+def ViewLater.asked (x : ViewLater) : Member SitePlace × Bool := (x.1, x.2.get)
+
+/-- `memberOf` with the obligations left to be asked. -/
+def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
+    (cells : List String) (within : List (List SoloMember)) : Option ViewLater :=
+  let c := MemberCtx.of prm src f outer m cells within
+  match m with
+  | .statement _ p =>
+    match posInfo f p with
+    | none => none
+    | some pi =>
+      if (partMove? pi.scope pi.stmt).isSome || (c.bindsReference || pi.stmt.prod == "invariant_stmt") then none
+      else some (c.view, Thunk.mk fun _ => c.proved)
+  | .iteration _ => if c.bindsReference then none else some (c.view, Thunk.mk fun _ => c.proved)
+
+theorem memberLater_asked (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
+    (cells : List String) (within : List (List SoloMember)) :
+    memberOf prm src f outer m cells within = (memberLater prm src f outer m cells within).map ViewLater.asked := by
+  unfold memberOf memberLater
+  cases m with
+  | statement b p =>
+    dsimp only
+    cases posInfo f p with
+    | none => rfl
+    | some pi => dsimp only; split <;> rfl
+  | iteration p => dsimp only; split <;> rfl
+
+theorem mapM_asked {g : SoloMember → Option (Member SitePlace × Bool)} {g' : SoloMember → Option ViewLater}
+    (h : ∀ m, g m = (g' m).map ViewLater.asked) (l : List SoloMember) :
+    l.mapM g = (l.mapM g').map (List.map ViewLater.asked) := by
+  induction l with
+  | nil => rfl
+  | cons a rest ih =>
+    rw [List.mapM_cons, List.mapM_cons, h a, ih]
+    cases g' a with
+    | none => rfl
+    | some x => cases rest.mapM g' <;> rfl
+
+/-- `SourceSite.members` with the obligations left to be asked. -/
+def SourceSite.membersLater (prm : RowParams) (src : Source) (s : SourceSite) : Option (List ViewLater) :=
+  match src.fn? s.fn with
+  | some f =>
+    let cells := (cellsOf prm src f s.outer s.serves s.solo).map (·.root)
+    s.solo.mapM fun m => memberLater prm src f s.outer m cells s.inner
+  | none => none
+
+theorem SourceSite.members_later (prm : RowParams) (src : Source) (s : SourceSite) :
+    s.members prm src = (s.membersLater prm src).map (List.map ViewLater.asked) := by
+  unfold SourceSite.members SourceSite.membersLater
+  cases src.fn? s.fn with
+  | none => rfl
+  | some f => exact mapM_asked (fun m => memberLater_asked ..) s.solo
+
+/-- `sitePermitted` for compiled code: whether the members prove their
+obligations is asked only where everything else permits the site. -/
+def sitePermittedLater (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  match s.membersLater prm src with
+  | some ls =>
+    let views := ls.map (·.1)
+    views.all (fun m => !m.mayWait && !m.leaves) &&
+      (s.view src views).any fun v =>
+        let rest := fun J => ((s.cells prm src).zipIdx.all fun (x, i) => v.acc J i == some x.how.told) &&
+          s.certificatesHold prm src
+        let J := judgesOf prm src (views.map (·, true)) (s.loops src)
+        v.permits J &&
+          if ls.all (·.2.get) then rest J
+          else
+            let J := judgesOf prm src (ls.map ViewLater.asked) (s.loops src)
+            v.permits J && rest J
+  | none => false
+
+@[csimp] theorem sitePermitted_eq_later : @sitePermitted = @sitePermittedLater := by
+  funext prm src s
+  unfold sitePermitted sitePermittedLater
+  rw [SourceSite.members_later]
+  cases s.membersLater prm src with
+  | none => rfl
+  | some ls =>
+    have views : (ls.map ViewLater.asked).map (·.1) = ls.map (·.1) := by
+      rw [List.map_map]
+      rfl
+    have first : (ls.map ViewLater.asked).all (fun x => !x.1.mayWait && !x.1.leaves) =
+        (ls.map (·.1)).all fun m => !m.mayWait && !m.leaves := by
+      rw [List.all_map, List.all_map]
+      rfl
+    simp only [Option.map_some, views, first]
+    congr 1
+    congr 1
+    funext v
+    by_cases h : ls.all (·.2.get) = true
+    · have same : ls.map ViewLater.asked = (ls.map (·.1)).map (·, true) := by
+        rw [List.map_map]
+        refine List.map_congr_left fun x hx => ?_
+        show (x.1, x.2.get) = (x.1, true)
+        rw [List.all_eq_true.mp h x hx]
+      rw [if_pos h, same]
+    · rw [if_neg h]
+      cases hp : v.permits (judgesOf prm src (ls.map ViewLater.asked) (s.loops src)) with
+      | false => simp
+      | true =>
+        have all := SiteView.permits_ignoring _ v hp
+        rw [← judgesOf_proved prm src (ls.map (·.1))] at all
+        simp [all]
+
 /-- Whether a site lies in a member of the site `g`. -/
 def SourceSite.around (g s : SourceSite) : Bool :=
   g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer
