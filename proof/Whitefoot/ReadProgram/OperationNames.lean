@@ -50,6 +50,28 @@ theorem source : ∀ f ∈ (B).source.fns, (Σ₀).rowOp f.name = none := by
     rw [(applicationOrigin h).2] at hc
     cases hc
 
+theorem formalRows (read : (O).unread = []) : (S).FormalRows := by
+  intro caller e name d found
+  unfold SourceStateParams.formalOf at found
+  split at found <;> try contradiction
+  unfold SourceStateParams.formalAt at found
+  obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨key, lookup, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp found
+  have same : key = name := (Prod.mk.inj eq).1
+  subst key
+  change (O).formal? caller tok.start = some name at lookup
+  obtain ⟨c, located, eq⟩ := Option.map_eq_some_iff.mp lookup
+  have present := (formals_chained read (List.mem_of_find?_eq_some located)).1
+  change c.formal = name at eq
+  rw [eq] at present
+  change ((O).app? name).bind _ = none
+  cases app : (O).app? name with
+  | none => rfl
+  | some pair =>
+    rw [(applicationOrigin app).2] at present
+    cases present
+
 theorem declaredNotOp {x : String} {d : DeclaredFn Σ₀} (h : (S).declared x = some d) :
     OpFamily.ofSpelling? x = none := by
   change (match (B).callable? x with

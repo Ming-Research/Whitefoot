@@ -93,7 +93,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨moment, nextEq, t, under, n, later, k, rs, atEnd, child, ends, alone, to_, z, waiting, y, step,
     pend, mode, frames, holds, found, place, value, same, waited⟩ := joined_at h free so.execution ready arrives row
   subst nextEq
-  obtain ⟨_, refs, _⟩ := JoinStore.declared (h.reads.direct _ _) read
+  obtain ⟨_, refs, _⟩ := JoinStore.declared read
   obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ entries read child ends alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=

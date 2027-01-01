@@ -676,10 +676,26 @@ def SourceStateParams.formalOf {σ : StateSetting} (sp : SourceStateParams σ) (
   | [call] => sp.formalAt caller call
   | _ => none
 
+/-- A formal has no operation-table row, even when it binds a supplied function. -/
+def SourceStateParams.FormalRows {σ : StateSetting} (sp : SourceStateParams σ) : Prop :=
+  ∀ caller e name d, sp.formalOf caller e = some (name, d) → σ.rowOp name = none
+
 /-- The name a call is judged by: its formal's, or else the function's own. -/
 def SourceStateParams.judgedName {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
     (name : String) : String :=
   ((sp.formalOf caller e).map (·.1)).getD name
+
+theorem SourceStateParams.FormalRows.target {σ : StateSetting} {sp : SourceStateParams σ}
+    (rows : sp.FormalRows) {caller : String} {e : Tree} {name target : String}
+    (judged : name = sp.judgedName caller e target) (op : σ.rowOp name ≠ none) : name = target := by
+  unfold SourceStateParams.judgedName at judged
+  cases found : sp.formalOf caller e with
+  | none => rw [found] at judged; exact judged
+  | some pair =>
+    obtain ⟨formal, d⟩ := pair
+    rw [found] at judged
+    have same : name = formal := judged
+    exact (op (same.symm ▸ rows caller e formal d found)).elim
 
 /-- The name a call node of the function `caller` is judged by, `name` being that
 of the function it names. -/
