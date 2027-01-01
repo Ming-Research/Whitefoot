@@ -1,0 +1,25 @@
+fn direct(rows: &Array<Slots<u8, 4>, 2>) -> result: unit writes(rows) contract {
+  requires rows^[1_u64].len < 4_u64;
+} {
+  place_back(window: &rows^[0_u64..2_u64][1_u64], value: 7_u8);
+  return unit;
+}
+
+fn resliced(rows: &Array<Slots<u8, 4>, 2>) -> result: unit writes(rows) contract {
+  requires rows^[1_u64].len < 4_u64;
+} {
+  place_back(window: &rows^[0_u64..2_u64][1_u64..2_u64][0_u64], value: 7_u8);
+  return unit;
+}
+
+fn named(rows: &Array<Slots<u8, 4>, 2>) -> result: unit writes(rows) contract {
+  requires rows^[1_u64].len < 4_u64;
+} {
+  let run = &rows^[0_u64..2_u64];
+  place_back(window: &run^[1_u64], value: 7_u8);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

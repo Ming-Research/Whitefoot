@@ -1725,6 +1725,16 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
     fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
       ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 
+/-- The delivery facts precede the use of copy names in locality. -/
+theorem siteCode_copies_of_deliveries {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
+    (delivery : CopiesUnnamed.Deliveries c env m) : CopiesUnnamedIn c env m := by
+  intro n y taken
+  obtain ⟨before, u, next, after⟩ := taken
+  exact copyNamesApart_of_deliveries (c := c) caller
+    (fun pt act => SiteCode.rowAt_plain (c := c.code) names pt act) delivery
+    ⟨before, .step _ _ _ (.strand y) next after⟩ y
+
 /-- Locality on the paths through this endpoint suffices for copy names. -/
 theorem siteCode_copiesUnnamedIn {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)

@@ -206,7 +206,7 @@ private def certified (p : SuppliedCallStates.Prog) (l : Linked) (actual : Bound
       let next := t.add n step
       have before : BeganWith target (programOf actual) (view p l) l.code p.env next.ms t.i g.act "main" := by
         rw [ha]
-        exact .start (f := mainFn actual) (b := caller) ⟨he, rfl, rfl⟩
+        exact .start (f := mainFn actual) (b := caller) ⟨he, rfl, rfl⟩ (by decide)
       have edge : BeginsAt l.code p.env (next.ms t.i) [] st g (next.ms (t.i+1)) id := by
         simpa [next, Trace.add, show ¬ t.i+1 ≤ t.i by omega] using begins
       have node : AtNode (programOf actual) (view p l) g.point "main" 4 (mainFn actual) caller :=

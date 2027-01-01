@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadRecords.GraphsProof
 public import Whitefoot.ChapterSettingLaws
 public import Whitefoot.ReadProgram.WindowProof
@@ -264,8 +265,73 @@ theorem siteLawfulOfRecords (src : Source) (plain : (siteInput src).StructsPlain
     (checked : windowsRead src = true) : (siteInput src).Lawful :=
   siteLawful src plain variants fields (siteRecords checked)
 
+private theorem projected_effects (op : WinOp) :
+    Prelude.projectedRow (effects op) = some ((windowWrites op).map fun w => (true, w)) := by
+  cases op <;> rfl
+
+/-- The declaration linked for an application has its record's references
+and writes, whichever types it is applied to. -/
+theorem suppliedLink_record {b : Built} {app : Prelude.Application × Prelude.Specialization} {d : LinkedDecl}
+    (mem : app ∈ (outerOf b).apps) (link : suppliedLink app = some d) : windowRecord d = true := by
+  obtain ⟨a, s⟩ := app
+  obtain ⟨_, z, made, boundary⟩ := listedOrigin mem
+  obtain ⟨d₀, linked, rfl⟩ := Option.map_eq_some_iff.mp link
+  unfold Prelude.linkedDecl at linked
+  obtain ⟨es, row, linked⟩ := Option.bind_eq_some_iff.mp linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  change Prelude.projectedRow s.fn.boundary.row = some es at row
+  cases linked
+  simp only [windowRecord, encodedDecl, Option.all_some]
+  cases found : windowRows.find? (·.op.spelling == a.name) with
+  | none => rfl
+  | some w =>
+    have test := List.find?_some found
+    have spelling : a.name = w.op.spelling := (beq_iff_eq.mp test).symm
+    rw [spelling] at made
+    obtain ⟨refs, effect, _⟩ := specialized made
+    rw [boundary, effect, projected_effects] at row
+    cases row
+    simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · rw [← refs]
+      unfold windowParams
+      rw [boundary, List.map_map, List.zipIdx_map, List.filterMap_map]
+      rfl
+    · induction windowWrites w.op with
+      | nil => rfl
+      | cons x xs ih => simpa using ih
+
+/-- A host function is no operation of the window table. -/
+theorem hostLink_record {b : Built} {o : Outer} {n : String} {d : LinkedDecl}
+    (link : hostLink b o n = some d) : windowRecord d = true := by
+  unfold hostLink at link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨⟨_, _, _⟩, _, link⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, linked, link⟩ := Option.bind_eq_some_iff.mp link
+  cases link
+  unfold Prelude.linkedDecl at linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  cases linked
+  rfl
+
+/-- Every declaration that the reader links carries its own record. -/
+theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g p).source = true := by
+  apply List.all_eq_true.mpr
+  rintro ⟨n, d⟩ mem
+  rcases List.mem_append.mp mem with supplied | host
+  · obtain ⟨a, listed, row⟩ := List.mem_filterMap.mp supplied
+    obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
+    cases eq
+    exact suppliedLink_record listed link
+  · obtain ⟨m, _, row⟩ := List.mem_filterMap.mp host
+    obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
+    cases eq
+    exact hostLink_record link
+
 theorem sourceRecords (g : Given) (p : SourceProgram) :
-    RecordRows (siteStateSetting (sourceOf g p)) :=
-  siteRecords (by rfl)
+    RecordRows (siteStateSetting (builtOf g p).source) :=
+  siteRecords (linked_windows g p)
 
 end Kernel.ReadProgram

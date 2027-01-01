@@ -66,7 +66,13 @@ compiler/src/backend/keyed_table.c              read        read      -      rea
 rust-toolchain.toml                             read        read      -      -
 .cargo/config.toml                              read        read      -      -
 lib                                             read        read      -      -
+lib/std/fs/module.wfm                           read        read      read   -
+lib/std/io/module.wfm                           read        read      read   -
+lib/std/modules.wfg                             read        read      read   -
+lib/std/net/module.wfm                          read        read      read   -
 lib/std/process/module.wfm                      read        read      read   -
+lib/std/text/module.wfm                         read        read      read   -
+lib/std/time/module.wfm                         read        read      read   -
 spec/kernel-spec.md                             read        read      read   -
 spec/kernel-appendix.md                         read        read      read   -
 tests/conformance                               read        read      read   -
@@ -107,6 +113,7 @@ README.zh-CN.md                                 read        read      -      -  
 .github/proof-share.pl                          -           -         read   -
 .github/proof-sources.pl                        -           -         read   -
 .github/actions/proof-share                     -           -         read   -
+.github/actions/proof-restore                   -           -         read   -
 .github/test-proof-cache.sh                     -           -         read   -
 #
 # What no job of the sanitizers or the I/O hosts reads.

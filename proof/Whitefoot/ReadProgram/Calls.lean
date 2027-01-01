@@ -4,7 +4,7 @@ public import Whitefoot.Judge
 public import Whitefoot.Release
 public import Whitefoot.StateAnswers
 public import Whitefoot.ObligationProblem.Derives
-public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadRecords.Values
 
 /-!
@@ -308,7 +308,11 @@ def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Bou
   guard (c.args.length == callee.params.length)
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
   return { callee := target, args := args.map (·.1)
-           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
+           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·)
+           borrowOffsets := (Modules.indexed c.args).flatMap fun (i, _, a) =>
+             match a with
+             | .borrow p => ((read p).toList.flatMap (·.offsets)).map (i, ·)
+             | _ => [] }
 
 inductive CallKind where
   | boundary
@@ -699,7 +703,12 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
     for a in e.atoms do
       match a with
       | .lit .. => pure ()
-      | .borrow p => out := out ++ (← sc.borrowReads p)
+      | .borrow p =>
+        out := out ++ (← sc.borrowReads p)
+        -- Dispatch reads the tag even when the scrutinee is borrowed.
+        -- An ordinary borrow still contributes only formation reads.
+        if s.kind matches .matchS (.atom (.borrow _)) _ then
+          out := out ++ readsOf (← sc.read p).paths
       | .read p | .move p =>
         if kind == .operation then
           let (_, m, _) ← sc.binding p.base

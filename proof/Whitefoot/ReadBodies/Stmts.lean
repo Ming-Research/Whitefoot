@@ -25,8 +25,8 @@ variable {Ty : Type}
 /-- The node in progress is complete, and goes on at `next`. -/
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
-  { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], rowCall := false }
+  { m with done := m.done ++ [{ evs := m.evs, next, counted, direct }],
+           evs := [] }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -136,12 +136,31 @@ def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
     spend (.val l)
   return .op t []
 
+/-- The values of a result list as its bindings save them. The rows evaluate
+every operand before they write the first binding [GRAM-13], so the first saved
+value is an operation over all the operands, and the others take none. Each use
+is judged there, and an owner it consumes needs no type of its own event. -/
+def readyAll (at_ : At Ty) (values : List (Src Ty × Ty)) : Rd Ty (List (Src Ty)) := do
+  let used := (values.flatMap (·.1.leaves)).filter fun | .lit _ => false | .use .. => true
+  let (_, sig) ← calleeOf at_ at_.f.name
+  let m ← get
+  let b := { sig with locals := m.locals, consts := m.consts }
+  for l in used do
+    if let .use p .bare := l then
+      -- A saved result can name a local of an earlier row, such as #list0.
+      -- Its spelling affects no edge and is checked in the ordered pass.
+      unless m.edgesOnly do
+        let u ← need (b.placeTy at_.inp.tc p) (.untyped "a saved operand")
+        checkUse at_ p u .bare
+  return values.zipIdx.map fun ((s, t), i) =>
+    if i == 0 && !used.isEmpty then .op t used
+    else if s.leaves.all (fun | .lit _ => true | .use .. => false) then s else .op t []
+
 /-- A call at the end of the node, its results written to `dests`. -/
 def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) : Rd Ty Unit := do
   let (i, cb) ← calleeOf at_ name
   let args ← callArguments at_ as
   emit (.call i args (writesOf cb args 0) dests tail)
-  if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
 
 /-- What a call position holds: a call of a function of the source or of an
 instance with no source body, or an object operation. -/
@@ -372,7 +391,7 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   if values.length != at_.kept.length || ts.length != values.length then
     throw (.form "a return of another number of values than its function declares")
   let before := (← get).evs
-  let written ← (values.zip ts).mapM fun (s, t) => if values.length == 1 then pure s else ready at_ t s
+  let written ← if values.length == 1 then pure values else readyAll at_ (values.zip ts)
   for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
@@ -455,11 +474,10 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let (i, cb) ← calleeOf at_ name
   let p ← placeOf at_ (fuelOf place) place
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
-  let sp ← if moves then at_.moveOf place p else pure .bare
+  let sp : Spell := if moves then .move else .bare
   checkUse at_ p t sp
   let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
-  if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
   resume at_ at_.next
 
 /-! ## Starts and atomic statements -/
@@ -579,7 +597,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
       let _ ← declareSource at_ at_.pos b
       return (name b, ← need (at_.types.field t fld) (.untyped s!"the field {fld}"))
     let cov := (List.range (at_.inp.tc.fields t).length).filter fun i => !bs.any (·.2 == i)
-    let spell ← if hasLeaf s.kids "move" then at_.moveOf p q else pure .bare
+    let spell : Spell := if hasLeaf s.kids "move" then .move else .bare
     emit (.destructure (.use q spell) bs cov)
     go at_ at_.next (owes := spell == .move && !cov.isEmpty)
   | _, some v =>

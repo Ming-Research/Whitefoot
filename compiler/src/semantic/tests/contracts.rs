@@ -353,10 +353,12 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 
     // The same holder supplied twice makes the formal whole-object read
-    // overlap its field write. The actual uses different binder names, so
-    // this also guards declaration-identity rebasing at the retained edge.
+    // overlap its field write. State that read in the caller's row so the
+    // test reaches EFF-5. The actual still uses different binder names.
     assert_behavior_rule(
-        &source.replace("reads(aliased.right)", "reads(aliased)"),
+        &source
+            .replace("reads(aliased.right)", "reads(aliased)")
+            .replace("reads(value.right)", "reads(value)"),
         SemanticRule::Eff5,
     );
 }

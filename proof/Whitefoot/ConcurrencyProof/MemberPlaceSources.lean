@@ -2839,7 +2839,7 @@ theorem stepCovers {start next : Machine P} {y : StrandId} {k : MemberKey} {st :
   refine ⟨acts, fun e he a kind => ?_⟩
   obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
   have more := snoc pos.alone step
-  exact ⟨(soloInv init more).members, (sound next more).2.2.2 i e a hi origin kind program, source⟩
+  exact ⟨(soloInv init more).members, (sound next more).2.2.2.1 i e a hi origin kind program, source⟩
 
 private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)

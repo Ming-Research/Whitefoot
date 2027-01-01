@@ -283,7 +283,6 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
               · exact place _ _
       · split
         · exact place _ _
-        · exact place _ _
         · split
           · refine (runOf _ _).trans (congrArg _ (funext fun h => ?_))
             exact graft_count k g h

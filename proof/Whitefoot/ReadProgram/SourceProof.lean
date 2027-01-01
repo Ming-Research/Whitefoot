@@ -164,11 +164,11 @@ theorem functions_sublist {b : Parts} : ∀ is : List Inst,
       simp only [List.filterMap_cons, inst, Option.map_some, name]
       exact rest.cons_cons _
 
-/-- No two functions of the built source have one name. -/
-theorem source_names {g : Given} {src : SourceProgram} : ((sourceOf g src).fns.map (·.name)).Nodup := by
+theorem source_name_sublist {g : Given} {src : SourceProgram} :
+    ((sourceOf g src).fns.map (·.name)).Sublist ((partsOf g src).instances.map (partsOf g src).name) := by
   unfold sourceOf
   rw [assemble_fns, assemble_decls built_nodes, List.map_map]
-  refine List.Sublist.nodup (names_sublist (spreadOf src (unitsOf (partsOf g src))) (Modules.indexed (unitsOf (partsOf g src)))) ?_
+  refine List.Sublist.trans (names_sublist (spreadOf src (unitsOf (partsOf g src))) (Modules.indexed (unitsOf (partsOf g src)))) ?_
   have second : ((Modules.indexed (unitsOf (partsOf g src))).filterMap fun x => x.2.inst.map fun _ => x.2.name) =
       (unitsOf (partsOf g src)).filterMap fun u => u.inst.map fun _ => u.name := by
     conv => rhs; rw [← indexed_second (unitsOf (partsOf g src)), List.filterMap_map]
@@ -180,7 +180,33 @@ theorem source_names {g : Given} {src : SourceProgram} : ((sourceOf g src).fns.m
     rw [nominal_inst u h]
     rfl
   rw [none_, List.nil_append]
-  refine (functions_sublist _).nodup ?_
+  exact functions_sublist _
+
+theorem no_supplied_name {g : Given} {src : SourceProgram} :
+    (sourceOf g src).fn? suppliedFn = none := by
+  cases eq : (sourceOf g src).fn? suppliedFn with
+  | none => rfl
+  | some f =>
+    unfold Source.fn? at eq
+    have name : f.name = suppliedFn := by simpa using List.find?_some eq
+    have inside := (source_name_sublist (g := g) (src := src)).subset
+      (List.mem_map.mpr ⟨f,List.mem_of_find?_eq_some eq,name⟩)
+    obtain ⟨i, _, hit⟩ := List.mem_map.mp inside
+    have ne : ReadRecords.instanceName i ≠ suppliedFn := by
+      intro h
+      have chars := congrArg (fun s : String => s.toList.head?) h
+      simp [ReadRecords.instanceName, suppliedFn] at chars
+    unfold Parts.name at hit
+    split at hit
+    · unfold ReadRecords.unitName at hit
+      split at hit
+      · contradiction
+      · contradiction
+    · contradiction
+
+/-- No two functions of the built source have one name. -/
+theorem source_names {g : Given} {src : SourceProgram} : ((sourceOf g src).fns.map (·.name)).Nodup := by
+  refine source_name_sublist.nodup ?_
   exact List.Pairwise.map _ (fun _ _ differ same => differ (name_injective same)) (instances_nodup (g := g))
 
 end Kernel.ReadProgram

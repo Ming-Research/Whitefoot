@@ -68,8 +68,11 @@ theorem binder_plain {x : String} (h : PlainName x) (pos : SPos) : PlainName (bi
 /-- How the names start in which the construct table keeps a value of its own
 that no reference is formed of: the value an assignment displaces, the results
 of a call, the values a return gives, and the slots of a result list. With them
-go the roots an edge's acts keep such a value in, which no row has. -/
-def temporaryStarts : List String := ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results"]
+go the roots an edge's acts keep such a value in, which no row has, and the
+private references a launch gives a member (`MemberAt.inputs`), which no row
+names. -/
+def temporaryStarts : List String :=
+  ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results", "%arg."]
 
 /-- Whether a name is of the form the symbolic code gives the state a
 statement opens: the key of a binding, which has the mark of a position,

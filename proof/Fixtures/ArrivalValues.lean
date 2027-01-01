@@ -418,7 +418,8 @@ example {C T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env} (tc : TypeCe
       ∃ st a u, r.aligned node lookup (ms n) sid g (PrefixInduction.prior ms n) = some (i, j, st, a) ∧
         CoversUnder σ st a u ∧ AnswerLaws tc prog derive heads pr (ms n) g i j st a u (val (ms n) g)) :
     StateAnswersAt c env tc pr node val (ms n) :=
-  answersAt r _ origin (frames (PrefixInduction.actual run) ordered)
+  answersAt r _ origin (fun s y g i j runFrame point _ =>
+    frames (PrefixInduction.actual run) ordered s y g i j runFrame point)
 
 end Controls
 

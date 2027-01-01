@@ -1485,9 +1485,8 @@ fn proof_place_below(
 /// cannot be recovered from the selected type.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRangeRoot {
-    pub(crate) binding: BindingId,
-    /// A directly selected run evaluates the same formation as `&s[i]` or
-    /// `&p.pages[k]`, without introducing a source binding or a new value kind.
+    pub(crate) root: super::places::PlaceRoot,
+    /// A directly selected run keeps its formation without introducing a source binding.
     pub(crate) formation: Option<Box<CheckedExpression>>,
     /// The complete stored element type, interned in this checked program.
     pub(crate) element: CheckedElement,
@@ -1501,12 +1500,26 @@ pub(crate) struct CheckedRangeRoot {
 }
 
 impl CheckedRangeRoot {
+    pub(crate) const fn binding(&self) -> Option<BindingId> {
+        match self.root {
+            super::places::PlaceRoot::Binding(binding) => Some(binding),
+            super::places::PlaceRoot::Constant(_) => None,
+        }
+    }
+
     /// The written storage path, shared by direct and borrowed run consumers.
     pub(crate) fn place_path(&self) -> Vec<super::places::PlaceStep> {
         match self.formation.as_deref() {
             Some(CheckedExpression::BorrowSegment { root, segment, .. }) => {
                 let (_, mut path) = root.place();
                 path.push(segment.place_step());
+                path
+            }
+            Some(CheckedExpression::RangeOf {
+                source, captured, ..
+            }) => {
+                let (_, mut path) = source.place();
+                path.push(super::places::PlaceStep::Range(*captured));
                 path
             }
             _ => Vec::new(),
@@ -1531,11 +1544,14 @@ impl CheckedRangeRoot {
                 });
                 place
             }
-            _ => proof_place_below(
-                self.proof_base.as_ref(),
-                super::places::PlaceRoot::Binding(self.binding),
-                Vec::new(),
-            ),
+            Some(CheckedExpression::RangeOf {
+                source, captured, ..
+            }) => {
+                let mut place = source.proof_place();
+                place.path.push(super::places::PlaceStep::Range(*captured));
+                place
+            }
+            _ => proof_place_below(self.proof_base.as_ref(), self.root, Vec::new()),
         }
     }
 }
@@ -1554,6 +1570,14 @@ pub(crate) enum CheckedRangeSource {
 }
 
 impl CheckedRangeSource {
+    fn proof_place(&self) -> super::places::ResolvedPlace {
+        match self {
+            Self::Storage(root) => root.proof_place(),
+            Self::Range(root) => root.proof_place(),
+            Self::Element(place) => place.proof_place(),
+        }
+    }
+
     /// The written root and steps of the place this range is formed over
     /// [REF-1, REF-4], before reference resolution.
     ///
@@ -1565,14 +1589,8 @@ impl CheckedRangeSource {
     pub(crate) fn place(&self) -> (super::places::PlaceRoot, Vec<super::places::PlaceStep>) {
         match self {
             Self::Storage(root) => (root.root, root.place_path()),
-            Self::Range(root) => (
-                super::places::PlaceRoot::Binding(root.binding),
-                root.place_path(),
-            ),
-            Self::Element(place) => (
-                super::places::PlaceRoot::Binding(place.root.binding),
-                place.place_path(),
-            ),
+            Self::Range(root) => (root.root, root.place_path()),
+            Self::Element(place) => (place.root.root, place.place_path()),
         }
     }
 
@@ -1581,8 +1599,8 @@ impl CheckedRangeSource {
     pub(crate) const fn binding(&self) -> Option<BindingId> {
         match self {
             Self::Storage(root) => root.binding(),
-            Self::Range(root) => Some(root.binding),
-            Self::Element(place) => Some(place.root.binding),
+            Self::Range(root) => root.binding(),
+            Self::Element(place) => place.root.binding(),
         }
     }
 }
@@ -1599,17 +1617,14 @@ impl CheckedSegmentSource {
     pub(crate) fn place(&self) -> (super::places::PlaceRoot, Vec<super::places::PlaceStep>) {
         match self {
             Self::Storage(root) => (root.root, root.place_path()),
-            Self::Element(place) => (
-                super::places::PlaceRoot::Binding(place.root.binding),
-                place.place_path(),
-            ),
+            Self::Element(place) => (place.root.root, place.place_path()),
         }
     }
 
     pub(crate) const fn binding(&self) -> Option<BindingId> {
         match self {
             Self::Storage(root) => root.binding(),
-            Self::Element(place) => Some(place.root.binding),
+            Self::Element(place) => place.root.binding(),
         }
     }
 
@@ -2420,7 +2435,10 @@ impl CheckedSetTarget {
     pub(crate) fn binding(&self) -> BindingId {
         match self {
             Self::Place(target) => target.binding,
-            Self::RangeIndex(target) => target.root.binding,
+            Self::RangeIndex(target) => target
+                .root
+                .binding()
+                .expect("checked mutation targets have local roots"),
             Self::Storage(target) => target
                 .binding()
                 .expect("checked mutation targets have local roots"),

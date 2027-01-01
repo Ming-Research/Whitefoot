@@ -869,7 +869,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by
-    simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, single]
+    simp only [expandArgs, expandArgsAt_eq, List.mapM_cons, List.mapM_nil, single]
     all_goals rfl
   rw [eq] at hx
   cases hx
@@ -894,7 +894,7 @@ private theorem read_field (ea : ExpandedArguments) (_lr : LookupByRoleOnly)
       rw [body] at exp
       obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
       refine .inr (.inr (expanded_type faithful exp ?_))
-      simp [expandItemAt, ordinary_target get, read]
+      simp [expandItemAt, expandItemWith, ordinary_target get, read]
       all_goals rfl
     | _ => exact .inl (fun _ _ _ => rfl)
 

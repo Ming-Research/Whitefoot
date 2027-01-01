@@ -709,7 +709,6 @@ theorem bare (kids : n.kids = [t]) (leaf : ∀ x, t ≠ .leaf x) (borrow : ∀ w
         (measure _ _ found).elim (fun ⟨_, _, _, is⟩ => absurd is other) fun h => h.1
       split
       · next b x found => exact (way found (by simp)).takes _ _
-      · next b x found => exact (way found (by simp)).takes _ _
       · next b found =>
         have h := measure _ _ found
         split

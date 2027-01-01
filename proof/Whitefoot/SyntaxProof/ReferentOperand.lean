@@ -230,7 +230,6 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               | none => true) = true) :
         Through R keep k l
           (match measured? prm src p with
-          | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
           | some (b, .elements) =>
             match runBorrow? b with
@@ -246,7 +245,6 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
             | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q.place k)
           (match measured? prm src p with
-          | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place l
           | some (b, .elements) =>
             match runBorrow? b with
@@ -276,9 +274,6 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         have parts := Bool.and_eq_true_iff.mp kept
         exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
       cases cell with
-      | constant m =>
-        exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
-          fun h => (base h).1) fun _ => doneAt _
       | word path => exact via (place b _ _ fun h => (base h).1) fun _ => reading fun v => doneAt v
       | elements =>
         dsimp only
@@ -368,7 +363,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
           cases how with
-          | constant | elements | word => exact whole
+          | elements | word => exact whole
           | entries =>
             dsimp only
             cases holds : referentHolder? b with

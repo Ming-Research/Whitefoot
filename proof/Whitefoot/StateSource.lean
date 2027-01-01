@@ -419,7 +419,7 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
 
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
 being `b`: the length of a run or of selected entries, of the reference to it, which a range step forms
-first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
+first [REF-4]; a stored measure, of the place [OP-15], or of
 what the reference value it is reached through gives. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none

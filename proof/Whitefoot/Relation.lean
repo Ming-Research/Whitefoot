@@ -201,6 +201,9 @@ structure LocalInvariant where
   name : String
   rel : Rel
   certificate : Option (List ProofUse)
+  /-- Offset of the invariant name in the numbered source. It identifies
+  the lexical scope even for two certificates with identical text. -/
+  proofOffset : Nat := 0
 
 /-- An `apart_clause`, the separation certificate of a counted loop [PAR-3]:
 its two names, of which the first stands for the lower of two iterations and
