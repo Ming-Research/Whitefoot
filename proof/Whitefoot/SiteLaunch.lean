@@ -1425,4 +1425,66 @@ theorem guardPlacements {code : Started SiteCode} {env : Env} {ms : Nat → Mach
 #print axioms formalEntryRoot
 #print axioms guardPlacements
 
+private theorem headerCapture {src : Source} {row : List RowEntry} {alive : String → Prop}
+    {s : SiteState src} {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop}
+    {v : SValuation} {h : HeaderInfo} (rules : SiteRules src)
+    (point : SitePoint row alive s b prior v) (formed : h.formedIn s [] = true)
+    {r : String × String} (mem : r ∈ s.roots) {d : FormalReads} (formal : s.formal? r.1 = some d) :
+    b.capture d = contentIn (evalAll _ v s) d.capture := by
+  have cover := point.measured.covered
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 r mem
+  simp only [RootAgreement, formal] at agree
+  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of rules.laws agree
+  rw [Iterations.formal?_known point.measured.wf.wellFormed] at formal
+  simp only [HeaderInfo.formedIn, Bool.and_eq_true] at formed
+  have params := List.all_eq_true.mp formed.2 (r.1, d) (mem_of_lookup _ formal)
+  have head := List.all_eq_true.mp params d.parameter List.mem_cons_self
+  have both := (Bool.and_eq_true_iff.mp head).1
+  obtain ⟨present, plain⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨ver, root⟩ := Option.isSome_iff_exists.mp present
+  have binding : (d.parameter, ver) ∈ s.roots := mem_of_lookup _ root
+  have original := Iterations.entry_held cover binding (Option.isNone_iff_eq_none.mp plain)
+    (Iterations.has_of_content parts.parameter)
+  exact original.symm.trans (parts.parameter.trans parts.capture.symm)
+
+/-- Empty ranges must come from the actual parameter at entry. -/
+theorem enteredPlacements {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState code.code.base.source}
+    {b : ArrivalAt (siteStateSetting code.code.base.source)} {prior : SValuation → Prop} {v : SValuation}
+    {a : ArrivalAt (siteStateSetting code.code.base.source)} {id : ActId} {out : SValuation → Prop}
+    (rules : SiteRules code.code.base.source) (point : SitePoint row alive s a prior v)
+    (edge : SiteSteps.SiteEdge row id s acts a b prior out)
+    (formed : (alone h).formedIn (siteActs s acts) [] = true)
+    (store : b.store = (ms i.val).store)
+    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ (siteActs s acts).roots, (siteActs s acts).formal? r.1 = none → ∀ p, b.place r.1 = some p →
+      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
+      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
+    (empty : ∀ r ∈ (siteActs s acts).roots, ∀ d, (siteActs s acts).formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) →
+      ∀ act name, base.root = .binding act name →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ r ∈ (siteActs s acts).roots, ∀ p, b.place r.1 = some p →
+      ∃ l ≤ j, (ms l).store.rootExists p.root = true := by
+  obtain ⟨_, entered, _, _⟩ := point.acts rules edge
+  apply guardPlacements inputs run L atSite loop found lookup counter caller here changed stable
+    entered store earlier entry ordinary
+  intro r mem d formal base keys capture
+  exact empty r mem d formal base keys ((headerCapture rules entered formed mem formal).trans capture)
+
+#print axioms enteredPlacements
+
 end Kernel.MemberEntry
