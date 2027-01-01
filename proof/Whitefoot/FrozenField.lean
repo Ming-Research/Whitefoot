@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Rows
+public import Whitefoot.FrozenBorrow
 public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.StateProof.Basics
 public import Whitefoot.PremiseFormsProof
@@ -135,6 +136,76 @@ theorem afterRead {start : Row P} {initial : Store} {st : Strand P} {f : Frame P
   simp only [withSteps, shape, withField, cell, ↓reduceIte] at path
   exact path.step (.read rfl defined got)
 
+open FrozenBorrow
+
+def handleRead (r : StrandReach) (p : KeyedPlace) (s : Store) (prior : List RowEvent) (o : ObjId) : Read :=
+  ⟨prior, s, p.place, access r p, .owned (.handle o)⟩
+
+variable {c : Context P} {o : ObjId} {prm : RowParams} {src : Source} {a : ActId}
+  {scope : List (String × String)} {fuel : Nat} {step : Tree} {rest : List Tree}
+
+/-- The cut immediately before the field projection. No success of the
+suffix or of the enclosing row is required. -/
+structure Cut (c : Context P) (prm : RowParams) (src : Source) (a : ActId)
+    (scope : List (String × String)) (fuel : Nat) (p : KeyedPlace) (step : Tree)
+    (rest : List Tree) (k : KeyedPlace → Row P) (s : Store) (prior : List RowEvent) (o : ObjId) : Prop where
+  shape : ∃ dot name, step.kids = [.leaf dot, .leaf name]
+  cell : prm.throughFrozen src step = true
+  path : RowPrefix c.strand.reach c.row c.machine.store
+    (withSteps prm src a scope (fuel + 1) p (step :: rest) k) s prior
+  apart : ∀ b ∈ RowEvent.accesses prior, b.writes = true →
+    b.place.overlaps (access c.strand.reach p).place = false
+  defined : (access c.strand.reach p).defined s c.strand.reach.holding = true
+  got : s.get? (access c.strand.reach p).place = some (.owned (.handle o))
+
+theorem Cut.crossing (cut : Cut c prm src a scope fuel p step rest k s prior o) :
+    Crossing c (prior ++ [.access (access c.strand.reach p) none])
+      (handleRead c.strand.reach p s prior o) o := by
+  refine ⟨⟨?_, rfl, cut.defined, cut.got⟩, ⟨[], rfl⟩, rfl, (beforeRead cut.path cut.apart).symm⟩
+  obtain ⟨dot, name, shape⟩ := cut.shape
+  have path := cut.path
+  simp only [withSteps, shape, withField, cut.cell, ↓reduceIte] at path
+  exact ⟨_, path⟩
+
+private theorem intactRead (c : Context P) (prior : List RowEvent) (p : KeyedPlace) (ls : List Link) :
+    Intact ls ((history c (prior ++ [.access (access c.strand.reach p) none])).toList.drop
+      (history c prior).size) := by
+  have eq : history c (prior ++ [.access (access c.strand.reach p) none]) =
+      history c prior ++ #[{ strand := c.strand.id, kind := .access (access c.strand.reach p),
+                             origin := c.machine.originOf c.strand.id }] := by
+    apply Array.ext'
+    simp [history, List.append_assoc, RowEvent.toEvKind]
+  rw [eq, Array.toList_append, List.drop_left' (by simp)]
+  intro l _ e he
+  obtain rfl := List.mem_singleton.mp he
+  rfl
+
+/-- Only field and payload steps intervene here. The suffix supplies
+the exact read instruction, so a read elsewhere of an equal object
+cannot stand in for this operand. -/
+theorem Cut.direct (cut : Cut c prm src a scope fuel p step rest k s prior o)
+    (loc : LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect (access c.strand.reach p).place)
+    (root : (∃ b n, (access c.strand.reach p).place.root = .binding b n) ∨
+      ∃ t, (access c.strand.reach p).place.root = .state t ∧ t ∈ c.strand.reach.holding)
+    (kind : FrozenBorrow.Kind c.machine o .frozen)
+    {q : Place} {next : Held → Row P} {v : Held}
+    (suffix : withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k = .read q next)
+    (target : (q.redirectBy c.strand.reach.redirect).root = .frozen o)
+    (defined : Access.defined { kind := .read, place := q.redirectBy c.strand.reach.redirect }
+      s c.strand.reach.holding = true)
+    (got : s.get? (q.redirectBy c.strand.reach.redirect) = some v) :
+    Checked c ⟨⟨prior ++ [.access (access c.strand.reach p) none], s, q,
+      { kind := .read, place := q.redirectBy c.strand.reach.redirect }, v⟩,
+      .direct (handleRead c.strand.reach p s prior o)⟩ o := by
+  obtain ⟨dot, name, shape⟩ := cut.shape
+  have path := (afterRead (f := c.frame) shape cut.cell cut.path cut.apart
+    (.inl ⟨loc, root⟩) cut.defined cut.got).1
+  rw [suffix] at path
+  exact ⟨⟨⟨next, path⟩, rfl, defined, got⟩,
+    .direct cut.crossing loc root cut.got (intactRead c prior p _) target kind⟩
+
+#print axioms Cut.crossing
+#print axioms Cut.direct
 #print axioms beforeRead
 #print axioms afterRead
 #print axioms stepsAtCut

@@ -821,6 +821,37 @@ theorem stoppedSuffix :
     (by kernel_rfl) (by kernel_rfl)
   exact ⟨cut.1, cut.2 [], by kernel_rfl⟩
 
+open Kernel.FrozenBorrow
+
+def nestedContext : Context Nat :=
+  ⟨{ store := boxed, objects := [(([], 1), { kind := .frozen, handles := 1 })] },
+    actor, actorFrame, nested⟩
+
+def payloadRead : Read :=
+  ⟨[.access first none], boxed, payload, { kind := .read, place := payload }, .owned (.int 64 false 7)⟩
+
+theorem nestedChecked : Checked nestedContext
+    ⟨payloadRead, .direct (FrozenField.handleRead actor.reach handlePlace boxed [] ([], 1))⟩ ([], 1) := by
+  have cut : FrozenField.Cut nestedContext nestedParams code.base.source actorFrame.act [] 2
+      handlePlace inner [second] finishValue boxed [] ([], 1) :=
+    ⟨⟨⟨.oper, ".", 1, 2⟩, ⟨.lower, "inner", 2, 7⟩, rfl⟩, by kernel_rfl, .entry,
+      by simp [RowEvent.accesses], by kernel_rfl, by kernel_rfl⟩
+  refine cut.direct (localTo_of_localB (by decide +kernel)) (.inl ⟨actorFrame.act, "h", rfl⟩) ?_
+    (q := payload) (v := .owned (.int 64 false 7))
+    (next := fun h => match h with
+      | .owned v => .finish (.ret [v])
+      | _ => .finish (.ret [])) (by kernel_rfl) rfl (by kernel_rfl) (by kernel_rfl)
+  intro ob get
+  change some ({kind := .frozen, handles := 1} : Obj) = some ob at get
+  cases get
+  rfl
+
+theorem nestedLive : Kernel.RowPlaces.Live nestedContext.machine [first] payload :=
+  nestedChecked.live ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
+
+#print axioms nestedChecked
+#print axioms nestedLive
 #print axioms nestedResult
 #print axioms stoppedSuffix
 #print axioms frozen
