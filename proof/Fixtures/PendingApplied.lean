@@ -136,6 +136,58 @@ theorem put_runs : ∀ t < 17, 13 ≤ t → ((ms t).strand? [2, 0]).any (fun st 
     st.frames.head?.any fun fr => fr.act == ([2, 0], 1) && real.site fr.point == some ("put", 0)) = true := by
   decide +kernel
 
+theorem put_open : ∀ t < 17, 13 ≤ t → (ms t).ended.isNone = true := by decide +kernel
+
+/-- The frame of `put` runs at its first node from the turn that enters it.
+The turn is a variable here and below, so that no step of the proof evaluates a
+machine. -/
+theorem put_frame {t : Nat} (le : t ≤ 16) (from_ : 13 ≤ t) : ∃ sp fr, RunningFrame termCode env (ms t) [2, 0] sp fr ∧
+    fr.act = ([2, 0], 1) ∧ AtNode prog real fr.point "put" 0 putF putBody := by
+  obtain ⟨sp, look, here⟩ := (Option.any_eq_true _ _).mp (put_runs t (Nat.lt_succ_of_le le) from_)
+  simp only [Bool.and_eq_true] at here
+  obtain ⟨⟨mode, pending⟩, here⟩ := here
+  obtain ⟨fr, first, here⟩ := (Option.any_eq_true _ _).mp here
+  obtain ⟨is, site⟩ := Bool.and_eq_true_iff.mp here
+  have mode : sp.mode = .run := by
+    cases h : sp.mode <;> rw [h] at mode <;> first
+      | rfl
+      | cases mode
+  obtain ⟨rest, frames⟩ : ∃ rest, sp.frames = fr :: rest := by
+    cases h : sp.frames with
+    | nil =>
+      rw [h] at first
+      cases first
+    | cons f rest =>
+      rw [h] at first
+      obtain rfl := Option.some.inj first
+      exact ⟨rest, rfl⟩
+  exact ⟨sp, fr, ⟨reached le, Option.isNone_iff_eq_none.mp (put_open t (Nat.lt_succ_of_le le) from_), look,
+    List.isEmpty_iff.mp pending, mode, rest, frames⟩, eq_of_beq is, eq_of_beq site, by kernel_rfl, rfl⟩
+
+theorem put_used {t : Nat} (le : t ≤ 16) (from_ : 13 ≤ t) : InUse termCode env ms t ([2, 0], 1) := by
+  obtain ⟨sp, fr, run, is, _⟩ := put_frame le from_
+  obtain ⟨hy, hf⟩ := running_mem run
+  refine ⟨sp, hy, fr, hf, ?_⟩
+  rw [is]
+  exact .self
+
+/-- What `keeps` says of the call of `put` begun at turn `j`, read at turn `u`. -/
+theorem element_kept {j t u : Nat} (le : u ≤ 16) (before : j < t) (upto : t ≤ u) (from_ : 13 ≤ t) {st : Strand SourcePt}
+    {g : Frame SourcePt} (begins : BeginsAt termCode env (ms j) [2, 0] st g (ms (j + 1)) ([2, 0], 1))
+    (caller : AtNode prog real g.point "work" 7 workF workBody)
+    (holds : rootSel (ms t).store ([2, 0], 1) (.refParam "s") = some (.one slotAt)) :
+    real.StillSelects (ms j) g "work" 7 (ms u).store (Pending.at_ "a") (.one slotAt) := by
+  obtain ⟨sp, fr, run, is, node⟩ := put_frame (Nat.le_trans upto le) from_
+  have kept := (keeps le (put_used le (Nat.le_trans from_ upto)) t [2, 0] sp fr "put" 0 putF putBody upto run is node).1
+    j [2, 0] st g "work" 7 workF workBody putSite (by rw [is]; exact begins) before caller rfl rfl
+  obtain ⟨_, ch, passed, all⟩ := kept
+  have cover : (true, (⟨.refParam "s", []⟩ : CodePath)) ∈ comparedCovers putF.boundary := by decide +kernel
+  have still := (all true _ "s" (.one slotAt) cover rfl (by rw [is]; exact holds)).2.2
+    (.inl ⟨writes "s", List.mem_singleton.mpr rfl, rfl⟩)
+  have only := (passed "s" [Pending.at_ "a"] rfl).1
+  rw [List.mem_singleton.mp only] at still
+  exact still
+
 /-- `put` has no access to the element it was passed. -/
 theorem put_waits : ((ms 16).trace.toList.all fun e => e.strand != [2, 0] || match e.kind with
     | .access a => a.place.root != .binding ([], 0) "a@[0]"
@@ -153,50 +205,9 @@ theorem put_passed : rootSel (ms 13).store ([2, 0], 1) (.refParam "s") = some (.
 element `put` was given, though `put` has made no access through it. -/
 theorem argument_kept : ∃ st g, BeginsAt termCode env (ms 12) [2, 0] st g (ms 13) ([2, 0], 1) ∧
     real.StillSelects (ms 12) g "work" 7 (ms 16).store (Pending.at_ "a") (.one slotAt) := by
-  obtain ⟨st, g, begins, _, node', _⟩ := entry_begins
-  refine ⟨st, g, begins, ?_⟩
-  -- `put` runs at turn 13.
-  have here := put_runs 13 (by decide) (Nat.le_refl _)
-  obtain ⟨sp, look, here⟩ := (Option.any_eq_true _ _).mp here
-  simp only [Bool.and_eq_true] at here
-  obtain ⟨⟨mode, pending⟩, here⟩ := here
-  obtain ⟨fr, first, here⟩ := (Option.any_eq_true _ _).mp here
-  obtain ⟨is, site⟩ := Bool.and_eq_true_iff.mp here
-  have is := eq_of_beq is
-  have mode : sp.mode = .run := by
-    cases h : sp.mode <;> rw [h] at mode <;> first
-      | rfl
-      | cases mode
-  obtain ⟨rest, frames⟩ : ∃ rest, sp.frames = fr :: rest := by
-    cases h : sp.frames with
-    | nil =>
-      rw [h] at first
-      cases first
-    | cons f rest =>
-      rw [h] at first
-      obtain rfl := Option.some.inj first
-      exact ⟨rest, rfl⟩
-  have open_ : (ms 13).ended = none := Option.isNone_iff_eq_none.mp (by decide +kernel)
-  have run : RunningFrame termCode env (ms 13) [2, 0] sp fr :=
-    ⟨reached (by decide), open_, look, List.isEmpty_iff.mp pending, mode, rest, frames⟩
-  have node : AtNode prog real fr.point "put" 0 putF putBody := ⟨eq_of_beq site, by kernel_rfl, rfl⟩
-  have there := put_runs 16 (by decide) (by decide)
-  have used : InUse termCode env ms 16 ([2, 0], 1) := by
-    obtain ⟨sp', look', here'⟩ := (Option.any_eq_true _ _).mp there
-    simp only [Bool.and_eq_true] at here'
-    obtain ⟨fr', first', here'⟩ := (Option.any_eq_true _ _).mp here'.2
-    refine ⟨sp', List.mem_of_find?_eq_some look', fr', List.mem_of_head? first', ?_⟩
-    rw [eq_of_beq (Bool.and_eq_true_iff.mp here').1]
-    exact .self
-  have kept := (keeps (Nat.le_refl _) used 13 [2, 0] sp fr "put" 0 putF putBody (by decide) run is node).1
-    12 [2, 0] st g "work" 7 workF workBody putSite (by rw [is]; exact begins) (by decide) node' rfl rfl
-  obtain ⟨_, ch, passed, all⟩ := kept
-  have cover : (true, (⟨.refParam "s", []⟩ : CodePath)) ∈ comparedCovers putF.boundary := by decide +kernel
-  have still := (all true _ "s" (.one slotAt) cover rfl (by rw [is]; exact put_passed)).2.2
-    (.inl ⟨writes "s", List.mem_singleton.mpr rfl, rfl⟩)
-  have only := (passed "s" [Pending.at_ "a"] rfl).1
-  rw [List.mem_singleton.mp only] at still
-  exact still
+  obtain ⟨st, g, begins, _, caller, _⟩ := entry_begins
+  exact ⟨st, g, begins, element_kept (j := 12) (t := 13) (u := 16) (by decide) (by decide) (by decide) (by decide)
+    begins caller put_passed⟩
 
 #print axioms argument_kept
 #print axioms inputs

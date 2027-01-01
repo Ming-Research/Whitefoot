@@ -82,7 +82,7 @@ jobs:
               return bad
           for c in rest:
               n = name(c)
-              if n not in ('calls_judged', 'inputs', 'argument_kept'): continue
+              if n not in ('put_open', 'put_frame', 'put_used', 'element_kept', 'argument_kept'): continue
               bad = run(n, file(n, c), ('-Dprofiler=true', '-Dprofiler.threshold=1000'))
               if not bad: continue
               run(n + ' without the kernel', file(n, c), ('-Ddebug.skipKernelTC=true',))
