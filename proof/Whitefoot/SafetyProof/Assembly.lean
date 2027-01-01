@@ -15,6 +15,7 @@ public import Whitefoot.CreationTypes
 public import Whitefoot.EntryOccurrences
 public import Whitefoot.StateCallLengths
 public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Typed
 
 /-! # Conditional construction of the safety statements
 
@@ -81,11 +82,11 @@ def EndsAreCodeEnds : Prop :=
 /-- The selected function and its first ownership body, read at the
 same node. The reading uses the ordinary invocation of that function. -/
 def ProcessReading : Prop :=
-  ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
+  ∃ b inputs, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length ∧
     EntryBindings.processParams inputs b.params ∧
     (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
     d.nodes (Code.entry i.code) = some (0, 0) ∧
-    (R.functions i.src).fn? (d.views.name 0) = some f ∧ f.body = some view ∧
+    ∀ f, (R.functions i.src).fn? (d.views.name 0) = some f →
     d.entry = CallProof.processCall (d.views.name 0) f.boundary
       ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
 
@@ -125,13 +126,36 @@ structure Static : Prop where
 
 variable {i d}
 
+/-- The actual first point is inhabited. In particular the implication
+in EntryCallMade applies to this body at its own entry index. -/
+theorem Static.processNode (s : i.Static d) :
+    ∃ f (view : BodyView R.BodyTy), AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+      (d.views.name 0) view.entry f view ∧
+      d.views.node 0 0 = view.entry ∧ view.entry < view.nodes.length := by
+  letI := R.bodyTypes i.src
+  obtain ⟨b, _, first, positive, _, _, entry, _⟩ := s.process
+  have clauses := ViewsProof.clauses s.views.agree.program
+  obtain ⟨f, view, fn, body, bound⟩ := ViewsProof.view_exists clauses.functions clauses.numbered
+    first (List.getElem?_eq_getElem positive)
+  have numbered := ViewsProof.functionsAll_at clauses.numbered first fn
+  try dsimp only at numbered
+  rw [body] at numbered
+  have same : d.views.node 0 0 = view.entry :=
+    beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp numbered).1).2
+  refine ⟨f, view, ⟨?_, fn, body⟩, same, ?_⟩
+  · rw [← same]
+    exact s.runs.site _ _ _ entry
+  · rw [← same]
+    exact bound
+
+#print axioms Static.processNode
+
 theorem Static.made (s : i.Static d) :
     letI := R.bodyTypes i.src
     EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, f, view, first, shape, modes, entry, fn, body, call⟩ := s.process
-  have node : AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
-      (d.views.name 0) (d.views.node 0 0) f view := ⟨s.runs.site _ _ _ entry, fn, body⟩
+  obtain ⟨b, inputs, first, _, shape, modes, _, call⟩ := s.process
+  obtain ⟨f, view, node, same, _⟩ := s.processNode
   have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
     first node.fn
   try dsimp only at sig
@@ -158,7 +182,7 @@ theorem Static.made (s : i.Static d) :
   obtain ⟨decl, named, received, _⟩ := i.base.entry.1
   obtain ⟨ct, ot, typed, _⟩ := i.base.entry.2.typed
   rw [first] at typed
-  rw [call]
+  rw [call f node.fn, same]
   apply CallProof.process_made node owned row
   intro x h mem
   exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
@@ -177,7 +201,7 @@ theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
     HandleTypes.Trail (i.real d).run (Machine.start i.code) H ∧
     CreationTypesAt (Machine.start i.code : Event) H ∧
     FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
-  obtain ⟨b, _, _, _, first, _, modes, _⟩ := s.process
+  obtain ⟨b, _, first, _, _, modes, _⟩ := s.process
   obtain ⟨sig, named, received, _⟩ := i.base.entry.1
   obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
   rw [first] at typed
@@ -723,17 +747,16 @@ caller storage is present. Cell laws come from the corresponding view. -/
 structure Input.EntryLayout {R : Reader} (i : Input R) : Prop where
   program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
   names : namesFormed (R.bodies i.src) = true
-  nonempty : ∀ b, (R.bodies i.src)[0]? = some b → 0 < b.nodes.length
 
 theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
     (layout : i.EntryLayout) (s : i.Static (i.startReading d)) :
     i.Initial (i.startReading d) := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, _, _, first, shape, modes, entry, _⟩ := s.process
+  obtain ⟨b, inputs, first, positive, shape, modes, entry, _⟩ := s.process
   have cells := s.lawful ((i.startReading d).views.name 0) ((i.startReading d).views.node 0 0)
   rw [s.views.agree.cells] at cells
   obtain ⟨_, _, _, _, initial, _⟩ := Input.initialReading (i := i) (d := d)
-    layout.program layout.names entry cells first (layout.nonempty b first) shape modes
+    layout.program layout.names entry cells first positive shape modes
   exact initial
 
 #print axioms Input.EntryLayout.initial
