@@ -1034,7 +1034,10 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
         (offsets start (start + es.length)).map some) &&
         es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
     | _, _, _ => false
-  | .segment _, .range _ es _ | .all, .range _ es _ =>
+  | .all, .range _ es _ =>
+    decide (es.map (t.slotAt σ idx base parent (tyOf t.ver)) = (offsets 0 es.length).map some) &&
+      es.all (t.led σ idx base (contentValue memo t.ver) (tyOf t.ver))
+  | .segment _, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome &&
       t.led σ idx base (contentValue memo t.ver) (tyOf t.ver) p
   | .entries map set, .range b es ks =>

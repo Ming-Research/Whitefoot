@@ -329,6 +329,13 @@ def earlier := paired (.interval .contiguous "one" "three" none, 2)
 #guard turns (.page "zero", 4) (.page "zero", 4)
 #guard turns (.all, 9) (.all, 9)
 #guard derived (paired (.all, 9) (.all, 9) true "one") readBack
+#guard derived (paired (.all, 9) (.all, 9) true "zero" "one")
+  (.rel (eq (.index (deref "s") (lit 1)) (lit 3)))
+-- A later write elsewhere cannot restore an overwritten value.
+def changedAll := (paired (.all, 9) (.all, 9) true "one").applyAll
+  [.through "rt" [.index "zero"] (.value "nine") "xs3",
+   .through "rt" [.index "two"] (.value "one") "xs4"]
+#guard changedAll.WellFormed && !derived changedAll readBack
 #guard turns (.all, 9) (.segment "one", 4)
 #guard turns (.page "zero", 4) (.interval .contiguous "one" "three" none, 2)
 

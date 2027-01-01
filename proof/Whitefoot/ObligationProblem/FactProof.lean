@@ -733,11 +733,13 @@ theorem Base.count_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
 restrict which writes are allowed, but do not change the slot numbering. -/
 theorem projected_write {src : RangeSource} {base : Option Place} {parent cap : Option Held}
     {ty : Option σ.Ty} {idx : String → Option Int} {x : String} {z : Int}
-    {w post sel : Owned} {p : Place} {q : Path} {put : Option Owned}
+    {w post current sel : Owned} {p : Place} {q : Path} {put : Option Owned}
     (hz : idx x = some z)
     (addr : src.address σ idx base parent cap ty (some w) [.index x] = some (p, q))
     (written : post.at? q = put)
-    (read : src.contents base parent cap (some post) = some sel) :
+    (keep : ∀ r es ks f t, cap = some (.range r es ks) → es[z.toNat]? = some f →
+      src.versionPath base parent f = some t → current.at? t = post.at? t)
+    (read : src.contents base parent cap (some current) = some sel) :
     0 ≤ z ∧ ∃ ps, sel = .agg false 0 ps ∧ z.toNat < ps.length ∧ sel.at? [z.toNat] = put := by
   obtain ⟨b, es, ks, rfl⟩ : ∃ b es ks, cap = some (.range b es ks) := by
     cases cap with
@@ -761,7 +763,7 @@ theorem projected_write {src : RangeSource} {base : Option Place} {parent cap : 
   obtain ⟨r', hr', hx⟩ := slots z.toNat e ha
   rw [hr] at hr'
   cases hr'
-  rw [written] at hx
+  rw [keep _ _ _ _ _ rfl ha hr, written] at hx
   refine ⟨pos, _, rfl, by rw [ofList_length]; exact (List.getElem?_eq_some_iff.1 hx).1, ?_⟩
   cases put <;> simp only [Owned.at?, get?_ofList, hx]
 
@@ -771,10 +773,10 @@ private theorem run_slot {src : RangeSource} {u : RunAt} {es : List Place} {i : 
     (held : RunHeld E v u es) (member : es[i]? = some p)
     (atSlot : src.versionPath (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st))) p = some q)
     (hty : E.st.tyOf u.ver = some ty) :
-    ∃ m, q = σ.slotsPath ty ++ [m] ∧
+    ∃ m, q = σ.slotsPath ty ++ [m] ∧ (u.whole = true → m = i) ∧
       ∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
         Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st)) := by
-  obtain ⟨b, t, r, c, m, hb, ht, rfl, after, span, _⟩ := held i p member
+  obtain ⟨b, t, r, c, m, hb, ht, rfl, after, span, whole, _⟩ := held i p member
   rw [root] at hb
   rw [hb, versionPath_plain plain] at atSlot
   rw [hty] at ht
@@ -783,7 +785,7 @@ private theorem run_slot {src : RangeSource} {u : RunAt} {es : List Place} {i : 
   rw [path] at after
   have eq : (ty, r) = (c, σ.slotsPath c ++ [m]) := Option.some.inj after
   rw [Prod.mk.injEq] at eq
-  exact ⟨m, (Option.some.inj atSlot).symm.trans (by rw [eq.1]; exact eq.2), span⟩
+  exact ⟨m, (Option.some.inj atSlot).symm.trans (by rw [eq.1]; exact eq.2), whole, span⟩
 
 private theorem ZBound.atMost_val {a b : ZBound} (L : Labels) (g : String → Mem)
     (h : a.atMost b = true) : a.val L g ≤ b.val L g := by
@@ -806,9 +808,9 @@ private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : L
   · next l h x y left right =>
     obtain ⟨ra, rb, pa, pb, same, ends⟩ := of_decide_eq_true apart
     obtain ⟨_, ty, _, _, _, _, ht, _⟩ := ha _ _ hp
-    obtain ⟨m, rfl, first⟩ := run_slot plain ra pa ha hp hq ht
+    obtain ⟨m, rfl, _, first⟩ := run_slot plain ra pa ha hp hq ht
     rw [same] at ht
-    obtain ⟨n, rfl, second⟩ := run_slot other (rb.trans root) pb hb hp' hq' ht
+    obtain ⟨n, rfl, _, second⟩ := run_slot other (rb.trans root) pb hb hp' hq' ht
     have h1 := first _ left
     have h2 := second _ right
     dsimp only at h1 h2
@@ -824,74 +826,78 @@ private theorem beside_slots {src target : RangeSource} {a b : RunAt} {es fs : L
     · simpa using pre.eq_of_length (by simp)
   · cases apart
 
-private theorem Base.beside_contents (B : Base E v entry now hist) {src target : RangeSource}
-    {w post sel : Owned} {p : Place} {q : Path} {x : String} {put : Option Owned}
-    (apart : E.besideRun src target = true)
+private theorem Base.beside_element (B : Base E v entry now hist) {src target : RangeSource}
+    {w post : Owned} {i : Nat} {f : Place} {t : Path} {r : RunBase} {es ks : List Place} {p : Place} {q : Path} {x : String} {put : Option Owned}
+    (apart : E.besideRun src target x (some i) = true)
     (addr : target.address σ (contentIndex (evalAll σ v E.st)) (v.place target.root)
       (target.projection.bind (contentIn (evalAll σ v E.st))) (contentIn (evalAll σ v E.st) target.ref)
       (E.st.tyOf target.ref) (some w) [.index x] = some (p, q))
     (write : q ≠ [] → w.writeAt q put = some post)
-    (read : src.contents (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
-      (contentIn (evalAll σ v E.st) src.ref) (some post) = some sel) :
-    src.contents (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
-      (contentIn (evalAll σ v E.st) src.ref) (some w) = some sel := by
+    (hs : contentIn (evalAll σ v E.st) src.ref = some (.range r es ks))
+    (he : es[i]? = some f)
+    (hi : src.versionPath (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st))) f = some t) :
+    post.at? t = w.at? t := by
   unfold Env.besideRun at apart
   split at apart <;> try contradiction
   next us ws hu hw =>
   obtain ⟨test, all⟩ := Bool.and_eq_true_iff.1 apart
   obtain ⟨plain, other, root⟩ := of_decide_eq_true test
-  cases hs : contentIn (evalAll σ v E.st) src.ref with
-  | none => rw [hs] at read; cases read
+  obtain ⟨_, _, _, eq, a, ma, ha⟩ := B.runs_held (c := []) rfl _ _ hu hs
+  cases eq
+  cases ht : contentIn (evalAll σ v E.st) target.ref with
+  | none =>
+    rw [ht] at addr
+    exact (element_none (show target.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place target.root)
+      (target.projection.bind (contentIn (evalAll σ v E.st))) none (E.st.tyOf target.ref) (some w)
+      [.index x] = some (p, q) from addr)).elim
   | some cap =>
-    obtain ⟨r, es, ks, rfl, a, ma, ha⟩ := B.runs_held (c := []) rfl _ _ hu hs
-    rw [hs] at read
-    cases ht : contentIn (evalAll σ v E.st) target.ref with
-    | none =>
-      rw [ht] at addr
-      exact (element_none (show target.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place target.root)
-        (target.projection.bind (contentIn (evalAll σ v E.st))) none (E.st.tyOf target.ref) (some w)
-        [.index x] = some (p, q) from addr)).elim
-    | some t =>
-      obtain ⟨s, fs, ls, rfl, b, mb, hb⟩ := B.runs_held (c := []) rfl _ _ hw ht
-      rw [ht] at addr
-      obtain ⟨z, e, u, _, _, _, _, hd, hu', _, eq, _, ⟨_, _, walk⟩, _⟩ := element_at (show
-        target.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place target.root)
-          (target.projection.bind (contentIn (evalAll σ v E.st))) (some (.range s fs ls))
-          (E.st.tyOf target.ref) (some w) [.index x] = some (p, q) from addr)
-      simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
-      rw [← walk.1, List.append_nil] at eq
-      subst q
-      obtain ⟨d, hd', ed⟩ := Option.map_eq_some_iff.1
-        (show fs[z.toNat]?.map Sum.inl = some (Sum.inl e) from hd)
-      cases ed
-      have sep := List.all_eq_true.1 (List.all_eq_true.1 all a ma) b mb
-      unfold RangeSource.contents at read ⊢
-      have len : derefStep (.range r es ks) .len = some (.inr es.length) := rfl
-      simp only [Option.bind_eq_bind, Option.bind_some, len] at read ⊢
-      obtain ⟨paths, hp, result⟩ := Option.bind_eq_some_iff.1 read
-      refine Option.bind_eq_some_iff.2 ⟨paths, hp, ?_⟩
-      have same : paths.map (fun t => w.at? t) = paths.map (fun t => post.at? t) := by
-        refine List.map_congr_left fun t mem => ?_
-        obtain ⟨i, _, hi⟩ := mapM_mem hp t mem
-        cases he : es[i]? with
-        | none => simp [derefStep, he] at hi
-        | some f =>
-          simp only [derefStep, he, Option.map_some] at hi
-          obtain ⟨ne, left, right⟩ := beside_slots plain other root sep ha hb he hd' hi hu'
-          cases u with
-          | nil => exact (ne rfl).elim
-          | cons k tail => exact ((setAt_reads _ _ _ _ _ (writeAt_some (write ne)).2).2 t left right).symm
-      rw [same]
-      exact result
+    obtain ⟨s, fs, ls, rfl, b, mb, hb⟩ := B.runs_held (c := []) rfl _ _ hw ht
+    rw [ht] at addr
+    obtain ⟨z, e, u, _, _, hz, _, hd, hu', _, eq, _, ⟨_, _, walk⟩, _⟩ := element_at (show
+      target.elementAddress σ (contentIndex (evalAll σ v E.st)) (v.place target.root)
+        (target.projection.bind (contentIn (evalAll σ v E.st))) (some (.range s fs ls))
+        (E.st.tyOf target.ref) (some w) [.index x] = some (p, q) from addr)
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
+    rw [← walk.1, List.append_nil] at eq
+    subst q
+    obtain ⟨d, hd', ed⟩ := Option.map_eq_some_iff.1
+      (show fs[z.toNat]?.map Sum.inl = some (Sum.inl e) from hd)
+    cases ed
+    have sep := List.all_eq_true.1 (List.all_eq_true.1 all a ma) b mb
+    have disjoint : u ≠ [] ∧ ¬ u <+: t ∧ ¬ t <+: u := by
+      rcases Bool.or_eq_true_iff.1 sep with sep | test
+      · exact beside_slots plain other root sep ha hb he hd' hi hu'
+      obtain ⟨both, skip⟩ := Bool.and_eq_true_iff.1 test
+      obtain ⟨ra, rb, pa, pb, same, wa, wb, _⟩ := of_decide_eq_true both
+      obtain ⟨j, lit, diff⟩ := (Option.any_eq_true _ _).1 skip
+      have ix := Growing.LitIn.index B.wf v (Growing.litIndex_in E.st) _ _ lit
+      rw [hz] at ix
+      cases ix
+      obtain ⟨_, ty, _, _, _, _, hty, _⟩ := ha _ _ he
+      obtain ⟨m, mt, first, _⟩ := run_slot plain ra pa ha he hi hty
+      rw [same] at hty
+      obtain ⟨n, nu, second, _⟩ := run_slot other (rb.trans root) pb hb hd' hu' hty
+      have ne : m ≠ n := by
+        rw [first wa, second wb]
+        simpa using diff
+      rw [mt, nu]
+      refine ⟨by simp, fun pre => ne ?_, fun pre => ne ?_⟩
+      · simpa using (pre.eq_of_length (by simp)).symm
+      · simpa using pre.eq_of_length (by simp)
+    obtain ⟨ne, left, right⟩ := disjoint
+    cases u with
+    | nil => exact (ne rfl).elim
+    | cons k tail => exact (setAt_reads _ _ _ _ _ (writeAt_some (write ne)).2).2 t left right
 
-private theorem Base.projection_base (B : Base E v entry now hist) (src : RangeSource) (sel : Owned) :
-    ∀ fuel ver, src.contents (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
-      (contentIn (evalAll σ v E.st) src.ref) (contentValue (evalAll σ v E.st) ver) = some sel →
-    src.contents (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
-      (contentIn (evalAll σ v E.st) src.ref)
-      (contentValue (evalAll σ v E.st) (E.projectionBase src fuel ver)) = some sel
-  | 0, _, read => read
-  | fuel + 1, ver, read => by
+private theorem Base.projection_base (B : Base E v entry now hist) (src : RangeSource) (i : Nat) :
+    ∀ fuel ver post, contentValue (evalAll σ v E.st) ver = some post →
+    ∃ prior, contentValue (evalAll σ v E.st) (E.projectionBase src (some i) fuel ver) = some prior ∧
+      ∀ r es ks f t, contentIn (evalAll σ v E.st) src.ref = some (.range r es ks) →
+        es[i]? = some f →
+        src.versionPath (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st))) f = some t →
+        post.at? t = prior.at? t
+  | 0, _, post, hp => ⟨post, hp, by intros; rfl⟩
+  | fuel + 1, ver, post, postEq => by
     rw [Env.projectionBase]
     split
     · next nm chosen other tv hv =>
@@ -899,41 +905,34 @@ private theorem Base.projection_base (B : Base E v entry now hist) (src : RangeS
       · next nm' old target x y tc hc =>
         split
         · next apart =>
-          apply B.projection_base src sel fuel old
-          cases postEq : contentValue (evalAll σ v E.st) ver with
-          | none =>
-            rw [postEq] at read
-            cases cap : contentIn (evalAll σ v E.st) src.ref with
-            | none => rw [cap] at read; cases read
-            | some c => cases c <;> rw [cap] at read <;> cases read
-          | some post =>
-            rw [postEq] at read
-            obtain ⟨mv, rfl⟩ := node?_mem hv
-            obtain ⟨mc, rfl⟩ := node?_mem hc
-            have hpost : contentIn (evalAll σ v E.st) nm' = some (.owned post) := B.ver_content mv postEq
-            have write := B.ver_content mc (Growing.contentValue_of hpost)
-            simp only [nodeContent] at write
-            obtain ⟨_, write⟩ := of_ite_some write
-            obtain ⟨w, hw, write⟩ := rel_bind_some write
-            obtain ⟨⟨p, q⟩, addr, write⟩ := rel_bind_some write
-            rw [hw]
-            refine B.beside_contents (put := contentValue (evalAll σ v E.st) y) apart addr (fun ne => ?_) read
-            cases q with
-            | nil => exact (ne rfl).elim
-            | cons i rest =>
-              obtain ⟨post', set, eq⟩ := rel_map_some (show
-                (w.writeAt (i :: rest) (contentValue (evalAll σ v E.st) y)).map Held.owned = some (.owned post) from write)
-              cases eq
-              exact set
-        · exact read
-      · exact read
-    · exact read
+          obtain ⟨mv, rfl⟩ := node?_mem hv
+          obtain ⟨mc, rfl⟩ := node?_mem hc
+          have hpost : contentIn (evalAll σ v E.st) nm' = some (.owned post) := B.ver_content mv postEq
+          have write := B.ver_content mc (Growing.contentValue_of hpost)
+          simp only [nodeContent] at write
+          obtain ⟨_, write⟩ := of_ite_some write
+          obtain ⟨w, hw, write⟩ := rel_bind_some write
+          obtain ⟨⟨p, q⟩, addr, write⟩ := rel_bind_some write
+          obtain ⟨prior, found, keep⟩ := B.projection_base src i fuel old w hw
+          refine ⟨prior, found, fun r es ks f t cap at_ path => ?_⟩
+          refine Eq.trans (B.beside_element (put := contentValue (evalAll σ v E.st) y)
+            apart addr (fun ne => ?_) cap at_ path) (keep r es ks f t cap at_ path)
+          cases q with
+          | nil => exact (ne rfl).elim
+          | cons i rest =>
+            obtain ⟨post', set, eq⟩ := rel_map_some (show
+              (w.writeAt (i :: rest) (contentValue (evalAll σ v E.st) y)).map Held.owned = some (.owned post) from write)
+            cases eq
+            exact set
+        · exact ⟨post, postEq, by intros; rfl⟩
+      · exact ⟨post, postEq, by intros; rfl⟩
+    · exact ⟨post, postEq, by intros; rfl⟩
 
 theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     {name ver : String} {src : RangeSource} {ty : σ.Ty}
     (hn : (⟨name, .val (.projection ver src), ty⟩ : SNode σ) ∈ E.st.nodes)
-    {ls : List Lit} (h : projectionFacts E name (E.projectionBase src E.st.nodes.length ver) src ty = .ok ls) : ∀ l ∈ ls, l.holds J := by
+    {ls : List Lit} (h : projectionFacts E name ver src ty = .ok ls) : ∀ l ∈ ls, l.holds J := by
   intro l hl
   unfold projectionFacts at h
   split at h <;> try (cases h; cases hl)
@@ -945,7 +944,7 @@ theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
   split at h
   case isFalse => cases h; cases hl
   next test =>
-  obtain ⟨root, ref, parent, element, same⟩ := test
+  obtain ⟨verified, root, ref, parent, element, same⟩ := test
   obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 element
   have ht := B.laws.same_ty _ _ same
   subst ty
@@ -981,18 +980,19 @@ theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
     simp only [nodeContent] at read
     obtain ⟨sel', read, eq⟩ := rel_map_some read
     cases eq
-    have read := B.projection_base src _ E.st.nodes.length ver read
-    cases postEq : contentValue (evalAll σ v E.st) (E.projectionBase src E.st.nodes.length ver) with
+    cases postEq : contentValue (evalAll σ v E.st) ver with
     | none =>
       rw [postEq] at read
       cases cap : contentIn (evalAll σ v E.st) src.ref with
       | none => rw [cap] at read; cases read
       | some c => cases c <;> rw [cap] at read <;> cases read
-    | some post =>
+    | some current =>
       rw [postEq] at read
+      obtain ⟨post, earlier, keep⟩ := B.projection_base src z.toNat E.st.nodes.length ver current postEq
+      rw [verified] at earlier
       obtain ⟨mv, rfl⟩ := node?_mem hv
       obtain ⟨mc, rfl⟩ := node?_mem hc
-      have hpost : contentIn (evalAll σ v E.st) nm' = some (.owned post) := B.ver_content mv postEq
+      have hpost : contentIn (evalAll σ v E.st) nm' = some (.owned post) := B.ver_content mv earlier
       have write := B.ver_content mc (Growing.contentValue_of hpost)
       simp only [nodeContent] at write
       obtain ⟨_, write⟩ := of_ite_some write
@@ -1014,9 +1014,9 @@ theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
         simp only at root ref parent
         subst_vars
         rfl
-      rw [sameSrc] at read
+      rw [sameSrc] at read keep
       have ix := Growing.LitIn.index B.wf v (Growing.litIndex_in E.st) _ _ hz
-      obtain ⟨pos, ps, rfl, bound, part⟩ := projected_write ix addr written read
+      obtain ⟨pos, ps, rfl, bound, part⟩ := projected_write ix addr written keep read
       obtain ⟨hel, _, _, slots⟩ := B.laws.projection_slots arr el he
       have slot := slots ps z
       rw [ite_eq_left ⟨pos, bound⟩] at slot

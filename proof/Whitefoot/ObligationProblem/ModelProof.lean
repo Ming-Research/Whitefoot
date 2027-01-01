@@ -3949,6 +3949,7 @@ def RunHeld (E : Env σ) (v : SValuation) (u : RunAt) (es : List Place) : Prop :
     afterPath σ (contentIndex (evalAll σ v E.st)) ty u.path qp = some (cty, σ.slotsPath cty ++ [m]) ∧
     (∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
       Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st))) ∧
+    (u.whole = true → m = i) ∧
     (u.path = [] ∨ ∃ w q, contentValue (evalAll σ v E.st) u.ver = some w ∧
       walkPath σ (contentIndex (evalAll σ v E.st)) w ty u.path = some (q, cty) ∧ qp = q ++ (σ.slotsPath cty ++ [m]))
 
@@ -4134,7 +4135,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
             · cases h5
           · cases h5
         have whole : t.capture.isRun = true → t.projection = none →
-            [(⟨t.root, t.ver, t.path, none⟩ : RunAt)] ∈ uss →
+            [(⟨t.root, t.ver, t.path, none, false⟩ : RunAt)] ∈ uss →
             (∀ b es ks, t.fits σ v (evalAll σ v E.st) E.st.tyOf (.range b es ks) =
               es.all fun p => (t.slotAt σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
                 (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome &&
@@ -4150,7 +4151,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
           obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj hm'
           rw [hb, ht'] at hl
           exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, (fun s hs => by
-            cases (show (none : Option (ZBound × ZBound)) = some s from hs)), led_spec B.laws hproj hl hafter⟩
+            cases (show (none : Option (ZBound × ZBound)) = some s from hs)), (by intro bad; cases bad), led_spec B.laws hproj hl hafter⟩
         split at h2
         · next mode l u hcapt hproj =>
           cases h2
@@ -4169,7 +4170,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
             obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj h10.symm
             obtain ⟨h11, h12⟩ := offsets_at hm'
             rw [hb, ht'] at hl
-            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_, led_spec B.laws hproj hl hafter⟩
+            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_, (by intro bad; cases bad), led_spec B.laws hproj hl hafter⟩
             obtain rfl := Option.some.inj hs
             exact B.interval_span hlo hu h6 h7 h11 h12
           · cases hf
@@ -4190,8 +4191,8 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
               split at hp
               · next hi =>
                 rw [List.getElem?_drop] at hp
-                obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13, hlead⟩ := hheld _ p hp
-                refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_, hlead⟩
+                obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13, _, hlead⟩ := hheld _ p hp
+                refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_, (by intro bad; cases bad), hlead⟩
                 obtain ⟨⟨lo, top⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
                 have h13 := (h13 _ hspan).1
                 dsimp only at h13
@@ -4240,7 +4241,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
               obtain ⟨m, hm', rfl⟩ := Option.map_eq_some_iff.1 hx
               obtain ⟨h11, h12⟩ := offsets_at hm'
               cases he1
-              refine ⟨b0, tt, q ++ [Layout.slots, m], el, m, hb, htt, ?_, ?_, fun s hs => ?_, .inr ⟨w, q, hcon, hw, by simp [hslots]⟩⟩
+              refine ⟨b0, tt, q ++ [Layout.slots, m], el, m, hb, htt, ?_, ?_, fun s hs => ?_, (by intro bad; cases bad), .inr ⟨w, q, hcon, hw, by simp [hslots]⟩⟩
               · show (⟨b0.root, b0.path ++ q ++ [Layout.slots, m]⟩ : Place) = _
                 rw [List.append_assoc]
               · rw [hafter, hslots]
@@ -4264,7 +4265,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
             obtain ⟨m, hm', eq⟩ := Option.map_eq_some_iff.1 atSlot.symm
             obtain ⟨b0, tt, qp, cty, hb, ht, rfl, after⟩ := slotAt_spec hproj eq.symm
             rw [hb, ht] at hl
-            refine ⟨b0, tt, qp, cty, m, hb, ht, rfl, after, fun s hs => ?_, led_spec B.laws hproj hl after⟩
+            refine ⟨b0, tt, qp, cty, m, hb, ht, rfl, after, fun s hs => ?_, (by intro bad; cases bad), led_spec B.laws hproj hl after⟩
             change (if pages then E.pageSpan t k else none) = some s at hs
             split at hs
             case isFalse => cases hs
@@ -4285,10 +4286,23 @@ theorem Base.runs_held (B : Base E v entry now hist) {pages : Bool} {c : Cond} (
               · rw [eqm, Nat.add_comm i]; rfl
               · exact Int.ofNat_lt.2 (Nat.lt_of_lt_of_le lt (Nat.add_le_add_left bound _))
           · cases hf
-        · next i hcapt hproj =>
-          cases h2
-          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
         · next hcapt hproj =>
+          cases h2
+          obtain ⟨b, es, ks, he, hf⟩ := key ((congrArg Capture.isRun hcapt).trans rfl)
+          refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, ?_⟩
+          intro i p hp
+          simp only [RefTarget.fits, hcapt] at hf
+          obtain ⟨data, all⟩ := Bool.and_eq_true_iff.1 hf
+          have hl := List.all_eq_true.1 all p (List.mem_of_getElem? hp)
+          have atSlot := congrArg (fun xs => xs[i]?) (of_decide_eq_true data)
+          simp only [List.getElem?_map, hp, Option.map_some] at atSlot
+          obtain ⟨m, hm', eq⟩ := Option.map_eq_some_iff.1 atSlot.symm
+          obtain ⟨b0, tt, qp, cty, hb, ht, rfl, after⟩ := slotAt_spec hproj eq.symm
+          rw [hb, ht] at hl
+          exact ⟨b0, tt, qp, cty, m, hb, ht, rfl, after, (fun s hs => by
+            cases (show (none : Option (ZBound × ZBound)) = some s from hs)),
+            fun _ => (offsets_at hm').1, led_spec B.laws hproj hl after⟩
+        · next i hcapt hproj =>
           cases h2
           exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
         · cases h2
@@ -4348,7 +4362,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
                 (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ r) := by
         intro es u hu hheld i p r hp hoff hr
-        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan, hled⟩ := hheld i p hp
+        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan, _, hled⟩ := hheld i p hp
         have h1 := List.all_eq_true.1 hall u hu
         rw [Bool.and_eq_true, beq_iff_eq] at h1
         have hty' := named_ty B.laws h1.2
@@ -5306,7 +5320,7 @@ theorem Base.element_changed (B : Base E v entry now hist) {n : SNode σ} (hn : 
       refine B.place_changed hn hwrite hsrc.1.1 (fun {cap} hcap {p} hp s hs => ?_) hw
       obtain ⟨e, he, es, i, p0, r, ks, el, child, t, hheld, hp0, hi, hel, hwalk, rfl⟩ := B.elements_held hc _ _ hus hcap
       cases List.mem_singleton.1 (show p ∈ [(⟨p0.root, p0.path ++ r⟩ : Place)] from hp)
-      obtain ⟨b, ty, qp, cty, m, hb, hty, rfl, hafter, hspan, hled⟩ := hheld i p0 hp0
+      obtain ⟨b, ty, qp, cty, m, hb, hty, rfl, hafter, hspan, _, hled⟩ := hheld i p0 hp0
       have h1 := List.all_eq_true.1 hall e he
       rw [Bool.and_eq_true, beq_iff_eq] at h1
       have hty' := named_ty B.laws h1.2

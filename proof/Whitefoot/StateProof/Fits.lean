@@ -352,7 +352,9 @@ def SelectedRun (σ : StateSetting) (memo : List (String × Option Held)) (b : P
       0 ≤ z ∧ σ.slotsPath ty = [Layout.slots] ∧ es.length ≤ tc.pageSize ty ∧
       es = (offsets (z.toNat * tc.pageSize ty) (z.toNat * tc.pageSize ty + es.length)).map
         fun j => b.below [Layout.slots, j]
-  | .segment _, _, es | .all, _, es => σ.slotsPath ty = [Layout.slots] ∧
+  | .all, _, es => σ.slotsPath ty = [Layout.slots] ∧
+      es = (offsets 0 es.length).map fun j => b.below [Layout.slots, j]
+  | .segment _, _, es => σ.slotsPath ty = [Layout.slots] ∧
       ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k]
   | _, _, _ => False
 
@@ -489,14 +491,16 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | all =>
     simp only [selectorPlaces] at hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
-    have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
-      refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))) (hval rfl), ?_⟩
-      simp only [selStep] at hsel
-      obtain ⟨⟨_, _, _⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
-      simp only [Sel.elems.injEq] at he
-      obtain ⟨_, rfl⟩ := he
-      exact slotPlaces_slots
-    exact hres
+    refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))) (hval rfl), ?_⟩
+    simp only [selStep] at hsel
+    obtain ⟨⟨_, hd, cp⟩, _, he⟩ := Option.map_eq_some_iff.1 hsel
+    simp only [Sel.elems.injEq] at he
+    obtain ⟨_, rfl⟩ := he
+    have size : (slotPlaces (tc.subscript ty) b hd cp (offsets 0 cp)).length = cp := by
+      simp [slotPlaces, offsets]
+    rw [size]
+    exact List.map_congr_left fun j _ => congrArg (fun k => b.below (Layout.slotPath k))
+      (hl.descriptor_slots tc ty hcells (.inr (of_guard_some hg)) hd cp j)
   | plain => cases hsel
   | formal _ => cases hsel
   | saved _ => cases hsel
@@ -666,7 +670,15 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 hm
       exact hled rfl [Layout.slots, j]
   | segment i => rw [hcap] at hrun hall; exact hall rfl hrun
-  | all => rw [hcap] at hrun hall; exact hall rfl hrun
+  | all =>
+    rw [hcap] at hrun hslot hled
+    obtain ⟨slots, shape⟩ := hrun
+    refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ?_, List.all_eq_true.2 fun p hm => ?_⟩
+    · conv => lhs; rw [shape, List.map_map]
+      exact List.map_congr_left fun j _ => hslot rfl slots j
+    · rw [shape] at hm
+      obtain ⟨j, _, rfl⟩ := List.mem_map.1 hm
+      exact hled rfl [Layout.slots, j]
   | plain => rfl
   | formal _ => rfl
   | saved _ => rw [hcap] at hrun; exact hrun.elim

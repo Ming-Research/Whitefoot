@@ -2169,6 +2169,7 @@ structure RunAt where
   ver : String
   path : SPath
   span : Option (ZBound × ZBound)
+  whole : Bool := false
 
 /-- Whether a target's condition has no input another than the one the condition
 `c` has of the same join. -/
@@ -2217,14 +2218,16 @@ def Env.runsOf (E : Env σ) (pages : Bool) (c : Cond) : Nat → String → Optio
           some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
         | .interval _ l h (some r), none =>
           match E.runsOf pages c n r with
-          | some us => some (us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
+          | some us => some (us.map fun (u : RunAt) => { u with whole := false, span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
           | none => (E.basesOf c n r).bind fun bs => bs.mapM fun (b : RefTarget) =>
               if ((E.st.tyOf b.ver).bind fun ty => pathTy σ ty b.path).any fun ty => σ.slotsPath ty == [Layout.slots] then
                 some { root := b.root, ver := b.ver, path := b.path, span := some ({ names := [l] }, { names := [h] }) }
               else none
         | .page i, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := if pages then E.pageSpan t i else none }]
-        | .segment _, none | .all, none =>
+        | .all, none =>
+          some [{ root := t.root, ver := t.ver, path := t.path, span := none, whole := true }]
+        | .segment _, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
@@ -2743,35 +2746,42 @@ def separatedRuns (root : String) (a b : RunAt) : Bool :=
       a.ver = b.ver ∧ (h.atMost i = true ∨ j.atMost l = true))
   | _, _ => false
 
-def Env.besideRun (E : Env σ) (src target : RangeSource) : Bool :=
+/-- Two captures of all elements of one version have the same relative
+offsets. In that case skip a write only for a different offset. -/
+def Env.besideRun (E : Env σ) (src target : RangeSource) (x : String) (at_ : Option Nat) : Bool :=
   match E.runsOf true [] E.st.nodes.length src.ref, E.runsOf true [] E.st.nodes.length target.ref with
   | some us, some ws =>
     decide (src.projection = none ∧ target.projection = none ∧ src.root = target.root) &&
-      us.all fun a => ws.all (separatedRuns src.root a)
+      us.all fun a => ws.all fun b => separatedRuns src.root a b ||
+        (decide (a.root = src.root ∧ b.root = src.root ∧ a.path = [] ∧ b.path = [] ∧
+          a.ver = b.ver ∧ a.whole = true ∧ b.whole = true ∧ src.ref ≠ target.ref) &&
+          (E.st.litIndex x).any fun z => at_ != some z.toNat)
   | _, _ => false
 
-/-- The version before intervening assignments through disjoint runs. -/
-def Env.projectionBase (E : Env σ) (src : RangeSource) : Nat → String → String
+/-- Find a candidate write, then check the intervening assignments at
+the candidate's own offset before reporting any equality. -/
+def Env.projectionBase (E : Env σ) (src : RangeSource) (at_ : Option Nat) : Nat → String → String
   | 0, ver => ver
   | fuel + 1, ver =>
     match E.st.node? ver with
     | some ⟨_, .ver (.cond [] none chosen _), _⟩ =>
       match E.st.node? chosen with
-      | some ⟨_, .ver (.slots old target [.index _] (.value _)), _⟩ =>
-        if E.besideRun src target then E.projectionBase src fuel old else ver
+      | some ⟨_, .ver (.slots old target [.index x] (.value _)), _⟩ =>
+        if E.besideRun src target x at_ then E.projectionBase src at_ fuel old else ver
       | _ => ver
     | _ => ver
 
 /-- A whole-element assignment observed through the capture used to
 write it. Its locations constrain the write, not the order of the run. -/
 def projectionFacts (E : Env σ) (name ver : String) (src : RangeSource) (ty : σ.Ty) : Tr σ (List Lit) :=
-  match E.st.node? ver with
+  match E.st.node? (E.projectionBase src none E.st.nodes.length ver) with
   | some ⟨_, .ver (.cond [] none chosen _), _⟩ =>
     match E.st.node? chosen with
     | some ⟨_, .ver (.slots _ target [.index x] (.value y)), _⟩ =>
       match E.st.litIndex x, (E.st.tyOf src.ref).bind σ.referent with
       | some z, some arr =>
-        if src.root = target.root ∧ src.ref = target.ref ∧ src.projection = target.projection ∧
+        if E.projectionBase src (some z.toNat) E.st.nodes.length ver = E.projectionBase src none E.st.nodes.length ver ∧
+            src.root = target.root ∧ src.ref = target.ref ∧ src.projection = target.projection ∧
             (σ.element arr).isSome = true ∧ σ.sameTy ty (σ.projectionTy arr) = true then do
           let r ← E.ver (.node name)
           let t ← E.ver (.node y)
@@ -2808,7 +2818,7 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let a ← E.endAt {} v [] .tag
       return [.eq (Affine.var a - Affine.ofConst (tag : Int))]
     else .ok []
-  | .val (.projection ver src) => projectionFacts E n.name (E.projectionBase src E.st.nodes.length ver) src n.ty
+  | .val (.projection ver src) => projectionFacts E n.name ver src n.ty
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
