@@ -302,4 +302,23 @@ theorem Turn.memberAdvance {Q : Type} {J : Judges Q} {V : Views Q} {den : Denote
   · exact ordinary
   · exact RowOutcome.ordinary (.inr ret) plain
 
+/-- Locate the obstruction to ordinary monotonicity on the given
+prefix. The alternative identifies an executed deciding return, not
+merely the presence of guard code in a body. -/
+theorem prefixCases {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (rows : RowsStayLocalIn c env last) (sites : SitesFaithfulIn c J V den env last)
+    (choice : PermittedChoice J V env) (live : last.ended = none) :
+    Preserves c env last ∨
+    ∃ m n st, Turn c env last m n st ∧ st.mode = .run ∧ st.pending = [] ∧
+      Decides c env last m n st ∧ ¬ Advance c env last m n st.id := by
+  by_cases exception : ∃ m n st, Turn c env last m n st ∧ st.mode = .run ∧ st.pending = [] ∧
+      Decides c env last m n st ∧ ¬ Advance c env last m n st.id
+  · exact .inr exception
+  left
+  apply preservesOfRows rows live
+  intro m n t turn mode pending run
+  rcases turn.row rows sites choice (controls c env live) mode pending run with ordinary | ret
+  · exact ordinary
+  · exact Classical.byContradiction fun bad => exception ⟨m, n, t, turn, mode, pending, ret, bad⟩
+
 end Kernel.Lineage
