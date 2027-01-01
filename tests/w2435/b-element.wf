@@ -1,0 +1,20 @@
+fn one(rows: &Slots<u64, 4>, other: &Slots<u64, 4>, i: u64, lo: u64, hi: u64) -> result: u64 reads(other[i]), writes(rows[lo..hi]) contract {
+  requires lo <= hi;
+  requires hi <= rows^.len;
+  requires i < other^.len;
+} {
+  fill(part: &rows^[lo..hi]);
+  let first = other^[i];
+  return first;
+}
+
+fn fill(part: &[u64]) -> result: unit writes(part) {
+  for (k in 0_u64..part^.len) {
+    set part^[k] = 9_u64;
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
