@@ -223,12 +223,18 @@ def RunOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (
     ∃ ref t u, (sp).exprTy f pos (borrowOf formed) = some ref ∧ (σ).referent ref = some t ∧
       PathCells r t path u ∧ StorageAnswer r bt f pos ak u
 
-def PlaceOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
+def PathOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
   match placeParts f pos q with
   | some (key,held,path) =>
     ∃ a t, (key,some a) ∈ bindingTypes src p sp f ∧ @startTy σ (some a) held = some t ∧
       ∃ u, PathCells r t path u ∧ StorageAnswer r bt f pos ak u
   | none => RunOrigin r bt f pos ak q
+
+def PlaceOrigin (bt : BodyTypes Ty) (f : SourceFn) (pos : SPos) (ak : List Tree) (q : Tree) : Prop :=
+  match entriesBorrow? ((p).key src) q with
+  | some _ => ∃ ref t, (sp).exprTy f pos (borrowOf q) = some ref ∧
+      (σ).referent ref = some t ∧ StorageAnswer r bt f pos ak t
+  | none => PathOrigin r bt f pos ak q
 
 /-- A concrete source of the infix information. The syntax and body
 witness identifies the original judgment and the left operand. -/
@@ -334,21 +340,22 @@ local notation "sp" => r.params
 local notation "roots" => rootFor r.built r.outer p I
 local notation "pg" => pageOf I
 
-theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
+theorem originAnswer
     {bt : BodyTypes Ty} {f : SourceFn} {pos : SPos} {ak : List Tree} {q : Tree} {t : Option MT}
     (bindings : BindingSources r f bt) (origin : PlaceOrigin r bt f pos ak q)
     (eq : sourcePlaceTy p sp src (roots f) pg f pos q = some t) :
     t.isSome = true ∧ atomAnswer r bt f pos ak = t := by
-  have miss : entriesBorrow? ((p).key src) q = none := by
-    obtain ⟨tc,h⟩ := releases read
-    rw [h]
-    unfold entriesBorrow?
-    cases placedLast? q with
-    | none => rfl
-    | some x => rcases x with ⟨_,_,_⟩; rfl
+  unfold PlaceOrigin at origin
+  split at origin
+  · rename_i pair hit
+    obtain ⟨ref,u,ty,target,atom⟩ := origin
+    erw [sourcePlaceTy_entries hit,ty,Option.bind_some,target] at eq
+    cases eq
+    exact ⟨rfl,atom.answer r⟩
+  rename_i miss
   erw [sourcePlaceTy_plain miss] at eq
   unfold selectedTy at eq
-  unfold PlaceOrigin at origin
+  unfold PathOrigin at origin
   split at eq
   · rename_i key held path parts
     try rw [parts] at origin
@@ -447,7 +454,7 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
     simp only [expressionType,shape,lit]
     exact ⟨literalAnswer lit,rfl⟩
   · rename_i tok q shape
-    have a := originAnswer r read h.bindings (h.moves x hx tok q shape) eq
+    have a := originAnswer r h.bindings (h.moves x hx tok q shape) eq
     rw [actual]
     unfold atomAnswer at a
     simp only [expressionType,shape]
@@ -474,7 +481,7 @@ theorem SourceForms.localTypes {g : Given} {program : SourceProgram} (read : rea
       cases eq; exact ⟨rfl,atom.answer r⟩
     · rename_i no
       rw [ite_eq_right no] at atom
-      exact originAnswer r read h.bindings atom eq
+      exact originAnswer r h.bindings atom eq
   · contradiction
 
 end Kernel.ReadProgram.Laws

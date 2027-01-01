@@ -68,8 +68,8 @@ theorem bracket {g : Given} {program : SourceProgram} (read : readParallel g pro
       exact choose t (by simpa [h] using ok) got elem
 
 
-theorem noKey {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
-    (s : Tree) : (p).key src s = none := by
+theorem keyCell {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
+    (s : Tree) : (p).key src s = (indexedStep r s).bind StepRead.key := by
   obtain ⟨tc,h⟩ := releases read
   rw [h]; rfl
 
@@ -234,6 +234,9 @@ inductive PrefixCell (t : Ty) (s : Tree) : Prop
       (cell : indexedStep r s = some (stepRead (I).cells bt t s))
       (elem : (I).cells.segmented t = false → (I).cells.elem t ≠ none →
         ∃ el, (I).element (.owned t) = some el)
+  | map (k : KeyOffset) (shape : ∃ a n ks rest, s.kids = .leaf a :: .node n ks :: rest)
+      (cell : indexedStep r s = some { key := some k })
+      (keyed : (I).cells.keyed t = true) (entry : ∃ e, (I).cells.elem t = some e)
 
 theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     (laws : SlotBounds r.input) {t : Ty} {s : Tree} (cell : PrefixCell r t s) (last : Bool) :
@@ -259,7 +262,21 @@ theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel
     have sub := bracket r read laws found elem shape
     obtain ⟨a,n,ks,rest,h⟩ := shape
     simp only [StepSelects,h]
-    exact ⟨sub,fun _ e => by rw [noKey r read] at e; contradiction⟩
+    refine ⟨sub,fun _ e => ?_⟩
+    rw [keyCell r read,found,Option.bind_some] at e
+    simp only [stepRead,h] at e
+    split at e <;> first | contradiction | split at e <;> contradiction
+  | map k shape found keyed entry =>
+    obtain ⟨a,n,ks,rest,h⟩ := shape
+    obtain ⟨el,elem⟩ := entry
+    simp only [StepSelects,h]
+    have noSlot : (p).subscript src s = none :=
+      (stepCells r read s).2.1.trans (by rw [found]; rfl)
+    refine ⟨fun _ e => by rw [noSlot] at e; contradiction, fun _ _ => ⟨?_,?_,noSlot⟩⟩
+    · change (if (I).cells.keyed t then ((I).cells.elem t).map MT.owned else none).isSome = true
+      rw [keyed,if_pos rfl,elem]; rfl
+    · change (I).element (.owned t) = none
+      simp [ChapterInput.element,keyed]
 
 /- Prefix types read in sequence. A page count consumes two tokens,
 a page index consumes two steps. After a range the reader sees a run
@@ -287,10 +304,12 @@ inductive SliceRun : Ty → List Tree → Prop
       (cell : indexedStep r s = some { measure := some .elements }) : SliceRun t [s]
   | range {t s a n ks more rest} (shape : s.kids = .leaf a :: .node n ks :: more)
       (empty : (indexedStep r s).bind StepRead.subscript = none)
+      (unkeyed : (indexedStep r s).bind StepRead.key = none)
       (tail : hasNode s.kids "range_tail" = true)
       (next : SliceRun t rest) : SliceRun t (s :: rest)
   | element {t s a n ks more rest u} (shape : s.kids = .leaf a :: .node n ks :: more)
       (empty : (indexedStep r s).bind StepRead.subscript = none)
+      (unkeyed : (indexedStep r s).bind StepRead.key = none)
       (tail : hasNode s.kids "range_tail" = false)
       (elem : (I).element (.owned t) = some u)
       (next : Prefixes u rest) : SliceRun t (s :: rest)
@@ -300,6 +319,7 @@ inductive PageCells : Ty → List Tree → Prop
   | sub {t s a n ks more rest} (shape : s.kids = .leaf a :: .node n ks :: more)
       (plain : hasNode s.kids "range_tail" = false)
       (cell : (indexedStep r s).bind StepRead.subscript = some ((I).cells.subscript t))
+      (unkeyed : (indexedStep r s).bind StepRead.key = none)
       (next : PageRun t rest) : PageCells t (s :: rest)
 inductive PageRun : Ty → List Tree → Prop
   | done (t) : PageRun t []
@@ -326,14 +346,15 @@ include read
 
 theorem sliceBracket {s : Tree} {a : Tok} {n : String} {ks more : List Tree}
     (shape : s.kids = .leaf a :: .node n ks :: more)
-    (empty : (indexedStep r s).bind StepRead.subscript = none) (t : MT) (last : Bool) :
+    (empty : (indexedStep r s).bind StepRead.subscript = none)
+    (unkeyed : (indexedStep r s).bind StepRead.key = none) (t : MT) (last : Bool) :
     pageStep σ t s = false ∧ StepSelects p src σ t last s := by
   constructor
   · simp only [pageStep,wildStep,shape]
     split <;> rfl
   simp only [StepSelects,shape]
   exact ⟨fun _ h => by rw [(stepCells r read s).2.1,empty] at h; contradiction,
-    fun _ h => by rw [noKey r read s] at h; contradiction⟩
+    fun _ h => by rw [keyCell r read s,unkeyed] at h; contradiction⟩
 
 mutual
 theorem prefixesSelect (laws : SlotBounds r.input) {t : MT} {xs : List Tree} (h : Prefixes r t xs) :
@@ -369,14 +390,14 @@ theorem sliceRunSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h 
     refine ⟨?_,fun _ => True.intro,fun _ ne => (ne rfl).elim⟩
     simp only [StepSelects,shape,len,(stepCells r read s).2.2,cell,Option.bind_some]
     exact ⟨absent,True.intro⟩
-  | range shape empty tail next =>
-    have plain := (sliceBracket read shape empty (.owned t) true).1
+  | range shape empty unkeyed tail next =>
+    have plain := (sliceBracket read shape empty unkeyed (.owned t) true).1
     erw [StepsSelect,ite_eq_right (by simp [plain])]
-    exact ⟨(sliceBracket read shape empty (.owned t) _).2,fun _ => sliceRunSelect laws next,fun e => (Bool.false_ne_true (e.symm.trans tail)).elim⟩
-  | element shape empty tail elem next =>
-    have plain := (sliceBracket read shape empty (.owned t) true).1
+    exact ⟨(sliceBracket read shape empty unkeyed (.owned t) _).2,fun _ => sliceRunSelect laws next,fun e => (Bool.false_ne_true (e.symm.trans tail)).elim⟩
+  | element shape empty unkeyed tail elem next =>
+    have plain := (sliceBracket read shape empty unkeyed (.owned t) true).1
     erw [StepsSelect,ite_eq_right (by simp [plain])]
-    refine ⟨(sliceBracket read shape empty (.owned t) _).2,
+    refine ⟨(sliceBracket read shape empty unkeyed (.owned t) _).2,
       fun e => (Bool.false_ne_true (tail.symm.trans e)).elim,?_⟩
     intro _ _ k kind
     simp only [wildStep,shape] at kind
@@ -394,10 +415,10 @@ theorem pageCellsSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h
     intro how e
     rw [(stepCells r read _).2.2,empty] at e
     cases e
-  | sub shape plain cell next =>
+  | sub shape plain cell unkeyed next =>
     erw [PagesSelect,shape]
     rw [shape] at plain
-    refine ⟨⟨plain,noKey r read _⟩,?_,pageRunSelect laws next⟩
+    refine ⟨⟨plain,(keyCell r read _).trans unkeyed⟩,?_,pageRunSelect laws next⟩
     intro sub got
     rw [(stepCells r read _).2.1,cell] at got
     cases got
@@ -416,12 +437,12 @@ theorem pageRunSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h :
   | range shape cell tail next =>
     erw [PageSelects,shape]
     rw [shape] at tail
-    exact ⟨⟨(stepCells r read _).2.1.trans (by rw [cell]; rfl),noKey r read _⟩,
+    exact ⟨⟨(stepCells r read _).2.1.trans (by rw [cell]; rfl),(keyCell r read _).trans (by rw [cell]; rfl)⟩,
       fun _ => pageRunSelect laws next,fun e => (Bool.false_ne_true (e.symm.trans tail)).elim⟩
   | element shape cell tail elem next =>
     erw [PageSelects,shape]
     rw [shape] at tail
-    exact ⟨⟨(stepCells r read _).2.1.trans (by rw [cell]; rfl),noKey r read _⟩,
+    exact ⟨⟨(stepCells r read _).2.1.trans (by rw [cell]; rfl),(keyCell r read _).trans (by rw [cell]; rfl)⟩,
       fun e => (Bool.false_ne_true (tail.symm.trans e)).elim,fun _ => ⟨_,elem,prefixesSelect laws next⟩⟩
 termination_by xs.length
 end
