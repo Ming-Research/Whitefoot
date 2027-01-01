@@ -8,11 +8,11 @@
 # merge base taken here is that commit itself; a ref that is not an ancestor of
 # HEAD is reduced to the one that is. An engine batch is checked at each
 # landing against the previous landing, starting at the manifest's base. A
-# merge of a main that moved must only join the two logs. A work merged by hand
-# because it conflicts is merged into the batch, so the union driver puts its
-# entry below the batch's, and only a repair may change that. Such a merge may
-# hold its one new entry below older ones when a repair of the same batch, made
-# before main is merged in, puts it on top; the batch's last log is in order.
+# merge of a main that moved must only join the two logs. When a work conflicts,
+# the union driver can put its new entry below older ones. A repair must restore
+# the order before the batch ends. The repair may follow a merge of main only
+# if main left its log unchanged and the merge preserved the batch's log.
+# If main changed its log, the repair must precede the merge.
 # The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
 # version of an entry is derived from spec/log.md (spec-version.sh). The
@@ -240,16 +240,23 @@ $added"
 
 # A merge of a main that moved adds nothing of its own to the log: main's
 # entries, checked when they landed there, come below those the batch added.
-joined() { # joined BEFORE LANDING MAIN
+joined() { # joined BEFORE LANDING MAIN ORDER
     base=$(git merge-base "$1" "$3") || fail "no merge base of $1 and $3"
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-joined.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     for commit in "$base" "$1" "$2" "$3"; do
         spec_file spec/log.md "$commit" | canonical_entries > "$tmp/$commit"
     done
-    own=$(($(wc -l < "$tmp/$1") - $(wc -l < "$tmp/$base")))
-    { head -n "$own" "$tmp/$1"; cat "$tmp/$3"; } | cmp -s - "$tmp/$2" ||
-        fail "the merge of main at $3 must keep the batch's new spec/log.md entries first and then main's log"
+    if test -e "$4"; then
+        # An unchanged log on both sides carries the outstanding order
+        # through the merge. The batch must still repair it before landing.
+        cmp -s "$tmp/$base" "$tmp/$3" && cmp -s "$tmp/$1" "$tmp/$2" ||
+            fail "a repair before the merge of main at $3 must put the new spec/log.md entries first"
+    else
+        own=$(($(wc -l < "$tmp/$1") - $(wc -l < "$tmp/$base")))
+        { head -n "$own" "$tmp/$1"; cat "$tmp/$3"; } | cmp -s - "$tmp/$2" ||
+            fail "the merge of main at $3 must keep the batch's new spec/log.md entries first and then main's log"
+    fi
     changed=$(git diff --name-only "$3" "$2" -- 'spec/kernel-spec-v*.md' | while read -r file; do
         ! git cat-file -e "$3:$file" 2>/dev/null || printf '%s\n' "$file"
     done)
@@ -634,6 +641,23 @@ self_test() {
     WHITEFOOT_LOT_MANIFEST=$batch \
         expect reject 'changes or reorders an entry' 'a repair that raises one entry and rewrites another' '' "$base"
 
+    # Main moves before the repair without touching the log.
+    quiet=$(git commit-tree 'main^{tree}' -p main -m 'main moves')
+    quiet_join=$(git commit-tree "$low^{tree}" -p "$low" -p "$quiet" -m "Merge main at $quiet")
+    quiet_batch() {
+        input=$(batch_input "$first" "$low" "$quiet_join" "$@")
+        envelope "$(printf '%s' "$input" | jq -c --arg head "$quiet" '.manifest | .works[2].head = $head')"
+    }
+    git checkout -q --detach "$quiet_join"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch) \
+        expect reject 'must put the new spec/log.md entries first' 'main cannot clear a pending repair' '' "$base"
+    fixed=$(git commit-tree "$tail^{tree}" -p "$quiet_join" -m 'raise after main')
+    git checkout -q --detach "$fixed"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch "$fixed") \
+        expect pass 'keeps every log entry' 'raise after an unchanged main log' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch "$fixed") \
+        expect pass 'keeps every log entry' 'readiness after raising across main' --require-approval "$base"
+
     # Main moves on by an amendment of its own, and the batch takes it in.
     git checkout -q --detach main
     amend 4
@@ -735,16 +759,22 @@ check_change() { # check_change MODE BASE
         return
     fi
     boundaries=$(python3 -B "$HERE/lot_manifest.py" boundaries)
+    track_order=false
+    if test "$1" = readiness && printf '%s\n' "$boundaries" | grep -q ' [^ ]* [^ ]'; then
+        track_order=true
+    fi
     orders=$(mktemp -d "${TMPDIR:-/tmp}/spec-order.XXXXXX")
     trap 'rm -rf "$orders"' EXIT
     while read -r before landing main; do
         # Each check owns and removes a scratch directory.
         if test -n "$main"; then
-            test ! -e "$orders/log" ||
-                fail "a repair before the merge of main at $main must put the new spec/log.md entries first"
-            (joined "$before" "$landing" "$main")
+            (joined "$before" "$landing" "$main" "$orders/log")
         else
             ("$1" "$before" "$landing" "$orders/log")
+            # Readiness also needs the expected order across merges of main.
+            if "$track_order"; then
+                (check "$before" "$landing" "$orders/log")
+            fi
         fi
     done <<EOF
 $boundaries

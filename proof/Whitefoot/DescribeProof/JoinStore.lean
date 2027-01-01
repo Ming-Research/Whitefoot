@@ -115,7 +115,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Use the start's row once, in the description of the machine where it ran.
 Its parameters work for every valuation admitted at the join. -/
-theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
@@ -250,7 +250,7 @@ theorem joined_row (h : DescribePremises w permits src env entryStart received)
 /-- What the child gave the caller, before the caller binds the result.
 There is no store comparison with the child's exit through a reference, and
 no write in the callee's row that can reach the caller. -/
-theorem kept (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem kept (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
@@ -266,7 +266,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (read : startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch name site = some (acts, info))
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} (child : t ∈ g.children)
-    (ends : FrameReturns R src prior t under n later k rs atEnd)
+    (ends : FrameReturns R src prior t under n later k rs atEnd) (followed : later.length + 1 < prior.length)
     (alone : under.frames = [k]) (to_ : under.resultTo = some dest) :
     let a := R.reading src made earlier s g
     let result : RootEntry (R.setting src).toRelSetting :=
@@ -310,8 +310,10 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     written := fun _ _ _ _ hw => by
       rw [InPlaceCalls.places_none refs] at hw
       cases hw
+    tabled := fun _ _ => rfl
     child := child
     ends := ends
+    followed := followed
     alone := alone
     into := to_
     atEntry := entry

@@ -1,0 +1,9 @@
+nocopy struct Token {
+  number: u64;
+}
+
+fn exchange(v: &Array<Token, 1>) -> result: unit writes(v) {
+  let t = Token(number: 0_u64);
+  swap(first: &v^[t.number], second: &t);
+  return unit;
+}

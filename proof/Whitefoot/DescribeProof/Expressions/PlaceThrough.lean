@@ -82,6 +82,7 @@ theorem formal_reaches (P : ThroughPremises R src m prior s f fn rd q written)
 /-- What the cut where a place was found has of the reference it goes through, where a
 later act uses the place and it is no number of selected entries. -/
 theorem ref_base (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (measured : MeasuredSteps (R.params src) (R.source src)) (settles : PayloadsSettled R src f rd)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : FoundCut R src m prior s f fn rd q written p at_ later T c out) (goes : at_.through = some ref)
@@ -120,7 +121,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       StepsHold (R.setting src) (offsetAt (R.setting src) T v) w t0 path := by
     intro front0 path e w t0 split0 leads0 here typed0 leads front step tail split_ r t C walk part
     have whole : at_.path = (front0 ++ front) ++ step :: tail := by rw [split0, split_, List.append_assoc]
-    refine ref_step given settles P F offsets whole (leads front r t walk)
+    refine ref_step given runTargets settles P F offsets whole (leads front r t walk)
       (owned_of_get (get_part (ownedAt_get here) part)) ?_ (prem.laws.parts _ w t0 front r t C typed0 walk part)
     rw [RootTypes.pathTy_append, leads0, Option.bind_some]
     exact Writes.walk_type walk
@@ -154,7 +155,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       have single : StepsSelected (R.params src) (R.source src) (R.setting src) ty (reachedSteps (p.kids.drop 1)) := by
         rcases selects.one with one | run
         · exact ⟨_, one ty refers⟩
-        · exact (run_holds_run wf run (through_known given P thr holds covers content type refers still
+        · exact (run_holds_run wf run (through_known given runTargets P thr holds covers content type refers still
               fun empty => ⟨rfl, ordinary empty⟩).selected).elim
       obtain ⟨_, more, _, _, row, _⟩ := says
       refine ⟨still, single.leads prem.laws measured prem.laws.count_words.slotted typed
@@ -206,7 +207,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         rw [here] at here'
         cases here'
         exact ⟨low, after, settled⟩
-  have K0 := through_known given P thr holds covers content type refers still fun empty => ⟨rfl, ordinary empty⟩
+  have K0 := through_known given runTargets P thr holds covers content type refers still fun empty => ⟨rfl, ordinary empty⟩
   have plain : at_.path = at_.path ++ [] := (List.append_nil _).symm
   exact ⟨refTy, ty, {
     type

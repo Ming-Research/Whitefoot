@@ -352,6 +352,10 @@ structure CallSite where
   and resolved path. A reference received at entry retains its caller's sets,
   which no path of this function names. -/
   selectors : List (Nat × CodePath) := []
+  /-- Places read by offset or endpoint atoms in a borrow at this call. -/
+  borrowOffsets : List (Nat × CodePath) := []
+  /-- An in-place call takes only the updated place from its first argument. -/
+  updates : Bool := false
   /-- The selected implementation when the call is judged by a formal [FN-5]. -/
   implementation : Option String := none
   deriving DecidableEq, Repr
@@ -366,6 +370,11 @@ def CallSite.withTarget (site : CallSite) (target : String) : CallSite :=
 theorem CallSite.targetName_withTarget (site : CallSite) (target : String) :
     (site.withTarget target).targetName = target := by
   by_cases h : target = site.callee <;> simp [withTarget, targetName, h]
+
+/-- The targets and evaluated offset reads of an exchange, by argument. -/
+structure ExchangeOperands where
+  targets : List (List CodePath)
+  offsets : List (Nat × CodePath)
 
 /-- What the parts that own them give of a call marked as a guaranteed
 self-tail transfer [FN-10]: whether it is the sole expression of a return
@@ -446,6 +455,8 @@ structure BodyView (T : Type) where
   /-- At each node, private occurrence names for repeated captures of an
   entry value and the corresponding formal. Only EFF-2 uses this table. -/
   aliases : List (Nat × List (String × String)) := []
+  /-- Exchanges retain their operand evaluations without becoming boundary calls. -/
+  exchanges : List (Nat × ExchangeOperands) := []
 
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=

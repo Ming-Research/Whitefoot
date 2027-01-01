@@ -202,6 +202,24 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
             have same : b = x.2 := same
             exact ⟨b, (List.of_mem_zip there).2, same ▸ atom⟩
 
+/-- A return whose expression is a self-tail transfer makes no call that goes on
+with the statement. -/
+theorem transfer_takes {c : Taking SourcePt} {caller n : String} {s e : Tree} (kind : s.prod = "return_stmt")
+    (sole : s.kids.filter (·.prod == "expr") = [e]) (transfers : Transfers c.prm c.src n e) :
+    StatementTakes c caller s := by
+  obtain ⟨ck, kids, marked, callee⟩ := transfers
+  refine ⟨fun e' at_ _ => ?_, fun other => ?_, fun other => ?_⟩
+  · obtain rfl : e' = e := by simpa using (returned_sole kind at_).symm.trans sole
+    refine ⟨fun g as call => ?_, fun t as found => ?_, fun ck' row _ _ kids' resolved => ?_⟩
+    · simp [callOf, kids, marked] at call
+    · rw [instance_unmarked found kids] at marked
+      cases marked
+    · obtain rfl : ck = ck' := by simpa using kids.symm.trans kids'
+      rw [callee] at resolved
+      cases resolved
+  · simp [kind] at other
+  · simp [kind] at other
+
 variable {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {act : ActId} {ends : Control SourcePt → Prop}
   {ed : SymEdge σ} {cl : SymCall σ}
 
@@ -269,7 +287,10 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
   · simp only [stage] at h
     rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
     · simp only [moved] at h
-      rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
+      rcases stmtEdges_sited (by exact rfl) ed h with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
+      rotate_left
+      · exact transfer_takes kind sole (tail_transfers (declared_tail made).2.2.2)
+      rcases sited.1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
       · rw [none_] at cons
         exact (still_nil cons).elim
       · exact called_takes made rfl rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
@@ -289,7 +310,10 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             simp only [hc] at eq
             subst eq
             have cons : Consumes r x.acts := cons
-            rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
+            rcases stmtEdges_sited (by exact rfl) x hx with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
+            rotate_left
+            · exact transfer_takes kind sole (tail_transfers (declared_tail made).2.2.2)
+            rcases sited.1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
             · rw [none_] at cons
               exact (still_nil cons).elim
             · exact called_takes made rfl rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons

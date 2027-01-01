@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReferenceEdges
-public import Whitefoot.ReferenceOuter
+public import Whitefoot.SelectedReferences
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -91,11 +91,13 @@ theorem Checked.facts {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {n
       .inr ⟨_, _, ih.1.reached, run, validityStep ih.1.reached run⟩⟩
 
 /-- A launch only needs the names and bases in use there. Waiting
-copies can be tracked under their own frames and with their own records. -/
+copies can be tracked under their own frames and with their own records.
+An edge may use what the induction has established of the store before it. -/
 structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop where
   entry : ∀ name, watch (Machine.start c) {} name →
     ∃ d, name.request c.code {} = some d ∧ Argument (Machine.start c).store d
   edge : ∀ {m n L s}, Followed c env m L → stepAt c env m s = some n →
+    Available m.store (needsOf c.code watch m L) →
     ∀ name, watch n (L.step c.code m s n) name →
       RowInputs c.code m n s L (needsOf c.code watch m L) name
   reference : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
@@ -130,7 +132,7 @@ theorem LocalInputs.checked (local_ : LocalInputs c env watch) (history : Follow
     Checked c env m L (needsOf c.code watch m L) := by
   induction history with
   | start => exact .start local_.initial
-  | step past run ih => exact .step ih run watch (local_.edge past run)
+  | step past run ih => exact .step ih run watch (local_.edge past run ih.facts.2.1)
 
 theorem LocalInputs.decoded (local_ : LocalInputs c env watch) (history : Followed c env m L)
     (name : Name) (seen : watch m L name) : ∃ d, name.request c.code L = some d := by
@@ -139,7 +141,7 @@ theorem LocalInputs.decoded (local_ : LocalInputs c env watch) (history : Follow
     obtain ⟨d, eq, _⟩ := local_.entry name seen
     exact ⟨d, eq⟩
   | step earlier step =>
-    obtain ⟨d, eq, _⟩ := (local_.edge earlier step name seen).1
+    obtain ⟨d, eq, _⟩ := (local_.edge earlier step (local_.checked earlier).facts.2.1 name seen).1
     exact ⟨d, eq⟩
 
 theorem required_of_request {f : Frame SourcePt} {r : String} {bases : List Place} {w : RefFlow}
@@ -226,7 +228,7 @@ theorem LocalInputs.ofListing (local_ : LocalInputs c env watch)
 
 /-- The listing that #2238 proves of a source its checks accept. -/
 theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
-    (listed : ReferenceRoots.Listings c.code) : SiteReferencesFormed c env :=
+    (listed : ReferenceRun.Listings c.code) : SiteReferencesFormed c env :=
   local_.formed (by
     intro m L history f launch s site x mem
     exact listed.launch history launch site mem)
@@ -234,11 +236,12 @@ theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
 #print axioms LocalInputs.ofListing
 #print axioms LocalInputs.ofListings
 
-theorem listedOfReader (base : SourceCodeK) (texts : ReaderTexts base.params base.source)
+theorem listedOfReader (base : SourceCodeK)
+    (accepted : ∃ ty, sourceRejections base.params base.source ty = []) (texts : ReaderTexts base.params base.source)
     {start : EntryStart} {received : start.Formed} :
     Listed ⟨siteCodeOf base, start, received⟩ env := by
   intro m L history f launch s site x mem
-  exact launchBoundIsListed base texts history launch site mem
+  exact launchBoundIsListed base accepted texts history launch site mem
 
 #print axioms listedFromInputs
 #print axioms listedOfReader

@@ -47,8 +47,18 @@ theorem opening_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
   simp only [info, Option.bind_eq_bind, Option.bind_some, unstaged, Option.pure_def] at read
   rw [scope, same] at read
   obtain ⟨ed, edge, c, called⟩ := operation_edge reads here passes
-  rcases CallEdges.symEdges_sited here.stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨five, _⟩ | ⟨_, _, _, _, rowed, _⟩ | ⟨_, _, _, stage⟩
+  have sited : f.point.phase = 5 ∨ (∃ s, CallEdges.Rowed fn f.point s0 s) ∨
+      ∃ es i second, listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = some (es, i, second) := by
+    rcases CallEdges.symEdges_sited here.stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
+      ⟨_, s, _, _, _, rowed | ⟨joined, _⟩, _⟩ | ⟨five, _⟩ | ⟨_, s, _, _, rowed, _⟩ | stage
+    · exact .inr (.inl ⟨s, rowed⟩)
+    · have phase := point.phase
+      unfold afterPartMove at phase
+      omega
+    · exact .inl five
+    · exact .inr (.inl ⟨s, rowed⟩)
+    · exact .inr (.inr stage)
+  rcases sited with five | ⟨_, rowed⟩ | ⟨_, _, _, stage⟩
   · have phase := point.phase
     unfold afterPartMove at phase
     omega
@@ -93,7 +103,7 @@ theorem ordinary_opening {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {stmt e : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

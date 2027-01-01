@@ -16,19 +16,19 @@ example : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src) :=
   guardPositions_of_reads
 
 example (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
   guards_of_reads places forms entries selections covered formed typed ways selects refs known led keys others
 
-example : StepStaysCovered → EveryDescribed HandlesRead := handlesRead_of_waiting
+example : RunsCovered → EveryDescribed HandlesRead := handlesRead_of_waiting
 
 -- The reads at one machine take the steps that led to it, and no other run.
 example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (tries : AttemptsMatch w src env start received)
     (rows : ∀ n ∈ prior, RowsStayLocalIn (R.started src start received) env n)
     (so : DescribedSoFar (R := R) src env start received m prior) : HandlesRead R src env start m prior :=
@@ -36,7 +36,7 @@ example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {rec
 
 -- #2154 has the coverage in scope and passes no separate handle premise.
 example (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :
@@ -49,7 +49,7 @@ example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {rec
     {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {fn : SourceFn} {st : Strand SourcePt} {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : SourcePt} {callers : List (Frame SourcePt)}
-    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (look : m.strand? s = some st) (mode : st.mode = .atomic o hd seen next)
     (frames : st.frames = f :: callers) (found : (R.source src).fn? f.point.fn = some fn) :

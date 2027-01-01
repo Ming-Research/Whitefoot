@@ -1,0 +1,26 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn store(target: &u64, value: u64) -> result: unit writes(target) {
+  set target^ = value;
+  return unit;
+}
+
+fn f(p: &Pair, q: &Pair) -> result: u64 writes(p.left) {
+  let k = 0_u64;
+  for (i in 0_u64..2_u64) {
+    let r = &p^.left;
+    if k > 1_u64 {
+      set r = &q^.right;
+    }
+    store(target: r, value: i);
+    set k = 1_u64;
+  }
+  return p^.left;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

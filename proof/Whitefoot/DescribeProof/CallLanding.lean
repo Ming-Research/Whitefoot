@@ -467,10 +467,13 @@ structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourceP
     l.Takes rd fuel pt.pos s c.info first
 
 /-- The edge's call is one of the statement's, and lands as the statement's
-form has it where it enters a function of the source. -/
+form has it where it enters a function of the source. A transfer's lands
+nowhere here: its result is the activation's own. -/
 def LandsAs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat) (f : SourceFn)
     (pt : SourcePt) (s : Tree) (es : List (SymEdge σ)) : Prop :=
-  ∀ ed ∈ es, ∀ c, ed.call = some c → pt.phase = 5 ∨ ∃ dc, Making prm sp src f.name s dc ∧
+  ∀ ed ∈ es, ∀ c, ed.call = some c → pt.phase = 5 ∨
+    (s.prod = "return_stmt" ∧ ∃ e dc, s.kids.filter (·.prod == "expr") = [e] ∧
+      declaredTail? prm sp src f e = some dc) ∨ ∃ dc, Making prm sp src f.name s dc ∧
     (dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ EdgeLands rd fuel f pt s l ed c)
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat} {f : SourceFn}
@@ -529,7 +532,7 @@ theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after :
   unfold mkEdge at mem
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, there, rfl⟩ := List.mem_map.1 mem
   cases is
-  refine .inr ⟨dc, made, fun enters => ?_⟩
+  refine .inr (.inr ⟨dc, made, fun enters => ?_⟩)
   obtain ⟨l, landed, next, takes⟩ := lands enters
   obtain ⟨a, at_, eq⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 there)
   refine ⟨l, landed, result, args, rfl, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
@@ -699,11 +702,15 @@ theorem stmtEdges_lands (direct : ∀ caller e, sp.formalOf caller e = none) (na
     split
     · split
       · intro ed mem c _
-        exact .inr ⟨dc, made, fun h => absurd h none_⟩
+        exact .inr (.inr ⟨dc, made, fun h => absurd h none_⟩)
       · exact as_nil
     · refine as_flat ?_
       rintro ⟨_, _⟩
       exact hCall _ _ _ _ made fun h => absurd h none_
+  have hTransfer : ∀ {e dc} (k : Nat) after, (testKind? s).getD s.prod = "return_stmt" →
+      s.kids.filter (·.prod == "expr") = [e] → declaredTail? prm sp src f e = some dc →
+      LandsAs prm sp src rd fuel f pt s (returningCall k dc after) :=
+    fun _ _ kind sole made _ _ _ _ => .inr (.inl ⟨(kind_of kind (by decide) (by decide)).1, _, _, sole, made⟩)
   have hObject : ∀ q e name holder after, LandsAs prm sp src rd fuel f pt s (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -844,6 +851,7 @@ theorem stmtEdges_lands (direct : ∀ caller e, sp.formalOf caller e = none) (na
           | exact land_returned (by assumption)
           | exact land_assigned (by assumption) (by assumption)
           | exact land_again_tested (by assumption) (by decide))
+      | exact hTransfer _ _ (by assumption) (by assumption) (by assumption)
       | exact hReturningCall _ _ _ (made_here (by call_placed)) (by assumption)
       | exact hCall _ _ _ _ (made_here (by call_placed)) fun h => absurd h (by assumption)
       | exact hWith _ _ _ _ _ (made_here (by call_placed)) (fun h => absurd h (by assumption)) fun h => absurd h (by assumption)

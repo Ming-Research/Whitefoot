@@ -109,8 +109,12 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
     have ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
         (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
         (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-        (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
-      refine ⟨?_, ?_, ?_, ?_⟩
+        (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+        (∀ entry args rel, c ≠ .tail entry args rel) := by
+      have noTail : ∀ entry args rel, c ≠ .tail entry args rel := by
+        rintro entry args rel rfl
+        exact fired
+      refine ⟨?_, ?_, ?_, ?_, noTail⟩
       · rintro entry args dest resume rfl
         obtain ⟨e', is, enters, _⟩ := fired
         obtain rfl := same is

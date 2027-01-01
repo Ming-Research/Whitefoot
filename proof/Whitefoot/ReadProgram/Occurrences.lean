@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.ReadProgram.LocalProofs
+public import Whitefoot.QuerySites
 public import Whitefoot.ReadProgram.Calls
 public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.ReadBodies.Releases
@@ -130,14 +132,51 @@ def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) 
     return .lit bits signed value
   | _ => none
 
-def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
+/-- Whether a term is of type u64, the type of every offset [TYPE-12].
+Only such a term can be compared with a position, whose value is a natural
+number. -/
+def offsetTyped {σ : StateSetting} (st : State σ) : Term → Bool
+  | .lit bits signed _ => bits == 64 && !signed
+  | .name x => ((st.names.lookup x).bind st.rootTyOf).any fun t => σ.sameTy t (σ.int 64 false)
+  | _ => false
+
+/-- The symbol of a call argument at its own site, past the captures of the
+body and the entry parameters. -/
+def argumentSymbol (part : ReadBodies.ReadBody Ty) (self : Boundary Ty RelClause) (a : Modules.AtomW) : Sym :=
+  Sym.at (part.captures.length + self.valueParams.length + a.site.start)
+
+/-- The terms of a statement's u64 arguments, by their symbols. An argument
+of another type stands for no position, so it has no term here. -/
+def argumentTerms (r : RecordBody) (part : ReadBodies.ReadBody Ty) (self : Boundary Ty RelClause)
+    {σ : StateSetting} (state : SPos → Nat → Option (State σ)) (pos : SPos) (phase : Nat) : List (Sym × Term) :=
+  match r.statement pos, state pos phase with
+  | some (i, stmt), some st =>
+    ((stmt.calls.flatMap (·.args)).filterMap fun (_, a) =>
+      ((argumentTerm st r i pos a).filter (offsetTyped st)).map fun t => (argumentSymbol part self a, t)).reverse
+  | _, _ => []
+
+theorem argumentTerms_typed {r : RecordBody} {part : ReadBodies.ReadBody Ty} {self : Boundary Ty RelClause}
+    {σ : StateSetting} {state : SPos → Nat → Option (State σ)} {pos : SPos} {phase : Nat} {k : Sym} {t : Term}
+    (mem : (k, t) ∈ argumentTerms r part self state pos phase) :
+    ∃ st, state pos phase = some st ∧ offsetTyped st t = true := by
+  unfold argumentTerms at mem
+  split at mem
+  · rename_i st _ here
+    obtain ⟨⟨_, _⟩, _, read⟩ := List.mem_filterMap.mp (List.mem_reverse.mp mem)
+    dsimp only at read
+    obtain ⟨u, kept, eq⟩ := Option.map_eq_some_iff.mp read
+    cases eq
+    exact ⟨st, here, (Option.filter_eq_some_iff.mp kept).2⟩
+  · cases mem
+
+/-- The symbols of the positions and of the captures at a point. -/
+def pointSymbols (r : RecordBody) (part : ReadBodies.ReadBody Ty)
     (self : Boundary Ty RelClause) {σ : StateSetting} (state : SPos → Nat → Option (State σ))
-    (pos : SPos) (phase : Nat) : PositionFacts := Id.run do
+    (pos : SPos) (phase : Nat) : List (String × Sym) × List (Modules.Site × Sym) := Id.run do
   let base := part.captures.length
   let defaults := (Modules.indexed self.valueParams).map fun (i, x) => (x, Sym.at (base + i))
   let mut positions : List (String × Sym) := []
   let mut captures : List (Modules.Site × Sym) := []
-  let mut terms : List (Sym × Term) := []
   let here := state pos phase
   for (k, p, ph, a) in part.captures do
     if p == pos && ph == phase then
@@ -149,30 +188,31 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
   if let some (i, stmt) := r.statement pos then
     for c in stmt.calls do
       for (_, a) in c.args do
-        let k := Sym.at (base + self.valueParams.length + a.site.start)
+        let k := argumentSymbol part self a
         captures := captures ++ [(a.site, k)]
         if let some st := here then
-          if let some t := argumentTerm st r i pos a then
-            terms := (k, t) :: terms
-            if let .name x := t then
-              if self.valueParams.contains x && st.names.lookup x == some x &&
-                  st.rootVer x == some (entryVerName x) then
-                positions := (x, k) :: positions
+          if let some (.name x) := argumentTerm st r i pos a then
+            if self.valueParams.contains x && st.names.lookup x == some x &&
+                st.rootVer x == some (entryVerName x) then
+              positions := (x, k) :: positions
   let missing := defaults.filter fun p => (positions.lookup p.1).isNone
-  return ⟨positions ++ missing, captures, terms⟩
+  return (positions ++ missing, captures)
+
+def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
+    (self : Boundary Ty RelClause) {σ : StateSetting} (state : SPos → Nat → Option (State σ))
+    (pos : SPos) (phase : Nat) : PositionFacts :=
+  let symbols := pointSymbols r part self state pos phase
+  ⟨symbols.1, symbols.2, argumentTerms r part self state pos phase⟩
+
+/-- The term of a symbol among the captured operands: a saved argument, a
+literal, or else the term its node's state gives. -/
+def captureTerm (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+    (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (k : Sym) : Option Term :=
+  facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
 
 def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
-  let term := fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
-  let base := fun p => placeTerm part.body j st p
-  match q with
-  | .ne x y => cmpObligation .ne (term x) (term y)
-  | .lt x y => cmpObligation .lt (term x) (term y)
-  | .le x y => cmpObligation .le (term x) (term y)
-  | .ltLen i p => lenObligation I.chapterSetting .lt (term i) (base p)
-  | .leLen i p => lenObligation I.chapterSetting .le (term i) (base p)
-  | .ltPageCount _ i p => pageCountObligation I.chapterSetting (term i) (base p)
-  | _ => none
+  q.translate (captureTerm I part j st facts) part.body j st
 
 structure PointInputs where
   facts : Nat → PositionFacts
@@ -183,18 +223,25 @@ def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
     RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs :=
   let prm := ps.code.base.params
   let c := srcCode prm (stateParams b o prm I) b.source
-  let states := statesOf c ObligationProblem.derives
+  let derive := localDerives b o prm I
+  let states := statesOf c derive
   let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
   let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
-  let basic := stateAnswers I heads ps.bodies.prog atNode
+  let basic := prOfStates derive heads ps.bodies.prog atNode
   fun r part self fn =>
     let state := fun pos phase => states.lookup (SPt.of { fn := r.fn.name, pos, phase })
     let table := part.points.map fun ((pos, ph), _) =>
       ((pos, ph), positionFacts r part self state pos ph)
     let facts := fun j => ((ps.sourcePoint fn j).bind fun pt =>
       table.lookup (pt.pos, pt.phase)).getD ⟨[], [], []⟩
-    let raw := fun j q => basic fn j q || (atNode fn j).any fun st =>
-      (captureObligation I part j st (facts j) q).any (ObligationProblem.derives st)
+    let candidate := fun j q => basic fn j q || (atNode fn j).any fun st =>
+      (captureObligation I part j st (facts j) q).any (derive st)
+    -- Storage questions require an occurrence at this node. A fixed
+    -- length alone survives a move even when the storage does not.
+    let raw := fun j q => candidate j q && match q with
+      | .ltLen .. | .leLen .. | .ltPageCount .. | .pageFilled .. | .variant .. =>
+        ArrivalValues.generated I.cells candidate part.body j q
+      | _ => true
     letI := b.typeSys
     let flow := referenceFacts I.cells (fun j =>
       let atPoint := facts j

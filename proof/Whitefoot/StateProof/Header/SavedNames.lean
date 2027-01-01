@@ -290,16 +290,48 @@ theorem flatMap_nodup {α β : Type} {f : α → List β} : ∀ {l : List α}, (
       exact h1
     · exact flatMap_nodup h2 a ha1
 
-/-- A holder has one location for a root. -/
+/-- The number of entries a parameter refers to lies right at the root, so its
+location has no subscript to name. -/
+theorem numbered_path {l : HeaderLoc} (h : l.numbered = true) : l.path = [] :=
+  List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 h).2
+
+theorem numbered_length {l : HeaderLoc} (h : l.numbered = true) : l.entriesLength = true :=
+  (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).2
+
+theorem numbered_none {l : HeaderLoc} (h : l.entriesLength = false) : l.numbered = false := by
+  simp [HeaderLoc.numbered, h]
+
+theorem target_numbered_none {t : RefTarget} (h : t.entriesLength = false) : t.numbered = false := by
+  simp [RefTarget.numbered, h]
+
+theorem numbered_nonplain {l : HeaderLoc} (h : l.numbered = true) : l.plain = false := by
+  have exact_ := numbered_length h
+  unfold HeaderLoc.entriesLength at exact_
+  have steps := beq_iff_eq.1 (Bool.and_eq_true_iff.1 exact_).2
+  unfold HeaderLoc.plain
+  rw [steps]
+  simp
+
+/-- A location with a named subscript is no such number. -/
+theorem unnumbered {h : HeaderInfo} {r : String} {l : HeaderLoc} {x : String}
+    (hx : x ∈ (h.indexPath r l.root l.path).subscripts) : l.numbered = false := by
+  cases number : l.numbered with
+  | false => rfl
+  | true =>
+    rw [numbered_path number] at hx
+    cases hx
+
+/-- A holder has one location for a root, and one for the number of the
+entries the root's parameter refers to. -/
 theorem one_location {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} (ok : HeaderFormed h st nexts)
     {r : String} {ls : List HeaderLoc} (hr : (r, ls) ∈ h.summaries) {l l' : HeaderLoc} (hl : l ∈ ls)
-    (hl' : l' ∈ ls) (he : l.root = l'.root) : l = l' := by
+    (hl' : l' ∈ ls) (he : l.root = l'.root) (number : l.numbered = l'.numbered) : l = l' := by
   have h1 : (Extend.captureNames h).Nodup := (List.nodup_append.1 (List.nodup_append.1 ok.nodup).1).2.1
   have h2 : (h.choiceNames r ls).Nodup := flatMap_nodup h1 (r, ls) hr
-  exact map_inj_mem h2 l hl l' hl' (by rw [he])
+  exact map_inj_mem h2 l hl l' hl' (by rw [he, number])
 
 /-- A header summarizes a root once. -/
-theorem one_summary {h : HeaderInfo} (ap : Apart h) {r : String} {ls ls' : List HeaderLoc}
+theorem one_summary {h : HeaderInfo} (ap : HeaderSummary.Apart h) {r : String} {ls ls' : List HeaderLoc}
     (hr : (r, ls) ∈ h.summaries) (hr' : (r, ls') ∈ h.summaries) : ls = ls' :=
   congrArg Prod.snd (map_inj_mem ap.roots (r, ls) hr (r, ls') hr' rfl)
 
@@ -342,7 +374,7 @@ theorem indexValues_at {h : HeaderInfo} {st input : State σ} {nexts : List (Sta
       obtain ⟨h3, h4⟩ := indexNames_base h2 (List.of_mem_zip hm).1
       subst h3
       obtain rfl := one_summary ok.apart hp hr
-      obtain rfl := one_location ok hr hl' hl h4
+      obtain rfl := one_location ok hr hl' hl h4 ((unnumbered h2).trans (unnumbered (List.of_mem_zip hm).1).symm)
       rw [ht] at ht'
       obtain rfl := List.mem_singleton.1 ht'
       exact inner b hb2
@@ -356,7 +388,10 @@ theorem indexValues_at {h : HeaderInfo} {st input : State σ} {nexts : List (Sta
       · next hroot =>
         rw [ht] at ht'
         obtain rfl := List.mem_singleton.1 ht'
+        obtain ⟨y', h1, _⟩ := Option.bind_eq_some_iff.1 hb2
+        have h2 := (List.of_mem_zip (mem_of_lookup _ h1)).1
         obtain rfl := one_location ok hr hl' hl ((beq_iff_eq.1 hroot).symm.trans root.symm)
+          ((unnumbered h2).trans (unnumbered (List.of_mem_zip hm).1).symm)
         exact inner b hb2
       · cases hb2
     · show (incomingTargets input v r).findSome? _ = _

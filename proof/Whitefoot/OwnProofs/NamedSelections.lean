@@ -32,7 +32,7 @@ theorem places (sel : Sel) : (renamed g sel).places = sel.places.map (Place.rena
 theorem reach (sel : Sel) : (renamed g sel).reach = sel.reach.map (Place.renamed g) := by
   cases sel with
   | one => rfl
-  | elems b es => cases b with | mk p k => cases k <;> simp [Sel.reach, renamed, Place.renamed, Place.below]
+  | elems b es => cases b with | mk p k => cases k <;> simp [Sel.reach, renamed, Place.renamed, Place.below, RunBase.keyed]
 
 private theorem distinct (inj : ∀ a b, g a = g b → a = b) (xs : List Place) :
     (xs.map (Place.renamed g)).Nodup ↔ xs.Nodup := by
@@ -70,13 +70,14 @@ theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
     cases a with
     | index => exact index seen tc v _ _ _
     | range =>
-      simp only [renamed, selStep]
-      split
-      · rfl
-      · rw [Option.map_some, renamed, List.map_take, List.map_drop]
-    | measure =>
-      simp only [renamed, selStep, List.length_map]
-      split <;> rfl
+      obtain ⟨p, start⟩ := b
+      cases start with
+      | none => rfl
+      | some n => simp [renamed, selStep, RunBase.keyed, RunBase.advance, List.map_take, List.map_drop]
+    | measure m =>
+      obtain ⟨p, start⟩ := b
+      cases start <;> cases len : m == Layout.len <;>
+        simp [renamed, selStep, RunBase.keyed, len, Place.renamed, Place.below]
     | _ => rfl
   | one p =>
     cases a with

@@ -113,18 +113,18 @@ fn add(a: u8, b: u8) -> result: u8 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let y = ineg.wrap(1_i8);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
 被拒：`1_u8` 是无符号的。
 
 ```whitefoot reject OP-7
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let y = ineg.wrap(1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
@@ -287,18 +287,18 @@ fn byte(v: u32) -> result: u8 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let exact = cvt::<u32, f32>(16777216_u32);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
 被拒：
 
 ```whitefoot reject OP-17
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let exact = cvt::<u32, f32>(16777217_u32);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
@@ -443,6 +443,145 @@ fn remainder() -> result: u32 pure {
 ```whitefoot reject GRAM-1
 fn remainder() -> result: u32 pure {
   return 8_u32 %wrap 3_u32;
+}
+```
+
+## 常量参数可以作证明里的乘数
+
+`n * (x + 1_u64)` 能展开成 `n * x + n`。两个多项和相乘不展开，两个运行时值的乘积也不能当作仿射式。
+
+能过：
+
+```whitefoot
+fn scale<const n: u64>(x: u64) -> r: u64 pure contract {
+  requires n * x <= 100_u64;
+} {
+  let y = n * x;
+  return y;
+}
+```
+
+被拒：只给了一个因子的上界。
+
+```whitefoot reject OP-17
+fn scale<const n: u64>(x: u64) -> r: u64 pure contract {
+  requires x <= 100_u64;
+} {
+  let y = n * x;
+  return y;
+}
+```
+
+## 环形窗口只取元素引用也读了元素
+
+行里要列出这次读，写同一元素已包含读。
+
+能过：
+
+```whitefoot
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
+  requires i < r^.len;
+} {
+  let e = &r^[i];
+  return unit;
+}
+```
+
+被拒：没有声明读。
+
+```whitefoot reject EFF-2
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit pure contract {
+  requires i < r^.len;
+} {
+  let e = &r^[i];
+  return unit;
+}
+```
+
+## 分支选出的两个区间保留共同的长度下界
+
+分支选哪一个都成立的界，汇合后可以相加。
+
+能过：
+
+```whitefoot
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit pure contract {
+  requires ys^.len <= ps^.len;
+  requires ys^.len <= qs^.len;
+} {
+  let a = ys;
+  if c {
+    set a = ps;
+  } else {
+    set a = qs;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  } else {
+    set b = qs;
+  }
+  invariant both: ys^.len + ys^.len <= a^.len + b^.len;
+  return unit;
+}
+```
+
+被拒：少了一个候选区间的下界。
+
+```whitefoot reject REL-6
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit pure contract {
+  requires ys^.len <= ps^.len;
+} {
+  let a = ys;
+  if c {
+    set a = ps;
+  } else {
+    set a = qs;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  } else {
+    set b = qs;
+  }
+  invariant both: ys^.len + ys^.len <= a^.len + b^.len;
+  return unit;
+}
+```
+
+## 乘积调换因子仍是原值
+
+基本事实能认出同一精确乘积，不能再测试它们是否相等。
+
+能过：
+
+```whitefoot
+fn test(a: u64, b: u64) -> r: Bool pure contract {
+  requires a < 100_u64;
+  requires b < 100_u64;
+} {
+  let x = a * b;
+  let y = b * b;
+  if x == y {
+    return True();
+  }
+  return False();
+}
+```
+
+被拒：两个结果必定相同。
+
+```whitefoot reject OP-5
+fn test(a: u64, b: u64) -> r: Bool pure contract {
+  requires a < 100_u64;
+  requires b < 100_u64;
+} {
+  let x = a * b;
+  let y = b * a;
+  if x == y {
+    return True();
+  }
+  return False();
 }
 ```
 

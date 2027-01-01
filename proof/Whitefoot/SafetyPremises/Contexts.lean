@@ -1,6 +1,10 @@
 module
 
+public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.ConcurrencyProof.MemberConsequences
+public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.ConcurrencyProof.WordInputs
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.SourceCopies
@@ -12,6 +16,29 @@ namespace Kernel
 
 variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
   (received : start.Formed)
+
+/-- Every path into the endpoint supplies only its strict predecessors.
+The comparison uses their original views and denotations. -/
+def MemberPast {Q T : Type} [DecidableEq T] (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (r : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
+  ∃ D : CellDomain, PrefixInduction.Before c env (fun u =>
+    (¬ Race u.trace ∧ HandlesInOrder u) ∧
+    (u ≠ Machine.start c → PrefixRoom.Cut env u ∧
+      MemberFacts c env.noExhaustion J (viewsAt c r.views u)
+        (denotesAt c env (launchDenotes r) u) D u)) m
+
+theorem MemberPast.compare {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {r : LaunchReading SourcePt Q T} {m u v : Machine SourcePt} {src : StepSource}
+    (past : MemberPast c env J r m) (match_ : MemberPrefixesMatch)
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (ne : u ≠ Machine.start c)
+    {y : StrandId} {k : MemberKey} {st : Strand SourcePt}
+    (member : (y, k) ∈ u.members) (taken : k.taken = true)
+    (look : u.strand? y = some st) (active : st.completed = false) :
+    MemberComparison c env u y k st := by
+  obtain ⟨_, earlier⟩ := past
+  obtain ⟨cut, facts⟩ := (earlier u v src reach step rest).2 ne
+  exact cut.compare match_ facts member taken look active
 
 /-! ## Chapter 12 -/
 
@@ -41,12 +68,19 @@ reduced cell holds at a join, which `ContextPremises` adds.
   the providers and outstanding reader obligations. L4's `EffectCover` stops at the first taken launch,
   so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
+- `layered`: a frozen value a step uses by a borrow, with no read of its
+  handle, is kept by a route whose holders the views around the step leave
+  alone. Before the first launch that takes its permission no site is taken,
+  so `places` alone gives it (#2288). #2118 owes it thereafter.
 - `tellsWaits` and `callsWait`: members' views
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
   host instances declared waiting (#2169). Together with acceptance and
   `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
-- `words`: the separate condition on reaching other members' one-word cells
-  (see `S5-PREMISES/1922.md`).
+- `creations`: what the one-word cells take (`WordOrigins.WordInputs`): the
+  creation history, the types of the occupied roots, and what each call of a
+  member receives and lets out through its declared boundary. From it
+  `WordInputs.words` proves that word calls are told (`S5-PREMISES/2275.md`
+  lists each part with its owner).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
@@ -89,22 +123,44 @@ structure ContextFacts : Prop where
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
   spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
   launchCells : CallProof.CellsAtLaunch (R.started src start received) env (w.launchReading src)
+  prior :
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        MemberPast (R.started src start received) env (R.judges src) (w.launchReading src) (ms p)
   members : letI := R.bodyTypes src;
     ∀ ms p, RunTo (R.started src start received) env ms p →
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
+        MemberPrefixesMatch → MemberPast (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (R.judges src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
+  layered : RoutesLayered (R.started src start received) env (R.views src)
+    (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src)))
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
-  words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
+  creations : WordOrigins.WordInputs (R.started src start received) env (R.judges src) (R.views src) (R.cells src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
+
+/-- Supply the earlier facts for this cut, including for callers that
+only project the ordinary row. -/
+theorem ContextFacts.locals {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    (h : ContextFacts w src env start received) :
+    letI := R.bodyTypes src
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        CallProof.MemberLocals (R.functions src) (R.started src start received) env
+          (w.realization src) (R.judges src) (w.launchReading src) ms p :=
+  fun ms p run endpoint before last cut =>
+    h.members ms p run endpoint before last cut memberPrefixesMatch (h.prior ms p run endpoint before last cut)
 
 /-- `ContextFacts`, with the one premise of a reason of chapter 12's.
 

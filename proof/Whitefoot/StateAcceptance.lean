@@ -65,7 +65,12 @@ def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : 
   | "return_stmt", _ =>
       let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
         callsFunction prm src p.fn e || (objectOf prm src e).isSome
-      if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
+      let transfer := match stmt.kids.filter (·.prod == "expr") with
+        | [e] => (tailArgs prm src f e).isSome
+        | _ => false
+      if transfer && !ends && (own == 0 || own == 16) then
+        some (if own == 0 && startsWhole f.body then ([0], []) else ([], [0]))
+      else if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
       else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
   | _, _ => none
 
@@ -139,7 +144,7 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>
-    pending.erase ({ p with phase := if p.phase == afterPartMove || 20 ≤ p.phase then 0 else p.phase }, info.callee))
+    pending.erase ({ p with phase := if p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase }, info.callee))
     written
 
 /-- Check the source projection against the targets that `callReadMap`

@@ -118,7 +118,7 @@ theorem During.present (laws : StateLaws σ) (ok : During acts) (wf : WF st)
 
 def NoKeys (r : String) (st : State σ) (prior : SValuation → Prop) : Prop :=
   ∀ ver, st.rootVer r = some ver → ∀ v, prior v →
-    ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = []
+    ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = [] ∧ ∀ rb es ks, h ≠ .range rb es ks
 
 theorem after_open (laws : StateLaws σ) (wf : WF st) (held : NoKeys r st prior)
     {mid exits : List (Act σ)} (ok : During mid) (leaves : ∀ x ∈ exits, lets x = true)
@@ -191,7 +191,9 @@ theorem guard_pair (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (refer
   obtain ⟨v, made, _, kept⟩ := kept_act laws wt two from_
   change contentIn (evalAll σ w (T.perform (.declare x r name ver))) ver = some h at content
   rw [installed laws wt two kept, (formed_ref one).choose_spec.1] at content
-  exact (formed_selectors one made content).1.trans (plain_keys plain)
+  obtain ⟨_, _, node, _, _, cond, choice, capture⟩ := formed_ref one
+  exact ⟨(formed_selectors one made content).1.trans (plain_keys plain),
+    plain_not_range wt.wellFormed node cond choice capture content⟩
 
 theorem guard_suffix (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (referentName r) = none)
     {x name : String} {ty : σ.Ty} {mid exits : List (Act σ)}

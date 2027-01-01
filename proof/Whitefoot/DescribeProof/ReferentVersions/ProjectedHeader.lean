@@ -60,7 +60,7 @@ theorem ProjectedHeader.assembled (run : ProjectedHeader row d h o)
       ComparedAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
   have full := filled_there there
   rw [actual] at full
-  refine ⟨fun tracked => ?_, fun _ => rfl, fun tracked => (before.filled tracked).mixed full mix, agree⟩
+  refine ⟨fun tracked => ?_, fun _ => rfl, fun _ => rfl, fun tracked => (before.filled tracked).mixed full mix, agree⟩
   obtain ⟨b, es, ks, rfl, _⟩ := run.count
   change some (projectRange t es) = some x at actual
   cases actual

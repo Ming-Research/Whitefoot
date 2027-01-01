@@ -202,7 +202,7 @@ def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tr
 
 /-- What fails of a symbolic code beside its run: the first two of its
 transfers that are not formed (`SrcCode.premiseProblems`), which
-`StepStaysCovered` takes as a premise and the comparison of a run alone does
+acceptance asks (`CodeFormed`) and the comparison of a run alone does
 not see, each input a header's summary does not describe (`summaryGaps`), and
 each point a run may reach from which the code does not go on
 (`incompleteFlow`), the runs not taken among them. -/

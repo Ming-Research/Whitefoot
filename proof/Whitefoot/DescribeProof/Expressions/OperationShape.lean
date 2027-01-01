@@ -108,13 +108,14 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
     (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
     (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-    (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
+    (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+    (∀ entry args rel, c ≠ .tail entry args rel) := by
   have ends := own_execRow_finishes r stmtRow_called ran
   have noHost : ∀ fn waits stopsHere, (∃ y, RowCall pi.stmt y ∧ HostRow prm src pt.fn y fn waits stopsHere) → False := by
     rintro fn waits stopsHere ⟨y, here, host⟩
     obtain rfl := rowCall_same one here at_
     exact not_hosted kids resolved host.calls
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rintro entry args dest resume rfl
     obtain ⟨y, here, entered⟩ := ends
     obtain rfl := rowCall_same one here at_
@@ -127,6 +128,12 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     exact noHost fn waits false ends
   · rintro fn args status dest rfl
     exact noHost fn true true ends
+  · rintro entry args rel rfl
+    obtain ⟨_, _, y, here, _, cs, shape, _, fn⟩ := ends
+    obtain rfl := rowCall_same one here at_
+    obtain rfl : ck = cs := by simpa using kids.symm.trans shape
+    rw [resolved] at fn
+    cases fn
 
 local macro "stops" : tactic => `(tactic| exact .inr ⟨_, rfl, by decide +kernel⟩)
 

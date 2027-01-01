@@ -17,7 +17,7 @@ variable {R : Reader}
   arrival of the step's way gives, where the way starts at the activation's
   last point from what was recorded there and its last arrival is a run's. A
   transfer whose run admits no valuation leaves the next arrival's record free
-  (`ActsTaken`); at a run's arrival one is admitted (`StepStaysCovered`), and
+  (`ActsTaken`); at a run's arrival one is admitted (`RunsCovered`), and
   so at each arrival of the way before it.
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
@@ -65,8 +65,19 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Joins and headers, where the code is formed, other sources keep what a
 state reads and the rows of a loop's body take the acts of their edges. -/
 def JoinsAndHeaders : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ _ m prior => JoinsTake R src m prior
+
+/-- Each edge on the way to an arrival of the newest machine, from a walk that
+ends where it begins, reaches an arrival that the state there covers
+(`Reader.Seen`). The transfers alone take the edge (the run that keeps
+nothing). `EdgeFacts.seenOn` proves it from what the single edges give. -/
+def EdgesSeen (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ (p q : SPt) (a b : ArrivalAt (R.setting src)) (before after : SValuation → Prop),
+      R.Walked src s f.readAct (m :: prior) p a before → SymStep (R.symbolic src) (R.derives src) p a before q b after →
+      R.OnTheWay src m prior s f p a before q b after →
+      SymRun (R.setting src) (R.symbolic src) (R.derives src) (fun _ _ _ => True) q b after → R.Seen src q b after
 
 /-! ## What a loop leaves of a referent it writes in part (#2128) -/
 

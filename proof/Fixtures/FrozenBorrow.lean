@@ -79,8 +79,8 @@ theorem twoEntries : Entry body two "r" (viaCaller "f") zero ∧
       rfl
 
 def event (a : Access) : Event := ⟨[], .access a, [], false⟩
-def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false⟩
-def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false⟩
+def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false, []⟩
+def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false, []⟩
 
 theorem intactOne (l : Link) (e : Event) : Intact [l] [e] ↔ l.survives e = true := by
   simp [Intact]
@@ -187,7 +187,8 @@ theorem readG : Crossing probe vr.prior gr zero :=
   ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, ⟨[.access param none], rfl⟩, rfl, rfl⟩
 
 theorem oldAccepts :
-    SelectsHandle probe.machine.store probe.strand probe.frame (ReadIn (RowEvent.accesses vr.prior)) zero ∧
+    SelectsHandle (fun _ => False) probe.machine.store probe.strand probe.frame
+      (ReadIn (RowEvent.accesses vr.prior)) zero ∧
     probe.machine.liveRoot zero frozenValue.root = true := by
   exact ⟨.selected (readG.occurs.earlier readG.earlier) (localTo_of_localB (by decide +kernel))
     readG.lookup List.mem_cons_self (.inl ⟨loan.act, "g", rfl⟩), rfl⟩
@@ -363,7 +364,7 @@ theorem requireRead :
     cases eq
     exact first.selects loc (.inl ⟨loan.act, "g", rfl⟩)
   · cases h zero rfl with
-    | selected mem | frozen _ mem => cases mem
+    | selected mem | frozen _ mem | field _ mem => cases mem
 
 /- The entry may receive either a reference through both handles or
 a reference to the inner handle, which it then reads itself. -/

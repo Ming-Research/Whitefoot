@@ -499,92 +499,11 @@ theorem Built.binding_source (b : Built) (ps : List Callable)
 each formal, whose declaration a call through it is judged by, and each
 function that is bound. They are found after the program's own, so no name
 that had a declaration gets another (`builtOf_own`). -/
-def builtOf (g : Given) (src : SourceProgram) : Built :=
+def assembledOf (g : Given) (src : SourceProgram) : Built :=
   (calledOf g src).binding (passedBy (calledOf g src) src (bindingsWritten (calledOf g src)))
     (suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)))
     (constantsBy (calledOf g src) (bindingsWritten (calledOf g src)))
 
-theorem builtOf_passed (g : Given) (src : SourceProgram) :
-    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := by
-  unfold builtOf
-  exact Built.binding_passed ..
-
-theorem builtOf_supplied (g : Given) (src : SourceProgram) :
-    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := by
-  unfold builtOf
-  exact Built.binding_supplied ..
-
-theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := by
-  unfold builtOf
-  exact Built.binding_source ..
-
-/-- A name of one of the program's own functions finds that function. -/
-theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callable}
-    (own : (builtOf g src).callables.find? (·.name == fn) = some c) : (builtOf g src).callable? fn = some c := by
-  unfold Built.callable? Built.named
-  rw [List.find?_append, own]
-  rfl
-
-/-- The name of a formal is no instance's, and starts as one does. -/
-theorem FormalAt.name_chars (x : FormalAt) :
-    x.name.toList = '@' :: ReadRecords.instanceChars x.owner x.ordinalChars := by
-  unfold FormalAt.name
-  rw [String.toList_ofList]
-
-theorem FormalAt.name_apart (x : FormalAt) (b : Parts) (i : Inst) : x.name ≠ b.name i := by
-  have other : x.name ≠ ReadRecords.instanceName i := by
-    intro e
-    have chars := congrArg String.toList e
-    rw [x.name_chars, ReadRecords.instanceName_chars] at chars
-    have tail := (ReadRecords.instance_injective _ _ _ _ (List.cons.inj chars).2).2
-    exact List.cons_ne_nil _ _ tail
-  unfold Parts.name
-  split
-  · unfold ReadRecords.unitName
-    split
-    · intro e
-      have chars := congrArg String.toList e
-      rw [x.name_chars] at chars
-      cases chars
-    · exact other
-  · exact other
-
-/-- Where a name the setting finds comes from: a function of the program that
-has a declaration, at an instance, or a formal. -/
-theorem named_origin {g : Given} {src : SourceProgram} {c : Callable} (mem : c ∈ (builtOf g src).named) :
-    (∃ i m f d body tree, declarationOf (partsOf g src).raw i.fn = some (m, f, d) ∧
-      callableAt (partsOf g src) i m f d body tree = some c) ∨ ∃ x : FormalAt, c.name = x.name := by
-  rcases List.mem_append.1 mem with own | passed
-  · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 own
-    obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
-    exact .inl ⟨i, m, f, d, _, _, decl, read⟩
-  · rw [builtOf_passed] at passed
-    unfold passedBy at passed
-    rcases List.mem_append.1 (oneOfEach_mem (List.mem_filter.1 passed).1) with formal | function
-    · obtain ⟨x, _, eq⟩ := List.mem_map.1 formal
-      exact .inr ⟨x, eq ▸ rfl⟩
-    · obtain ⟨i, _, got⟩ := List.mem_filterMap.1 function
-      obtain ⟨⟨m, f, d⟩, decl, read⟩ := Option.bind_eq_some_iff.1 got
-      exact .inl ⟨i, m, f, d, _, _, decl, read⟩
-
-theorem suppliedAt_origin {b : Parts} {n : String} {args : ClosedArgs} {a : Prelude.Application}
-    {s : Prelude.Specialization} (h : suppliedAt b n args = some (a, s)) :
-    (∃ i : Inst, i.fn = .prel a.name ∧ a.id = b.name i) ∧
-      ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧ s.fn.boundary = z.fn.boundary := by
-  unfold suppliedAt at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨z, hz, h⟩ := Option.map_eq_some_iff.1 h
-  cases h
-  exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
-
-theorem supplied_origin {g : Given} {src : SourceProgram} {a : Prelude.Application} {s : Prelude.Specialization}
-    (mem : (a, s) ∈ (builtOf g src).supplied) :
-    (∃ i : Inst, i.fn = .prel a.name ∧ a.id = (partsOf g src).name i) ∧
-      ∃ z, Prelude.specializationOf a.name a.types a.consts (partsOf g src).inv = some z ∧
-        s.fn.boundary = z.fn.boundary := by
-  rw [builtOf_supplied] at mem
-  unfold suppliedBy at mem
-  obtain ⟨⟨n, args⟩, _, got⟩ := List.mem_filterMap.1 (oneOfEach_mem mem)
-  exact suppliedAt_origin got
+theorem assembled_source (g : Given) (src : SourceProgram) : (assembledOf g src).source = sourceOf g src := rfl
 
 end Kernel.ReadProgram

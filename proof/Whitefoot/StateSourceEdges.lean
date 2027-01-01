@@ -309,6 +309,12 @@ def stateBinds {σ : StateSetting} (sp : SourceStateParams σ) (rd : ActReads σ
     return [.atomic state (nm i "state") sty (nm i "atomic"), .form (nm i "reference") state [] rty none,
       .declare x binder (nm i "reference") (nm i "binding")] ++ (← stateBinds sp rd nm rest)
 
+/-- A part move preceding a join keeps its temporary roots through the
+join. Their last use is the argument walk at phase 16. -/
+def heldAtTransfer {σ : StateSetting} (f : SourceFn) (pos : SPos) : List (Act σ) :=
+  let held := ((stmtAt f.body pos).bind fun s => partMove? (scopeAt f pos) s.stmt).toList
+  (held.flatMap fun m => m.names pos).map fun (_, r) => .leave r
+
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
@@ -414,7 +420,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     if s.prod == "return_stmt" then
       match s.kids.filter (·.prod == "expr") with
       | [e] =>
-        let named := (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome
+        let named := (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome ||
+          (tailArgs prm src f e).isSome
         let variant := match e.kids with
           | [.node "call" ck] =>
             match resolveCall prm src (.node "call" ck) with
@@ -432,9 +439,10 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let returning := fun (k : Nat) (acts : List (Act σ)) =>
     if returned.isEmpty then ending k acts none
     else returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
-  -- A call the rows carry out where it stands, before the activation ends.
+  -- In-place operations can still owe return cleanup. A body call here
+  -- transfers the activation and has only the logical exit [FN-10].
   let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) =>
-    if returned.isEmpty then
+    if dc.endsRow || returned.isEmpty then
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) => ending k acts (some { info, after, applies := dc.applies })
       | none => []
@@ -672,15 +680,21 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   | "return_stmt", 0 =>
     match s.kids.filter (·.prod == "expr") with
     | [e] =>
-      match declaredCall? prm sp src f.name e, objectOf prm src e with
-      | some dc, _ =>
-        if dc.endsRow then callEdge 0 again dc []
+      match declaredTail? prm sp src f e with
+      | some dc =>
+        if (atomicAround f.body pt.pos).isSome then []
+        else if startsWhole f.body then edge 0 (some ((pt.pos, 16), [])) [] none []
         else returningCall 0 dc []
-      | none, some _ => objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
-      | none, none =>
-        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-        | some (acts, _) => returning 0 acts
-        | none => []
+      | none =>
+        match declaredCall? prm sp src f.name e, objectOf prm src e with
+        | some dc, _ =>
+          if dc.endsRow then callEdge 0 again dc []
+          else returningCall 0 dc []
+        | none, some _ => objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
+        | none, none =>
+          match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+          | some (acts, _) => returning 0 acts
+          | none => []
     | es =>
       -- A result list, its values in order, then the one value the row
       -- returns, whose fields are the function's results (`packResults`).
@@ -691,6 +705,16 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         returning 0 (parts.flatMap (·.1) ++ packed)
       | none => []
   | "return_stmt", 1 => returning 0 []
+  | "return_stmt", 16 =>
+    match s.kids.filter (·.prod == "expr") with
+    | [e] =>
+      match declaredTail? prm sp src f e with
+      | some dc =>
+        if startsWhole f.body && (atomicAround f.body pt.pos).isNone then
+          returningCall 0 dc (heldAtTransfer f pt.pos)
+        else []
+      | none => []
+    | _ => []
   | "return_stmt", 17 =>
     -- The values of a result list that had an edge each, as one value.
     let values := ((stmtAt f.body pt.pos).map fun s =>
@@ -880,7 +904,8 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
         (stmtEdges prm sp src f { pt with phase := 0 } m.stmt over fuel).map fun e =>
           match e.call with
           | some c => { e with src := pt, call := some { c with after := c.after ++ leaves } }
-          | none => { e with src := pt, acts := e.acts ++ leaves }
+          | none => { e with src := pt, acts := e.acts ++
+              ((if e.dst.phase == 16 then [] else held).map fun (_, r) => .leave r) }
       else stmtEdges prm sp src f pt m.stmt over fuel
 
 end Kernel

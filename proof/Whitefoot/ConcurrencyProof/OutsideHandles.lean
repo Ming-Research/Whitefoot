@@ -173,7 +173,7 @@ theorem no_write {e : Event} (he : e ∈ stepEvents u v) {a : Access} (kind : e.
     obtain ⟨_, p, _, t, record', clean, _⟩ := ChildEvents.objectReleaseAt_cases rel
     rw [record] at record'
     cases record'
-    have kind : EvKind.access ⟨.consume, p, false, false⟩ = .access a := kind
+    have kind : EvKind.access ⟨.consume, p, false, false, []⟩ = .access a := kind
     cases kind
     obtain ⟨ob, found, dead, eq⟩ := OwnedCleanup.cleanup_place clean
     have place : p.root = ob.kind.root t := congrArg Place.root eq
@@ -488,7 +488,7 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
   obtain rfl : x = x' := Option.some.inj (turn.look.symm.trans here)
   have sources := h.beside.rows.1 u x f fs s evs ctl ⟨turn.before.1, v, taken, turn.to⟩ turn.mem mode pending
     frames row
-  have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
+  have selects : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
     rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
@@ -559,7 +559,7 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
           rw [← (turn.inner onSide).2]
           exact reach
     | ref | range => simp [Held.handleList] at has
-  | @frozen t p held _ _ _ root get has =>
+  | @frozen t p held _ _ _ root get has | @field t p held _ _ _ root get has =>
     cases held with
     | owned value =>
       obtain ⟨q, cover, leaf⟩ := below get has
@@ -718,7 +718,7 @@ theorem stepper (g : Premised c env J V den T u) (running : u.ended = none)
         rw [Lineage.foundId look, at_] at below
         have := Lineage.lengthLe below
         simp at this
-      · obtain ⟨m₂, eff, run, _⟩ := ReplaySteps.rowNextOf step look pending mode frames row
+      · obtain ⟨m₂, eff, run, _⟩ := ReplaySteps.rowNextOfPlain step look pending mode frames row rfl
         simp [applyControl, isMember] at run
 
 end OutsideHandles

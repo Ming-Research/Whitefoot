@@ -77,7 +77,8 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     (ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
       (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
       (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-      (∀ fn args status dest, c ≠ .endExecution fn args status dest))
+      (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+      (∀ entry args rel, c ≠ .tail entry args rel))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨_, _, operands, _⟩ := H.base.reads.rows.inPlace fn mem f.point stmt rd.names fuel' e dc ck
@@ -143,7 +144,8 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
       | exact absurd rfl (ends.1 _ _ _ _)
       | exact absurd rfl (ends.2.1 _ _ _ _ _)
       | exact absurd rfl (ends.2.2.1 _ _ _ _ _ _)
-      | exact absurd rfl (ends.2.2.2 _ _ _ _)
+      | exact absurd rfl (ends.2.2.2.1 _ _ _ _)
+      | exact absurd rfl (ends.2.2.2.2 _ _ _)
       | exact ⟨same, own, r, callTargs ck, ws, here, done.valid, result, each⟩
 
 /-- The first row of a statement that makes a call of an operation. -/

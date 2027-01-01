@@ -212,6 +212,24 @@ def formalDecls (b : Built) (o : Outer) (caller : String) (offset : Nat) : Optio
     (b.callable? c.formal).map fun d =>
       { d.formalDecl with typeArgs := ((o.app? c.target).map fun x => x.1.types.map b.writtenType).getD [] }
 
+/-- The handle at the written ordinal. For an unprojected binding the
+declaration suffices even when the record has no expression for its use. -/
+def Built.handleAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Ty := do
+  let f ← b.source.fn? fn
+  let stmt ← stmtAt f.body pos
+  let (_, tree) ← (atomicTargets stmt.stmt)[k]?
+  let bt ← b.types fn
+  if let some (t, _) := bt.place pos tree (tree.kids.length - 1) then return t
+  let [tok] := tree.tokens | none
+  let key := ((scopeAt f pos).lookup tok.text).getD tok.text
+  let at_ ← bindingPosition f tok.text key
+  return (← bt.binding at_ tok.text).1
+
+def Built.onceAt (b : Built) (fn : String) (pos : SPos) (k : Nat) : Option Bool := do
+  let handle ← b.handleAt fn pos k
+  let state ← b.relationInput.cells.state handle
+  settlesOnce b.inv state
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells
@@ -224,6 +242,8 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       operation := tableOperation
       callee := calleeAt hosts
       release := fun _ _ _ => []
+      readOnlyTarget := fun _ pt k => (b.handleAt pt.fn pt.pos k).map tc.readOnly
+      settles := fun _ pt k => b.onceAt pt.fn pt.pos k
       resultRelease := fun _ f => (b.resultTypes f.name).map (resultListWalk tc)
       copyResult := fun f k => ((b.resultTypes f.name).bind (·[k]?)).map tc.copy
       discarded := fun _ f => (b.resultTypes f.name).map (·.map (releaseWalk tc))

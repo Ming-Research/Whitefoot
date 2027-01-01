@@ -198,19 +198,13 @@ pub(in crate::lowering) fn expression_bindings(
         } => {
             match source {
                 CheckedRangeSource::Storage(root) => container_roots(root, roots),
-                CheckedRangeSource::Range(root) => roots.push(Root::whole(root.binding)),
+                CheckedRangeSource::Range(root) => range_roots(root, roots),
                 CheckedRangeSource::Element(place) => element_roots(place, roots),
             }
             expression_bindings(start, roots);
             expression_bindings(end, roots);
         }
-        CheckedExpression::RangeMeasure { root, .. } => {
-            if let Some(formation) = root.formation.as_deref() {
-                expression_bindings(formation, roots);
-            } else {
-                roots.push(Root::whole(root.binding));
-            }
-        }
+        CheckedExpression::RangeMeasure { root, .. } => range_roots(root, roots),
         CheckedExpression::RangeElementMeasure { place, .. }
         | CheckedExpression::RangeIndex { place, .. }
         | CheckedExpression::BorrowRangeIndex { place, .. } => element_roots(place, roots),
@@ -254,12 +248,16 @@ fn container_roots(root: &CheckedContainerRoot, roots: &mut Vec<Root>) {
     steps_roots(&root.path, roots);
 }
 
-fn element_roots(place: &CheckedRangeElementPlace, roots: &mut Vec<Root>) {
-    if let Some(formation) = place.root.formation.as_deref() {
+fn range_roots(root: &crate::semantic::model::CheckedRangeRoot, roots: &mut Vec<Root>) {
+    if let Some(formation) = root.formation.as_deref() {
         expression_bindings(formation, roots);
-    } else {
-        roots.push(Root::whole(place.root.binding));
+    } else if let Some(binding) = root.binding() {
+        roots.push(Root::whole(binding));
     }
+}
+
+fn element_roots(place: &CheckedRangeElementPlace, roots: &mut Vec<Root>) {
+    range_roots(&place.root, roots);
     expression_bindings(&place.offset, roots);
     steps_roots(&place.path, roots);
 }

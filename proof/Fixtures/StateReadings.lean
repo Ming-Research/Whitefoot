@@ -350,7 +350,7 @@ theorem misborrowed_not_reading (bound : List (String × Owned)) :
 /-- The second case's setting with another element type and slot of each
 type. -/
 abbrev changed (element : MT → Option MT) (slot : MT → Owned → Int → Option Nat) : StateSetting :=
-  { secondCaseStateSetting with element := element, slot := slot }
+  { secondCaseStateSetting with listedLayout := fun _ => none, element := element, slot := slot }
 
 /-- The second case's reading over such a setting, each type as it was. -/
 def changedReading (element : MT → Option MT) (slot : MT → Owned → Int → Option Nat) :

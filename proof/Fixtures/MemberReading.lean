@@ -13,7 +13,7 @@ def wrong : Reader := { misreader with
 
 theorem accepted : wrong.Accepts program := by
   have a := zeroDivision_accepted
-  exact ⟨a.binds, a.records, a.modules, a.ownership, a.calls, a.complete, a.headers,
+  exact ⟨a.read, a.invariants, a.binds, a.records, a.modules, a.ownership, a.calls, a.complete, a.headers,
     a.requirements, a.states, a.contexts, a.certificates, a.bindings⟩
 
 def env : Env := {overlap := fun _ _ => true}

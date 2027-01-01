@@ -31,7 +31,7 @@ structure Known (w : Witness R) (permits : HostPermits) (src : SourceProgram) (e
   base : DescribePremises w permits src env start received
   free : RaceFreeRuns (R.started src start received) env
   so : DescribedSoFar (R := R) src env start received m prior
-  covered : StepStaysCovered
+  covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped
   others : OthersAndAtomic
@@ -57,7 +57,7 @@ namespace Known
 group. Neither the expression theorem nor a successor machine is needed. -/
 theorem of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic)
@@ -79,9 +79,8 @@ theorem begin_walk (H : Known w permits src env start received m prior)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
     FormsProof.Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs := by
-  obtain ⟨st', v, at_, holds, covers, _⟩ := H.covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs H.base.laws H.base.sound H.base.accepts.headers (H.formed R src H.base.accepts H.base.reads)
-    (FormsProof.standing_run stands.standing)
+  obtain ⟨st', v, at_, holds, covers, _⟩ := H.covered R src H.base.accepts H.base.reads H.base.laws H.base.sound
+      _ _ inputs (FormsProof.standing_run stands.standing)
   have same : st' = st := Option.some.inj (at_.symm.trans state)
   subst st'
   exact FormsProof.Along.start state stands ⟨v, holds, covers⟩
@@ -122,6 +121,7 @@ theorem for_reading (H : Known w permits src env start received m prior)
     OperandPremises env start received m prior s f K fn rd f.point.pos written where
   premises := ⟨w, permits, H.base.static⟩
   so := H.so
+  storeCounts := H.runs.toLandsAt.countedAt
   covered := H.covered
   formed := H.formed
   typed := H.typed

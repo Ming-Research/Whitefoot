@@ -102,7 +102,7 @@ def reachedGo (read : BodyPt → Except Unread (List (Draft Ty))) :
 /-- The first node of a point as a reading that starts from `m` gives it. -/
 def readPoint (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (p : BodyPt) (m : Made Ty) :
     Except Unread (Made Ty) := do
-  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], done := [], rowCall := false, formalRow := none }
+  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], done := [], formalRow := none }
   return m'
 
 /-! ## What relations read -/
@@ -169,8 +169,9 @@ structure ReadBody (Ty : Type) where
 /-- Why a body has no numbers: only a loop's backedge goes to no later node. -/
 def whyBackward : String := "an edge back to a point that is no loop's head"
 
-/-- The bodies' nodes from their drafts, point by point. -/
-def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
+/-- The bodies' nodes from their drafts, point by point, `applies` telling the
+events that apply a window row themselves. -/
+def number (applies : Ev Ty → Bool) (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
     Except (BodyPt × Unread) (ReadBody Ty) := do
   let starts := (pts.foldl (init := (([] : List (BodyPt × Nat)), 0)) fun (acc, n) (p, ds) =>
     (acc ++ [(p, n)], n + ds.length)).1
@@ -210,7 +211,7 @@ def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
                          formalRow := d.formalRow, reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
   let body : Body Ty := { sig with
     locals := m.locals, consts := m.consts, syms := m.syms, offsets := m.offsets, nodes
-    rowCalls := (all.zipIdx.filter fun ((_, _, d), _) => d.rowCall).map (·.2) }
+    rowCalls := (nodes.zipIdx.filter fun (n, _) => n.evs.any applies).map (·.2) }
   return {
     body, life := lifeOf body
     points := starts, captures := m.captures, selections := m.selections
@@ -236,7 +237,7 @@ def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft 
   let out : List (BodyPt × List (Draft Ty × Bool)) := pts.map fun (p, ds) =>
     let n := (b.points.lookup p).getD 0
     (p, ds.zipIdx.map fun ((d, i) : Draft Ty × Nat) => match done.lookup (n + i) with
-      | some evs => (({ evs, rowCall := d.rowCall, formalRow := d.formalRow } : Draft Ty), true)
+      | some evs => (({ evs, formalRow := d.formalRow } : Draft Ty), true)
       | none => (d, false))
   let gone : List BodyPt := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
   (out.filter fun x => !gone.contains x.1).map fun (p, ds) => (p, ds.map (·.1))
@@ -266,8 +267,8 @@ def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds =>
     m ← (readPoint inp f types p m).mapError fun why => [unread (p, why)]
     pts := pts ++ [(p, m.done)]
   pts ← (place f pts).mapError fun x => [unread x]
-  let kept ← (number f sig pts m).mapError fun x => [unread x]
-  (number f sig (kept.returnsAtOnce pts) m).mapError fun x => [unread x]
+  let kept ← (number inp.appliesRow f sig pts m).mapError fun x => [unread x]
+  (number inp.appliesRow f sig (kept.returnsAtOnce pts) m).mapError fun x => [unread x]
 
 /-- The bodies of a program with their points, or the points without a
 reading. A function with no source body keeps the one its signature has. -/

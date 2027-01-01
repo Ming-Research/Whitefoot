@@ -53,8 +53,9 @@ theorem selected (r : Rules tc R) {A B : Type} {rel : A → B → Prop}
     | owned | ref => cases fit
     | range b es deps =>
       obtain ⟨m,flag⟩ := b
-      obtain ⟨rfl, _⟩ := fit
-      exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
+      cases flag with
+      | some => cases fit.1
+      | none => exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1
 
 theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
@@ -239,13 +240,6 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
                       simp [selectorWord,ok])
               · exact (place p).bind fun _ q _ => by apply Gives.pure; trivial
       · split <;> try simp only [*]
-        · rename_i b n _
-          apply (place b).bind
-          intro _ q _
-          unfold Walk.wordOf
-          split <;> try simp only [*]
-          · rename_i ok; exact fun _ _ _ h _ cont => cont _ _ h _ ok
-          · exact fun _ _ _ h => (untyped _ _ h).elim
         · rename_i b path _
           exact (place b).bind fun _ q _ => Gives.read r (q.below path).place
         · split <;> try simp only [*]

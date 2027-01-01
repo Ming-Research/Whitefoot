@@ -1,34 +1,42 @@
 # 8. 函数边界
 
-调用者读到的一个函数，就是它的边界：参数的模式和类型、结果、效果行、契约。调用者只读边界，不读函数体；递归调用也一样。边界之外的东西，函数体怎么变都不改变任何调用的判决。
+调用者只看参数、结果、效果行和[契约](09-contracts.md)。
 
-效果行写在结果后面，用 `reads(路径)` 和 `writes(路径)` 说函数读了、写了调用者哪一块存储，`pure` 是空行。路径从引用参数的名字起头，沿着字段、下标往下走，不写 `^`。
+结果后写 `reads(路径)` 和 `writes(路径)`，空行写 `pure`。路径从引用参数开始，不写 `^`。
 
 ## 效果行要和函数体一模一样
 
-写多了被拒，写少了也被拒。函数体读了什么、写了什么，行里就恰好写什么。
+每次访问都要有声明覆盖，每条声明也要有访问支持。声明覆盖本路径及其下方的访问。
 
-能过：
+能过：直接传度量只读它自己的路径。
 
 ```whitefoot
-fn peek(counter: &u64) -> result: u64 reads(counter) {
-  return counter^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
+  return same(x: r^.head);
 }
 ```
 
-被拒：函数体只读，行里却声明了写。
+被拒：声明了写，函数体只读。
 
 ```whitefoot reject EFF-2
-fn peek(counter: &u64) -> result: u64 writes(counter) {
-  return counter^;
+fn peek(n: &u64) -> r: u64 writes(n) {
+  return n^;
 }
 ```
 
-被拒：反过来，函数体读了，行里写 `pure`。
+被拒：没声明这次度量读取。
 
 ```whitefoot reject EFF-2
-fn peek(counter: &u64) -> result: u64 pure {
-  return counter^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 pure {
+  return same(x: r^.head);
 }
 ```
 
@@ -39,11 +47,11 @@ fn peek(counter: &u64) -> result: u64 pure {
 能过：
 
 ```whitefoot
-fn ignore(run: &[u64]) -> result: unit pure {
+fn ignore(run: &[u64]) -> out: unit pure {
   return unit;
 }
 
-fn touch(s: &Segments<u64>) -> result: unit reads(s.len) {
+fn touch(s: &Segments<u64>) -> out: unit reads(s.len) {
   ignore(run: &s^.all);
   return unit;
 }
@@ -52,11 +60,11 @@ fn touch(s: &Segments<u64>) -> result: unit reads(s.len) {
 被拒：取了引用，行里却写 `pure`。
 
 ```whitefoot reject EFF-2
-fn ignore(run: &[u64]) -> result: unit pure {
+fn ignore(run: &[u64]) -> out: unit pure {
   return unit;
 }
 
-fn touch(s: &Segments<u64>) -> result: unit pure {
+fn touch(s: &Segments<u64>) -> out: unit pure {
   ignore(run: &s^.all);
   return unit;
 }
@@ -64,7 +72,7 @@ fn touch(s: &Segments<u64>) -> result: unit pure {
 
 ## 行里先写全部的读，再写全部的写，一条不能被另一条盖住
 
-读和写各按参数的先后排，同一参数的按路径的字节序排。`writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 是说两遍，要删掉。
+读写分别排序。`writes(p.x)` 已包括读，别再写 `reads(p.x)`。
 
 能过：
 
@@ -74,7 +82,7 @@ struct Stats {
   total: u64;
 }
 
-fn record(stats: &Stats) -> result: unit reads(stats.total), writes(stats.count) {
+fn record(stats: &Stats) -> out: unit reads(stats.total), writes(stats.count) {
   let old = stats^.count;
   let extra = stats^.total;
   set stats^.count = old +wrap extra;
@@ -90,7 +98,7 @@ struct Stats {
   total: u64;
 }
 
-fn record(stats: &Stats) -> result: unit writes(stats.count), reads(stats.total) {
+fn record(stats: &Stats) -> out: unit writes(stats.count), reads(stats.total) {
   let old = stats^.count;
   let extra = stats^.total;
   set stats^.count = old +wrap extra;
@@ -106,7 +114,7 @@ struct Stats {
   total: u64;
 }
 
-fn record(stats: &Stats) -> result: unit reads(stats.count), reads(stats.total), writes(stats.count) {
+fn record(stats: &Stats) -> out: unit reads(stats.count), reads(stats.total), writes(stats.count) {
   let old = stats^.count;
   let extra = stats^.total;
   set stats^.count = old +wrap extra;
@@ -116,7 +124,7 @@ fn record(stats: &Stats) -> result: unit reads(stats.count), reads(stats.total),
 
 ## 行里只写引用参数的路径，按值的参数没有条目
 
-行说的是调用者的哪块存储会被碰到。按值传来的参数，调用处自己就看得见它被复制还是被移走，不用写进行里。
+调用处可直接看出按值参数的复制或移走。
 
 能过：
 
@@ -125,7 +133,7 @@ struct Stats {
   count: u64;
 }
 
-fn bump(stats: &Stats, step: u64) -> result: unit writes(stats.count) {
+fn bump(stats: &Stats, step: u64) -> out: unit writes(stats.count) {
   let old = stats^.count;
   set stats^.count = old +wrap step;
   return unit;
@@ -139,7 +147,7 @@ struct Stats {
   count: u64;
 }
 
-fn bump(stats: &Stats, step: u64) -> result: unit reads(step), writes(stats.count) {
+fn bump(stats: &Stats, step: u64) -> out: unit reads(step), writes(stats.count) {
   let old = stats^.count;
   set stats^.count = old +wrap step;
   return unit;
@@ -148,9 +156,9 @@ fn bump(stats: &Stats, step: u64) -> result: unit reads(step), writes(stats.coun
 
 ## 两个实参碰到同一块存储，其中一个要写，这个调用被拒
 
-调用时，把实参的路径代进被调函数的行，再两两比较。有写的一对，必须证明碰到的不是同一处；两个都只读的一对可以重叠。内置的 `swap` 是唯一可以两次传同一处的操作。递归调用同样只按被调函数的边界检查，实参一样不能重叠。
+代入实参路径后，两两比较。两个读可以重叠；有写就要证明分开。`swap` 也允许同一位置。元素不变式也算读，见[所有权](05-ownership.md)。
 
-按键集（`KeySet`）取的条目引用，连同从中再取的引用，传进去也算读了那个键集：同一个调用里不能又写它或移走它，这个实参自己的写也算。`swap` 不受这一条限制。
+传按键集选出的引用或其派生引用算读键集，同一调用不能写或移走该集，包括经本参数写。`swap` 除外。
 
 能过：
 
@@ -159,17 +167,17 @@ struct Cell {
   value: u64;
 }
 
-fn copy_across(source: &Cell, destination: &Cell) -> result: unit reads(source.value), writes(destination.value) {
+fn send(source: &Cell, dst: &Cell) -> out: unit reads(source.value), writes(dst.value) {
   let v = source^.value;
-  set destination^.value = v;
+  set dst^.value = v;
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = Cell(value: 4_u64);
   let b = Cell(value: 0_u64);
-  copy_across(source: &a, destination: &b);
-  return std::process::exit_status(code: 0_u8);
+  send(source: &a, dst: &b);
+  return unit;
 }
 ```
 
@@ -180,65 +188,65 @@ struct Cell {
   value: u64;
 }
 
-fn copy_across(source: &Cell, destination: &Cell) -> result: unit reads(source.value), writes(destination.value) {
+fn send(source: &Cell, dst: &Cell) -> out: unit reads(source.value), writes(dst.value) {
   let v = source^.value;
-  set destination^.value = v;
+  set dst^.value = v;
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = Cell(value: 4_u64);
   let b = Cell(value: 0_u64);
-  copy_across(source: &a, destination: &a);
-  return std::process::exit_status(code: 0_u8);
+  send(source: &a, dst: &a);
+  return unit;
 }
 ```
 
 ## 同一个参数的两个条目，下标在调用处也要比
 
-行里 `reads(values[i]), writes(values[j])` 是否重叠，要看 `i` 和 `j` 的值。调用处两个值一样，就是同一个元素，被拒；证明得出两个不同，才过。
+调用时比较 `i` 和 `j`，必须证明两者不同。
 
 能过：
 
 ```whitefoot
-fn copy_within(values: &Array<u8, 4>, i: u64, j: u64) -> result: unit reads(values[i]), writes(values[j]) contract {
+fn copy_to(values: &Array<u8, 4>, i: u64, j: u64) -> out: unit reads(values[i]), writes(values[j]) contract {
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  let observed = values^[i];
-  set values^[j] = observed;
+  let old = values^[i];
+  set values^[j] = old;
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let values = array_filled::<u8, 4>(value: 1_u8);
-  copy_within(values: &values, i: 1_u64, j: 2_u64);
-  return std::process::exit_status(code: 0_u8);
+  copy_to(values: &values, i: 1_u64, j: 2_u64);
+  return unit;
 }
 ```
 
 被拒：两个下标都是 1。
 
 ```whitefoot reject EFF-5
-fn copy_within(values: &Array<u8, 4>, i: u64, j: u64) -> result: unit reads(values[i]), writes(values[j]) contract {
+fn copy_to(values: &Array<u8, 4>, i: u64, j: u64) -> out: unit reads(values[i]), writes(values[j]) contract {
   requires i < 4_u64;
   requires j < 4_u64;
 } {
-  let observed = values^[i];
-  set values^[j] = observed;
+  let old = values^[i];
+  set values^[j] = old;
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let values = array_filled::<u8, 4>(value: 1_u8);
-  copy_within(values: &values, i: 1_u64, j: 1_u64);
-  return std::process::exit_status(code: 0_u8);
+  copy_to(values: &values, i: 1_u64, j: 1_u64);
+  return unit;
 }
 ```
 
 ## 契约里读到的地方，也算这个参数读了一次
 
-`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。范围引用参数的 `len` 在取引用时就定了，谁写都不会变，所以契约读它不算这样的读。
+契约擦除，不计效果。契约读须与其他参数的写分开，区间捕获的长度不计。`swap` 除外。
 
 能过：
 
@@ -248,7 +256,7 @@ struct Pair {
   value: u64;
 }
 
-fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.marker), writes(other.value) contract {
+fn helper(frame: &Pair, other: &Pair) -> out: unit writes(frame.marker), writes(other.value) contract {
   requires frame^.value == 0_u64;
 } {
   set frame^.marker = 1_u64;
@@ -256,7 +264,7 @@ fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.marker), writ
   return unit;
 }
 
-fn caller() -> result: unit pure {
+fn caller() -> out: unit pure {
   let first = Pair(marker: 0_u64, value: 0_u64);
   let second = Pair(marker: 0_u64, value: 0_u64);
   helper(frame: &first, other: &second);
@@ -272,7 +280,7 @@ struct Pair {
   value: u64;
 }
 
-fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.marker), writes(other.value) contract {
+fn helper(frame: &Pair, other: &Pair) -> out: unit writes(frame.marker), writes(other.value) contract {
   requires frame^.value == 0_u64;
 } {
   set frame^.marker = 1_u64;
@@ -280,7 +288,7 @@ fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.marker), writ
   return unit;
 }
 
-fn caller() -> result: unit pure {
+fn caller() -> out: unit pure {
   let first = Pair(marker: 0_u64, value: 0_u64);
   let second = Pair(marker: 0_u64, value: 0_u64);
   helper(frame: &first, other: &first);
@@ -290,19 +298,19 @@ fn caller() -> result: unit pure {
 
 ## 把两个引用参数传下去时，对方契约读到的地方要写进自己的边界
 
-函数体把自己的两个引用参数当作不重叠，是因为调用者比过它们；调用者只比效果行和契约里写到的地方。所以被调函数的契约读了一个参数下面的某处、又要写另一个参数时，那一处要写进自己的效果行或契约。补上被调函数的那条契约就行。范围引用参数的 `len` 不算这样的读（见上一条），不用写。
+调用者只比较效果行和契约提到的位置。传下去时，一边的契约读要和另一边的写分开，就把读的位置写进自己的行或契约。区间的固定长度除外。
 
 能过：
 
 ```whitefoot
-fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+fn note(p: &u64, q: &u64) -> out: unit writes(q) contract {
   requires p^ <= 9_u64;
 } {
   set q^ = 10_u64;
   return unit;
 }
 
-fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
+fn outer(p: &u64, q: &u64) -> out: unit writes(q) contract {
   requires p^ <= 9_u64;
 } {
   note(p: p, q: q);
@@ -313,14 +321,14 @@ fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
 被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 写完 `q` 以后，还以为 `p^` 不超过 9。
 
 ```whitefoot reject EFF-5
-fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+fn note(p: &u64, q: &u64) -> out: unit writes(q) contract {
   requires p^ <= 9_u64;
 } {
   set q^ = 10_u64;
   return unit;
 }
 
-fn outer(p: &u64, q: &u64) -> result: unit writes(q) {
+fn outer(p: &u64, q: &u64) -> out: unit writes(q) {
   note(p: p, q: q);
   return unit;
 }
@@ -328,27 +336,27 @@ fn outer(p: &u64, q: &u64) -> result: unit writes(q) {
 
 ## 当作函数实参的函数，契约只能谈形式签名写到的地方
 
-经函数参数调用时，只按形式签名的效果行和契约比较实参。实际函数的契约可以更强，但它读到的每个地方，形式签名都要写到：在形式签名里补上那条契约，或从实际函数里去掉。
+实际契约可以更强，读的位置须在形式边界中写明。
 
 能过：
 
 ```whitefoot
-fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+fn bump(p: &u64, r: &u64) -> out: unit writes(p) contract {
   requires r^ <= 18446744073709551615_u64;
 } {
   set p^ = 9_u64;
   return unit;
 }
 
-fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p) contract {
+fn apply<fn act(p: &u64, r: &u64) -> out: unit writes(p) contract {
   requires r^ <= 18446744073709551615_u64;
-}>(x: &u64) -> result: unit writes(x) {
+}>(x: &u64) -> out: unit writes(x) {
   let bound = 2_u64;
   act(p: x, r: &bound);
   return unit;
 }
 
-fn use_it(x: &u64) -> result: unit writes(x) {
+fn use_it(x: &u64) -> out: unit writes(x) {
   apply::<fn bump>(x: x);
   return unit;
 }
@@ -357,20 +365,20 @@ fn use_it(x: &u64) -> result: unit writes(x) {
 被拒：形式签名没有提到 `r`，`bump` 的契约却读了它。
 
 ```whitefoot reject FN-4
-fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+fn bump(p: &u64, r: &u64) -> out: unit writes(p) contract {
   requires r^ <= 18446744073709551615_u64;
 } {
   set p^ = 9_u64;
   return unit;
 }
 
-fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p)>(x: &u64) -> result: unit writes(x) {
+fn apply<fn act(p: &u64, r: &u64) -> out: unit writes(p)>(x: &u64) -> out: unit writes(x) {
   let bound = 2_u64;
   act(p: x, r: &bound);
   return unit;
 }
 
-fn use_it(x: &u64) -> result: unit writes(x) {
+fn use_it(x: &u64) -> out: unit writes(x) {
   apply::<fn bump>(x: x);
   return unit;
 }
@@ -378,49 +386,48 @@ fn use_it(x: &u64) -> result: unit writes(x) {
 
 ## 移走的按值实参，也算对那个位置的一次访问
 
-`move` 一个按值实参，就是对它所在位置的消耗。要是同一个调用的引用实参读的是这个所有者里的另一块，也算重叠，被拒。
+`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。
 
-能过：引用实参读 `pair.input`，移走的是另一个局部变量 `c`。
+能过：先绑定 `s.k`，再借用 `&v[k]`。
 
 ```whitefoot
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> result: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move c);
-  return std::process::exit_status(code: 0_u8);
+fn demo() -> out: unit pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let k = s.k;
+  let x = look(at: &v[k], token: move s.token);
+  return unit;
 }
 ```
 
-被拒：移走的是 `pair.other`，这是在消耗 `pair` 整个所有者。
+被拒：借用实参求下标时读了 `s.k`，另一个实参消耗整个 `s`。
 
 ```whitefoot reject EFF-5
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> result: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move pair.other);
-  return std::process::exit_status(code: 0_u8);
+fn demo() -> out: unit pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let x = look(at: &v[s.k], token: move s.token);
+  return unit;
 }
 ```
 
@@ -431,11 +438,11 @@ fn main() -> status: std::process::ExitStatus pure {
 ```whitefoot
 const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
   return unit;
 }
 
-fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
   let w = box_new::<Array<u8, 2>>(value: names);
   let key = &names[0_u64..2_u64];
   keep(seen: m^[key], old: move w);
@@ -448,11 +455,11 @@ fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
 ```whitefoot reject EFF-5
 const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> result: unit pure {
+fn keep(seen: Option<u8>, old: Box<Array<u8, 2>>) -> out: unit pure {
   return unit;
 }
 
-fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
+fn turn(m: &ConcurrentHashMap<u8>) -> out: unit reads(m) {
   let w = box_new::<Array<u8, 2>>(value: names);
   let key = &w.inner[0_u64..2_u64];
   keep(seen: m^[key], old: move w);
@@ -462,45 +469,45 @@ fn turn(m: &ConcurrentHashMap<u8>) -> result: unit reads(m) {
 
 ## `musttail` 的调用必须是 `return` 的整个表达式，并且直接调自己
 
-标了 `musttail` 的调用保证不增长栈地转移到本函数开头。所以它后面不能再有任何事：不能先放进变量，也不能调别的函数（互相递归也不行）。
+转移后不能再做别的事，也不能互相尾调。
 
 能过：
 
 ```whitefoot
-fn count_down(n: u64) -> result: u64 pure {
+fn count(n: u64) -> r: u64 pure {
   if n == 0_u64 {
     return 0_u64;
   }
   let next = n - 1_u64;
-  return musttail count_down(n: next);
+  return musttail count(n: next);
 }
 
-fn step(n: u64) -> result: u64 pure {
-  return count_down(n: n);
+fn step(n: u64) -> r: u64 pure {
+  return count(n: n);
 }
 ```
 
 被拒：结果先放进变量，调用后面还有 `return again`。
 
 ```whitefoot reject FN-10
-fn count_down(n: u64) -> result: u64 pure {
+fn count(n: u64) -> r: u64 pure {
   if n == 0_u64 {
     return 0_u64;
   }
   let next = n - 1_u64;
-  let again = musttail count_down(n: next);
+  let again = musttail count(n: next);
   return again;
 }
 
-fn step(n: u64) -> result: u64 pure {
-  return count_down(n: n);
+fn step(n: u64) -> r: u64 pure {
+  return count(n: n);
 }
 ```
 
 被拒：调的是 `step`，不是自己。
 
 ```whitefoot reject FN-10
-fn count_down(n: u64) -> result: u64 pure {
+fn count(n: u64) -> r: u64 pure {
   if n == 0_u64 {
     return 0_u64;
   }
@@ -508,19 +515,19 @@ fn count_down(n: u64) -> result: u64 pure {
   return musttail step(n: next);
 }
 
-fn step(n: u64) -> result: u64 pure {
-  return count_down(n: n);
+fn step(n: u64) -> r: u64 pure {
+  return count(n: n);
 }
 ```
 
 ## `musttail` 的引用实参不能指向本次调用自己的存储，要先放掉的东西不能被引用住
 
-转移会丢掉本次调用的存储，所以引用实参只能是传进来的引用参数，它若是按键集（`KeySet`）取的条目引用，那个键集也得来自传进来的引用参数；转移前还要放掉本次调用拥有的值（比如 `Box`），这时不能还有活着的引用指着它。
+转移后本次存储消失，引用和它依赖的键集都须来自传入的引用参数。不能引用转移前要释放的值。
 
 能过：
 
 ```whitefoot
-fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
+fn walk(value: &u64, n: u64) -> r: u64 reads(value) {
   if n == 0_u64 {
     return value^;
   }
@@ -533,7 +540,7 @@ fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
 被拒：引用实参指向本次调用的 `spare`。
 
 ```whitefoot reject FN-10
-fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
+fn walk(value: &u64, n: u64) -> r: u64 reads(value) {
   if n == 0_u64 {
     return value^;
   }
@@ -546,7 +553,7 @@ fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
 被拒：`spare` 要在转移前放掉，却还有一个引用 `seen` 指着它。
 
 ```whitefoot reject FN-10
-fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
+fn walk(value: &u64, n: u64) -> r: u64 reads(value) {
   if n == 0_u64 {
     return value^;
   }
@@ -557,13 +564,188 @@ fn walk(value: &u64, n: u64) -> result: u64 reads(value) {
 }
 ```
 
+## 写窗口的部分，也要列出长度
+
+页同理。效果行里 `reads(w.pages.len)` 与 `reads(w.len)` 是同一路径，重复列出会被拒。度量中只有窗口长度可列为写。
+
+能过：
+
+```whitefoot
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
+  clear(window: w);
+  return unit;
+}
+```
+
+被拒：漏写长度。
+
+```whitefoot reject EFF-1
+fn drain(w: &Slots<u64, 4>) -> result: unit writes(w.filled) {
+  clear(window: w);
+  return unit;
+}
+```
+
+## 绑定函数要兑现接口的保证
+
+按一次调用检查，未写的位置保持原值。
+
+能过：
+
+```whitefoot
+interface Keep {
+  fn keep(slot: &u64) -> result: unit writes(slot) contract {
+    ensures slot^ >= entry(slot)^;
+  };
+}
+
+fn stay(slot: &u64) -> stayed: unit pure {
+  return unit;
+}
+
+fn zero(slot: &u64) -> stayed: unit writes(slot) {
+  set slot^ = 0_u64;
+  return unit;
+}
+
+binding NoPromise : Keep {
+  keep = stay;
+}
+```
+
+被拒：改绑到会写却没保证值不减的 `zero`。
+
+```whitefoot reject REL-6
+interface Keep {
+  fn keep(slot: &u64) -> result: unit writes(slot) contract {
+    ensures slot^ >= entry(slot)^;
+  };
+}
+
+fn stay(slot: &u64) -> stayed: unit pure {
+  return unit;
+}
+
+fn zero(slot: &u64) -> stayed: unit writes(slot) {
+  set slot^ = 0_u64;
+  return unit;
+}
+
+binding NoPromise : Keep {
+  keep = zero;
+}
+```
+
+## 接口保证读的下标在绑定处也要有界
+
+界可来自接口的要求或实现的保证。
+
+能过：
+
+```whitefoot
+interface Size {
+  fn size(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+    requires i < a^.len;
+    ensures r <= a^[i].len;
+  };
+}
+
+fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding S : Size {
+  size = zero;
+}
+```
+
+被拒：零虽不大于任何长度，却未必有这一项。
+
+```whitefoot reject REL-6
+interface Size {
+  fn size(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+    ensures r <= a^[i].len;
+  };
+}
+
+fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding S : Size {
+  size = zero;
+}
+```
+
+## 写效果先按参数再按路径排
+
+同一参数按字节序。
+
+能过：
+
+```whitefoot
+struct P {
+  x: u8;
+  y: u8;
+}
+
+fn set_both(b: &P, a: &P) -> r: unit writes(b.x), writes(b.y), writes(a.x) {
+  set b^.x = 1_u8;
+  set b^.y = 2_u8;
+  set a^.x = 3_u8;
+  return unit;
+}
+```
+
+被拒：同一参数的字段逆序。
+
+```whitefoot reject EFF-1
+struct P {
+  x: u8;
+  y: u8;
+}
+
+fn set_both(b: &P, a: &P) -> r: unit writes(b.y), writes(b.x), writes(a.x) {
+  set b^.x = 1_u8;
+  set b^.y = 2_u8;
+  set a^.x = 3_u8;
+  return unit;
+}
+```
+
+## 环形窗口的起点不能单列为写
+
+改变起点时声明写整个窗口。
+
+能过：
+
+```whitefoot
+fn reset(w: &Ring<u8, 4>) -> r: unit writes(w) {
+  clear(window: w);
+  return unit;
+}
+```
+
+被拒：直接声明写起点。
+
+```whitefoot reject EFF-1
+fn reset(w: &Ring<u8, 4>) -> r: unit writes(w.head) {
+  clear(window: w);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
-- 静默（调用者丢事实）：行写得宽，调用者就丢掉被写路径上的事实。写整个窗口，调用者关于它长度的事实也被丢掉，即使被调函数没有改长度。
-- 静默（不保证会停）：`pure` 只说没有状态效果，不说会停。没用到结果的 `pure` 调用也不会被删。
-- 静默（栈）：`musttail` 只保证转移本身不增长栈。算实参、放东西用的栈不在保证里，它也不证明会停。没标 `musttail` 的调用不带任何保证；合格的自调用今天可能也被换成跳转，不要依赖。
+- 写整窗会丢掉长度事实，即使实际没改长度。
+- `pure` 不保证终止，结果没用到也不会删调用。
+- `musttail` 只保证转移本身不增长栈，不包括计算实参和释放。未标记的调用没有这项保证。
 
 ## 怎样选
 
-- 行写窄还是写整个参数：调用者靠着被写路径旁边的事实（别的字段、长度）时，写窄，如 `writes(p.count)`、`writes(v[j])`；调用者什么都不靠，写整个参数更省事。
-- 递归、循环还是 `musttail`：状态是计数和累加，写计数循环；结构本身递归（树、分治），写递归；要常数栈、又把状态放在参数里传，写 `musttail`，并按上面两条把调用和实参摆对。
+- 调用者要保留别处的事实，就写窄，如 `writes(p.count)`。
+- 计数累加用循环，树和分治用递归，只靠参数传状态又要常数栈用 `musttail`。

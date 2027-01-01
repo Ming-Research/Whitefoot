@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.DeclarationLaws
 
 @[expose] public section
@@ -119,7 +120,7 @@ theorem callable {t : Tree} (mem : t ∈ (B).source.decls) (fn : t.prod = "fn_de
         c.params.map Prod.fst = d.header.params.map Modules.Param.name ∧
         c.results.map Prod.fst = d.header.results.map Modules.Param.name := by
   obtain ⟨i, hi, m, file, d, k, defn, tree, nm, hit⟩ := unitOf mem fn
-  simp only [builtOf, Built.binding, calledOf] at defn hit tree nm hi
+  simp only [builtOf, assembledOf, Built.binding, calledOf] at defn hit tree nm hi
   obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp (made tree)
   have present : a ∈ (B).callables := by
     apply List.mem_filterMap.mpr

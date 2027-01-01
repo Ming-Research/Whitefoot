@@ -48,8 +48,10 @@ class Direct(unittest.TestCase):
             task = proc / "31"
             task.mkdir()
             (task / "cmdline").write_bytes(b"lean\0/w/proof/Whitefoot/A.lean\0--json\0")
-            for name, peak, over in (("lake", 13, False), ("lean", 12, False), ("lean", 13, True)):
-                (task / "status").write_text(f"Name:\t{name}\nVmHWM:\t{peak * 1024**2} kB\n")
+            # The mapped build files are not the process's own memory.
+            for name, peak, mapped, over in (("lake", 16, 3, False), ("lean", 15, 3, False), ("lean", 16, 3, True)):
+                (task / "status").write_text(
+                    f"Name:\t{name}\nVmHWM:\t{peak * 1024**2} kB\nRssFile:\t{mapped * 1024**2} kB\n")
                 state = {}
                 message = direct["lean_over_limit"](12, state, proc)
                 if over:
@@ -149,6 +151,16 @@ class Direct(unittest.TestCase):
         self.assertIn("A.lean: unexpected token", str(failure.exception))
         self.assertIn("B.lean: missing identifier", str(failure.exception))
 
+    def test_standard_interface_readers(self):
+        root = SCRIPT.resolve().parents[1]
+        rows = [s.split() for s in (root / "proof/fixture-inputs").read_text().splitlines()]
+        for name in ("time", "io", "text", "fs", "net", "process"):
+            readers = direct["input_readers"](rows, {f"lib/std/{name}/module.wfm"})
+            self.assertIn("Whitefoot/ReadProgram/StandardInterfaces.lean", readers)
+            if name == "time":
+                self.assertIn("Fixtures/ProgramFilesDefs.lean", readers)
+                self.assertIn("Fixtures/ProgramHostsDefs.lean", readers)
+
     def test_elaboration_inputs_include_literal_reads(self):
         root = SCRIPT.resolve().parents[1]
         table = (root / "proof/fixture-inputs").read_text().splitlines()
@@ -156,13 +168,15 @@ class Direct(unittest.TestCase):
         for path in readers:
             if not path.startswith("?"):
                 self.assertTrue((root / path).is_file(), path)
-        for source in (root / "proof/Fixtures").rglob("*.lean"):
+        for source in (*(root / "proof/Fixtures").rglob("*.lean"), *(root / "proof/Whitefoot").rglob("*.lean")):
             text = source.read_text()
             paths = [(source.parent / p) for p in re.findall(r'include_(?:str|bytes)\s+"([^"]+)"', text)]
             if "IO.FS.read" in text:
                 paths.extend(root / "proof" / p for p in re.findall(r'"(\.\./tests/[^"]+\.wf)"', text))
+            name = source.relative_to(root / "proof").with_suffix("")
+            reader = name.name if name.parts[0] == "Fixtures" else name.as_posix()
             for path in paths:
-                self.assertIn(source.stem, readers[str(path.resolve().relative_to(root))])
+                self.assertIn(reader, readers[str(path.resolve().relative_to(root))])
 
     def test_limits_keep_other_results_and_both_ends_of_large_errors(self):
         root = direct["document"](0, REQUEST)
@@ -686,6 +700,9 @@ print('b'*50000)"""
                     self.assertEqual((manifest["base"], manifest["tail"]), (base, tip))
                     with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(tip)):
                         lot_manifest.checked_batch()
+                self.assertEqual(landings(main), landings(base))
+                at(commit(again, main, said="ordinary merge"))
+                self.assertEqual(landings(main), "")
                 with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(commit(mend, works[0]))), \
                         self.assertRaisesRegex(ValueError, "after a repair"):
                     lot_manifest.checked_batch()

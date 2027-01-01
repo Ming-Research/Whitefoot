@@ -33,7 +33,7 @@ section Machines
 /-- An event of this kind puts no reference and ends none. -/
 def QuietKind : EvKind → Prop
   | .access a => a.kind = .read
-  | .refBind .. | .scopeEnd _ | .atomicEnd _ => False
+  | .refBind .. | .scopeEnd _ | .atomicEnd _ | .window _ => False
   | _ => True
 
 theorem valid_after_all {r : Root} : ∀ (new : List Event) (t : History), (∀ e ∈ new, QuietKind e.kind) →
@@ -51,6 +51,9 @@ theorem valid_after_all {r : Root} : ∀ (new : List Event) (t : History), (∀ 
         rw [kind] at one
         simp only [show a.kind = .read from one]
       · next rs kind =>
+        rw [kind] at one
+        exact one.elim
+      · next b kind =>
         rw [kind] at one
         exact one.elim
       · rfl
@@ -185,7 +188,7 @@ theorem opened_test (h : DescribePremises w permits src env start received)
 /-- A guard's test that stops for an operation's domain reached the operation's
 site. -/
 theorem waiting_guards (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
@@ -203,7 +206,7 @@ set_option maxHeartbeats 1000000 in
 /-- A strand whose guard holds took the edge into the block, from the reading of
 the machine that tested it, by a run at the row that began the statement. -/
 theorem waiting_enters (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)

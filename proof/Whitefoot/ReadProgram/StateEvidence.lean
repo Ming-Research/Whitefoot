@@ -149,7 +149,9 @@ theorem stateReading (read : readParallel g program = .ok r) (complete : r.unrea
     states := StateReading.states r.built r.outer prm r.input
     counts := StateReading.counts r.input
     integers := StateReading.integers r.input
-    unmeasured := StateReading.unmeasured r.input }
+    unmeasured := StateReading.unmeasured r.input
+    cells := StateProof.chapterCells r.input
+    least := rfl }
   · obtain ⟨tc,h⟩ := releases read
     rw [h]
     exact StateReading.table r.built r.outer (selectedOf r.built)

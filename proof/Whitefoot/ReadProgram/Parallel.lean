@@ -137,7 +137,7 @@ theorem parallelGraph {g : Given} {p : SourceProgram} {r : Parallel}
 
 theorem parallelSource {g : Given} {p : SourceProgram} {r : Parallel}
     (read : readParallel g p = .ok r) :
-    r.built = builtOf g p ∧ r.outer = outerOf r.built ∧ r.code.base.source = sourceOf g p ∧
+    r.built = builtOf g p ∧ r.outer = outerOf r.built ∧ r.code.base.source = (builtOf g p).source ∧
     r.code.sites = programSites r.built r.outer ∧
     r.loops = certificates g p r.code.base.params ∧
     (r.unread = [] → unreadData g p = [] ∧ r.loops.unread = [] ∧ unreadMembers r.built r.outer r.calls = []) := by
@@ -158,7 +158,7 @@ theorem parallelSource {g : Given} {p : SourceProgram} {r : Parallel}
 
 theorem parallelCertified {g : Given} {p : SourceProgram} {r : Parallel} {a : Apart}
     (read : readParallel g p = .ok r) (complete : r.unread = []) (mem : a ∈ allApart g p) :
-    ∃ l v, a.read r.code.base.params (sourceOf g p) = some (l,v) ∧ v ∈ r.certified := by
+    ∃ l v, a.read r.code.base.params (builtOf g p).source = some (l,v) ∧ v ∈ r.certified := by
   obtain ⟨_, _, _, _, loops, ok⟩ := parallelSource read
   have clear := (ok complete).2.1
   rw [loops] at clear
@@ -266,7 +266,7 @@ theorem indexedReading {g : Given} {p : SourceProgram} {r : Parallel}
     {pt : SourcePt} {s : SourceSite} {k : Nat} {f : SourceFn} {m : SoloMember}
     (h : MemberEntry.Indexed r.code pt s k f m) :
     accountsFor r.calls (MemberEntry.context r.code s f m) = true ∧
-      memberTransfers id s.fn m (r.independent s m) =
+      memberTransfers encodedMT s.fn m (r.independent s m) =
         memberTransfers id s.fn m (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) := by
   obtain ⟨ok,eq⟩ := Bool.and_eq_true_iff.mp (indexedChecks read complete h)
   exact ⟨(Bool.and_eq_true_iff.mp ok).1, of_decide_eq_true eq⟩
@@ -279,7 +279,8 @@ theorem indexedAccesses {g : Given} {p : SourceProgram} {r : Parallel}
     (h : MemberEntry.Indexed r.code pt s k f m) :
     ∃ accesses keys extra, r.accesses s k = some accesses ∧
       accesses.mapM (nodeKey r.calls f.name) = some keys ∧
-      (keys ++ extra).Perm (((r.views pt).member k).accesses.map viewKey) ∧ spare keys extra = true := by
+      (keys ++ (MemberEntry.context r.code s f m).joins.map viewKey ++ extra).Perm
+        (((r.views pt).member k).accesses.map viewKey) ∧ spare keys extra = true := by
   obtain ⟨xs, keys, extra, got, mapped, perm⟩ := accounted (indexedReading read complete h).1
   rw [r.accessesAt h, Parallel.views, h.member]
   exact ⟨xs, keys, extra, got, mapped, perm⟩
@@ -294,9 +295,9 @@ theorem indexedCall (read : readParallel g source = .ok r) (complete : r.unread 
     (row : (q, .continuation p before info after) ∈ (r.independent s m).table) :
     ∃ xs c ys, (q, Into.continuation p xs c ys) ∈
         (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])).table ∧
-      xs.map (action id) = before.map (action id) ∧ arguments id c = arguments id info ∧
-      ys.map (action id) = after.map (action id) := by
-  have mem := recordedCall row inside id
+      xs.map (action id) = before.map (action encodedMT) ∧ arguments id c = arguments encodedMT info ∧
+      ys.map (action id) = after.map (action encodedMT) := by
+  have mem := recordedCall row inside encodedMT
   rw [(indexedReading read complete h).2] at mem
   exact transferCall mem
 
@@ -308,9 +309,9 @@ theorem indexedAction (read : readParallel g source = .ok r) (complete : r.unrea
     (row : (q,i) ∈ (r.independent s m).table) (edge : (p,acts) ∈ i.edges)
     {n : Nat} {a : Act r.input.chapterSetting} (atIndex : acts[n]? = some a) :
     ∃ j xs b, (q,j) ∈ (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])).table ∧
-      (p,xs) ∈ j.edges ∧ xs[n]? = some b ∧ action id b = action id a ∧
-      xs.map (action id) = acts.map (action id) := by
-  obtain ⟨_, mem⟩ := recordedAction row edge inside id
+      (p,xs) ∈ j.edges ∧ xs[n]? = some b ∧ action id b = action encodedMT a ∧
+      xs.map (action id) = acts.map (action encodedMT) := by
+  obtain ⟨_, mem⟩ := recordedAction row edge inside encodedMT
   rw [(indexedReading read complete h).2] at mem
   obtain ⟨j, xs, here, incoming, eq⟩ := transferAction mem
   have same := congrArg (fun l : List Action => l[n]?) eq
@@ -344,8 +345,8 @@ theorem programAction (read : readParallel g source = .ok r) (complete : r.unrea
     (keep : ∀ n ∈ s.outer ++ [m], retained s.fn q n)
     {n : Nat} {a : Act r.input.chapterSetting} (pos : acts[n]? = some a) :
     ∃ j xs b, (q,j) ∈ (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])).table ∧
-      (p,xs) ∈ j.edges ∧ xs[n]? = some b ∧ action id b = action id a ∧
-      xs.map (action id) = acts.map (action id) := by
+      (p,xs) ∈ j.edges ∧ xs[n]? = some b ∧ action id b = action encodedMT a ∧
+      xs.map (action id) = acts.map (action encodedMT) := by
   obtain ⟨j, mem, shape⟩ := r.independentTransfer row keep
   have edges (u : Into r.input.chapterSetting SPt) : (actionShape u).edges = u.edges := by cases u <;> rfl
   rw [← edges i, ← shape, edges] at edge
@@ -360,8 +361,8 @@ theorem programCall (read : readParallel g source = .ok r) (complete : r.unread 
     (row : (e.callPoint, .continuation (SPt.of e.src) before info after) ∈ r.symbolic.table) :
     ∃ xs c ys, (e.callPoint, Into.continuation (SPt.of e.src) xs c ys) ∈
         (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])).table ∧
-      xs.map (action id) = before.map (action id) ∧ arguments id c = arguments id info ∧
-      ys.map (action id) = after.map (action id) := by
+      xs.map (action id) = before.map (action encodedMT) ∧ arguments id c = arguments encodedMT info ∧
+      ys.map (action id) = after.map (action encodedMT) := by
   obtain ⟨j, mem, shape⟩ := r.independentTransfer (s := s) (m := m) row (fun n _ => callRetained e s.fn n)
   cases j <;> cases shape
   exact indexedCall read complete h inside mem

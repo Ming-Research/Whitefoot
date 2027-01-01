@@ -166,7 +166,9 @@ def okValue (bound : String) (result : Option String) : Route :=
 #guard local_ 0 == some { name := "tight", rel := .cmp .le (n "cursor") (n "limit"), certificate := none }
 def heldSteps : List ProofUse :=
   [.cmp .ge (n "i") (u 0), .named "bounded" [n "i", n "count"], .scaled "count" .le (.add (n "i") (u 1)) (n "count")]
-#guard local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0), certificate := some heldSteps }
+#guard (tree.tokens.find? (·.text == "held")).any fun tok =>
+  local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0),
+                     certificate := some heldSteps, proofOffset := tok.start }
 #guard (nodes "type_invariant").length == 2
 #guard typeInv 0 == some (.rel "ordered" "s" (.cmp .le (sf "low") (sf "high")))
 #guard typeInv 1 == some (.range "s" each)

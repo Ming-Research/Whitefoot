@@ -1,11 +1,16 @@
 module
 
 public import Whitefoot.SafetyProof.OwnReadStore
+public import Whitefoot.CreationTypes
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryOccurrences
+public import Whitefoot.EntryWritePlaces
 public import Whitefoot.FrozenBorrow
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.Composition
+public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.OwnProofs.MemberConclusions
 public import Whitefoot.OwnProofs.MemberRelation
 public import Whitefoot.MemberSteps
@@ -31,6 +36,8 @@ structure RowEvidence (c : C) (env : Env) (tc : TypeCells T) (pr : Nat → Nat �
     (prog : OwnProgram T) (nodes : NodeMap P T) (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop where
   points : ∀ s st f, RunningFrame c env m s st f →
     PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
+  /-- The row belongs to no call of a supplied window operation. -/
+  ordinary : ∀ s st f rest, RunningFrame c env m s st f → st.frames = f :: rest → appliesNoWindow c f rest = true
   control : ∀ s st f rest, RunningFrame c env m s st f → st.frames = f :: rest →
     (∃ fn j, nodes f.point = some (fn, j) ∧
       frameRealizes tc (val m f) prog nodes pr fn j m.store (rowStoreBefore c m st f) f rest
@@ -42,12 +49,13 @@ theorem rowEvidence_iff {c : C} {env : Env} {tc : TypeCells T} {pr : Nat → Nat
     {prog : OwnProgram T} {nodes : NodeMap P T} {val : Machine P → Frame P → Valuation} {m : Machine P} :
     RowEvidence c env tc pr prog nodes val m ↔ RowsRealize c env tc pr prog nodes val m := by
   constructor
-  · exact fun h s st f rest run stack => ⟨h.points s st f run, h.control s st f rest run stack⟩
+  · exact fun h s st f rest run stack => ⟨⟨h.points s st f run, h.ordinary s st f rest run stack⟩, h.control s st f rest run stack⟩
   · intro rows
-    refine ⟨?_, fun s st f rest run stack => (rows s st f rest run stack).2⟩
+    refine ⟨?_, fun s st f rest run stack => (rows s st f rest run stack).1.2,
+      fun s st f rest run stack => (rows s st f rest run stack).2⟩
     intro s st f run
     obtain ⟨rest, stack⟩ := run.2.2.2.2.2
-    exact (rows s st f rest run stack).1
+    exact (rows s st f rest run stack).1.1
 end Rows
 
 /-- Choices shared by the chapters at one accepted input. The code layout,
@@ -104,10 +112,13 @@ abbrev Rows (m : Event) :=
   RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal m
 abbrev RawAnswers (m : Event) :=
   ProvesHoldsAt i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m
-abbrev Description (m : Event) (xs : Path) :=
-  ArrivalsDescribedIn (R.setting i.src) (R.symbolic i.src) (R.derives i.src) (R.history i.src)
-    (R.symbolic i.src).joinOf (R.symbolic i.src).preds (R.symbolic i.src).opens referentBinding SPt.of
-    (R.InSource i.src) ((m :: xs).map (Machine.asStatements (R.code i.src)))
+/-- What the edges at this machine and at each before it read, as the source's
+statements have them, with one choice of the activations' effect rows. -/
+abbrev Edges (m : Event) (xs : Path) :=
+  ∃ track : ActId → StateProof.FormalTracking, ∀ u ys, (u :: ys) <:+ m :: xs →
+    StateProof.ViewedEdges R i.src track (Machine.asStatements (R.code i.src)) u ys
+abbrev Seen (m : Event) (xs : Path) :=
+  EdgesSeen R i.src (m.asStatements (R.code i.src)) (xs.map (Machine.asStatements (R.code i.src)))
 abbrev Coverage (m : Event) (xs : Path) :=
   ArrivalsCoveredIn (R.setting i.src) (R.symbolic i.src) (R.derives i.src) (R.history i.src)
     (R.symbolic i.src).joinOf (R.symbolic i.src).preds (R.symbolic i.src).opens referentBinding SPt.of
@@ -268,7 +279,7 @@ structure Done (read : Event → Store) (m : Event) (xs : Path) : Prop where
   viewed : R.DescribedAsSource i.src i.env i.start (m :: xs)
   plain : i.Plain m xs → R.Described i.src i.env i.start (m :: xs) ∧ CallsTake R i.src i.env i.start m xs
   live : m.statementsLive
-  describes : i.Description m xs
+  edges : i.Edges m xs
   covered : i.Coverage m xs
   answers : i.Answers d read m
   rows : i.Rows d m
@@ -426,6 +437,161 @@ structure Initial : Prop where
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 
+/-- Both entry consumers use the same received argument list and typing.
+The saved-copy comparison transfers the empty machine write list to the
+original arguments. Thus no support-only observation has to count as a
+write, and caller-retained objects need no restriction on their kind. -/
+theorem processArrival {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy} {ct : String → R.BodyTy} {ot : Nat → R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (found : (R.bodies i.src)[0]? = some b)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (typed : StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+      ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot) :
+    EntryStackRoots i.start ∧ startWrites b i.start = [] ∧
+    ReceivedArgs (R.cells i.src) (Machine.start i.code).store
+      (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  have member := List.mem_of_getElem? found
+  have plain : ∀ x t, (x, t, BindMode.own) ∈ b.params → machineName x = false := by
+    intro x t param
+    have mem : x ∈ (b.params ++ b.locals).map Prod.fst :=
+      List.mem_map.mpr ⟨_, List.mem_append.mpr (.inl param), rfl⟩
+    have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b member)).2
+    simpa using List.all_eq_true.mp all x
+      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
+  have rows : rowsOnRefParams (R.bodies i.src) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp program).2).1
+  have first := typed
+  rw [found] at first
+  obtain ⟨stack, empty, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
+    (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
+    first shape (modes sig named) received plain rows member
+  have same := entry_writes_eq_start (P := SourcePt) (c := i.code) rows found a.names a.copies
+  exact ⟨stack, same.symm.trans empty, a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩
+
+/-- The two invocation forms need no independent argument, write or stack
+evidence. The caller and object declarations still use one joint typing. -/
+theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy} {ct : String → R.BodyTy} {ot : Nat → R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (cells : LawfulCells (R.cells i.src))
+    (found : (R.bodies i.src)[0]? = some b) (nonempty : 0 < b.nodes.length)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (domain : ∀ x t, d.nodes.caller x = some t → ∃ v, (x, v) ∈ i.start.caller)
+    (typed : StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+      ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot)
+    (meets : StatesMeet (σ := R.setting i.src) (R.ownType i.src)
+      (R.history i.src (R.startOf i.src i.start).trace) (R.startOf i.src i.start).store i.start ot)
+    (caller : ∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x))
+    (objects : ∀ k x, i.start.objects[k]? = some x → d.nodes.object k = some (ot k)) :
+    i.Initial d := by
+  obtain ⟨stack, empty, args⟩ := processArrival (i := i) (d := d) program names found shape modes typed
+  refine ⟨program, names, entry, ⟨domain, ⟨ct, ot, typed, meets, caller, objects⟩, ?_, ?_⟩,
+    stack, cells, b, found, nonempty⟩
+  · intro other eq
+    obtain rfl := Option.some.inj (eq.symm.trans found)
+    left
+    intro sig named q written
+    rw [empty] at written
+    cases written
+  · intro other eq
+    obtain rfl := Option.some.inj (eq.symm.trans found)
+    exact args
+
+/-- Restrict the two total typing witnesses to the storage actually
+present at invocation. The code points and all other readings are unchanged. -/
+def withDeclarations (ct : String → R.BodyTy) (ot : Nat → R.BodyTy) : Reading R :=
+  { d with nodes := { d.nodes with
+      caller := fun x => if x ∈ i.start.caller.map Prod.fst then some (ct x) else none
+      object := fun k => i.start.objects[k]?.map fun _ => ot k } }
+
+/-- Fix one joint witness for all chapters of this execution. -/
+noncomputable def startReading : Reading R :=
+  i.withDeclarations d i.base.entry.2.typed.choose i.base.entry.2.typed.choose_spec.choose
+
+/-- Choose the storage tables once, before using the reading for the
+execution. The caller and object domains are exact even when no argument
+refers to them. No uniqueness of the typing witnesses is needed. -/
+theorem initialReading {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (cells : LawfulCells (R.cells i.src))
+    (found : (R.bodies i.src)[0]? = some b) (nonempty : 0 < b.nodes.length)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) :
+    ∃ ct ot,
+      let read := i.startReading d
+      StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+        ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot ∧
+      StatesMeet (σ := R.setting i.src) (R.ownType i.src)
+        (R.history i.src (R.startOf i.src i.start).trace) (R.startOf i.src i.start).store i.start ot ∧
+      i.Initial read ∧
+      (∀ x t, read.nodes.caller x = some t ↔ (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t) ∧
+      (∀ k t, read.nodes.object k = some t ↔ (∃ o, i.start.objects[k]? = some o) ∧ ot k = t) := by
+  let ct := i.base.entry.2.typed.choose
+  let ot := i.base.entry.2.typed.choose_spec.choose
+  obtain ⟨typed, meets⟩ := i.base.entry.2.typed.choose_spec.choose_spec
+  let read := i.withDeclarations d ct ot
+  have caller : ∀ x t, read.nodes.caller x = some t ↔
+      (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t := by
+    intro x t
+    have present : x ∈ i.start.caller.map Prod.fst ↔ ∃ v, (x, v) ∈ i.start.caller := by
+      constructor
+      · intro mem
+        obtain ⟨⟨y, v⟩, hv, eq⟩ := List.mem_map.mp mem
+        change y = x at eq
+        subst y
+        exact ⟨v, hv⟩
+      · rintro ⟨v, hv⟩
+        exact List.mem_map.mpr ⟨(x, v), hv, rfl⟩
+    rw [← present]
+    change (if x ∈ i.start.caller.map Prod.fst then some (ct x) else none) = some t ↔ _
+    by_cases mem : x ∈ i.start.caller.map Prod.fst <;> simp [mem]
+  have objects : ∀ k t, read.nodes.object k = some t ↔
+      (∃ o, i.start.objects[k]? = some o) ∧ ot k = t := by
+    intro k t
+    change (i.start.objects[k]?.map fun _ => ot k) = some t ↔ _
+    cases i.start.objects[k]? <;> simp
+  refine ⟨ct, ot, typed, meets, ?_, caller, objects⟩
+  exact Initial.of_process (d := read) program names entry cells found nonempty shape modes
+    (fun x t hit => ((caller x t).mp hit).1) typed meets
+    (fun x v mem => (caller x _).mpr ⟨⟨v, mem⟩, rfl⟩)
+    (fun k o hit => (objects k _).mpr ⟨⟨o, hit⟩, rfl⟩)
+
+#print axioms initialReading
+
+theorem Initial.initialCreations {i : Input R} {d : Reading R} (initial : i.Initial d)
+    {b : Body R.BodyTy} (first : (R.bodies i.src)[0]? = some b)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (safe : HandleOrigin.FrozenContents i.start)
+    {table : TypeTable} {number : R.BodyTy → Nat} {valid : R.BodyTy → Prop} {decision : R.BodyTy}
+    (flag : ∀ e u, (R.cells i.src).object e = some u → (R.cells i.src).handle e = true)
+    (agree : HandleTypeAgreement (R.cells i.src) table number valid decision)
+    (last : Event)
+    (rows : ActualCreationFacts i.code i.env last (R.cells i.src) d.nodes (R.bodies i.src)
+      (HandleTypes.Trail (i.real d).run) table number valid) :
+    let H := i.start.creations d.nodes.object
+    HandleTypes.Trail (i.real d).run (Machine.start i.code) H ∧
+    CreationTypesAt (Machine.start i.code : Event) H ∧
+    FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
+  rw [first] at typed
+  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
+    EntryCreationTypes.canonical objects
+  have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
+  exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
+    HandleOrigin.initial_frozen (c := i.code) agree typed types held safe,
+    (i.real d).creationLists last initial.cells agree typed types held safe rows⟩
+
 open InOrder.Numbering
 
 theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
@@ -488,8 +654,7 @@ theorem Simulation.stands {i : Input R} {d : Reading R} {m xs}
     (.initial law (entry.checks sizes m) entry.cells) (.refl m)
   exact ⟨here.counted law, here.live⟩
 
-structure Local (read : Event → Store) : Prop where
-  initial : i.Initial d
+structure LocalSteps (read : Event → Store) : Prop where
   texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source
   once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source
   laws : StateLaws (R.setting i.src)
@@ -498,13 +663,24 @@ structure Local (read : Event → Store) : Prop where
   validity : ReadsTrace (R.setting i.src) (R.history i.src)
   types : TypesMatch (R.stateParams i.src) (R.cells i.src) (R.ownType i.src)
   simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m xs
-  incoming : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m →
+  /-- `EdgeFacts` of each viewed machine of this one history, whose strict
+  predecessors are described. #2327, which proves every input of the assembly,
+  is to derive it. Where no group is launched, `EdgesSupported` (#2263) states
+  only its `EdgeSupport`; `reads`, `joins` and `iterates` are `InvariantReads`,
+  `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
+  (#2253) states all four. Neither statement fills this field as written: both
+  take `RaceFreeRuns` of the whole run, which the assembly concludes. So each
+  part is needed from the facts of this history alone. `incoming` cannot give
+  the last three, since it takes `Seen`, which comes from this field. -/
+  edges : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → m.statementsLive →
+    HandlesCountedIn m → Ordered m → (∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms) → i.Edges m xs
+  incoming : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m → i.Seen m xs →
     i.Plain m xs → DescribedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
     DescribeProof.LocalAt R i.src i.env i.start i.base.entry.2.formed m xs
   outgoing : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Plain m xs →
     R.Described i.src i.env i.start (m :: xs) → i.Coverage m xs → i.Answers d read m → i.Rows d m →
     CallsTake R i.src i.env i.start m xs
-  viewed : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m →
+  viewed : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m → i.Seen m xs →
     ViewedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
     i.SelectedReads m xs → i.MemberArrival m xs
   arrival : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) → i.OwnReads (ms n) →
@@ -518,12 +694,12 @@ structure Local (read : Event → Store) : Prop where
   launch : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m →
     i.Done d read m xs → Ordered m → LaunchAt i.code i.env (R.judges i.src) (i.view d) m
 
+structure Local (read : Event → Store) : Prop extends i.LocalSteps d read where
+  initial : i.Initial d
+
 variable {i d}
 
-theorem Local.ordered (h : i.Local d read) : SymCode.Ordered (R.symbolic i.src) :=
-  DescribeProof.Formed.ordered R i.src i.accepts h.reads
-
-theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered : StepStaysCovered)
+theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d)
     (formed : SitesFormed (R.code i.src)) :
     OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore) := by
   letI := R.bodyTypes i.src
@@ -537,6 +713,11 @@ theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered :
     cases ms with
     | nil => exact True.intro
     | cons u ys => exact (earlier u ys sub).viewed
+  have edges := h.edges m xs ex none past live count order before
+  have rules : StateProof.MeasureRules R i.src := ⟨i.accepts, h.reads, h.laws⟩
+  have seen : i.Seen m xs := by
+    obtain ⟨_, each⟩ := edges
+    exact StateProof.EdgeFacts.seenOn (Machine.asStatements (R.code i.src)) rules h.sound ex none each
   have plain : i.Plain m xs → R.Described i.src i.env i.start (m :: xs) := by
     intro calls
     have prev (u ys) (sub : u :: ys <:+ xs) := (earlier u ys sub).plain
@@ -547,17 +728,17 @@ theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered :
       cases ms with
       | nil => exact True.intro
       | cons u ys => exact (prev u ys sub).1
-    have known := DescribeProof.codeKnown_of_static covered acceptedCodeFormed startedCallsPrecede
+    have known := DescribeProof.codeKnown_of_static runsCovered acceptedCodeFormed startedCallsPrecede
       i.accepts h.reads h.laws h.sound
     have facts : DescribeProof.ProgramFacts R i.src := ⟨known, i.accepts, h.reads, h.validity, h.types, formed⟩
     exact DescribeProof.prefix_description facts so (fun u ys sub => (prev u ys sub).2)
-      (h.incoming m xs past live count order calls so) _ (List.suffix_refl _)
+      (h.incoming m xs past live count order seen calls so) _ (List.suffix_refl _)
   have viewed : R.DescribedAsSource i.src i.env i.start (m :: xs) := by
     by_cases calls : i.Plain m xs
     · exact DescribeProof.asSource_calls calls (plain calls)
     have outside : ∃ n ∈ m :: xs, ¬ n.CallsOnly (R.code i.src) := by
       simpa only [Plain, Classical.not_forall, Classical.not_imp, exists_prop] using calls
-    have part := h.viewed m xs past live count order ⟨ex, none, outside, before⟩ (i.selectedReads m xs)
+    have part := h.viewed m xs past live count order seen ⟨ex, none, outside, before⟩ (i.selectedReads m xs)
     refine ⟨?_, part.objects⟩
     intro s f ready source
     by_cases launch : Reader.StepFrom m xs s (R.code i.src).launchesRun
@@ -565,18 +746,21 @@ theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered :
     by_cases loop : Reader.StepFrom m xs s (R.code i.src).loopStep
     · exact part.loop s f ready source loop
     exact part.inner s f ready source launch loop
-  have desc : i.Description m xs := by
-    apply DescribeProof.arrivals_described (R := R) (src := i.src) (start := i.start)
-      (received := i.base.entry.2.formed) ex
-    intro ms sub
-    rcases List.suffix_cons_iff.mp sub with rfl | shorter
-    · exact viewed
-    · exact before ms shorter
-  have cov : i.Coverage m xs :=
-    describedRunsCovered (R.setting i.src) (R.symbolic i.src) (R.derives i.src) (R.history i.src)
-      (R.symbolic i.src).joinOf (R.symbolic i.src).preds (R.symbolic i.src).opens referentBinding SPt.of
-      (R.InSource i.src) covered h.laws h.sound i.accepts.headers
-      (codeFormed_of h.ordered i.accepts.complete.2.2.2) _ desc
+  have cov : i.Coverage m xs := by
+    refine DescribeProof.property_in_view (R := R) (src := i.src) (start := i.start)
+      (received := i.base.entry.2.formed) ex (Machine.asStatements (R.code i.src)) (Machine.asStatements_ids _)
+      (fun pt a => ∃ st, stateAt (R.symbolic i.src) (R.derives i.src) (SPt.of pt) = some st ∧
+        Covers (R.setting i.src) st a) ?_
+    intro u ys sub s f ready source
+    have here : R.DescribedAsSource i.src i.env i.start (u :: ys) := by
+      rcases List.suffix_cons_iff.mp sub with eq | shorter
+      · rw [eq]
+        exact viewed
+      · exact before _ shorter
+    obtain ⟨inputs, walk, _⟩ := here.1 s f ready source
+    obtain ⟨st, v, state, _, covers, _⟩ := runsCovered R i.src i.accepts h.reads h.laws h.sound _ _ inputs
+      (DescribeProof.traced_run walk.traced)
+    exact ⟨st, state, v, covers⟩
   have turns : i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs →
       i.AtTurn d ms n := by
     intro own ms n run last history
@@ -614,16 +798,16 @@ theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered :
     exact (members own ms _ run rfl history).answers basis run none
   have rows := h.row m xs ex none past live order cov answers
   exact ⟨viewed, fun calls => ⟨plain calls, h.outgoing m xs ex none past calls (plain calls) cov answers rows⟩,
-    live, desc, cov, answers, rows, members, turns⟩
+    live, edges, cov, answers, rows, members, turns⟩
 
 /-- Projection for #2327. The next step may take the first permission. -/
-theorem Local.reached (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered : StepStaysCovered)
+theorem Local.reached (h : i.Local d i.sourceStore) (basis : i.Basis d)
     (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
     Histories i.code i.env (i.Done d i.sourceStore) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
   obtain ⟨xs, ex⟩ := execution_of_reaches reach
   have get := fun ys (run : Execution i.code i.env (m :: ys)) =>
-    orderedHistory sites (h.rules basis covered sites.formed) run none
+    orderedHistory sites (h.rules basis sites.formed) run none
   exact ⟨fun ys run => (get ys run).1, (get xs ex).2⟩
 
 end Input

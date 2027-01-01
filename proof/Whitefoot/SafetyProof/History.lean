@@ -115,7 +115,8 @@ theorem SiteInputs.orderedSites (h : SiteInputs c env J r) (g : Grounds c env J 
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
   have free := (past u m src reach step (.refl _) xs prev).2.ordered.1
-  exact ⟨h.cells u m src reach free step, h.waits u m src reach free step, h.places u m src reach free step⟩
+  exact ⟨h.cells u m src reach free step,
+    h.waits u m src reach free step (past.project fun _ _ _ a => a.2.counted), h.places u m src reach free step⟩
 
 /-- The nine arguments of JointSteps.race at this edge. Only the final
 ordering step consumes the count. Launches precede m strictly. -/
@@ -178,41 +179,73 @@ theorem orderedHistory (h : OrderedSites c env J r X)
   exact ⟨now, finished⟩
 
 /-- The count covers the first taken edge too. Only an already overlapping
-source needs additional access coverage. No callback receives RaceFreeRuns. -/
+source needs additional access coverage, and only a machine after another that
+took permission needs the layers of its steps' routes: `layeredOfNone` gives
+them before. No callback receives RaceFreeRuns. -/
 structure TakenRules (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
-    (X : TraceProperty) : Prop where
+    (X : TraceProperty) (K : Machine SourcePt → Prop := fun _ => True) : Prop where
   count : ∀ u xs s m, Execution c env (u :: xs) → stepAt c env u s = some m → ¬ NoneTaken m →
     (NoneTaken u → X u xs) → Finished c env J r u → Before c env (Finished c env J r) m → HandlesCountedIn m
   cover : ∀ u xs s m, Execution c env (u :: xs) → stepAt c env u s = some m → ¬ NoneTaken u →
     Before c env (Finished c env J r) m → HandlesCountedIn m →
-    CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m
+    Before c env K m → CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m
+  layered : ∀ m xs, Execution c env (m :: xs) → ¬ Before c env NoneTaken m →
+    Before c env (Finished c env J r) m → HandlesCountedIn m →
+    RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views m)
+      (denotesAt c env (launchDenotes r) m) m) c env m
   launch : ∀ m xs, Execution c env (m :: xs) → ¬ NoneTaken m →
     Before c env (Finished c env J r) m → HandlesCountedIn m → Ordered m → LaunchAt c env J r m
 
-theorem fullHistory (h : SiteInputs c env J r) (g : Grounds c env J r)
-    (rules : OrderedRules c env J r X) (taken : TakenRules c env J r X)
-    {m xs} (ex : Execution c env (m :: xs)) : Finished c env J r m := by
-  refine walkHistories (fun z _ => Finished c env J r z) ?_ ?_ ex
+/-- Extend the same induction with evidence required at strict predecessors.
+The incoming cover is available even on the first overlapping turn. -/
+theorem fullHistoryWith {K : Machine SourcePt → Prop} (h : SiteInputs c env J r) (g : Grounds c env J r)
+    (rules : OrderedRules c env J r X) (taken : TakenRules c env J r X K)
+    (start : K (Machine.start c))
+    (keep : ∀ u z s, Reaches c env (Machine.start c) u → stepAt c env u s = some z →
+      Before c env (Finished c env J r) z → Before c env K z → Finished c env J r z →
+      CoveredIn (viewsAt c r.views z) (denotesAt c env (launchDenotes r) z) z →
+      RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views z)
+        (denotesAt c env (launchDenotes r) z) z) c env z → K z)
+    {m xs} (ex : Execution c env (m :: xs)) : Finished c env J r m ∧ K m := by
+  refine walkHistories (fun z _ => Finished c env J r z ∧ K z) ?_ ?_ ex
   · intro _
-    exact (orderedHistory (h.orderedSites g) rules (m := Machine.start c) (xs := []) rfl
-      (by intro x mem; cases mem)).2
+    exact ⟨(orderedHistory (h.orderedSites g) rules (m := Machine.start c) (xs := []) rfl
+      (by intro x mem; cases mem)).2, start⟩
   intro u ys s z prev edge old past
   have run : Execution c env (z :: u :: ys) :=
     show (∃ t, stepAt c env u t = some z) ∧ Execution c env (u :: ys) from ⟨⟨s, edge⟩, prev⟩
-  by_cases clean : NoneTaken z
-  · exact (orderedHistory (h.orderedSites g) rules run clean).2
-  have before := past.project (K := Finished c env J r) fun _ _ _ result => result
-  have count := taken.count u ys s z prev edge clean
-    (fun none => (orderedHistory (h.orderedSites g) rules prev none).1) old before
   obtain ⟨ms, path, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ path.started (Nat.le_refl _)
+  have before := past.project (K := Finished c env J r) fun _ _ _ result => result.1
+  have earlier := past.project (K := K) fun _ _ _ result => result.2
+  by_cases clean : NoneTaken z
+  · have done := (orderedHistory (h.orderedSites g) rules run clean).2
+    have none : NoneTaken u := fun x mem =>
+      clean x (members_of_reaches reach (.step u z z s edge (.refl _)) mem)
+    have prior : Before c env NoneTaken z := fun a b src first go way x mem =>
+      clean x (members_of_reaches first (.step a b z src go way) mem)
+    exact ⟨done, keep u z s reach edge before earlier done (LaunchAccesses.coveredAfterNone reach edge none)
+      (layeredOfNone prior (h.places u z s reach old.1.order.1 edge) _ _)⟩
+  have count := taken.count u ys s z prev edge clean
+    (fun none => (orderedHistory (h.orderedSites g) rules prev none).1) old.1 before
   have cover : CoveredIn (viewsAt c r.views z) (denotesAt c env (launchDenotes r) z) z := by
     by_cases none : NoneTaken u
     · exact LaunchAccesses.coveredAfterNone reach edge none
-    exact taken.cover u ys s z prev edge none before count
-  have order := h.step reach edge old.order
+    exact taken.cover u ys s z prev edge none before count earlier
+  have layers : RowsKeptBy (FrozenBorrow.Order.Supported c env (viewsAt c r.views z)
+      (denotesAt c env (launchDenotes r) z) z) c env z := by
+    by_cases none : Before c env NoneTaken z
+    · exact layeredOfNone none (h.places u z s reach old.1.order.1 edge) _ _
+    exact taken.layered z _ run none before count
+  have order := h.step layers reach edge old.1.order
     (fun _ _ _ a b d => g.atSite (before _ _ _ a b d).facts) cover
     (fun _ _ _ a b d => (before _ _ _ a b d).count) count
-  exact ⟨count, order, taken.launch z _ run clean before count order⟩
+  have done : Finished c env J r z := ⟨count, order, taken.launch z _ run clean before count order⟩
+  exact ⟨done, keep u z s reach edge before earlier done cover layers⟩
+
+theorem fullHistory (h : SiteInputs c env J r) (g : Grounds c env J r)
+    (rules : OrderedRules c env J r X) (taken : TakenRules c env J r X)
+    {m xs} (ex : Execution c env (m :: xs)) : Finished c env J r m :=
+  (fullHistoryWith h g rules taken trivial (by intros; trivial) ex).1
 
 end Kernel.PrefixInduction

@@ -4,6 +4,7 @@ import all Init.Data.String.TakeDrop
 import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadProgram.SourceProof
 public import Whitefoot.ChapterSettingProof.RowWindows
@@ -51,7 +52,7 @@ private theorem params {read : Modules.Param → Option (BoundaryParam Ty)}
     simp only [List.zipIdx_cons, List.filterMap_cons, mode, name, tail]
     cases k : x.kind == "&" <;> rfl
 
-private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : Inventory}
+theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : Inventory}
     {s : Prelude.Specialization} (h : Prelude.specializationOf op.spelling ts cs inv = some s) :
     windowParams s = windowRefs op ∧ s.fn.boundary.row = effects op ∧
     (∀ e ∈ s.fn.boundary.row, ∃ t, (s.fn.boundary.params.map fun p => (p.name, p.type)).lookup e.root = some t) := by
@@ -95,14 +96,14 @@ private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : 
       simp at off
   · contradiction
 
-def project (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
+def windowProjection (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
   (es.filter (·.cat == .writes)).filterMap fun e =>
     ((ps.lookup e.root).bind (regionOf inv · e.steps)).map (e.root, ·)
 
 /-- Unlike a general source row, these regions read back at any operand type. -/
 private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op : WinOp)
     (roots : ∀ e ∈ effects op, ∃ t, ps.lookup e.root = some t) :
-    project inv ps (effects op) = windowWrites op := by
+    windowProjection inv ps (effects op) = windowWrites op := by
   have atRoot : ∀ x, (∃ e ∈ effects op, e.root = x) → ∃ t, ps.lookup x = some t := by
     rintro x ⟨e, he, rfl⟩
     exact roots e he
@@ -110,18 +111,18 @@ private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op
   all_goals first
     | rfl
     | (obtain ⟨_, h⟩ := atRoot "window" ⟨_, List.mem_cons_self, rfl⟩
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
          List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
        rfl)
     | (obtain ⟨_, h⟩ := atRoot "cell" ⟨_, List.mem_cons_self, rfl⟩
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
          List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
        rfl)
     | (obtain ⟨_, h⟩ := atRoot "source" (by simp [effects, windowWrites])
        obtain ⟨_, k⟩ := atRoot "destination" (by simp [effects, windowWrites])
-       unfold project
+       unfold windowProjection
        simp only [effects, windowWrites, List.cons_append, List.nil_append, List.map_cons, List.map_nil,
          List.filter_cons, List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, k, beq_self_eq_true, ↓reduceIte]
        rfl)
@@ -201,13 +202,8 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
-private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prelude.Application}
-    {s : Prelude.Specialization} (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
-    FromPrelude (partsOf g src) a s := by
-  rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | bound
-  case inr =>
-    rw [outerOf_bound] at bound
-    exact supplied_origin bound
+theorem listedOrigin {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s := by
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -219,6 +215,15 @@ private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prel
     rw [e] at named
     cases named
     exact inUnit hu e
+
+private theorem origin {g : Given} {src : SourceProgram} {fn : String} {a : Prelude.Application}
+    {s : Prelude.Specialization} (found : (outerOf (builtOf g src)).app? fn = some (a, s)) :
+    FromPrelude (partsOf g src) a s := by
+  rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | bound
+  case inr =>
+    rw [outerOf_bound] at bound
+    exact supplied_origin bound
+  exact listedOrigin mem
 
 private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
     (pre : i.fn = .prel n) :

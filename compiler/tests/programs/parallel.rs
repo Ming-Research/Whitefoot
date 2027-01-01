@@ -1863,6 +1863,22 @@ fn nested_accumulations_of_every_operation_keep_their_values() {
     }
 }
 
+/// [PAR-1, PAR-2] a split reads lengths and `Box` pointers before its leaves
+/// run, which no statement of the source does there. Each shape of the program
+/// has such a read beside a write of another iteration or statement, or what
+/// looks like one. Its values come from arithmetic and its exit code names the
+/// first wrong shape. The values are right in most runs with the race too: the
+/// ThreadSanitizer run of the corpus is to report it.
+#[test]
+fn reads_a_split_adds_meet_no_write_of_another_layer() {
+    let program = build_program(&compile_program_with_overlap("parallel/added_reads.wf"));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{workers}: {output:?}");
+    }
+}
+
 /// [SHARE-3, WAIT-2] a statement that writes a map wakes the guards on it,
 /// however it writes. In forms 0 to 3 two contexts take turns by a value they
 /// add to below an entry's payload, holding the map whole: the match stands in

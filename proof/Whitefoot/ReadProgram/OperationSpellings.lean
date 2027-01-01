@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadRecords.InstanceNamesProof
 

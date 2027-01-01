@@ -7,6 +7,7 @@ import all Whitefoot.ArrayRows
 public import Whitefoot.ReadTreesProof
 public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.StateReading
+public import Whitefoot.DescribeProof.MeasureCells
 public import Whitefoot.StateTypesProof
 public import Whitefoot.StatePlacesProof
 public import Whitefoot.StateRowsProof
@@ -269,6 +270,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       ty = σ.int bits signed)
     (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
       σ.measure (σ.int bits signed) m w = none)
+    (cells : StateProof.SourceCells σ) (least : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
     (direct : ∀ caller start, sp.formal caller start = none := by intros; rfl) :
     StateReading (readSource tree) prm sp bound where
   operationsDirect := fun e _ _ _ _ _ _ caller => DescribeProof.formalOf_empty direct caller e
@@ -404,6 +406,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     exact h
   integers := integers
   unmeasured := unmeasured
+  cells := cells
+  least := least
   parameters := by
     intro f hf x hx
     have h := List.all_eq_true.mp facts.entries f hf
@@ -773,7 +777,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
-    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
+    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl) StateProof.firstCaseCells rfl
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ occ h => ⟨occ, occurrence_of_map h, .inl rfl⟩⟩
@@ -919,6 +923,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
     (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
+    StateProof.secondCaseCells rfl
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩

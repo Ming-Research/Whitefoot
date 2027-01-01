@@ -27,7 +27,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Each root of the header has a place at the last visit, and the same one at the
 end of a further iteration's edge. -/
-theorem next_places (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem next_places (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (state : R.stateAt src p = some st)
     (taken : ActsTaken (R.setting src) st acts a a' inputs out)
@@ -53,7 +53,7 @@ theorem next_places (covered : StepStaysCovered) (h : StaticPremises w permits s
     there⟩
 
 /-- The counter's next value is at the counter's own root. -/
-theorem next_binder (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem next_binder (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (state : R.stateAt src p = some st)
     (taken : ActsTaken (R.setting src) st acts a a' inputs out)

@@ -117,7 +117,7 @@ the ordinary body nor the supplied definition assumes the row claim
 of the current access in order to establish its read witness. -/
 theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (end_ : MemberEndpoint c env J view (ms p))
+    (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))

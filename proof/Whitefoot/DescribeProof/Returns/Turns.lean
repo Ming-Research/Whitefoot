@@ -62,7 +62,6 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     {s : StrandId} {act : ActId} {g h below : Frame SourcePt} {strand under : Strand SourcePt}
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {rs : List Owned} {callers : List (Frame SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     (row : CallRow R src prior s act made earlier g strand store events ctl)
     (returns : FrameReturns R src prior s under n later h rs atEnd) (after : earlier.length < later.length)
     (frames : under.frames = h :: below :: callers) (caller : below.act = g.act)
@@ -70,24 +69,17 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       g'.readAct = g.readAct) :
     let ms := turn m prior
     RunTo (R.started src start received) env ms prior.length ∧
-    (∀ i, i < prior.length → CallWrites.Direct (R.started src start received) env (ms i)) ∧
     ms earlier.length = made ∧ ms later.length = n ∧ ms prior.length = m ∧ later.length < prior.length ∧
     (ms (earlier.length + 1) :: made :: earlier) <:+ prior ∧
     stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
-    CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
+    ReachesAbove (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
     ∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length := by
-  obtain ⟨first, step, path, segment⟩ := callee_segment ex direct row returns after frames caller kept
+  obtain ⟨first, step, path, segment⟩ := callee_segment ex row returns after frames caller kept
   have last : later.length < prior.length := returns.before.length_le
   have sub := returns.before.trans (List.suffix_cons m prior)
   have next : turn m prior (earlier.length + 1) = first := turn_eq (segment.starts.trans sub)
-  refine ⟨turn_run ex, ?_, turn_eq (row.before.trans (List.suffix_cons m prior)), turn_eq sub,
+  refine ⟨turn_run ex, turn_eq (row.before.trans (List.suffix_cons m prior)), turn_eq sub,
     turn_eq (List.suffix_refl _), last, ?_, next.symm ▸ step, next.symm ▸ path, ?_⟩
-  · intro i lt
-    obtain ⟨l, there, len⟩ := turn_suffix m prior (Nat.le_of_lt lt)
-    apply direct _ l
-    rcases List.suffix_cons_iff.mp there with eq | sub'
-    · exact (Nat.ne_of_lt lt (len.symm.trans (congrArg List.length (List.cons.inj eq).2))).elim
-    · exact sub'
   · rw [next]
     exact segment.starts.trans returns.before
   intro i gt le

@@ -421,6 +421,15 @@ theorem parameter_held {st st' : State σ} (formed : info.formedIn st = true) {v
       · rw [held] at eq
         cases eq
 
+/-- The counts of a return do not depend on the history its clauses are read in. -/
+theorem _root_.Kernel.ReturnCounts.viewed {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} {before after : Store} {h h' : σ.History}
+    (counts : ReturnCounts σ info (returnFrame σ params result before after h)) :
+    ReturnCounts σ info (returnFrame σ params result before after h') := by
+  intro s tag hs u hu count
+  obtain ⟨param, early, e, ty, b, es, ks, rest⟩ := counts s tag hs u hu count
+  exact ⟨param, early, e, ty, b, es, ks, rest⟩
+
 /-- The retained argument is identified in the actual return frame.
 The capture and the selection are both justified at entry. Neither
 obligation asks for a place in the replacement store. -/

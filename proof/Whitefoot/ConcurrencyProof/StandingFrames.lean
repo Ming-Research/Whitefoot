@@ -535,15 +535,21 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
         split at h
         · cases h
         · rename_i t evs ctl ran
-          have members := FrameSample.afterRow_members m x.id t evs
-          have h : applyControl env (FrameSample.afterRow m x.id t evs) _ f fs ctl _ _ = .next n e := h
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
+          have members : (m.afterStampedRow x.id t evs stamp).members = m.members := by
+            rw [Machine.afterStampedRow_eq]
+            exact Machine.members_of_kept ((EndOf.noteClaims_kept _ _).trans (EndOf.emit_kept _ _ _))
+          have counts : ∀ o, (m.afterStampedRow x.id t evs stamp).counts o = m.counts o := fun o => by
+            (rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+          have strands : (m.afterStampedRow x.id t evs stamp).strands = m.strands := by
+            (rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
           have here : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
           have alive := struct.alive x hx _ (owns here)
           have leads := row f frame alive (mine f here) x look t evs ctl ran
           refine control (s := s) (old := m.store.acts) (K := K') ?_ (by exact named) (by first | exact hm | rfl)
             (by exact frames)
-            (fun g hg => ?_) (fun act ha => ?_) (by rw [members, FrameSample.afterRow_counts]; exact leads) h
-          · refine Beside.keep (m := m) (fun y hy ne g hg => ?_) (FrameSample.afterRow_strands m x.id t evs)
+            (fun g hg => ?_) (fun act ha => ?_) (by rw [members, counts]; exact leads) h
+          · refine Beside.keep (m := m) (fun y hy ne g hg => ?_) strands
             obtain ⟨g', hg', same⟩ := facing_frame hg
             refine others f frame _ _ (same ▸ struct.alive y hy _ (owns hg')) (fun eq => ne ?_) (on y hy g hg)
             have mem : f.act ∈ FrameReach.owned x := owns (by rw [frames]; exact List.mem_cons_self)
@@ -552,8 +558,8 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
           · have hg' : g ∈ x.frames := by rw [frames]; exact List.mem_cons_of_mem _ hg
             exact others f frame _ _ (struct.alive x hx _ (owns hg')) (other g hg) (mine g hg')
           · obtain ⟨lt, reserved⟩ := struct.inv.acts act ha
-            rw [FrameSample.afterRow_counts]
-            exact ⟨lt, fun o i pre => by rw [FrameSample.afterRow_counts]; exact reserved o i pre⟩
+            rw [counts]
+            exact ⟨lt, fun o i pre => by rw [counts]; exact reserved o i pre⟩
     | joining ids cells next =>
       rw [hm] at h frame
       have on := all frame

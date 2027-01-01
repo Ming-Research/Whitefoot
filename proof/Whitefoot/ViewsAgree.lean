@@ -346,7 +346,8 @@ def signaturesAgree : Bool :=
     decide (f.boundary.params.map (·.name)).Nodup && decide (b.params = f.boundary.bodyParams) &&
       decide (f.boundary.results = b.results)
 
-/-- Each body is numbered (`BodyView.numbered`), its entry is node 0's, each
+/-- Each body is numbered (`BodyView.numbered`), the first executable
+node from its entry is the image of node 0, each
 node's number is one of the body's, and the roots an atomic statement opens
 are those chapter 7's body binds, each with the type its declaration gives. A function with no body has none in either
 view. -/
@@ -354,7 +355,7 @@ def bodiesAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
     match f.body with
     | none => b.nodes.isEmpty
-    | some v => v.numbered && vm.node k 0 == v.entry &&
+    | some v => v.numbered && firstExecution v v.vertices v.entry == some (vm.node k 0) &&
       (List.range b.nodes.length).all fun j =>
         decide (vm.node k j < v.nodes.length) &&
           (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&

@@ -91,7 +91,8 @@ theorem arrived_at_once
       Arrivals.CleanupOnly st1.pending := by
   obtain ⟨n1, sub, step, _, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨st1, g1, callers, found, mode, frames, act, cleanup⟩ :=
-    Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
+    Arrivals.runs_after (c := R.started src start received) (reached_bare (newest_reached
+      (execution_suffix (m :: prior) n earlier ex (row.before.trans (List.suffix_cons m prior))))) row.ready row.running row.row step once
   have reach : ∀ {x rest}, (x :: rest) <:+ prior →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
     newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))
@@ -273,7 +274,7 @@ interval. The continuation types the value actually written back. -/
 theorem predecessor_after_call
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
@@ -299,7 +300,7 @@ theorem predecessor_after_call
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = some dc) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   have ex := so.execution
-  have body := body_keeps_slots h covered free so row ends
+  have body := body_keeps_slots h free so row ends
   obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
   have resumed := (returned_writes h free ex ready arrives row ends).1
   have phase : f.point.phase = afterListed es.length i := by rw [resumed]; exact next

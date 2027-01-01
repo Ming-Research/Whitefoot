@@ -39,6 +39,17 @@ theorem clauses (h : viewsAgree tc pr bodies prog states vm = true) : Clauses tc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩, f⟩, g⟩, i⟩, j⟩ := h
   exact ⟨a, b, c, d, e, f, g, i, j⟩
 
+omit [TypeSys T] [ContractReads K] in
+theorem entry_path (agree : bodiesAgree bodies prog states vm = true) {k : Nat}
+    {b : Body T} {f : Fn T K} {v : BodyView T}
+    (hb : bodies[k]? = some b) (hf : prog.fn? (vm.name k) = some f) (hv : f.body = some v) :
+    v.numbered = true ∧ EntryPath v v.entry (vm.node k 0) := by
+  have num := functionsAll_at agree hb hf
+  try dsimp only at num
+  rw [hv] at num
+  obtain ⟨numbered, path⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp num).1
+  exact ⟨numbered, entryPath (eq_of_beq path)⟩
+
 /-- What chapter 9's view of an event's node is part of. -/
 structure NodeAt (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (prog : Prog T K)
     (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn j : Nat) (f : Fn T K) (v : BodyView T) (n : Nat)

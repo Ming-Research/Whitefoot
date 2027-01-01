@@ -988,9 +988,10 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rintro w (hw | ⟨b, es, n, eq, map, rfl⟩)
       · exact outer.1 w (hs ▸ hw)
       · have base : held.base = some b := by cases held <;> cases eq; rfl
-        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨es', eq'⟩
+        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨_, es', eq', hp, hk⟩
         · exact ⟨u, hu, ov_covers_trans cov (ov_covers_below b _)⟩
-        · exact ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩)
+        · rw [← hp]
+          exact ⟨_, .inr ⟨_, es', n, eq', hk.trans map, rfl⟩, ov_covers_refl _⟩)
     rw [hr] at hu
     exact Joins.under_iff.mpr (hu q hq)
 

@@ -393,7 +393,6 @@ theorem Alike.headerCuts {alive : String → Prop} {row : List RowEntry} {enter 
   stored := by
     rw [two.same]
     exact cuts.stored
-  partly := cuts.partly
   cuts := by
     rw [one.same]
     exact cuts.cuts

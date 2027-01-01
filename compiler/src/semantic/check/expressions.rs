@@ -937,6 +937,12 @@ impl<'unit> Checker<'_, 'unit> {
             )?;
         }
         if !suffixes.is_empty()
+            && self
+                .types
+                .declarations
+                .tree
+                .range_suffix_position(&suffixes)?
+                .is_none()
             && self.types.declarations.tree.children(pbase)?.is_empty()
             && let ResolvedTarget::Source {
                 declaration,

@@ -341,7 +341,7 @@ def Boundary.substRow {T K : Type} (callee : Boundary T K) (args : List CallArg)
             : CallEffect)
       | _ => []
 
--- spec EFF-5 c1d53201f566c710
+-- spec EFF-5 c56b0b0ee2ed0a73
 /-- A by-value argument's effects: the consumption of its place for a move,
 or a read of it for a copy, and a read of every place its offset atoms
 read. -/
@@ -355,12 +355,12 @@ def byValueEffects (args : List CallArg) : List CallEffect :=
           ({ arg := i, declared := none, access := { write := false, path := p } } : CallEffect)
     | _ => []
 
--- spec EFF-5 513e76fa71da0baf
+-- spec EFF-5 ce4b6a75f9217937
 -- spec HOST-3 d4e97d498f4fa4f8
-/-- A call's accesses: exactly its substituted row's reads and writes and
-each by-value argument's consumption or read. Its definition, a Whitefoot
-body or one the build supplies, a host function's among them, adds none and
-is never read: the callee is read through its boundary alone. -/
+/-- The accesses from the callee's substituted row and evaluation of its
+by-value arguments. The call comparison also includes borrowed arguments'
+offset and endpoint reads in `callOperandCheck`. The substituted row comes
+from the callee's boundary alone. -/
 def callAccesses {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   callee.substRow args ++ byValueEffects args
 

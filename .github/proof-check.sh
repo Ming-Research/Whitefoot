@@ -81,6 +81,11 @@
 # A build with nothing restored and no estimate may take as long as a whole
 # model takes, so its stage is given at least 2400 s whatever the workflow's
 # limit (research/investigations/test-economy/ci-check-reporting.md).
+# A part of a divided build from nothing is given at least 3600 s: on
+# 2026-12-31 such parts took up to 2186 s on an estimate of 1043 s, past the
+# limit their budget gives on two classes of machine
+# (research/investigations/test-economy/lean-stage-budgets.md, "Parts of a
+# build from nothing"). The budget, which reports a slow part, stays as it is.
 # WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
 # without an estimate, including restores. The job deadline still applies.
 #
@@ -108,6 +113,10 @@
 #                                           narrow or wide
 #   restore without a source record or      proof-build-unestimated, its own row;
 #   without an estimate                     class wide
+#   the files WHITEFOOT_PROOF_FILES names   class files-narrow where the estimate
+#                                           is at most 125 s, files otherwise;
+#                                           a narrow one is kept only where it
+#                                           was stopped at its limit
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -162,6 +171,9 @@
 # scaled row of its own by that estimate, and leaves no record of the sources:
 # the last machine puts the products together, records what they hold and runs
 # the five stages over all of them.
+#
+# WHITEFOOT_PROOF_FILES names sources relative to proof/ on one machine.
+# Only their build runs, and even a pass leaves a partial record.
 #
 # After a verified check, proof.yml sets WHITEFOOT_PROOF_BUILD_ONLY
 # to true to populate the hosted cache with a complete build and its timings.
@@ -245,13 +257,34 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
 fi
-if [ -n "$part_targets" ]; then
+# A single named build needs the full plan for its partial record, but only
+# the requested modules and their imports count toward its budget.
+files=${WHITEFOOT_PROOF_FILES:-}
+if [ -n "$files" ]; then
+    plan=cold
+    [ "${WHITEFOOT_PROOF_CACHE:-}" != restored ] || plan=classify
+    read -r -a paths <<< "$files"
+    selected=$(perl "$sources" "$plan" "$logs/plan" "${paths[@]}") || exit 1
+    read -r build_estimate targets <<< "$selected"
+    [ -n "$targets" ] || exit 1
+    build_class=files
+    build_label=proof-build-part
+    if [ "$build_estimate" = - ]; then
+        build_label=proof-build-unestimated
+        build_estimate=
+    elif awk -v s="$build_estimate" 'BEGIN { exit !(s <= 125) }'; then
+        build_class=files-narrow
+    fi
+    echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}"
+elif [ -n "$part_targets" ]; then
     build_label=proof-build-part
     build_class=part
     build_estimate=${WHITEFOOT_PROOF_ESTIMATE:-}
     [ -n "$build_estimate" ] || { echo "proof-check: WHITEFOOT_PROOF_TARGETS needs WHITEFOOT_PROOF_ESTIMATE" >&2; exit 1; }
     echo "proof-check: one machine's part of a divided build; it runs as $build_label"
     echo "proof-check: estimated rebuild $build_estimate s of $build_estimate s for this part"
+    # A part of a build from nothing takes about twice its estimate.
+    [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ] || build_floor=3600
 elif [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     classified=$(perl "$sources" classify "$logs/plan") || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
@@ -302,6 +335,8 @@ stages=(
 )
 if [ -n "$part_targets" ]; then
     stages=("$build_label lake build --wfail $part_targets")
+elif [ -n "$files" ]; then
+    stages=("$build_label lake build --wfail $targets")
 elif [ "${WHITEFOOT_PROOF_BUILD_ONLY:-}" = true ]; then
     stages=("$build_label lake build --wfail")
 fi
@@ -413,7 +448,7 @@ for stage in "${stages[@]}"; do
     if [ "$label" = "$build_label" ] && [ -z "$part_targets" ]; then
         # What the directory was built from, and how long each module took,
         # for the next restore of it and for a build from nothing.
-        if [ "$status" -eq 0 ]; then
+        if [ "$status" -eq 0 ] && [ -z "$files" ]; then
             perl "$sources" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times

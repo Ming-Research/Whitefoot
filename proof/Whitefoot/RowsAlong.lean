@@ -71,13 +71,13 @@ theorem run_along (sub? : Option Subscript) (base lo hi : Held) {k l : Held → 
         simp only [withRun, Held.renamed, List.length_map, cut]
         repeat' first
           | exact .outside _
-          | exact hk (.range b _ ks)
+          | exact hk (.range (b.advance _) _ ks)
           | split
       | ref q ks =>
         simp only [withRun, Held.renamed, slotPlaces_renamed]
         repeat' first
           | exact .outside _
-          | exact hk (.range (Place.run q) _ ks)
+          | exact hk (.range (q.run.advance _) _ ks)
           | (refine .read ⟨q.root, _⟩ fun v _ => ?_
              cases v <;> simp only [Held.renamed])
           | split
@@ -116,8 +116,8 @@ theorem entries_along {k l : Place → List Place → Row P}
   | range b es ks =>
     obtain ⟨m, keyed⟩ := b
     cases keyed with
-    | false => exact .outside _
-    | true =>
+    | some _ => exact .outside _
+    | none =>
       simp only [withEntriesLength, Held.renamed, List.length_map]
       exact hk (m.below [Layout.lengths, es.length]) ks
 
@@ -887,7 +887,7 @@ private theorem zip_ref {α : Type} (l : List α) (g : α → Place) (q : Place)
 
 private theorem zip_range {α : Type} (l : List α) (g : α → Place) (b : RunBase) (es ks : List Place) :
     (l.map fun x => (g x).renamed f).zip
-        [Held.range ⟨b.toPlace.renamed f, b.keyed⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))] =
+        [Held.range ⟨b.toPlace.renamed f, b.start⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))] =
       ((l.map g).zip [Held.range b es ks]).map fun w => (w.1.renamed f, w.2.renamed f) :=
   zip_held l g [.range b es ks]
 
@@ -929,7 +929,7 @@ private theorem write_ref (p q : Place) (ks : List Place) {n n' : Row P} (h : Al
 private theorem write_range (p : Place) (b : RunBase) (es ks : List Place) {n n' : Row P} (h : Along f C n n') :
     Along f C (.write p (.range b es ks) n)
       (.write (p.renamed f)
-        (.range ⟨b.toPlace.renamed f, b.keyed⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))) n') :=
+        (.range ⟨b.toPlace.renamed f, b.start⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))) n') :=
   .write p (.range b es ks) trivial h
 
 private theorem start_bound (e : P) (args : List (String × Held)) (dest : Place) (q : P)
