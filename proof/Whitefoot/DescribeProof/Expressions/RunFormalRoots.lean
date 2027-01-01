@@ -506,7 +506,7 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
         obtain ⟨V, W, x1, k, C⟩ := version_part prem.laws wellT covers B.formal B.version B.type B.pathType
           (versions edgeT v holds covers root d B.formal) B.captured (fun h' content' => by
             obtain rfl := Option.some.inj ((B.capture.symm.trans B.captured).trans content')
-            exact B.there) subs B.under B.leads B.here
+            exact .inl B.there) subs B.under B.leads B.here
         refine ⟨?_, C.run prem.laws covers B.version cells (by rw [kind]; exact fun no => by cases no) element made'
           (Int.le_trans least ordered) fun n measured => upper_within prem.laws prem.sound (folds v holds) judged
             (upper v holds covers) rfl whole

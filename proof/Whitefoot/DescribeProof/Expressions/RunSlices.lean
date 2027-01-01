@@ -268,7 +268,9 @@ theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ
 
 /-- For an empty target path the copy supplies the storage directly.
 For a longer path a whole observation identifies the enclosing value
-with its typed version. Neither argument uses the current binding. -/
+with its typed version. For a single index into a range parameter the
+selected storage supplies the type of that element. None of these
+arguments uses the current binding. -/
 theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
     {b el : σ.Ty} (A : SliceAt S c v ref p ks b) {t : RefTarget}
@@ -324,41 +326,62 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
   rw [covers.2.1, located] at here
   have eqPlace := Option.some.inj here
   subst q'
-  have initial : S.projectionOf t.root = none ∧ ∃ keys, h = .ref q keys := by
-    rw [projection_of_formal formal] at atParent ⊢
+  have fromParent : selectedPlace σ c.store (contentIndex (evalAll σ v S)) baseTy h t.path = some p := by
+    rw [projection_of_formal formal] at atParent
     cases mode' : d.mode with
     | some m =>
-      have empty := scope.resolve_right (fun h => by cases h.1.symm.trans mode')
-      rw [empty] at selected
-      rw [mode'] at atParent entry
+      rw [mode'] at atParent
       have atParent : contentIn (evalAll σ v S) d.capture = some parent := atParent
-      have eqParent := Option.some.inj (content.symm.trans atParent)
-      subst parent
+      cases Option.some.inj (content.symm.trans atParent)
+      exact selected
+    | none =>
+      rw [mode'] at atParent entry
+      have par : some (Held.ref q []) = some parent := atParent
+      cases par
       cases h with
       | owned => cases entry
-      | ref => simp [captureTyped] at entry
-      | range => cases selected
-    | none =>
-      rw [mode'] at entry
-      refine ⟨rfl, ?_⟩
+      | range => simp [captureTyped] at entry
+      | ref q0 keys =>
+        simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at entry
+        cases entry.1.2
+        exact selected
+  have actual : formalPlace σ S v c t.root t.path = some p := by
+    unfold formalPlace
+    simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
+    exact fromParent
+  have there : ReferentThere σ c.store baseTy h ∨
+      (d.mode.isSome = true ∧ (∃ y, t.path.canonical S.canon = [.index y]) ∧ σ.typed w b = true) := by
+    split at scope
+    · rename_i projected
+      rcases scope with empty | single
+      · rw [empty] at fromParent
+        cases mode' : d.mode with
+        | none => rw [mode'] at projected; cases projected
+        | some m =>
+          rw [mode'] at entry
+          cases h with
+          | owned => cases entry
+          | ref => simp [captureTyped] at entry
+          | range => cases fromParent
+      exact .inr ⟨projected, by rw [fixed]; exact single, storage.typed⟩
+    left
+    rename_i unprojected
+    have mode' : d.mode = none := by
+      cases eq : d.mode with
+      | none => rfl
+      | some m => exact (unprojected (by rw [eq]; rfl)).elim
+    have proj : S.projectionOf t.root = none := by rw [projection_of_formal formal, mode']; rfl
+    rw [mode'] at entry
+    obtain ⟨keys, rfl⟩ : ∃ keys, h = .ref q keys := by
       cases h with
       | owned => cases entry
       | range => simp [captureTyped] at entry
       | ref q0 keys =>
         simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at entry
         exact ⟨keys, by rw [entry.1.2]⟩
-  obtain ⟨proj, keys, rfl⟩ := initial
-  rw [proj] at atParent
-  have par : some (Held.ref q []) = some parent := atParent
-  cases par
-  have actual : formalPlace σ S v c t.root t.path = some p := by
-    unfold formalPlace
-    simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
-    exact selected
-  have there : ReferentThere σ c.store baseTy (.ref q keys) := by
-    rcases scope with empty | ⟨mode', wholeRead⟩
-    · rw [empty] at selected pathType
-      have samePlace := Option.some.inj (show some q = some p from selected)
+    rcases scope with empty | wholeRead
+    · rw [empty] at fromParent pathType
+      have samePlace := Option.some.inj (show some q = some p from fromParent)
       have sameType := Option.some.inj (show some baseTy = some b from pathType)
       subst q
       subst baseTy

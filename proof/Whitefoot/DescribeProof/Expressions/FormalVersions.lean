@@ -91,9 +91,12 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     {d : FormalReads} (formal : st.formal? root = some d) (at_ : st.rootVer root = some ver)
     (typeVer : st.tyOf ver = some base) (pathType : pathTy σ base path = some t) (slices : SliceVersion st v root d)
     (captured : a.capture d = contentIn (evalAll σ v st) d.capture)
-    (there : ∀ h, contentIn (evalAll σ v st) d.capture = some h → ReferentThere σ a.store base h)
+    {u : Owned}
+    (there : ∀ h, contentIn (evalAll σ v st) d.capture = some h →
+      ReferentThere σ a.store base h ∨
+        (d.mode.isSome = true ∧ (∃ y, path.canonical st.canon = [.index y]) ∧ σ.typed u t = true))
     (subs : path.subscripts.all st.readsVal = true) {q : Place} (under : placeUnder σ st v root path = some q)
-    (place : formalPlace σ st v a root path = some q) {u : Owned} (got : ownedAt a.store q = some u) :
+    (place : formalPlace σ st v a root path = some q) (got : ownedAt a.store q = some u) :
     ∃ V W x k, VersionPart st a v root ver path q t V W x u k := by
   obtain ⟨p, atP, agrees⟩ := covers.2.2.2.1 (root, ver) (StateProof.mem_of_lookup _ at_)
   dsimp only at atP agrees
@@ -167,7 +170,10 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         exact ⟨sel, by rw [captureOf.1.2]⟩
       | range _ _ => simp at captureOf
       | owned _ => cases captureOf
-    obtain ⟨W, isW, typedW⟩ := there _ content
+    obtain ⟨W, isW, typedW⟩ := (there _ content).resolve_right (fun h => by
+      have projected := h.1
+      rw [mode] at projected
+      cases projected)
     have typedW : typedHeld σ (.owned W) base = true := typedW
     have atW : ownedAt a.store p = some W := isW
     obtain ⟨W', k, t', atW', is_, walkW, partW⟩ := selected_ref selected got
@@ -236,10 +242,6 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
       unfold State.rangeSource
       rw [some_, canon_of_has well hasCapture]
-    obtain ⟨W, isW, _, _, el', element', each⟩ := there _ content
-    obtain rfl := Option.some.inj (element.symm.trans element')
-    have isRange : some (projectRange a.store es) = some W := isW
-    obtain rfl := Option.some.inj isRange
     obtain ⟨y, rest, z, el2, q0, c, r0, t', isPath, index, positive, element2, slot, atC, walkC, partC, rfl⟩ :=
       selected_range selected got
     obtain rfl := Option.some.inj (element.symm.trans element2)
@@ -248,9 +250,23 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       rw [isPath] at pathType
       simpa only [pathTy, element, Option.bind_some] using pathType
     obtain rfl := Option.some.inj ((Writes.walk_type walkC).symm.trans restType)
-    obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
-    obtain rfl := Option.some.inj (atC.symm.trans atC0)
-    have typedC := typedHeld_owned typedC
+    -- A direct index into the captured range needs only the selected
+    -- element in the current store. Other slots may no longer be there.
+    have typedC : σ.typed c el = true := by
+      rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨_, ⟨i, single⟩, typed⟩
+      · obtain rfl := Option.some.inj (element.symm.trans element')
+        obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
+        obtain rfl := Option.some.inj (atC.symm.trans atC0)
+        exact typedHeld_owned typedC
+      · have tail : rest = [] := (List.cons.inj (isPath.symm.trans single)).2
+        subst rest
+        simp only [pathTy, Option.some.injEq] at restType
+        rw [← restType] at typed
+        have nilPath : r0 = [] := (Prod.mk.inj (Option.some.inj walkC)).1.symm
+        subst r0
+        simp only [Owned.at?, Option.some.injEq] at partC
+        cases partC
+        exact typed
     obtain ⟨tagV, slots⟩ := slices.filled ver at_ _ content _ es ks rfl V version
     obtain ⟨c', hereV⟩ := Option.isSome_iff_exists.1 (slots z.toNat q0 slot)
     have typedC' : σ.typed c' el = true := by
@@ -288,7 +304,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     have atU : (projectRange a.store es).at? (z.toNat :: r0) = some u := by
       rw [at_cons, atCapture]
       exact partC
-    refine ⟨V, projectRange a.store es, x, z.toNat :: r0, version, stored_ _ isW, ?_, atX, atU, typedX, typedU, ?_, ?_,
+    refine ⟨V, projectRange a.store es, x, z.toNat :: r0, version, stored_ _ rfl, ?_, atX, atU, typedX, typedU, ?_, ?_,
       fun yes => ?_, fun yes n long => ?_⟩
     · rw [some_]
       exact ⟨_, es, ks, z.toNat, q0, r0, content, slot, rfl, rfl⟩

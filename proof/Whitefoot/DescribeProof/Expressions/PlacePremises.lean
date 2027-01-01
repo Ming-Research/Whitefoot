@@ -267,11 +267,12 @@ def RunTargets : Prop :=
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
 /-- A direct target needs only the selected storage. For a path below it,
-a whole observation also gives the type of the enclosing value at this cut. -/
+a whole observation also gives the type of the enclosing value at this cut.
+A single index into a range parameter selects the storage itself. -/
 def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (t : RefTarget) (d : FormalReads) : Prop :=
-  t.capture = .plain ∧ (t.path = [] ∨
-    d.mode = none ∧ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+  t.capture = .plain ∧ (if d.mode.isSome then t.path = [] ∨ ∃ i, t.path = [.index i]
+    else t.path = [] ∨ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
 
 /-- For an empty result no target needs a slot in the version. -/
 def BareSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (out : SValuation → Prop)
