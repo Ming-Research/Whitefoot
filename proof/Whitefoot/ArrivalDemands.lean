@@ -940,9 +940,7 @@ theorem waitingLaunch {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y n
     (row : execRow y.reach (Code.rowAt run.code k.point k.act) m.store [] = .ok store evs ctl)
     (reads : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
       ∀ name, access.place.root ≠ .binding f.readAct name)
-    (launch : match ctl with
-      | .call .. | .tail .. | .start .. | .overlap .. => True
-      | _ => False) : ∀ name, BindingTurn run name m f u := by
+    (launch : beginsActivation ctl) : ∀ name, BindingTurn run name m f u := by
   obtain ⟨_, _, owner, frames, caller, act⟩ := waitingOwner (run := run) stood look top below
   have present : owner ∈ y.frames := by rw [frames]; exact List.mem_cons_of_mem _ caller
   intro name
@@ -951,6 +949,23 @@ theorem waitingLaunch {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y n
   exact RowTurn.ofLaunch edge.reached step look empty mode stack present row
     (fun access mem write => by rw [act]; exact reads access mem write name) launch
 
+theorem waitingLocal {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y next : Strand P}
+    {f g h k : Frame P} {rest fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (edge : Edge run.toRealized m f u g y next) (stood : InOrder.Stood run.nodeOf run.prog m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest)
+    (empty : y.pending = []) (mode : y.mode = .run) (stack : y.frames = k :: fs)
+    (row : execRow y.reach (Code.rowAt run.code k.point k.act) m.store [] = .ok store evs ctl)
+    (writes : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read → writesHere k.act access.place)
+    (dest : localControl y k ctl) : ∀ name, BindingTurn run name m f u := by
+  obtain ⟨_, _, owner, frames, caller, act⟩ := waitingOwner (run := run) stood look top below
+  have lower : owner ∈ fs := (List.cons.inj (frames.symm.trans stack)).2 ▸ caller
+  intro name
+  left
+  rw [← act]
+  exact RowTurn.localCaller edge.reached step look empty mode stack lower row writes dest name
+
+#print axioms waitingLocal
 #print axioms waitingDrop
 #print axioms waitingLaunch
 #print axioms waitingTurns

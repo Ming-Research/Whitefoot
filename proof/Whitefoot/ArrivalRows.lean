@@ -174,6 +174,25 @@ private theorem pendingBinding {m u : Machine P} {st : Strand P} {a : ActId} {x 
       have kept := dropActivation_same m.store b (r := .binding a x) (fun _ eq => away (Root.binding.inj eq).1)
       simpa only [ControlSame.setStrand_store, Machine.dropActivation_store, Machine.emit_store] using kept
 
+def beginsActivation : Control P → Prop
+  | .call .. | .tail .. | .start .. | .overlap .. => True
+  | _ => False
+
+/-- Non-binding roots cannot modify a suspended frame. For a binding
+root, check the particular activation, not just the strand. -/
+def writesHere (a : ActId) (p : Place) : Prop :=
+  ∀ b name, p.root = .binding b name → b = a
+
+/-- Check destinations outside the row access list. Return destinations
+belong to the caller and need their own argument. -/
+def localControl (st : Strand P) (k : Frame P) : Control P → Prop
+  | .ret .. => False
+  | .create _ _ _ d _ | .share _ d _ | .close d _ _ | .input d _ =>
+    st.redirect = [] ∧ writesHere k.act d
+  | .host _ _ false d writes _ =>
+    st.redirect = [] ∧ ∀ q ∈ d :: writes, writesHere k.act q
+  | _ => True
+
 variable [Code C P]
 
 def RowTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=
@@ -195,9 +214,7 @@ theorem RowTurn.ofLaunch {c : C} {env : Env} {m u : Machine P} {s : StrandId}
     (row : execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl)
     (reads : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
       access.place.root ≠ .binding owner.act x)
-    (launch : match ctl with
-      | .call .. | .tail .. | .start .. | .overlap .. => True
-      | _ => False) : RowTurn c env m u owner.act x := by
+    (launch : beginsActivation ctl) : RowTurn c env m u owner.act x := by
   refine ⟨s, st, step, look, .inr ⟨empty, mode, k, fs, store, evs, ctl, stack, row, reads, ?_⟩⟩
   have member : st ∈ m.strands := List.mem_of_find?_eq_some look
   have old : FrameStep.Allocated m owner.act := by
@@ -207,6 +224,40 @@ theorem RowTurn.ofLaunch {c : C} {env : Env} {m u : Machine P} {s : StrandId}
   cases ctl <;> first | exact old | exact False.elim launch
 
 #print axioms RowTurn.ofLaunch
+
+theorem RowTurn.localCaller {c : C} {env : Env} {m u : Machine P} {s : StrandId}
+    {st : Strand P} {k owner : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P}
+    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some u)
+    (look : m.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
+    (stack : st.frames = k :: fs) (caller : owner ∈ fs)
+    (row : execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl)
+    (writes : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read → writesHere k.act access.place)
+    (dest : localControl st k ctl) : ∀ x, RowTurn c env m u owner.act x := by
+  have member : st ∈ m.strands := List.mem_of_find?_eq_some look
+  have once := (FrameReach.struct_reaches reach).once st member
+  have nd := (List.nodup_append.mp once).1
+  simp only [FrameReach.keys, stack, List.map_cons, List.nodup_cons] at nd
+  have apart : owner.act ≠ k.act := fun eq => nd.1 (List.mem_map.mpr
+    ⟨FrameReach.key owner, List.mem_map.mpr ⟨owner, caller, rfl⟩, eq⟩)
+  intro x
+  have spare (p : Place) (here : writesHere k.act p) : p.root ≠ .binding owner.act x :=
+    fun eq => apart (here _ _ eq)
+  have reads := fun access mem write => spare _ (writes access mem write)
+  by_cases launch : beginsActivation ctl
+  · have present : owner ∈ st.frames := by rw [stack]; exact List.mem_cons_of_mem _ caller
+    exact RowTurn.ofLaunch reach step look empty mode stack present row reads launch
+  refine ⟨s, st, step, look, .inr ⟨empty, mode, k, fs, store, evs, ctl, stack, row, reads, ?_⟩⟩
+  cases ctl with
+  | ret => exact False.elim dest
+  | create | share | close | input => exact ⟨dest.1, spare _ dest.2⟩
+  | host _ _ waits =>
+    cases waits with
+    | true => exact True.intro
+    | false => exact ⟨dest.1, fun q mem => spare q (dest.2 q mem)⟩
+  | _ => first | exact True.intro | exact (launch True.intro).elim
+
+#print axioms RowTurn.localCaller
 
 theorem RowTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
     (turn : RowTurn c env m u a x) : u.store.root? (.binding a x) = m.store.root? (.binding a x) := by
