@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.Safety
 import Whitefoot.EventReads
 import Whitefoot.DescribeProof.Expressions.RunForms
+import Whitefoot.DescribeProof.Expressions.Operands
 import Fixtures.ChapterSetting
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
@@ -552,13 +553,17 @@ private theorem sparseMeets {es : List Place}
 -- The typed start and both argument bindings pass their checks,
 -- even though the selection length cannot be represented in a word.
 private theorem sparseStartUncounted : ∃ es : List Place,
-    StartFormed tc (some viewBody) (sparseStart es) ∧
+    sparseSig.formed = true ∧
+    StartFormed tc (some viewBody) (sparseStart es)
+      (StatesMeet (σ := sparseSetting) MT.ownedTy? (sparseArrival es).history
+        (sparseArrival es).store (sparseStart es)) ∧
     Receives sparseSig.params (sparseStart es).args ∧
     referencesFormed [viewBody] (fun _ _ => some true) (sparseStart es).args = true ∧
     EntryMeets sparseSetting sparseSig (sparseArrival es) ∧
     WritesNoFrozen sparseSetting sparseSig (sparseArrival es) ∧
     EntryArguments tc (callerStore es) (callerRoots es) viewBody
-      (sparseStart es).act (sparseStart es).args ∧ ¬ (sparseArg es).counted := by
+      (sparseStart es).act (sparseStart es).args ∧
+    ¬ (sparseArg es).counted ∧ ¬ DescribeProof.StoreCounts (sparseArrival es).store := by
   obtain ⟨es, size, ok, apart, reads⟩ := sparseSlots (2 ^ 64)
   have capture : captureTyped sparseSetting (MT.owned viewTy) (some .run)
       (callerStore es) localMap (sparseArg es) = true := by
@@ -587,9 +592,15 @@ private theorem sparseStartUncounted : ∃ es : List Place,
     obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
     exact ⟨rfl, sparseBinding mem⟩
   obtain ⟨met, writes⟩ := sparseMeets capture
-  refine ⟨es, sparseStartFormed ok, ⟨rfl, rfl⟩, rfl, met, writes,
+  have uncounted : ¬ (sparseArg es).counted := Nat.not_lt.mpr (Nat.le_of_eq size.symm)
+  have start := sparseStartFormed ok
+  obtain ⟨caller, objects, typed, _⟩ := start.typed
+  refine ⟨es, by decide +kernel, ⟨start.formed, start.kept, caller, objects, typed, ?_⟩,
+    ⟨rfl, rfl⟩, rfl, met, writes,
     ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
-    Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
+    uncounted, fun counts => uncounted (counts (Place.binding (sparseStart es).act "view") (sparseArg es) rfl)⟩
+  · intro i x hit
+    simp [sparseStart] at hit
   · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
   · intro x t param v mem
     obtain ⟨rfl, rfl⟩ := arg x t param v mem
