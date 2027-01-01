@@ -1881,24 +1881,21 @@ static int wf_driver_report(unsigned index, char *buffer, size_t capacity) {
     return written > 0 && (size_t)written < capacity;
 }
 
-/* Whether WF_SCHED_REPORT=2 asks for the context runtime's lines: a program
- * that never started a second driver and never handed a role over keeps its
- * report to the compute line alone. */
-static int wf_driver_report_due(void) {
-    unsigned long wanted = 0;
-    if (!wf__sched_setting("WF_SCHED_REPORT", 2ul, &wanted) || wanted != 2u) return 0;
-    if (atomic_load_explicit(&wf_driver_stats_count, memory_order_acquire) >= 2u) return 1;
-    const wf_driver_statistics *only = &wf_driver_stats[0];
-    return atomic_load_explicit(&only->reassignments, memory_order_relaxed) != 0u
-        || atomic_load_explicit(&only->ingress_commits, memory_order_relaxed) != 0u
-        || atomic_load_explicit(&only->reserve_misses, memory_order_relaxed) != 0u
-        || atomic_load_explicit(&only->yield_requests, memory_order_relaxed) != 0u;
-}
-
 /* Reuse the scheduler's automatic-report setting and the existing ring
  * formatter. Print before ring shutdown; driver counters outlive their roles. */
 static void wf_bridge_print_report(void) {
-    if (!wf_driver_report_due()) return;
+    unsigned long wanted = 0;
+    if (!wf__sched_setting("WF_SCHED_REPORT", 2ul, &wanted) || wanted != 2u) return;
+    /* A program that never started a second driver and never handed a role
+     * over keeps its report to the compute line alone. */
+    if (atomic_load_explicit(&wf_driver_stats_count, memory_order_acquire) < 2u) {
+        const wf_driver_statistics *only = &wf_driver_stats[0];
+        if (atomic_load_explicit(&only->reassignments, memory_order_relaxed) == 0u
+            && atomic_load_explicit(&only->ingress_commits, memory_order_relaxed) == 0u
+            && atomic_load_explicit(&only->reserve_misses, memory_order_relaxed) == 0u
+            && atomic_load_explicit(&only->yield_requests, memory_order_relaxed) == 0u)
+            return;
+    }
     char buffer[512];
     for (unsigned index = 0; wf_driver_report(index, buffer, sizeof(buffer)); ++index)
         fprintf(stderr, "%s\n", buffer);
@@ -5611,14 +5608,15 @@ static int wf_drivers_quiescent(void) {
 }
 
 #if defined(__linux__)
-/* Beside the driver lines, how long the threads of this process alive at its
+/* With WF_SCHED_REPORT=2, how long the threads of this process alive at its
  * end have been runnable without a processor, summed over those threads and
  * their whole lives: an upper bound on what the host withheld from any one
  * step. Read before the executors end, whose entries leave the directory.
  * Nothing is printed when no file could be read, so that a reader excuses
  * nothing on a missing number. */
 static void wf_bridge_print_waited(void) {
-    if (!wf_driver_report_due()) return;
+    unsigned long wanted = 0;
+    if (!wf__sched_setting("WF_SCHED_REPORT", 2ul, &wanted) || wanted != 2u) return;
     DIR *tasks = opendir("/proc/self/task");
     if (tasks == NULL) return;
     unsigned long long sum = 0;
