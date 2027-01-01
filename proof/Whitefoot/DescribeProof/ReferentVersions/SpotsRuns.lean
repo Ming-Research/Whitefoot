@@ -38,7 +38,6 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
-    (direct : ∀ k l, (k :: l) <:+ ms → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
     {inputs args : SValuation → Prop} (ended : R.CallEnded src s act (m :: ms) p q a a1 args a2)
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
@@ -87,11 +86,7 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
       row, rfl, rfl, ends, leaves, actual, kept⟩ := body
     obtain ⟨placeTy, places⟩ := h.places
     have ex' := execution_suffix (m :: ms) now prior ex within
-    have under : prior <:+ ms := List.suffix_of_suffix_length_le ((List.suffix_cons now prior).trans within)
-      (List.suffix_cons m ms) (Nat.le_of_succ_le_succ within.length_le)
-    have direct' : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k :=
-      fun k l sub => direct k l (sub.trans under)
-    obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' direct' row ends actual kept into state
+    obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' row ends actual kept into state
       admits covers places (A := fun y tp => ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧
         OnlyAt (R.setting src) a2.store A u tu x) hx
       (fun arg t rty refers writes p tp listed over => led' arg t rty p tp writes refers listed over)
@@ -133,7 +128,7 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
   have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ state)) valid
     (states_parented h.accepts h.reads h.laws state)
   obtain ⟨_, places⟩ := h.places
-  have each := return_spots h covered free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
+  have each := return_spots h covered free so.execution
     (callEnded_later within ended) into state taken given cover old.2
     fun arg t rty x y tp writes refers named over => call_led S h.laws places.apart parented call
       (row.selected h hg first name) cover returned
