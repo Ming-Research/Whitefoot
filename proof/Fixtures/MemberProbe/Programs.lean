@@ -668,7 +668,8 @@ def differs (p : Program) (site : SourceSite) : Bool :=
 /-- Whether the selection refuses a site written by hand, by the judgment or
 by what its members hand back. -/
 def refused (p : Program) (site : SourceSite) : Bool :=
-  (p.source.fn? site.fn).any fun f => !fits DerivedSites.params p.source f [] site
+  (p.source.fn? site.fn).any fun f =>
+    !fits (sitePermitted DerivedSites.params p.source) DerivedSites.params p.source f [] site
 
 /-- Whether a site written by hand, which the selection refuses, leaves some
 reference valid where the source's is not, or the other way round: under each
