@@ -80,6 +80,7 @@ theorem range_up {β : Type} {f g : Nat → β → Option (ForInStep β)} (up : 
   rw [Std.Legacy.Range.forIn_eq_forIn_range'] at e ⊢
   exact forIn_up up _ e
 
+omit [DecidableEq Ty] in
 /-- The length reads a place needs are the same where the smaller store gives
 them. -/
 theorem runLen_up (h : Wider F s t) (plain : Plain c p) {a : AState Ty} {n : Nat} {reads : List (Nat × Place)}
@@ -151,37 +152,28 @@ def argReads (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (accs 
   | n, .ref p :: as => (runLenReads c val store act a n p).any (runReadsMatch accs) &&
       argReads c val store act accs a (n + (resolveAccesses (keyWidths val) c a p).length + 0) as
 
+omit [DecidableEq Ty] in
 theorem argReads_eq {accs : List Access} {a : AState Ty} : ∀ (as : List (Arg Ty)) (n : Nat),
     argRunReadsMatch c val s act accs a n as = argReads c val s act accs a n as
   | [], _ => rfl
   | arg :: as, n => by
     have rest := argReads_eq (accs := accs) (a := a) as
-    unfold argRunReadsMatch at rest ⊢
-    rw [List.forIn_cons]
-    unfold argReads
     cases arg with
     | own l =>
       cases l with
       | lit v => exact rest n
       | use p m =>
-        rw [← rest]
-        cases test : (runLenReads c val s act a n p).any (runReadsMatch accs) with
-        | true =>
-          simp only [test]
-          rfl
-        | false =>
-          simp only [test]
-          rfl
+        rw [argReads, ← rest]
+        unfold argRunReadsMatch
+        cases test : (runLenReads c val s act a n p).any (runReadsMatch accs) <;>
+          simp only [List.forIn_cons, test] <;> rfl
     | ref p =>
-      rw [← rest]
-      cases test : (runLenReads c val s act a n p).any (runReadsMatch accs) with
-      | true =>
-        simp only [test]
-        rfl
-      | false =>
-        simp only [test]
-        rfl
+      rw [argReads, ← rest]
+      unfold argRunReadsMatch
+      cases test : (runLenReads c val s act a n p).any (runReadsMatch accs) <;>
+        simp only [List.forIn_cons, test] <;> rfl
 
+omit [DecidableEq Ty] in
 theorem argReads_up (h : Wider F s t) {accs : List Access} {a : AState Ty} : ∀ (as : List (Arg Ty)) (n : Nat),
     (∀ x ∈ as, PlainArg c x) → argReads c val s act accs a n as = true → argReads c val t act accs a n as = true
   | [], _, _, _ => rfl
@@ -199,6 +191,7 @@ theorem argReads_up (h : Wider F s t) {accs : List Access} {a : AState Ty} : ∀
     rw [runLen_up h (plain _ List.mem_cons_self) found]
     exact Bool.and_eq_true_iff.mpr ⟨here, argReads_up h as _ (fun x mem => plain x (List.mem_cons_of_mem _ mem)) rest⟩
 
+omit [DecidableEq Ty] in
 theorem argRun_up (h : Wider F s t) {accs : List Access} {a : AState Ty} {n : Nat} {as : List (Arg Ty)}
     (plain : ∀ x ∈ as, PlainArg c x) (ok : argRunReadsMatch c val s act accs a n as = true) :
     argRunReadsMatch c val t act accs a n as = true := by
@@ -304,6 +297,7 @@ theorem refs_named (u : CaptureState Ty) (r : String) (sel : Option Sel) (found 
       rw [flip]
       exact ih found
 
+omit [DecidableEq Ty] in
 theorem reads_up {u v : CaptureState Ty} (same : StateAlike F u v) {now now' : Store} (h : Wider F now now')
     {e : Ev Ty} (plain : Plain c p) (keys : ∀ r m ks i, e = .formEntries r m ks i → Plain c ks)
     {reads : List (Nat × Place)} (ok : formationReads c val act u now e p = some reads) :
@@ -326,13 +320,14 @@ theorem reads_up {u v : CaptureState Ty} (same : StateAlike F u v) {now now' : S
       | owned w =>
         obtain ⟨set, made, ok⟩ := Option.bind_eq_some_iff.mp ok
         refine Option.bind_eq_some_iff.mpr ⟨set, made, ?_⟩
-        obtain ⟨unit, test, ok⟩ := Option.bind_eq_some_iff.mp ok
-        refine Option.bind_eq_some_iff.mpr ⟨unit, test, ?_⟩
+        obtain ⟨checked, test, ok⟩ := Option.bind_eq_some_iff.mp ok
+        refine Option.bind_eq_some_iff.mpr ⟨checked, test, ?_⟩
         obtain ⟨extra, run', ok⟩ := Option.bind_eq_some_iff.mp ok
         exact Option.bind_eq_some_iff.mpr ⟨extra, runLen_up h keyed run', ok⟩
       | _ => cases ok
   | _ => exact ok
 
+omit [DecidableEq Ty] in
 theorem capture_up {u v : CaptureState Ty} (same : StateAlike F u v) {now now' : Store} (h : Wider F now now')
     {e : Ev Ty} (plain : PlainEv c e) {x : String} (bound : x ∈ e.boundRefs)
     {got : Store × Sel × List (Nat × Place)} (ok : captureSelection c val act u (some now) e x = some got) :
@@ -464,7 +459,7 @@ theorem captures_alike (stores : Befores F before before') : ∀ (es : List (Ev 
       (∀ b ∈ (es.foldl (captureEvent c val act before) u).rev, b.formed.isSome = true) →
         StateAlike F (es.foldl (captureEvent c val act before) u) (es.foldl (captureEvent c val act before') v)
   | [], _, _, same, _, _ => same
-  | e :: es, u, v, same, plain, all =>
+  | e :: es, _, _, same, plain, all =>
     captures_alike stores es
       (event_alike stores same (plain e List.mem_cons_self) fun _ mem => all _ (rev_mem before es _ mem))
       (fun e mem => plain e (List.mem_cons_of_mem _ mem)) all
@@ -537,15 +532,16 @@ theorem records_up (e : Wider F e₀ e₁) {begun : Root → List Place → RefS
     rw [head.name]
     split at ok
     · rename_i own
-      rw [if_pos own]
+      rw [ite_eq_left own]
       obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.mp ok
       exact Bool.and_eq_true_iff.mpr ⟨record_up e head (binds r ts base List.mem_cons_self) one,
         records_up e rows pairs (fun y mem => each y (List.mem_cons_of_mem _ mem)) later rest⟩
     · rename_i other
-      rw [if_neg other]
+      rw [ite_eq_right other]
       obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.mp ok
       exact Bool.and_eq_true_iff.mpr ⟨one, records_up e rows (x :: pairs) each later rest⟩
 
+omit [DecidableEq Ty] in
 theorem records_begun {begun : Root → List Place → RefSupport → Bool} : ∀ (rows : List RowEvent),
     matchRefRecords tc val e₀ act begun [] rows = true → ∀ r ts base, .refBind r ts base ∈ rows →
       begun r ts base = true
@@ -793,6 +789,7 @@ theorem mapM_up {f : Option Held → Option Owned} (keep : ∀ o o' v, Up o o' �
     obtain ⟨more, rest, e⟩ := Option.bind_eq_some_iff.mp e
     exact Option.bind_eq_some_iff.mpr ⟨v, keep _ _ v here one, Option.bind_eq_some_iff.mpr ⟨more, ih rest, e⟩⟩
 
+omit [DecidableEq Ty] in
 theorem gives_up {src : Src Ty} {vs vs' : List (Option Held)} (pairs : Pairs Up vs vs') {w : Held}
     (ok : srcGives tc src vs w = true) : srcGives tc src vs' w = true := by
   cases src with
@@ -827,6 +824,7 @@ inductive WrittenUp : Written Ty → Written Ty → Prop
   | reference : WrittenUp .reference .reference
   | word (ty : Option Ty) : WrittenUp (.word ty) (.word ty)
 
+omit [DecidableEq Ty] in
 theorem written_up {w w' : Written Ty} (up : WrittenUp w w') {o o' : Option Held} (left : Up o o')
     (ok : w.leaves tc o = true) : w'.leaves tc o' = true := by
   cases up with
@@ -907,6 +905,7 @@ theorem writes_up (stores : Befores F before before') (k n : Nat) (e : Ev Ty) :
   | close x y => exact .cons (.value (Up.same _)) .nil
   | _ => exact .nil
 
+omit [DecidableEq Ty] in
 theorem writesHeld_up (stores : Befores F before before') : ∀ (sas : List (SAccess Ty)) (n : Nat)
     {ws ws' : List (Written Ty)}, Pairs WrittenUp ws ws' → writesHeld tc before accs n sas ws = true →
       writesHeld tc before' accs n sas ws' = true
@@ -918,7 +917,7 @@ theorem writesHeld_up (stores : Befores F before before') : ∀ (sas : List (SAc
     unfold writesHeld at ok ⊢
     split at ok
     · rename_i write
-      rw [if_pos write]
+      rw [ite_eq_left write]
       cases pairs with
       | nil => cases ok
       | cons here rest =>
@@ -926,9 +925,10 @@ theorem writesHeld_up (stores : Befores F before before') : ∀ (sas : List (SAc
         exact Bool.and_eq_true_iff.mpr
           ⟨written_up here (left_up stores accs n) one, writesHeld_up stores sas (n + 1) rest more⟩
     · rename_i other
-      rw [if_neg other]
+      rw [ite_eq_right other]
       exact writesHeld_up stores sas (n + 1) pairs ok
 
+omit [DecidableEq Ty] in
 theorem variantHeld_up (stores : Befores F before before') (n : Nat) (e : Ev Ty)
     (ok : variantHeld kw c a before accs n e = true) : variantHeld kw c a before' accs n e = true := by
   cases e with
@@ -968,6 +968,7 @@ theorem writesMatch_up {P : Type} {kw : ReadWidths} {accs : List Access} {ctl : 
       | _ => cases created
     | _ => exact created
 
+omit [DecidableEq Ty] in
 theorem tailOperands_up {kw : ReadWidths} {accs : List Access} {a : AState Ty} (stores : Befores F before before') :
     ∀ (as : List (Arg Ty)) (n : Nat) (xs : List (String × Held)),
       tailOperandsMatch kw c a before accs n as xs = true → tailOperandsMatch kw c a before' accs n as xs = true

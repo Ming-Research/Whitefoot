@@ -706,6 +706,7 @@ theorem chain_up (h : Wider F s t) {starter : Frame P} {next : P} :
       exact Bool.and_eq_true_iff.mpr ⟨after.1, chain_up h rest node (k + 1) after.2⟩
     · cases after
 
+omit [DecidableEq Ty] in
 theorem launch_up (h : Wider F s t) {starter : Frame P} {started : Nat} {node : Node Ty}
     {ms : List (P × List (String × Held))} {next : P}
     (ok : MemberControl.launch s b fn nodes starter started node ms next = true) :
