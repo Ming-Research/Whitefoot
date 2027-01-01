@@ -323,6 +323,42 @@ theorem ActiveAccess.named {B : SPt → Prop} {here : SiteState src} {v : SValua
 #print axioms ActiveAccess.named
 #print axioms ActiveAccess.choices
 
+/-- Use the actual table selected by the place, including withdrawals.
+Coverage, choices and row origins use one valuation at this arrival.
+The run itself must follow the rewritten edges. -/
+theorem place_selections (prm : RowParams) (f : SourceFn) (p : SitePlace)
+    {D : SPt → Prop} {id : ActId} {loops : List (OpenLoop src)}
+    {arrival : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {here : SiteState src}
+    (rules : SiteRules src) (judged : D p.point)
+    (look : (SoloKey.of prm src p.key f).states.get.lookup p.point = some here) :
+    let code := withheldCode prm src f p.path p.withheld
+    let derive := siteDerivationFor src code
+    PointsFormed code derive D → RunChecks code derive →
+    SiteSteps.siteAt code derive root.point = some root.state →
+    SitePoint row alive root.state root.at_ root.prior root.value →
+    RunFrom code derive row alive id (some root) p.point arrival prior loops →
+    ∃ v, SitePoint row alive here arrival prior v ∧ SiteSteps.Begun (some root) here v ∧
+      NamedChoices root here v ∧ SelectionsAt code derive p.point here arrival v := by
+  intro code derive formed checks entry start run
+  rw [place_states] at look
+  have stated : SiteSteps.siteAt code derive p.point = some here := look
+  have begun : ∀ e, some root = some e → SiteSteps.siteAt code derive e.point = some e.state ∧
+      SitePoint row alive e.state e.at_ e.prior e.value := by
+    intro e eq
+    cases Option.some.inj eq
+    exact ⟨entry, start⟩
+  obtain ⟨v, point, visits⟩ := run_covered_at rules formed.listed.once checks run begun here stated
+  have published := states_published rules.laws (withheld_named prm src f p.path p.withheld) formed
+    (siteTable_some.mpr ⟨judged, stated⟩)
+  refine ⟨v, point, visits.begun, ?_, selections_at stated published point.measured.covered⟩
+  intro key used
+  obtain ⟨same, present, _⟩ := MemberRun.table_names rules formed.listed.once checks begun run
+    (m := root) rfl key used ⟨v, point.measured.input⟩
+  rw [point.measured.covered.1, start.measured.covered.1]
+  exact ⟨same, present here stated⟩
+
+#print axioms place_selections
+
 /-- Recover publication from the active run's formation evidence.
 The access valuation is fixed before choosing any question or branch. -/
 theorem ActiveAccess.selections {B : SPt → Prop} {here : SiteState src} {v : SValuation}
