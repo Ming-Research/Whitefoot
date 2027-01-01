@@ -28,9 +28,15 @@ def pending (W : Owned → List ObjId) : Pending → Pending
   | .release p _ => .release p W
   | other => other
 
+def attempt (hdr : P → ActId → Atomic) (a : GuardAttempt P) : GuardAttempt P :=
+  match a.frames with
+  | [] => a
+  | f :: _ => { a with header := { hdr f.point f.act with beside := a.header.beside } }
+
 def strand (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (x : Strand P) : Strand P :=
   { x with
     mode := mode hdr x.frames x.mode
+    attempt := x.attempt.map (attempt hdr)
     pending := x.pending.map (pending W)
     resultRelease := x.resultRelease.map fun _ => W }
 
@@ -109,23 +115,41 @@ private theorem resultRelease_same {x y : Option (Owned → List ObjId)} (h : sa
     x.map (fun _ => W) = y.map (fun _ => W) := by
   cases x <;> cases y <;> simp_all [sameResultRelease]
 
+private theorem attempt_same {x y : Option (GuardAttempt P)} (h : sameAttempt sameMode x y = true) :
+    x.map (attempt hdr) = y.map (attempt hdr) := by
+  rcases x with _ | a <;> rcases y with _ | b
+  · rfl
+  · cases h
+  · cases h
+  obtain ⟨o, hd, p, fs, r, name, origin, base⟩ := a
+  obtain ⟨o', hd', p', fs', r', name', origin', base'⟩ := b
+  simp only [sameAttempt, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
+  obtain ⟨hf, rfl, rfl, rfl, rfl, hm⟩ := h
+  subst fs'
+  cases fs with
+  | nil => cases hm
+  | cons f rest =>
+    simp only [sameMode, Mode.sameB, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hm
+    obtain ⟨⟨⟨rfl, beside⟩, _⟩, rfl⟩ := hm
+    simp only [Option.map_some, attempt, beside]
+
 private theorem strand_same {x y : Strand P}
     (h : Strand.compareWith sameMode samePending sameResultRelease x y = true) :
     strand hdr W x = strand hdr W y := by
   cases x
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl, rfl, ha, rfl, rfl⟩ := h
   obtain rfl := redirect_eq_of_sameB hr
   simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp,
-    resultRelease_same W hw]
+    resultRelease_same W hw, attempt_same hdr ha]
 
 theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
     m.fixUp hdr W = n.fixUp hdr W := by
   cases m
   cases n
   simp only [Machine.sameKeyB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
   simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending sameResultRelease)

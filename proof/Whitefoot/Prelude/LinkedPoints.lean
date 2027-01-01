@@ -43,7 +43,7 @@ def modeOf : Mode (CallPoint SourcePt) → Mode SourcePt
 
 def attemptOf (a : GuardAttempt (CallPoint SourcePt)) : GuardAttempt SourcePt :=
   { target := a.target, header := a.header, entry := pointOf a.entry, frames := a.frames.map frameOf,
-    result := a.result, origin := a.origin, base := a.base }
+    receiver := a.receiver, name := a.name, origin := a.origin, base := a.base }
 
 def strandOf (s : Strand (CallPoint SourcePt)) : Strand SourcePt :=
   { id := s.id, frames := s.frames.map frameOf, mode := modeOf s.mode, pending := s.pending, holding := s.holding,

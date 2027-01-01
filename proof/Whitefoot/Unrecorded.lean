@@ -78,12 +78,12 @@ theorem windowBoundary_unapplied [Code C P] (c : C) (before after : Store) {st :
       unfold windowBoundary
       dsimp only
       rw [app, bare]
-      cases f.origin == g.origin <;> rfl
+      cases f.origin == g.origin <;> cases st.attempt.all (fun a => a.localAct g.act) <;> rfl
     | scopeExit ends rel next =>
       unfold windowBoundary
       dsimp only
       rw [app, bare]
-      cases f.origin == g.origin <;> rfl
+      cases f.origin == g.origin <;> cases st.attempt.all (fun a => a.localAct g.act) <;> rfl
     | _ => rfl
 
 theorem windowBoundary_bare [Code C P] [RecordFree C P] (c : C) (before after : Store) {st : Strand P}
@@ -422,6 +422,11 @@ theorem leftCongr (t : List Event) (s : StrandId) :
     obtain ⟨_, rfl⟩ := activationEnd_scope mem
     rfl
   drops h acts := ⟨h.view (·.dropActivations acts), h.trace⟩
+  retire h g := by
+    refine ⟨?_, h.trace⟩
+    have eq := h.view (fun m => g.retire m)
+    simp only [GuardAttempt.retire, Machine.setCounts, Machine.unrecorded, List.filter_map] at eq ⊢
+    exact eq
   commits h es := ⟨h.view fun m : Machine P => commit m es, h.trace⟩
 
 theorem leftRows [Code C P] [Code D P] [RecordFree D P] {d : D} {c : C}

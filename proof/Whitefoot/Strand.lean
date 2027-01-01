@@ -116,9 +116,12 @@ structure GuardAttempt (P : Type) where
   header : Atomic
   entry : P
   frames : List (Frame P)
-  result : Root
+  receiver : ActId
+  name : String
   origin : StrandId
   base : Counts
+
+def GuardAttempt.result {P : Type} (a : GuardAttempt P) : Root := .binding a.receiver a.name
 
 -- spec WAIT-2 3d9627450e19ec2f
 /-- A strand: a context, the entry executing in the root context `[]` and

@@ -622,10 +622,44 @@ theorem joinResults_keeps {y : StrandId} {r : StrandReach} :
       | exact joinResults_keeps ok
       | (rename_i _ hw; exact (lifecycleWrite_keeps hw).trans (joinResults_keeps ok))
 
+theorem Kept.retire {a m : Machine P} (h : Kept a m) (g : GuardAttempt P) :
+    Kept a (g.retire m) :=
+  ⟨h.consts, h.before, fun t mem => h.now t (List.mem_filter.mp mem).1, fun c => h.clean c⟩
+
+/-- Deciding the guard reads its result and clears just the receiving
+binding. Retiring member records introduces no new pending release. -/
+theorem Kept.guardReturn {a m n : Machine P} {g : GuardAttempt P} {st : Strand P}
+    {order : List StrandId} {eff es : List Effect} (h : Kept a m) (hp : st.pending = [])
+    (ok : finishGuard order eff m st g = .next n es) : Kept a n := by
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads test
+    have safe : ∀ k ∈ reads.map EvKind.access ++ [.scopeEnd [g.result]], k.spares := by
+      intro k hk
+      rcases List.mem_append.mp hk with mem | mem
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+        exact StepWalk.evalTest_all (Q := fun v => (EvKind.access v).spares)
+          spares_read test (by simp) x hx
+      · exact spares_one (spares_of_still rfl) k mem
+    have emitted := h.keeps (Keeps.emit m st.id _ safe)
+    have cleared := emitted.keeps (Keeps.store (Store.setRoot_consts (r := g.result) none rfl))
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      refine (cleared.keeps (Keeps.emit _ _ _ ?_)).install ?_
+      · intro k mem
+        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
+        trivial
+      · simp [hp]
+    · cases ok
+      exact (cleared.retire g).install (by simp [hp])
+
 /-- Every kind of step keeps every constant and records no write of one, and
 the steps owed touch no constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
+  guardReturn := fun h _ _ _ _ _ hp _ _ _ _ _ _ ok => h.guardReturn hp ok
   pending := by
     intro a n x st p es h hs ok _ hp _ _ _ _
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs

@@ -1002,7 +1002,9 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
   have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
     intro i
     simp only [listSlot, own]
-  simp only [stmtRow, routeReturn, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty,
+  have binding : ∀ ro, (atomicHeader prm src pt act' pi ro).resultBinding =
+      (atomicHeader prm src pt act pi ro).resultBinding := fun _ => rfl
+  simp only [stmtRow, routeReturn, own, slot, binding, rd.release names, rd.displaced src pt act act', releases_isEmpty,
     List.length_map]
   repeat' first
     | with_reducible exact .outside _

@@ -1260,7 +1260,7 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         | f :: _ =>
           let a : GuardAttempt P :=
             { target := o, header := h, entry := next, frames := st.frames,
-              result := .binding f.act name, origin := f.origin, base := m.counts f.origin }
+              receiver := f.act, name, origin := f.origin, base := m.counts f.origin }
           let running := { st with
             mode := .run
             holding := h.held o
