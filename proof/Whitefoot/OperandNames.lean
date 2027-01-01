@@ -184,7 +184,8 @@ section Copies
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {st : Strand SourcePt} {d : Place}
 
 /-- **A place that is no copy counts as itself**, however the strand reaches it. -/
-theorem stands_for_kept (reach : Reaches c env (Machine.start c) m) (mem : st ∈ m.strands) (plain : d.Open) :
+theorem stands_for_kept (reach : Reaches c env (Machine.start c) m) (mem : st ∈ m.strands)
+    (plain : d.outsideCopies = true) :
     m.standsFor (st.reached d) = d := by
   unfold Strand.reached
   rw [Strand.reach_redirect]
@@ -202,9 +203,10 @@ theorem stands_for_kept (reach : Reaches c env (Machine.start c) m) (mem : st �
       have covers := List.find?_some look
       obtain ⟨_, i, _, eq, _⟩ := (CallProof.copy_origins reach u hu).owner _ (List.mem_of_find?_eq_some look)
       have root : d.root = (copyPlace _ i).root := (ov_covers_iff.mp covers).1.trans (congrArg Place.root eq)
-      refine absurd ?_ (plain.named _ _ root).plain.apart
-      rw [copyName, String.toList_append]
-      exact List.prefix_append _ _
+      have reserved : (copyName i).startsWith copyPrefix = true := by
+        rw [copyName, String.startsWith_string_iff, String.toList_append]
+        exact ⟨_, rfl⟩
+      simp [Place.outsideCopies, root, copyPlace, Place.binding, reserved] at plain
     · rfl
 
 /-- What an operand's row reads, as `operand_told_at_launch` asks it. -/
@@ -213,7 +215,7 @@ theorem operand_original {x : MemberCtx} {q : SourcePt} {act : ActId} {t : Tree}
     (store : StorePlain m.store) (names : ScopePlain (scopeAt x.f q.pos))
     (reads : Reads (seenBy st m.store q act) x q.pos act now t d r) :
     m.standsFor (st.reached (IndependentOperand.home q act d)) = IndependentOperand.home q act d :=
-  stands_for_kept reach mem (home_open (reads.opened names fun _ _ got => store.get got))
+  stands_for_kept reach mem (home_open (reads.opened names fun _ _ got => store.get got)).outside
 
 end Copies
 

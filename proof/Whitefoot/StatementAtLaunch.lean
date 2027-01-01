@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.AtomTold
-public import Whitefoot.OperandAtLaunch
+public import Whitefoot.OperandNames
 public import Whitefoot.StatementTells
 
 /-!
@@ -395,19 +395,52 @@ theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {in
       change z.covers (n.standsFor e.place) = true
       rwa [original]
 
+/-- A row names no copy even when it uses temporaries. Each read gets a
+plain value from the store left by the preceding accesses. -/
+theorem Runs.outside {Q : Type} {N : Place → Place} {row next : Row Q} {s t : Store} {acts : List Act}
+    (run : Runs N id row s acts next t) (plain : RowPlain row) (store : StorePlain s) :
+    ∀ a ∈ acts, a.place.outsideCopies = true := by
+  induction run with
+  | refl => simp
+  | read got _ ih =>
+    cases plain with
+    | read first rest =>
+      exact List.forall_mem_cons.mpr ⟨first, ih (rest _ (store.get got)) store⟩
+  | consume got put _ ih =>
+    cases plain with
+    | consume first rest =>
+      exact List.forall_mem_cons.mpr ⟨first, ih (rest _ (store.get got))
+        (store.put put fun _ no => by cases no)⟩
+  | write put _ ih =>
+    cases plain with
+    | write first value _ rest =>
+      exact List.forall_mem_cons.mpr ⟨first, ih rest (store.put put fun _ eq => by cases eq; exact value)⟩
+  | claim got put _ ih =>
+    cases plain with
+    | claim first update rest =>
+      have old := store.get got
+      refine List.forall_mem_cons.mpr ⟨first, ih (rest _ old) ?_⟩
+      split at put
+      · cases put
+        exact store
+      · rename_i changed
+        exact store.put put fun _ eq => by cases eq; exact update _ _ old changed
+
 /-- Recover an occurrence at the same index in the unrenamed row. Even
 equal accesses can have different stores. The physical place includes
 the redirect of the strand that actually ran the row. -/
 theorem member_occurrence {w : MemberAt} {row : Row SourcePt} {s out : Store}
     {events : List RowEvent} {ctl : Control SourcePt} {j : Nat} {e : Access}
+    (plain : RowPlain (w.row act row)) (store : StorePlain s)
     (ran : execRow st.reach (w.row act row) s [] = .ok out events ctl)
     (at_ : (RowEvent.accesses events)[j]? = some e) :
     ∃ acts d a, Runs (fun p => st.reached (w.place act p)) (w.held act) row s acts (.finish d) out ∧
-      acts[j]? = some a ∧ e.writes = a.writes ∧ e.place = st.reached (w.place act a.place) := by
+      acts[j]? = some a ∧ e.writes = a.writes ∧ e.place = st.reached (w.place act a.place) ∧
+      (w.place act a.place).outsideCopies = true := by
   obtain ⟨l, run, recorded_eq⟩ := exec_runs ran
   obtain ⟨acts, d, source, _, same⟩ := run.member
   have eq : recorded events = acts.map (Act.seen fun p => st.reached (w.place act p)) :=
-    recorded_eq.trans same
+    recorded_eq.trans (same st.reached)
   have hit := congrArg (fun xs => xs[j]?) eq
   dsimp only [recorded] at hit
   rw [List.getElem?_map, at_, List.getElem?_map] at hit
@@ -415,37 +448,84 @@ theorem member_occurrence {w : MemberAt} {row : Row SourcePt} {s out : Store}
   | none => rw [found] at hit; cases hit
   | some a =>
     rw [found] at hit
-    exact ⟨acts, d, a, source, found, Prod.mk.inj (Option.some.inj hit)⟩
+    obtain ⟨mode, physical⟩ := Prod.mk.inj (Option.some.inj hit)
+    refine ⟨acts, d, a, source, found, mode, physical, ?_⟩
+    have before := congrArg (fun xs => xs[j]?) (same id)
+    rw [List.getElem?_map, List.getElem?_map, found] at before
+    cases seen : l[j]? with
+    | none => rw [seen] at before; cases before
+    | some b =>
+      rw [seen] at before
+      have is : b.place = w.place act a.place := (Prod.mk.inj (Option.some.inj before)).2
+      rw [← is]
+      exact run.outside plain store b (List.mem_of_getElem? seen)
 
 /-- Apply statement coverage to an indexed event of the member's execution.
-The cell equality is needed only for that event. -/
-theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo} {g' : Root → Root}
+Keep both the physical access and the original cell of that occurrence. -/
+theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo}
     {events : List RowEvent} {ctl : Control SourcePt} {out : Store} {j : Nat} {e : Access}
-    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) g')
+    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) (operandNames q g.act))
     (caller : q.caller = some (.member w))
+    (reach : Reaches c env (Machine.start c) n) (mem : st ∈ n.strands)
+    (names : ReaderNames c.code.base.params c.code.base.source) (store : StorePlain n.store)
+    (row : Code.rowAt c.code q g.act = w.row g.act (stmtRow (fun p _ => p) x.prm x.src posInfo
+      { q with caller := none } g.act x.f pi))
     (stmt : x.stmt? q.pos = some pi.stmt) (ordinary : c.code.launching? q = none)
     (inside : (x.member.positions x.f).contains q.pos = true)
     (scope : pi.scope = scopeAt x.f q.pos)
     (formed : StatementFormed x q.pos pi.fuel pi.stmt)
     (more : StatementGiven SourcePt (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d))
-      O (w.held g.act) x q.pos g.act now (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
-    (ran : execRow st.reach (w.row g.act (stmtRow (fun p _ => p) x.prm x.src posInfo
-      { q with caller := none } g.act x.f pi)) n.store [] = .ok out events ctl)
+      (fun p => own (w.place g.act p).root) (w.held g.act) x q.pos g.act now
+      (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
+    (ran : execRow st.reach (Code.rowAt c.code q g.act) n.store [] = .ok out events ctl)
     (at_ : (RowEvent.accesses events)[j]? = some e) :
     ∃ acts d a, Runs (fun p => st.reached (w.place g.act p)) (w.held g.act)
       (stmtRow (fun p _ => p) x.prm x.src posInfo { q with caller := none } g.act x.f pi)
       n.store acts (.finish d) out ∧ acts[j]? = some a ∧
       e.writes = a.writes ∧ e.place = st.reached (w.place g.act a.place) ∧
-      (n.standsFor e.place = a.place.renamed g' →
-        O a.place ∨ own (n.standsFor e.place).root ∨
+      n.standsFor e.place = w.place g.act a.place ∧
+      (own (n.standsFor e.place).root ∨
         ∃ u ∈ c.code.tells x q, u.Covers (launchDenotes (readingWith c env history values) m₀ f) i (n.asCell e)) := by
-  obtain ⟨acts, d, a, run, hit, mode, physical⟩ := member_occurrence ran at_
-  refine ⟨acts, d, a, run, hit, mode, physical, fun original =>
-    statement_at_launch (mk := fun p _ => p) (info := posInfo)
-    (acts := acts) (ctl := d) (out := out) H stmt ordinary inside scope formed more ?_
-    a (List.mem_of_getElem? hit) e mode original⟩
-  simp only [IndependentOperand.home, caller]
-  exact run
+  have plain := SiteCode.rowAt_plain (c := c.code) names q g.act
+  rw [row] at plain ran
+  obtain ⟨acts, d, a, run, hit, mode, physical, outside⟩ := member_occurrence plain store ran at_
+  have original : n.standsFor e.place = w.place g.act a.place := by
+    rw [physical]
+    exact stands_for_kept reach mem outside
+  have renamed := operand_renamed q g.act a.place
+  simp only [IndependentOperand.home, caller] at renamed
+  refine ⟨acts, d, a, run, hit, mode, physical, original, ?_⟩
+  have covered := statement_at_launch (mk := fun p _ => p) (info := posInfo)
+    (acts := acts) (ctl := d) (out := out) H stmt ordinary inside scope formed more
+    (by simp only [IndependentOperand.home, caller]; exact run)
+    a (List.mem_of_getElem? hit) e mode (original.trans renamed)
+  exact covered.elim (fun mine => .inl (by rw [original]; exact mine)) id
+
+/-- At phase zero a cell entry is usable at the member's own row. The
+separation of private roots and the read-only rule for immutable storage
+are independent of the entry's coverage. -/
+theorem covered_first {y s : StrandId} {k : MemberKey} {den : Denotes SitePlace} {e : Access}
+    (ctx : c.code.ctxOf? n y = some x) (row : n.ownRow? y s = some q)
+    (ordinary : c.code.launching? q = none) (first : q.phase = 0)
+    (chosen : den k.origin k.site = launchDenotes (readingWith c env history values) m₀ f)
+    (apart : ¬ OwnRoot y (n.standsFor e.place).root →
+      ∀ y' k', (y', k') ∈ n.members → k'.origin = k.origin → k'.site = k.site →
+        ¬ OwnRoot y' (n.standsFor e.place).root)
+    (immutable : (n.standsFor e.place).root.immutableB = true → e.writes = false)
+    (covered : OwnRoot y (n.standsFor e.place).root ∨ ∃ u ∈ c.code.tells x q,
+      u.Covers (launchDenotes (readingWith c env history values) m₀ f) k.index (n.asCell e)) :
+    StatementAccessCovered c.code den n y s k (some q) e := by
+  by_cases mine : OwnRoot y (n.standsFor e.place).root
+  · exact .inl mine
+  refine .inr ⟨apart mine, ?_⟩
+  unfold ExternalAccess
+  split
+  · exact immutable (by assumption)
+  obtain ⟨u, mem, cover⟩ := covered.resolve_left mine
+  refine ⟨x, q, ctx, rfl, u, mem, .inr (.inr ⟨?_, ?_⟩), ?_⟩
+  · simp [Machine.atStatement, row]
+  · simp [SiteCode.touches, ordinary, first]
+  · rwa [chosen]
 
 end Launch
 
@@ -455,5 +535,6 @@ end Launch
 #print axioms statement_at_launch
 #print axioms member_occurrence
 #print axioms member_statement_at_launch
+#print axioms covered_first
 
 end Kernel.RowRuns

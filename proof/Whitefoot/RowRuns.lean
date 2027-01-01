@@ -155,36 +155,38 @@ theorem seen_runs {a b : Row Q} {s : Store} {ps : List Place} (seen : Seen (fun 
 /-! ## The row of a member -/
 
 /-- A member's row makes the accesses of its source's, each where the member
-finds it. -/
+finds it. Comparing before redirection identifies the cell, and comparing
+after redirection identifies its physical copy. -/
 theorem Runs.member {w : MemberAt} {own : ActId} {row : Row SourcePt} {s t : Store} {l : List Act}
     {c : Control SourcePt} (run : Runs N id (w.row own row) s l (.finish c) t) :
     ∃ m d, Runs (fun p => N (w.place own p)) (w.held own) row s m (.finish d) t ∧
-      w.row own (.finish d) = .finish c ∧ l.map (Act.seen N) = m.map (Act.seen fun p => N (w.place own p)) := by
+      w.row own (.finish d) = .finish c ∧
+      ∀ F : Place → Place, l.map (Act.seen F) = m.map (Act.seen fun p => F (w.place own p)) := by
   induction row generalizing s l with
   | read p k ih =>
     dsimp only [MemberAt.row] at run
     cases run with
     | read got rest =>
       obtain ⟨m, d, run, is, same⟩ := ih _ rest
-      exact ⟨_, d, .read got run, is, congrArg (List.cons _) same⟩
+      exact ⟨_, d, .read got run, is, fun F => congrArg (List.cons _) (same F)⟩
   | consume p k mark ih =>
     dsimp only [MemberAt.row] at run
     cases run with
     | consume got put rest =>
       obtain ⟨m, d, run, is, same⟩ := ih _ rest
-      exact ⟨_, d, .consume got put run, is, congrArg (List.cons _) same⟩
+      exact ⟨_, d, .consume got put run, is, fun F => congrArg (List.cons _) (same F)⟩
   | write p v n ih =>
     dsimp only [MemberAt.row] at run
     cases run with
     | write put rest =>
       obtain ⟨m, d, run, is, same⟩ := ih rest
-      exact ⟨_, d, .write put run, is, congrArg (List.cons _) same⟩
+      exact ⟨_, d, .write put run, is, fun F => congrArg (List.cons _) (same F)⟩
   | claim p u k ih =>
     dsimp only [MemberAt.row] at run
     cases run with
     | claim got put rest =>
       obtain ⟨m, d, run, is, same⟩ := ih _ rest
-      refine ⟨_, d, .claim got ?_ run, is, congrArg (List.cons _) same⟩
+      refine ⟨_, d, .claim got ?_ run, is, fun F => congrArg (List.cons _) (same F)⟩
       dsimp only at put
       split
       · rename_i eq
@@ -204,7 +206,7 @@ theorem Runs.member {w : MemberAt} {own : ActId} {row : Row SourcePt} {s t : Sto
     | _ =>
       dsimp only [MemberAt.row] at run
       cases run
-      exact ⟨[], _, .refl _ _, rfl, rfl⟩
+      exact ⟨[], _, .refl _ _, rfl, fun _ => rfl⟩
 
 /-! ## The row an execution ran -/
 
