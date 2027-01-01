@@ -258,7 +258,7 @@ theorem behind_names {w : Witness R} {permits : HostPermits} (h : StaticPremises
 value: the lower endpoint's on entering the loop, the next one on a further
 iteration, and the other sources leave it as it was. -/
 theorem counter_runs {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
-    (covered : StepStaysCovered) {H e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
+    (covered : RunsCovered) {H e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
     (into : SymCode.into (R.symbolic src) H = .header e eacts i) (hb : i.counted = some b) {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (run : R.Run src p a inputs) :
     Behind (R.symbolic src) H p →
@@ -327,8 +327,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : StaticPremises
   | others p a a' inputs run entry place took untouched ih =>
     intro behind
     obtain ⟨q, v, at_, there⟩ := ih behind
-    obtain ⟨S, val, state, admits, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
+    obtain ⟨S, val, state, admits, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
     obtain ⟨name, root⟩ := behind_names h.static into hb behind S state
     obtain ⟨ver, root⟩ := Option.isSome_iff_exists.1 root
     have mem : q ∈ coverPlaces (R.setting src) S val a := by

@@ -187,7 +187,7 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
     {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy}
     {m : Machine SourcePt} {prior ms : List (Machine SourcePt)} {s : StrandId}
     {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)

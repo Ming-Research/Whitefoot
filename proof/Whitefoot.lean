@@ -302,7 +302,6 @@ public import Whitefoot.StateProof.CarriedOwed
 public import Whitefoot.StateProof.Invariant
 public import Whitefoot.StateProof.Compose
 public import Whitefoot.StateProof.Components
-public import Whitefoot.StateProof.Described
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.StateProof.RunConstants
 public import Whitefoot.StateProof.Alike
@@ -1994,6 +1993,7 @@ public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.WalkPath
 public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.SafetyProof.Pieces
 public import Whitefoot.SafetyProof.ArgumentWindows
 public import Whitefoot.SafetyProof.SelectedMoments
 public import Whitefoot.SafetyProof.SelectedPrefix
@@ -2059,6 +2059,7 @@ public import Whitefoot.SafetyProof.ReaderRace
 public import Whitefoot.SafetyProof.ReaderSteps
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.ReaderReturns
+public import Whitefoot.SafetyProof.ArrivalPaths
 public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.SafetyProof.Ownership
@@ -2128,7 +2129,6 @@ public import Whitefoot.DescribeStatements.Entries
 public import Whitefoot.DescribeStatements.Headers
 public import Whitefoot.DescribeStatements.Sites
 public import Whitefoot.DescribeStatements.StartedCalls
-public import Whitefoot.DescribeStatements.Composition
 public import Whitefoot.RowActsStatements
 public import Whitefoot.RowActsStatements.Common
 public import Whitefoot.RowActsStatements.Evaluation

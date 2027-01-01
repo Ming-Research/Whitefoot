@@ -657,7 +657,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Where the controls of the row a strand executes next lead. -/
 theorem ready_turns {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (staged : Staged (R.source src) g.point) (ctl : Control SourcePt) (ends : Ends (R.code src) g ctl) :
     Turns (R.source src) g.point ctl := by
@@ -710,7 +710,7 @@ theorem LeftOpen.more {S : Source} {ms : List (Machine SourcePt)} {m : Machine S
   · exact later n' rest' shorter longer
 
 /-- What a strand of a described execution keeps. -/
-theorem keeps {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered) : ∀ (prior : List (Machine SourcePt))
+theorem keeps {w : Witness R} {permits : HostPermits} (covered : RunsCovered) : ∀ (prior : List (Machine SourcePt))
     (m : Machine SourcePt), LandsAt w permits src env entryStart received m → DescribedSoFar (R := R) src env entryStart received m prior → ∀ y ∈ m.strands,
       Keeps (R.source src) (LastBegan (R.code src) prior) (LeftOpen (R.source src) prior) (m.ended = none) y := by
   intro prior
@@ -853,7 +853,7 @@ theorem act_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
 /-- Where a strand's top frame is in the statement at `b`, the strand holds the
 object whose state the activation's record gives for the selected binding. -/
 theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) {fn : SourceFn}
     (found : (R.source src).fn? f.point.fn = some fn) {s0 : Tree} (at_ : stmtAt fn.body f.point.pos = some s0)

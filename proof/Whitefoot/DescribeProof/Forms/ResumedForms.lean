@@ -338,7 +338,7 @@ theorem Here.apart_elsewhere (h : Here R src m prior s f strand fn s0 st0 inputs
 /-- The row of a statement of this group at phase 1 goes on by an edge of its
 point. -/
 theorem Here.resumed_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (premises : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior) (plain : m.Plain)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)

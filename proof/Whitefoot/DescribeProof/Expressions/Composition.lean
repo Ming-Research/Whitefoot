@@ -44,7 +44,7 @@ private theorem lookup_relation {m : Machine SourcePt} {act : ActId} {t : Store}
 
 private theorem handle_values (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed HandleValueTake := by

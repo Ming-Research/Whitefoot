@@ -53,7 +53,7 @@ example (ex : Execution (R.started src start received) env (m :: prior))
 
 example (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     (evidence : MeasuredOccurrences R src (m :: prior) (Machine.asStatements (R.code src)))
-    (free : RaceFreeRuns (R.started src start received) env) (order : DescribedInOrder (R := R) src env start received) :
+    (free : RaceFreeRuns (R.started src start received) env) (order : OperationsInOrder (R := R) src env start received) :
     ∀ s why, RunsSource (R := R) src m s →
       stepStrand (R.started src start received) env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations :=
   order.stops free m prior ex none_ (measured_coverage ex (Machine.asStatements_ids _) evidence)

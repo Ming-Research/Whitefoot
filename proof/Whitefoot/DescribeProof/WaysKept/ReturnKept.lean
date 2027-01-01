@@ -29,7 +29,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- **A call keeps the target of a caller's reference that is still valid, and the type
 of what it refers to.** -/
 theorem return_target (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
@@ -75,7 +75,7 @@ theorem return_target (h : DescribePremises w permits src env start received)
 
 /-- Restore the type from the selected number in the returned store. -/
 theorem return_number (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
@@ -109,7 +109,7 @@ theorem return_number (h : DescribePremises w permits src env start received)
 
 /-- The ordinary reference also keeps its referent type. -/
 theorem return_keeps (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))

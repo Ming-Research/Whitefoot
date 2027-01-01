@@ -61,7 +61,7 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
     (q : SPos) (written : Tree → Tree) : Prop where
   premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
-  covered : StepStaysCovered
+  covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped
   others : OthersAndAtomic

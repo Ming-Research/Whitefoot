@@ -516,7 +516,7 @@ structure RunsKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧ inputs v ∧
     CoversUnder (R.setting src) st a v
 
-theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
+theorem runsKnown (covered : RunsCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) : RunsKnown R src where
   laws := h.laws
@@ -524,8 +524,7 @@ theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w 
   formed := formed R src h.accepts h.reads
   states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
   covered := fun p a inputs run => by
-    obtain ⟨st, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      h.laws h.sound h.accepts.headers (formed R src h.accepts h.reads) run
+    obtain ⟨st, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
     exact ⟨st, v, state, holds, covers⟩
 
 theorem traced_apart (know : RunsKnown R src) {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}

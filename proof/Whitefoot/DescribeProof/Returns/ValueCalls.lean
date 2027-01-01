@@ -27,7 +27,7 @@ call information at every argument arrival. It suffices to exhibit one
 covered valuation of the argument evaluation supplied by the row. -/
 theorem value_call_refs (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (others : OthersAndAtomic) (rows : RowTakesActs)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrival : Reader.Arrives (m :: prior) s f)
@@ -61,7 +61,7 @@ theorem value_call_refs (h : DescribePremises w permits src env start received)
 subject to the original return test. -/
 theorem value_call_reads (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (others : OthersAndAtomic) (rows : RowTakesActs)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrival : Reader.Arrives (m :: prior) s f)

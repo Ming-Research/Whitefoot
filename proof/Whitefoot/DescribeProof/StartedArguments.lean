@@ -28,7 +28,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- Unlike the existential symbolic call in `row_passes`, keep the
 specific start and its actual parameters. -/
 theorem start_passes (h : RunsAt w permits src env start received made)
-    (covered : StepStaysCovered) (described : R.Described src env start (made :: earlier))
+    (covered : RunsCovered) (described : R.Described src env start (made :: earlier))
     (calls : CallsTake R src env start made earlier)
     {callers : List (Frame SourcePt)} {dest : Option Place} {resume : SourcePt}
     {walk : Option (Owned → List ObjId)}

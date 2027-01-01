@@ -425,8 +425,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
       (Others.ready_plain (h.runsAt free (newest_reached (soFar_before so row.before).execution)) row.ready) row.row)
     known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by
-      obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
-        h.accepts.headers (formed R src h.accepts h.reads) run
+      obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
       exact ⟨st, state⟩)
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior

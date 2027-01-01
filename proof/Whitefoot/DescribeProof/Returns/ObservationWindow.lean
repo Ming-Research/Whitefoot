@@ -157,7 +157,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 /-- Apply the trace comparison at the actual argument valuation.
 Only a reached auxiliary word requires a comparison outside the cut. -/
 theorem partial_of_support (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)

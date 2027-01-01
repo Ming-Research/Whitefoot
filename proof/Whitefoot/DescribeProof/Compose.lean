@@ -3,13 +3,17 @@ module
 public import Whitefoot.RowActsStatements.Arrivals
 public import Whitefoot.DescribeProof.Moments
 public import Whitefoot.DescribeProof.StartedCalls
-public import Whitefoot.DescribeStatements.Composition
+public import Whitefoot.DescribeStatements.Entries
+public import Whitefoot.DescribeStatements.Objects
+public import Whitefoot.DescribeStatements.Operations
+public import Whitefoot.DescribeStatements.Sites
+public import Whitefoot.DescribeStatements.StartedCalls
 
 /-!
 # The pieces give that symbolic execution describes real execution (part L8)
 
-`piecesDescribe` proves `PiecesDescribe` by induction on an execution's
-machines. `all_viewed` uses `all_described` while every machine in the
+The induction on an execution's machines that `piecesDescribe`
+(`SafetyProof/Pieces.lean`) uses. `all_viewed` uses `all_described` while every machine in the
 execution prefix satisfies `CallsOnly`. Even a group of calls can leave a
 `.launch` frame when it reads references before launch. From the first
 failure of `CallsOnly` onwards, `RunLaunchesTaken` covers the preparatory
@@ -579,81 +583,6 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
   obtain ⟨inputs, walked, _⟩ := all m prior sub s f ready source
   exact ⟨inputs, (traced_run walked.traced).weaken fun _ _ _ _ => trivial⟩
 
-/-- Where every machine of an execution is described as the source's statements
-have it, each strand that executes a row of the source next is reached by a
-symbolic run. -/
-theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
-    (all : ∀ ms', ms' <:+ ms → R.DescribedAsSource src env start ms') :
-    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (ms.map (Machine.asStatements (R.code src))) := by
-  exact arrivals_in_view ex (Machine.asStatements (R.code src)) (Machine.asStatements_ids _) fun m prior sub =>
-    (all (m :: prior) sub).1
-
-/-! ## The composition -/
-
-/-- No strand of an execution that launches no site is about to launch one:
-each runs at a point without a caller. -/
-private theorem prepares_never {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (h : RunsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (comes : Reader.Prepares (m :: prior) s f) : StepKeepsArrival R src m prior s f := by
-  obtain ⟨_, _, _, _, launch⟩ := comes
-  rw [Others.ready_plain h ready] at launch
-  cases launch
-
 end DescribeProof
-
-open DescribeProof in
-/-- The pieces give what part L8 owes of the executions that take no parallel
-group's permission. -/
-theorem piecesDescribe : PiecesDescribe := by
-  intro seen covered formed typed rows objects reads defined enters joins others started parts sites names launched looped inner
-    R w permits src env start received h
-  have formed_ := formed R src h.accepts h.reads
-  have known := codeKnown covered formed started h.static
-  have pieces : RaceFreeRuns (R.started src start received) env → ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
-      PiecesAt R src env start m prior := fun free m prior so =>
-    { others := others covered formed R w permits src env start received h free m prior so
-      rows := rows covered formed typed others R w permits src env start received h free m prior so
-      objects := objects covered formed typed others rows R w permits src env start received h free m prior so
-      reads := reads covered formed R w permits src env start received h free m prior so
-      enters := enters covered formed typed others rows reads parts R w permits src env start received h free m prior so
-      joins := joins covered formed typed others rows R w permits src env start received h free m prior so
-      seen := seen R w permits src env start received h free m prior so
-      since := fun _ _ ready arrives _ _ moment _ valid => moment_from (h.lands free so.execution) so.execution ready arrives moment valid
-      sites := ⟨sites formed parts R w permits src env start received h.toSitePremises (.inr h.unlaunched) free m prior so,
-        fun _ _ ready comes => prepares_never (h.runsAt free (newest_reached so.execution)) ready comes⟩ }
-  have viewed : RaceFreeRuns (R.started src start received) env →
-      ∀ m prior, ViewedSoFar (R := R) src env start received m prior →
-      (∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
-        R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f) ∧
-      R.ObjectStatesHold src env start (m :: prior) := fun free m prior so => by
-    have rest := inner formed parts R w permits src env start received h free m prior so
-    refine ⟨fun s f ready source => ?_, rest.objects⟩
-    by_cases launch : Reader.StepFrom m prior s (R.code src).launchesRun
-    · exact launched names formed R w permits src env start received h free m prior so s f ready launch
-    · by_cases loop : Reader.StepFrom m prior s (R.code src).loopStep
-      · exact looped formed parts R w permits src env start received h free m prior so s f ready source loop
-      · exact rest.strands s f ready source launch loop
-  refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
-  · intro free m prior ex none_
-    exact arrivals_described ex (all_viewed known (pieces free) (viewed free) prior m ex none_)
-  · intro free m prior ex none_ _ s why source stuck owner
-    by_cases calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src)
-    · have all := all_described known (pieces free) prior m ex none_ calls
-      have so : DescribedSoFar (R := R) src env start received m prior :=
-        ⟨ex, none_, fun n hn => (calls n hn).orLaunch, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
-      exact defined covered formed R src h.accepts h.reads h.laws h.sound
-        ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why source
-          ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
-    · have members : ∃ n ∈ m :: prior, ¬ n.CallsOnly (R.code src) := by
-        simpa only [Classical.not_forall, Classical.not_imp, exists_prop] using calls
-      have all := all_viewed known (pieces free) (viewed free) prior m ex none_
-      have so : ViewedSoFar (R := R) src env start received m prior :=
-        ⟨ex, none_, members, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
-      exact defined covered formed R src h.accepts h.reads h.laws h.sound
-        ((inner formed parts R w permits src env start received h free m prior so).stops
-          (all _ (List.suffix_refl _)) s why source
-          ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
 
 end Kernel

@@ -273,7 +273,7 @@ interval. The continuation types the value actually written back. -/
 theorem predecessor_after_call
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}

@@ -8,7 +8,10 @@ import Whitefoot.StateProof.Measures
 /-! # A measure demanded only after taking the other arm of a join
 
 The symbolic code can observe an untyped literal from the untaken arm.
-The capacity link holds on every typed value. -/
+The capacity link holds on every typed value. So the state at the point a
+symbolic run reaches need not cover the arrival, where the run keeps nothing of
+its edges (`EveryRunCovered`). A run that keeps what a source program's edges give
+does (`runsCovered`), and no source program has this code's edge (`outside_source`). -/
 
 namespace MeasureLiteral
 open Kernel Kernel.StateProof Kernel.StateProof.Extend
@@ -446,7 +449,17 @@ theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false
   replace bad := failed.symm.trans bad
   cases bad
 
-theorem refuted : ¬ StepStaysCovered := by
+/-- Every arrival a symbolic run reaches is covered by the state its point
+holds, for every formed code and sound derivation, whatever the run keeps. -/
+def EveryRunCovered : Prop :=
+  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
+    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
+    CodeFormed σ c derives → SymRun σ c derives (fun _ _ _ => True) p a inputs →
+    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
+      CarriedHold σ st v a.entry a.store a.history
+
+theorem refuted : ¬ EveryRunCovered := by
   intro step
   have sound : DerivesSound (setting false) (derive false) := by intro _ _ _ _ h; cases h
   obtain ⟨st, v, found, _, cov, _⟩ := step (setting false) (code false true) (derive false) .test

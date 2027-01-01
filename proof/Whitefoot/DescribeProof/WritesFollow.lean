@@ -26,7 +26,7 @@ open StateProof StateProof.FollowsProof FormalsApart
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-theorem writes_follow (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed) {w : Witness R}
+theorem writes_follow (covered : RunsCovered) (codeFormed : AcceptedCodeFormed) {w : Witness R}
     {permits : HostPermits} (h : StaticPremises w permits src env start received)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct) {act : Act (R.setting src)}

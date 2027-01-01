@@ -133,7 +133,7 @@ example (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : S
 /-- **The local facts come from the executed prefix.** `LandsAt` speaks of the
 rows already executed and of the last edge; the rows of `m` are asked for their
 own field alone. -/
-example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
     (parts : PartsAt R src env start received m prior) :
@@ -146,7 +146,7 @@ example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (co
 no arrival of its own**: its record, state and slots are those of the machine
 before it. Of the run only its first statement is asked, and of the other strands
 nothing about a launch: `PlainReady` is no premise. -/
-example {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered)
+example {w : Witness R} {permits : HostPermits} (covered : RunsCovered)
     (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (comes : Reader.Prepares (m :: prior) s f) (launch : SiteSteps.RunLaunch R src f) :
     f.readAct = f.act ∧ StepKeepsArrival R src m prior s f ∧ Others.OthersLocal R src m prior :=
@@ -155,7 +155,7 @@ example {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered)
 /-- What the last step did to the shared objects, atomic completion and creation
 included, comes from the same evidence and the description of its source. -/
 example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (expressions : ExpressionsTake R src env start m0 before)
     (entered : LibraryEntered R src env start m0 before)
     (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :

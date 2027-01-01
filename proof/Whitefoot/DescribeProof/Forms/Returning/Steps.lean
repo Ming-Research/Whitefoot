@@ -33,7 +33,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
     {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
     (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (premises : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (now : R.Described src env start (m :: prior))

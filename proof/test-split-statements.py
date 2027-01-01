@@ -293,9 +293,9 @@ def test_split_conflicts(scratch):
     forms = f"{ROOT}/RowActsStatements/Forms.lean"
     unsplit = blob(LAYOUT_BASE, original)
     split = blob("HEAD", forms)
-    signature = b"def FormsReachEdges : Prop :=\n  StepStaysCovered"
-    left = signature.replace(b"StepStaysCovered", "True → StepStaysCovered".encode())
-    right = signature.replace(b"StepStaysCovered", "False → StepStaysCovered".encode())
+    signature = b"def FormsReachEdges : Prop :=\n  RunsCovered"
+    left = signature.replace(b"RunsCovered", "True → RunsCovered".encode())
+    right = signature.replace(b"RunsCovered", "False → RunsCovered".encode())
     assert signature in unsplit and signature in split
     target_forms = split.replace(signature, right)
     target = object_id("commit-tree", tree("HEAD", {forms: target_forms}, scratch),

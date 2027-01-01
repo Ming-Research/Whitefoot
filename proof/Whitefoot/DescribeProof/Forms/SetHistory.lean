@@ -80,7 +80,7 @@ variable {fn : SourceFn} {s0 e : Tree} {op : ObjectOp} {as : List Tree} {q : Sou
 
 /-- At its arrival at phase 1 of an assignment that made a handle, an
 activation's slot holds the handle. -/
-private theorem handle_arrived (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+private theorem handle_arrived (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) (fn_ : (R.source src).fn? f.point.fn = some fn)
@@ -172,7 +172,7 @@ private theorem handle_arrived (h : DescribePremises w permits src env start rec
   exact ⟨o, (kept.get? (r := .binding f.readAct (hiddenName "result" f.point.pos)) [] own).trans holds⟩
 
 /-- At phase 1 of an assignment that made a handle, the slot holds the handle. -/
-theorem handle_held (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem handle_held (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (fn_ : (R.source src).fn? q.fn = some fn)
     (one : q.phase = 1) (stands : stmtAt fn.body q.pos = some s0) (kind : s0.stmt.prod = "set_stmt")
     (update : updateOf (R.params src) (R.source src) (RootTypes.rowStmt fn q.pos s0) = none)

@@ -27,7 +27,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- A child returning with no caller underneath is still in its
 initial activation. The executing strand cannot be the root. -/
 theorem child_activation (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     {n : Machine SourcePt} {later : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received n later)
     {t : StrandId} {x : Strand SourcePt} {k : Frame SourcePt}
@@ -144,7 +144,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
     {dest : Option Place} {walk : Option (Owned → List ObjId)} {rs : List Owned}
     (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : RanRow (R.started src start received) made s st g callers store events
       (.start entry args dest resume walk))

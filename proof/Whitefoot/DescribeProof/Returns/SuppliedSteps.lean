@@ -108,7 +108,7 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {env : Env} {start : EntryStart}
     {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (b : BodyReturn R src m prior)
     (passes : RowPassesArguments R src env start b.made b.earlier)

@@ -523,7 +523,7 @@ structure CodeKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧
     CoversUnder (R.setting src) st a v
 
-theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+theorem codeKnown_of_static (covered : RunsCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (sound : DerivesSound (R.setting src) (R.derives src)) : CodeKnown R src where
   laws := laws
@@ -531,11 +531,10 @@ theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeF
   states := Formed.accepted_wellFormed R src accepts reads laws
   precede := started formed R src accepts reads laws
   covered := fun p a inputs run => by
-    obtain ⟨st, v, state, _, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      laws sound accepts.headers (formed R src accepts reads) run
+    obtain ⟨st, v, state, _, covers, _⟩ := covered R src accepts reads laws sound p a inputs run
     exact ⟨st, v, state, covers⟩
 
-theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+theorem codeKnown (covered : RunsCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) : CodeKnown R src :=
   codeKnown_of_static covered formed started h.accepts h.reads h.laws h.sound

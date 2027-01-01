@@ -34,7 +34,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- Where a call's arguments are evaluated, no root of the caller but a
 referent's is under a place its reference parameters refer to. -/
 theorem arguments_separate (h : DescribePremises w permits src env entry received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src entry received) env)
     (so : DescribedSoFar (R := R) src env entry received m prior)
     (row : CallRow R src prior s act made earlier g strand store events c)
@@ -51,7 +51,7 @@ theorem arguments_separate (h : DescribePremises w permits src env entry receive
     (traced_apart known at_.traced out st at_.state)
 
 theorem arguments_follow (h : DescribePremises w permits src env entry received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src entry received) env)
     (so : DescribedSoFar (R := R) src env entry received m prior)
     (row : CallRow R src prior s act made earlier g strand store events c)

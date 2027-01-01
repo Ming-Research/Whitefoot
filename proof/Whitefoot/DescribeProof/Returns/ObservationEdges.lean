@@ -206,8 +206,9 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
 back edge must recover an earlier passage through the entering edge. -/
 theorem observations_at_header {code : SrcCode σ} {derives : State σ → Obligation → Bool}
     {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop}
-    (covered : StepStaysCovered) (laws : StateLaws σ) (sound : DerivesSound σ derives)
-    (headers : HeadersAccepted σ code derives) (formed : CodeFormed σ code derives)
+    (covered : ∀ p a inputs, SymRun σ code derives good p a inputs → ∃ st v, stateAt code derives p = some st ∧ inputs v ∧
+      CoversUnder σ st a v ∧ CarriedHold σ st v a.entry a.store a.history)
+    (laws : StateLaws σ) (formed : CodeFormed σ code derives)
     (wf : ∀ p st, stateAt code derives p = some st → st.WellFormed = true)
     (once : ∀ p st, stateAt code derives p = some st → OneEach st)
     {p q e : SPt} {acts eacts : List (Act σ)} {st est : State σ} {out : SValuation → Prop}
@@ -233,7 +234,7 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     exact (formed_into formed state).1 p acts next st at_
   have wi := (Grows.acts laws (wf p st at_) valid).two
   have one := acts_once laws (Extend.wellFormed_iff.mp (wf p st at_)) valid (once p st at_)
-  obtain ⟨_, _, first, _⟩ := DescribeProof.Headers.runs_from_first covered laws sound headers formed into
+  obtain ⟨_, _, first, _⟩ := DescribeProof.Headers.runs_from_first covered laws into
     enter state front ok.1.1.2 run rfl w given
   obtain ⟨v, hv, raw, keeps, _, own⟩ := given
   refine observation_edges derives laws front wi one ok.1.1.2 ?_ ok.2.2 first.covers

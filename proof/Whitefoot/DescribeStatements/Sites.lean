@@ -179,9 +179,12 @@ def RunLaunchesTaken : Prop :=
 
 /-- A counted loop that is a site goes through its header as the source's does:
 into its first iteration, from the end of one into the next, and out after the
-last [ITER-1]. -/
+last [ITER-1]. The run over those edges goes on where the edges of this machine
+and of those before it keep what a run keeps (`EdgesSeen`), which
+`piecesDescribe` has from `MemberEdgesGiven`. -/
 def LoopStepsTaken : Prop :=
   AcceptedCodeFormed → HeaderPartsFollow → EveryViewed fun R src _ _ m prior =>
+    EdgesSeen R src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) →
     ∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
       Reader.StepFrom m prior s (R.code src).loopStep →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
@@ -205,7 +208,11 @@ structure InnerSteps (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     stuckOwner why = some .operations → R.SiteReached src
 
 /-- The remaining steps of `EveryViewed` (#2353), including those after
-the preparatory read of a run consisting entirely of calls. -/
-def MemberInnerSteps : Prop := AcceptedCodeFormed → HeaderPartsFollow → EveryViewed InnerSteps
+the preparatory read of a run consisting entirely of calls. As in
+`LoopStepsTaken`, the edges keep what a run keeps. -/
+def MemberInnerSteps : Prop :=
+  AcceptedCodeFormed → HeaderPartsFollow → EveryViewed fun R src env start m prior =>
+    EdgesSeen R src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) →
+      InnerSteps R src env start m prior
 
 end Kernel

@@ -151,7 +151,7 @@ def TargetVersionsThere (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryS
 never assigns, where they are valid. What is left is that such a parameter is valid
 while a reference below it is, and the parameters the function assigns. -/
 def TargetVersionsHeld : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed TargetVersionsThere
 
 /-! ## Writes through a reference
@@ -222,7 +222,7 @@ def ThroughWritesFilled (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryS
 /-- The versions need it (#2199). Like `WritesLed` it follows a reference made
 along a transfer, but at the earlier points of a run and after its returns too. -/
 def WrittenReferentsThere : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed ThroughWritesFilled
 
 /-- Validity of each parameter whose referent an act to come names, which the
