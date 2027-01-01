@@ -1,0 +1,40 @@
+name: Process entry unit and corpus checks
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    outputs:
+      cases: ${{ steps.parts.outputs.cases }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: parts
+        run: |
+          cases=$(make check-parts | jq -c '[.[] | select(.group == "unit" or .group == "corpus")]')
+          echo "cases=$cases" >> "$GITHUB_OUTPUT"
+  check:
+    needs: parts
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.parts.outputs.cases) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          CHECK_GROUP: ${{ matrix.group }}
+          CHECK_SHARD: ${{ matrix.shard }}
+        run: make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD"
