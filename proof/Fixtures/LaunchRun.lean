@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberGuard
 import Fixtures.EntryReturnInstances
 import Fixtures.SharedOffsets
 import Whitefoot.SiteLaunch

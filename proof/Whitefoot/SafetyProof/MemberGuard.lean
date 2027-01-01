@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.LaunchTurn
+public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberIteration
 
 /-! # The physical inputs of an independent iteration [PAR-1, PAR-2] -/
