@@ -227,7 +227,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
     have eq := Option.some.inj (call.found.symm.trans here.fn_)
     subst other
     obtain ⟨_, _, _, _, _, _, _, _, _, read, first, decl, _⟩ :=
-      continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here pass
+      continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
     exact (call.no_operation read first decl).elim
   obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
   have eq := Option.some.inj (point.found.symm.trans here.fn_)
