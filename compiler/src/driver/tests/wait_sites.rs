@@ -107,18 +107,18 @@ fn relocating_a_recorded_caller_rejection_rebuilds_its_nested_source_paths() {
     let directory = CacheDirectory::new("caller-rejection-paths");
     let cache = directory.open();
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [];\n\nentry app = pkg::main;\n"),
+        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry app = pkg::main;\n"),
         CompilerLimits::default(),
     )
     .expect("the graph forms");
     let records: [(&str, &[u8]); 2] = [
         (
             "module.wfm",
-            b"public fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} doc \"Publishes an uninhabited requirement.\";\n",
+            b"public fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} doc \"Publishes an uninhabited requirement.\";\n",
         ),
         (
             "main.wf",
-            b"fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n",
+            b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         ),
     ];
     let build = |prefix: &str, cached| {

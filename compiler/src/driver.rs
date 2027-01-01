@@ -2959,7 +2959,14 @@ fn build_module_entry_reporting(
                 }
             }
             entry_records::Comparison::Changed(changed) => {
-                require_selected_verdicts(graph, inputs, &modules, limits, cache, Some(&selection))?;
+                require_selected_verdicts(
+                    graph,
+                    inputs,
+                    &modules,
+                    limits,
+                    cache,
+                    Some(&selection),
+                )?;
                 verdicts_held = true;
                 if let Some(cache) = cache
                     && recorded.table().means_the_same(&changed, &selected, cache)
@@ -3616,7 +3623,11 @@ where
             ));
         }
     };
-    let outcome = crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries);
+    let outcome = if receipts.is_none() && entries.is_empty() {
+        crate::check_semantics(&resolved, scope)
+    } else {
+        crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries)
+    };
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,
         SemanticOutcome::SourceIssue { issue, .. } => {

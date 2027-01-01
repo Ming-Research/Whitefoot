@@ -683,7 +683,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     Probe {
         name: "indexed-place-is-a-scalar.wf",
-        source: br#"fn main() -> result: u8 pure {
+        source: br#"fn work() -> result: u8 pure {
   let scalar = 0_u8;
   return scalar[0_u64];
 }

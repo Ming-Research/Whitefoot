@@ -1636,7 +1636,7 @@ fn source_envelope_storage_and_representation_failures_preserve_their_details() 
 
 #[test]
 fn the_executable_caller_proves_the_selected_functions_contract() {
-    let source = b"fn main() -> result: unit pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return unit;\n}\n";
+    let source = b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     let llvm = compile(
         &[SourceInput::new("entry-contract.wf", source)],
         CompilerLimits::default(),
@@ -1649,7 +1649,7 @@ fn the_executable_caller_proves_the_selected_functions_contract() {
 
 #[test]
 fn an_uninhabited_function_is_a_library_without_an_unproved_executable_call() {
-    let source = b"fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n";
+    let source = b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     let llvm = compile(
         &[SourceInput::new("uninhabited-entry.wf", source)],
         CompilerLimits::default(),
@@ -3284,7 +3284,7 @@ fn prelude_functions_and_unit_results_use_the_normal_call_path() {
     for source in [
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
             .as_slice(),
-        b"fn main() -> result: unit pure {\n  return unit;\n}\n",
+        b"fn work() -> result: unit pure {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  work();\n  return std::process::exit_status(code: 0_u8);\n}\n",
     ] {
         let llvm = compile(
             &[SourceInput::new("entry.wf", source)],

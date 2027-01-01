@@ -40,23 +40,15 @@ pub(super) fn require_selected_verdicts(
             Some(selected) => std::iter::once(selected.request())
                 .filter(|entry| entry.module == check.target)
                 .collect(),
-            None => graph
-                .entries()
-                .iter()
-                .filter(|entry| entry.module() == check.target)
-                .map(|entry| EntryRequest {
-                    module: entry.module(),
-                    name: entry.function(),
-                    public: true,
-                    no_heap: entry.no_heap(),
-                })
-                .collect(),
+            None => named_entries(graph, check.target),
         };
         let reading = content_digest(&check.reading);
         let signature_key = cache.filter(|_| !entries.is_empty()).map(|_| {
             let mut key = check.material.clone();
             for entry in &entries {
-                key.extend_from_slice(format!("\nentry {} {}\n", entry.public, entry.name).as_bytes());
+                key.extend_from_slice(
+                    format!("\nentry {} {}\n", entry.public, entry.name).as_bytes(),
+                );
             }
             key
         });
@@ -100,4 +92,21 @@ pub(super) fn require_selected_verdicts(
         }
     }
     Ok(())
+}
+
+pub(super) fn named_entries(
+    graph: &crate::ModuleGraph,
+    target: crate::ModuleId,
+) -> Vec<EntryRequest<'_>> {
+    graph
+        .entries()
+        .iter()
+        .filter(|entry| entry.module() == target)
+        .map(|entry| EntryRequest {
+            module: entry.module(),
+            name: entry.function(),
+            public: true,
+            no_heap: entry.no_heap(),
+        })
+        .collect()
 }

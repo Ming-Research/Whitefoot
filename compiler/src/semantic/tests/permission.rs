@@ -42,7 +42,7 @@ fn decide(cell: &DecisionCell, holder: &VerdictHolder) -> result: unit reads(cel
   return unit;
 }
 
-fn main() -> result: unit pure {
+fn work() -> result: unit pure {
   let cell = decision_cell_new();
   let other = decision_cell_share(cell: &cell);
   let holder = VerdictHolder(cell: move other);
@@ -94,7 +94,7 @@ fn plain_factory_pair() -> result: unit pure {
   return unit;
 }
 
-fn main() -> result: unit pure {
+fn work() -> result: unit pure {
   cell_factory_pair();
   plain_factory_pair();
   return unit;

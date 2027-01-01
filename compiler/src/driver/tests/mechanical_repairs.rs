@@ -3,15 +3,15 @@
 use super::{CompilerLimits, module_inputs};
 use crate::SourceInput;
 
-const INTERFACE: &[u8] = b"public fn main() -> result: unit pure doc \"Runs the program.\";\n";
-const BODY: &[u8] = b"fn main() -> result: unit pure {\n  return unit;\n}\n";
+const INTERFACE: &[u8] = b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n";
+const BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 #[test]
 fn moving_entry_from_a_function_header_to_the_graph_accepts_the_program() {
     let failure = super::compile(
         &[SourceInput::new(
             "main.wf",
-            b"entry fn main() -> result: unit pure {\n  return unit;\n}\n",
+            b"entry fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         )],
         CompilerLimits::default(),
     )
@@ -21,7 +21,7 @@ fn moving_entry_from_a_function_header_to_the_graph_accepts_the_program() {
         "{failure}"
     );
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [];\n\nentry app = pkg::main;\n"),
+        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry app = pkg::main;\n"),
         CompilerLimits::default(),
     )
     .expect("the repair's entry declaration forms");
@@ -44,13 +44,13 @@ fn replacing_a_module_block_with_a_graph_row_accepts_the_program() {
     )
     .expect_err("graph modules use rows, not blocks");
     assert!(
-        failure.to_string().contains("mechanical_fix: write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [];`, and `entry app = pkg::geometry::main;` [GRAM-2]"),
+        failure.to_string().contains("mechanical_fix: write graph declarations as `package name = \"location\";`, then module rows `module_path: [dependency_path, ...];`, then entries `entry name = module_path;`; examples are `package util = \"../util\";`, `pkg::geometry: [std::process];`, and `entry app = pkg::geometry::main;` [GRAM-2]"),
         "{failure}"
     );
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
-            b"pkg::geometry: [];\n\nentry app = pkg::geometry::main;\n",
+            b"pkg::geometry: [std::process];\n\nentry app = pkg::geometry::main;\n",
         ),
         CompilerLimits::default(),
     )
