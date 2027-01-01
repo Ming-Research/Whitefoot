@@ -845,3 +845,6 @@ import Fixtures.WholeValuesTesting
 import Fixtures.RunArrangement
 import Fixtures.HostRunSource
 import Fixtures.HostReplay
+import Fixtures.HostReplayDriver
+import Fixtures.HostRequests
+import Fixtures.HostTransport

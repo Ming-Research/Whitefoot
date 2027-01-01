@@ -1,5 +1,5 @@
 import Fixtures.HostSteps
-import RunChecks.HostReplay
+import Fixtures.HostReplayDriver
 namespace HostReplayProbe
 open Kernel Probe
 
