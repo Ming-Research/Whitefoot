@@ -12,7 +12,7 @@ public import Whitefoot.StateProof.TypedPath
 the other way, for a region that ends where the path does (`Ends`): each place
 the path selects is one the region observes (`seen_reaches`, `run_reaches`), where
 the write goes at or below it. A path that goes on below a window's `last` or `next`
-is followed in the slot of one store or in each a call reaches (`HeldAt`), and the
+is followed in the slot of one store or in each a call reaches (`SelectsAt`), and the
 second asks that the region is read so too (`Wide`). So the places a state gives the region
 (`RowRegion.places`) cover the write (`row_covers`), which is what a write is
 attributed to a row by (`attributedWrite`).
@@ -47,10 +47,10 @@ theorem elements_untyped (i : String → Option Int) (base : Path) (ty : σ.Ty) 
 
 /-! ## An observation that ends where a path does -/
 
-theorem offsets_one (s : ObservationStep) : 0 < (offsetsOf s).length := by
+theorem offsets_one (s : ObservationStep) : 0 < (stepOffsets s).length := by
   cases s <;> exact Nat.succ_pos _
 
-theorem offsets_nil {o : ObservationPath} (h : (o.flatMap offsetsOf).length = 0) : o = [] := by
+theorem offsets_nil {o : ObservationPath} (h : (o.flatMap stepOffsets).length = 0) : o = [] := by
   cases o with
   | nil => rfl
   | cons s o =>
@@ -60,12 +60,12 @@ theorem offsets_nil {o : ObservationPath} (h : (o.flatMap offsetsOf).length = 0)
 
 /-- The path ends where the observation does, or at a measure. -/
 def Ends (o : ObservationPath) (ts : List (StepR T)) : Prop :=
-  ((o.flatMap offsetsOf).length = ts.length ∧ ∀ m, StepR.measure m ∉ ts) ∨ ∃ m, StepR.measure m ∈ ts
+  ((o.flatMap stepOffsets).length = ts.length ∧ ∀ m, StepR.measure m ∉ ts) ∨ ∃ m, StepR.measure m ∈ ts
 
 theorem whole_ends {o : ObservationPath} {ts : List (StepR T)} (h : Whole o ts) : Ends o ts := Or.inl ⟨h.1, h.2.1⟩
 
 theorem ends_tail {s : ObservationStep} {o : ObservationPath} {front ts : List (StepR T)}
-    (long : (offsetsOf s).length = front.length) (no : ∀ m, StepR.measure m ∉ front) (h : Ends (s :: o) (front ++ ts)) :
+    (long : (stepOffsets s).length = front.length) (no : ∀ m, StepR.measure m ∉ front) (h : Ends (s :: o) (front ++ ts)) :
     Ends o ts := by
   rcases h with ⟨len, none_⟩ | ⟨m, hm⟩
   · refine Or.inl ⟨?_, fun m hm => none_ m (List.mem_append_right _ hm)⟩
@@ -76,12 +76,12 @@ theorem ends_tail {s : ObservationStep} {o : ObservationPath} {front ts : List (
     · exact Or.inr ⟨m, hm⟩
 
 theorem ends_one {s : ObservationStep} {o : ObservationPath} {r : StepR T} {ts : List (StepR T)}
-    (long : (offsetsOf s).length = 1) (no : ∀ m, r ≠ .measure m) (h : Ends (s :: o) (r :: ts)) : Ends o ts :=
+    (long : (stepOffsets s).length = 1) (no : ∀ m, r ≠ .measure m) (h : Ends (s :: o) (r :: ts)) : Ends o ts :=
   ends_tail (front := [r]) long (fun m hm => no m (List.mem_singleton.1 hm).symm) h
 
 theorem offsets_tail {s : ObservationStep} {o : ObservationPath}
-    (h : ∀ z, some z ∈ (s :: o).flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) :
-    ∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int) :=
+    (h : ∀ z, some z ∈ (s :: o).flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) :
+    ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int) :=
   fun z hz => h z (by rw [List.flatMap_cons]; exact List.mem_append_right _ hz)
 
 /-- No selection of an observation reads a window's `last` or `next` as the one slot it is
@@ -122,13 +122,13 @@ theorem narrows_length {picks rest : List (RunPick (Option Int))} {rs : List (St
     omega
 
 theorem offsets_group (sel : SRowSelection) (picks : List (RunPick (Option Int))) :
-    (offsetsOf (.group sel picks)).length = picks.length + 1 := by
+    (stepOffsets (.group sel picks)).length = picks.length + 1 := by
   show (_ :: List.map _ picks).length = _
   rw [List.length_cons, List.length_map]
 
 theorem offset_at {sel : SRowSelection} {picks : List (RunPick (Option Int))} {z : Int}
-    (h : RunPick.at (some z) ∈ picks) : some z ∈ offsetsOf (.group sel picks) := by
-  unfold offsetsOf
+    (h : RunPick.at (some z) ∈ picks) : some z ∈ stepOffsets (.group sel picks) := by
+  unfold stepOffsets
   exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨_, h, rfl⟩)
 
 theorem group_step {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : GroupSeen σ tc Fit idx val t u sel r) :
@@ -318,14 +318,14 @@ theorem step_during (h : y ∈ stepsAt tc val st call more x r) : StepNow tc val
           cases bad
   | _ => exact Option.mem_toList.1 h
 
-theorem held_during : ∀ {ts : List (StepR T)} {x : Sel}, HeldAt tc val st call more x ts y →
+theorem held_during : ∀ {ts : List (StepR T)} {x : Sel}, SelectsAt tc val st call more x ts y →
     HeldWalk tc val st more x ts y
   | [], _, h => h
   | _ :: _, _, ⟨tag, z, hz, rest⟩ => ⟨tag, z, step_during hz, held_during rest⟩
 
 theorem held_split {bs : List (StepR T)} : ∀ {as : List (StepR T)} {x : Sel},
-    HeldAt tc val st call more x (as ++ bs) z →
-      ∃ y, HeldAt tc val st call (more || !bs.isEmpty) x as y ∧ HeldAt tc val st call more y bs z
+    SelectsAt tc val st call more x (as ++ bs) z →
+      ∃ y, SelectsAt tc val st call (more || !bs.isEmpty) x as y ∧ SelectsAt tc val st call more y bs z
   | [], x, walk => ⟨x, rfl, walk⟩
   | a :: as, x, ⟨tag, q, here, rest⟩ => by
     obtain ⟨y, one, two⟩ := held_split rest
@@ -337,7 +337,7 @@ theorem held_split {bs : List (StepR T)} : ∀ {as : List (StepR T)} {x : Sel},
 
 /-- Ranges select one run, in one store and during a call. -/
 theorem ranges_one {m m' : Bool} {y' : Sel} : ∀ {rs : List (StepR T)} {x : Sel}, RangesOnly rs →
-    HeldAt tc val st call m x rs y → HeldWalk tc val st m' x rs y' → y = y'
+    SelectsAt tc val st call m x rs y → HeldWalk tc val st m' x rs y' → y = y'
   | [], x, _, h, h' => (show y = x from h).trans (show y' = x from h').symm
   | r :: rs, x, ranges, ⟨_, q, hq, h⟩, ⟨_, q', hq', h'⟩ => by
     obtain ⟨t, lo, hi, rfl⟩ := ranges r List.mem_cons_self
@@ -546,7 +546,7 @@ theorem picked_kept {ks : List Nat} {es : List Place} {P : Nat → Option Place}
   exact List.mem_singleton.2 rfl
 
 theorem held_under [DecidableEq T] {call more : Bool} {c : Place} {ts : List (StepR T)} {y : Sel} (nd : .deref ∉ ts)
-    (h : HeldAt tc val st call more (.one c) ts y) : ∀ e ∈ y.places, c.covers e = true :=
+    (h : SelectsAt tc val st call more (.one c) ts y) : ∀ e ∈ y.places, c.covers e = true :=
   walk_under nd (held_during h).now
 
 /-- Where a region goes the way of chapter 9's path from `p` and ends with it, each place
@@ -554,9 +554,9 @@ the path selects at or above `z` is one the region observes, no support of it. T
 values above `z` are there. -/
 theorem seen_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)}
     (alike : Seen σ tc Fit idx val t o ts) :
-    .deref ∉ ts → (∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) → Ends o ts →
+    .deref ∉ ts → (∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) → Ends o ts →
       (call = true → Wide o) → ∀ {p : Place} {base : Path} {X : Sel} {e z : Place}, FitsAlong tc val st Fit (.one p) ts →
-      HeldAt tc val st call false (.one p) ts X → e ∈ X.places → e.covers z = true →
+      SelectsAt tc val st call false (.one p) ts X → e ∈ X.places → e.covers z = true →
       (∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true) →
       (∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.typed = true ∧ x.backed = true) →
         ∃ x ∈ observePath σ idx o base t (ownedAt st p) false, x.support = false ∧
@@ -773,9 +773,9 @@ theorem seen_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationP
 /-- `seen_reaches` through a reference to a range. -/
 theorem run_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)}
     (alike : RunSeen σ tc Fit idx val t o ts) (nd : .deref ∉ ts)
-    (nat : ∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
+    (nat : ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
     (wide : call = true → Wide o) {b : RunBase} {es ks : List Place} {X : Sel} {e z : Place}
-    (fits : FitsAlong tc val st Fit (.elems b es) ts) (walk : HeldAt tc val st call false (.elems b es) ts X)
+    (fits : FitsAlong tc val st Fit (.elems b es) ts) (walk : SelectsAt tc val st call false (.elems b es) ts X)
     (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (ok : ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.typed = true ∧ x.backed = true) :
@@ -1200,9 +1200,9 @@ theorem row_placed {row : RowRegion} {ty : σ.Ty} {h : Held} {w : Option Owned}
 the region's own parts. -/
 theorem row_reaches [DecidableEq T] {call : Bool} {d : FormalReads} {o : ObservationPath} {ty : σ.Ty} {u : T}
     {h : Held} {x X : Sel} {ts : List (StepR T)} {e z : Place} (goes : Goes σ tc d idx val ty u o ts)
-    (nd : .deref ∉ ts) (nat : ∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
+    (nd : .deref ∉ ts) (nat : ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
     (wide : call = true → Wide o) (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x)
-    (fits : FitsAlong tc val st (Shaped tc) x ts) (walk : HeldAt tc val st call false x ts X) (he : e ∈ X.places)
+    (fits : FitsAlong tc val st (Shaped tc) x ts) (walk : SelectsAt tc val st call false x ts X) (he : e ∈ X.places)
     (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (ok : ∀ y ∈ observePath σ idx o [] ty (captureContents st h) (heldRange h), y.typed = true ∧ y.backed = true) :
@@ -1247,7 +1247,7 @@ theorem row_covers [DecidableEq T] {call : Bool} {d : FormalReads} {row : RowReg
     (goes : Goes σ tc d (fun x => eval (.name x)) val ty u (row.region eval) ts) (nd : .deref ∉ ts)
     (whole : Whole (row.region eval) ts) (wide : call = true → Wide (row.region eval))
     (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x) (fits : FitsAlong tc val st (Shaped tc) x ts)
-    (walk : HeldAt tc val st call false x ts X) (he : e ∈ X.places) (hc : e.covers z = true)
+    (walk : SelectsAt tc val st call false x ts X) (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
     (typed : ∀ y ∈ observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents st h) (heldRange h),
       y.typed = true) :

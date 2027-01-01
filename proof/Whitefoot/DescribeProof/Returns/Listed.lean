@@ -61,7 +61,7 @@ theorem listed_place {row : RowRegion} {eval : Term → Option Int} {ty : σ.Ty}
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
     ∃ p ∈ ps, p.covers z = true := by
   rw [contents] at resolved
-  exact CallAttributed.counted_places counted nat mode sel nd (heldAt_call walk) fits hp over above resolved
+  exact CallAttributed.counted_places counted nat mode sel nd (selectsAt_call walk) fits hp over above resolved
 
 /-- A write counted at the callee's entry has a covering place in the
 caller's list. Use the very row counted for this path, since a different

@@ -319,17 +319,17 @@ does.
   the storage of every part of the other's path that meets its bounds, also where
   the whole path does not. The other may be such a range too.
 - `during`: what the two select during a whole call is apart (`WalksApart`). -/
-structure RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+structure RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (own : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop where
   below : ∀ (p q : RPlace T) (ps qs : List (StepR T)) (x : Sel),
-    (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    (rowApart own o p q = true ∨ rowApart own o q p = true) →
     StepsReached p.steps ps → StepsReached q.steps qs →
     (⟨p.root, ps⟩ : RPlace T).StandsBelow o.tc val now act x →
     (∀ y, ((⟨q.root, qs⟩ : RPlace T).Stands o.tc val now act y ∨
         (⟨q.root, qs⟩ : RPlace T).StandsBelow o.tc val now act y) → x.Apart y) ∧
       ∀ k z, (⟨q.root, qs.take k⟩ : RPlace T).Stands o.tc val now act z → x.clears z
   during : ∀ (p q : RPlace T) (ps qs : List (StepR T)),
-    (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    (rowApart own o p q = true ∨ rowApart own o q p = true) →
     StepsReached p.steps ps → StepsReached q.steps qs →
       WalksApart o.tc val now act ⟨p.root, ps⟩ ⟨q.root, qs⟩
 

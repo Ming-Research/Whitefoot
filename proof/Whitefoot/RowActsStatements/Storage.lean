@@ -54,7 +54,7 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
 - `placed`: an act writes at a place that has a type.
 - `reached`: a write through a reference to storage of the parameter `d` lies under
   what a path the node contributes to write at that parameter selects in the store
-  before the write (`HeldAt`).
+  before the write (`SelectsAt`).
 - `called`: so does each place a call of the row writes of the parameter's storage
   (`callPlaces`), where the arguments are evaluated, with the path read as the call
   reaches it (`CallReaches`), a final interval cut at the present length. The state
@@ -103,7 +103,7 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
           o.stepwise y.path = true ∧
           ∃ l x X, o.resolve y.path = some l ∧ rootSel m.store f.act (.refParam d.parameter) = some x ∧
             (∀ k, StepR.measure k ∉ l.known.steps) ∧
-            HeldAt (R.cells src) (w.callVal m f) a.store false false x l.known.steps X ∧
+            SelectsAt (R.cells src) (w.callVal m f) a.store false false x l.known.steps X ∧
             FitsAlong (R.cells src) (w.callVal m f) a.store (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
             ∃ z ∈ X.places, z.covers p = true
   called : ∀ start before info after st0 a held,

@@ -370,15 +370,15 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
 
 /-- The offsets a step of an observation subscripts with, one entry for each step chapter
 9's path takes for it: a selection of a run has its picks after it. -/
-def offsetsOf : ObservationStep → List (Option Int)
+def stepOffsets : ObservationStep → List (Option Int)
   | .index z => [some z]
   | .group _ picks => none :: picks.map fun p => match p with
     | .at z => z
     | _ => none
   | _ => [none]
 
-theorem offsets_map {g : ObservationStep → ObservationStep} (same : ∀ s, offsetsOf (g s) = offsetsOf s) :
-    ∀ o : ObservationPath, (o.map g).flatMap offsetsOf = o.flatMap offsetsOf
+theorem offsets_map {g : ObservationStep → ObservationStep} (same : ∀ s, stepOffsets (g s) = stepOffsets s) :
+    ∀ o : ObservationPath, (o.map g).flatMap stepOffsets = o.flatMap stepOffsets
   | [] => rfl
   | s :: o => by rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, offsets_map same o, same]
 
@@ -386,8 +386,8 @@ theorem offsets_map {g : ObservationStep → ObservationStep} (same : ∀ s, off
 measure or length of a run, and no offset it subscripts with is below zero, where it
 would select nothing. -/
 def Whole (o : ObservationPath) (ts : List (StepR T)) : Prop :=
-  (o.flatMap offsetsOf).length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
-    (∀ z, some z ∈ o.flatMap offsetsOf → ∃ k : Nat, z = (k : Int)) ∧
+  (o.flatMap stepOffsets).length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
+    (∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) ∧
     ∀ sel picks, ObservationStep.group sel picks ∈ o → RunPick.count ∉ picks
 
 /-- A written region and the path counted for it end together at a place

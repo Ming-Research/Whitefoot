@@ -106,12 +106,12 @@ theorem reachedStep_group {s : ObservationStep} {sel : SRowSelection} {picks : L
     exact ⟨_, rfl⟩
   · exact ⟨_, h⟩
 
-theorem step_offsets (s : ObservationStep) : offsetsOf (reachedStep s) = offsetsOf s := by
+theorem step_offsets (s : ObservationStep) : stepOffsets (reachedStep s) = stepOffsets s := by
   cases s with
   | group sel picks => cases sel <;> rfl
   | _ => rfl
 
-theorem offsets_reached (o : ObservationPath) : (o.map reachedStep).flatMap offsetsOf = o.flatMap offsetsOf :=
+theorem offsets_reached (o : ObservationPath) : (o.map reachedStep).flatMap stepOffsets = o.flatMap stepOffsets :=
   offsets_map step_offsets o
 
 theorem whole_reached {o : ObservationPath} {ts : List (StepR T)} (h : Whole o ts) :
@@ -159,8 +159,8 @@ theorem places_parts {row : RowRegion} {idx : String → Option Int} {ty : σ.Ty
 
 /-- An offset a row's region has is the value of a position of the row. -/
 theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
-    (h : some z ∈ (row.region eval).flatMap offsetsOf) : ∃ x ∈ row.positions, eval (.name x) = some z := by
-  have one : ∀ s : SStep, some z ∈ offsetsOf (s.observed eval) →
+    (h : some z ∈ (row.region eval).flatMap stepOffsets) : ∃ x ∈ row.positions, eval (.name x) = some z := by
+  have one : ∀ s : SStep, some z ∈ stepOffsets (s.observed eval) →
       ∃ x ∈ SPath.subscripts [s], eval (.name x) = some z := by
     intro s h
     cases s with
@@ -168,7 +168,7 @@ theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
     | payload => cases List.mem_singleton.1 (show some z ∈ [(none : Option Int)] from h)
     | index x =>
       refine ⟨x, List.mem_cons_self, ?_⟩
-      have h : some z ∈ offsetsOf (((eval (.name x)).map ObservationStep.index).getD .missing) := h
+      have h : some z ∈ stepOffsets (((eval (.name x)).map ObservationStep.index).getD .missing) := h
       cases hx : eval (.name x) with
       | none =>
         rw [hx] at h
@@ -219,11 +219,11 @@ theorem selected_entry [DecidableEq T] {x X : Sel} {ts : List (StepR T)} (k : Na
     (walk : HeldWalk tc val st false x (stepsDuringCall ts) X)
     (fits : FitsAlong tc val st (Shaped tc) x (stepsDuringCall ts)) (nd : .deref ∉ ts)
     (one : MeasuresOne tc val st x (stepsDuringCall ts)) {e : Place} (he : e ∈ X.places) :
-    ∃ Z, HeldAt tc val st true false x (stepsDuringCall (ts.take k)) Z ∧
+    ∃ Z, SelectsAt tc val st true false x (stepsDuringCall (ts.take k)) Z ∧
       FitsAlong tc val st (Shaped tc) x (stepsDuringCall (ts.take k)) ∧ ∃ c ∈ Z.places, c.covers e = true := by
   by_cases long : ts.length ≤ k
   · rw [List.take_of_length_le long]
-    exact ⟨X, heldAt_call walk, fits, e, he, ov_covers_refl e⟩
+    exact ⟨X, selectsAt_call walk, fits, e, he, ov_covers_refl e⟩
   have direct : .deref ∉ stepsDuringCall ts := CallProof.reached_deref (Or.inr rfl) nd
   have flag : (false || !((stepsDuringCall ts).drop k).isEmpty) = true := by
     cases d : (stepsDuringCall ts).drop k with
@@ -232,15 +232,15 @@ theorem selected_entry [DecidableEq T] {x X : Sel} {ts : List (StepR T)} (k : Na
       rw [duringCall_length] at len
       exact absurd len long
     | cons => rfl
-  have whole : HeldAt tc val st true false x ((stepsDuringCall ts).take k ++ (stepsDuringCall ts).drop k) X := by
+  have whole : SelectsAt tc val st true false x ((stepsDuringCall ts).take k ++ (stepsDuringCall ts).drop k) X := by
     rw [List.take_append_drop]
-    exact heldAt_call walk
+    exact selectsAt_call walk
   obtain ⟨Y, first, second⟩ := held_split whole
   rw [flag] at first
   obtain ⟨c, hc, cov⟩ := walk_over (held_during second).now (fun hm => direct (List.mem_of_mem_drop hm))
     (measures_drop one k (held_during first).now) e he
   obtain ⟨Z, last, sub⟩ := held_last first
-  have last : HeldAt tc val st true false x (stepsDuringCall ((stepsDuringCall ts).take k)) Z := last
+  have last : SelectsAt tc val st true false x (stepsDuringCall ((stepsDuringCall ts).take k)) Z := last
   have same : stepsDuringCall ((stepsDuringCall ts).take k) = stepsDuringCall (ts.take k) := by
     rcases ViewsProof.stepsDuringCall_take ts k with eq | eq
     · rw [eq]
@@ -259,7 +259,7 @@ theorem counted_places [DecidableEq T] {row : RowRegion} {d : FormalReads} {eval
     (counted : CountedRow σ tc d eval val ty t row ts)
     (nat : ∀ x ∈ row.positions, ∃ k : Nat, eval (.name x) = some (k : Int))
     (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x) (nd : .deref ∉ stepsDuringCall ts)
-    (walk : HeldAt tc val st true false x (stepsDuringCall ts) Z)
+    (walk : SelectsAt tc val st true false x (stepsDuringCall ts) Z)
     (fits' : FitsAlong tc val st (Shaped tc) x (stepsDuringCall ts))
     (hc' : c' ∈ Z.places) (hc : c'.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
@@ -279,7 +279,7 @@ theorem counted_places [DecidableEq T] {row : RowRegion} {d : FormalReads} {eval
     | true =>
       obtain ⟨m, hm⟩ := measured hm
       exact Or.inr ⟨m, measure_duringCall hm⟩
-  have nat' : ∀ z, some z ∈ (row.reached.region eval).flatMap offsetsOf → ∃ k : Nat, z = (k : Int) := by
+  have nat' : ∀ z, some z ∈ (row.reached.region eval).flatMap stepOffsets → ∃ k : Nat, z = (k : Int) := by
     intro z hz
     rw [region, offsets_reached] at hz
     obtain ⟨x, hx, at_⟩ := region_offset hz

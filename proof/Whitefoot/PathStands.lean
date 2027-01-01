@@ -49,13 +49,13 @@ def HeldWalk (tc : TypeCells T) (val : Valuation) (st : Store) (more : Bool) : S
 /-- `HeldWalk` by the listed steps (`stepsAt`): in the one store where `call` is false, so
 that a path that goes on below a window's `last` or `next` is in the slot it is there, and
 during a whole call otherwise. -/
-def HeldAt (tc : TypeCells T) (val : Valuation) (st : Store) (call more : Bool) : Sel → List (StepR T) → Sel → Prop
+def SelectsAt (tc : TypeCells T) (val : Valuation) (st : Store) (call more : Bool) : Sel → List (StepR T) → Sel → Prop
   | x, [], y => y = x
   | x, s :: ss, y => tagHeld st x s ∧ ∃ z, z ∈ stepsAt tc val st call (more || !ss.isEmpty) x s ∧
-      HeldAt tc val st call more z ss y
+      SelectsAt tc val st call more z ss y
 
-theorem heldAt_call {tc : TypeCells T} {val : Valuation} {st : Store} {more : Bool} {ss : List (StepR T)} :
-    ∀ {x y : Sel}, HeldWalk tc val st more x ss y → HeldAt tc val st true more x ss y := by
+theorem selectsAt_call {tc : TypeCells T} {val : Valuation} {st : Store} {more : Bool} {ss : List (StepR T)} :
+    ∀ {x y : Sel}, HeldWalk tc val st more x ss y → SelectsAt tc val st true more x ss y := by
   induction ss with
   | nil => exact id
   | cons s ss ih => exact fun ⟨tag, z, hz, rest⟩ => ⟨tag, z, mem_stepsAt.mpr hz, ih rest⟩

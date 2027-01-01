@@ -88,7 +88,7 @@ private theorem measure {s : ObservationStep} {m : String} (eq : ObservationStep
   | group sel picks => cases eq
   | _ => exact eq
 
-private theorem offsets (s : ObservationStep) : offsetsOf (ObservationStep.rename f s) = offsetsOf s := by
+private theorem offsets (s : ObservationStep) : stepOffsets (ObservationStep.rename f s) = stepOffsets s := by
   cases s <;> rfl
 
 theorem whole (f : String → String) (h : RegionReads.Whole o ts) :

@@ -109,8 +109,8 @@ theorem last_step {r : StepR T} (h : y ∈ stepsAt tc val st call more x r) :
 
 /-- What a beginning of a path selects lies among what the same steps select as a whole
 path, read as a call reaches it where the walk is during one. -/
-theorem held_last : ∀ {ts : List (StepR T)} {x : Sel}, HeldAt tc val st call more x ts y →
-    ∃ z, HeldAt tc val st call false x (bif call then stepsDuringCall ts else ts) z ∧ ∀ e ∈ y.places, e ∈ z.places
+theorem held_last : ∀ {ts : List (StepR T)} {x : Sel}, SelectsAt tc val st call more x ts y →
+    ∃ z, SelectsAt tc val st call false x (bif call then stepsDuringCall ts else ts) z ∧ ∀ e ∈ y.places, e ∈ z.places
   | [], x, h => by
     cases call <;> exact ⟨y, h, fun _ he => he⟩
   | [r], x, ⟨tag, q, hq, h⟩ => by
@@ -251,7 +251,7 @@ theorem tag_alike {x : Sel} {a b : StepR T} (shape : a.shape = b.shape) (h : tag
 
 /-- Renaming the captured positions keeps what a path selects in the store of the write. -/
 theorem held_alike {call more : Bool} {y : Sel} : ∀ {ts us : List (StepR T)} {x : Sel}, SameShapes ts us →
-    SamePositions val val ts us → HeldAt tc val st call more x ts y → HeldAt tc val st call more x us y
+    SamePositions val val ts us → SelectsAt tc val st call more x ts y → SelectsAt tc val st call more x us y
   | [], [], _, _, _, h => h
   | [], _ :: _, _, sh, _, _ => by cases sh
   | _ :: _, [], _, sh, _, _ => by cases sh
@@ -340,7 +340,7 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
     (hmode : heldRange h = d.mode.isSome)
     (typed : ∀ y ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
-    {x X : Sel} (sel : h.sel? = some x) (walk : HeldAt tc val a.store false false x ts X)
+    {x X : Sel} (sel : h.sel? = some x) (walk : SelectsAt tc val a.store false false x ts X)
     (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
     (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
