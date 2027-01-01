@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.OwnProofs.KeptSteps
+public import Whitefoot.OwnProofs.NamedBindings
 public import Whitefoot.OwnProofs.ReferenceTracking
 
 /-! # Reading a counted header through the stores at one projection boundary -/
@@ -65,35 +66,116 @@ theorem headerSelection {T : Type} {body : Body T} {runs : String → Option Boo
     exact ⟨.elems base es, rfl, held x ty named _
       (.elems ⟨base.toPlace.renamed g, base.start⟩ (es.map (·.renamed g))) found rfl⟩
 
+private theorem bindingRead {r : StrandReach} {base : ActId} {x : String} {v : Held}
+    (straight : r.redirect = []) (live : base ∈ q.store.acts)
+    (get : q.store.get? (Place.binding base x) = some v) :
+    (holderRead r (fun _ => base) x).defined q.store r.holding = true := by
+  have reads := SavedReads.ofBindings (s := q.store) (home := fun _ => base)
+    (names := [x]) (value := fun _ => v) straight (fun _ _ => live) (by
+      intro y mem
+      obtain rfl := List.mem_singleton.mp mem
+      exact get)
+  exact reads.allowed x List.mem_cons_self
+
+private theorem wordBack {T : Type} {tc : TypeCells T} {v : Held} {g : Root → Root}
+    (fit : Kind.admitsAt tc (some (.value tc.word)) (v.renamed g)) :
+    Kind.admitsAt tc (some (.value tc.word)) v := by
+  cases v <;> exact fit
+
+/-- The projected row need only agree up to the second read. A stop at
+either endpoint or during the later preparation requires no launch. -/
+theorem headerEndpoints {T : Type} {tc : TypeCells T} {r u : StrandReach}
+    {home : String → ActId} {base : ActId} {i top : String}
+    {names : List String} {next : Int → Int → List (String × Held) → SourcePt}
+    {leave : SourcePt} {rest : Held → Held → Row SourcePt}
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (mapped : ∀ x, (holderRead r home x).place.renamed (viewNames m.running) =
+      Place.binding base x)
+    (straight : u.redirect = []) (live : base ∈ q.store.acts)
+    (answers : RowAnswers tc u
+      (.read (Place.binding base i) fun v => .read (Place.binding base top) (rest v))
+      [some (.value tc.word), some (.value tc.word)] q.store) :
+    RowAnswers tc r (headerReads (Place.binding (home i) i) (Place.binding (home top) top)
+      home names next leave) [some (.value tc.word), some (.value tc.word)] m.store := by
+  have transport (x : String) (v : Held) (get : m.store.get? (holderRead r home x).place = some v) :
+      q.store.get? (Place.binding base x) = some (v.renamed (viewNames m.running)) := by
+    rw [← mapped x]
+    exact headerGet view carry get
+  simp only [headerReads, RowAnswers] at answers ⊢
+  intro v _ low
+  have first := transport i v low
+  have allowed := bindingRead straight live first
+  rw [holderRead, straight] at allowed
+  rw [straight] at answers
+  obtain ⟨kind, more⟩ := answers _ allowed first
+  refine ⟨wordBack kind, ?_⟩
+  intro w _ high
+  have second := transport top w high
+  have valid := bindingRead straight live second
+  rw [holderRead, straight] at valid
+  refine ⟨wordBack (more _ valid second).1, ?_⟩
+  split
+  · split
+    · cases names <;> simp [readRefs, RowAnswers]
+    · simp [RowAnswers]
+  · simp [RowAnswers]
+
+/-- One exchange of roots covers both endpoints and all the subsequent
+copies, including names held outside the current member. -/
+theorem memberHeaderPlaces {xs ys : List (ActId × MemberAt)} {act : ActId}
+    {w : MemberAt} {r : StrandReach}
+    (running : m.running = xs ++ (act, w) :: ys) (apart : ∀ y ∈ xs ++ ys, w.ApartFrom act y)
+    (plain : r.redirect = []) (x : String) :
+    (holderRead r (w.home act) x).place.renamed (viewNames m.running) = Place.binding w.base x := by
+  rw [holderRead, plain]
+  change Place.mk (viewNames m.running (.binding (w.home act x) x)) [] = _
+  exact congrArg (fun root => Place.mk root []) (MemberSelections.memberRoots running apart x)
+
+#print axioms memberHeaderPlaces
+#print axioms headerEndpoints
+
 theorem projectedHeaderAnswers {T K : Type} [DecidableEq T] {tc : TypeCells T}
     {r : StrandReach} {home : String → ActId} {base : ActId} {x : SourceTypes T} {code : SiteCode}
     {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
     {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K} {site : SourcePt → Option (String × Nat)}
     {pt : SourcePt} {act : ActId} {fn j : Nat} {c : Ctx T} {a : AState T} {node : Node T}
     {f : SourceFn} {kw : KeyWidths} {widths : List Nat}
-    {lower upper : Place} {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt}
+    {i top : String} {u : StrandReach} {rest : Held → Held → Row SourcePt}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt}
     (typed : SourceTyped x code tc pr bodies nodes fns site)
     (point : nodes pt = some (fn, j)) (found : nodeAt? tc bodies pr fn j = some (c, a, node))
     (header : (codePlan x tc code pt act).header = some (f, { pt with caller := none }))
     (expanded : expandBlocks (nodeTape sourceWidths c (x.runs fn) a node) widths =
       some (nodeTape kw c (x.runs fn) a node))
-    (row : code.rowAt pt act = headerReads lower upper home (usedRefs f [pt.pos]) next leave)
+    (row : code.rowAt pt act = headerReads (Place.binding (home i) i)
+      (Place.binding (home top) top) home (usedRefs f [pt.pos]) next leave)
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (counts : ∀ p v, q.store.get? p = some v → v.counted)
-    (ends : RowAnswers tc r (code.rowAt pt act) (nodeTape kw c (x.runs fn) a node) m.store)
+    (mapped : ∀ y, (holderRead r home y).place.renamed (viewNames m.running) =
+      Place.binding base y)
+    (straight : u.redirect = []) (live : base ∈ q.store.acts)
+    (answers : RowAnswers tc u
+      (.read (Place.binding base i) fun v => .read (Place.binding base top) (rest v))
+      (nodeTape kw c (x.runs fn) a node) q.store)
     (copies : ∀ lo hi : Int,
-      m.store.get? (lower.redirectBy r.redirect) = some (.owned (.int 64 false lo)) →
-      m.store.get? (upper.redirectBy r.redirect) = some (.owned (.int 64 false hi)) →
+      m.store.get? (holderRead r home i).place = some (.owned (.int 64 false lo)) →
+      m.store.get? (holderRead r home top).place = some (.owned (.int 64 false hi)) →
       lo < hi → (∃ value, PreparedReads r m.store home (usedRefs f [pt.pos]) value) ∧
-        (∀ y ∈ usedRefs f [pt.pos], (holderRead r home y).place.renamed (viewNames m.running) =
-          Place.binding base y) ∧ ReferenceKinds.HeldSo c.body (x.runs fn) q.store base) :
+        ReferenceKinds.HeldSo c.body (x.runs fn) q.store base) :
+    RowAnswers tc r (code.rowAt pt act) (nodeTape kw c (x.runs fn) a node) m.store ∧
     RowAnswers tc r (code.rowAt pt act)
       (nodeTape kw c (x.runs fn) a (node.preparing (usedRefs f [pt.pos]))) m.store := by
+  have checked := typed.rows pt act fn j c a node point found
+  have words := (headerWords checked header expanded).2
+  have ends : RowAnswers tc r (code.rowAt pt act) (nodeTape kw c (x.runs fn) a node) m.store := by
+    rw [words] at answers
+    rw [words, row]
+    exact headerEndpoints view carry mapped straight live answers
+  refine ⟨ends, ?_⟩
   refine headerNodeAnswers typed point found header expanded row (headerCounts view carry counts) ends ?_
   intro lo hi low high lt
-  obtain ⟨⟨value, prep⟩, mapped, held⟩ := copies lo hi low high lt
-  have checked := typed.rows pt act fn j c a node point found
-  exact headerSelection view carry prep mapped held (headerKinds checked header).2
+  obtain ⟨⟨value, prep⟩, held⟩ := copies lo hi low high lt
+  exact headerSelection view carry prep (fun y _ => mapped y) held (headerKinds checked header).2
 
 #print axioms projectedHeaderAnswers
 #print axioms headerGet
