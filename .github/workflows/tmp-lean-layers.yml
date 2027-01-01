@@ -1,0 +1,144 @@
+# Temporary (#2454): compiles the model past failed modules, keeps that build for
+# the next run of this workflow, and prints the errors of every module. Removed
+# before the full check.
+name: tmp-lean-layers
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  layers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NAME: lean-layers-2454
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+            spec
+            tests/conformance
+            tests/programs
+            lib
+      - name: Take the build of the last run
+        id: last
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=20" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          echo "last build: ${id:-none}"
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/last.zip"
+            unzip -q "$RUNNER_TEMP/last.zip" -d "$RUNNER_TEMP/last"
+            rm "$RUNNER_TEMP/last.zip"
+            zstd -dcq "$RUNNER_TEMP/last/layers.tar.zst" | tar -xpf - -C proof
+            rm -r "$RUNNER_TEMP/last"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Choose a kept build of main
+        id: start
+        if: ${{ steps.last.outputs.found != 'true' }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+          perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - uses: ./.github/actions/proof-restore
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          key: ${{ steps.start.outputs.key }}
+          anchor: ${{ steps.start.outputs.anchor }}
+          use: fast
+      - name: Install the pinned Lean toolchain
+        run: |
+          cd proof
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Compile past the modules that fail
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 8400
+        run: |
+          past=$RUNNER_TEMP/layers
+          mkdir -p "$past/lean/bin" proof/.lake/layer-errors
+          real=$(cd proof && dirname "$(dirname "$(elan which lean)")")
+          for entry in "$real"/*; do [ "$(basename "$entry")" = bin ] || ln -s "$entry" "$past/lean/"; done
+          for entry in "$real"/bin/*; do ln -s "$entry" "$past/lean/bin/"; done
+          rm "$past/lean/bin/lake" "$past/lean/bin/lean"
+          cp "$real/bin/lake" "$past/lean/bin/lake"
+          cat > "$past/lean/bin/lean" <<'LEAN'
+          #!/usr/bin/env bash
+          own=$(mktemp -d) || exit 1
+          name=
+          for a in "$@"; do case $a in *.lean) name=${a//\//,};; esac; done
+          "$PAST_REAL/bin/lean" "$@" > "$own/out" 2> "$own/err"
+          status=$?
+          if [[ " $* " == *" --setup "* && -n $name ]]; then
+              rm -f "$PAST_ERRORS/$name"
+              if grep -q '"severity":"\(error\|warning\)"' "$own/out"; then cp "$own/out" "$PAST_ERRORS/$name"; fi
+              if [ "$status" -eq 1 ] && "$PAST_REAL/bin/lean" --run "$PAST_WRITER" "$@" > /dev/null 2>&1; then
+                  status=0
+                  : > "$own/out"
+              fi
+          fi
+          cat "$own/out"
+          cat "$own/err" >&2
+          rm -rf "${own:?}"
+          exit "$status"
+          LEAN
+          chmod +x "$past/lean/bin/lean"
+          export PAST_REAL=$real PAST_WRITER=$PWD/.github/proof-past.lean PAST_ERRORS=$PWD/proof/.lake/layer-errors
+          perl .github/run-check.pl layers bash -c 'cd proof && exec "$@" > "$RUNNER_TEMP/lake.log" 2>&1' run \
+            timeout 7800 "$past/lean/bin/lake" build +Whitefoot:olean || echo "lake ended with $?"
+          tail -5 "$RUNNER_TEMP/lake.log"
+          grep -n '^✖' "$RUNNER_TEMP/lake.log" | head -40 || true
+      - name: Print the errors
+        if: ${{ always() }}
+        run: |
+          python3 -B - proof/.lake/layer-errors "$PWD/proof" <<'PRINT'
+          import json, pathlib, sys
+          where, proof = pathlib.Path(sys.argv[1]), sys.argv[2]
+          found = {}
+          for file in sorted(where.iterdir()):
+              for line in file.read_text(errors="replace").splitlines():
+                  try:
+                      said = json.loads(line)
+                  except ValueError:
+                      continue
+                  if said.get("severity") not in ("error", "warning") or "sorry" in said["data"]:
+                      continue
+                  name = said["fileName"].removeprefix(proof + "/")
+                  if not pathlib.Path(proof, name).is_file():
+                      continue
+                  found.setdefault(name, []).append((said["pos"]["line"], said["pos"]["column"], said["severity"], said["data"]))
+          print(f"LAYERS: {sum(map(len, found.values()))} in {len(found)} modules")
+          for name in sorted(found):
+              for line, column, kind, text in sorted(found[name]):
+                  print(f"{kind}: {name}:{line}:{column}: {text}")
+          print("LAYERS: end")
+          PRINT
+      - name: Pack the build
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          tar -C proof -cf - .lake | zstd -q -T0 -3 -o "$RUNNER_TEMP/keep/layers.tar.zst"
+          ls -l "$RUNNER_TEMP/keep"
+      - uses: actions/upload-artifact@v7
+        id: kept
+        if: ${{ always() }}
+        with:
+          name: lean-layers-2454
+          path: ${{ runner.temp }}/keep/layers.tar.zst
+          compression-level: 0
+          retention-days: 2
+      - name: Drop this workflow's older build
+        if: ${{ steps.kept.outcome == 'success' && steps.last.outputs.id != '' }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ steps.last.outputs.id }}" || true

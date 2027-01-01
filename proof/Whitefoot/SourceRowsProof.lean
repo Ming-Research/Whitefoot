@@ -155,21 +155,6 @@ theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm :
   case tail => exact ⟨f, fn, h⟩
   all_goals exact h
 
-/-- The statement a part move leaves for its second row is of the same form,
-and an atomic statement moves no part. -/
-theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
-    (h : partMove? scope s = some m) : m.stmt.prod ≠ "atomic_stmt" := by
-  by_cases atomic : s.prod = "atomic_stmt"
-  · have none_ended : endedOwners scope s = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
-    simp only [partMove?, none_ended] at h
-    cases h
-  · unfold partMove? at h
-    split at h
-    · cases h
-    · simp only [Option.some.injEq] at h
-      subst h
-      exact atomic
-
 private theorem header_eq {info : PosLookup} {prm : RowParams} {src : Source} {pt : SourcePt}
     {f : SourceFn} {pi : PosInfo} {k : Nat} {ro : Bool} {act : ActId}
     (fn : src.fn? pt.fn = some f) (pos : info f pt.pos = some pi)

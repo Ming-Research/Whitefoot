@@ -1107,7 +1107,10 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
     obtain ⟨g, dc, nm, result, site, info, call, declared, read, called, noStart, _⟩ := stmtEdges_guard guard h
     obtain ⟨found, expr, _⟩ := guardCall_facts call
     have first : ([g] : List Tree).find? (·.prod == "expr") = some g := by simp [expr]
-    refine .inr (.inr (.inl ⟨rfl, guardTest g, _, _, .inr (.inr ⟨phase, kind, g, found, expr, rfl⟩),
+    refine .inr (.inr (.inl ⟨rfl, guardTest g, guardCallReads (prm.storage src) sp f pt.pos s0.stmt
+      { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos,
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        storage := prm.storage src, fixed := knownReference f }, _, .inr (.inr ⟨phase, kind, g, found, expr, rfl⟩),
       ⟨?_, rfl⟩, ⟨id, .inr ⟨guard, rfl, rfl⟩, fun _ => ?_⟩, ed, ⟨?_, ?_⟩, rfl, rfl, fun _ => rfl⟩))
     · funext r
       unfold callPlaces

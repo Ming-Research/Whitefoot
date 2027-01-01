@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.CallEdges
 public import Whitefoot.DescribeProof.TransferRows
 public import Whitefoot.DescribeProof.PointEdges
 public import Whitefoot.DescribeProof.RootTypes.Trees
+public import Whitefoot.DescribeProof.RootTypes.Backed
 
 /-!
 # The edge of a row's call (part L8, #1992)

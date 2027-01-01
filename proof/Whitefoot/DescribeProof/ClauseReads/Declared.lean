@@ -41,10 +41,6 @@ private theorem declared_bind {caller : String} {o : Option Tree} {g : Tree → 
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   exact declared_of h
 
-private theorem guard_declared {caller : String} {o : Option Tree} {dc : DeclaredCall σ}
-    (h : o.bind (declaredCall? prm sp src caller) = some dc) : sp.declared dc.callee = some dc.decl :=
-  declared_bind (g := id) h
-
 private theorem given_declared {value : String → Tree → Option (List (Act σ) × String)} {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (h : callInfoBy value dc nm result site = some (acts, info)) (declared : sp.declared dc.callee = some dc.decl) :
@@ -53,6 +49,12 @@ private theorem given_declared {value : String → Tree → Option (List (Act σ
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 h
   cases eq
   exact ⟨dc.decl, declared, rfl, rfl, rfl⟩
+
+private theorem guard_given {rd : ActReads σ} {fuel : Nat} {caller : String} {o : Option Tree} {dc : DeclaredCall σ}
+    {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info))
+    (bound : o.bind (declaredCall? prm sp src caller) = some dc) : DeclaredInfo sp info :=
+  given_declared h (declared_bind (g := id) bound)
 
 private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
@@ -228,7 +230,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       | exact hApart _ rfl
       | exact hCall _ _ _ _ (declared_of (by assumption))
       | exact hCall _ _ _ _ (declared_bind (by assumption))
-      | exact hGiven _ _ _ _ _ (given_declared (by assumption) (guard_declared (by assumption)))
+      | exact hGiven _ _ _ _ _ (guard_given (by assumption) (by assumption))
       | exact hReturningCall _ _ _ (declared_of (by assumption))
       | exact hReturningCall _ _ _ (declared_tail (by assumption)).1
       | exact hGiven _ _ _ _ _ (update_declared (by assumption) (declared_of (by assumption)))

@@ -318,7 +318,9 @@ theorem static_inner {f : SourceFn} {q : SPos} {e : String × String} (h : e ∈
             obtain ⟨lt, same⟩ := Bool.and_eq_true_iff.1 inside
             have lt := of_decide_eq_true lt
             rw [List.take_append_of_le_length (by omega)]
-            exact Bool.and_eq_true_iff.2 ⟨decide_eq_true (by rw [List.length_append]; omega), same⟩
+            exact Bool.and_eq_true_iff.2 ⟨decide_eq_true (by
+              simp only [List.length_append, List.length_cons, List.length_nil] at lt ⊢
+              omega), same⟩
           rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨kind, inside⟩)]
           exact h
         · cases h
@@ -636,7 +638,7 @@ theorem guard_root (here : pos ∈ fnPositions f) {s : Tree} (hs : stmtAt f.body
 /-- A walk in the scope of an atomic statement's block knows a binding's referent as
 the statement does, or as its own. -/
 theorem guarded_referent {pt : SourcePt} {s : Tree} {rd : ActReads σ} {r u : String}
-    (outer : rd.referent = referentAt f pt.pos := by rfl) (known : (guardedReads prm sp src f pt s rd).referent r = some u) :
+    (outer : rd.referent = referentAt f pt.pos) (known : (guardedReads prm sp src f pt s rd).referent r = some u) :
     u = referentName r ∨ referentAt f pt.pos r = some u := by
   unfold guardedReads at known
   dsimp only at known
@@ -717,7 +719,7 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
           cases List.mem_singleton.1 mem
           refine ⟨⟨[], [], s0⟩, _, funext fun e => (own e).symm, WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,
-              fun _ _ h => (by simp at h)⟩, rooted_guard here roots hs is rfl rfl fun r u known => guarded_referent known⟩
+              fun _ _ h => (by simp at h)⟩, rooted_guard here roots hs is rfl rfl fun r u known => guarded_referent rfl known⟩
           rw [guard_scope hs is] <;> rfl
         · cases mem
 

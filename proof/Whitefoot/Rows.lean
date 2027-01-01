@@ -1450,6 +1450,21 @@ def partMove? (scope : List (String × String)) (s : Tree) : Option PartMove :=
         (done ++ [withOperands e ops'], held)
     some { ended, held := second.2, stmt := .node s.prod (withRowExprs s second.1).kids }
 
+/-- The statement a part move leaves for its second row is of the same form,
+and an atomic statement moves no part. -/
+theorem partMove_not_atomic {scope : List (String × String)} {s : Tree} {m : PartMove}
+    (h : partMove? scope s = some m) : m.stmt.prod ≠ "atomic_stmt" := by
+  by_cases atomic : s.prod = "atomic_stmt"
+  · have none_ended : endedOwners scope s = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
+    simp only [partMove?, none_ended] at h
+    cases h
+  · unfold partMove? at h
+    split at h
+    · cases h
+    · simp only [Option.some.injEq] at h
+      subst h
+      exact atomic
+
 /-- The bindings that hold a part move's values at a position, by name. -/
 def PartMove.names (m : PartMove) (pos : SPos) : List (String × String) :=
   m.held.map fun (x, _) => (x, binderName x pos)

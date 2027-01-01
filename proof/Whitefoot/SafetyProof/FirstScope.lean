@@ -106,6 +106,7 @@ local macro "scope_cases" rd:ident : tactic => `(tactic|
     | exact RowFinishes.outside _
     | exact RowFinishes.finish _ True.intro
     | exact RowFinishes.finish _ single
+    | exact RowFinishes.finish _ (by intro e mem; cases mem)
     | exact RowFinishes.finish _ (released $rd _ _ _)
     | exact hold $rd _ _ _ _ _ _ _
     | exact leave $rd single
