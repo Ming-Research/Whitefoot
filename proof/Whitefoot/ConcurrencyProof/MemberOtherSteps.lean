@@ -1282,7 +1282,7 @@ private theorem countsBelow {C P : Type} [Code C P] {c : C} {env : Env}
       exact sub)
     have safe : g.child y ≠ true := by
       intro hit
-      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, hit, ite_true] at kept
+      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, ite_eq_left hit] at kept
       cases kept
     have untouched : g.child o ≠ true := by
       intro hit
@@ -1292,7 +1292,7 @@ private theorem countsBelow {C P : Type} [Code C P] {c : C} {env : Env}
       · exact safe ((StepWalk.child_iff g y).mpr ⟨i, bound,
           Lineage.shorter sub pre (by simp; omega)⟩)
     change (g.retire u).counts o = _
-    rw [StepWalk.counts_retire, if_neg untouched, if_neg (show o ≠ g.origin from
+    rw [StepWalk.counts_retire, ite_eq_right untouched, ite_eq_right (show o ≠ g.origin from
       fun e => away (e ▸ pre)), rel.counts o ne]
 
 /-- A step that is not of a taken member, by a strand that has not completed,
@@ -1320,7 +1320,7 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
         (fun e => !g.child e.1) from present)).2
       have free : g.child y = false := by simpa using outside
       have diff : y ≠ t.id := by rw [id]; exact Ne.symm notY
-      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, free, if_neg (by decide : ¬ false = true)] at gone
+      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, free, ite_eq_right (by decide : ¬ false = true)] at gone
       have changed : u.strand? y ≠ m.strand? y := by rw [gone, current]; simp
       rw [(rel.1 y (Ne.symm notY) changed).1] at current
       cases current

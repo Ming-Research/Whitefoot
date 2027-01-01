@@ -10,8 +10,8 @@ public import Whitefoot.OwnProofs.Strands
 
 /-! # The record a strand's step sets (#1168)
 
-A step of a strand replaces its record and changes nothing else of the
-strands but the new strand a start adds. By the step's kind: a control's
+A member's return cannot settle a guard. The calling context alone
+can publish the answer or retire completed private strands. By the step's kind: a control's
 frames and queue above the callers, an owed step's queue, a join's or a
 statement's resumption. The steps a strand owes queue no drop.
 
@@ -145,16 +145,13 @@ theorem ret_member {r : List Owned} (member : st.member = true)
          exact .inr (.inl ⟨rfl, _, (Strands.setStrand_strands _ _).trans
            (congrArg (fun l => setL l _) (Machine.lastReturn_strands _ _ _))⟩))
   | cons g rest =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; left; simp only [Machine.emit_strands]; done)
-      | (cases h
-         refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
-         have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
-         simp only [Strands.setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations,
-           Machine.emit_strands])
+    obtain ⟨v, wrote, resumed, _⟩ := applyControl_ret_cons h
+    refine .inr (.inr ⟨g, rest, rfl, ?_⟩)
+    have same := writePairs_strands wrote
+    simp only [Machine.dropActivation, Machine.dropActivations, Machine.emit_strands] at same
+    simp only [resumeCaller, member, Bool.not_true, Bool.false_and, Bool.false_eq_true,
+      ↓reduceIte] at resumed ⊢
+    split at resumed <;> cases resumed <;> rw [Strands.setStrand_strands, same]
 
 /-- A scope exit goes on at its successor, owing the releases it names
 through the strand's redirects. -/
@@ -172,24 +169,24 @@ theorem scopeExit_exact {ends : List String} {rel : List (Place × (Owned → Li
     · (rw [Strands.setStrand_strands, Machine.emit_strands]) <;> rfl
   · cases h
 
-/-- A control that does not wait, other than an atomic statement's end,
+/-- A member control that does not wait, other than an atomic statement's end,
 keeps its strand's mode and the object its statement holds, in an
 execution that runs every overlap site in order. -/
-theorem controlKeeps {ctl : Control P} (now : ctl.waits = false) (notEnd : ∀ n, ctl ≠ .atomicEnd n)
+theorem controlKeeps {ctl : Control P} (member : st.member = true)
+    (now : ctl.waits = false) (notEnd : ∀ n, ctl ≠ .atomicEnd n)
     (order : ∀ o i, env.overlap o i = false)
     (h : applyControl env m1 st f callers ctl accs eff = .next m₂ e) :
     m₂.strands = m1.strands ∨ ∃ X : Strand P, m₂.strands = setL m1.strands X ∧ X.id = st.id ∧
-      X.mode = st.mode ∧ X.holding = st.holding ∧ X.readOnly = st.readOnly := by
+      X.mode = st.mode ∧ X.holding = st.holding ∧ X.readOnly = st.readOnly ∧ X.member = true := by
   cases ctl
-  case goto n => exact .inr ⟨_, Strands.goto_strands h, rfl, rfl, rfl, rfl⟩
-  case call entry args dests resume => exact .inr ⟨_, Strands.call_strands h, rfl, rfl, rfl, rfl⟩
+  case goto n => exact .inr ⟨_, Strands.goto_strands h, rfl, rfl, rfl, rfl, member⟩
+  case call entry args dests resume => exact .inr ⟨_, Strands.call_strands h, rfl, rfl, rfl, rfl, member⟩
   case ret results =>
-    rcases Strands.ret_strands h with same | ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩
+    rcases ret_member member h with same | ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩
     · exact .inl same
-    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
-    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
-    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
-  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl⟩
+    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member⟩
+    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member⟩
+  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl, member⟩
   case start => simp [Control.waits] at now
   case join => simp [Control.waits] at now
   case joinOne => simp [Control.waits] at now
@@ -198,14 +195,14 @@ theorem controlKeeps {ctl : Control P} (now : ctl.waits = false) (notEnd : ∀ n
   case endExecution => simp [Control.waits] at now
   case atomicEnd n => exact absurd rfl (notEnd n)
   case overlap members cells next =>
-    exact .inr ⟨_, inOrder_strands (order _ _) h, rfl, rfl, rfl, rfl⟩
+    exact .inr ⟨_, inOrder_strands (order _ _) h, rfl, rfl, rfl, rfl, member⟩
   case create kind walk value dest next =>
-    exact .inr ⟨_, Strands.ctlCreate_strands h, rfl, rfl, rfl, rfl⟩
-  case share o dest next => exact .inr ⟨_, Strands.ctlShare_strands h, rfl, rfl, rfl, rfl⟩
-  case scopeExit ends rel next => exact .inr ⟨_, scopeExit_exact h, rfl, rfl, rfl, rfl⟩
+    exact .inr ⟨_, Strands.ctlCreate_strands h, rfl, rfl, rfl, rfl, member⟩
+  case share o dest next => exact .inr ⟨_, Strands.ctlShare_strands h, rfl, rfl, rfl, rfl, member⟩
+  case scopeExit ends rel next => exact .inr ⟨_, scopeExit_exact h, rfl, rfl, rfl, rfl, member⟩
   case host fn args waits dest writes next =>
-    exact .inr ⟨_, hostNow_strands (waits := waits) now h, rfl, rfl, rfl, rfl⟩
-  case input dest next => exact .inr ⟨_, input_strands h, rfl, rfl, rfl, rfl⟩
+    exact .inr ⟨_, hostNow_strands (waits := waits) now h, rfl, rfl, rfl, rfl, member⟩
+  case input dest next => exact .inr ⟨_, input_strands h, rfl, rfl, rfl, rfl, member⟩
 
 end
 
