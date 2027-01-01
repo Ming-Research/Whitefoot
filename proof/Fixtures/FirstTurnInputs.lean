@@ -70,7 +70,7 @@ variable {m b : Machine SourcePt} {row : Row SourcePt}
 
 example (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
-    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {pt : SPt} {z : SValuation}
     {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
@@ -78,18 +78,15 @@ example (c : FirstCut w src start received env m b y k row)
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
     (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
-    (initial : SitePoint table alive st a prior v)
-    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out) :
-    ∃ z, SitePoint table alive (siteActs st pre) { finish with store := c.t } out z ∧
-      KeepsInputs st v z ∧ (∀ n ∈ st.nodes, n ∈ (siteActs st pre).nodes) ∧
-      (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
+    (cut : Measured (siteActs st pre) { finish with store := c.t } out z) :
+    (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
       (∀ d : RangeInput ctx, d.here = siteActs st pre → d.toAct.LocalModel z) ∧
       (∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z) :=
-  FirstCut.modelsAfter c reads rules hf starts formed edge initial ran
+  FirstCut.modelsAfter c reads rules hf starts formed edge cut
 
 example (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
-    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {pt : SPt} {z : SValuation}
     {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
@@ -97,12 +94,11 @@ example (c : FirstCut w src start received env m b y k row)
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
     (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
-    (initial : SitePoint table alive st a prior v)
-    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out)
+    (cut : Measured (siteActs st pre) { finish with store := c.t } out z)
     {ordinary : SiteState ctx.src} {held : SValuation → Prop}
     (beside : SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t })
     (fn : pt.fn = c.f.point.fn) (pos : pt.pos = c.f.point.pos) :
-    ∃ z, held z ∧ CoversUnder _ ordinary { finish with store := c.t } z ∧ KeepsInputs st v z ∧
+    held z ∧ CoversUnder _ ordinary { finish with store := c.t } z ∧
       ∀ val : CutValuation w src start received env m b y k, val _ c pt = z →
       (∀ (d : OperationInput ctx), d.point = pt → d.here = siteActs st pre →
         d.LocalModel (val _ c d.point) ∧
@@ -120,7 +116,7 @@ example (c : FirstCut w src start received env m b y k row)
           (∃ init last, d.pre = init ++ [last] ∧ names.any last.gives = true) →
           (∀ act ∈ d.rest, ∀ n ∈ names, act.gives n = false) →
           UndefinedBefore _ (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act) :=
-  FirstCut.readingsAfter c reads rules hf starts formed edge initial ran beside fn pos
+  FirstCut.readingsAfter c reads rules hf starts formed edge cut beside fn pos
 
 open DescribeProof
 
