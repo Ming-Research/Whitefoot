@@ -424,6 +424,7 @@ public import Whitefoot.ThirdCaseBodies
 public import Whitefoot.ThirdCaseStatements
 public import Whitefoot.ThirdCaseProof.Caller
 public import Whitefoot.ThirdCaseProof.Construction
+public import Whitefoot.ThirdCaseProof.Controls
 public import Whitefoot.ThirdCaseProof.Frame
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes

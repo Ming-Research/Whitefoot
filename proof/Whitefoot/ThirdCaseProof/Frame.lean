@@ -35,8 +35,12 @@ theorem extend_store (start : EntryStart) (m : M) (s : Store) :
 
 theorem extend_emit (start : EntryStart) (m : M) (id : StrandId) (es : List EvKind) :
     (extend start m).emit id es = extend start (m.emit id es) := by
-  cases recd : m.record <;>
-    simp only [Machine.emit, extend, recd, Bool.false_eq_true, ↓reduceIte, Array.append_assoc] <;> rfl
+  unfold Machine.emit
+  rw [show (extend start m).record = m.record from rfl]
+  split
+  · simp only [extend, Array.append_assoc]
+    rfl
+  · rfl
 
 theorem extend_commit (start : EntryStart) (m : M) (es : List Effect) :
     commit (extend start m) es = extend start (commit m es) := rfl
@@ -66,7 +70,7 @@ theorem extend_write (args : start.args = []) {p : Place}
     (valid : localRoot start.act.2 p.root = true) {id : StrandId} {hs : List ObjId} {v : Held}
     (w : lifecycleWrite m id hs p v = .ok n) :
     lifecycleWrite (extend start m) id hs p v = .ok (extend start n) := by
-  unfold lifecycleWrite at w ⊢
+  simp only [lifecycleWrite] at w ⊢
   split at w
   · rename_i t defn put
     cases w
