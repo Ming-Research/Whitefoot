@@ -469,7 +469,8 @@ def HeldDescent (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (out : SValuation → Prop)
     (parent : String) : Prop :=
   (∀ acts S b inputs x, OnEdge R src m prior s f acts S b inputs →
-    S.holdersOf x ≠ [] → StrictInput S b inputs x) → StrictInput st a out parent
+    acts ≠ [] → S.holdersOf x ≠ [] → S.placesKnown x = true → StrictInput S b inputs x) →
+    st.placesKnown parent = true → StrictInput st a out parent
 
 /-- A binding supplies the parent on a point edge. Retain the
 continuation case separately because its initial valuation comes
@@ -480,7 +481,8 @@ theorem projection_origin {parent : String} {act : Act (R.setting src)}
       ∃ pt before info after, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) before info after ∧ info.refs = [] ∧
         HeldDescent R src m prior s f st a out parent := by
-  have descent : HeldDescent R src m prior s f st a out parent := fun h => h _ _ _ _ _ edge held
+  have descent : HeldDescent R src m prior s f st a out parent := fun h =>
+    h _ _ _ _ _ edge (List.cons_ne_nil _ _) held
   obtain ⟨S, entry, pre, post, inputs, listed, eq, origin, taken⟩ := edge
   cases origin with
   | point _ _ state stands =>
@@ -1095,11 +1097,16 @@ private theorem nested_point (given : OperandPremises env start received m prior
     obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
     have ok := (RootTypes.formed_append formed).1
     have descent : HeldDescent R src m prior s f ((st.applyAll init).applyAll (form ++ suffix)) a out ref := by
-      intro strict
+      intro strict _
       obtain ⟨v, hv, _⟩ := input
       have still := (unended_arrival suffixTaken ops safe ⟨v, hv⟩).2
-      exact parts.forms.strict_after prem.laws wf ok remaining still
-        (fun x from_ => strict _ _ _ _ x here (holders x from_))
+      refine parts.forms.strict_after prem.laws wf ok remaining still ?_
+      intro x from_
+      refine strict _ _ _ _ x here ?_ (holders x from_)
+        (parts.forms.parent_known from_ (RootTypes.formed_append ok).1)
+      obtain ⟨_, _, split, _⟩ := parts.forms.divides_first from_
+      rw [split]
+      exact List.cons_ne_nil _ _
     obtain ⟨S, entry, pre, post, ins, listed, eq, origin, startTaken⟩ := here
     cases origin with
     | called pt args tail info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
@@ -1249,10 +1256,8 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
     (strict : ∀ i, at1.path = [.index i] →
       (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
-      ∀ acts S c inputs x, Kernel.OnEdge R src m prior s f acts S c inputs →
-        ∀ v, inputs v → CoversUnder (R.setting src) S c v → ∀ r ∈ S.holdersOf x, ∀ loc,
-          c.place r.1 = some loc → (R.setting src).refValid c.history loc.root = true →
-          ∀ g, c.store.get? loc = some g → StrictRun g) :
+      ∀ acts S c inputs, Kernel.OnEdge R src m prior s f acts S c inputs →
+        ∀ v, inputs v → CoversUnder (R.setting src) S c v → StrictBindings S v) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1277,10 +1282,16 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
   by_cases one : ∃ i, at1.path = [.index i]
   · obtain ⟨i, eq⟩ := one
     have input := descend (by
-      intro acts U c ins x atEdge heldHere
-      exact StrictInput.of_holder (atEdge.formed prem.accepts prem.reads prem.laws).1 heldHere
-        (strict i eq ⟨pt, args, info, tail, into, empty⟩ acts U c ins x atEdge))
-    exact ParentDescent.of_strict fun v hv cv valid g _ _ got _ _ _ => input v hv cv valid g got
+      intro acts U c ins x atEdge ne heldHere known v hv cv _ g got
+      cases acts with
+      | nil => exact (ne rfl).elim
+      | cons act rest =>
+        obtain ⟨_, _, ready, _⟩ := given.run_operands_at atEdge hv cv
+        have bindings := strict i eq ⟨pt, args, info, tail, into, empty⟩ _ U c ins atEdge v hv cv
+        exact bindings.held prem.laws (atEdge.formed prem.accepts prem.reads prem.laws).1
+          ready.plain heldHere known got)
+    simp only [Act.formedIn, Bool.and_eq_true] at part
+    exact ParentDescent.of_strict fun v hv cv valid g _ _ got _ _ _ => input part.1.2 v hv cv valid g got
   · exact ParentDescent.of_path fun i eq => one ⟨i, eq⟩
 
 /-- A bare slice through a binding starts with a single read. Its type
@@ -1423,6 +1434,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms OperandPremises.projected_at_slice
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
+#print axioms StrictBindings.at_entry
+#print axioms StrictBindings.held
 #print axioms StrictRun.argument
 #print axioms StrictRun.edge_entry
 #print axioms RunForm.strict_after

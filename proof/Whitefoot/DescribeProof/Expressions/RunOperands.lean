@@ -26,6 +26,28 @@ section Sources
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   {ref : String} {t : RefTarget} {h : Held} {tr ty : σ.Ty}
 
+/-- A whole read or the value assigned to a binding has the
+content of that binding's current version. -/
+theorem holder_value (wf : st.WellFormed = true) (plain : PlainBindings st)
+    {r ver : String} (mem : (r, ver) ∈ st.holdersOf ref)
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some h) :
+    contentIn (evalAll σ v st) ver = some h := by
+  have root := (holder_kind mem).1
+  rcases (holder_kind mem).2 with ⟨n, node, kind⟩ | ⟨n, node, kind | ⟨old, kind⟩⟩
+  · obtain ⟨among, named⟩ := node?_mem node
+    rw [← named] at content
+    have read := val_content wf among kind content
+    unfold nodeContent at read
+    rw [kind] at read
+    exact read
+  · obtain ⟨among, named⟩ := node?_mem node
+    have read := node_content wf v among
+    unfold evalNode nodeContent at read
+    rw [kind] at read
+    rw [← named]
+    exact read.trans content
+  · exact absurd kind (plain r ver n old _ root node)
+
 /-- For a held source the holder itself is a spot. A different binding
 with equal content cannot supply the target or the validity guard. -/
 theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -40,21 +62,7 @@ theorem RunOrigins.held (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨⟨r, ver⟩, mem, p, place, live, _⟩ :=
     heldReferenceValid_source (PassedLive.holder_valid_of valid canon holders) holders
   obtain ⟨root, targets, places, types⟩ := holder_link_of_plain laws wf plain mem
-  have value : contentIn (evalAll σ v st) ver = some h := by
-    rcases (holder_kind mem).2 with ⟨n, node, kind⟩ | ⟨n, node, kind | ⟨old, kind⟩⟩
-    · obtain ⟨among, named⟩ := node?_mem node
-      rw [← named] at content
-      have read := val_content wf among kind content
-      unfold nodeContent at read
-      rw [kind] at read
-      exact read
-    · obtain ⟨among, named⟩ := node?_mem node
-      have read := node_content wf v among
-      unfold evalNode nodeContent at read
-      rw [kind] at read
-      rw [← named]
-      exact read.trans content
-    · exact absurd kind (plain r ver n old _ root node)
+  have value := holder_value wf plain mem content
   have selected := one
   rw [← targetsOf_canon _ canon, targets] at selected
   have knownVer : st.placesKnown ver = true := by

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.HeldReferences.Entry
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.StateProof.Header.Iterations
 
@@ -43,6 +44,52 @@ theorem StrictRun.argument {sig : EntrySig σ} {x : String} {tx ty : σ.Ty} {p :
     split <;> simp
   change (slotUnder σ ty (rb.path.drop rb.path.length)).isSome = true at index
   simp [empty] at index
+
+open HeldReferences
+
+/-- Track the version itself. No current holder or later use is
+required when a binding passes through a control-flow boundary. -/
+def StrictBindings (S : State σ) (v : SValuation) : Prop :=
+  ∀ r ver, (r, ver) ∈ S.roots → S.placesKnown ver = true →
+    ∀ g, contentIn (evalAll σ v S) ver = some g → StrictRun g
+
+theorem StrictBindings.quiet {T : State σ} {v w : SValuation}
+    (was : StrictBindings S v) (wf : WF S) (wt : WF T)
+    (q : Quiet S T) (keeps : KeepsInputs S v w) : StrictBindings T w := by
+  intro r ver mem known g content
+  rw [q.roots] at mem
+  have has := has_of_isVer (wf_rootVer wf.wellFormed _ mem)
+  rw [known_in wf.wellFormed wt.wellFormed q.adds.nodes has] at known
+  rw [content_kept wf.wellFormed wt.wellFormed q.adds.nodes keeps has] at content
+  exact was r ver mem known g content
+
+theorem StrictBindings.at_entry (laws : StateLaws σ) {sig : EntrySig σ} {v : SValuation}
+    (arrival : EntryArrival σ sig a) (led : ArgumentsLed σ sig a)
+    (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) :
+    StrictBindings (stateAtEntry σ sig).readMeasures v := by
+  have more := entry_state laws arrival.1
+  have before := entry_cover laws arrival.1 more cover
+  refine StrictBindings.quiet (v := v) ?_ (wellFormed_iff.mp (entryRoots_wellFormed laws arrival.1))
+    more.2 more.1 (fun _ _ => rfl)
+  intro r ver mem known g content
+  obtain ⟨t, param⟩ := entry_known arrival.1 mem known
+  obtain ⟨p, h, place, got, _, _, reference⟩ := arrival.2.2.2.1 r t true param
+  obtain ⟨_, _, ty, _, refers, _⟩ := reference rfl
+  rw [(entryRoots_root_mem arrival.1 mem).1] at content
+  cases Option.some.inj (content.symm.trans (entryRoots_root_content arrival v before param place got))
+  exact StrictRun.argument led param place got refers
+
+theorem StrictBindings.held (laws : StateLaws σ) {v : SValuation} (strict : StrictBindings S v)
+    (wf : S.WellFormed = true) (plain : ReferentVersions.PlainBindings S)
+    (held : S.holdersOf name ≠ []) (known : S.placesKnown name = true)
+    {g : Held} (content : contentIn (evalAll σ v S) (S.canon name) = some g) : StrictRun g := by
+  obtain ⟨⟨r, ver⟩, mem⟩ := List.exists_mem_of_ne_nil _ held
+  obtain ⟨root, _, same, _⟩ := holder_link_of_plain laws wf plain mem
+  refine strict r ver root ?_ g (holder_value wf plain mem content)
+  rw [← same]
+  unfold State.placesKnown
+  rw [known_canon S _ (canon_of_has wf (Iterations.has_of_content content))]
+  exact known
 
 /-- The valid holder supplies both the placement and the stored
 reference at this cut. No search by equality of referents is needed. -/
@@ -272,7 +319,7 @@ private theorem single_range_parent {act : Act σ} {v : SValuation} (laws : Stat
       | none => rw [h] at atRange; cases atRange
     · cases atRange
 
-private theorem RunForm.divides_first {rd : ActReads σ} {run : RunBorrow}
+theorem RunForm.divides_first {rd : ActReads σ} {run : RunBorrow}
     {source : RunSource} {lo hi x : String} {ty : σ.Ty} {form : List (Act σ)}
     (forms : RunForm rd name run source lo hi ty form) (parent : source.parent = some x) :
     ∃ act rest, form = act :: rest ∧ x ∈ act.divides := by
@@ -281,6 +328,21 @@ private theorem RunForm.divides_first {rd : ActReads σ} {run : RunBorrow}
   | part y _ same _ | below y _ _ same _ _ =>
     cases Option.some.inj (same.symm.trans parent)
     exact ⟨_, _, rfl, List.mem_cons_self⟩
+
+theorem RunForm.parent_known {rd : ActReads σ} {run : RunBorrow}
+    {source : RunSource} {lo hi x : String} {ty : σ.Ty} {form : List (Act σ)}
+    (forms : RunForm rd name run source lo hi ty form) (parent : source.parent = some x)
+    (formed : S.actsFormed form = true) : S.placesKnown x = true := by
+  cases forms with
+  | known =>
+    have ok := (RootTypes.formed_cons formed).1
+    simp only [Act.formedIn, parent, Bool.and_eq_true] at ok
+    exact ok.2.2.1.1.2
+  | part y _ same _ | below y _ _ same _ _ =>
+    cases Option.some.inj (same.symm.trans parent)
+    have ok := (RootTypes.formed_cons formed).1
+    simp only [Act.formedIn, Bool.and_eq_true] at ok
+    exact ok.1.2
 
 /-- The base of the first range in a place has no earlier range
 step. A parent therefore comes from a binding read. The formation
