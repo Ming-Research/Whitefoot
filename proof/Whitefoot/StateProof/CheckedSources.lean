@@ -1004,7 +1004,7 @@ theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List Stri
     obtain ⟨_, formal, _⟩ := projection_formal proj
     obtain ⟨p, hp⟩ := frame.formals r ver hv (by rw [formal]; rfl)
     exact formal_base laws well (frame.roots r ver hv p hp) proj ht
-  exact point_occurrence laws around roots saved sources start prior later more (m := m) (by rw [restore]; rfl)
+  exact point_occurrence laws around roots saved sources start prior later more (m := m) (by rw [restore])
     names mapped supplied current used made
 
 end Kernel.ContractMeasures
