@@ -2933,6 +2933,7 @@ public import Whitefoot.DescribeProof.WriteBackStore
 public import Whitefoot.DescribeProof.WriteBackTaken
 public import Whitefoot.DescribeProof.ReturnApart
 public import Whitefoot.DescribeProof.ArgumentNodes
+public import Whitefoot.DescribeProof.ArgumentReads
 public import Whitefoot.DescribeProof.ArgumentReplay
 public import Whitefoot.DescribeProof.ArgumentVersions
 public import Whitefoot.DescribeProof.BodyDelivery
