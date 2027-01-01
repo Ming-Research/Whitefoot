@@ -636,8 +636,8 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have R := reading_of B (U'.asks true)
         have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
         have hds' : gs.mapM needOf = .ok ds := hds
-        have hcl' : cl ∈ factConcls gs concls := hcl
-        rcases List.mem_append.1 hcl' with h | h
+        have hcombined : cl ∈ factConcls gs concls := hcl
+        rcases List.mem_append.1 hcombined with h | h
         · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
           obtain ⟨y, hy, hl⟩ := List.mem_flatMap.1 hl
           obtain ⟨g0, _, hy'⟩ := tr_mapM_mem hgs' hy
