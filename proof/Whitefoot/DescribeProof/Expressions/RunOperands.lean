@@ -477,7 +477,8 @@ private theorem element_projected (laws : StateLaws σ) {s : Store} {g : Held}
   · rw [result]
     exact laws.same_ty_refl ty
   rcases rest with ⟨b, es, keys', eq, run, ne⟩ | ⟨y, keys', eq, over, inside⟩
-  · refine .inl ⟨b, es, keys', eq, runThere_alike (t' := part) rfl rfl (fun _ h => h) run, fun e => ne ?_⟩
+  · refine .inl ⟨b, es, keys', eq,
+      runThere_alike (t := t) (t' := part) rfl rfl (fun _ h => h) run, fun e => ne ?_⟩
     obtain ⟨x, mem, above⟩ := source_covers first
     subst source
     exact below_self (covers_through (run_covers (fun y h => (run.each y h).1) mem) above) (selected_covers sel) e
