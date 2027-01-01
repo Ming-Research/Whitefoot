@@ -23,7 +23,7 @@ def run (rs : List Reply) (os : List StrandId := order) (ss : List StepSource :=
   HostReplay.replay steps (Machine.start steps)
     { hostOrder := os, termination := stop.map (·, status 9) } ss rs
 
-def failure (result : Except Failure (Machine Pt)) : Option Failure :=
+def failure (result : Except HostReplay.Failure (Machine Pt)) : Option HostReplay.Failure :=
   match result with
   | .error e => some e
   | .ok _ => none
@@ -43,7 +43,7 @@ def failure (result : Except Failure (Machine Pt)) : Option Failure :=
 #guard failure (run [first, second] order (schedule.take 3)) == some .unfinished
 #guard failure (run [first] order [.strand [], .host []]) == some (.stopped (.host []))
 
-def tooMany (r : Reply) := { r with writes := r.writes ++ [.owned (u8 88)] }
+def tooMany (r : Reply) := { r with writes := r.writes ++ [Held.owned (u8 88)] }
 #guard failure (run [tooMany first, second]) == some (.excessWrites 2 1)
 #guard failure (run [first, tooMany second]) == some (.excessWrites 2 1)
 

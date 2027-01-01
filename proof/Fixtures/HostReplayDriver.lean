@@ -70,14 +70,17 @@ def finish (m : Machine P) (order : List StrandId) (replies : List Reply) : Exce
   unless es.map (·.origin) == order && m.hostDone == order.length do throw .order
   unless consumed es == replies do throw .consumption
 
+def environment (inputs : Inputs) (replies : List Reply) : Env :=
+  let lookup := fun o k => replies.find? fun r => r.origin == o && r.call == k
+  { inputs := { inputs with
+    hostOutcome := fun o k => ((lookup o k).map (·.outcome)).getD (.owned .unit)
+    hostWrites := fun o k => ((lookup o k).map (·.writes)).getD [] } }
+
 /-- The same input functions apply throughout replay. Check the next key
 before each lookup and compare the committed events with the full list. -/
 def replay (c : C) (start : Machine P) (inputs : Inputs) (schedule : List StepSource)
     (replies : List Reply) : Except Failure (Machine P) := do
-  let lookup := fun o k => replies.find? fun r => r.origin == o && r.call == k
-  let env : Env := { inputs := { inputs with
-    hostOutcome := fun o k => ((lookup o k).map (·.outcome)).getD (.owned .unit)
-    hostWrites := fun o k => ((lookup o k).map (·.writes)).getD [] } }
+  let env := environment inputs replies
   let mut m := start
   let mut remaining := replies
   for source in schedule do
