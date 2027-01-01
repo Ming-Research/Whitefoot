@@ -58,7 +58,8 @@ theorem Grown.record (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x : Op
   new e mem := by
     rcases List.mem_append.1 mem with old | new
     · exact .inl old
-    · obtain ⟨b, _, rfl⟩ := List.mem_map.1 (Option.toList_map _ _ ▸ new)
+    · rw [Option.toList_map] at new
+      obtain ⟨b, _, rfl⟩ := List.mem_map.1 new
       exact .inr ⟨m.offsets.size, rfl, Nat.le_refl _, by simp [Made.record]⟩
   captures e mem := List.mem_append_left _ mem
 
@@ -126,13 +127,13 @@ theorem Grows.capture (at_ : At Ty) (a : Tree) (x : Option String) (src : Option
   obtain ⟨_, rfl⟩ := capture_ok h
   exact .record ..
 
-theorem Grows.placeTy (at_ : At Ty) (p : Tree) (n : Nat) : Grows (at_.placeTy p n) := Grows.need ..
+theorem Grows.placeTy (at_ : At Ty) (p : Tree) (n : Nat) : Grows (at_.placeTy p n) := Grows.need _ _
 
 theorem Grows.wholeMode (at_ : At Ty) (p : Tree) : Grows (at_.wholeMode p) := by
   unfold At.wholeMode
   split
   · exact Grows.pure _
-  · exact (Grows.placeTy ..).bind fun _ => Grows.pure _
+  · exact (Grows.placeTy _ _ _).bind fun _ => Grows.pure _
 
 /-- A named constant is declared apart from the offsets. -/
 theorem Grows.consts (f : Made Ty → List (String × Ty)) :
@@ -169,16 +170,16 @@ theorem reading_grows (at_ : At Ty) : ∀ fuel : Nat,
         | exact Grows.pure _
         | exact Grows.throw _
         | exact place _
-        | exact Grows.wholeMode ..
+        | exact Grows.wholeMode _ _
         | (refine Grows.bind ?_ fun _ => ?_)
         | split
         | dsimp only
     · rw [placeOf]
       repeat' first
         | exact Grows.throw _
-        | exact steps ..
-        | exact Grows.placeTy ..
-        | exact Grows.constant ..
+        | exact steps _ _ _ _
+        | exact Grows.placeTy _ _ _
+        | exact Grows.constant _ _
         | (refine Grows.bind ?_ fun _ => ?_)
         | split
         | dsimp only
@@ -190,21 +191,20 @@ theorem reading_grows (at_ : At Ty) : ∀ fuel : Nat,
         repeat' first
           | exact Grows.pure _
           | exact Grows.throw _
-          | exact steps ..
+          | exact steps _ _ _ _
           | exact offset _
           | exact atom _
-          | exact Grows.placeTy ..
-          | exact Grows.need ..
-          | exact Grows.capture ..
+          | exact Grows.placeTy _ _ _
+          | exact Grows.need _ _
+          | exact Grows.capture _ _ _ _
           | (refine Grows.bind ?_ fun _ => ?_)
           | split
           | dsimp only
     · rw [offsetOf]
-      dsimp only
       repeat' first
         | exact Grows.throw _
         | exact atom _
-        | exact Grows.capture ..
+        | exact Grows.capture _ _ _ _
         | (refine Grows.bind ?_ fun _ => ?_)
         | split
         | dsimp only
@@ -274,7 +274,8 @@ theorem Final.named {y : String} (h : Final b atoms (m.record pos phase a (some 
   | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.1 found _ there)
   | some e =>
     obtain ⟨i, z⟩ := e
-    obtain rfl : i = .at m.offsets.size := eq_of_beq (List.find?_some found)
+    have same := List.find?_some found
+    obtain rfl : i = .at m.offsets.size := eq_of_beq (a := i) same
     cases own_symbol fresh ((h.syms _ z (by simp [Made.record])).1 (List.mem_of_find?_eq_some found))
     rfl
 
