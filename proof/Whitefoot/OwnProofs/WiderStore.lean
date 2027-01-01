@@ -236,7 +236,7 @@ theorem Wider.step (h : Wider F s t) {sel sel' : Sel} {a : StepR Ty} (ok : Stood
         cases hs
         refine ⟨⟨fun x mem => ok.wf x (sub.subset mem), fun b' es'' eq => ?_⟩, rfl⟩
         cases eq
-        exact ok.base _ _ rfl
+        exact ok.base b es rfl
       · rw [e] at hs
         cases hs
         exact ⟨.one _, rfl⟩

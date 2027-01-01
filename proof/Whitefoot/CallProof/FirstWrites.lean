@@ -191,8 +191,9 @@ theorem fixed_write (why : Cause c m x k a) (at_ : fixed a.place.root = true) (w
     cases writes
   cases why with
   | row ran here =>
-    rw [row_spares ran.row (List.mem_of_getElem? here) at_] at writes
-    cases writes
+    obtain ⟨raw, atIndex, rfl⟩ := Option.map_eq_some_iff.mp here
+    have missed := row_spares ran.row (List.mem_of_getElem? atIndex) at_
+    exact Bool.false_ne_true (missed.symm.trans writes)
   | control ran made =>
     cases made with
     | named q mem adm => exact (no (.inr ⟨_, adm⟩)).elim

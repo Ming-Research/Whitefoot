@@ -57,7 +57,7 @@ member at its end, which returns to the frame below (`OrderedReturn`). -/
 def StatementRows (m : Machine SourcePt) : Prop :=
   ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (rest : List (Frame SourcePt)),
     RunningFrame R.code R.env m s st f → st.frames = f :: rest →
-    PointsStay (m.statementFrame f) (R.statementResult m st f) ∧
+    (PointsStay (m.statementFrame f) (R.statementResult m st f) ∧ appliesNoWindow R.code f rest = true) ∧
     ((∃ fn j, R.nodeOf f.point = some (fn, j) ∧ StatementRealizes R m st f rest fn j ∧
       joinsTakeUnboundStarts m f (R.statementResult m st f) = true) ∨
     ∃ below tail, rest = below :: tail ∧ OrderedReturn R.prog R.nodeOf R.code m st f below)

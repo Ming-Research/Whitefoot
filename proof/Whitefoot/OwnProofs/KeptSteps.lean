@@ -9,7 +9,7 @@ public import Whitefoot.OwnProofs.KeptReferences
 /-!
 # A step with kept references beside the store
 
-A step from a machine is the same step from that machine with references added
+A step without window records is the same step with references added
 that finished iterations left (`step`): it makes the same events and
 leaves the same references, but for those whose name it binds again or whose
 activation it ends.
@@ -1542,8 +1542,8 @@ theorem atomic {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × N
 def Numbered (k : Kept) (m : Machine P) : Prop := ∀ act n, Root.binding act n ∈ k.ended → Allocated m act
 
 /-- A step of a strand. -/
-theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect} (h : Beside N k₀ k m n) (plain : Plain k₀)
-    (numbered : Numbered k₀ m) (raw : stepStrand c env m y = .next m' es) :
+theorem strandStep [Code C P] [RecordFree C P] {c : C} {env : Env} {es : List Effect} (h : Beside N k₀ k m n) (plain : Plain k₀)
+    (bare : m.unrecorded = m) (numbered : Numbered k₀ m) (raw : stepStrand c env m y = .next m' es) :
     ∃ k' n', stepStrand c env n y = .next n' es ∧ Beside N k₀ k' m' n' := by
   obtain ⟨running, ⟨st, found, active⟩, room⟩ := stepStrand_next_shape raw
   have running' : n.ended = none := by
@@ -1573,6 +1573,15 @@ theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect} (h : Beside
       obtain ⟨k₁, row', h₁⟩ := h.row st.id row
       simp only [frames] at raw row'
       rw [row']
+      have nextBare : n.memberWindows = [] := by
+        rw [h.rest]
+        exact Machine.bare_members bare
+      let x : Strand P := { st with frames := f :: fs, steps := st.steps + 1 }
+      have clear : x.windows = [] := Machine.bare_strand bare found
+      rw [rowStamp_bare c (Machine.bare_members bare) t clear, WindowStamp.kinds_none,
+        windowBoundary_bare c m.store t clear, windowStrand_none] at raw
+      rw [rowStamp_bare c nextBare (k₁.store t) clear, WindowStamp.kinds_none,
+        windowBoundary_bare c n.store (k₁.store t) clear, windowStrand_none]
       refine control (h₁.claims (RowEvent.accesses evs)) plain raw ?_
       have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
           (RowEvent.accesses evs)).counts f.origin = m.counts f.origin := by
@@ -1668,8 +1677,8 @@ theorem terminated {env : Env} (h : Beside N k₀ k m n) (made : terminateStep e
 
 /-- A step of any source is taken with the kept references beside, and leaves
 those whose names it does not bind again and whose activations it does not end. -/
-theorem step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Beside N k₀ k m n) (plain : Plain k₀)
-    (numbered : Numbered k₀ m) (taken : stepAt c env m src = some m') :
+theorem step [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} (h : Beside N k₀ k m n) (plain : Plain k₀)
+    (bare : m.unrecorded = m) (numbered : Numbered k₀ m) (taken : stepAt c env m src = some m') :
     ∃ k' n', stepAt c env n src = some n' ∧ Beside N k₀ k' m' n' := by
   cases src with
   | strand y =>
@@ -1679,7 +1688,7 @@ theorem step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Beside N k�
     split at taken <;> try contradiction
     rename_i turn
     cases taken
-    obtain ⟨k₁, n₁, e₁, h₁⟩ := strandStep h plain numbered raw
+    obtain ⟨k₁, n₁, e₁, h₁⟩ := strandStep h plain bare numbered raw
     simp only [e₁, h.turn]
     exact ⟨k₁, _, ite_eq_left turn, h₁.commits _⟩
   | host y =>
@@ -1728,10 +1737,10 @@ theorem Stands.beside (h : k.Stands m.store) : Beside m.trace.size k k m (k.add 
 
 /-- A step from the machine in the statements' names is the same step with the
 kept references added, and leaves a part of them. -/
-theorem Stands.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : k.Stands m.store)
-    (numbered : Numbered k m) (taken : stepAt c env m src = some m') :
+theorem Stands.step [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} (h : k.Stands m.store)
+    (bare : m.unrecorded = m) (numbered : Numbered k m) (taken : stepAt c env m src = some m') :
     ∃ l n, stepAt c env (k.add m) src = some n ∧ Beside m.trace.size k l m' n :=
-  KeptSteps.step h.beside h.plain numbered taken
+  KeptSteps.step h.beside h.plain bare numbered taken
 
 theorem Stands.left (h : k.Stands m.store) (b : Beside m.trace.size k l m' n) : l.Stands m'.store :=
   h.part b.extra.roots b.extra.over b.extra.free b.extra.exist
@@ -1746,13 +1755,13 @@ theorem unbound (b : Beside m.trace.size k l m' n) {r : Root} (mem : r ∈ l.end
 
 /-- The same step from the reading's own machine, whose lists are in another
 order: it makes alike events, carries what is left, and binds no name of it. -/
-theorem Stands.goes [Code C P] {c : C} {env : Env} {src : StepSource} {q : Machine P} (h : k.Stands m.store)
-    (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) (numbered : Numbered k m)
+theorem Stands.goes [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} {q : Machine P} (h : k.Stands m.store)
+    (bare : m.unrecorded = m) (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) (numbered : Numbered k m)
     (taken : stepAt c env m src = some m') :
     ∃ (l : Kept) (q' : Machine P), stepAt c env q src = some q' ∧ l.Carries m' q' ∧ l.Stands m'.store ∧
       l.roots.Sublist k.roots ∧ (∀ r ∈ l.ended, ∀ e ∈ stepEvents m m', binds r e.kind = false) ∧
         EventsAlike (stepEvents m m') (stepEvents q q') := by
-  obtain ⟨l, n, step, b⟩ := h.step numbered taken
+  obtain ⟨l, n, step, b⟩ := h.step bare numbered taken
   obtain ⟨q', step', carries', events⟩ := carries.step (h.add_distinct once) once' step b.alike
   have same : stepEvents (k.add m) n = stepEvents m m' := by
     unfold stepEvents
