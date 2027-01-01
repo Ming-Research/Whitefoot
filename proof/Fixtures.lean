@@ -896,7 +896,10 @@ import Fixtures.HostArguments
 import Fixtures.HostProcess
 import Fixtures.HostSamples
 import Fixtures.SourceInvocation
+import Fixtures.HostReader
 import Fixtures.HostReaderTesting
+import Fixtures.HostReaderDeadlineTesting
+import Fixtures.HostReaderRedirectTesting
 import Fixtures.HostNativeTesting
 import Fixtures.HostTextTesting
 import Fixtures.HostDeadlineTesting
