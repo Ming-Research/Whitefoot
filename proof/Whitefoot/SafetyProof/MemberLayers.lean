@@ -831,8 +831,8 @@ private theorem callRow {σ : StateSetting} (prm : RowParams) (sp : SourceStateP
     refine ⟨i, List.mem_filterMap.mpr ⟨(e.callPoint, i), ?_, rfl⟩, List.mem_cons_self⟩
     refine List.mem_flatMap.mpr ⟨chainOf fn inv e, List.mem_map.mpr ⟨e, live, rfl⟩, ?_⟩
     rw [shape]
-    change (e.callPoint, i) ∈ (passChain fn inv (SPt.of e.src) s!"edge {e.k}" e.passed
-      (e.callPoint, leaves) 0 [(e.callPoint, i)]).1
+    change (e.callPoint, i) ∈ (passChain fn inv (SPt.of e.src) s!"edge {e.k}"
+      (e.callPoint, leaves) e.passed 0 [(e.callPoint, i)]).1
     rw [rows]
     exact List.mem_append_left _ List.mem_cons_self
 

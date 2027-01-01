@@ -1814,6 +1814,36 @@ example {R : Reader} {src : SourceProgram} (read : R.Reads src)
           ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
   SiteSteps.continuationTable read sites listed
 
+/-- Transfer reachability using only non-exit edges at the listed source points. -/
+example {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn)
+    (rows : ∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm left src fn pt, a.exit.isSome = false →
+      ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm left src fn) :
+    ∃ b ∈ liveEdges prm right src fn,
+      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome :=
+  SiteSteps.liveTransfer prm left right src fn rows live
+
+/-- Compare continuation dependencies from source rows before reachability filtering. -/
+example {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    (∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm sp source fn pt, a.exit.isSome = false →
+      ∃ b ∈ symEdgesOf prm (R.stateParams src) source fn pt, b.exit.isSome = false ∧
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome) →
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
+  SiteSteps.continuationFromRows read sites listed
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
