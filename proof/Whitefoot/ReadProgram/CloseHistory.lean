@@ -317,7 +317,7 @@ theorem RowTurn.lastClose {c : LinkedSites} {env : Env} {s : StrandId}
     (going : m.ended = none) (now : m.strand? s = some st)
     (changed : m.store.get? (st.reached (resultPlace f.act)) ≠ some (.owned (.agg false 0 .nil)))
     (root : Z (x.reached (resultPlace f.act)).root)
-    (keep : ∀ u v past src,
+    (keep : z.pending = [] → ∀ u v past src,
       (b :: earlier) <:+ (u :: past) → (v :: u :: past) <:+ (m :: later) →
       stepAt c env u src = some v → u.strand? s = some z →
       src ≠ .strand s → src ≠ .host s → SameOn Z u.store v.store) :
@@ -332,7 +332,7 @@ theorem RowTurn.lastClose {c : LinkedSites} {env : Env} {s : StrandId}
   · have place : (resultPlace f.act).redirectBy z.reach.redirect = x.reached (resultPlace f.act) := by
       unfold Strand.reached
       rw [reach]
-    have same := resultKept found queue mode stack result place history inv path going now root keep
+    have same := resultKept found queue mode stack result place history inv path going now root (keep queue)
     exact (changed (same.trans ((StateProof.get?_put_apart put apart).trans init))).elim
 
 #print axioms RowTurn.lastClose
