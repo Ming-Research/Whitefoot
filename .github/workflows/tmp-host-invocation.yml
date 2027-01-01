@@ -33,12 +33,14 @@ jobs:
           fs.close_directory_write
           fs.close_directory
           time.instant_after 10 30
+          time.sleep_until 1 0
+          time.sleep_until 18446744073709551615 1
           process.exit_status 7
           end
           IN
           cat actual
           grep -Ex 'inputs [1-9][0-9]* [1-9][0-9]*' actual
-          tail -n +2 actual | diff -u - <(printf '%s\n' 'number 3' 'string x63617365' 'string xff' invalid 'number 1' invalid 'read 3 xff' 'read 1 xff' invalid-copy 'progress 4' 'required 4' 'read 5 x63617365' unit unit 'instant 40' 'status 7')
+          tail -n +2 actual | diff -u - <(printf '%s\n' 'number 3' 'string x63617365' 'string xff' invalid 'number 1' invalid 'read 3 xff' 'read 1 xff' invalid-copy 'progress 4' 'required 4' 'read 5 x63617365' unit unit 'instant 40' unit cancelled 'status 7')
           set +e
           timeout 60 "$host" <<'IN' > rejected
           begin x x x 1 x61

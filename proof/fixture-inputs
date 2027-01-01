@@ -71,11 +71,14 @@ tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting
-tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting
-proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting
-compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting
+tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting
+proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting
+compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting
 tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
 tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
 tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting
 tests/conformance/cases/run-syshost-copyutf8-invalid-unchanged.wf HostTextTesting
 tests/conformance/cases/run-syshost-copyutf8-toosmall-unchanged.wf HostTextTesting
+tests/conformance/cases/systime-run-reads-and-sleep.wf HostSleepTesting
+tests/conformance/cases/cancel-run-fired-before-wait.wf HostSleepTesting
+tests/conformance/cases/cancel-run-never-is-independent.wf HostSleepTesting
