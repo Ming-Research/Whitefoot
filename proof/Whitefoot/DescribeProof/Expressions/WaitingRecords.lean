@@ -144,6 +144,24 @@ private theorem ready_states (covered : RunsCovered) :
         · rw [opens_away h.reads G.mem G.named (fun at_ zero => firstG ⟨at_, zero⟩)] at found
           exact old name p found
 
+/-- The most recent record of an activation keeps only state places in
+its opening table, including when the activation is waiting. -/
+theorem recorded_states {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId}
+    (plain : ∀ g, Ready m s g → g.point.caller = none) {act : ActId} {r : ArrivalRecord SourcePt}
+    (hit : recordOf R src (m :: prior) s act = some r) : States r := by
+  obtain ⟨made, earlier, g, left, _, record⟩ := left_from (joinOf := (R.symbolic src).joinOf)
+    (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) prior m so.execution s act r hit
+  have past : DescribedSoFar (R := R) src env entryStart received made earlier ∧ g.point.caller = none := by
+    rcases List.suffix_cons_iff.mp left.1 with eq | sub
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact ⟨so, plain g left.2.1⟩
+    · exact ⟨soFar_before so sub, ready_plain (h.earlier so.execution sub) left.2.1⟩
+  exact ready_states covered (earlier.length + 1) earlier made (by omega) (h.suffix so.execution left.1) past.1
+    s g left.2.1 past.2 r
+    (by rw [left.2.2.1]; exact record)
+
 /-- A strand that waits is at no row, so `plain` asks nothing of it. -/
 theorem previous_opening {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (covered : RunsCovered) {prior : List (Machine SourcePt)}
@@ -166,16 +184,7 @@ theorem previous_opening {m : Machine SourcePt} (h : LandsAt w permits src env e
     simp [declared] at placed
     exact .inl placed.symm
   | some r =>
-    obtain ⟨made, earlier, g, left, _, record⟩ := left_from (joinOf := (R.symbolic src).joinOf)
-      (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) prior m so.execution s f.readAct r hit
-    have past : DescribedSoFar (R := R) src env entryStart received made earlier ∧ g.point.caller = none := by
-      rcases List.suffix_cons_iff.mp left.1 with eq | sub
-      · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-        exact ⟨so, plain g left.2.1⟩
-      · exact ⟨soFar_before so sub, ready_plain (h.earlier so.execution sub) left.2.1⟩
-    have all := ready_states covered (earlier.length + 1) earlier made (by omega) (h.suffix so.execution left.1) past.1
-      s g left.2.1 past.2 r
-      (by rw [left.2.2.1]; exact record)
+    have all := recorded_states h covered so plain hit
     simp only [hit, Option.map_some, Option.getD_some, declared, ↓reduceIte] at placed
     split at placed
     · rename_i q found
