@@ -977,15 +977,25 @@ private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machi
     match code.base.source.fn? pt.fn, (R.nodeOf pt).bind (fun p => nodeAt? R.tc R.prog R.pr p.1 p.2),
         R.statementResult m st f with
     | some fn, some (ctx, state, node), .ok _ events (.goto q) =>
+      let formed := ctx.body.nodes.flatMap (·.evs)
+      let table := fun x => formed.findSome? fun ev =>
+        match ev with
+        | .formRef y p => if x == y then some (placeRun (fun _ => none) p) else none
+        | .formRange y .. => if x == y then some (some false) else none
+        | .formEntries y .. => if x == y then some (some true) else none
+        | _ => none
       let types : SourceTypes Ty := {
         literal := fun _ => none
         truth := Ty.bool
         row := fun _ _ _ => none
         construction := fun _ => none
-        runs := fun _ _ => none }
+        runs := fun _ x => (table x).join }
       let names := usedRefs fn [pt.pos]
       let actual := code.headerNames m.store f.act pt
       let tape := fun ns => nodeTape sourceWidths ctx (types.runs 0) state (node.preparing ns)
+      let actualTape := nodeTape (keyWidths (R.val m f)).key ctx (types.runs 0) state (node.preparing actual)
+      let typed := (names.all fun x => (table x).isSome) && referencesFormed R.prog types.runs [] &&
+        decide (actualTape = tape actual)
       let walk := loopHeaderWalk R.tc fn pt
       let plan := codePlan types R.tc code pt f.act
       let check := plan.sound R.tc ctx.body (types.runs 0)
@@ -996,14 +1006,14 @@ private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machi
       let missing := { ctx.body with params := [], locals := [] }
       [([names.length, actual.length, events.length, (tape []).length, (tape names).length],
         [walk.sound (tape []), walk.sound (tape names), check (tape []), check ((tape []).take 1),
-          plan.sound R.tc missing (types.runs 0) (tape []), saved])]
+          plan.sound R.tc missing (types.runs 0) (tape []), typed, saved])]
     | _, _, _ => []
 
 #eval show IO Unit from do
   for (range, n) in [("0_u64 .. 4_u64", 2), ("2_u64 .. 2_u64", 0)] do
     let .ok p := sited (twoReferences range) twoSites | throw (IO.userError "no loop")
     let found := p.each headerTapes
-    unless found.head? == some ([2, n, 2 + n, 2, 4], [false, true, true, false, false, true]) do
+    unless found.head? == some ([2, n, 2 + n, 2, 4], [false, true, true, false, false, true, true]) do
       throw (IO.userError s!"{range} header walks: {found}")
 
 #print axioms rowsAttemptTheirStatement_iff
