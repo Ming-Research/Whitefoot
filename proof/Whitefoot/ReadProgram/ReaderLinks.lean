@@ -340,7 +340,7 @@ private theorem normalizedValue {pr : Modules.Params} {p : Modules.Program} {m :
     unfold Modules.nameTok
     cases q.single? <;> rfl
   rw [written]
-  simp [Modules.TyW.toks, tok, Modules.ntok, Modules.identity, List.findSome?_cons,
+  simp [Modules.TyW.toks, tok, Modules.ntok, Modules.identity,
     resolved, Modules.Target.text, Modules.DeclRef.text]
 
 /-- Transfer the complete value lists to the definition before packing results.
@@ -374,5 +374,63 @@ theorem definition_process {pr : Modules.Params} {p : Modules.Program} {m : ModI
     rename_i y results
     have ty := (normalizedValue status).2
     exact ⟨y.name, by simp [Modules.normalize, nongeneric, results, ty]⟩
+
+/-- The mode survives instance substitution even when a type is unread.
+The boundary below rules out that unread case. -/
+private theorem valueMode (sc : NameScope) (x : Modules.Param) (mode : x.kind = "")
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    ((paramMT sc x).subst σ ρ φ).isRef = false := by
+  unfold paramMT
+  rw [mode]
+  cases declaredTy sc x.ty <;> rfl
+
+theorem callable_process {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
+    {h d : DeclView} {bodied : Bool} {tree : Option Tree} {c : Callable}
+    (fit : Modules.processSignature b.given.modules b.raw m k h = true)
+    (headers : Modules.normalize (Modules.identity b.given.modules b.raw m k) h.header =
+      Modules.normalize (Modules.identity b.given.modules b.raw m f) d.header)
+    (made : callableAt b i m f d bodied tree = some c) :
+    (c.params = [] ∨ ∃ x t, c.params = [(x, t)] ∧ t.isRef = false) ∧
+      ∃ y u, c.results = [(y, u)] := by
+  obtain ⟨_, args, y, result⟩ := definition_process fit headers
+  obtain ⟨out, single, _⟩ := List.map_eq_singleton_iff.mp result
+  unfold callableAt at made
+  split at made <;> try contradiction
+  cases made
+  constructor
+  · rcases args with empty | ⟨x, one⟩
+    · have none := List.map_eq_nil_iff.mp empty
+      left
+      simp only [none, List.map_nil]
+    · obtain ⟨a, params, eq⟩ := List.map_eq_singleton_iff.mp one
+      have mode : a.kind = "" := congrArg Modules.NParam.kind eq
+      right
+      simp only [params, List.map_cons, List.map_nil]
+      exact ⟨_, _, rfl, valueMode _ a mode _ _ _⟩
+  · simp only [single, List.map_cons, List.map_nil]
+    exact ⟨_, _, rfl⟩
+
+theorem process_boundary {c : Callable} {σ : RelSetting} {toTy : MT → Option σ.Ty}
+    {constants : List String} {bd : Boundary Ty RelClause}
+    (args : c.params = [] ∨ ∃ x t, c.params = [(x, t)] ∧ t.isRef = false)
+    (boundary : c.boundary σ toTy constants = some bd) :
+    bd.params = [] ∨ ∃ x t, bd.params = [⟨x, .owned, t⟩] := by
+  unfold Callable.boundary at boundary
+  obtain ⟨ps, params, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  cases boundary
+  rcases args with empty | ⟨x, t, one, mode⟩
+  · rw [empty] at params
+    have eq : [] = ps := Option.some.inj params
+    exact Or.inl eq.symm
+  · rw [one] at params
+    cases t with
+    | ref => cases mode
+    | unread => cases params
+    | owned u =>
+      have eq : [⟨x, .owned, u⟩] = ps := Option.some.inj params
+      exact Or.inr ⟨x, u, eq.symm⟩
 
 end Kernel.ReadProgram.Declarations
