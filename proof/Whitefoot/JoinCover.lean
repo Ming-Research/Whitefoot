@@ -37,7 +37,7 @@ The write a mark's join makes is told of the marking statement instead
 
 namespace Kernel.CallProof
 
-open CalleeRows (Inputs Ready Future Aligned)
+open CalleeRows (Aligned)
 open OutsideHandles (ownBinding)
 
 variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m n : Machine SourcePt} {s y : StrandId}
@@ -53,12 +53,12 @@ theorem path_reaches {X : Type} {row : Machine SourcePt → StrandId → Option 
   | step s _ _ step ih => exact ih.tail (s := .strand s) step
   | host _ _ _ step ih => exact ih.tail step
 
-theorem aligned_reached (i : Inputs c ty) (reach : Reaches c env (Machine.start c) m) :
+theorem aligned_reached (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.start c) m) :
     Aligned m.members c m := by
-  have ready : ∀ ms, Ready ms c m := by
-    refine reaches_invariant (fun u : Machine SourcePt => ∀ ms, Ready ms c u) (fun _ => i.ready) ?_ reach
+  have ready : ∀ ms, CalleeRows.Ready ms c m := by
+    refine reaches_invariant (fun u : Machine SourcePt => ∀ ms, CalleeRows.Ready ms c u) (fun _ => i.ready) ?_ reach
     exact fun _ _ _ _ ih step ms => (ih ms).step i step
-  exact (ready m.members).2 (Future.refl _)
+  exact (ready m.members).2 (CalleeRows.Future.refl _)
 
 /-- A strand at a join of cells runs the frame that launched the site, and each
 member that frame lies in, and does not own what it reads, executes the launch. -/
@@ -84,7 +84,7 @@ theorem site_read {code : SiteCode} {f : Frame SourcePt} {σ : SourceSite} (site
   rfl
 
 theorem head_line {f : Frame SourcePt} {fs : List (Frame SourcePt)} (look : m.strand? s = some x)
-    (frames : x.frames = f :: fs) : f ∈ CalleeRows.line m s := by
+    (frames : x.frames = f :: fs) : f ∈ CalleeRows.lineOf m s := by
   show f ∈ m.frameLine (m.strands.length + 1) s
   simp only [Machine.frameLine, look, frames]
   exact List.mem_append_left _ List.mem_cons_self
@@ -105,10 +105,11 @@ private theorem no_row {ids : List StrandId} {cells : List Cell} {next : SourceP
   unfold Machine.ownRow?
   have head : rowFrame? m (.strand s) = none := by
     simp only [rowFrame?, look, Option.bind_some, mode]
+    cases x.pending <;> rfl
   rw [head]
   rfl
 
-theorem launch_held (i : Inputs c ty) (path : ExecutingRuns c env y who (Machine.start c) (fun _ => none) m now) :
+theorem launch_held (i : CalleeRows.Inputs c ty) (path : ExecutingRuns c env y who (Machine.start c) (fun _ => none) m now) :
     AtLaunch c y m now := by
   induction path with
   | refl =>
@@ -200,7 +201,7 @@ theorem stands_plain (reach : Reaches c env (Machine.start c) m) {p : Place} (pl
   split
   · rename_i cell copy found
     obtain ⟨u, hu, look⟩ := List.exists_of_findSome?_eq_some found
-    have covers : copy.covers p = true := List.find?_some look
+    have covers : copy.covers p = true := List.find?_some (p := fun e : CellPlaces × Place => e.2.covers p) look
     have root : copy.root = p.root := (ov_covers_iff.mp covers).1
     have no := LaunchAccesses.copied reach u hu _ (List.mem_of_find?_eq_some look)
     rw [Place.plain_of_root root plain] at no
@@ -245,8 +246,10 @@ theorem CellJoin.stands (reach : Reaches c env (Machine.start c) m) (look : m.st
     obtain ⟨d, hd, rfl⟩ := origin cell hc
     have whole : cl.cell = Place.binding (homeIn pt.inside act d.root) d.root := part.1
     refine ⟨d, hd, ?_, fun _ => ⟨cl, mem, family, here⟩⟩
-    rw [here, ← whole]
-    show m.standsFor (cl.cell.redirectBy x.redirect) = cl.cell
+    have through : x.reached cl.cell = cl.cell.redirectBy x.redirect := by
+      unfold Strand.reached Strand.reach
+      split <;> rfl
+    rw [here, ← whole, through]
     cases hit : x.redirect.find? (fun e => e.1.covers cl.cell) with
     | some e =>
       obtain ⟨from_, dest⟩ := e
@@ -309,7 +312,7 @@ theorem undeclared {code : SiteCode} {inside : Option MemberAt} {act : ActId} {w
   rcases how with ⟨_, p, _, info, rfl⟩ | ⟨form, info, rfl⟩
   · obtain rfl := Option.some.inj (found.symm.trans fn)
     obtain ⟨t, stands, rfl⟩ := Option.map_eq_some_iff.mp info
-    exact fun declared => MemberNames.run_outside (un h mem) at_ stands declared (made.given rfl other)
+    exact fun declared => MemberNames.run_outside (un h mem) at_ stands declared (CalleeRows.seen_given rfl other)
   · obtain rfl := Option.some.inj (found.symm.trans fn)
     have kind : pi.stmt.prod = "for_stmt" := by
       obtain ⟨h', found', _, shape⟩ := formed σ listed
@@ -323,7 +326,7 @@ theorem undeclared {code : SiteCode} {inside : Option MemberAt} {act : ActId} {w
         exact kind
     obtain ⟨t, stands, rfl⟩ := Option.map_eq_some_iff.mp info
     exact fun declared => MemberNames.loop_outside (un h mem) at_ stands (MemberNames.loop_one kind) declared
-      (made.given rfl other)
+      (CalleeRows.seen_given rfl other)
 
 /-- A site's first statement stands in its function. -/
 theorem first_stands {code : SiteCode} (formed : SitesFormed code) {σ : SourceSite} (listed : σ ∈ code.sites)
@@ -383,7 +386,7 @@ def JoinEntriesRead (code : SiteCode) (den : Denotes SitePlace) (m : Machine Sou
       (den k.origin k.site).place k.index (ctx.joinPlace σ d.root)
         (Place.binding (homeIn f.point.inside f.act d.root) d.root)
 
-theorem join_covered (i : Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+theorem join_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) {den : Denotes SitePlace}
     (path : ExecutingRuns c env y who (Machine.start c) (fun _ => none) m now) (member : (y, k) ∈ m.members)

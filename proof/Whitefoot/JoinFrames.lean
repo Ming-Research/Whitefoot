@@ -71,7 +71,7 @@ theorem LaunchedAt.home {code : SiteCode} (made : LaunchedAt code inside act w) 
 
 /-- A name that stands for what it stood for at the launch is one the launch
 gave. -/
-theorem LaunchedAt.given {code : SiteCode} (made : LaunchedAt code inside act w) {names : List String}
+theorem seen_given {names : List String}
     (seen : w.seen = seenNames inside act names) {own : ActId} {n : String} (other : w.home own n ≠ own) : n ∈ names := by
   apply Classical.byContradiction
   intro no
@@ -182,11 +182,11 @@ theorem Aligned.launcher (ok : Aligned ms c m) (reach : Reaches c env (Machine.s
       · rename_i member
         obtain ⟨z, v, rest, get, active, _, _, less⟩ := Aligned.starter reach look live member wait
         obtain ⟨g, there, born⟩ := ih get active (Nat.lt_of_lt_of_le less (Nat.lt_succ_iff.mp room)) h more some_
-        exact ⟨g, List.mem_append_right _ there, born⟩
+        exact ⟨g, List.mem_append_right _ (by rw [ite_eq_left member]; exact there), born⟩
       · cases more
 
 /-- A line, with the fuel it is read by. -/
-abbrev line (m : Machine SourcePt) (s : StrandId) : Frames := m.frameLine (m.strands.length + 1) s
+abbrev lineOf (m : Machine SourcePt) (s : StrandId) : Frames := m.frameLine (m.strands.length + 1) s
 
 /-- What an enclosing member's first frame `v` is to a frame `h` it leads to. -/
 structure Encloses (code : SiteCode) (y : StrandId) (v h : Frame SourcePt) : Prop where
@@ -199,8 +199,8 @@ structure Encloses (code : SiteCode) (y : StrandId) (v h : Frame SourcePt) : Pro
 
 theorem Aligned.climb (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m)
     (look : m.strand? s = some st) (live : st.completed = false) :
-    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ line m s → y <+: h.origin →
-      ¬ y <+: (reaching h.point.inside h.act).1 → ∃ v ∈ line m s, Encloses c.code y v h := by
+    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ lineOf m s → y <+: h.origin →
+      ¬ y <+: (reaching h.point.inside h.act).1 → ∃ v ∈ lineOf m s, Encloses c.code y v h := by
   intro n
   induction n with
   | zero => exact fun _ lt => absurd lt (Nat.not_lt_zero _)
@@ -245,7 +245,7 @@ theorem Aligned.climb (ok : Aligned ms c m) (reach : Reaches c env (Machine.star
 extends. -/
 theorem Aligned.home_under (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m)
     (look : m.strand? s = some st) (live : st.completed = false) (r : String) :
-    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ line m s →
+    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ lineOf m s →
       (homeIn h.point.inside h.act r).1 <+: h.origin := by
   intro n
   induction n with
@@ -276,7 +276,7 @@ theorem Aligned.home_under (ok : Aligned ms c m) (reach : Reaches c env (Machine
 binding a name stands for there. -/
 theorem Aligned.reaching_above (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m)
     (look : m.strand? s = some st) (live : st.completed = false) :
-    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ line m s →
+    ∀ (n : Nat) (h : Frame SourcePt), h.origin.length < n → h ∈ lineOf m s →
       (reaching h.point.inside h.act).1 <+: h.origin ∧
         ∀ r, (reaching h.point.inside h.act).1 <+: (homeIn h.point.inside h.act r).1 := by
   intro n
@@ -315,7 +315,7 @@ theorem Aligned.reaching_above (ok : Aligned ms c m) (reach : Reaches c env (Mac
 /-- The enclosing member's own frame: its launch, and what a name read there and
 not the member's own stands for. -/
 theorem Aligned.enclosing_launch (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m)
-    (look : m.strand? s = some st) (live : st.completed = false) (mem : f ∈ line m s) (act : f.act = (y, 0))
+    (look : m.strand? s = some st) (live : st.completed = false) (mem : f ∈ lineOf m s) (act : f.act = (y, 0))
     (origin : f.origin = y) (here : f.point.inside = some w) :
     ∃ g : Frame SourcePt, (∃ d, y = g.origin ++ [d]) ∧ LaunchedAt c.code g.point.inside g.act w ∧
       ∀ r, ¬ y <+: (homeIn f.point.inside f.act r).1 →
@@ -355,11 +355,11 @@ theorem Chain.body_short (ch : Chain c (h :: fs)) (org : ∀ g ∈ h :: fs, g.ac
 
 theorem Aligned.launch_row (ok : Aligned ms c m) (reach : Reaches c env (Machine.start c) m)
     (look : m.strand? s = some st) (live : st.completed = false) (frames : st.frames = h :: fs)
-    (under : y <+: h.origin) (out : ¬ y <+: h.readAct.1) (mem : f ∈ line m s) (act : f.act = (y, 0))
+    (under : y <+: h.origin) (out : ¬ y <+: h.readAct.1) (mem : f ∈ lineOf m s) (act : f.act = (y, 0))
     (origin : f.origin = y) : m.rowOf y s (y, 0) h = true := by
   have chain := ok.line (m.strands.length + 1) look live
-  have org : ∀ g ∈ line m s, g.act.1 = g.origin := fun _ mem => line_origin (FrameReach.struct_reaches reach) mem
-  have shape : line m s = h :: (fs ++ if st.member then m.frameLine m.strands.length st.starter else []) := by
+  have org : ∀ g ∈ lineOf m s, g.act.1 = g.origin := fun _ mem => line_origin (FrameReach.struct_reaches reach) mem
+  have shape : lineOf m s = h :: (fs ++ if st.member then m.frameLine m.strands.length st.starter else []) := by
     show m.frameLine (m.strands.length + 1) s = _
     simp only [Machine.frameLine, look, frames, List.cons_append]
   unfold Machine.rowOf
@@ -371,8 +371,8 @@ theorem Aligned.launch_row (ok : Aligned ms c m) (reach : Reaches c env (Machine
     exact List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)
   · obtain ⟨on, inside⟩ := List.mem_filter.mp (List.takeWhile_subset _ taken)
     refine role_iff.mpr fun body => out ?_
-    change g ∈ line m s at on
-    change Chain c (line m s) at chain
+    change g ∈ lineOf m s at on
+    change Chain c (lineOf m s) at chain
     rw [shape] at chain org on
     exact (List.isPrefixOf_iff_prefix.mp inside).trans (chain.body_short org g on body)
 
@@ -396,16 +396,16 @@ private theorem act_unique : ∀ {fs : Frames}, (fs.map Frame.act).Nodup → f �
   | [], _, hf, _, _ => by cases hf
   | v :: fs, nd, hf, hg, eq => by
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp hf with rfl | hf
-    · rcases List.mem_cons.mp hg with rfl | hg
-      · rfl
-      · exact absurd (List.mem_map.mpr ⟨g, hg, eq.symm⟩) nd.1
-    · rcases List.mem_cons.mp hg with rfl | hg
-      · exact absurd (List.mem_map.mpr ⟨f, hf, eq⟩) nd.1
-      · exact act_unique nd.2 hf hg eq
+    rcases List.mem_cons.mp hf with one | inF
+    · rcases List.mem_cons.mp hg with two | inG
+      · exact one.trans two.symm
+      · exact absurd (List.mem_map.mpr ⟨g, inG, eq.symm.trans (congrArg Frame.act one)⟩) nd.1
+    · rcases List.mem_cons.mp hg with two | inG
+      · exact absurd (List.mem_map.mpr ⟨f, inF, eq.trans (congrArg Frame.act two)⟩) nd.1
+      · exact act_unique nd.2 inF inG eq
 
 /-- The frame that runs a member is the one of its first activation. -/
-theorem base_frame (reach : Reaches c env (Machine.start c) m) (mem : f ∈ line m s) (act : f.act = (y, 0)) :
+theorem base_frame (reach : Reaches c env (Machine.start c) m) (mem : f ∈ lineOf m s) (act : f.act = (y, 0)) :
     m.baseFrame? y = some f := by
   obtain ⟨t, x, look, here⟩ := line_frame mem
   unfold Machine.baseFrame?

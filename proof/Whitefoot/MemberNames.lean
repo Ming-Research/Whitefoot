@@ -282,7 +282,7 @@ theorem loop_one {t : Tree} (kind : t.prod = "for_stmt") : ∀ x ∈ bindsIn t 0
   simp only [same, kind, beq_self_eq_true, ↓reduceIte]
   cases t.kids.find? (·.prod == "for_binding") with
   | none => simp
-  | some b => cases firstLeaf? b.kids <;> simp
+  | some b => cases leaf : firstLeaf? b.kids <;> simp [leaf]
 
 /-- An iteration gets no name that a member at its region declares: the scope of
 the header leaves out what the loop binds. -/
@@ -302,9 +302,9 @@ theorem loop_outside (un : Unkeyed f) {s : Tree} (region : m.region = pos ++ [0]
   unfold namesOutside at mem
   rcases List.mem_append.mp mem with mem | mem
   · rcases List.mem_append.mp mem with mem | mem
-    · obtain ⟨scoped, ne⟩ := List.mem_filter.mp mem
+    · obtain ⟨around, ne⟩ := List.mem_filter.mp mem
       rcases deep.2 with long | binder
-      · rcases point_bound scoped with param | ⟨y, d, eq, le, _⟩
+      · rcases point_bound around with param | ⟨y, d, eq, le, _⟩
         · exact un _ (.inl param) (binder_key x c)
         · rw [← binder_position eq] at le
           simp only [List.length_append, List.length_cons, List.length_nil] at long
