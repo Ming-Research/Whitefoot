@@ -4,12 +4,36 @@
 set -euo pipefail
 packed=$PWD/proof-difference
 mark=$RUNNER_TEMP/anchor-mark
-list=$RUNNER_TEMP/anchor-files
+helper=$(cd "$(dirname "$0")" && pwd)/index.py
+index=$RUNNER_TEMP/anchor.json
+saved=whitefoot-anchor.json
 files() {
     find . \( -type f -o -type l \) "$@" -print0
 }
 
+take_index() {
+    rm -f "$index"
+    if [ -f "$saved" ]; then mv "$saved" "$index"; fi
+}
+
+unpack() {
+    grep -Fxq "$KEY" "$packed/key" &&
+    perl -0ne 'chomp; m{^\./} && !m{(?:^|/)\.\.(?:/|$)} && unlink or die "cannot remove $_: $!\n"' < "$packed/gone" &&
+    zstd -dcq "$packed/files.tar.zst" | { tar -xpf - && cat >/dev/null; }
+}
+
 case $1 in
+record)
+    cd proof/.lake
+    take_index
+    files | python3 "$helper" record
+    ;;
+verify)
+    cd proof/.lake
+    rm -f "$saved"
+    unpack
+    files | python3 "$helper" verify
+    ;;
 restore)
     # The cache action can leave files even on a miss.
     missing=
@@ -26,13 +50,12 @@ restore)
         exit 0
     fi
     cd proof/.lake
-    files > "$list"
+    take_index
+    if [ ! -f "$index" ]; then files > "$RUNNER_TEMP/anchor-files"; fi
     touch "$mark"
     sleep 1
     if [ "$KEY" != "$ANCHOR" ]; then
-        if ! { grep -Fxq "$KEY" "$packed/key" &&
-            perl -0ne 'chomp; m{^\./} && !m{(?:^|/)\.\.(?:/|$)} && unlink or die "cannot remove $_: $!\n"' < "$packed/gone" &&
-            zstd -dcq "$packed/files.tar.zst" | { tar -xf - && cat >/dev/null; }; }; then
+        if ! unpack; then
             echo "::warning::Cannot unpack $KEY. Starting clean."
             cd ../..
             rm -rf proof/.lake "$packed"
@@ -44,26 +67,30 @@ restore)
     echo "anchor=$ANCHOR" >> "$GITHUB_OUTPUT"
     echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
     ;;
-pack)
+pack|convert)
+    cd proof/.lake
     path=proof/.lake
+    rm -f "$RUNNER_TEMP/next.json"
     if [[ $KEY == *-on-* ]]; then
         rm -rf "$packed"
         mkdir "$packed"
-        cd proof/.lake
-        files | perl -0e '
-            my $list = shift;
-            my %here = map { $_ => 1 } <STDIN>;
-            open my $in, "<", $list or die "$list: $!";
-            while (<$in>) { print unless $here{$_} }
-        ' "$list" > "$packed/gone"
-        files -cnewer "$mark" |
-            tar --format=posix --null -T - -cf - |
+        if [ "$1" = pack ]; then files -cnewer "$mark" > "$RUNNER_TEMP/candidates"; fi
+        files | python3 "$helper" "$1"
+        tar --format=posix --null -T "$RUNNER_TEMP/changed" -cf - |
             zstd -q -T0 -3 -o "$packed/files.tar.zst"
         echo "$KEY" > "$packed/key"
         path=proof-difference
         if [[ $KEY == proof-lake-* ]] && [ "$(wc -c < "$packed/files.tar.zst")" -gt 600000000 ]; then
             KEY=${KEY%-on-*}-a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-${KEY##*-}
             path=proof/.lake
+        fi
+    fi
+    if [[ $path == proof/.lake && $KEY == proof-lake-* ]]; then
+        if [ -f "$RUNNER_TEMP/next.json" ]; then
+            mv "$RUNNER_TEMP/next.json" "$saved"
+        else
+            files | python3 "$helper" index
+            mv "$index" "$saved"
         fi
     fi
     echo "Keeping $KEY from $path"

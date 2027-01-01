@@ -103,11 +103,12 @@ higher limit. The third job itself took less than 18 minutes.
 ### Hosted measurements
 
 The following readings were supplied for this change. Each work had a
-2,400 MB compressed Lake directory. The runner listed the anchor's files
-and marked the time before unpacking or building. It packed files with
-newer ctime and recorded missing names. It used tar and zstd at level 3
-with all cores. Restoring the difference includes putting it on the
-anchor. The last column includes packing and saving.
+2,400 MB compressed Lake directory. The runner replayed differences
+already selected by content. It listed the anchor's files and marked the
+time before unpacking. It repacked files with newer ctime and recorded
+missing names. It used tar and zstd at level 3 with all cores. Restoring
+includes putting the difference on the anchor. The last column includes
+repacking and saving. It excludes the initial content comparison.
 
 | Difference (MB) | Restore and apply (s) | Pack and save (s) |
 | ---: | ---: | ---: |
@@ -122,6 +123,20 @@ file content. A whole save took 28 to 37 seconds. A difference between
 two main builds one merge apart was 270 MB. For 14 works, differences
 from either of those builds ranged from 0 to 1,850 MB and were similar
 for the two bases.
+
+On work #2317 a real build rebuilt 4,504 of 4,512 modules. Selecting by
+ctime alone kept 2,367 MB of 2,533 MB. Comparing modification times as
+well as contents in the conversion kept 2,123 MB of 2,145 MB for #2401.
+In a separate trial all files of 44 modules built with one thread matched
+those built with four by content.
+
+Two later conversions compared contents, kind and mode. The first two
+columns of sizes are uncompressed. The last is compressed.
+
+| Work | Different content (GB) | Only time differed (GB) | Kept (MB) |
+| --- | ---: | ---: | ---: |
+| #2121 | 9.0 | 2.0 | 1,872 |
+| #2018 | 4.4 | 6.0 | 419 |
 
 Three divided checks lost their chosen start before the join on January 1.
 The readings count the modules built again on the last machine.
@@ -150,5 +165,5 @@ With three of the fifty still whole the estimate is 56.634 GB.
 These calculations use the same sample mean for both proposals. There
 was no paired measurement across all 26 bases. The estimates exclude
 other configurations, old entries awaiting eviction, concurrent saves,
-cache metadata, deletion lists, timings and other jobs. A run's one-day
-artifact is separate. The threshold measures the inner compressed stream.
+anchor indexes, cache metadata, deletion lists, timings and other jobs.
+A run's one-day artifact is separate. The threshold measures the inner compressed stream.

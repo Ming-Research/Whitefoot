@@ -76,6 +76,11 @@ jobs:
       matrix:
         anchor: ${{ fromJSON(needs.list.outputs.anchors) }}
     steps:
+      - uses: actions/checkout@v7
+        if: matrix.anchor.source != matrix.anchor.key
+        with: &scripts
+          sparse-checkout: .github/actions/proof-restore
+          persist-credentials: false
       - id: source
         if: matrix.anchor.source != matrix.anchor.key
         uses: actions/cache/restore@v6
@@ -85,7 +90,12 @@ jobs:
           fail-on-cache-miss: true
       # A retry of just this job must never refill a lost generation.
       - if: matrix.anchor.source != matrix.anchor.key
-        run: test "${{ steps.source.outputs.cache-hit }}" = true && test "${{ matrix.anchor.attempt }}" = "$GITHUB_RUN_ATTEMPT"
+        env:
+          KEY: ${{ matrix.anchor.key }}
+        run: |
+          test "${{ steps.source.outputs.cache-hit }}" = true
+          test "${{ matrix.anchor.attempt }}" = "$GITHUB_RUN_ATTEMPT"
+          bash .github/actions/proof-restore/lake.sh pack
       - if: matrix.anchor.source != matrix.anchor.key
         uses: actions/cache/save@v6
         with:
@@ -106,6 +116,8 @@ jobs:
     env:
       KEY: ${{ matrix.build.key }}
     steps:
+      - uses: actions/checkout@v7
+        with: *scripts
       - id: anchor
         uses: actions/cache/restore@v6
         with: &anchor
@@ -115,63 +127,7 @@ jobs:
       - name: Record the anchor
         run: |
           test "${{ steps.anchor.outputs.cache-hit }}" = true
-          cat > compare.py <<'PY'
-          import hashlib, json, os, pathlib, stat, sys
-
-          def files(directory):
-              for entry in os.scandir(directory):
-                  if entry.is_dir(follow_symlinks=False):
-                      yield from files(entry.path)
-                      continue
-                  info = entry.stat(follow_symlinks=False)
-                  if stat.S_ISLNK(info.st_mode):
-                      content = os.readlink(entry.path)
-                  else:
-                      with open(entry.path, 'rb') as stream:
-                          content = hashlib.file_digest(stream, 'sha256').hexdigest()
-                  times[entry.path] = info.st_mtime_ns
-                  sizes[entry.path] = info.st_size
-                  yield entry.path, [info.st_mode, content]
-
-          def report(label, paths):
-              print(f'{label}: files={len(paths)}, bytes={sum(sizes[p] for p in paths)}')
-
-          def write_paths(file, paths):
-              with file.open('wb') as out:
-                  for path in sorted(paths):
-                      out.write(os.fsencode(path) + b'\0')
-
-          root = pathlib.Path.cwd()
-          os.chdir('proof/.lake')
-          times, sizes = {}, {}
-          now = dict(files('.'))
-          expected = root / 'work.json'
-          if sys.argv[1] == 'record':
-              (root / 'anchor.json').write_text(json.dumps([now, times]))
-          elif sys.argv[1] == 'compare':
-              expected.write_text(json.dumps(now))
-              anchor, old_times = json.loads((root / 'anchor.json').read_text())
-              changed = {p for p in now if now[p] != anchor.get(p)}
-              gone = anchor.keys() - now.keys()
-              content = {p for p in changed if p not in anchor or now[p][1] != anchor[p][1]}
-              report('New or different content', content)
-              report('Different kind or mode with equal content', changed - content)
-              report('Only time differs', {p for p in now.keys() - changed if times[p] != old_times[p]})
-
-              # stamp_intervals needs both ends of a module's interval from one build.
-              different = changed | gone
-              for setup in now.keys() | anchor.keys():
-                  if setup.startswith('./build/ir/') and setup.endswith('.setup.json'):
-                      stem = setup.removeprefix('./build/ir/').removesuffix('.setup.json')
-                      trace = f'./build/lib/lean/{stem}.trace'
-                      if setup in different or trace in different:
-                          changed.update(p for p in (setup, trace) if p in now)
-              write_paths(root / 'changed', changed)
-              write_paths(root / 'proof-difference/gone', gone)
-          elif now != json.loads(expected.read_text()):
-              sys.exit('Restored files differ. Keeping the original.')
-          PY
-          python3 compare.py record
+          bash .github/actions/proof-restore/lake.sh record
           rm -rf proof/.lake
       - id: old
         uses: actions/cache/restore@v6
@@ -185,11 +141,7 @@ jobs:
             echo "The original ${{ matrix.build.old }} is gone. Skipping conversion."
             exit 0
           fi
-          mkdir proof-difference
-          echo "$KEY" > proof-difference/key
-          python3 compare.py compare
-          tar -C proof/.lake --format=posix --null -T changed -cf - |
-            zstd -q -T0 -3 -o proof-difference/files.tar.zst
+          bash .github/actions/proof-restore/lake.sh convert
           rm -rf proof/.lake
       - id: base
         if: steps.old.outputs.cache-hit == 'true'
@@ -200,9 +152,7 @@ jobs:
         shell: bash
         run: |
           test "${{ steps.base.outputs.cache-hit }}" = true
-          (cd proof/.lake && perl -0ne 'chomp; m{^\./} && !m{(?:^|/)\.\.(?:/|$)} && unlink or die' < ../../proof-difference/gone)
-          zstd -dcq proof-difference/files.tar.zst | { tar -C proof/.lake -xf - && cat >/dev/null; }
-          python3 compare.py verify
+          bash .github/actions/proof-restore/lake.sh verify
           rm -rf proof/.lake
       - id: existing
         if: steps.old.outputs.cache-hit == 'true'

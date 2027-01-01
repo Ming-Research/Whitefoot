@@ -18,6 +18,10 @@ restore() {
 matched() {
     grep -Fxq "matched=$KEY" out
     grep -Fxq WHITEFOOT_PROOF_CACHE=restored env
+    [ ! -e proof/.lake/whitefoot-anchor.json ]
+}
+names() {
+    zstd -dcq proof-difference/files.tar.zst | tar -tf - > names
 }
 clean() {
     [ ! -e proof/.lake ] && [ ! -e proof-difference ] && [ ! -s env ] && ! grep -q '^matched=' out
@@ -27,6 +31,16 @@ mkdir proof whole part
 echo same > whole/unchanged
 echo old > whole/replaced
 echo old > whole/written
+echo abc > whole/byte
+echo mode > whole/mode
+echo file > whole/kind
+ir=build/ir/Sub
+lib=build/lib/lean/Sub
+mkdir -p "whole/$ir" "whole/$lib"
+for module in A B C; do
+    echo setup > "whole/$ir/$module.setup.json"
+    echo trace > "whole/$lib/$module.trace"
+done
 echo old > whole/M.olean
 echo same > whole/M.trace
 echo gone > whole/'deleted file'
@@ -34,19 +48,34 @@ ln -s unchanged whole/link
 echo joined > part/product
 touch -t 200002020000 part/product
 tar -cf part.tar -C part product
+mv whole proof/.lake
+bash "$lake" pack
+test -s proof/.lake/whitefoot-anchor.json
+mv proof/.lake whole
 restore
 matched
 KEY=fast-proof-v3-config-on-a1.1-tree-work
 rm proof/.lake/'deleted file' proof/.lake/link
 ln -s missing proof/.lake/link
+rm proof/.lake/kind
+ln -s file proof/.lake/kind
+echo same > proof/.lake/unchanged
+echo abd > proof/.lake/byte
+chmod +x proof/.lake/mode
+echo changed > "proof/.lake/$ir/A.setup.json"
+echo changed > "proof/.lake/$lib/B.trace"
+touch "proof/.lake/$ir/C.setup.json" "proof/.lake/$lib/C.trace"
 echo new > proof/.lake/written
 echo new > proof/.lake/M.olean
 echo new > replacement
 touch -t 200001010000 replacement
 mv replacement proof/.lake/replaced
 bash "$lake" pack
-zstd -dcq proof-difference/files.tar.zst | tar -tf - > names
-! grep -q unchanged names || exit 1
+names
+if grep -E 'unchanged|whitefoot-anchor|/C\.' names; then exit 1; fi
+for file in byte kind mode "$ir/A.setup.json" "$lib/A.trace" "$ir/B.setup.json" "$lib/B.trace"; do
+    grep -Fxq "./$file" names
+done
 mv proof-difference carried
 rm -r proof/.lake
 
@@ -131,8 +160,12 @@ cp -R carried proof-difference
 restore
 matched
 tar -xf part.tar -C proof/.lake
+[ "$(cat proof/.lake/byte)" = abd ]
+echo abc > proof/.lake/byte
 KEY=fast-proof-v3-config-on-a1.1-tree-joined
 bash "$lake" pack
+names
+if grep -q byte names; then exit 1; fi
 rm -r proof/.lake
 restore
 matched
@@ -142,6 +175,10 @@ matched
 [ "$(cat proof/.lake/replaced)" = new ]
 [ "$(cat proof/.lake/product)" = joined ]
 [ "$(readlink proof/.lake/link)" = missing ]
+[ "$(readlink proof/.lake/kind)" = file ]
+[ -x proof/.lake/mode ]
+[ "$(cat proof/.lake/byte)" = abc ]
+[ "$(cat "proof/.lake/$lib/B.trace")" = changed ]
 [ ! -e proof/.lake/'deleted file' ]
 [ proof/.lake/unchanged -nt proof/.lake/replaced ]
 [ proof/.lake/unchanged -nt proof/.lake/product ]
@@ -176,9 +213,17 @@ PATH=$PWD/bin:$PATH SIZE=600000000 bash "$lake" pack
 grep -Fxq "key=$KEY" out
 grep -Fxq path=proof-difference out
 : > out
+echo rotated > proof/.lake/byte
 PATH=$PWD/bin:$PATH SIZE=600000001 bash "$lake" pack
 grep -Fxq key=proof-lake-v2-config-a7.2-next out
 grep -Fxq path=proof/.lake out
+python3 - <<'PY'
+import hashlib, json
+index = json.load(open('proof/.lake/whitefoot-anchor.json'))
+assert index['./byte'][1] == hashlib.sha256(b'rotated\n').hexdigest()
+assert './whitefoot-anchor.json' not in index
+PY
+rm proof/.lake/whitefoot-anchor.json
 
 # A failed traversal can still produce a valid empty archive.
 printf '%s\n' '#!/bin/sh' 'case "$*" in *-cnewer*) exit 1 ;; esac' 'exec /usr/bin/find "$@"' > bin/find
@@ -195,6 +240,36 @@ chmod +x bin/zstd
 if PATH=$PWD/bin:$PATH bash "$lake" pack; then exit 1; fi
 [ -s proof-difference/files.tar.zst ]
 [ ! -s out ]
+rm bin/zstd
+
+# Conversion compares every file and checks a real unpack before saving.
+rm -r proof/.lake proof-difference
+cp -Rp whole proof/.lake
+bash "$lake" record
+KEY=fast-proof-v3-config-on-a1.1-tree-converted
+touch -t 200001010000 proof/.lake/unchanged
+echo changed > "proof/.lake/$lib/A.trace"
+bash "$lake" convert > log
+grep -Fq 'Only time differs: files=1, bytes=5' log
+names
+grep -Fxq "./$ir/A.setup.json" names
+if grep -q unchanged names; then exit 1; fi
+rm -r proof/.lake
+cp -Rp whole proof/.lake
+bash "$lake" verify
+echo wrong > proof/.lake/unchanged
+if bash "$lake" verify; then exit 1; fi
+
+# A check on an older anchor keeps all writes, including identical ones.
+rm -r proof/.lake proof-difference whole/whitefoot-anchor.json
+KEY=$ANCHOR
+restore
+matched
+echo same > proof/.lake/unchanged
+KEY=fast-proof-v3-config-on-a1.1-tree-legacy
+bash "$lake" pack
+names
+grep -Fxq ./unchanged names
 
 rm -r proof/.lake proof-difference
 KEY=fast-proof-v3-config-work
