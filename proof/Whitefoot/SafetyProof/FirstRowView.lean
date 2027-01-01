@@ -70,6 +70,15 @@ end Copies
 
 /-! ## The view of one member -/
 
+/-- The store in the names of the activation that reached a member. -/
+theorem viewedStore {s : Store} {own : ActId} {w : MemberAt}
+    (acts : w.base ∈ s.acts ∧ ∀ n, w.home own n ∈ s.acts)
+    (held : ∀ r v, s.root? r = some v → ∀ n, .binding own n ∈ v.rootsNamed → w.home own n = own) :
+    NamedAs (w.exchange own) (MemberAt.Sound (w.exchange own) (w.inBase own)) s (s.renamed (w.exchange own)) :=
+  Store.named (fun _ _ same => swapOwner_injective _ _ same)
+    (fun r => viewNames_live (xs := [(own, w)]) (fun x mem => by cases List.mem_singleton.mp mem; exact acts) r)
+    fun r v there => w.sound_of own id (held r v there)
+
 /-- The rows of a member and of the activation that reached it, from a store
 and from its reading in the names of that activation. Only this member's own
 bindings are exchanged, so its siblings need not be apart from it. -/
@@ -85,9 +94,7 @@ theorem viewedRows {s : Store} {own : ActId} {w : MemberAt} {R : StrandReach} {r
   inj := fun _ _ same => swapOwner_injective _ _ same
   owned := fun _ => rfl
   plain := plain
-  seen := Store.named (fun _ _ same => swapOwner_injective _ _ same)
-    (fun r => viewNames_live (xs := [(own, w)]) (fun x mem => by cases List.mem_singleton.mp mem; exact acts) r)
-    fun r v there => w.sound_of own id (held r v there)
+  seen := viewedStore acts held
   along := w.row_along own (w.reads own id) along
 
 /-! ## The walk of the source's row -/
