@@ -556,12 +556,18 @@ def paired (first second : Capture × Int) (again : Bool) : State (within { cell
      .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
      .through "rs" [.index "zero"] (.value "three") "xs1"]).applyAll
     (if again then [.through "rt" [.index "zero"] (.value "nine") "xs2"] else [])
+def readBack : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
 def stays (first second : Capture × Int) : Bool :=
-  let held : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
-  derived (paired first second false) held && derived (paired first second true) held
+  derived (paired first second false) readBack && derived (paired first second true) readBack
 def turns (first second : Capture × Int) : Bool :=
-  let held : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
-  derived (paired first second false) held && (paired first second true).WellFormed && !derived (paired first second true) held
+  derived (paired first second false) readBack && (paired first second true).WellFormed &&
+    !derived (paired first second true) readBack
+
+-- Separate the first write's read-back from preservation by the second.
+#guard (paired (.page "zero", 4) (.page "one", 4) false).WellFormed
+#guard derived (paired (.page "zero", 4) (.page "one", 4) false) readBack
+#guard derived (paired (.segment "zero", 4) (.segment "one", 4) false) readBack
+#guard derived (paired (.all, 9) (.all, 9) false) readBack
 #guard stays (.page "zero", 4) (.page "one", 4)
 #guard stays (.segment "zero", 4) (.segment "one", 4)
 #guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)

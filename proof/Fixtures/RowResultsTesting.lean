@@ -42,17 +42,22 @@ def entry (reqs : List Stated) : State σ :=
 
 def readOne : List (Act σ) :=
   [.lit "i" (.int 64 false 1) (.owned Ty.u64), .read "one" "v" [.index "i"], .lit "zero" (.float 64 0) (.owned f64)]
+/-- Bind the value node as a local before asking a source relation about it.
+The read map resolves variable names through the roots of the state. -/
+def localValue (x : String) : Act σ := .declare x x x (x ++ " version")
+
 def isTrue (x : String) (holds : String := "True") : Rel := .isV (n x) false holds
 
 /-! ## One row -/
 
 /-- `let one = v[1]; let made = fge(one, 0.0);`. -/
 def made (reqs : List Stated) : State σ :=
-  (entry reqs).applyAll (readOne ++ [.row "made" "fge" ["one", "zero"] (.owned Ty.bool)])
+  (entry reqs).applyAll (readOne ++ [.row "made" "fge" ["one", "zero"] (.owned Ty.bool), localValue "made"])
 
 #guard derived (made [all 1 4 (atLeast (elem "v" (n "k")))]) (isTrue "made")
 -- Without the clause, where the element lies outside its range, where it is of
 -- another window, and where it says the other.
+#guard (made []).WellFormed && derived (made []) (.truth2 .bor (isTrue "made") (isTrue "made" "False"))
 #guard !derived (made []) (isTrue "made")
 #guard !derived (made [all 2 4 (atLeast (elem "v" (n "k")))]) (isTrue "made")
 #guard !derived (made [all 1 4 (atLeast (elem "w" (n "k")))]) (isTrue "made")
@@ -71,7 +76,7 @@ nothing of. What the clause said of the old result holds still [STATE-3]. -/
 def changed : State σ :=
   (made [all 1 4 (atLeast (elem "v" (n "k")))]).applyAll
     [.read "new" "w" [.index "i"], .write "v" [.index "i"] (.value "new") "v1", .read "again" "v" [.index "i"],
-     .row "after" "fge" ["again", "zero"] (.owned Ty.bool)]
+     .row "after" "fge" ["again", "zero"] (.owned Ty.bool), localValue "after"]
 #guard derived changed (isTrue "made")
 #guard !derived changed (isTrue "after")
 /-- A write of another element leaves the element, so the result is the old
@@ -79,14 +84,14 @@ one. -/
 def beside : State σ :=
   (made [all 1 4 (atLeast (elem "v" (n "k")))]).applyAll
     [.read "new" "w" [.index "i"], .lit "j" (.int 64 false 2) (.owned Ty.u64), .write "v" [.index "j"] (.value "new") "v1",
-     .read "again" "v" [.index "i"], .row "after" "fge" ["again", "zero"] (.owned Ty.bool)]
+     .read "again" "v" [.index "i"], .row "after" "fge" ["again", "zero"] (.owned Ty.bool), localValue "after"]
 #guard derived beside (isTrue "after")
 
 /-! ## An operand that a row computed -/
 
 /-- `let size = fabs(one); let made = fge(size, 0.0);`. -/
 def nested (reqs : List Stated) : State σ :=
-  (entry reqs).applyAll (readOne ++ [.row "size" "fabs" ["one"] (.owned f64), .row "made" "fge" ["size", "zero"] (.owned Ty.bool)])
+  (entry reqs).applyAll (readOne ++ [.row "size" "fabs" ["one"] (.owned f64), .row "made" "fge" ["size", "zero"] (.owned Ty.bool), localValue "made"])
 def sizeOf (x : String) : Term := rowOf "fabs" [elem x (n "k")]
 #guard derived (nested [all 1 4 (atLeast (sizeOf "v"))]) (isTrue "made")
 #guard !derived (nested []) (isTrue "made")
@@ -103,7 +108,7 @@ makes. -/
 def small : Rel := .cmp .le (elem "a" (n "k")) (number 4)
 def first (reqs : List Stated) (more : List (Act σ) := []) : State σ :=
   (entry (all 0 1 small [atLeast (elem "v" (n "k"))] :: reqs)).applyAll
-    ([.lit "i" (.int 64 false 0) (.owned Ty.u64), .read "x" "a" [.index "i"]] ++ more)
+    ([.lit "i" (.int 64 false 0) (.owned Ty.u64), .read "x" "a" [.index "i"], localValue "x"] ++ more)
 def goal : Rel := .cmp .le (n "x") (number 4)
 def between : Stated := all 0 1 (atLeast (elem "v" (n "k"))) [atLeast (elem "w" (n "k"))]
 #guard derived (first [all 0 1 (atLeast (elem "v" (n "k")))]) goal
@@ -111,7 +116,7 @@ def between : Stated := all 0 1 (atLeast (elem "v" (n "k"))) [atLeast (elem "w" 
 #guard !derived (first [all 0 1 (atLeast (elem "w" (n "k")))]) goal
 #guard !derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))]) goal
 -- Where the obligation reads `v[0]` itself, the first round has the clause in between.
-#guard derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))] [.read "y" "v" [.index "i"]])
+#guard derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))] [.read "y" "v" [.index "i"], localValue "y"])
   (.truth2 .band goal (atLeast (n "y")))
 
 /-! ## A result of an operand read again
@@ -133,8 +138,8 @@ def start : State σ := (stateAtEntry σ
   [.lit "k" (.int 16 false 7) (.owned u16), .read "vh" "h" [], .read "vz" "z" [], .form "rp" "p" [] (.ref (.one pairT)) none,
    .read "x" "p" [.field "tail"]]
 def twice (r : String) (first last : List String) (between : State σ → State σ) : State σ :=
-  (between (start.applyAll [.row "first" r first (.owned u16)])).applyAll
-    [.read "y" "p" [.field "tail"], .row "last" r last (.owned u16)]
+  (between (start.applyAll [.row "first" r first (.owned u16), localValue "first"])).applyAll
+    [.read "y" "p" [.field "tail"], .row "last" r last (.owned u16), localValue "last"]
 def put (field v : String) (st : State σ) : State σ := st.applyAll [.write "p" [.field field] (.value v) "p1"]
 /-- A call that writes the field of `p`, through a reference to `p`. -/
 def called (field : String) (st : State σ) : State σ :=

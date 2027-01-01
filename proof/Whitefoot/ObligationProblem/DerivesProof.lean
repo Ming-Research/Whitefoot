@@ -305,6 +305,52 @@ theorem means_stated (hL : StateLaws σ) {m : ReadMap} {s body : Stated} {avoid 
     exact means_owed hL hf hg hs hst (fun u h =>
       ⟨hu u h, fun y hy => List.mem_append.2 (Or.inr (List.mem_filterMap.2 ⟨u, h, hy⟩))⟩)
 
+private theorem input_some {α β : Type} {f : α → Option β} :
+    ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys → ∀ x ∈ xs, ∃ y, f x = some y
+  | [], _, _, _, h => by cases h
+  | a :: xs, _, h, x, hx => by
+    rw [List.mapM_cons] at h
+    obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨ys, hy, _⟩ := Option.bind_eq_some_iff.1 h
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨b, hb⟩
+    · exact input_some hy x hx
+
+private def TypedNames (t : State σ) (v : SValuation) (xs : List String) : Prop :=
+  ∀ x ∈ xs, ∀ n, t.node? x = some n → (∃ sv, n.kind = .val sv) →
+    ∃ w, contentValue (evalAll σ v t) x = some w ∧ σ.typed w n.ty = true
+
+private theorem typedOperands_sound {t : State σ} {v : SValuation} (hw : t.WellFormed = true) :
+    ∀ (ns : List (SNode σ)), ns ⊆ t.nodes → ∀ {xs}, TypedNames t v xs → TypedNames t v (typedOperands ns xs)
+  | [], _, _, h => h
+  | n :: ns, sub, xs, h => by
+    have hn := sub List.mem_cons_self
+    have ih := fun {ys} (hy : TypedNames t v ys) =>
+      typedOperands_sound hw ns (fun _ hm => sub (List.mem_cons_of_mem _ hm)) hy
+    rw [typedOperands]
+    split
+    · next r args hk =>
+      apply ih
+      split
+      · next hx =>
+        obtain ⟨w, hw', _⟩ := h n.name (by simpa using hx) n (node?_of_mem (wf_parts hw).1 hn) ⟨_, hk⟩
+        have hc := Growing.val_content hw hn hk (Growing.contentValue_some hw')
+        unfold nodeContent at hc
+        rw [hk] at hc
+        obtain ⟨_, he, _⟩ := Option.map_eq_some_iff.1 hc
+        obtain ⟨_, ha, _⟩ := Option.bind_eq_some_iff.1 he
+        intro x hmem m hm hv
+        rcases List.mem_append.1 (List.mem_eraseDups.1 hmem) with hi | hi
+        · obtain ⟨u, hu⟩ := input_some ha x hi
+          obtain ⟨hc', ty, ht, ht'⟩ := operandValue_some hu
+          have ht0 : t.tyOf x = some m.ty := by unfold State.tyOf; rw [hm]; rfl
+          rw [ht0] at ht
+          cases ht
+          exact ⟨u, hc', ht'⟩
+        · exact h x hi m hm hv
+      · exact h
+    · exact ih h
+
 /-- A clause derived in a state, from premises and clauses that hold with their
 reads defined, holds in each frame the state describes in which those do and
 each read is available or a count. -/
@@ -439,7 +485,8 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   have hform : ∀ s ∈ hs ++ ps ++ [g], StatedShaped s := fun s hs => statedShaped_of (List.all_eq_true.1 hshape s hs)
   have hgm : g ∈ hs ++ ps ++ [g] := List.mem_append_right _ (List.mem_singleton.2 rfl)
   refine (means_stated laws (hform g hgm) hg' (hagree g g' [] (hsub g hgm) hg')).2
-    (derivesValues_sound laws hder hwt hch hfacts (constantsInStore_stores hfold rfl rfl) htyped' hmade (fun p' hp' => ?_)
+    (derivesValues_sound laws hder hwt hch hfacts (constantsInStore_stores hfold rfl rfl)
+      (typedOperands_sound hwt t.nodes (fun _ h => h) htyped') hmade (fun p' hp' => ?_)
       fun s' hs1 => ?_)
   · obtain ⟨p, hp, hpp⟩ := mapM_mem hps' p' hp'
     have hpm : p ∈ hs ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_right _ hp)

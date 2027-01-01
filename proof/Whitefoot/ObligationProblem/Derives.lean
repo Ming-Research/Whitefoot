@@ -68,6 +68,16 @@ def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
     if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
 
+/-- A computed value has content only if each operand had its type.
+Nodes precede their operands, so one pass also reaches nested applications. -/
+def typedOperands : List (SNode σ) → List String → List String
+  | [], known => known
+  | n :: ns, known =>
+    match n.kind with
+    | .val (.row _ args) =>
+      typedOperands ns (if known.contains n.name then (args ++ known).eraseDups else known)
+    | _ => typedOperands ns known
+
 /-- Whether a clause, under clauses that hold with their reads defined and
 premises, is derived in a state: the state is formed, no read is of a name in
 scope that a constant has too, each read of the clauses has a value there, and
@@ -79,7 +89,7 @@ def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
     (hs ++ ps ++ [g]).all statedShapedB &&
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
         g.checkedValues σ m [] with
-    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
+    | some hs', some ps', some g' => derivesValues t (typedOperands t.nodes (mappedTyped st t m us)) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
 
 /-! ## Reads through a reference parameter

@@ -9,14 +9,13 @@ made twice or in one arm of an `if`, the window is a field or an element of its
 root, and an index stands between the two windows of a row. The specification's
 WIN-1 and WIN-2 say which slot each part of a window is, OP-17's records which
 parts a row writes, and STATE-3 and STATE-4 that every other place stays.
-`limit` marks an obligation that follows and is not derived.
 -/
 
 namespace GrownFactsTesting
 
 open Kernel RelProbe StateProbe
 open DerivedObligations (le lt ge at_)
-open DerivedObligationsTesting (eq lo hi all derived limit)
+open DerivedObligationsTesting (eq lo hi all derived)
 open StateCounter.CallValues (records paramsOf)
 open StateCounter.CallPremisesTesting (formals ops recordRow)
 open StateCounter.HeaderChanges (ringTy slotsTy)
@@ -33,6 +32,8 @@ def windows (ring : Bool) : StateSetting :=
   let kind : HeaderFactsTesting.Windows.Kind := if ring then .ring else .plain
   { HeaderFactsTesting.Windows.setting kind (HeaderFactsTesting.Windows.readsOf kind) with
     toRelSetting := rel ring
+    -- A plain window selects its offset directly. The ring reads head and capacity.
+    rangeCells := if ring then none else some StateCounter.arrayCells
     theoryContra := ObligationProblem.contra (rel ring)
     theorySup := ObligationProblem.sup (rel ring)
     partSteps := fun (t : T) => match t with
@@ -180,13 +181,15 @@ def pushed : State (windows false) := push "rr" before
 #guard derived pushed (is (len (row "j")) 4)
 #guard derived pushed (filled (row "j") (len (row "j")) 7)
 -- The window's own elements stay, and nothing is said of the one placed last.
-#guard derived before (filled (row "i") (n "n") 5) && derived pushed (filled (row "i") (n "n") 5)
+#guard derived before (filled (row "i") (n "n") 5)
+#guard derived pushed (filled (row "i") (n "n") 5)
 #guard !derived pushed (filled (row "i") (len (row "i")) 5)
 #guard !derived pushed (filled (row "i") (n "n") 7)
 -- `take_back` removes the last element, so the others alone stay.
 def popped : State (windows false) := step before "take_back" "pop" [("w", "rr")] []
   [eq (.add (len (deref "w")) (lit 1)) (.entry (len (deref "w")))]
-#guard popped.WellFormed && derived popped (filled (row "i") (len (row "i")) 5) && derived popped (filled (row "j") (len (row "j")) 7)
+#guard popped.WellFormed && derived popped (filled (row "i") (len (row "i")) 5)
+#guard derived popped (filled (row "j") (len (row "j")) 7)
 #guard !derived popped (filled (row "i") (n "n") 5)
 
 end Element

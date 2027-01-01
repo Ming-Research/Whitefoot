@@ -1104,7 +1104,7 @@ def conditionalCalls (m : Nat) (entry : St) (ordered : Bool) : St :=
 the preserved high field cannot supply a bound on the low field. -/
 def unorderedCalls : St := conditionalCalls 2 (rangeEntry [Elements.every hi 5]) false
 
-#guard derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
+#guard unorderedCalls.WellFormed && derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #guard derived unorderedCalls (Elements.every hi 5)
 #guard !derived unorderedCalls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived unorderedCalls (Elements.every lo 5)
@@ -1113,7 +1113,7 @@ def unorderedCalls : St := conditionalCalls 2 (rangeEntry [Elements.every hi 5])
 must participate on the paths that took either call. -/
 def unboundedWrites : St := conditionalCalls 2 (ranged 0) false
 
-#guard !derived unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard unboundedWrites.WellFormed && !derived unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived unboundedWrites (Elements.every lo 5)
 
 def calls : St := conditionalCalls 2 (ranged 0) true
