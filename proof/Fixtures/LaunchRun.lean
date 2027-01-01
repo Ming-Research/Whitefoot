@@ -1609,6 +1609,9 @@ example {bound : List (String × Owned)}
 example : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.kind ≠ .join st.id :=
   MemberEntry.guardNoJoin run L stable
 
+example : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.strand ≠ st.id :=
+  MemberEntry.guardOther run L stable
+
 end
 
 example
