@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Headers.Binder
+public import Whitefoot.DescribeProof.SlotNames
 public import Whitefoot.HeaderBatches
 public import Whitefoot.SiteSeparation
 public import Whitefoot.SiteRuns
@@ -1606,6 +1607,84 @@ theorem enteredPlacements {code : Started SiteCode} {env : Env} {ms : Nat → Ma
 
 #print axioms enteredPlacements
 
+private theorem batchFromReads {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered (soloCode (R.code src).base.params source fn site.outer) →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    (b.place n.root).bind b.store.get? = some (.owned (.int 64 false lower)) →
+    (b.place (hiddenName "upper" site.first)).bind b.store.get? = some (.owned (.int 64 false upper)) →
+    ((alone h).formedIn (siteActs s acts) [] = true →
+      ∀ u, SitePoint row alive (siteActs s acts) b out u →
+      ∀ r ∈ (siteActs s acts).roots, ∀ d, b.place r.1 = some d →
+        ∃ l ≤ j, (ms l).store.rootExists d.root = true) →
+    SymCode.into c pt = .header e acts (alone h) ∧
+    (∀ pi, posInfo fn site.first = some pi → n.root = loopBinder pi.stmt site.first) ∧
+    (∀ lo hi saved owner, g.point.caller = some (.launch (some (lo,hi)) saved owner) →
+      CountedRange derive (siteActs s acts) b h n lo hi) ∧
+    (∀ child key, MemberLaunch (R.started src start received) env ms p j st g es cs q child key →
+      FreshPlacement (siteActs s acts) b (.binding (child,0) n.root)) ∧
+    SymCode.nextInputs c pt = [] ∧
+    ∃ initial u, SiteSteps.siteAt c derive pt = some initial ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      ∀ (child : StrandId) (key : MemberKey)
+        (birth : MemberLaunch (R.started src start received) env ms p j st g es cs q child key),
+        BirthValues witness src start received run birth →
+        let z := lower + key.index
+        let w := launchedValue u b child n z
+        (ms (j+1)).store.root? (.binding (child,0) n.root) = some (.owned (.int 64 false z)) ∧
+        SitePoint row alive initial (launchedAt b child n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+        KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes := by
+  intro source c derive pt reads launch before rules outer s a b look point edge lo hi history
+  have ordered : SymCode.Ordered c := by
+    simp only [c, soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact (SoloTable.enter_ordered (src := source) (fn := fn.name) (m := .iteration site.first)
+      outer trivial).2
+  obtain ⟨_, _, _, _, table, _⟩ := launchedHeader L atSite loop found lookup
+  obtain ⟨into, steps, formed⟩ := privateFormation (h := h) launch before ordered look table counter
+  have member : fn ∈ source.fns := List.mem_of_find?_eq_some found
+  have named : SourceEdges.Batch acts :=
+    (SiteEdges.site_named (R.code src).base.params source fn).table
+      (pt, .header e acts h) (DescribeProof.RootTypes.lookup_mem lookup) (e, acts) List.mem_cons_self
+  obtain ⟨_, entered, _, _⟩ := point.acts rules edge
+  obtain ⟨same, upperName⟩ := binderRead reads member lookup counter steps named entered
+  have range : CountedRange derive (siteActs s acts) b h n lower upper := by
+    refine siteRange reads member lookup counter rules derive point edge formed ?_ ?_
+    · rw [Option.bind_assoc]
+      exact same.trans lo
+    · rw [siteUpper lookup counter, upperName, Option.bind_some]
+      exact hi
+  have past := history formed _ entered
+  refine ⟨into, fun _ pos => countedRoot (siteCounts lookup) counter pos, ?_,
+    fun _ _ birth => freshFromHistory run birth past,
+    batchHeader (witness := witness) (run := run) L atSite loop found lookup caller rules ordered
+      s a b look point edge range past⟩
+  · intro l u xs owner eq
+    rw [caller] at eq
+    cases eq
+    exact range
+
 /-- Enter an independent iteration using the outer order and the physical
 guard history. Formation supplies the parameter roots even for empty ranges. -/
 theorem placedBatch {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
@@ -1670,39 +1749,19 @@ theorem placedBatch {R : Reader} {src : SourceProgram} {start : EntryStart} {rec
         KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes := by
   intro source c derive pt reads launch before rules outer s a b look point edge i parent here
     changed stable store placed t earlier entry ordinary empty
-  have ordered : SymCode.Ordered c := by
-    simp only [c, soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
-    exact (SoloTable.enter_ordered (src := source) (fn := fn.name) (m := .iteration site.first)
-      outer trivial).2
-  obtain ⟨_, _, _, _, table, _⟩ := launchedHeader L atSite loop found lookup
-  obtain ⟨into, steps, formed⟩ := privateFormation (h := h) launch before ordered look table counter
-  have past := enteredPlacements inputs run L atSite loop found lookup counter caller here changed stable
-    rules point edge formed store earlier entry ordinary empty
   obtain ⟨_, lo, hi, _, _, saved⟩ :=
     guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable
-  have member : fn ∈ source.fns := List.mem_of_find?_eq_some found
-  have named : SourceEdges.Batch acts :=
-    (SiteEdges.site_named (R.code src).base.params source fn).table
-      (pt, .header e acts h) (DescribeProof.RootTypes.lookup_mem lookup) (e, acts) List.mem_cons_self
-  obtain ⟨_, entered, _, _⟩ := point.acts rules edge
-  obtain ⟨same, upperName⟩ := binderRead reads member lookup counter steps named entered
-  have range : CountedRange derive (siteActs s acts) b h n lower upper := by
-    refine siteRange reads member lookup counter rules derive point edge formed ?_ ?_
-    · rw [Option.bind_assoc, same, placed _ List.mem_cons_self, Option.bind_some, store]
-      exact lo
-    · rw [siteUpper lookup counter, upperName, Option.bind_some,
-        placed _ (List.mem_cons_of_mem _ List.mem_cons_self), Option.bind_some, store]
-      exact hi
-  refine ⟨?_, into, fun _ pos => countedRoot (siteCounts lookup) counter pos, ?_,
-    fun _ _ birth => freshFromHistory run birth past,
-    batchHeader (witness := witness) (run := run) L atSite loop found lookup caller rules ordered
-      s a b look point edge range past⟩
+  refine ⟨?_, batchFromReads (witness := witness) (run := run) L atSite loop found lookup caller counter
+    reads launch before rules outer s a b look point edge ?_ ?_ ?_⟩
   · rw [store]
     exact saved
-  · intro l u xs owner eq
-    rw [caller] at eq
-    cases eq
-    exact range
+  · rw [placed _ List.mem_cons_self, Option.bind_some, store]
+    exact lo
+  · rw [placed _ (List.mem_cons_of_mem _ List.mem_cons_self), Option.bind_some, store]
+    exact hi
+  · intro formed _ _
+    exact enteredPlacements inputs run L atSite loop found lookup counter caller here changed stable
+      rules point edge formed store earlier entry ordinary empty
 
 #print axioms placedBatch
 
@@ -1783,9 +1842,7 @@ theorem launchWord {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
   rw [siteBinding history x plain, kept, read]
   rfl
 
-/-- Freshness at the launch store, whose binding names may differ from
-the physical guard store. Only missing foreign bindings need a source. -/
-theorem launchFresh {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+private theorem launchPast {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
     {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
     (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
@@ -1803,9 +1860,8 @@ theorem launchFresh {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
       b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
       act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
       ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
-    ∀ name, FreshPlacement s b (.binding (y,0) name) := by
-  intro binder
-  apply freshFromHistory run L
+    ∀ r ∈ s.roots, ∀ d, b.place r.1 = some d →
+      ∃ l ≤ j, (ms l).store.rootExists d.root = true := by
   intro r mem d placed
   by_cases live : (ms j).store.rootExists d.root = true
   · exact ⟨j, Nat.le_refl _, live⟩
@@ -1847,7 +1903,127 @@ theorem launchFresh {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
       exact ⟨l, bound, List.contains_iff_mem.mpr active⟩
   | _ => exact ⟨j, Nat.le_refl _, rfl⟩
 
+/-- Freshness at the launch store, whose binding names may differ from
+the physical guard store. Only missing foreign bindings need a source. -/
+theorem launchFresh {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (history : Machine SourcePt → Ledger)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    {h : HeaderInfo} (rules : SiteRules src) (point : SitePoint row alive s b prior v)
+    (formed : h.formedIn s [] = true)
+    (store : b.store = siteLaunchStore code env (ms j) g history)
+    {t : Nat} (earlier : t ≤ j) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ name, FreshPlacement s b (.binding (y,0) name) := by
+  intro binder
+  apply freshFromHistory run L
+  exact launchPast inputs run L history rules point formed store earlier entry ordinary empty
+
 #print axioms launchWord
 #print axioms launchFresh
+
+/-- Recover the counted batch in the launch namespace. The starter may
+have read its arguments before other strands changed unrelated words. -/
+theorem siteBatch {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered (soloCode (R.code src).base.params source fn site.outer) →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    ∀ (i : Fin j) (parent : Strand SourcePt),
+    (ms i.val).strand? st.id = some parent → parent ≠ st →
+    (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) →
+    ∀ history : Machine SourcePt → Ledger,
+    b.store = siteLaunchStore (R.started src start received) env (ms j) g history →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first], b.place x = some (Place.binding g.act x)) →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let place := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached place) = (ms j).store.get? place) →
+    ∀ t ≤ j, b.entry = (ms t).store →
+    (∀ r ∈ (siteActs s acts).roots, (siteActs s acts).formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name) →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, (siteActs s acts).formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) →
+    (∀ x v, (x,v) ∈ refs → (ms i.val).store.get?
+      (parent.reached (Place.binding (homeIn inside g.act x) x)) = some v) ∧
+    SymCode.into c pt = .header e acts (alone h) ∧
+    (∀ pi, posInfo fn site.first = some pi → n.root = loopBinder pi.stmt site.first) ∧
+    (∀ lo hi saved owner, g.point.caller = some (.launch (some (lo,hi)) saved owner) →
+      CountedRange derive (siteActs s acts) b h n lo hi) ∧
+    (∀ child key, MemberLaunch (R.started src start received) env ms p j st g es cs q child key →
+      FreshPlacement (siteActs s acts) b (.binding (child,0) n.root)) ∧
+    SymCode.nextInputs c pt = [] ∧
+    ∃ initial u, SiteSteps.siteAt c derive pt = some initial ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      ∀ (child : StrandId) (key : MemberKey)
+        (birth : MemberLaunch (R.started src start received) env ms p j st g es cs q child key),
+        BirthValues witness src start received run birth →
+        let z := lower + key.index
+        let w := launchedValue u b child n z
+        (ms (j+1)).store.root? (.binding (child,0) n.root) = some (.owned (.int 64 false z)) ∧
+        SitePoint row alive initial (launchedAt b child n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+        KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes := by
+  intro source c derive pt reads launch before rules outer s a b look point edge i parent here
+    changed stable history store placed kept t earlier entry ordinary empty
+  obtain ⟨_, lo, hi, _, _, saved⟩ :=
+    guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable
+  obtain ⟨pi, pos, _⟩ := launchedHeader L atSite loop found lookup
+  have owner : g.point.inside = inside := by simp [SourcePt.inside, caller]
+  have transfer : ∀ x ∈ [n.root, hiddenName "upper" site.first], ∀ z,
+      (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x)) =
+        some (.owned (.int 64 false z)) →
+      (b.place x).bind b.store.get? = some (.owned (.int 64 false z)) := by
+    intro x mem z read
+    have plain : openingKey g.act (.binding g.act x) = false := by
+      rcases List.mem_cons.mp mem with rfl | last
+      · rw [countedRoot (siteCounts lookup) counter pos]
+        simp [openingKey, loopBinder, binder_unopened]
+      · obtain rfl := List.mem_singleton.mp last
+        simp [openingKey, hiddenName, binder_unopened]
+    rw [placed x mem, Option.bind_some, store]
+    have same := kept x mem
+    dsimp only at same
+    rw [← owner] at read same
+    exact launchWord history plain read same.symm
+  exact ⟨saved, batchFromReads (witness := witness) (run := run) L atSite loop found lookup caller counter
+    reads launch before rules outer s a b look point edge
+    (transfer _ List.mem_cons_self _ lo)
+    (transfer _ (List.mem_cons_of_mem _ List.mem_cons_self) _ hi)
+    (fun formed _ entered => launchPast inputs run L history rules entered formed store earlier entry ordinary empty)⟩
+
+#print axioms siteBatch
 
 end Kernel.MemberEntry
