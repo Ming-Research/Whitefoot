@@ -8,7 +8,7 @@ import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
 import all Init.Data.String.Defs
-public import Whitefoot.ThirdCaseStatements
+public import Whitefoot.ThirdCaseProof.Bodies
 
 @[expose] public section
 
@@ -123,6 +123,16 @@ and process function as the calls of main. -/
 theorem linkedCalls :
     (sym linked).owedCalls.map (fun (_, _, i) => i.callee) =
       ["box_slots_new#0", "place_back#1", "total", exitFn.name] := by
+  decide +kernel
+
+/-- Match the linked call sites, including the nested loop body, to the
+ownership events in source order. The same view map checks their rows. -/
+theorem callSites :
+    (sym linked).owedCalls.map (fun (p, _, i) => (p.fn, p.pos, i.callee)) =
+      ([([0] : SPos), [1, 0, 0], [3], [4]].zip
+        ((mainBody false).nodes.flatMap fun n => n.evs.filterMap fun e =>
+          e.callee?.map viewMap.name)).map (fun pair => ("main", pair)) ∧
+    ((mainBody false).nodes.flatMap fun n => n.evs.filterMap Ev.callee?) = [2, 3, 1, 4] := by
   decide +kernel
 
 end Kernel.HeapCase
