@@ -364,7 +364,7 @@ theorem next_aligned {b : Binding} {next : SPos} (ok : atNext b next = true)
   obtain rfl := Option.some.inj (strand.symm.trans atT)
   obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans atH)
   have eq := pos.symm.trans atP
-  subst p
+  rw [← eq]
   refine ⟨rfl, ?_⟩
   intro r i n hit
   cases i with
@@ -391,5 +391,29 @@ theorem binding_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : B
   obtain rfl := Option.some.inj (step.symm.trans (binding_step found))
   exact ⟨_, segment, store, next_aligned ready result out⟩
 
+theorem checked_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : Binding}
+    (found : binding i = some b) (ok : nextCheck b = true)
+    (D : SPt → Prop) (alive : String → Prop) (e : Entered source) :
+    ∃ (f : SourceFn) (site : SourceSite) (st : SiteState source), source.fn? "main" = some f ∧ LaunchRun.siteIn source = some site ∧
+      CoversUnder _ st (arrival source b) (inputs source b st) ∧
+      StepAt (running b) SharedOffsets.env b.strand "main" [.value b.q b.frame.point.pos]
+        secondCaseParams f [.iteration site.first] (siteJudge secondCaseParams source f [.iteration site.first])
+        D [] alive b.frame.act e (fun w z => z.arrival.store = w.store)
+        b.before ⟨SPt.of b.frame.point, arrival source b, fun v => v = inputs source b st, []⟩ := by
+  unfold nextCheck at ok
+  cases fn : source.fn? "main" with
+  | none => simp [fn] at ok
+  | some f =>
+    cases launch : LaunchRun.siteIn source with
+    | none => simp [fn, launch] at ok
+    | some site =>
+      cases frame : rowFrame? b.after (.strand b.strand) with
+      | none => simp [fn, launch, frame] at ok
+      | some g =>
+        simp [fn, launch, frame] at ok
+        obtain ⟨st, _, cover, step⟩ := binding_at laws found f site g.point.pos D alive e ok.1 ok.2
+        exact ⟨f, site, st, rfl, rfl, cover, step⟩
+
+#print axioms checked_at
 #print axioms binding_at
 end MemberBinding
