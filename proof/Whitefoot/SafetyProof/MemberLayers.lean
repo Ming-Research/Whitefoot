@@ -941,6 +941,41 @@ theorem counterRows {σ τ : StateSetting} (prm : RowParams) (left : SourceState
 
 #print axioms counterRows
 
+/-- Loop entry, empty-body return, jumps and invariant rows use only source control. -/
+theorem controlRows {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn) (pt : SourcePt) {s : Tree}
+    (atRow : stmtAt fn.body pt.pos = some s)
+    (control : (s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+      ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+      (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0))
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf prm left src fn pt) :
+    ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at atRow control
+  have quiet : partMove? (scopeAt fn pos) s.stmt = none ∧ testKind? s.stmt = none ∧
+      listStage? prm src fn.name s.stmt ph = none := by
+    rcases control with ⟨kind, _⟩ | ⟨kind | kind, _⟩ | ⟨kind, _⟩ <;>
+      simp [partMove?, endedOwners, rowExprs, testKind?, valueForm?, listStage?, kind]
+  have early : (leavePhase 0 ≤ ph) = False := by
+    rcases control with ⟨_, rfl | rfl⟩ | ⟨_, rfl | rfl⟩ | ⟨_, rfl⟩ <;> exact eq_false (by decide)
+  simp only [symEdgesOf, atRow, quiet.1, quiet.2.2] at mem ⊢
+  simp only [stmtEdges, early, quiet.2.1, Option.getD_none, ↓reduceIte] at mem ⊢
+  rcases control with ⟨kind, rfl | rfl⟩ | ⟨kind | kind, rfl | rfl⟩ | ⟨kind, rfl⟩
+  all_goals simp only [kind] at mem ⊢
+  all_goals first
+    | exact plainEdge _ mem
+    | (cases loop : enclosingLoop fn.body pos (labelOf s.stmt.kids) with
+       | none => rw [loop] at mem; cases mem
+       | some q =>
+         rw [loop] at mem
+         first
+           | exact plainEdge _ mem
+           | (by_cases counted : ((stmtAt fn.body q).map (·.stmt.prod) == some "for_stmt") = true <;>
+               simp only [counted, ↓reduceIte] at mem ⊢ <;> exact plainEdge _ mem))
+
+#print axioms controlRows
+
 /-- Transfer reachability using only non-exit edges at the listed source points. -/
 theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
     (src : Source) (fn : SourceFn)
