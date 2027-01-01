@@ -48,13 +48,13 @@ theorem offset_told {a : Tree} {o : SiteOffset} (is : x.offsetOf p entry a = som
     exact .binding r y found .read (fun no => by cases no) (sub _ (offset_listed is atom m)) rfl
 
 /-- Each offset that the reading gives a step of the place is told. -/
-def StepsTold (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
+def StepsTold (W : Store → Prop) (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
     (now : String → Option TargetPlace) (L : List (FootAccess SitePlace)) (entry : Bool) (t : Tree) : Prop :=
   ∀ s ∈ t.kids.drop 1, ∀ a o, Offset s a → x.offsetOf p entry a = some o →
     ∀ d s', Names act [o] d → ToldBy W N O x p act now L ⟨false, d, s'⟩
 
 theorem steps_told {t : Tree} (place : PlaceShape t) (sub : ∀ u ∈ visits x p n entry t.kids, u ∈ L)
-    (none_ : ¬ AnyWrite L) : StepsTold N O x p act now L entry t := by
+    (none_ : ¬ AnyWrite L) : StepsTold W N O x p act now L entry t := by
   intro s mem a o offset is
   have by_ : Evaluates s a := by
     cases offset with
@@ -100,7 +100,7 @@ theorem place_seen {Q : Type} {s : Store} {t : Tree} {target : Option TargetPlac
     (read : x.readFrom p t target entry = some r) (agree : PlaceWalk.PlaceAgrees x.toFnReads p t)
     (unkeyed : ∀ y b es keys, through? x.f p t = some y →
       s.get? (N (Place.binding act y)) = some (.range b es keys) → b.keyed = false)
-    (steps : StepsTold N O x p act now L entry t) (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat}
+    (steps : StepsTold W N O x p act now L entry t) (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat}
     {k : KeyedPlace → Row Q}
     (go : PlaceWalk.Goes (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k)) :
     ∃ kp ps, Seen (fun d => s.get? (N d)) (withPlace x.prm x.src act (scopeAt x.f p) fuel t k) ps (k kp) ∧
@@ -315,7 +315,7 @@ structure Given (I : Store → Prop) (N : Place → Place) (x : MemberCtx) (p : 
 
 theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {target : Option TargetPlace}
     {r : ResolvedPlace} (given : Given I N x p act entry now) (read : x.readFrom p t target entry = some r)
-    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold N O x p act now L entry t)
+    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold W N O x p act now L entry t)
     (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat} {k : Held → Row Q}
     (next : ∀ h, Follows I N V (ToldBy W N O x p act now L) (k h) s R) :
     Follows I N V (ToldBy W N O x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by

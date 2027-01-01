@@ -614,7 +614,7 @@ theorem StmtTells.return_row (h : StmtTells Q I N V P prm src act f.body pt.fn p
     | exact .every ((es _ List.mem_cons_self).object _ (by assumption))
     | with_reducible refine (es _ List.mem_cons_self).value _ _ fun _ _ => ?_
     | with_reducible refine exprs_then es fun _ _ => ?_
-    | with_reducible refine held_then (slots_told fun i => h.own _ (.listed i)) h.keep fun _ _ => ?_
+    | refine held_then (slots_told fun i => h.own _ (.listed i)) h.keep fun _ _ => ?_
     | rowStep h
 
 set_option maxHeartbeats 8000000 in
