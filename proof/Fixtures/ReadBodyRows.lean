@@ -438,7 +438,14 @@ private def partStatements : List (String × String) :=
     ("a call assigned", "set h = same(p: move q.left);")].flatMap (fun (what, body) =>
       [(what ++ " in a branch", inBranch body), (what ++ " in a loop", inLoop body)]) ++
   [("a delivery", "fn f(p: Two, h: Shared<u64>, a: u64) -> result: unit pure { " ++
-      "let v = if a < 1_u64 { give move p.left; } else { give move h; } return unit; }"),
+      "let v = if a < 1_u64 { let r = move h; give move p.left; } else { let r = move p; give move h; } return unit; }"),
+   ("a test in a branch", "nocopy struct Key { n: u64; } struct Locked { left: Key; right: Shared<u64>; } " ++
+      "fn open(k: Key) -> result: Bool pure { return k.n < 1_u64; } " ++
+      "fn f(p: Locked, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; " ++
+      "if open(k: move q.left) { let y = 1_u64; } } else { let r = move p; } return unit; }"),
+   ("a propagation in a branch", "struct Mix { left: Result<Shared<u64>, u64>; right: Shared<u64>; } " ++
+      "fn f(p: Mix, a: u64) -> result: Result<u64, u64> pure { if a < 1_u64 { let q = move p; " ++
+      "let w = propagate move q.left; } else { let r = move p; } return Result::Ok(value: a); }"),
    ("a match", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
       "fn f(p: Mix) -> result: unit pure { match move p.left { None() => { } Some(v: w) => { let y = 1_u64; } } return unit; }"),
    ("a match in a branch", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
