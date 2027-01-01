@@ -289,7 +289,7 @@ open Kernel
 
 theorem index_read (b : Binding) :
     SiteEdges.ReadsMachine (arrival source b) b.before b.frame b.q :=
-  ⟨memberBinding b.frame b.q, rfl, rfl⟩
+  SiteEdges.ReadsMachine.of_lookup (loc := memberBinding b.frame b.q) rfl rfl rfl
 
 /-- The accumulated target and its temporary have one symbolic value.
 Only the actual uses of a binding can justify reading it as an offset. -/

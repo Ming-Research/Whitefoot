@@ -57,6 +57,16 @@ def ReadsMachine (a : ArrivalAt (siteStateSetting src)) (u : Machine SourcePt) (
     (r : String) : Prop :=
   ∃ p, a.place r = some p ∧ a.store.get? p = u.store.get? (memberBinding g r)
 
+/-- Apply a comparison at the actual temporary only after identifying
+both lookups. A redirected cell need not satisfy the second equation. -/
+theorem ReadsMachine.of_lookup {a : ArrivalAt (siteStateSetting src)} {u : Machine SourcePt}
+    {g : Frame SourcePt} {r : String} {loc : Place}
+    (logical : a.place r = some loc) (physical : memberBinding g r = loc)
+    (agree : a.store.get? loc = u.store.get? loc) : ReadsMachine a u g r :=
+  ⟨loc, logical, by rw [physical]; exact agree⟩
+
+#print axioms ReadsMachine.of_lookup
+
 /-- **What the machine observes of a binding is the content of the value the
 judgment names there.** -/
 theorem observed_value (G : RunGround prm src f ms derive D row alive base bound)
