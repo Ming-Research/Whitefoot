@@ -4,6 +4,8 @@ import all Init.Data.String.TakeDrop
 import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
+import all Init.ShareCommon
+import all Whitefoot.LayoutSearch
 import all Init.Data.Int.Repr
 import all Init.Data.String.Search
 import all Init.Data.Repr
@@ -75,13 +77,17 @@ private theorem normalWalk :
     let mut names : List Lean.Name := []
     for _ in [:80] do
       let .ok y := Lean.Kernel.whnf env (← Lean.getLCtx) x | break
+      if let .proj name _ base := y.getAppFn then
+        names := name :: names
+        x := base
+        continue
       let .const name _ := y.getAppFn | break
       if name == ``Bool.true then break
       names := name :: names
       let some (.recInfo info) := env.find? name | break
       let some major := y.getAppArgs[info.getMajorIdx]? | break
       x := major
-    if !names.isEmpty then Lean.throwError "reduction stopped at {names}"
+    if !names.isEmpty then Lean.throwError (toString names)
     goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 end HeapCase

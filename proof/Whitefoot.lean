@@ -422,6 +422,7 @@ public import Whitefoot.ThirdCaseExecution
 public import Whitefoot.ThirdCaseChecks
 public import Whitefoot.ThirdCaseBodies
 public import Whitefoot.ThirdCaseStatements
+public import Whitefoot.ThirdCaseProof.Caller
 public import Whitefoot.ThirdCaseProof.Construction
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes
