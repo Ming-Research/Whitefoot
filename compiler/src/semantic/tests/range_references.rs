@@ -1205,7 +1205,7 @@ fn direct_page_element_bound_dies_after_take_back() {
 #[test]
 fn direct_segment_elements_retain_borrowed_place_identity() {
     use crate::semantic::model::{CheckedExpression, CheckedSetTarget, CheckedStatement};
-    use crate::semantic::places::{PlaceMap, PlaceRoot, UnprovedSeparations, places_overlap};
+    use crate::semantic::places::{PlaceMap, UnprovedSeparations, places_overlap};
     let source =
         br#"fn inspect_runs(runs: &Segments<u64>, slot: u64) -> result: u64 writes(runs) contract {
   requires 1_u64 < runs^.len;
@@ -1251,10 +1251,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(elements.len(), 3);
         let resolved = elements
             .iter()
-            .map(|place| {
-                places.resolve(PlaceRoot::Binding(place.root.binding), &place.place_path())[0]
-                    .clone()
-            })
+            .map(|place| places.resolve(place.root.root, &place.place_path())[0].clone())
             .collect::<Vec<_>>();
         assert_eq!(
             resolved[0].clone().term_identity(),
@@ -1266,7 +1263,7 @@ fn main() -> status: std::process::ExitStatus pure {
             &resolved[2]
         ));
         let run = &elements[0].root;
-        let whole = places.resolve(PlaceRoot::Binding(run.binding), &run.place_path());
+        let whole = places.resolve(run.root, &run.place_path());
         assert!(places_overlap(
             &UnprovedSeparations,
             &resolved[0],
@@ -1282,10 +1279,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 _ => None,
             })
             .expect("direct set target");
-        let written = places.resolve(
-            PlaceRoot::Binding(target.root.binding),
-            &target.place_path(),
-        );
+        let written = places.resolve(target.root.root, &target.place_path());
         assert_eq!(
             written[0].clone().term_identity(),
             resolved[1].clone().term_identity()

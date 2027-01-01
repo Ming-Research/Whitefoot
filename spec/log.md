@@ -30,6 +30,11 @@ bundle main, every own named entry and the selected unnamed function.
 A single owned input or no argument describes what invocation supplies.
 Returning ExitStatus makes the program state its exit code explicitly.
 Source calls keep the ordinary function rules.
+## 2026-12-31 Select nested ranges and compare borrowed offsets at calls
+
+Rules: changed OP-4, EFF-5
+
+Summary: The owner chose option 1 of direct-reslice in #2114: a range step may directly select from the run a preceding range step selected, with each step checked against its own base length under REF-4. Segment and all formations keep their existing rules. The owner chose option 2 of field-move-argument-overlap in #2114: offset and endpoint reads from either kind of argument participate in the same cross-argument comparison, and a field move still consumes the whole owner under WIN-3.
 ## 2026-12-31 Preserve reads beside a write through an unknown path
 
 Rules: changed STATE-3, STATE-5

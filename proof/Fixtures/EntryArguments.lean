@@ -1,4 +1,6 @@
 import Fixtures.OwnershipCases
+import Fixtures.ComparedCalls
+import Whitefoot.StateRows
 import Fixtures.FragmentRelations
 import Whitefoot.Safety
 import Whitefoot.TypeProof.Segments
@@ -32,8 +34,10 @@ def ran (L : Lowered) (s : EntryStart) : Machine Pt := runTo L 100 (startWith L 
 def lent (x : String) : Place := ⟨.binding ([], 0) x, []⟩
 
 /-- The arguments that pass parameter `r` a reference to `q`: the parameter's
-and the binding that keeps what it was passed. -/
-def passes (r : String) (q : Place) : List (String × Held) := [(r, .ref q), (entryName r, .ref q)]
+and the binding that keeps what it was passed. Later value parameters
+precede the saved reference. -/
+def passes (r : String) (q : Place) (values : List (String × Held) := []) : List (String × Held) :=
+  (r, .ref q) :: (values ++ [(entryName r, .ref q)])
 
 /-- `s` with its reference argument selecting `q`. -/
 def aimedAt (q : Place) (s : EntryStart) : EntryStart := { s with args := passes "r" q }
@@ -574,7 +578,8 @@ example : lentFrozen.Formed ∧ ¬ EntryStackRoots lentFrozen := by
 the steps before the first position. -/
 private def intervalWriter : Lowered :=
   { prog := [{
-      params := [("r", "Slots<u64>", .ref)], row := [rowWrites "r"],
+      params := [("r", "Slots<u64>", .ref), ("lo", "u64", .own), ("hi", "u64", .own)],
+      row := [rowWrites "r"],
       nodes := [nd [retStatus 0] []] }] }
 
 example : staticSteps [.range "lo" "hi"] = [] := rfl
@@ -582,12 +587,32 @@ example : staticSteps [.range "lo" "hi"] = [] := rfl
 /-- The root of the first object, which is frozen. -/
 private abbrev frozenWindow : Place := ⟨.frozen ([], 0), []⟩
 
+private def endpoints (hi : Int) : List (String × Held) :=
+  [("lo", .owned (.int 64 false 0)), ("hi", .owned (.int 64 false hi))]
+
 /-- The caller keeps the handle of a frozen window with one filled slot and
 lends the window itself. -/
-private def lentWindow : EntryStart :=
-  { args := passes "r" frozenWindow
+private def lentWindowAt (hi : Int) : EntryStart :=
+  { args := passes "r" frozenWindow (endpoints hi)
     caller := [("keep", .handle ([], 0))]
     objects := [{ object "Slots<u64>" 1 (slotsOf (u 1) (u 2)) with kind := .frozen }] }
+
+private abbrev lentWindow := lentWindowAt 0
+
+private def intervalParams : List (String × T × Bool) :=
+  (intervalWriter.prog.getD 0 {}).params.map fun (x, t, mode) => (x, t, mode == .ref)
+
+/-- The earlier order still allows lookup by name but fails reception. -/
+example : ¬ Receives intervalParams (passes "r" frozenWindow ++ endpoints 0) := by
+  unfold Receives
+  decide +kernel
+
+/-- Both endpoint choices bind all three formals before the saved reference. -/
+theorem lentWindowReceives (hi : Int) :
+    Receives intervalParams (lentWindowAt hi).args ∧
+    (lentWindowAt hi).args.map Prod.fst = (intervalWriter.prog.getD 0 {}).boundNames ∧
+    entriesPaired (intervalWriter.prog.getD 0 {}) (lentWindowAt hi).args = true :=
+  ⟨⟨rfl, rfl⟩, rfl, rfl⟩
 
 example : lentWindow.Formed := formed_of_check (by decide +kernel)
 
@@ -610,12 +635,78 @@ example : FrozenKept (intervalWriter.prog.getD 0 {}) lentWindow := by
     simpa using here
   · cases mem
 
+/-- Compare the two readings of the same write on the borrowed window.
+Only the upper endpoint changes in the positive control. -/
+private def intervalWrite : Entry :=
+  { cat := .writes, root := "r", steps := [.range "lo" "hi"] }
+
+private def intervalRegion : RowRegion := { path := [], selection := .interval "lo" "hi" }
+
+private def intervalBoundary : Boundary T Unit :=
+  ⟨[⟨"r", .ref, "Slots<u64>"⟩, ⟨"lo", .owned, "u64"⟩, ⟨"hi", .owned, "u64"⟩],
+    [], [intervalWrite], false, [], [], false, false⟩
+
+private def intervalBody : BodyView T :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+    vertices := 3, succ := fun i => if i == 0 then [2] else [],
+    contributes := fun i => if i == 0 then
+      [⟨true, ⟨.refParam "r", [.range "lo" "hi"]⟩⟩] else [] }
+
+private def endpoint (start : EntryStart) (x : String) : Option Int :=
+  match start.args.lookup x with
+  | some (.owned (.int 64 false z)) => some z
+  | _ => none
+
+private def intervalSetting := ComparedCalls.windows [] [(intervalWrite.root, intervalRegion)]
+
+private def lentParts (hi : Int) : List ObservedPart :=
+  let start := lentWindowAt hi
+  let store := (startWith intervalWriter start).store
+  let contents := (start.args.lookup intervalWrite.root).bind (captureContents store)
+  intervalRegion.parts intervalSetting (endpoint start) ComparedCalls.window contents false
+
+/-- Test row coverage before any store update. Coverage by itself gives no
+permission to mutate a frozen object. -/
+private def coversAttempt (start : EntryStart) (a : Access) : Bool :=
+  let store := (startWith intervalWriter start).store
+  a.kind == .write && (start.args.lookup intervalWrite.root).any fun h =>
+    (intervalRegion.places intervalSetting (endpoint start) ComparedCalls.window h
+      (captureContents store h)).any fun ps => ps.any fun p => p.covers a.place
+
+private def slotWrite (p : Place) (n : Nat) : Access :=
+  { kind := .write, place := p.below [Layout.slots, n] }
+
+/-- A different caller lends writable storage of the same shape. Its row
+covers slot zero only there, even when the two slots hold equal values. -/
+private def writableWindow : EntryStart :=
+  { args := passes "r" (lent "w") (endpoints 1)
+    caller := [("w", slotsOf (u 1) (u 2))] }
+
+theorem attemptedSlot :
+    coversAttempt lentWindow (slotWrite frozenWindow 0) = false ∧
+    coversAttempt (lentWindowAt 1) (slotWrite frozenWindow 0) = true ∧
+    coversAttempt writableWindow (slotWrite (lent "w") 0) = true ∧
+    coversAttempt writableWindow (slotWrite (lent "w") 1) = false ∧
+    coversAttempt writableWindow (slotWrite frozenWindow 0) = false := by
+  decide +kernel
+
+theorem lentWindowComparison :
+    (eff2Check [] intervalBoundary intervalBody).isNone = true ∧
+    writtenAs intervalRegion intervalWrite.steps = true ∧
+    (intervalWriter.prog.getD 0 {}).row.any ((ComparedCalls.answers false).sameEntry intervalWrite) = true ∧
+    (startWrites (intervalWriter.prog.getD 0 {}) lentWindow).contains frozenWindow = true ∧
+    (lentParts 0).length = 1 ∧
+    (lentParts 0).all (fun part => part.support && part.typed) = true ∧
+    (lentParts 1).filter (fun part => !part.support) =
+      [{ path := [Layout.slots, 0], value := some (u 5), typed := true }] := by
+  decide +kernel
+
 /-- The strict entry condition fails at this start for every typing of its
 roots: the kept steps select the frozen window even where the interval is
-empty and the states observe its support alone (`EntryRanges.rangeParts`). A
+empty and the states observe its support alone (`lentWindowComparison`). A
 frame for this entry needs evidence that does not pass through
 `EntryArguments`. -/
-example (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
+theorem lentWindowStrict (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
     (intervalWriter.prog.getD 0 {}) lentWindow.act lentWindow.args := by
   intro h
   have written : (writeEntryPlaces (startWith intervalWriter lentWindow).store

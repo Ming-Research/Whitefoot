@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 
+use super::super::number::Num;
 use super::graph::Def;
 use super::types::{Named, Types};
 use super::values::{Node, Step, ValueId};
@@ -98,8 +99,40 @@ impl State<'_> {
         self.reference_measure(content, measure)
     }
 
-    /// The value a read of a place gives where the place is a run reference's
-    /// own measure, `r^.len`.
+    /// The length of the slice in the last step of this prefix [REF-4].
+    /// Its endpoints have already been evaluated at the use, and the range
+    /// step owes both formation obligations before the length is used.
+    pub(super) fn sliced_measure(
+        &mut self,
+        place: IrPlaceId,
+        keep: usize,
+        measure: CheckedMeasure,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        if measure != CheckedMeasure::Length {
+            return Ok(None);
+        }
+        let Some(IrStep::Range { start, end }) = keep
+            .checked_sub(1)
+            .and_then(|last| {
+                self.form
+                    .analysis
+                    .places
+                    .get(place.index())?
+                    .steps
+                    .get(last)
+            })
+            .copied()
+        else {
+            return Ok(None);
+        };
+        let start = self.class(start)?;
+        let end = self.class(end)?;
+        self.sum(&[(end, Num::ONE), (start, Num::from(-1))], &Num::ZERO)
+            .map(Some)
+    }
+
+    /// The value of a run's length, captured by a holder or given by a
+    /// directly selected slice.
     pub(super) fn referent_measure_read(
         &mut self,
         point: Point,
@@ -108,11 +141,14 @@ impl State<'_> {
         let Some(ir_place) = self.form.analysis.places.get(place.index()) else {
             return Ok(None);
         };
-        let [IrStep::Referent, IrStep::Measure(measure)] = ir_place.steps.as_slice() else {
+        let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() else {
             return Ok(None);
         };
-        let measure = *measure;
-        self.referent_measure(point, place, 1, measure)
+        let (measure, keep) = (*measure, prefix.len());
+        if let Some(value) = self.sliced_measure(place, keep, measure)? {
+            return Ok(Some(value));
+        }
+        self.referent_measure(point, place, keep, measure)
     }
 
     /// The one value class a reference has, whichever value carries it: a

@@ -76,40 +76,40 @@ fn demo() -> out: unit pure {
 }
 ```
 
-## 区间的两端要证明 `lo <= hi <= 长度`
+## 区间端点和相对下标
 
-`&x[lo..hi]` 形成时，编译器要证出 `lo <= hi` 和 `hi <= x.len`。区间的 `len` 就是 `hi - lo`。两个方向各有一个被拒的例子。
+`&v[lo..hi]` 要证明 `lo <= hi <= v.len`。可以直接借用 `&v[lo..hi][i]`、读取 `v[lo..hi][i]` 或取 `v[lo..hi].len`。长度是 `hi - lo`，它也限制内层下标和再切片的端点。
 
-能过：
+能过：内层选出原数组的第 3、4 号元素。
 
 ```whitefoot
-fn demo() -> out: unit pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[1_u64..4_u64];
-  let n = view^.len;
-  return unit;
+fn select(v: &Array<u64, 8>) -> result: u64 reads(v) {
+  let part = &v^[2_u64..6_u64][1_u64..3_u64];
+  return part^[0_u64];
 }
 ```
 
-被拒：上端 5 超过长度 4。
+被拒：上端超过数组长度。
 
 ```whitefoot reject REF-4
-fn demo() -> out: unit pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[1_u64..5_u64];
-  let n = view^.len;
-  return unit;
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[1_u64..5_u64].len;
 }
 ```
 
 被拒：两端倒过来。
 
 ```whitefoot reject REF-4
-fn demo() -> out: unit pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[3_u64..2_u64];
-  let n = view^.len;
-  return unit;
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[3_u64..2_u64].len;
+}
+```
+
+被拒：下标 2 等于外层区间的长度。
+
+```whitefoot reject OP-4
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[1_u64..3_u64][2_u64];
 }
 ```
 

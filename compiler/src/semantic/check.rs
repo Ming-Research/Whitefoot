@@ -513,6 +513,8 @@ enum AccessRole {
     Selected,
     /// Storage read while evaluating one of its offsets or other operands.
     Operand,
+    /// The length a segment or page selection captures during formation.
+    FormationLength,
     /// The bytes the key of a map subscript names, which evaluating the
     /// subscript reads [OP-4, SHARE-2].
     KeyBytes,

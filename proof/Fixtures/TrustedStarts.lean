@@ -1560,4 +1560,21 @@ private def popsAbove (n : Nat) : Option (List String) :=
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
 
+/-- Even an empty selection requires the declared base and a value
+in the constant table of the very code used by the trusted start. -/
+theorem emptyConstant {R : Reader} {src : SourceProgram} {env : Env}
+    {permits : HostPermits} {start : EntryStart} (trusted : R.TrustedBase permits src env start)
+    {b : Body R.BodyTy} (first : (R.bodies src)[0]? = some b)
+    {x name : String} {t : R.BodyTy} {base : RunBase} {ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params)
+    (arg : (x, Held.range base [] ks) ∈ start.args) (root : base.root = .constant name) :
+    let table := (R.bodies src).constants (Code.consts (R.code src))
+    ∃ ct ot, StartTyped (R.cells src) (some b) table start ct ot ∧
+      RowEdit.selectionTyped (R.cells src) (startStore table start)
+        (startRootTy table ct ot) t (.elems base []) = true ∧
+      ∃ u v, (name, u, v) ∈ table ∧ startRootTy table ct ot base.root = some u := by
+  obtain ⟨ct, ot, typed, _⟩ := trusted.entry.2.typed
+  rw [first] at typed
+  exact ⟨ct, ot, typed, typed.declared_range param arg, typed.constant_range param arg root⟩
+
 end TrustedStarts

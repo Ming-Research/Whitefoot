@@ -5,6 +5,7 @@ public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.ViewBounds
 public import Whitefoot.ReadProgram.CellLaws
 public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.ChapterSettingProof.OwnTypes
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
@@ -30,6 +31,7 @@ see a proof of race freedom over all executions. -/
 
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof
+open Kernel.PrefixInduction.StatementHistory
 
 /-- No struct of a read program declares a variant [GRAM-4]: its own are read
 from their records, and a list of results is a struct of fields alone. -/
@@ -216,15 +218,7 @@ theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
     CreationTypesAt (Machine.start i.code : Event) H ∧
     FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
   obtain ⟨b, _, first, _, _, modes, _⟩ := s.process
-  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
-  obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
-  rw [first] at typed
-  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
-    EntryCreationTypes.canonical objects
-  have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
-  exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
-    HandleOrigin.initial_frozen (c := i.code) agree typed types held i.base.frozen,
-    (i.real d).creationLists last initial.cells agree typed types held i.base.frozen rows⟩
+  exact initial.initialCreations first modes i.base.frozen flag agree last rows
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
@@ -328,6 +322,10 @@ def AtCut (P : (Nat → Event) → Nat → Prop) : Prop :=
     CallProof.MemberEndpoint i.code i.env (R.judges i.src) (i.view d) (ms p) →
     ∀ before last, CallProof.TraceCut (ms p) before last → P ms p
 
+def AtMemberCut (P : (Nat → Event) → Nat → Prop) : Prop :=
+  i.AtCut d fun ms p => MemberPrefixesMatch →
+    MemberPast i.code i.env (R.judges i.src) (i.view d) (ms p) → P ms p
+
 /-- Negative control for unrenamed member reads. -/
 abbrev rawStore (m : Event) := m.store
 
@@ -343,11 +341,11 @@ structure Members : Prop where
   mixed : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) (i.invocationCall d))
   other : letI := R.bodyTypes i.src;
-          i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+          i.AtMemberCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   calls : letI := R.bodyTypes i.src;
-          i.AtCut d (CallProof.CallLocal (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+          i.AtMemberCut d (CallProof.CallLocal (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   copies : letI := R.bodyTypes i.src;
-    ∀ call, i.AtCut d (CallProof.CopyLocal call (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+    ∀ call, i.AtMemberCut d (CallProof.CopyLocal call (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   reserved : i.AtCut d (CallProof.ReservedCells i.code i.env)
   joint : i.AtCut d fun ms p => ∀ j st g xs cs next y k,
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
@@ -359,7 +357,14 @@ structure Members : Prop where
     stepAt i.code i.env m src = some n → ¬ Before i.code i.env NoneTaken n →
     ∀ D, ReadAtLaunches i.code i.env (CallProof.physical i.code (R.views i.src) (launchDenotes (i.view d))) n D →
       RowsKeptBy (FrozenBorrow.Order.Supported i.code i.env (viewsAt i.code (R.views i.src) n) D n) i.code i.env n
-  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
+  taken : ∃ D : CellDomain,
+    TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
+      (Earlier i.code i.env (R.judges i.src) (i.view d) D) ∧
+    ∀ u m src, Reaches i.code i.env (Machine.start i.code) u → stepAt i.code i.env u src = some m →
+      Before i.code i.env (Finished i.code i.env (R.judges i.src) (i.view d)) m →
+      Before i.code i.env (Earlier i.code i.env (R.judges i.src) (i.view d) D) m →
+      Finished i.code i.env (R.judges i.src) (i.view d) m → PrefixRoom.Cut i.env m →
+      Supplement i.code i.env (R.judges i.src) (i.view d) D m
 
 /-- The checked source row belongs to the very pair used for progress.
 At an empty return the two views must agree on the end marker. -/
@@ -443,10 +448,17 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
   have rules := h.rules s.basis s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
     (orderedHistory (sites.orderedSites s.grounds) rules run none).1
-  have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
-      Finished i.code i.env (R.judges i.src) (i.view d) m := by
+  obtain ⟨D, taken, supply⟩ := b.taken
+  have history (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
+      Finished i.code i.env (R.judges i.src) (i.view d) m ∧
+      Earlier i.code i.env (R.judges i.src) (i.view d) D m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
-    exact fullHistory sites s.grounds rules b.taken ex
+    refine fullHistoryWith sites s.grounds rules taken (fun ne => (ne rfl).elim) ?_ ex
+    intro u z src prev edge before earlier done cover layers _ cut
+    exact memberFacts sites s.grounds prev edge before done cover layers
+      (supply u z src prev edge before earlier done cut) cut
+  have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :=
+    (history m reach).1
   have callee : CalleeRows.Inputs i.code (R.typing i.src) :=
     ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
   have tokens : ∀ f ∈ i.code.code.base.source.fns, FnNamesOf CallProof.InputOperands.Unplaced f :=
@@ -539,7 +551,13 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
       apart := s.grounds.apart
       spared := s.grounds.words
       launchCells := b.cells
-      members := fun ms p run endpoint before last cut =>
+      prior := by
+        intro ms p _ _ _ _ _
+        refine ⟨D, ?_⟩
+        intro u v src reach edge _
+        have cut : PrefixRoom.Cut i.env u := ⟨PrefixRoom.live edge, PrefixRoom.room reach edge⟩
+        exact ⟨(all u reach).order, fun ne => ⟨cut, (history u reach).2 ne cut⟩⟩
+      members := fun ms p run endpoint before last cut compare past =>
         let inputs := b.row ms p run endpoint before last cut
         have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
           CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
@@ -562,8 +580,8 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
                     (s.stays (fun m reach => (all m reach).order.1) run pos)),
             fun t lt => CallProof.HandBackPrivate.source callee run inputs.refs lt (s.endsAt ms t)⟩,
           b.states ms p run endpoint before last cut,
-          b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
-          b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
+          b.other ms p run endpoint before last cut compare past, b.calls ms p run endpoint before last cut compare past,
+          b.copies true ms p run endpoint before last cut compare past, b.copies false ms p run endpoint before last cut compare past,
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut,
           CallProof.callReturnsInside callee run laid s.paths fun t _ => s.endsAt ms t⟩
       places := s.places
@@ -775,13 +793,20 @@ theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
 
 #print axioms Input.EntryLayout.initial
 
+/-- The ordered prefix and the full execution share this initial machine. -/
+theorem Input.EntryLayout.history {R : Reader} {i : Input R} {d : Reading R}
+    (layout : i.EntryLayout) (s : i.Static (i.startReading d))
+    (steps : i.LocalSteps (i.startReading d) i.sourceStore) :
+    i.Local (i.startReading d) i.sourceStore :=
+  ⟨steps, layout.initial (d := d) s⟩
+
 structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   typed : TypedRowsEnd
   ordered : OrderedLaunchParts
   taken : LaunchParts true
   layout : ∀ i : Input R, i.EntryLayout
   static : ∀ i : Input R, i.Static (i.startReading (read i))
-  history : ∀ i : Input R, i.Initial (i.startReading (read i)) → i.Local (i.startReading (read i)) i.sourceStore
+  history : ∀ i : Input R, i.LocalSteps (i.startReading (read i)) i.sourceStore
   formation : ∀ i : Input R, i.Formation (i.startReading (read i))
   effects : ∀ i : Input R, i.Effects (i.startReading (read i))
   members : ∀ i : Input R, i.Members (i.startReading (read i))
@@ -792,7 +817,7 @@ variable {R : Reader} {read : Input R → Reading R}
 
 theorem safetyAt (p : Pieces R read) (i : Input R) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
-  have history := p.history i ((p.layout i).initial (p.static i))
+  have history := (p.layout i).history (d := read i) (p.static i) (p.history i)
   have chapters := Input.chapters (p.static i) history (p.formation i)
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
   exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress HolderOrder.chapterTwelveRaceFree

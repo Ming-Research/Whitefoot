@@ -1,7 +1,9 @@
 module
 
 public import Whitefoot.SafetyProof.OwnReadStore
+public import Whitefoot.CreationTypes
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryOccurrences
 public import Whitefoot.EntryWritePlaces
 public import Whitefoot.FrozenBorrow
 public import Whitefoot.SafetyProof.History
@@ -581,6 +583,30 @@ theorem initialReading {i : Input R} {d : Reading R} {b : Body R.BodyTy}
 
 #print axioms initialReading
 
+theorem Initial.initialCreations {i : Input R} {d : Reading R} (initial : i.Initial d)
+    {b : Body R.BodyTy} (first : (R.bodies i.src)[0]? = some b)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (safe : HandleOrigin.FrozenContents i.start)
+    {table : TypeTable} {number : R.BodyTy → Nat} {valid : R.BodyTy → Prop} {decision : R.BodyTy}
+    (flag : ∀ e u, (R.cells i.src).object e = some u → (R.cells i.src).handle e = true)
+    (agree : HandleTypeAgreement (R.cells i.src) table number valid decision)
+    (last : Event)
+    (rows : ActualCreationFacts i.code i.env last (R.cells i.src) d.nodes (R.bodies i.src)
+      (HandleTypes.Trail (i.real d).run) table number valid) :
+    let H := i.start.creations d.nodes.object
+    HandleTypes.Trail (i.real d).run (Machine.start i.code) H ∧
+    CreationTypesAt (Machine.start i.code : Event) H ∧
+    FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
+  rw [first] at typed
+  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
+    EntryCreationTypes.canonical objects
+  have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
+  exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
+    HandleOrigin.initial_frozen (c := i.code) agree typed types held safe,
+    (i.real d).creationLists last initial.cells agree typed types held safe rows⟩
+
 open InOrder.Numbering
 
 theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
@@ -643,8 +669,7 @@ theorem Simulation.stands {i : Input R} {d : Reading R} {m xs}
     (.initial law (entry.checks sizes m) entry.cells) (.refl m)
   exact ⟨here.counted law, here.live⟩
 
-structure Local (read : Event → Store) : Prop where
-  initial : i.Initial d
+structure LocalSteps (read : Event → Store) : Prop where
   texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source
   once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source
   laws : StateLaws (R.setting i.src)
@@ -683,6 +708,9 @@ structure Local (read : Event → Store) : Prop where
     Ordered m → i.Coverage m xs → i.Answers d read m → i.Rows d m
   launch : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m →
     i.Done d read m xs → Ordered m → LaunchAt i.code i.env (R.judges i.src) (i.view d) m
+
+structure Local (read : Event → Store) : Prop extends i.LocalSteps d read where
+  initial : i.Initial d
 
 variable {i d}
 
