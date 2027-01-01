@@ -141,9 +141,9 @@ theorem runScope (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLa
       have is : isReference fn ((fnPositions fn).length + 1) n = true := by
         unfold boundRefs at binds
         exact (Bool.and_eq_true_iff.mp (List.mem_filter.mp binds).2).2
-      obtain ⟨inputs, traced, _, _, _⟩ := described
+      obtain ⟨inputs, walked, _, _, _⟩ := described
       obtain ⟨st', val, state', _, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-        inputs laws sound accepts.headers (acceptedCodeFormed R src accepts reads) (traced_run traced)
+        inputs laws sound accepts.headers (acceptedCodeFormed R src accepts reads) (traced_run walked.traced)
       let pt : SourcePt := { fn := site.fn, pos := site.first }
       have point : SPt.of f.point = SPt.of pt := by
         obtain ⟨eq, pos, _, phase, call⟩ := RunLaunches.site_point viewed form
