@@ -40,7 +40,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
       b.at_.traced (List.suffix_refl _) name _ b.at_.state u hu raw
     exact auxiliary_standard past.2
   rintro g hg name body row S selected r ver mem d formal ⟨z, listed⟩ p base ks ty parts o e
-    ⟨member, param, t, decl, _, typed⟩ part support _ _ _ pre i j _ path _ slot len _
+    ⟨member, param, t, decl, _, typed⟩ part support _ _ _ pre i j rest path partPath slot len _
   obtain ⟨types, physical, history⟩ := b.auxiliary_at_arguments h covered free so hg name row
     (targets g hg name body row) given cover
   obtain ⟨one, rooted⟩ := b.observation_roots h
@@ -93,12 +93,17 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
     intro u before
     unfold shapeAt
     rw [← ownedAt_suffix]
-    exact atEnd r d (S.formal formal) base ks saved _ (ov_covers_below base u)
-      (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr before⟩)
+    exact shape_of_node_map (atEnd r d (S.formal formal) base ks saved _ (ov_covers_below base u)
+      (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr before⟩))
   obtain ⟨value, shapes⟩ := agree ⟨writer, hw, cat, named⟩ aux use rfl
   have cut : CutPath aux (.ref base ks) aux.path.below (base.below aux.path.below) := ⟨rfl, rfl⟩
   rw [← auxPath]
-  exact ⟨value.below cut (List.prefix_refl _), value.shapes cut (shapes base ks rfl) (List.prefix_refl _)⟩
+  have same := value.below cut (List.prefix_refl _)
+  refine ⟨⟨same, value.shapes cut (fun q pre ne => shape_of_nodes (shapes base ks rfl q pre ne))
+    (List.prefix_refl _)⟩, unmapped_below (cut := aux.path.below) same ?_ ?_⟩
+  · exact fun q pre ne => ordinary_of_nodes (shapes base ks rfl q pre ne)
+  · rw [auxPath, partPath]
+    exact ⟨rest, by simp⟩
 
 theorem observations (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)

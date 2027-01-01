@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Returns.BeforeCall
+public import Whitefoot.DescribeProof.Returns.Shown
 public import Whitefoot.DescribeProof.Returns.ObservationEdits
 
 /-!
@@ -127,8 +128,17 @@ theorem locate_observation
                 subst q
                 exact .inl (List.prefix_refl _)
 
-/-- The contents at a cut suffice for every returned suffix. At an
-earlier stop only the shapes along the path to the cut are needed. -/
+theorem ordinary_of_nodes {a b : Option Owned} {q : Path}
+    (same : FollowsProof.nodeAt a q = FollowsProof.nodeAt b q) :
+    ordinaryNode (a.bind (·.at? q)) = ordinaryNode (b.bind (·.at? q)) := by
+  have project (w : Option Owned) : ordinaryNode (w.map Owned.node) = ordinaryNode w := by
+    cases w with
+    | none => rfl
+    | some w => cases w <;> rfl
+  exact (project _).symm.trans ((congrArg ordinaryNode same).trans (project _))
+
+/-- At an earlier stop the nodes above the cut supply both the shapes
+and the distinction between ordinary and keyed parents. -/
 theorem ObservationAgreement.at_cut {row : List RowEntry} {s : Store} {r : String} {d : FormalReads}
     {p : Place} {ks : List Place} {x : Option Owned} {e : RowEntry}
     (agree : ObservationAgreement row s r d (.ref p ks) x)
@@ -136,18 +146,28 @@ theorem ObservationAgreement.at_cut {row : List RowEntry} {s : Store} {r : Strin
     (member : e ∈ row) (param : e.path.param = d.parameter)
     (seen : RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty o
       (e.path.steps.map RowStep.toStepR)) (mem : part ∈ observePath σ idx o [] ty w false)
-    (extra : MeasureSupportAt σ part [] w e.path.steps → StateProof.CallWrites.Alike x (ownedAt s p) part) :
-    StateProof.CallWrites.Alike x (ownedAt s p) part := by
+    (extra : MeasureSupportAt σ part [] w e.path.steps → StateProof.CallWrites.Alike x (ownedAt s p) part ∧
+      x.all (·.unmapped part.path) = (ownedAt s p).all (·.unmapped part.path)) :
+    StateProof.CallWrites.Alike x (ownedAt s p) part ∧
+      x.all (·.unmapped part.path) = (ownedAt s p).all (·.unmapped part.path) := by
   obtain ⟨value, shapes⟩ := agree tracked e (fun _ _ _ _ => member) param
   have path : CutPath e (.ref p ks) e.path.below (p.below e.path.below) := ⟨rfl, rfl⟩
   have where_ := locate_observation seen mem
   rw [List.nil_append] at where_
   rcases where_ with below | ⟨above, mark, plain⟩ | aux
-  · exact value.alike path (shapes p ks rfl) below
-  · refine ⟨fun y pre _ => value.shapes path (shapes p ks rfl) (List.prefix_refl _) y (pre.trans above),
-      fun _ bad => absurd mark (by simp [bad]), fun _ _ bad => ?_⟩
-    rw [plain] at bad
-    cases bad
+  · refine ⟨value.alike path (fun q pre ne => shape_of_nodes (shapes p ks rfl q pre ne)) below, ?_⟩
+    exact DescribeProof.Returns.unmapped_below (cut := e.path.below)
+      (value.below path (List.prefix_refl _)) (fun q pre ne => ordinary_of_nodes (shapes p ks rfl q pre ne)) below
+  · refine ⟨?_, DescribeProof.Returns.unmapped_of_parents ?_⟩
+    · refine ⟨fun y pre _ => value.shapes path (fun q pre ne => shape_of_nodes (shapes p ks rfl q pre ne))
+        (List.prefix_refl _) y (pre.trans above), fun _ bad => absurd mark (by simp [bad]), fun _ _ bad => ?_⟩
+      rw [plain] at bad
+      cases bad
+    intro q pre ne
+    apply ordinary_of_nodes
+    refine shapes p ks rfl q (pre.trans above) ?_
+    intro eq
+    exact ne (pre.eq_of_length (Nat.le_antisymm pre.length_le (by rw [eq]; exact above.length_le)))
   · exact extra aux
 
 end Kernel.ReferentVersions

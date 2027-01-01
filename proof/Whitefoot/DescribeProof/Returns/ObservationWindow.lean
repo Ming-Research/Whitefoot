@@ -179,7 +179,9 @@ theorem partial_of_support (h : DescribePremises w permits src env start receive
       (∀ q, (r, q) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store → q.covers loc ≠ true) →
       ∀ pre i j rest, e.path.below = pre ++ [i] → part.path = pre ++ (j :: rest) →
       j ≠ Layout.slots → j ≠ Layout.len → j ≠ i →
-      ReadAlong (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) (pre ++ [j])) :
+      ReadAlong (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) (pre ++ [j]) ∧
+      (contentValue (evalAll (R.setting src) v b.state) ver).all (·.unmapped part.path) =
+        (ownedAt b.a1.store base).all (·.unmapped part.path)) :
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   obtain ⟨g, hg, name, body, row, S, selected, lift⟩ := b.observation_start h covered free so given
   have history := lift (before g hg name body row) cover
@@ -191,6 +193,6 @@ theorem partial_of_support (h : DescribePremises w permits src env start receive
   obtain ⟨pre, i, j, rest, cut, path, slot, len, ne⟩ := support.paths
   have along := aux g hg name body row S selected r ver mem d formal listed p base ks ty parts
     o e decl part support loc physical missed pre i j rest cut path slot len ne
-  exact along.alike (by rw [path]; exact ⟨rest, by simp⟩)
+  exact ⟨along.1.alike (by rw [path]; exact ⟨rest, by simp⟩), along.2⟩
 
 end Kernel.DescribeProof.Returns.ObservationCall

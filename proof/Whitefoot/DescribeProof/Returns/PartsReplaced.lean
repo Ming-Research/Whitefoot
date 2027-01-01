@@ -33,6 +33,19 @@ variable {σ : StateSetting} {s t : Store} {q : Place}
 /-- Two stores hold values of the same shape at a place, or neither holds one. -/
 def SameShape (s t : Store) (q : Place) : Prop := (s.get? q).map Held.shape = (t.get? q).map Held.shape
 
+theorem SameShape.ordinary (h : SameShape s t q) :
+    ordinaryNode (ownedAt s q) = ordinaryNode (ownedAt t q) := by
+  have project (x : Option Held) : ordinaryNode (ownedOf x) =
+      (match x.map Held.shape with | some (.map _) => false | _ => true) := by
+    cases x with
+    | none => rfl
+    | some v =>
+      cases v with
+      | owned w => cases w <;> rfl
+      | _ => rfl
+  unfold SameShape at h
+  rw [ownedAt_eq, ownedAt_eq, project, project, h]
+
 private theorem tag_shape (x : Option Held) : (ownedOf x).bind Owned.tag? =
     match x.map Held.shape with
     | some (.agg _ t _) => some t
@@ -336,7 +349,8 @@ private theorem shown_typed (laws : StateLaws σ) {c : Held} {idx : String → O
       ∃ b, ownedAt t u.1 = some b ∧ σ.typed b u.2 = true)
     (sel : Selecting σ idx o ty)
     (before : ∀ x ∈ observePath σ idx o [] ty (captureContents s c) (isRange c), x.typed = true) :
-    ∀ x ∈ observePath σ idx o [] ty (captureContents t c) (isRange c), x.typed = true := by
+    ∀ x ∈ observePath σ idx o [] ty (captureContents t c) (isRange c),
+      (captureContents t c).all (·.unmapped x.path) = true ∧ x.typed = true := by
   obtain ⟨w, content, there⟩ := there
   cases c with
   | owned x => exact nomatch (show (none : Option Owned) = some w from content)
@@ -344,18 +358,26 @@ private theorem shown_typed (laws : StateLaws σ) {c : Held} {idx : String → O
     obtain ⟨w', at_, typed⟩ := still (z, ty) (List.mem_singleton.2 rfl) w content (typed_of_typedHeld there)
     have now : captureContents t (.ref z ks) = some w' := at_
     rw [now]
-    exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) fun e => nomatch e
+    intro y hy
+    refine ⟨OrdinaryParents.whole laws _ w' o [] ty w' rfl (by simp [Owned.at?]) typed y hy, ?_⟩
+    exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) (fun e => nomatch e) y hy
   | range b es ks =>
     obtain ⟨_, _, el, he, each⟩ := there
-    refine run_typed laws _ he (a := projectRange s es) (b := projectRange t es) ?_ (fun i hi => ?_) sel before
-    · rw [projectRange_count, projectRange_count]
-    · rw [projectRange_count] at hi
+    have elems : ∀ i < (projectRange t es).partCount,
+        ∃ x, (projectRange t es).at? [i] = some x ∧ σ.typed x el = true := by
+      intro i hi
+      rw [projectRange_count] at hi
       rw [projectRange_get, List.getElem?_eq_getElem hi, Option.bind_some]
       obtain ⟨x, at_, typed⟩ := each es[i] (List.getElem_mem hi)
       refine still (es[i], el) (List.mem_flatMap.2 ⟨el, ?_, List.mem_map.2 ⟨_, List.getElem_mem hi, rfl⟩⟩) x at_
         (typed_of_typedHeld typed)
       rw [he]
       exact List.mem_singleton.2 rfl
+    intro y hy
+    exact ⟨OrdinaryParents.projected laws _ (o := o) he (b := projectRange t es) elems
+        (by simp [projectRange]) y hy,
+      run_typed laws _ he (a := projectRange s es) (b := projectRange t es)
+        (by rw [projectRange_count, projectRange_count]) elems sel before y hy⟩
 
 /-- An observed part is alike in two stores that agree at the places it reads. -/
 private theorem alike_of_same {c : Held} {part : ObservedPart} {z : Place} (hz : placeOf c part.path = some z)
@@ -428,10 +450,15 @@ theorem formal_typed (laws : StateLaws σ) {d : FormalReads} {c : Held} {entry :
   unfold RootTyped at before ⊢
   rw [hd] at before ⊢
   dsimp only at before ⊢
-  obtain ⟨c₁, ty₁, cap₁, hty₁, before⟩ := before
+  obtain ⟨c₁, ty₁, cap₁, hty₁, _, before⟩ := before
   obtain rfl := Option.some.inj (cap.symm.trans cap₁)
   obtain rfl := Option.some.inj (hty.symm.trans hty₁)
-  refine ⟨c, ty, cap', hty, fun y hy => ?_⟩
+  refine ⟨c, ty, cap', hty, ?_⟩
+  suffices all : ∀ y ∈ observed st d (a'.inputs d) a'.entry ty (captureContents a'.store c),
+      (captureContents a'.store c).all (·.unmapped y.path) = true ∧ y.typed = true from
+    ⟨ordinaryParents_iff.mpr fun ps mem y hy => (all y (List.mem_flatten.mpr ⟨ps, mem, hy⟩)).1,
+      fun y hy => (all y hy).2⟩
+  intro y hy
   rw [inputs, same.1] at hy
   unfold observed observedEach at hy before
   obtain ⟨ps, hps, hy⟩ := List.mem_flatten.1 hy
@@ -496,8 +523,37 @@ theorem formal_typed (laws : StateLaws σ) {d : FormalReads} {c : Held} {entry :
               rw [content_placeOf a.store hz, content_placeOf a'.store hz] at old
               exact old.symm.trans
                 ((new.beside z fun x hx => Bool.eq_false_iff.2 fun e => hit ⟨x, hx, e⟩).admits i).symm
-  rw [← eq] at hy
-  rw [← mode] at hy
+  have parents : ordinaryParents (captureContents a'.store c) [[y]] =
+      ordinaryParents (captureContents s' c) [[y]] := by
+    refine ordinaryParents_store fun ps hp item hi z hz q cov ne => ?_
+    obtain rfl := List.mem_singleton.mp hp
+    have ident : item = y := List.mem_singleton.mp hi
+    subst item
+    rw [physical_placeOf] at hz
+    have seen : y ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store c) :=
+      List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨o, ho, rfl⟩, hy⟩
+    cases hl : y.lookup with
+    | none =>
+      refine (near q fun w hw diff => Bool.eq_false_iff.mpr fun over => ?_).ordinary.symm
+      have away := (apart w hw diff).formal mem diff hd cap' hty y
+        (by rw [inputs, same.1]; exact seen) z hz hl
+      exact Bool.false_ne_true ((partApart_covers away).symm.trans (ov_covers_trans over cov))
+    | some k =>
+      rcases lookup_kept kept mem hd cap hty seen hz (by rw [hl]; rfl) with ⟨u, hu, cover⟩ | lookup
+      · refine (near q fun w hw diff => Bool.eq_false_iff.mpr fun over => diff ?_).ordinary.symm
+        rcases overlaps_iff.1 (meets (ov_covers_trans over cov) cover) with h | h
+        · exact separate (r, u) hu w hw h
+        · exact (separate w hw (r, u) hu h).symm
+      · by_cases hit : ∃ x ∈ xs, x.1.covers q = true
+        · obtain ⟨x, hx, hq⟩ := hit
+          rw [ownedAt_eq, ownedAt_eq, new.under x hx q hq]
+        exact (lookupParents_iff.mp lookup.2 q cov ne).trans
+          (new.beside q fun x hx => Bool.eq_false_iff.mpr fun e => hit ⟨x, hx, e⟩).ordinary.symm
+  have one (a : Option Owned) : ordinaryParents a [[y]] = a.all (·.unmapped y.path) := by
+    cases a <;> simp [ordinaryParents]
+  rw [one, one] at parents
+  rw [parents]
+  rw [← eq, ← mode] at hy
   refine shown_typed laws there still (sel o ho) (fun x hx => ?_) y hy
   rw [mode] at hx
   exact before x (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨o, ho, rfl⟩, hx⟩)

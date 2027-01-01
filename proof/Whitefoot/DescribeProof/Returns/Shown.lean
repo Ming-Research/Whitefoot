@@ -40,12 +40,10 @@ theorem part_alike {x y : Option Owned} {part : ObservedPart} (h : Alike x y par
       | true => exact beq_iff_eq.mpr (h.1 _ (List.prefix_refl _) fun e => not_marked look e)
       | false => exact decide_eq_true (h.2.1 look mark)
 
-/-- Below a common value, only the parents above it need comparing. -/
-theorem unmapped_below {x y : Option Owned} {cut path : Path}
-    (value : x.bind (·.at? cut) = y.bind (·.at? cut))
-    (parents : ∀ q : Path, q <+: cut → q ≠ cut →
-      ordinaryNode (x.bind (·.at? q)) = ordinaryNode (y.bind (·.at? q)))
-    (under : cut <+: path) : x.all (·.unmapped path) = y.all (·.unmapped path) := by
+theorem unmapped_of_parents {x y : Option Owned} {path : Path}
+    (parents : ∀ q : Path, q <+: path → q ≠ path →
+      ordinaryNode (x.bind (·.at? q)) = ordinaryNode (y.bind (·.at? q))) :
+    x.all (·.unmapped path) = y.all (·.unmapped path) := by
   have expand : ∀ a : Option Owned, a.all (·.unmapped path) =
       (List.range path.length).all fun i => ordinaryNode (a.bind (·.at? (path.take i))) := by
     intro a
@@ -59,11 +57,24 @@ theorem unmapped_below {x y : Option Owned} {cut path : Path}
       | none => rfl
       | some b => cases b <;> rfl
   rw [expand, expand]
-  refine listAll_congr _ fun i _ => ?_
-  by_cases below : cut <+: path.take i
+  refine listAll_congr _ fun i hi => parents _ (List.take_prefix i path) ?_
+  intro eq
+  have lt := List.mem_range.mp hi
+  have len := congrArg List.length eq
+  rw [List.length_take] at len
+  omega
+
+/-- Below a common value, only the parents above it need comparing. -/
+theorem unmapped_below {x y : Option Owned} {cut path : Path}
+    (value : x.bind (·.at? cut) = y.bind (·.at? cut))
+    (parents : ∀ q : Path, q <+: cut → q ≠ cut →
+      ordinaryNode (x.bind (·.at? q)) = ordinaryNode (y.bind (·.at? q)))
+    (under : cut <+: path) : x.all (·.unmapped path) = y.all (·.unmapped path) := by
+  refine unmapped_of_parents fun q pre _ => ?_
+  by_cases below : cut <+: q
   · obtain ⟨tail, eq⟩ := below
     rw [← eq, at_append, at_append y, value]
-  exact parents _ ((List.prefix_or_prefix_of_prefix (List.take_prefix i path) under).resolve_right below)
+  exact parents _ ((List.prefix_or_prefix_of_prefix pre under).resolve_right below)
     (fun eq => below (eq ▸ List.prefix_refl _))
 
 /-- The ordinal is a child of the projection. The entry's physical key

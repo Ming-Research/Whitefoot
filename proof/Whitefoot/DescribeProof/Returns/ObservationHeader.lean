@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.Returns.BeforeCall
 /-!
 # Reading a partial loop overlay at a protected cut
 
-The incoming comparison supplies shapes for ordinary references.
+The incoming comparison supplies nodes for ordinary references.
 For a range, the entering valuation supplies the original slot count.
 -/
 
@@ -51,26 +51,21 @@ theorem CutsAgree.header (laws : StateLaws σ)
   cases c with
   | owned => cases actual
   | ref base ks =>
-    have path : CutPath e (.ref base ks) e.path.below (base.below e.path.below) := ⟨rfl, rfl⟩
-    have along : ReadAlong (some y) (some x) e.path.below := by
-      rw [← actual]
-      exact ⟨value.below path (List.prefix_refl _),
-        value.shapes path (shapes base ks rfl) (List.prefix_refl _)⟩
-    have result : ReadAlong (some m) (some x) e.path.below := by
+    have before : ComparedAt a.store e (.ref base ks) (some y) := by
+      refine ⟨value, ?_⟩
+      rintro q z ⟨rfl, rfl⟩
+      exact shapes base ks rfl
+    have result : ComparedAt a.store e (.ref base ks) (some m) := by
       rcases either with rfl | next
-      · exact along.mixed mix
+      · exact before.initial_overlay actual mix
       have change := backedge_differs laws wf wi formed kept next cover part first last type old now
       rw [projection_mode formal] at change
-      obtain ⟨takes, room⟩ := overlay_takes laws (backedge_listed kept next part first last).1 d.mode.isSome o x ty
-      exact along.overlay change (overlay_differs _ _ _ _ _) takes room mix
-    rw [← actual] at result
-    constructor
-    · intro q z atCut
-      obtain ⟨rfl, rfl⟩ := atCut
-      exact result.1.trans (agrees_entry _ e _ _ _ path)
-    · intro _ _ eq p pre _
-      cases eq
-      exact result.2 p pre
+      obtain ⟨takes, room⟩ := overlay_matched laws (backedge_listed kept next part first last).1 d.mode.isSome o x ty
+      exact before.overlay actual (named_closed _ _ _) change (overlay_differs _ _ _ _ _) takes room mix
+    refine ⟨result.values, ?_⟩
+    intro p keys eq
+    cases eq
+    exact result.nodes e.path.below (base.below e.path.below) ⟨rfl, rfl⟩
   | range base es ks =>
     refine ⟨?_, by intro _ _ eq; cases eq⟩
     intro q z path
@@ -80,10 +75,13 @@ theorem CutsAgree.header (laws : StateLaws σ)
     rcases either with rfl | next
     · exact (mix.at_same ((value q z path).trans right.symm)).trans (value q z path)
     have size := entering_count laws wf entry keeps formal first cap old base es ks rfl
-    obtain ⟨left, reached⟩ := projected_reaches ⟨base, es, ks, rfl, size⟩ actual mix path
+    obtain ⟨left, _⟩ := projected_reaches ⟨base, es, ks, rfl, size⟩ actual mix path
     have change := backedge_differs laws wf wi formed kept next cover part first last type old now
     rw [projection_mode formal] at change
-    obtain ⟨takes, room⟩ := overlay_takes laws (backedge_listed kept next part first last).1 d.mode.isSome o x ty
-    exact value.header_cut path right (named_closed _ _ _) change (overlay_differs _ _ _ _ _) takes room mix left reached
+    obtain ⟨takes, room⟩ := overlay_matched laws (backedge_listed kept next part first last).1 d.mode.isSome o x ty
+    have same : y.at? q = x.at? q := (value q z path).trans right.symm
+    obtain ⟨_, i, rfl, _⟩ := path
+    exact (ordinal_overlay (named_closed _ _ _) change (overlay_differs _ _ _ _ _)
+      takes room mix left same).trans right
 
 end Kernel.ReferentVersions

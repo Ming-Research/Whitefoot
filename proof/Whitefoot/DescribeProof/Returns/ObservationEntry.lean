@@ -83,8 +83,10 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
       (contentValue (evalAll (R.setting src) v b.state) ver))
     {w' : Option Owned} {part : ObservedPart}
     (seen : part ∈ observed b.state d (evalAll (R.setting src) v b.state) b.a1.entry ty w') :
-    StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver)
-      (ownedAt b.a1.store base) part ∨
+    (StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver)
+      (ownedAt b.a1.store base) part ∧
+      (contentValue (evalAll (R.setting src) v b.state) ver).all (·.unmapped part.path) =
+        (ownedAt b.a1.store base).all (·.unmapped part.path)) ∨
     ∃ o e, DeclaredObservation R src body d ty o e ∧
       MeasureSupportAt (R.setting src) part [] w' e.path.steps := by
   unfold observed observedEach at seen

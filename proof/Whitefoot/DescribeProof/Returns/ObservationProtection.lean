@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CallNodes
 public import Whitefoot.DescribeProof.Returns.ObservationRoute
 public import Whitefoot.DescribeProof.Returns.ObservationPassage
 
@@ -24,11 +25,11 @@ structure EntryTypes {T : Type} [DecidableEq T] (tc : TypeCells T) (s : Store)
   fit : entryTargetsFit tc s body act [] = true
   mutableRoot : ∀ q ∈ writeEntryPlaces s body act, ∀ x, q.root ≠ .constant x
 
-/-- Shapes accessible from a saved capture through the protected parent. -/
+/-- Nodes accessible from a saved capture through the protected parent. -/
 def ParentsAt (known : List (String × FormalReads)) (s now : Store) (act : ActId) (c : Place) : Prop :=
   ∀ r d, known.lookup r = some d → ∀ p ks, s.root? (.binding act (entryName d.parameter)) = some (.ref p ks) →
     ∀ q : Place, p.covers q = true → q.covers c = true →
-      (ownedAt now q).map Owned.shape = (ownedAt s q).map Owned.shape
+      (ownedAt now q).map Owned.node = (ownedAt s q).map Owned.node
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s now : Store} {body : Body T}
   {act : ActId} {base c dest : Place} {j : Nat}
@@ -132,7 +133,7 @@ theorem Edit.parents (edit : Edit st next a b out wk root dest value)
         rows.attributed destRoot held W.rootVer parts.verTy edit.attributed
       exact safe e mem cat dest under
   intro x desc lookup p keys saved q over ancestor
-  refine (store_shape_off edit.put ?_).trans (parents x desc lookup p keys saved q over ancestor)
+  refine (FollowsProof.node_put edit.put ?_).trans (parents x desc lookup p keys saved q over ancestor)
   exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp clear (ov_covers_trans hit ancestor)
 
 end
@@ -171,13 +172,15 @@ theorem Edit.support_off {R : Reader} {w : Witness R} {permits : HostPermits} {s
     refine site.formal_off types mem writes under (t := ty) (by rw [param]; exact decl)
       (cap := held) (by rw [param]; exact saved) active ?_
     intro q keys eq
-    exact parents root target (S.formal destRoot) q keys (saved.trans (congrArg some eq))
+    intro u over ancestor
+    exact shape_of_node_map (parents root target (S.formal destRoot) q keys
+      (saved.trans (congrArg some eq)) u over ancestor)
 
 theorem ParentsAt.change {known : List (String × FormalReads)} {later : Store} {W : Place → Prop}
     (parents : ParentsAt known s now act c) (change : StateProof.CallWrites.Changed W now later)
     (off : ∀ y, W y → y.covers c = false) : ParentsAt known s later act c := by
   intro r d lookup p keys saved q over ancestor
-  refine (change.shape ?_).trans (parents r d lookup p keys saved q over ancestor)
+  refine (ReturnVersions.store_node change ?_).trans (parents r d lookup p keys saved q over ancestor)
   intro y write
   exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp (off y write) (ov_covers_trans hit ancestor)
 
