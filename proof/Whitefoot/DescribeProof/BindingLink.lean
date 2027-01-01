@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.BindingEntry
 public import Whitefoot.DescribeProof.CalleeEnds.Derived
+public import Whitefoot.DescribeProof.ClauseReads.AtState
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.Expressions.Arguments
 public import Whitefoot.DescribeProof.HeldReferences.Read
@@ -69,7 +70,7 @@ theorem read_reads (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = t
   obtain ⟨ver', t, hr, ht, hp⟩ := versionType_spec hs
   obtain rfl := Option.some.inj (at_.symm.trans hr)
   obtain ⟨n, mem, named, typed, _, kinds⟩ := readPlace_found laws (readable_of_wf wf) (fresh_parts fresh).1
-    (fresh_alias fresh) hr (by rw [ht]; exact hp)
+    (fresh_alias fresh) hr (ty := ty) (path := []) (by rw [ht]; exact hp)
   change n ∈ (st.perform (.read name root [])).nodes at mem
   change n.name = (st.perform (.read name root [])).canon name at named
   have reads : HoldsRead (st.perform (.read name root [])) ver [] n := by
@@ -295,10 +296,10 @@ theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : Sta
     (by rw [List.length_map, List.length_map])
     (fun p h mem => by
       rw [List.zip_map'] at mem
-      obtain ⟨⟨⟨p, y⟩, i⟩, mem, is⟩ := List.mem_map.1 mem
+      obtain ⟨⟨⟨p, y⟩, i⟩, listed, is⟩ := List.mem_map.1 mem
       cases is
-      obtain ⟨q, h, place, held, is, _⟩ := passes p y i mem
-      obtain ⟨content, _, t, type, typed⟩ := stands p y i mem q h place held
+      obtain ⟨q, h, place, held, is, _⟩ := passes p y i listed
+      obtain ⟨content, _, t, type, typed⟩ := stands p y i listed q h place held
       refine ⟨t, type, ?_, ?_⟩
       · show contentIn (evalAll σ v b.called) (b.called.canon (b.argument i)) = some (heldOf a p.1)
         rw [is]
@@ -308,9 +309,9 @@ theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : Sta
         exact typed)
     (fun p h mem => by
       rw [List.zip_map'] at mem
-      obtain ⟨⟨⟨p, y⟩, i⟩, mem, is⟩ := List.mem_map.1 mem
+      obtain ⟨⟨⟨p, y⟩, i⟩, listed, is⟩ := List.mem_map.1 mem
       cases is
-      obtain ⟨_, _, _, _, is, kind⟩ := passes p y i mem
+      obtain ⟨_, _, _, _, is, kind⟩ := passes p y i listed
       show (heldOf a p.1).targets.isSome = p.2.2
       rw [is]
       exact kind)

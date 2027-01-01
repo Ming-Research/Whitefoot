@@ -147,6 +147,9 @@ structure Callable where
   site : Site
   /-- Whether the source holds its body. -/
   bodied : Bool
+  /-- Whether it is a function formal at an instance, whose definition is the
+  function bound to it. -/
+  formal : Bool := false
   params : List (String × MT)
   results : List (String × MT)
   waits : Bool
@@ -154,6 +157,11 @@ structure Callable where
   row : List RowEntry
   tree : Option Tree
   unread : List Unread
+
+/-- Whether the build supplies the definition. A function formal has no body in
+the source, but each actual bound to it owes what a function of the source owes
+at its exits, its type invariants among them [REL-3, FN-4]. -/
+def Callable.supplied (c : Callable) : Bool := !c.bodied && !c.formal
 
 /-- The declaration a call names: its definition, or, where no record defines
 it, its interface's. -/
@@ -254,7 +262,7 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
                    let routed := (e.route.map (Route.names σ one)).getD []
                    { e with body := (e.body.expand block.defines).measures σ (namesTy σ (routed ++ typed)) } }
   let closed := ((c.params.filter fun x => !x.2.isRef).map (·.1)) ++ constants
-  return { params, results, row := c.row.map (·.entry), waits := c.waits, repeatable := c.repeatable, supplied := !c.bodied,
+  return { params, results, row := c.row.map (·.entry), waits := c.waits, repeatable := c.repeatable, supplied := c.supplied,
            requires := block.requires.map (RelClause.ofRequires block closed),
            ensures := block.ensures.map (RelClause.ofEnsures block closed (c.results.map (·.1))) }
 

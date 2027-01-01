@@ -120,7 +120,7 @@ def declaredOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option
   let resultTy ← toTy (c.result b.parts).2
   return { params := contract.params, contract, resultTy
            ctx := { params, written := (rowRegions b o .writes c.name).map (·.1), consts := b.constantNames
-                    results := [(contract.result, resultTy)], supplied := !c.bodied } }
+                    results := [(contract.result, resultTy)], supplied := c.supplied } }
 
 /-- What the entry of a function of the program is given [STATE-6]. -/
 def signatureOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option σ.Ty) (c : Callable) :

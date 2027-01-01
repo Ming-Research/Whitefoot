@@ -82,9 +82,12 @@ def writing (actual : String) : SourceProgram :=
 #eval through "a parameter's invariant"
   (processBundle (include_str "../../tests/conformance/cases/type11-pos-generic-function-formal.wf")) []
 
-/-- The close of a state through a formal, with this value written before. -/
+/-- The close of a state through a formal, with this value written before. A
+formal is no function of the build, so the state's invariant holds of what the
+call gives [REL-3]. The atomic statement owes it where its block ends. -/
 def closeWith (value : String) : SourceProgram :=
-  processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value)
+  processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value ++
+    "\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 /-- What the state chapter refuses of a program whose atomic statements name
 writable handles to states that do not settle once, which its typing says and
@@ -96,7 +99,7 @@ def refusedAtomic (src : SourceProgram) : List (String × String) :=
 
 #eval demand (if refusedAtomic (closeWith "15_u64") == [] then []
   else [s!"a state's invariant kept: {refusedAtomic (closeWith "15_u64")}\n"])
-#eval demand (if refusedAtomic (closeWith "31_u64") == [("step", "set s^.single.value = 31_u64;")] then []
+#eval demand (if refusedAtomic (closeWith "31_u64") == [("state", "atomic s = &cell {")] then []
   else [s!"a state's invariant broken: {refusedAtomic (closeWith "31_u64")}\n"])
 
 /-! ## Waiting, guards and made objects [WAIT-3, SHARE-1, SHARE-2] -/
@@ -148,10 +151,10 @@ def guardFaults (src : SourceProgram) : List (List String × Nat) :=
 
 #eval context "a guard through a repeatable formal" (guardedBy " repeatable" " repeatable") []
 #eval context "a guard through a plain formal bound to a repeatable function" (guardedBy "" " repeatable") ["SHARE-2"]
-#eval context "a guard through a formal that writes" (guardedBy " repeatable" " repeatable" "writes(at)") ["SHARE-2"]
+#eval context "a guard through a formal that writes" (guardedBy " repeatable" " repeatable" "reads(at), writes(at)") ["SHARE-2"]
 #guard guardFaults (guardedBy " repeatable" " repeatable") == [([], 0)]
 #guard guardFaults (guardedBy "" " repeatable") == [([], 1)]
-#guard guardFaults (guardedBy " repeatable" " repeatable" "writes(at)") == [(["through v"], 0)]
+#guard guardFaults (guardedBy " repeatable" " repeatable" "reads(at), writes(at)") == [(["through v"], 0)]
 -- a formal that is repeatable needs a function that is [FN-4]
 #eval demand (if (refusedBy (guardedBy " repeatable" "")).contains "6 FN-4" then []
   else [s!"a plain function for a repeatable formal: {refusedBy (guardedBy " repeatable" "")}\n"])
@@ -172,7 +175,10 @@ def guardCalls (src : SourceProgram) : List (List String) :=
 
 #eval context "a guard's formal takes a decision cell" (decidedBy " repeatable") []
 #eval context "a guard's plain formal takes a decision cell" (decidedBy "") ["SHARE-2"]
-#eval demand (if guardCalls (decidedBy "") == [["op"]] then [] else [s!"the guard's calls: {guardCalls (decidedBy "")}\n"])
+-- the one call is the formal's, by the formal's own name at its instance
+#eval demand (match guardCalls (decidedBy "") with
+  | [[name]] => if name.endsWith " formal 0" then [] else [s!"the guard's call: {name}\n"]
+  | calls => [s!"the guard's calls: {calls}\n"])
 
 /-- A shared object made through a formal. -/
 def making (type value : String) : SourceProgram :=
