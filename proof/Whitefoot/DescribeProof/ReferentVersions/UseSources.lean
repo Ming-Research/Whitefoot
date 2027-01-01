@@ -24,10 +24,10 @@ theorem direct_source (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (member : fn ∈ (R.source src).fns) (name : p.fn = fn.name)
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (formal : (st.applyAll pre).formal? r = some d) :
-    d.parameter ∈ fn.params ∧ KnownReferents.Walks (sourceFixes (R.stateParams src) fn) (pre ++ post) ∧
+    d.parameter ∈ fn.params ∧ KnownReferents.Walks (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn) (pre ++ post) ∧
     ∀ act ∈ post, ∀ path, act.place? = some ⟨.root r, path⟩ →
       SourceDestination R src p r := by
-  obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) member p st _ pre post listed name rfl
   rw [formal_known wf, good.known] at formal
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws member
@@ -74,7 +74,7 @@ theorem spare_selected {σ : StateSetting} {S : State σ} {v : SValuation} {a b 
 cannot itself remove the parameter binding. -/
 theorem spare_leave {a b : ArrivalAt (R.setting src)} {v : SValuation} {q : Place} {h : Held}
     {x : String} (param : d.parameter ∈ fn.params)
-    (walk : KnownReferents.Walks (sourceFixes (R.stateParams src) fn) (pre ++ post))
+    (walk : KnownReferents.Walks (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn) (pre ++ post))
     (mem : Act.leave x ∈ pre) (safe : h.endedBy (.scopeEnd (a.leaving x)) = false) :
     SparesBinding st a b v d.parameter q h (.leave x) := by
   refine ⟨?_, safe⟩

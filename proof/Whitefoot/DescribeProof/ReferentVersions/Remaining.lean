@@ -95,7 +95,7 @@ theorem targets_from_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {
     obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
     exact (each _ d formal).content
   · intro act mem ref path place t target selected _ i rest below more d formal mode b es ks cap j q slot ver x root value
-    exact (each _ d formal).filled ver root _ cap b es ks rfl j q slot x value
+    exact ((each _ d formal).filled ver root _ cap b es ks rfl x value).2 j q slot
 
 section Held
 

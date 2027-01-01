@@ -33,7 +33,7 @@ def StartsBelow (types : String → σ.Ty → Prop) (proj : String → Option St
 /-- The offset advances from the run passed to the parameter, even for an empty slice. -/
 def StartsPassed (proj : String → Option String) (st : State σ) (v : SValuation) (root : String) (path : SPath)
     (b : RunBase) : Prop :=
-  path = [] ∧ ∃ y es ks (original : RunBase) (k : Nat), proj root = some y ∧
+  path = [] ∧ ∃ y es ks original k, proj root = some y ∧
     contentIn (evalAll σ v st) y = some (.range original es ks) ∧ b = original.advance k
 
 private theorem advance_twice (b : RunBase) (k l : Nat) :
