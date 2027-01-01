@@ -1358,6 +1358,32 @@ theorem selectionEq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : Opti
   | none => rfl
   | some m => exact selection_eq A h
 
+theorem atomicInputs (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {hs : List Modules.HandleW}
+    (E : ∀ h ∈ hs, ExprSrc key a cx.sc (some i) (.atom (.borrow h.source))) :
+    atomicTy (lift a ia cx) i scope hs = atomicTy cx i scope hs ∧
+      Returns (atomicTy cx i scope hs) (KnownLocals key) := by
+  induction hs with
+  | nil =>
+    refine ⟨by simp only [atomicTy], ?_⟩
+    rw [atomicTy]
+    exact returnsPure KnownLocals.nil
+  | cons h hs ih =>
+    have first := E h List.mem_cons_self
+    obtain ⟨same, known⟩ := ih fun x hx => E x (List.mem_cons_of_mem _ hx)
+    refine ⟨by simp only [atomicTy, exprEq R L first, same], ?_⟩
+    rw [atomicTy]
+    refine returnsBind (exprKnown R L first) fun m ok => returnsBind known fun rest valid => ?_
+    split
+    · rename_i t eq
+      obtain ⟨n, rfl⟩ := atomicState_source eq
+      have state : Known key t := (known_named.mp ok).2 _ List.mem_cons_self
+      refine returnsPure fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact state
+      · exact valid x hx
+    · exact returnsPure valid
+
 set_option maxHeartbeats 2000000 in
 theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
@@ -1367,7 +1393,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  simp only [lift_inv, selectionEq A kst, armNameTy, lift_sc, R.singleMk]
+  simp only [lift_inv, lift_bounds, selectionEq A kst, armNameTy, lift_sc, R.singleMk, noteEq R.std]
   cases sel : st.bind (selection cx.inv e) with
   | none => rfl
   | some x =>
@@ -1400,7 +1426,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (returnsLoop ok ?_)
+          · refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -1808,8 +1834,8 @@ theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
       · rfl
     · rfl
 
-theorem scrutineeFault_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
-    scrutineeFault ia e m = scrutineeFault ib e m := by
+theorem scrutineeFault_eq {ib : Inventory} {bounds : List Bound} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
+    scrutineeFault ia bounds e m = scrutineeFault ib bounds e m := by
   unfold scrutineeFault
   rw [selection_eq A h]
   rcases m with u | (u | ⟨p, u⟩) | r
@@ -1826,10 +1852,11 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
   unfold Modules.StmtW.exprs at E
   unfold statementFaults
   cases k : s.kind <;> rw [k] at E
+  case guardS e => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case ifS e inner other => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case letProp x e => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case matchS e arms =>
-    simp only [exprMTEq R L (E e List.mem_cons_self), lift_inv]
+    simp only [exprMTEq R L (E e List.mem_cons_self), lift_inv, lift_bounds]
     have known := exprMTKnown R L (E e List.mem_cons_self)
     generalize exprMT cx (some i) e = m at known ⊢
     cases m with
@@ -1991,6 +2018,20 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   case cont label =>
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
     simp only [jumpEq R']
+    apply sameBind
+    intro u
+    rfl
+  case atomicS hs inner =>
+    have facts := atomicInputs R' hL (i := i) (scope := s.scope ++ [inner]) (hs := hs)
+      fun h mem => E _ (List.mem_map.mpr ⟨h, mem, rfl⟩)
+    refine ⟨?_, returnsBind facts.2 fun _ valid => returnsPure ⟨hsc, hinv, hL.append valid⟩⟩
+    simp only [facts.1]
+    apply sameBind
+    intro ls
+    rfl
+  case guardS e =>
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    simp only [exprEq R' hL (E e List.mem_cons_self)]
     apply sameBind
     intro u
     rfl

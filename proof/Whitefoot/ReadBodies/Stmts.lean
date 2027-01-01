@@ -504,6 +504,14 @@ def guardReads (at_ : At Ty) (g : Tree) : Rd Ty (List (RPlace Ty)) := do
     | .val (.lit _) => none
     | .ref p => some p
 
+/-- Read authority before analyzing the body's events. This does not ask
+for the writes obtained from that analysis. -/
+def Inputs.externalSettling (inp : Inputs Ty) (pt : SourcePt) (i : Nat) : Option Bool := do
+  if ← inp.prm.readOnlyTarget inp.src pt i then return false
+  if !(← inp.prm.settles inp.src pt i) then return false
+  let (writer, owner) ← inp.atomicModules pt.fn pt.pos i
+  return writer != owner
+
 /-- An atomic statement's begin: its handles in the order written, the first
 that may write its target, and its guard, read through the bindings of its
 block [SHARE-2]. -/
@@ -521,7 +529,11 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | some g => guardReads { at_ with scope := boundIn at_.stmt 0 blk ++ at_.scope } g
     | none => pure []
   let (x, h) ← need named[k]? (.form "an atomic statement that names no handle")
-  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k })
+  let restrictions ← named.zipIdx.mapM fun ((name, _), i) => do
+    let outside ← need (at_.inp.externalSettling pt i) (.untyped "atomic binding authority")
+    return if outside then some name else none
+  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k,
+                            externalSettling := restrictions.filterMap id })
   let ((q, ph), passed) ← need (enterWith at_.f.body at_.pos 0) noEdge
   goAt q ph passed
 

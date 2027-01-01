@@ -146,7 +146,7 @@ functions and consts and the types of public fields. -/
 def PublicSignatureVisibleToClients : Prop :=
   ∀ (pr : Params) (p : Program) (m : ModId), mod14 pr p m = [] →
     ∀ d ∈ (p.view m.interfaceFile).decls, d.isPublic = true →
-      ∀ uf ∈ d.clientNames, uf.2.all (fun n => (d.fields.find? (·.name == n)).any (·.isPublic)) = true →
+      ∀ uf ∈ d.clientNames, uf.2.all (fun n => (selectedField d.fields n.1 n.2).any (·.isPublic)) = true →
       ∀ (dom : Domain) (q : Path) (t : Target),
         uf.1.kind = .path dom q → resolvePath pr p m m.interfaceFile dom q = some t →
         p.isBundleModule m = false → clientTarget p m t = true
