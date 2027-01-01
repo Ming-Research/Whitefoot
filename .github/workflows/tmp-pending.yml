@@ -75,14 +75,14 @@ jobs:
                   'lake', 'env', 'lean', '-j1', *opts, 'probe.lean'], capture_output=True, text=True)
               out = [l for l in (r.stdout + r.stderr).splitlines() if 'declaration uses' not in l]
               peak = next((l for l in out if 'PEAK' in l), 'PEAK none')
-              bad = r.returncode != 0 and any(x in r.stdout + r.stderr for x in ('Killed', 'signal', 'out of memory')) or r.returncode in (124, 137)
+              bad = r.returncode != 0 and any(x in r.stdout + r.stderr for x in ('Killed', 'signal', 'out of memory')) or r.returncode in (124, 137, -15, -9)
               print(f'== {label}: exit {r.returncode}, {time.time() - t:.0f} s, {peak}', flush=True)
               for l in out[:40]:
                   if 'PEAK' not in l: print('   ', l[:700], flush=True)
               return bad
           for c in rest:
               n = name(c)
-              if not n: continue
+              if n not in ('calls_judged', 'inputs', 'argument_kept'): continue
               bad = run(n, file(n, c), ('-Dprofiler=true', '-Dprofiler.threshold=1000'))
               if not bad: continue
               run(n + ' without the kernel', file(n, c), ('-Ddebug.skipKernelTC=true',))

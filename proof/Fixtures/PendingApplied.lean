@@ -96,6 +96,13 @@ theorem contributions (n : Nat) (lt : n < 16) : ContributionsAt prog termCode en
 
 /-! ## The application -/
 
+/-- The case's states give no answer of their own, so what separates two paths
+of a call is the row's. -/
+theorem calls_judged (n : Machine SourcePt) : CallsJudgedTrulyAt termCode env prog real n :=
+  fun _ _ _ fn i f _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ sep =>
+    ⟨((real.states fn i).withRow f.boundary).pr,
+      fun _ yes => ⟨yes, fun no => by cases (show false = true from own_answer (o := real.states fn i) no yes)⟩, sep⟩
+
 theorem inputs : MixedInputs prog termCode env real judgesOfCase view ms 16 where
   run := run_to
   laid := laid
@@ -112,7 +119,7 @@ theorem inputs : MixedInputs prog termCode env real judgesOfCase view ms 16 wher
   cells _ _ := lawful
   formed := frames_held
   nodes n le := ⟨positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
-  answers n _ := callsJudgedTruly (answers_hold (ms n))
+  answers n _ := calls_judged (ms n)
   passes n _ := members_pass n
   shut n _ := states_shut n
   listed := contributions
