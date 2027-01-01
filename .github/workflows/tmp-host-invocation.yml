@@ -180,3 +180,28 @@ jobs:
           IN
           cat descriptions
           tail -n +2 descriptions | diff -u - <(printf '%s\n' 'required 9' 'read 11 x43616e63656c6c6564' invalid-copy)
+          timeout 60 "$host" <<'IN' > hostpaths
+          file x642f66 x4100
+          begin x x x 2 x64 x66
+          text.arg_get 1 0
+          text.arg_get 2 1
+          fs.open_host_directory 3 0 1
+          fs.open_host_read 5 4 2
+          fs.read_at 5 0 0 2
+          fs.close_read 5
+          fs.close_directory 4
+          fs.close_directory_write 5
+          fs.open_host_directory_read_bytes 6 0 x006400 1 2 1
+          fs.open_host_read_bytes 7 7 x006600 1 2 0
+          fs.read_at 7 0 0 2
+          fs.close_read 7
+          fs.close_directory 7
+          fs.open_host_directory_bytes 8 0 x64 0 1 0
+          fs.close_directory 9
+          fs.close_directory_write 10
+          fs.open_host_directory_read 10 0 1
+          fs.close_directory 11
+          end
+          IN
+          cat hostpaths
+          tail -n +2 hostpaths | diff -u - <(printf '%s\n' 'string x64' 'string x66' directory-pair opened 'read 2 x4100' unit unit unit directory-read opened 'read 2 x4100' unit unit directory-pair unit unit directory-read unit)
