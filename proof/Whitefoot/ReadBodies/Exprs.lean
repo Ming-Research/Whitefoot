@@ -287,7 +287,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       match at_.types.field t x.text, at_.ownershipMeasure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
-      | none, some .elements => go (.measure Layout.len)
+      | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
       -- `measureOf` gives a constant for a capacity alone, which the step above reads as a word.
       | none, some (.constant _) => throw (.form "a constant measure that is no capacity")
