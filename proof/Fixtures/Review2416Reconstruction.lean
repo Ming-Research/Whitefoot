@@ -1,4 +1,5 @@
 import Whitefoot.ExchangeDestination
+import Whitefoot.StateProof.Writes
 import Whitefoot.DescribeProof.Forms.Taken
 
 namespace Review2416Reconstruction
@@ -31,6 +32,22 @@ theorem ended_destination {σ : StateSetting} {s : ExchangeOrigin.Site σ}
   rw [ended] at valid
   cases valid
 
+/-- Either execution constructor supplies an output satisfying the exact
+postcondition, even when an ordinary step at this cut is impossible. -/
+theorem covered_finish {σ : StateSetting} {s : ExchangeOrigin.Site σ}
+    {mid : ArrivalAt σ} {out : SValuation → Prop} {last : ExchangeOrigin.Cut σ}
+    (p : ExchangeOrigin.Pending s mid out) (laws : StateLaws σ)
+    (wf : p.cut.st.WellFormed = true) (formed : s.last.formedIn p.cut.st = true)
+    (run : ActsTaken.At p.cut [s.last] last) {v : SValuation} (input : out v)
+    (cover : CoversUnder σ p.cut.st mid v) :
+    ∃ u, last.admits u ∧ CoversUnder σ last.st last.arrival u ∧ KeepsInputs p.cut.st v u := by
+  obtain ⟨u, admitted, after, kept, _⟩ := StateProof.finish_input laws wf formed run.pending_one.2.1 input cover
+  refine ⟨u, admitted, ?_, kept⟩
+  rw [run.state]
+  exact after
+
+#print axioms covered_finish
+#print axioms StateProof.finish_input
 #print axioms singleton_input
 #print axioms ended_destination
 #print axioms Kernel.ExchangeOrigin.Pending.destination

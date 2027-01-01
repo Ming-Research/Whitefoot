@@ -258,18 +258,17 @@ theorem actsWell (rules : CodeRules c derive) (here : stateAt c derive p = some 
     (ok : s.actsFormed acts = true) : (s.applyAll acts).WellFormed = true :=
   (Identities.acts_ok rules.laws acts s (rules.wellFormed p s here) ok).2
 
-/-- A join takes the input of the edge the activation took, and keeps what the
-edge's support says of the parameters' versions. -/
-theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String} {fork : SPt}
+private theorem joinWith (extra : SValuation → Prop) (rules : CodeRules c derive) (m : Measured s a prior v) {j : String} {fork : SPt}
     {inputs : List (SPt × List (Act σ))} {i : Nat}
     (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p, acts))
     (atP : stateAt c derive p = some s) (atQ : stateAt c derive q = some t)
-    (taken : ActsTaken σ s acts a b prior out) :
+    (follow : s.actsFormed acts = true → (∀ act ∈ acts, EdgeShape act) →
+      ∃ w, Measured (s.applyAll acts) b out w ∧ KeepsInputs s v w ∧
+        extra w) :
     let st := s.applyAll acts
     let done := fun z => ∃ y, out y ∧ CoversUnder σ st b y ∧ z = y.atJoin st b j i
-    ∃ w, Measured t (joinArrival b j i) done w ∧ KeepsInputs s v w ∧
-      ∀ {row : List RowEntry} {alive : String → Prop} {id : ActId}, AtFormals s v (ValueAt σ row alive a.store) →
-        ActsSupport row id s acts a prior → AtFormals t w (ValueAt σ row alive b.store) := by
+    ∃ w u, Measured t (joinArrival b j i) done u ∧ KeepsInputs s v u ∧
+      extra w ∧ FormsProof.JoinedContents st t w u := by
   have formed := rules.intoFormed atQ
   obtain ⟨raw, made, closed⟩ : ∃ raw, transferRule σ derive (stateAt c derive) (SymCode.into c q) = some raw ∧
       raw.readMeasures = t := Option.map_eq_some_iff.1 (FormsProof.state_made rules.formed.1 atQ)
@@ -284,7 +283,7 @@ theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String
     simpa only [atU, Option.map_some, Option.getD_some] using one
   have mem := List.mem_of_getElem? selected
   have ok := actsOk p acts mem s atP
-  obtain ⟨w, post, trace, carry⟩ := m.afterActs rules.laws rules.cells taken ok (shape (p, acts) mem)
+  obtain ⟨w, post, kept, carry⟩ := follow ok (shape (p, acts) mem)
   have wfs : ∀ u ∈ sts, u.WellFormed = true := by
     intro u hu
     obtain ⟨⟨point, xs⟩, mem, eq⟩ := FormsProof.mapM_from inputs sts hs u hu
@@ -303,10 +302,43 @@ theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String
   obtain ⟨result, keep, _, contents⟩ := post.joined rules.laws rules.cells rules.theory check wfs place fresh facts
     carried (List.all_eq_true.1 rooted)
   obtain ⟨sub, wf⟩ := Identities.acts_ok rules.laws acts s m.wf.wellFormed ok
-  exact ⟨_, result.close rules.laws rules.sources,
-    Identities.keeps_trans (trace.keeps rules.laws m.wf.wellFormed ok)
+  exact ⟨w, _, result.close rules.laws rules.sources,
+    Identities.keeps_trans kept
       (Identities.keeps_down m.wf.wellFormed wf sub keep),
-    fun values support => (carry values support).joined contents⟩
+    carry, contents⟩
+
+/-- A join takes the input of the edge the activation took, and keeps what the
+edge's support says of the parameters' versions. -/
+theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String} {fork : SPt}
+    {inputs : List (SPt × List (Act σ))} {i : Nat}
+    (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p, acts))
+    (atP : stateAt c derive p = some s) (atQ : stateAt c derive q = some t)
+    (taken : ActsTaken σ s acts a b prior out) :
+    let st := s.applyAll acts
+    let done := fun z => ∃ y, out y ∧ CoversUnder σ st b y ∧ z = y.atJoin st b j i
+    ∃ w, Measured t (joinArrival b j i) done w ∧ KeepsInputs s v w ∧
+      ∀ {row : List RowEntry} {alive : String → Prop} {id : ActId}, AtFormals s v (ValueAt σ row alive a.store) →
+        ActsSupport row id s acts a prior → AtFormals t w (ValueAt σ row alive b.store) := by
+  obtain ⟨_, u, done, kept, carry, contents⟩ :=
+    joinWith (b := b) (out := out) (Measured.ActValues s acts a b prior v) rules m edge selected atP atQ (by
+      intro ok shape
+      obtain ⟨w, post, trace, carry⟩ := m.afterActs rules.laws rules.cells taken ok shape
+      exact ⟨w, post, trace.keeps rules.laws m.wf.wellFormed ok, carry⟩)
+  exact ⟨u, done, kept, fun values support => (carry values support).joined contents⟩
+
+theorem joinEdge (rules : CodeRules c derive) (m : Measured s a prior v) {j : String} {fork : SPt}
+    {inputs : List (SPt × List (Act σ))} {i : Nat}
+    (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p, acts))
+    (atP : stateAt c derive p = some s) (atQ : stateAt c derive q = some t)
+    (taken : ActsTaken.Edge σ s acts a b prior out) :
+    let st := s.applyAll acts
+    let done := fun z => ∃ y, out y ∧ CoversUnder σ st b y ∧ z = y.atJoin st b j i
+    ∃ w, Measured t (joinArrival b j i) done w := by
+  obtain ⟨_, w, done, _⟩ := joinWith (b := b) (out := out) (fun _ => True) rules m edge selected atP atQ (by
+    intro ok shape
+    obtain ⟨u, post, kept⟩ := m.afterEdge rules.laws rules.cells taken ok shape
+    exact ⟨u, post, kept, trivial⟩)
+  exact ⟨w, done⟩
 
 /-- An arrival at a loop's header, the first or a later one, from what its
 edge gives and the coverage kept from entering the loop. -/

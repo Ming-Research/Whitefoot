@@ -64,4 +64,57 @@ theorem ActInputs.keeps {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
     rw [evalAll_supply _ _ _ fresh] at eq
     exact eq.trans (Identities.keeps_down wf next sub (ih next ok.2) n hn)
 
+namespace Measured
+
+variable {σ : StateSetting} {s : State σ} {a b : ArrivalAt σ} {v : SValuation}
+  {prior out : SValuation → Prop} {acts : List (Act σ)}
+
+/-- Follow the exact cuts on an edge. Only the finish uses the saved
+permission. It adds no measure demand and keeps the intermediate
+arrival's constants by the actual write. -/
+private theorem afterCuts {first last : ExchangeOrigin.Cut σ}
+    (h : Measured first.st first.arrival first.admits v) (laws : StateLaws σ) (cells : SourceCells σ)
+    (run : ActsTaken.At first acts last) (ok : first.st.actsFormed acts = true)
+    (shape : ∀ act ∈ acts, EdgeShape act) :
+    ∃ w, Measured last.st last.arrival last.admits w ∧ KeepsInputs first.st v w := by
+  induction acts generalizing first v with
+  | nil =>
+    cases run.empty
+    exact ⟨_, h, Identities.keeps_refl _ _⟩
+  | cons act rest ih =>
+    obtain ⟨op, mid, rfl, step, tail⟩ := run.uncons
+    have state : mid.st = first.st.perform op.raw :=
+      (show ActsTaken.At first [op.raw] mid from ⟨[op], rfl, step⟩).state
+    simp only [State.actsFormed, Bool.and_eq_true] at ok
+    have formed : first.st.actsFormed [op.raw] = true := by simp [State.actsFormed, ok.1]
+    obtain ⟨sub, wf⟩ := Identities.perform_ok laws h.wf.wellFormed ok.1
+    have next : ∃ u, Measured (first.st.perform op.raw) mid.arrival mid.admits u ∧
+        KeepsInputs first.st v u := by
+      cases op with
+      | act action =>
+        obtain ⟨u, measured, trace, _⟩ := h.afterActs laws cells (step.forget (acts := [action])) formed
+          (fun x hx => shape x (List.mem_cons.mpr (.inl (List.mem_singleton.mp hx))))
+        exact ⟨u, measured, trace.keeps laws h.wf.wellFormed formed⟩
+      | finish site =>
+        obtain ⟨u, input, cov, keep, entry, constants⟩ :=
+          finish_input laws h.wf.wellFormed ok.1 step h.input h.covered
+        have no : NoDemand first.st (first.st.perform site.last) := NoDemand.through _ _ _ _ _ _ _
+        refine ⟨u, h.advance (wellFormed_iff.mp wf) sub (acts_carried laws h.wf formed)
+          keep entry constants input cov ?_, keep⟩
+        exact fun p hp => h.typed.inherited h.wf (wellFormed_iff.mp wf) sub keep (no p hp)
+    obtain ⟨u, measured, keep⟩ := next
+    rw [← state] at measured
+    obtain ⟨w, done, kept⟩ := ih measured tail (by rw [state]; exact ok.2)
+      (fun x hx => shape x (List.mem_cons_of_mem _ hx))
+    rw [state] at kept
+    exact ⟨w, done, Identities.keeps_trans keep (Identities.keeps_down h.wf.wellFormed wf sub kept)⟩
+
+theorem afterEdge (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
+    (taken : ActsTaken.Edge σ s acts a b prior out) (ok : s.actsFormed acts = true)
+    (shape : ∀ act ∈ acts, EdgeShape act) :
+    ∃ w, Measured (s.applyAll acts) b out w ∧ KeepsInputs s v w :=
+  afterCuts h laws cells taken ok shape
+
+end Measured
+
 end Kernel.StateProof

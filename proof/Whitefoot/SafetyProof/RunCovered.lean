@@ -40,14 +40,14 @@ theorem CodeRules.seen (rules : CodeRules c derive)
     have shape := rules.shape q
     rw [into] at ok shape
     simp only [Into.formedIn, atP, Option.map_some, Option.getD_some] at ok
-    obtain ⟨w, m, _⟩ := m.afterActs rules.laws rules.cells taken ok shape
+    obtain ⟨w, m, _⟩ := m.afterEdge rules.laws rules.cells taken ok shape
     obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [into, transferRule, atP, Option.map_some]) m
     exact ⟨_, w, lookup, point⟩
   | join q j fork ins i p acts s a b prior out into input atP before taken ih =>
     obtain ⟨t, atQ⟩ := here
     obtain ⟨s', v, lookup, m⟩ := ih ⟨_, atP⟩
     obtain rfl := Option.some.inj (lookup.symm.trans atP)
-    obtain ⟨w, point, _⟩ := rules.join m into input atP atQ taken
+    obtain ⟨w, point⟩ := rules.joinEdge m into input atP atQ taken
     exact ⟨_, w, atQ, point⟩
   | headerEnter q p acts h st a b prior out _ _ _ _ _ _ _ _ _ _ _ has => exact kept _ _ _ has
   | headerNext q p e acts eacts h st est prev a b last prior out _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ has =>
@@ -62,11 +62,11 @@ theorem CodeRules.seen (rules : CodeRules c derive)
     have shape := rules.shape q
     rw [edge] at ok shape
     simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
-    obtain ⟨u, arg, _⟩ := m.afterActs rules.laws rules.cells first ok.1.1
+    obtain ⟨u, arg, _⟩ := m.afterEdge rules.laws rules.cells first ok.1.1
       (fun act mem => shape act (List.mem_append_left _ mem))
     obtain ⟨done, passed⟩ := call u arg.input arg.covered
     obtain ⟨z, _, ret, _⟩ := arg.returned rules.laws ok.1.2 done passed res posts invs
-    obtain ⟨w, raw, _⟩ := ret.afterActs rules.laws rules.cells last ok.2
+    obtain ⟨w, raw, _⟩ := ret.afterEdge rules.laws rules.cells last ok.2
       (fun act mem => shape act (List.mem_append_right _ mem))
     obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
     exact ⟨_, w, lookup, point⟩
