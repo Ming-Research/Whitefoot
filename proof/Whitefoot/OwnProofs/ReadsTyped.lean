@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.KeyTapes
 public import Whitefoot.OwnProofs.EventReadsTyped
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.RowEntries
@@ -448,9 +449,9 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {Ty : Type} [DecidableEq
     (free : R.MemberFree)
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m)
     (attempts : RowsAttemptTheirNode R) (headers : HeadersMatchTheirStatements R)
-    (keys : KeysFollowTheirNode R.code R.env R.tc R.pr R.prog R.nodeOf.node types R.val origins)
+    (keys : CapturesFollowTheirNode R.code R.env R.tc R.pr R.prog R.nodeOf.node types R.val origins)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R types.runs) :
     ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node types :=
-  ⟨R.val, origins, flatReadsTyped_of boundaries free reached attempts headers named refs, keys⟩
+  ⟨R.val, origins, flatReadsTyped_of boundaries free reached attempts headers named refs, keysFollowTheirNode_of keys⟩
 
 end Kernel

@@ -5,6 +5,7 @@ import Fixtures.NumberChecks
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.SelectedEntries
 import Whitefoot.DescribeStatements.References
+import Whitefoot.StateProof.Header.NamedPlaces
 
 /-!
 # The act that selects a map's entries, taken as the row takes it [PRE-1, REF-1, REF-2]
@@ -101,6 +102,15 @@ private def before (known : Bool) : State σ := (stateAtEntry σ signature).appl
 private def held : List (String × Held) := [("m", .ref table [at_ "a"]), ("first", .ref chosen [at_ "b"])]
 
 private def selection (ks : Prelude.KeySet) : Held := (Sel.entries table ks).capture [at_ "a", at_ "b", chosen]
+
+/-- The slot sequence of this map is sparse. Even though every key
+has an entry, a proof requiring an aggregate at each prefix fails. -/
+example (key : Prelude.MapKey) :
+    ¬ StateProof.NamedPlaces.Stands (some (.emptyMap 0)) [Layout.slots, Sparse.index key] := by
+  intro stands
+  obtain ⟨_, _, _, at_, _⟩ := stands [Layout.slots] (Sparse.index key) [] rfl
+  change some (Owned.keyed (.nil false)) = _ at at_
+  cases at_
 
 /-- The store with the set `keys` and the references `held`. -/
 private def store (keys : Owned) (held : List (String × Held)) : Store :=

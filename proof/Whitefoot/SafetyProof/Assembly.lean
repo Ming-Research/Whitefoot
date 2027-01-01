@@ -190,7 +190,7 @@ structure Effects : Prop where
     (Machine.start i.code : Machine SourcePt).store = true
   attempts : RaceFreeRuns i.code i.env → RowsAttemptTheirNode (i.real d)
   keys : RaceFreeRuns i.code i.env →
-    KeysFollowTheirNode i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+    CapturesFollowTheirNode i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
       d.nodes d.types d.ownVal d.keyOrigins
   borrows : RaceFreeRuns i.code i.env →
     BorrowsFollowTheirNode i.src (i.real d)
@@ -565,7 +565,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
       ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
         w.nodeOf w.types (R.functions i.src) (R.layout i.src).site := by
   intro R i w h free launched mode
-  refine ⟨w.ownVal, w.keyOrigins, ?_, h.ownership.keys free⟩
+  refine ⟨w.ownVal, w.keyOrigins, ?_, keysFollowTheirNode_of (h.ownership.keys free)⟩
   intro m s st f fs reach live lookup active pending frames
   have limit : NoneTaken m := mode m reach
   obtain ⟨xs, ex⟩ := execution_of_reaches reach

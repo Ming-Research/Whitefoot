@@ -340,13 +340,6 @@ end Kernel
 namespace Kernel.AccessBlocks
 variable {T : Type} {kw : KeyWidths}
 
-/-- Replace one source marker by its bytes, keeping all ordinary events. -/
-def materialize (widths : KeyWidths) (a : SAccess T) : List (SAccess T) :=
-  match a.subject with
-  | some (.key ⟨x, i, some _⟩) =>
-    (List.range (widths i)).map (KeyFormation.byteAccess x i a.locs)
-  | _ => [a]
-
 theorem exact_list {xs ys : List (SAccess T)} (ordered : AccessBlocks kw xs ys) :
     ys = xs.flatMap (materialize kw) := by
   induction ordered with
@@ -370,17 +363,7 @@ theorem alignedAt [DecidableEq T] {origins : KeyOrigins} {m : Machine SourcePt}
     {c : Ctx T} {runs : String → Option Bool} {source actual : List (SAccess T)}
     {sites : List KeySite} {inputs : List (Access × Held)}
     (ordered : AccessBlocks kw source actual)
-    (capture : ∀ n block, (n, block) ∈ KeySite.formations f.point f.act (inputs.map Prod.snd) sites [] →
-      let syms := keySymbols source
-      let captures := (origins.captures fn).filter fun e => syms.contains e.1
-      block.prefixReads r (((inputs.drop n).take block.places.length).map Prod.fst) ∧
-      ∃ i x locs pre post,
-        source = pre ++ KeyFormation.byteAccess x i locs 0 :: post ∧
-        block.ordinal = (keySymbols pre).length ∧
-        n = ((pre.flatMap (materialize kw)).filter (·.kind != .write)).length ∧
-        captures[block.ordinal]? = some (i, block.point.pos, block.point.phase, block.operand) ∧
-        origins.rangeAt m f guarded n i = some (.range block.base block.places block.selectors) ∧
-        kw i = block.places.length) :
+    (capture : KeyCaptures origins m f fn guarded r kw source sites inputs) :
     KeysAligned origins m f fn guarded r c runs kw source actual sites inputs := by
   apply ordered.aligned
   intro n block mem
@@ -439,3 +422,25 @@ theorem occurrence {pt : SourcePt} {act : ActId} {answers : List Held}
         omega
 
 end Kernel.KeySite
+
+namespace Kernel
+
+/-- The node and guard expansions follow from ownership resolution. Only
+the correspondence of the reached captures is required from the source. -/
+theorem keysFollowTheirNode_of {T : Type} [DecidableEq T] {b : Started SiteCode} {env : Env}
+    {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
+    {nodeOf : SourcePt → Option (Nat × Nat)} {types : SourceTypes T}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {origins : KeyOrigins}
+    (captures : CapturesFollowTheirNode b env tc pr bodies nodeOf types val origins) :
+    KeysFollowTheirNode b env tc pr bodies nodeOf types val origins := by
+  intro m s x f fs fn j c a node reach live strand active pending frames point found
+  obtain ⟨rows, guards⟩ := captures m s x f fs fn j c a node reach live strand active pending frames point found
+  constructor
+  · intro run
+    have ordered := AccessBlocks.node (kw := (keyWidths (val m f)).key) c a node.evs 0
+    exact ⟨ordered.alignedAt (rows run).1, fun k eq => ordered.alignedAt ((rows run).2 k eq)⟩
+  · intro o h seen next mode ready free
+    exact (AccessBlocks.guard (kw := (keyWidths (val m f)).key) c a node).alignedAt
+      (guards o h seen next mode ready free)
+
+end Kernel
