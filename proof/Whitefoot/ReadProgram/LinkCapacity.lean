@@ -12,19 +12,19 @@ open Modules (Params DeclRef)
 
 private theorem evaluated {n : Nat} {ty : Ty} {named : String → Option Int}
     (ok : evalConstArg (some ty) named (.lit n) = some (.ok n)) : n < 2^64 := by
-  by_contra bad
+  by_cases bad : n < 2^64
+  · exact bad
   have large : ¬ (n : Int) < 2^64 := by exact_mod_cast bad
   have failed : inU64 (n : Int) = .error (.outside n Ty.u64) := by
     unfold inU64
-    rw [show decide ((n : Int) < 2^64) = false from decide_eq_false large, Bool.and_false]
-    rfl
+    rw [decide_eq_false large, Bool.and_false] <;> rfl
   rw [evalConstArg, CArg.value, failed] at ok
   cases ok
 
 private theorem operands {o : String} {x y : CArg} {ρ : List CArg} {n : Nat}
     (h : (CArg.op o x y).subst ρ = .lit n) :
     (∃ m, x.subst ρ = .lit m ∧ m < 2^64) ∧ ∃ m, y.subst ρ = .lit m ∧ m < 2^64 := by
-  obtain ⟨⟨a, ha⟩, ⟨b, hb⟩⟩ := op_lit h
+  obtain ⟨⟨a, ha⟩, ⟨b, hb⟩⟩ := RootArguments.op_lit h
   rw [CArg.subst, ha, hb] at h
   by_cases small : a < 2^64 ∧ b < 2^64
   · exact ⟨⟨a, ha, small.1⟩, b, hb, small.2⟩
