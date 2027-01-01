@@ -36,7 +36,7 @@ section
 variable {P : Type} {m n : Machine P} {st x : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
   {accs : List Access} {eff es : List Effect} {env : Env} {s : StrandId} {k : Nat} {a : Access}
 
-theorem quiet_control (quiet : Quiet ctl) (step : applyControl env m st f fs ctl accs eff = .next n es) :
+theorem quiet_control_adds (quiet : Quiet ctl) (step : applyControl env m st f fs ctl accs eff = .next n es) :
     Adds (Among fun _ => False) m n := by
   have h := Adds.refl (R := Among fun _ => False) m
   have still : ∀ k, Still k → Among (fun _ => False) k := fun _ => .still
@@ -72,7 +72,7 @@ theorem quiet_excludes (reach : Reaches c env (Machine.start c) m) (step : stepB
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
   obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
-  obtain ⟨es₂, tr₂, silent⟩ := quiet_control quiet control
+  obtain ⟨es₂, tr₂, silent⟩ := quiet_control_adds quiet control
   have tr : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
     have rowed : (ReplaySteps.rowMachine m x.id store evs).trace.toList = m.trace.toList ++ es₁ := tr₁
     rw [done]
