@@ -150,6 +150,67 @@ theorem matched_parts {refOf : σ.Ty → Option σ.Ty} (through : scrutineeThrou
     exact good p
   · next no => exact absurd shape (no _)
 
+/-- The reference `take` forms for the name `name` is to a payload of what a run has, and
+the acts `A` give the reference to that. -/
+def TakesRun (F : Fixes) (A : List (Act σ)) (take : Act σ) (name : String) : Prop :=
+  ∃ ref path ty, take = .refPart name ref path ty ∧ State.startsAtOffset path = false ∧ RunMade F A ref
+
+/-- A match on a place in a run takes each payload below the reference the scrutinee was
+read through. -/
+theorem matched_run {refOf : σ.Ty → Option σ.Ty} {name b : String} {steps : List Tree} {acts : List (Act σ)}
+    (through : scrutineeThrough? e = some p) (is : p.prod = "place") (from_ : PlaceFrom F rd p b steps)
+    (inside : InRun F rd b steps) (measures : rd.measure = measured? prm src)
+    (read : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr e) = some (acts, v)) {k : Nat}
+    (most : acts.length - 1 ≤ k) :
+    Gives (matchedOf rd refOf fuel tmp v e) fun m => ∀ name variant field take,
+      m.payload name variant field = some take → TakesRun F (acts.take k) take name := by
+  obtain ⟨pk, rfl⟩ := RootTypes.node_of is (by decide)
+  have shape : (dispatchedExpr e).kids = [.node "atom" [.node "place" pk]] := by
+    rw [dispatchedExpr, through]
+    rfl
+  have on : (scrutineeThrough? e).isSome = true := by
+    rw [through]
+    rfl
+  rw [exprActs, shape] at read
+  change atomActs rd name fuel (.node "atom" [.node "place" pk]) = some (acts, v) at read
+  obtain ⟨named, as, x, rfl, made⟩ := read_run from_ inside measures read
+  rw [← named] at made
+  have kept : RunMade F ((as ++ [x]).take k) (holder v steps) := by
+    have long : as.length ≤ k := by
+      rw [List.length_append, List.length_singleton, Nat.add_sub_cancel] at most
+      exact most
+    rw [List.take_append, List.take_of_length_le long]
+    exact made.later _
+  unfold matchedOf
+  extract_lets byRef place
+  have good : Gives (place (.node "place" pk)) fun m => ∀ name variant field take,
+      m.payload name variant field = some take → TakesRun F ((as ++ [x]).take k) take name := by
+    have on : byRef = true := by simp [byRef, through]
+    intro m found name variant field take pay
+    simp only [place] at found
+    obtain ⟨⟨_, at_⟩, got, found⟩ := Option.bind_eq_some_iff.1 found
+    have under := (places_made fuel).1 _ _ _ _ _ _ from_ got
+    obtain ⟨root, reached, _⟩ := under.within inside
+    simp only [root, reached, Option.or_some] at found
+    cases found
+    unfold Matched.payload at pay
+    simp only [on, Bool.not_true, Bool.false_eq_true, ite_false] at pay
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 pay
+    refine ⟨_, _, _, rfl, no_offset fun i mem => ?_, kept⟩
+    rcases List.mem_append.1 mem with mem | mem
+    · exact under.offset i mem
+    · cases List.mem_singleton.1 mem
+  split
+  · next w p' hk =>
+    rw [shape] at hk
+    cases hk
+  · next p' hk =>
+    rw [shape] at hk
+    have same : p' = .node "place" pk := (List.cons.inj (Tree.node.inj (List.cons.inj hk).1).2).1.symm
+    rw [same, ite_eq_left (show ((Tree.node "place" pk).prod == "place") = true from rfl)]
+    exact good
+  · next no => exact absurd shape (no _)
+
 theorem matched_ok (I : Inputs F rd A) (input : Dispatch F rd A e) {refOf : σ.Ty → Option σ.Ty}
     (held : MatchOK F (Matched.value (σ := σ) tmp v)) :
     Gives (matchedOf rd refOf fuel tmp v e) (MatchOK F) := by

@@ -346,6 +346,17 @@ theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapte
   rw [none_]
   split <;> rfl
 
+theorem int_no_range (tc : TypeCells MT) (b : Nat) (s : Bool) (cells : I.chapterSetting.rangeCells = some tc) :
+    tc.rangeKind (I.chapterSetting.int b s) = none := by
+  cases (show some I.cells.overModes = some tc from cells)
+  show L3.rowRange I.inv (.int b s) = none
+  have plain : ∀ t : Ty, t = .int b s → (rowOf I.inv t).origin = .noOrigin := by
+    intro t eq
+    unfold rowOf
+    split <;> first | rfl | cases eq | simp_all
+  unfold L3.rowRange
+  rw [plain _ rfl]
+
 theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
   show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none

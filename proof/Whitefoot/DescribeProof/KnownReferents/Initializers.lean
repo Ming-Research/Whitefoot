@@ -159,9 +159,9 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     rcases fixed with ⟨_, point⟩ | part | run
     · exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
     · have part : PartOf (prm.storage src) f r := part
-      obtain ⟨p, payload, z, b, steps, from_, kids, hb, plain, copied⟩ := part_site reads hf part init.site hs
+      obtain ⟨_, p, payload, z, b, steps, S, off, below⟩ := part_site reads hf part init.site hs
       have from_ : FromLet s0.stmt q r p ∧ payload = [] := by
-        rcases from_ with h | arm
+        rcases S.from_ with h | arm
         · exact h
         · exact (arm_apart reads hf hs arm (.inr ⟨p0, origin⟩)).elim
       obtain ⟨let_, rfl⟩ := from_
@@ -173,19 +173,43 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
       cases expr.symm.trans expr'
       rw [exprActs, atom] at made
       change atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) at made
-      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes prm src sp f) refers kids hb plain
-        (copied rfl) made
+      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes prm src sp f) refers S.kids S.scope (S.plain off rfl)
+        (S.copied off below rfl) made
       exact walks.bind_last makes part version fun R point => part_apart reads hf part R point
-    · have run : RunOf prm src sp f r := run
-      obtain ⟨p, let_, gives⟩ := run_site reads hf run init.site hs
+    · have run : RunOf (prm.storage src) f r := run
+      obtain ⟨_, p, payload, z, b, steps, S, on⟩ := run_site reads hf run init.site hs
+      have from_ : FromLet s0.stmt q r p ∧ payload = [] := by
+        rcases S.from_ with h | arm
+        · exact h
+        · exact (arm_apart reads hf hs arm (.inr ⟨p0, origin⟩)).elim
+      obtain ⟨let_, rfl⟩ := from_
       have version : Version f r s!"{q}.{0} {"version"}" :=
         .inr ⟨q, s0, init.site, hs, .inl ⟨.inr ⟨p, let_⟩, by rw [is]; rfl⟩⟩
       have walks := expr_walks (source_inputs reads hf names) init.args made
-      obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, _⟩ := let_
+      obtain ⟨_, _, _, _, _, _, ak, kids, _, right', expr', atom, refers⟩ := let_
       cases right.symm.trans right'
       cases expr.symm.trans expr'
       rw [exprActs, atom] at made
-      exact WalksFrom.run walks run version run.step.root run.step.part (gives _ _ _ right expr atom _ _ _ _ made) .nil
+      change atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) at made
+      have selector : ∀ amp d, ak = [.node "borrow_expr" [amp, p]] → runBorrow? p = none →
+          descriptorBorrow? (prm.storage src) p = some d →
+            ∀ s, p.kids.getLast? = some s → prm.key src s = none ∧ prm.measure src s = none := by
+        intro amp d hak bare desc
+        obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
+        obtain ⟨_, _, own, isExpr, _⟩ :=
+          RootTypes.let_typed reads hf map.toMapGiven (mem_bodyPositions hs) hs is kids right expr
+        have listed := RootTypes.own_expr reads hf (mem_bodyPositions hs) hs (by rw [is]; decide) (by rw [is]; decide)
+          own isExpr
+        have outright : borrowedOutright e = some p := by
+          unfold borrowedOutright
+          rw [atom, hak]
+          simp [bare]
+        obtain ⟨_, _, _, _, _, _, last⟩ := reads.places.descriptors f hf (q, e) listed p d outright desc
+        exact last
+      have gives := atom_run (F := sourceFixes prm src sp f) refers (fun none_ => S.names reads hf none_)
+        (S.inside reads hf on) selector made
+      exact WalksFrom.run walks run version (fun R point => RunOf.no_points reads hf run R point)
+        (RunOf.no_part reads hf run) gives .nil
   · exact (expr_walks (source_inputs reads hf names) init.args made).append (walks_one fixed)
 
 end Kernel.DescribeProof.KnownReferents

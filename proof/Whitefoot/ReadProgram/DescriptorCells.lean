@@ -27,7 +27,8 @@ def descriptorRead (sel : Selected) (prm : RowParams) (src : Source) (I : Chapte
     | some d =>
       (sel.storageType d.base).any fun t =>
         ownerIs (sp.exprTy f x.1 (placeExpr d.base)) t &&
-        (d.selector != .segment || (p.kids.getLast?.bind (prm.subscript src)).isNone)
+        (d.selector != .segment || (p.kids.getLast?.bind (prm.subscript src)).isNone) &&
+        p.kids.getLast?.all fun s => (prm.key src s).isNone && (prm.measure src s).isNone
 
 def descriptorsRead (b : Built) (o : Outer) (sel : Selected) : Bool :=
   let prm := rowInputs b o sel
@@ -45,13 +46,18 @@ theorem descriptorsRead_sound {b : Built} {o : Outer} {sel : Selected} (ok : des
   dsimp only at h
   rw [desc] at h
   simp only [ownerIs,Option.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at h
-  obtain ⟨t,base,ty,plain⟩ := h
-  refine ⟨MT.owned t,(chapterInput b o prm).cells.overModes,ty,rfl,?_,?_⟩
+  obtain ⟨t,base,⟨ty,plain⟩,last⟩ := h
+  refine ⟨MT.owned t,(chapterInput b o prm).cells.overModes,ty,rfl,?_,?_,?_⟩
   · change (sel.storageType d.base).map b.relationInput.cells.selectorCells =
       some (b.relationInput.cells.selectorCells t)
     rw [base]
     rfl
   · intro segment
     simpa [segment] using plain
+  · intro s at_
+    rw [at_] at last
+    obtain ⟨key,measure⟩ := Bool.and_eq_true_iff.1
+      (show ((prm.key b.source s).isNone && (prm.measure b.source s).isNone) = true from last)
+    exact ⟨Option.isNone_iff_eq_none.1 key,Option.isNone_iff_eq_none.1 measure⟩
 
 end Kernel.ReadProgram

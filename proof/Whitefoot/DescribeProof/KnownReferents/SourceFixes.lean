@@ -49,47 +49,13 @@ def Version (f : SourceFn) (r v : String) : Prop :=
 def entryKnown (sp : SourceStateParams σ) (f : SourceFn) : List (String × FormalReads) :=
   ((sp.entry f).map fun sig => (entryRoots σ sig).known).getD []
 
-/-- What the source fixes of the bindings that a run can be formed through, where `run`
-has those already known to refer to one. -/
-def baseFixes (cells : Tree → Option SelectorCells) (f : SourceFn) (run : String → Prop) : Fixes where
-  refers := Points f
-  part := PartOf cells f
-  run := run
-  version := fun _ _ => False
-  passed := fun _ => False
-  stays := fun _ => False
-  known := []
-
-/-- The source finds one place for `r`, which is neither the whole of a root nor a fixed
-part of one, and the acts of the one `let` that binds it form a run, of storage or of a
-run in `run`, whose start those acts keep. -/
-structure RunStep (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn)
-    (run : String → Prop) (r : String) : Prop where
-  place : ∃ q p, referentPlaceAt f q r = some p
-  part : ¬ PartOf (prm.storage src) f r
-  root : ∀ R, ¬ Points f r R
-  made : ∃ q s p, stmtAt f.body q = some s ∧ FromLet s.stmt q r p ∧ ∀ rhs e ak,
-    s.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs → rhs.kids.find? (·.prod == "expr") = some e →
-      e.kids = [.node "atom" ak] → ∀ name fuel (acts : List (Act σ)) v,
-        atomActs (RootTypes.scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) →
-          RunMade (baseFixes (prm.storage src) f run) acts v
-
-/-- `RunStep`, through at most `n` bindings. -/
-def runWithin (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) : Nat → String → Prop
-  | 0, _ => False
-  | n + 1, r => RunStep prm src sp f (runWithin prm src sp f n) r
-
-/-- The binding `r` refers to a run whose start the source fixes. -/
-def RunOf (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (r : String) : Prop :=
-  ∃ n, runWithin prm src sp f n r
-
 /-- The information about a function used by the induction over the code.
 The entry supplies the captures, while the source fixes the points-to relation
 and the names of the versions. -/
 def sourceFixes (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) : Fixes where
   refers := Points f
   part := PartOf (prm.storage src) f
-  run := RunOf prm src sp f
+  run := RunOf (prm.storage src) f
   version := Version f
   passed := fun y => y ∈ f.params ∧ Points f y (referentName y)
   stays := fun y => y ∈ f.params
@@ -127,16 +93,6 @@ theorem version_one (v w : String) (a : Version f r v) (b : Version f r w) : v =
 
 /-! ### What holds of every binding whose referent the source fixes -/
 
-theorem RunOf.step (h : RunOf prm src sp f r) : RunStep prm src sp f (RunOf prm src sp f) r := by
-  obtain ⟨n, h⟩ := h
-  cases n with
-  | zero => exact h.elim
-  | succ n =>
-    have h : RunStep prm src sp f (runWithin prm src sp f n) r := h
-    obtain ⟨q, s, p, hs, from_, made⟩ := h.made
-    exact ⟨h.place, h.part, h.root, q, s, p, hs, from_, fun rhs e ak right expr atom name fuel acts v got =>
-      (made rhs e ak right expr atom name fuel acts v got).mono (fun _ _ h => h) (fun _ h => h) fun _ h => ⟨n, h⟩⟩
-
 theorem whole_place (h : (sourceFixes prm src sp f).Whole r) : ∃ q p, referentPlaceAt f q r = some p := by
   rcases h with ⟨R, q, h⟩ | part | run
   · unfold referentAt at h
@@ -144,7 +100,9 @@ theorem whole_place (h : (sourceFixes prm src sp f).Whole r) : ∃ q p, referent
     exact ⟨q, p, found⟩
   · obtain ⟨q, p, found, _⟩ := part_place (show PartOf (prm.storage src) f r from part)
     exact ⟨q, p, found⟩
-  · exact (RunOf.step run).place
+  · obtain ⟨q, _, selected, _⟩ : RunOf (prm.storage src) f r := run
+    obtain ⟨p, found, _⟩ := selected_parts selected
+    exact ⟨q, p, found⟩
 
 theorem whole_known (h : (sourceFixes prm src sp f).Whole r) : knownReference f r = true := by
   obtain ⟨_, _, found⟩ := whole_place h
@@ -190,67 +148,116 @@ theorem whole_local (h : (sourceFixes prm src sp f).Whole r) (site : AtStmt f r 
       exact .inr (.inr ⟨kind, b, k, rfl⟩)
 
 include reads hf in
+/-- The statement that borrows such a binding's place introduces it. -/
+theorem SourceOf.site {rp : ReferentPlace} {p : Tree} {payload : SPath} {y : Tok} {b : String} {steps : List Tree}
+    (S : SourceOf (prm.storage src) f r rp q s p payload y b steps) : AtStmt f r q := by
+  rcases S.from_ with ⟨decl, _⟩ | arm
+  · exact let_site reads hf S.stmt decl
+  · exact (arm_origin reads hf S.stmt arm).1
+
+include reads hf in
+/-- The statement that introduces a binding of a part or of a run is the one that borrows
+its place. -/
+theorem source_site {at_ : SPos} {rp : ReferentPlace} (selected : selectedReferent (prm.storage src) f at_ r = some rp)
+    (known : rp.path.contains (.index "*") = false) (kind : rp.path ≠ [] ∨ rp.run = true) (site : AtStmt f r q)
+    (hs : stmtAt f.body q = some s) :
+    ∃ p payload y b steps, SourceOf (prm.storage src) f r rp q s p payload y b steps := by
+  obtain ⟨q', t, p, payload, y, b, steps, S⟩ := selected_source reads hf selected known kind
+  have same := AtStmt.unique (reads.keys f hf) (S.site reads hf) site
+  subst q'
+  obtain rfl : s = t := Option.some.inj (hs.symm.trans S.stmt)
+  exact ⟨p, payload, y, b, steps, S⟩
+
+include reads hf in
 /-- The statement that binds a reference to a part is the one that introduces it. -/
 theorem part_site (part : PartOf (prm.storage src) f r) (site : AtStmt f r q) (hs : stmtAt f.body q = some s) :
-    ∃ p payload y b steps, (FromLet s.stmt q r p ∧ payload = [] ∨ FromArm s.stmt q r p payload) ∧
-      p.kids = .node "pbase" [.leaf y] :: steps ∧ (scopeAt f q).lookup y.text = some b ∧ PlainPlace (prm.storage src) p ∧
-      (payload = [] → ∀ step, steps = [step] → isReferentStep step = true → PartOf (prm.storage src) f b) := by
-  obtain ⟨at_, t, p, payload, y, b, steps, ht, from_, rest⟩ := part_source part
-  have here : AtStmt f r at_ := by
-    rcases from_ with ⟨decl, _⟩ | arm
-    · exact let_site reads hf ht decl
-    · exact (arm_origin reads hf ht arm).1
-  have same := AtStmt.unique (reads.keys f hf) here site
-  subst at_
-  obtain rfl : s = t := Option.some.inj (hs.symm.trans ht)
-  exact ⟨p, payload, y, b, steps, from_, rest⟩
+    ∃ rp p payload y b steps, SourceOf (prm.storage src) f r rp q s p payload y b steps ∧ rp.run = false ∧ rp.path ≠ [] := by
+  obtain ⟨_, rp, selected, off, below, known⟩ := part
+  obtain ⟨p, payload, y, b, steps, S⟩ := source_site reads hf selected known (.inl below) site hs
+  exact ⟨rp, p, payload, y, b, steps, S, off, below⟩
+
+include reads hf in
+/-- And so is that of a run. -/
+theorem run_site (run : RunOf (prm.storage src) f r) (site : AtStmt f r q) (hs : stmtAt f.body q = some s) :
+    ∃ rp p payload y b steps, SourceOf (prm.storage src) f r rp q s p payload y b steps ∧ rp.run = true := by
+  obtain ⟨_, rp, selected, on, known⟩ := run
+  obtain ⟨p, payload, y, b, steps, S⟩ := source_site reads hf selected known (.inr on) site hs
+  exact ⟨rp, p, payload, y, b, steps, S, on⟩
+
+include reads hf in
+theorem SourceOf.not_atomic {rp : ReferentPlace} {p : Tree} {payload : SPath} {y : Tok} {b : String} {steps : List Tree}
+    (S : SourceOf (prm.storage src) f r rp q s p payload y b steps) : s.stmt.prod ≠ "atomic_stmt" := by
+  rcases S.from_ with ⟨decl, _⟩ | arm
+  · rw [decl.1]
+    decide
+  · exact (arm_origin reads hf S.stmt arm).2
 
 include reads hf in
 /-- An atomic statement binds references to whole states only. -/
 theorem atomic_whole (site : AtStmt f r q) (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt") :
     ¬ PartOf (prm.storage src) f r := by
   intro part
-  obtain ⟨_, _, _, _, _, from_, _⟩ := part_site reads hf part site hs
-  rcases from_ with ⟨decl, _⟩ | arm
-  · exact absurd (is.symm.trans decl.1) (by decide)
-  · exact (arm_origin reads hf hs arm).2 is
+  obtain ⟨_, _, _, _, _, _, S, _⟩ := part_site reads hf part site hs
+  exact S.not_atomic reads hf is
+
+include reads hf in
+theorem atomic_run (site : AtStmt f r q) (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt") :
+    ¬ RunOf (prm.storage src) f r := by
+  intro run
+  obtain ⟨_, _, _, _, _, _, S, _⟩ := run_site reads hf run site hs
+  exact S.not_atomic reads hf is
 
 include reads hf in
 /-- A parameter refers to the whole of what it is passed. -/
 theorem param_whole (mem : r ∈ f.params) : ¬ PartOf (prm.storage src) f r := by
-  intro part
-  obtain ⟨q, s, p, payload, _, _, _, hs, from_, _⟩ := part_source part
-  rcases from_ with ⟨decl, _⟩ | arm
-  · exact (let_site reads hf hs decl).localName reads hf mem
-  · exact (arm_origin reads hf hs arm).1.localName reads hf mem
+  rintro ⟨_, _, selected, _, below, known⟩
+  obtain ⟨_, _, _, _, _, _, _, S⟩ := selected_source reads hf selected known (.inl below)
+  exact (S.site reads hf).localName reads hf mem
 
 include reads hf in
-/-- The statement that binds a reference to a run is the `let` that forms it. -/
-theorem run_site (run : RunOf prm src sp f r) (site : AtStmt f r q) (hs : stmtAt f.body q = some s) :
-    ∃ p, FromLet s.stmt q r p ∧ ∀ rhs e ak,
-      s.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs → rhs.kids.find? (·.prod == "expr") = some e →
-        e.kids = [.node "atom" ak] → ∀ name fuel (acts : List (Act σ)) v,
-          atomActs (RootTypes.scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) →
-            RunMade (sourceFixes prm src sp f) acts v := by
-  obtain ⟨at_, t, p, ht, from_, made⟩ := run.step.made
-  have same := AtStmt.unique (reads.keys f hf) (let_site reads hf ht from_) site
-  subst at_
-  obtain rfl : s = t := Option.some.inj (hs.symm.trans ht)
-  exact ⟨p, from_, fun rhs e ak right expr atom name fuel acts v got =>
-    (made rhs e ak right expr atom name fuel acts v got).mono (fun _ _ h => h) (fun _ h => h) fun _ h => h⟩
+theorem param_run (mem : r ∈ f.params) : ¬ RunOf (prm.storage src) f r := by
+  rintro ⟨_, _, selected, on, known⟩
+  obtain ⟨_, _, _, _, _, _, _, S⟩ := selected_source reads hf selected known (.inr on)
+  exact (S.site reads hf).localName reads hf mem
 
 include reads hf in
-theorem atomic_run (site : AtStmt f r q) (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt") :
-    ¬ RunOf prm src sp f r := by
-  intro run
-  obtain ⟨_, decl, _⟩ := run_site reads hf run site hs
-  exact absurd (is.symm.trans decl.1) (by decide)
+/-- The acts know no root that a binding of a run refers to the whole of. -/
+theorem run_no_root {b : String} (run : RunOf (prm.storage src) f b) (at_ : SPos) : referentAt f at_ b = none := by
+  cases point : referentAt f at_ b with
+  | none => rfl
+  | some R => exact (RunOf.no_points reads hf run R ⟨at_, point⟩).elim
 
 include reads hf in
-theorem param_run (mem : r ∈ f.params) : ¬ RunOf prm src sp f r := by
-  intro run
-  obtain ⟨_, _, _, hs, from_, _⟩ := run.step.made
-  exact (let_site reads hf hs from_).localName reads hf mem
+/-- The place such a statement borrows is one the source names. -/
+theorem SourceOf.names {rp : ReferentPlace} {p : Tree} {payload : SPath} {y : Tok} {b : String} {steps : List Tree}
+    (S : SourceOf (prm.storage src) f r rp q s p payload y b steps)
+    (none_ : formedDescriptor (prm.storage src) p payload = none) :
+    PlaceFrom (sourceFixes prm src sp f) (RootTypes.scopeReads prm sp src f q) p b steps := by
+  refine ⟨⟨y, S.kids, S.scope⟩, S.known none_, fun a rest eq ref => ?_⟩
+  obtain ⟨rb, chosen, known, _⟩ := S.base a rest eq ref
+  cases on : rb.run with
+  | true =>
+    have run : RunOf (prm.storage src) f b := ⟨q, rb, chosen, on, known⟩
+    exact .inl ⟨run, run_no_root reads hf run q⟩
+  | false =>
+    refine .inr ⟨?_, rb, chosen, on, known⟩
+    by_cases whole : rb.path = []
+    · exact .inl ⟨rb.root, q, selected_whole chosen on whole⟩
+    · exact .inr ⟨q, rb, chosen, on, whole, known⟩
+
+include reads hf in
+/-- The place the statement that introduces a binding of a run borrows leads into a run. -/
+theorem SourceOf.inside {rp : ReferentPlace} {p : Tree} {payload : SPath} {y : Tok} {b : String} {steps : List Tree}
+    (S : SourceOf (prm.storage src) f r rp q s p payload y b steps) (on : rp.run = true) :
+    (formedDescriptor (prm.storage src) p payload).isSome = true ∨
+      InRun (sourceFixes prm src sp f) (RootTypes.scopeReads prm sp src f q) b steps := by
+  rcases S.on on with desc | range | ⟨a, rest, rb, eq, ref, chosen, run⟩
+  · exact .inl desc
+  · exact .inr (.inl range)
+  · obtain ⟨rb', chosen', known, _⟩ := S.base a rest eq ref
+    cases chosen.symm.trans chosen'
+    have run : RunOf (prm.storage src) f b := ⟨q, rb, chosen, run, known⟩
+    exact .inr (.inr ⟨a, rest, eq, ref, run, run_no_root reads hf run q⟩)
 
 include reads hf in
 theorem no_referent (x : String) : ¬ (sourceFixes prm src sp f).Whole (referentName x) := fun h =>

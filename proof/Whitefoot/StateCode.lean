@@ -2509,6 +2509,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
   is taken of [OP-15, REF-4] (L3). -/
   int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none
+  /-- Nor is a run formed of it, so the number of selected entries, which a reference
+  may name, is divided no further [MSR-1, REF-4] (L3). -/
+  int_no_range : ∀ (tc : TypeCells σ.Ty) (b : Nat) (s : Bool), σ.rangeCells = some tc →
+    tc.rangeKind (σ.int b s) = none
   /-- Nor fields, so a measure is nothing a statement takes apart (L3). -/
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/

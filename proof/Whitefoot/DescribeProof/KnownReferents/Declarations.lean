@@ -219,7 +219,7 @@ theorem fixed_declaration {sig : EntrySig σ} (entry : sp.entry f = some sig) (f
   have version : Version f r s!"{q}.{0} {"version"}" :=
     .inr ⟨q, s, site, hs, .inl ⟨.inr ⟨p, local_⟩, by rw [is]; rfl⟩⟩
   have whole : ¬ (sourceFixes prm src sp f).part r ∧ ¬ (sourceFixes prm src sp f).run r :=
-    ⟨fun part => part_apart reads hf part R point, fun run => (RunOf.step run).root R point⟩
+    ⟨fun part => part_apart reads hf part R point, fun run => RunOf.no_points reads hf run R point⟩
   obtain ⟨_, w, b, rest, _, _, ak, kids, _, right', expr', atom, refers⟩ := local_
   cases right.symm.trans right'
   cases expr.symm.trans expr'

@@ -83,7 +83,7 @@ theorem DescriptorCellsRead.segment_step {src : Source} {prm : RowParams} {sp : 
     {o c : Tok} {ak : List Tree} (kids : s.kids = [.leaf o, .node "atom" ak, .leaf c])
     (key : prm.key src s = none) {t : σ.Ty} (plain : pageStep σ t s = false) :
     StepsSelect prm src σ t [s] := by
-  obtain ⟨_,_,_,_,_,noSlot⟩ := reads f hf x mem p d borrow desc
+  obtain ⟨_,_,_,_,_,noSlot,_⟩ := reads f hf x mem p d borrow desc
   have none_ := noSlot segment
   rw [last,Option.bind_some] at none_
   rw [stepsSelect_cons plain]

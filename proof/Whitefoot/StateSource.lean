@@ -846,7 +846,8 @@ theorem take_drop_sub {a b path : SPath} {k : Nat} (h : a ⊆ path.take k) (t : 
 
 /-- Correct the owner at each binding in turn. The suffix below a
 dereference belongs to the current formation. Only the preceding path
-comes from the earlier reference. Intervals contribute no wildcard step. -/
+comes from the earlier reference. Intervals contribute no wildcard step. An
+arm's binder refers to a payload, which is no descriptor. -/
 def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
     Nat → String → (path : SPath) → Option ({p : SPath // p ⊆ path} × Bool)
   | 0, _, _ => none
@@ -860,7 +861,7 @@ def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
     let prior := if through then
         ((scopeAt f pos).lookup y.text).bind fun base => bindingOwner storage f n base (path.take split)
       else none
-    let d := descriptorBorrow? storage p
+    let d := if payload.isEmpty then descriptorBorrow? storage p else none
     guard (prior.isSome || d.isSome)
     let head := prior.map Prod.fst |>.getD ⟨path.take split, fun _ h => h⟩
     let tail : {t : SPath // t ⊆ path.drop split} := match d.map DescriptorBorrow.selector with

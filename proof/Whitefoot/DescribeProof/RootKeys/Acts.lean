@@ -302,7 +302,8 @@ theorem along_from (laws : StateLaws σ) (S : F.Sound) {ok : String → Prop} {a
         obtain ⟨_, _, from', final⟩ := FormsProof.taken_cons tail
         exact ih (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf h1) h2)
           (pair_good laws S wf g calm pair h1 h2)
-          (fun x old => ((given x old).act laws wf h1).act laws (RootTypes.perform_wf laws wf h1) h2)
+          (fun x h => (h.elim (fun makes => makes_off laws S wf g makes h1) fun old => (given x old).act laws wf h1).act
+            laws (RootTypes.perform_wf laws wf h1) h2)
           (fun w admit => pair_keeps laws S wf g held calm pair h1 h2 w (FormsProof.fromAct_mono from_ (from' w admit)))
           h3 pre post last final
   | @part ok x r name ver acts _ version apart made _ ih =>
@@ -334,7 +335,8 @@ theorem along_from (laws : StateLaws σ) (S : F.Sound) {ok : String → Prop} {a
         ((st.applyAll before).perform (.declare x r name ver)).actsFormed acts) = true from formed)
     rw [RootTypes.applyAll_append]
     exact ih (RootTypes.perform_wf laws wf1 h1) (run_good laws wf1 g1 version apart off h1)
-      (fun y old => ((given y old).acts laws wf h0).act laws wf1 h1)
+      (fun y h => (h.elim (made_off laws S (first.good laws S wf g given h0) h0) fun old =>
+        (given y old).acts laws wf h0).act laws wf1 h1)
       (fun w admit => declare_keeps laws S wf1 g1 held1 h1 (fun _ _ R hr => absurd hr (apart R)) w (from_ w admit))
       h2 more post last tail
 

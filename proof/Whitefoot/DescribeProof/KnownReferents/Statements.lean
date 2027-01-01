@@ -63,14 +63,14 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       (A := fun k => nm s!"arm {k}") (N := fun k t => nm s!"arm {k} {t}") mem
     exact ⟨arm, arm_locals locals⟩
   have hArms : ∀ acts after v opt,
-      ArmFit (sourceFixes prm src sp f) s pt.pos opt (fun k t => nm s!"arm {k} {t}") →
+      ArmFit (sourceFixes prm src sp f) s pt.pos acts opt (fun k t => nm s!"arm {k} {t}") →
       Formed.Gives opt (MatchOK (sourceFixes prm src sp f)) → Walks (sourceFixes prm src sp f) acts →
       Walks (sourceFixes prm src sp f) after → EdgeList (sourceFixes prm src sp f) (armEdges acts after v opt) := by
     intro acts after v opt clear safe w u
     simp only [armEdges]
     refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     obtain ⟨arm, locals⟩ := hSteps after _ _ _ _ (RootTypes.mem_index hx)
-    exact edge_walk reads hf formal locals (hOn _ _) (w.append (arm_walks safe clear u arm))
+    exact edge_walk reads hf formal locals (hOn _ _) (arm_walks w safe clear u arm)
   have hReturn : ∀ q rest, (q, rest) ∈ returned → ReachesSite f (some q) ∧ Walks (sourceFixes prm src sp f) rest := by
     intro q rest hx
     obtain ⟨p, mem, eq⟩ := List.mem_map.1 hx
@@ -501,7 +501,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         have ok := declared_args input.args called
         split
         · exact hCall _ _ _ _ hAgain ok .nil
-        · have fit := arm_fit reads hf hs back dispatched
+        · have fit := arm_fit reads hf hs back row.direct dispatched (A := [])
             (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
             fun c' p expr through => by
               cases found.symm.trans expr
@@ -509,21 +509,25 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
               cases through
           refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
           obtain ⟨arm, locals⟩ := hSteps [] _ _ _ _ (RootTypes.mem_index hx)
-          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK fit .nil arm)
+          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks .nil heldOK fit .nil arm)
       · split
         · next acts v made =>
           have w := expr_walks I input.read made
-          have fit := arm_fit reads hf hs back dispatched
-            (opt := matchedOf rd sp.refOf fuel held v c) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
-            fun c' p expr through => ⟨named, by
-              cases found.symm.trans expr
-              exact matched_parts through (RootTypes.back_dispatch reads hf hs back dispatched expr through).1⟩
-          exact hArms _ _ _ _ fit (matched_ok I input (value_ok reads hf formal pt.pos v)) (w.take _) w.after
+          refine hArms _ _ _ _ (arm_fit reads hf hs back row.direct dispatched fun c' p expr through => ?_)
+            (matched_ok I input (value_ok reads hf formal pt.pos v)) (w.take _) w.after
+          cases found.symm.trans expr
+          have place := (RootTypes.back_dispatch reads hf hs back dispatched expr through).1
+          refine ⟨named, matched_parts through place, fun b steps scope from_ inside =>
+            matched_run through place from_ inside (by rw [scope]; rfl) made ?_⟩
+          have short := Nat.le_trans (List.length_filter_le (fun a : Act σ => match a with
+            | .write .. => true
+            | _ => false) (acts.drop (acts.length - 1))) (Nat.le_of_eq List.length_drop)
+          omega
         · exact edges_nil
     · exact edges_nil
   · have back := row.other (by rw [dispatched]; decide)
     obtain ⟨c, dc, found, called⟩ := held1 at_ dispatched
-    have fit := arm_fit reads hf hs back dispatched
+    have fit := arm_fit reads hf hs back row.direct dispatched (A := [])
       (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
       fun c' p expr through => by
         cases found.symm.trans expr

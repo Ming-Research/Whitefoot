@@ -703,7 +703,8 @@ theorem run_good (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st)
 /-- The acts `as` give the name `v` a run that starts where the source says: they form it
 of storage, or divide or copy one that does. The run a parameter was passed is read of
 its binding. A run divided may also be read of a binding of a fixed part: such a
-reference is no run, so the state refuses the act. -/
+reference is no run, so the state refuses the act. Below a run, a path that starts with
+no offset can only be that of the number of selected entries. -/
 inductive RunMade (F : Fixes) : List (Act σ) → String → Prop
   | later {as : List (Act σ)} {v : String} (bs : List (Act σ)) : RunMade F as v → RunMade F (as ++ bs) v
   | copy {as : List (Act σ)} {v y : String} : F.run y → RunMade F (as ++ [.read v y []]) v
@@ -716,19 +717,8 @@ inductive RunMade (F : Fixes) : List (Act σ) → String → Prop
       RunMade F ((pre ++ .read x y [] :: post) ++ [.formRange v len root path ty (.interval mode lo hi (some x)) e]) v
   | slice {as : List (Act σ)} {v len x lo hi : String} {ty : σ.Ty} {mode : RangeMode} {e : Term} :
       RunMade F as x → RunMade F (as ++ [.slice v len x mode lo hi ty e]) v
-  | again {as : List (Act σ)} {v x : String} {ty : σ.Ty} : RunMade F as x → RunMade F (as ++ [.refPart v x [] ty]) v
-
-theorem RunMade.mono {G : Fixes} {as : List (Act σ)} {v : String} (h : RunMade F as v)
-    (refers : ∀ r R, F.refers r R → G.refers r R) (part : ∀ r, F.part r → G.part r)
-    (run : ∀ r, F.run r → G.run r) : RunMade G as v := by
-  induction h with
-  | later bs _ ih => exact .later bs ih
-  | copy y => exact .copy (run _ y)
-  | storage of_ => exact .storage of_
-  | divided _ ih => exact .divided ih
-  | passed from_ => exact .passed (from_.imp (fun ⟨R, h⟩ => ⟨R, refers _ R h⟩) (part _))
-  | slice _ ih => exact .slice ih
-  | again _ ih => exact .again ih
+  | part {as : List (Act σ)} {v x : String} {path : SPath} {ty : σ.Ty} : RunMade F as x →
+      State.startsAtOffset path = false → RunMade F (as ++ [.refPart v x path ty]) v
 
 /-- A choice of the acts that takes all that let no root leave keeps those that give the run. -/
 theorem RunMade.kept {as : List (Act σ)} {v : String} (h : RunMade F as v) {keep : Act σ → Bool}
@@ -747,73 +737,91 @@ theorem RunMade.kept {as : List (Act σ)} {v : String} (h : RunMade F as v) {kee
     rw [last _ _ rfl, List.filter_append, List.filter_cons, alike _ rfl]
     exact .passed from_
   | slice _ ih => rw [last _ _ rfl]; exact .slice ih
-  | again _ ih => rw [last _ _ rfl]; exact .again ih
+  | part _ off ih => rw [last _ _ rfl]; exact .part ih off
 
 /-! ## Lists of acts -/
 
 /-- A list of acts that are calm, but for the binding of a reference. The reference to
 a part of a root is given by an act earlier in the list, not always the one before:
 the arms of a match take every payload before they bind the first. `ok` has the names
-already given. A run is given by the acts just before its binding. -/
+already given. A run is given by the acts before its binding. -/
 inductive WalksFrom (F : Fixes) : (String → Prop) → List (Act σ) → Prop
   | nil {ok : String → Prop} : WalksFrom F ok []
   | calm {ok : String → Prop} {a : Act σ} {as : List (Act σ)} :
       Calm F a → WalksFrom F (fun v => MakesPart F a v ∨ ok v) as → WalksFrom F ok (a :: as)
   | pair {ok : String → Prop} {b d : Act σ} {as : List (Act σ)} :
-      Calm F b → Pair F b d → WalksFrom F ok as → WalksFrom F ok (b :: d :: as)
+      Calm F b → Pair F b d → WalksFrom F (fun v => MakesPart F b v ∨ ok v) as → WalksFrom F ok (b :: d :: as)
   | part {ok : String → Prop} {x r v ver : String} {as : List (Act σ)} :
       F.part r → F.version r ver → (∀ R, ¬ F.refers r R) → ok v → WalksFrom F ok as →
         WalksFrom F ok (.declare x r v ver :: as)
   | run {ok : String → Prop} {x r v ver : String} {before as : List (Act σ)} :
       WalksFrom F ok before → F.run r → F.version r ver → (∀ R, ¬ F.refers r R) → ¬ F.part r → RunMade F before v →
-        WalksFrom F ok as → WalksFrom F ok (before ++ .declare x r v ver :: as)
+        WalksFrom F (fun v => (∃ a ∈ before, MakesPart F a v) ∨ ok v) as →
+          WalksFrom F ok (before ++ .declare x r v ver :: as)
 
 theorem WalksFrom.mono {ok ok' : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as)
     (more : ∀ v, ok v → ok' v) : WalksFrom F ok' as := by
   induction h generalizing ok' with
   | nil => exact .nil
   | calm c _ ih => exact .calm c (ih fun v => Or.imp_right (more v))
-  | pair c p _ ih => exact .pair c p (ih more)
+  | pair c p _ ih => exact .pair c p (ih fun v => Or.imp_right (more v))
   | part p v a o _ ih => exact .part p v a (more _ o) (ih more)
-  | run _ r v a p m _ ih0 ih => exact .run (ih0 more) r v a p m (ih more)
+  | run _ r v a p m _ ih0 ih => exact .run (ih0 more) r v a p m (ih fun v => Or.imp_right (more v))
 
-theorem WalksFrom.append {ok : String → Prop} {xs ys : List (Act σ)} (h : WalksFrom F ok xs) :
-    WalksFrom F ok ys → WalksFrom F ok (xs ++ ys) := by
-  induction h with
-  | nil => exact id
-  | calm c _ ih => exact fun h' => .calm c (ih (h'.mono fun _ => .inr))
-  | pair c p _ ih => exact fun h' => .pair c p (ih h')
-  | part p v a o _ ih => exact fun h' => .part p v a o (ih h')
-  | run b r v a p m _ _ ih =>
-    intro h'
-    rw [List.append_assoc]
-    exact .run b r v a p m (ih h')
-
-/-- The names calm acts give can be bound by what follows them. -/
-theorem WalksFrom.after_calm {ys : List (Act σ)} : ∀ {xs : List (Act σ)} {ok : String → Prop}, (∀ a ∈ xs, Calm F a) →
-    WalksFrom F (fun v => (∃ a ∈ xs, MakesPart F a v) ∨ ok v) ys → WalksFrom F ok (xs ++ ys)
-  | [], _, _, h => h.mono fun _ h => h.elim (fun ⟨_, mem, _⟩ => by cases mem) id
-  | a :: xs, _, each, h => by
-    refine .calm (each a List.mem_cons_self)
-      (after_calm (fun b hb => each b (List.mem_cons_of_mem _ hb)) (h.mono fun v h => ?_))
-    rcases h with ⟨b, mem, makes⟩ | h
+/-- What follows such a list can bind the names its acts give. -/
+theorem WalksFrom.follows {ok : String → Prop} {xs ys : List (Act σ)} (h : WalksFrom F ok xs) :
+    WalksFrom F (fun v => (∃ a ∈ xs, MakesPart F a v) ∨ ok v) ys → WalksFrom F ok (xs ++ ys) := by
+  have moved : ∀ {b : Act σ} {as : List (Act σ)} {ok : String → Prop} (v : String),
+      (∃ a ∈ b :: as, MakesPart F a v) ∨ ok v → (∃ a ∈ as, MakesPart F a v) ∨ MakesPart F b v ∨ ok v := by
+    rintro b as ok v (⟨a, mem, makes⟩ | old)
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact .inr (.inl makes)
-      · exact .inl ⟨b, mem, makes⟩
-    · exact .inr (.inr h)
+      · exact .inl ⟨a, mem, makes⟩
+    · exact .inr (.inr old)
+  have binds : ∀ {x r w ver : String} {v : String}, ¬ MakesPart F (.declare x r w ver : Act σ) v := by
+    rintro x r w ver v (⟨_, _, _, bad⟩ | ⟨_, _, _, bad⟩ | ⟨_, bad, _⟩) <;> cases bad
+  induction h with
+  | nil => exact fun h' => h'.mono fun v h => h.elim (fun ⟨_, mem, _⟩ => by cases mem) id
+  | calm c _ ih => exact fun h' => .calm c (ih (h'.mono moved))
+  | @pair ok b d as c p _ ih =>
+    refine fun h' => .pair c p (ih (h'.mono fun v h => ?_))
+    rcases moved v h with ⟨a, mem, makes⟩ | old
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · obtain ⟨_, _, _, _, rfl, _⟩ := p
+        exact absurd makes binds
+      · exact .inl ⟨a, mem, makes⟩
+    · exact .inr old
+  | @part ok x r w ver as p v a o _ ih =>
+    refine fun h' => .part p v a o (ih (h'.mono fun u h => ?_))
+    rcases moved u h with made | makes | old
+    · exact .inl made
+    · exact absurd makes binds
+    · exact .inr old
+  | @run ok x r w ver before as b run v a p m _ _ ih =>
+    intro h'
+    rw [List.append_assoc]
+    refine .run b run v a p m (ih (h'.mono fun u h => ?_))
+    rcases h with ⟨c, mem, makes⟩ | old
+    · rcases List.mem_append.1 mem with mem | mem
+      · exact .inr (.inl ⟨c, mem, makes⟩)
+      · rcases List.mem_cons.1 mem with rfl | mem
+        · exact absurd makes binds
+        · exact .inl ⟨c, mem, makes⟩
+    · exact .inr (.inr old)
 
-/-- A declaration of a reference to a fixed part, of a value some act of `ok` gives. -/
-def PartBound (F : Fixes) (ok : String → Prop) (d : Act σ) : Prop :=
-  ∃ x r v ver, d = .declare x r v ver ∧ F.part r ∧ F.version r ver ∧ (∀ R, ¬ F.refers r R) ∧ ok v
+theorem WalksFrom.append {ok : String → Prop} {xs ys : List (Act σ)} (h : WalksFrom F ok xs)
+    (h' : WalksFrom F ok ys) : WalksFrom F ok (xs ++ ys) :=
+  h.follows (h'.mono fun _ => .inr)
 
-theorem WalksFrom.declares {ok : String → Prop} : ∀ {ds : List (Act σ)}, (∀ d ∈ ds, Calm F d ∨ PartBound F ok d) →
-    WalksFrom F ok ds
-  | [], _ => .nil
-  | d :: ds, each => by
-    have rest := declares fun e he => each e (List.mem_cons_of_mem _ he)
-    rcases each d List.mem_cons_self with calm | ⟨x, r, v, ver, rfl, part, version, apart, made⟩
-    · exact .calm calm (rest.mono fun _ => .inr)
-    · exact .part part version apart made rest
+/-- A declaration of a reference to a fixed part, of a value some act of `before` gives. -/
+def PartBound (F : Fixes) (before : List (Act σ)) (d : Act σ) : Prop :=
+  ∃ x r v ver, d = .declare x r v ver ∧ F.part r ∧ F.version r ver ∧ (∀ R, ¬ F.refers r R) ∧
+    ∃ a ∈ before, MakesPart F a v
+
+/-- A declaration of a reference to a run, which the acts `before` give. -/
+def RunBound (F : Fixes) (before : List (Act σ)) (d : Act σ) : Prop :=
+  ∃ x r v ver, d = .declare x r v ver ∧ F.run r ∧ F.version r ver ∧ (∀ R, ¬ F.refers r R) ∧ ¬ F.part r ∧
+    RunMade F before v
 
 /-- A list of acts that gives each name it binds to a reference to a part. -/
 def Walks (F : Fixes) (as : List (Act σ)) : Prop := WalksFrom F (fun _ => False) as
@@ -827,7 +835,7 @@ theorem Walks.calm {a : Act σ} {as : List (Act σ)} (c : Calm F a) (h : Walks F
   WalksFrom.calm c (h.from _)
 
 theorem Walks.pair {b d : Act σ} {as : List (Act σ)} (c : Calm F b) (p : Pair F b d) (h : Walks F as) :
-    Walks F (b :: d :: as) := WalksFrom.pair c p h
+    Walks F (b :: d :: as) := WalksFrom.pair c p (h.from _)
 
 /-- The formation or copy of a reference to a fixed part, and its binding. -/
 theorem Walks.bind {b : Act σ} {x r v ver : String} {as : List (Act σ)} (c : Calm F b) (makes : MakesPart F b v)
@@ -926,6 +934,25 @@ theorem Walks.forms {as : List (Act σ)} (h : Walks F as) : ∀ a ∈ as, FormsI
   · exact calm_forms c
   · trivial
 
+/-- Declarations, in any order, of what the acts before them give. -/
+theorem Walks.binds : ∀ {ds before : List (Act σ)}, Walks F before →
+    (∀ d ∈ ds, Calm F d ∨ PartBound F before d ∨ RunBound F before d) → Walks F (before ++ ds)
+  | [], _, w, _ => by rwa [List.append_nil]
+  | d :: ds, before, w, each => by
+    have next : Walks F (before ++ [d]) := by
+      rcases each d List.mem_cons_self with calm | ⟨x, r, v, ver, rfl, part, version, apart, made⟩ |
+        ⟨x, r, v, ver, rfl, run, version, apart, off, made⟩
+      · exact w.append (Walks.calm calm .nil)
+      · exact WalksFrom.follows w (.part part version apart (.inl made) .nil)
+      · exact WalksFrom.run w run version apart off made .nil
+    rw [show before ++ d :: ds = before ++ [d] ++ ds by rw [List.append_assoc] <;> rfl]
+    refine binds next fun e mem => ?_
+    rcases each e (List.mem_cons_of_mem _ mem) with calm | ⟨x, r, v, ver, rfl, part, version, apart, a, inside, makes⟩ |
+      ⟨x, r, v, ver, rfl, run, version, apart, off, made⟩
+    · exact .inl calm
+    · exact .inr (.inl ⟨x, r, v, ver, rfl, part, version, apart, a, List.mem_append_left _ inside, makes⟩)
+    · exact .inr (.inr ⟨x, r, v, ver, rfl, run, version, apart, off, made.later [d]⟩)
+
 theorem WalksFrom.kept {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) {keep : Act σ → Bool}
     (alike : ∀ a, Formed.lets a = false → keep a = true) : WalksFrom F ok (as.filter keep) := by
   induction h with
@@ -950,7 +977,9 @@ theorem WalksFrom.kept {ok : String → Prop} {as : List (Act σ)} (h : WalksFro
     exact .part p v a o ih
   | run _ r v a p m _ ih0 ih =>
     rw [List.filter_append, List.filter_cons, alike _ rfl]
-    exact .run ih0 r v a p (m.kept alike) ih
+    refine .run ih0 r v a p (m.kept alike) (ih.mono fun u => Or.imp_left fun ⟨c, mem, makes⟩ => ⟨c, ?_, makes⟩)
+    refine List.mem_filter.2 ⟨mem, alike c ?_⟩
+    rcases makes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> rfl
 
 /-- A choice of the acts that takes those that let no root leave alike leaves
 such a list. -/
@@ -984,6 +1013,19 @@ theorem cut_around {α : Type} {d : α} {as post : List α} : ∀ {before pre : 
     rcases cut_around (before := before) (pre := pre) rest with ⟨more, eq⟩ | ⟨more, eq, last⟩
     · exact .inl ⟨more, by rw [eq] <;> rfl⟩
     · exact .inr ⟨more, by rw [eq] <;> rfl, last⟩
+
+/-- A name some act of a list gives is that of no run after the list. -/
+theorem made_off (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} {st : State σ}
+    (good : ∀ pre post, as = pre ++ post → WF (st.applyAll pre) ∧ Good F (st.applyAll pre))
+    (hf : st.actsFormed as = true) {v : String} (h : ∃ a ∈ as, MakesPart F a v) : OffRuns (st.applyAll as) v := by
+  obtain ⟨a, mem, makes⟩ := h
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  obtain ⟨w, g⟩ := good pre (a :: post) rfl
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at hf
+  obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn (st.applyAll pre) &&
+    ((st.applyAll pre).perform a).actsFormed post) = true from hf.2)
+  rw [RootTypes.applyAll_append]
+  exact OffRuns.acts hl (as := post) (RootTypes.perform_wf hl w h1) (makes_off hl S w g makes h1) h2
 
 /-- After each part of such a list the state says of the bindings what the source
 does. -/
@@ -1023,7 +1065,8 @@ theorem WalksFrom.good (hl : StateLaws σ) (S : F.Sound) {ok : String → Prop} 
       | cons d' pre =>
         obtain ⟨rfl, last⟩ := List.cons.inj rest
         exact ih (RootTypes.perform_wf hl w1 h2) (pair_good hl S w g c p h1 h2)
-          (fun v old => ((given v old).act hl w h1).act hl w1 h2) h3 pre post last
+          (fun v h => (h.elim (fun makes => makes_off hl S w g makes h1) fun old => (given v old).act hl w h1).act hl w1 h2)
+          h3 pre post last
   | @part ok x r v ver as p version apart made _ ih =>
     intro st w g given hf pre post e
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
@@ -1046,7 +1089,8 @@ theorem WalksFrom.good (hl : StateLaws σ) (S : F.Sound) {ok : String → Prop} 
         ((st.applyAll before).perform (.declare x r v ver)).actsFormed as) = true from hf)
     rw [RootTypes.applyAll_append]
     exact ih (RootTypes.perform_wf hl w1 h1) (run_good hl w1 g1 version apart off h1)
-      (fun v old => ((given v old).acts hl w h0).act hl w1 h1) h2 more post last
+      (fun v h => (h.elim (made_off hl S (ih0 w g given h0) h0) fun old => (given v old).acts hl w h0).act hl w1 h1)
+      h2 more post last
 
 theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) {st : State σ} (w : WF st)
     (g : Good F st) (hf : st.actsFormed as = true) (pre post : List (Act σ)) (e : as = pre ++ post) :

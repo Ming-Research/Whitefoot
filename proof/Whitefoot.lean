@@ -2801,6 +2801,7 @@ public import Whitefoot.DescribeProof.Expressions.StoresLeft
 public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 public import Whitefoot.DescribeProof.Expressions.StepWalks
 public import Whitefoot.DescribeProof.Expressions.RunWalks
+public import Whitefoot.DescribeProof.Expressions.ActParts
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
 public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 public import Whitefoot.DescribeProof.Expressions.ReadsFound
@@ -2924,6 +2925,7 @@ public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source
 public import Whitefoot.DescribeProof.KnownReferents.Declared
+public import Whitefoot.DescribeProof.KnownReferents.RunActs
 public import Whitefoot.DescribeProof.KnownReferents.Projected
 public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 public import Whitefoot.DescribeProof.KnownReferents.Places
