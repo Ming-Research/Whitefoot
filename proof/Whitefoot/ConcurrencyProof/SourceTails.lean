@@ -124,16 +124,16 @@ theorem tail_outside {prm : RowParams} {src : Source} {ty : SourceTyping} {scope
         simp only [at']
         exact own
       obtain ⟨a, view, waits, holds⟩ : ∃ a, atomicStmtAt prm src ty f q = some a ∧ a.functionWaits = f.waits ∧
-          (f.waits = true → f.name ∈ a.waitingCalls) := by
+          (f.waits = true → ∃ x, x ∈ a.waitingCalls) := by
         have is : (s0.stmt.prod != "atomic_stmt") = false := by simp [kind]
         unfold atomicStmtAt
         simp only [atQ, is, Bool.false_eq_true, ↓reduceIte]
         refine ⟨_, rfl, rfl, fun waits => ?_⟩
-        refine List.mem_filterMap.2 ⟨.node "call" ck0,
-          List.mem_filter.2 ⟨List.mem_append_right _ mem, by simp [Tree.prod]⟩, ?_⟩
-        simp [path, self, waits]
+        refine ⟨judgedCallee prm f.name (.node "call" ck0) f.name, List.mem_filterMap.2 ⟨.node "call" ck0,
+          List.mem_filter.2 ⟨List.mem_append_right _ mem, by simp [Tree.prod]⟩, ?_⟩⟩
+        simp [path, self, waits, judgedWaits]
       obtain ⟨yes, none_⟩ := waiting_refused (SourceGuards.atomic_of_accepted accepts hf atQ view)
-      have held := holds (waits.symm.trans yes)
+      obtain ⟨_, held⟩ := holds (waits.symm.trans yes)
       rw [none_] at held
       cases held
 

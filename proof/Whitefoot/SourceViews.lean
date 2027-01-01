@@ -13,7 +13,8 @@ about one program judges and executes one reading of it. What a view needs of
 a part not built yet, a type's cells and its drop property (part L3), the
 kind of a handle and the types a guard reaches (parts L3 and L4), comes from
 a `SourceTyping`; what a name resolves to comes from the rows' own
-parameters (`RowParams.callee`).
+parameters (`RowParams.callee`). A call through a function formal is read by the
+formal's declaration (`RowParams.formal`), whatever function it runs [FN-5].
 -/
 
 @[expose] public section
@@ -58,19 +59,23 @@ def isSpawnCall (n : Tree) : Bool := n.prod == "call" && hasLeaf n.kids "spawn"
 reads it: its callee's `waits` [WAIT-1] and reference parameters, as the
 function the callee resolves to declares them, or as the instance the call in
 the function `caller` names has them, and whether its result type
-has the drop property. A callee that resolves to neither does not wait. -/
+has the drop property. A callee that resolves to neither does not wait. A call
+through a formal has what the formal declares. -/
 def startingAt (prm : RowParams) (src : Source) (ty : SourceTyping) (caller location : String) (place : StartPlace)
     (n : Tree) : StartingCall :=
   match prm.callee src (callPath n) with
   | .function g =>
     match src.fn? g with
     | some gf =>
-      { location, place, calleeWaits := gf.waits, referenceParams := gf.refParams, resultDrops := ty.resultDrops g }
+      { location, place, calleeWaits := judgedWaits prm caller n gf.waits
+        referenceParams := judgedReferences prm caller n gf.refParams
+        resultDrops := ty.resultDrops (judgedCallee prm caller n g) }
     | none => { location, place, calleeWaits := false }
   | .external g =>
     match instanceAt prm caller n with
-    | some t => { location, place, calleeWaits := t.waits, referenceParams := t.referenceParams,
-                  resultDrops := ty.resultDrops g }
+    | some t => { location, place, calleeWaits := judgedWaits prm caller n t.waits
+                  referenceParams := judgedReferences prm caller n t.referenceParams
+                  resultDrops := ty.resultDrops (judgedCallee prm caller n g) }
     | none => { location, place, calleeWaits := false }
   | _ => { location, place, calleeWaits := false }
 
@@ -128,9 +133,12 @@ def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) 
       match prm.callee src (callPath c) with
       | .exchange => some "the exchange's places"
       | .function g =>
-        if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
+        if (src.fn? g).any fun f => !(judgedReferences prm caller c f.refParams).isEmpty then
+          some s!"the reference arguments of {judgedCallee prm caller c g}"
+        else none
       | .external g =>
-        if (instanceAt prm caller c).any (!·.referenceParams.isEmpty) then some s!"the reference arguments of {g}"
+        if (instanceAt prm caller c).any fun t => !(judgedReferences prm caller c t.referenceParams).isEmpty then
+          some s!"the reference arguments of {judgedCallee prm caller c g}"
         else none
       | _ => none) ++
     (movesOf (s.tokens.length * 4 + 8) g).map fun a =>
@@ -143,7 +151,7 @@ the handles it names, each with its kind and its state's settles-once cell,
 from typing, and whether the guard or a statement of the block names its
 binding, or none where it names no handle, which SHARE-2 refuses; the calls in its
 guard and block whose callee is a function of the source, or an instance of
-one with no source body, that declares
+one with no source body, or the formal the call goes through, that declares
 `waits`; whether its block holds another atomic statement; what its guard
 writes (`guardWritesOf`); the types its guard reaches and the calls in its
 guard whose
@@ -166,10 +174,14 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
       let calls := (guard ++ inner).filter (·.prod == "call")
       let waiting := calls.filterMap fun c =>
         match prm.callee src (callPath c) with
-        | .function g => if (src.fn? g).any (·.waits) then some g else none
-        | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
+        | .function g =>
+          if judgedWaits prm f.name c ((src.fn? g).any (·.waits)) then some (judgedCallee prm f.name c g) else none
+        | .external g =>
+          if judgedWaits prm f.name c ((instanceAt prm f.name c).any (·.waits)) then some (judgedCallee prm f.name c g)
+          else none
         | _ => none
-      let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
+      let guardCellCalls := ((guard.filter (·.prod == "call")).map fun c =>
+        ((formalCallee prm f.name c).map fun d => [d.name]).getD (callPath c)).filter ty.reachesCell
       let named := fun (x : String) => (guard.any fun n =>
           n.prod == "pbase" && (match n.kids with
             | [.leaf t] => t.text == x

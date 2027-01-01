@@ -226,8 +226,7 @@ def outerOf (b : Built) : Outer :=
   { calls
     apps := named.foldr (init := []) fun a as => if as.any (·.1.id == a.1.id) then as else a :: as
     unread := found.filterMap Sum.getRight? ++
-      (through.filter (!·.linked b links)).map (fun c => { site := c.site, form := .unlistedBinding }) ++
-      through.map fun c => { site := c.site, form := .boundCall }
+      (through.filter (!·.linked b links)).map (fun c => { site := c.site, form := .unlistedBinding })
     bound := b.supplied
     formals := through }
 
@@ -241,7 +240,7 @@ theorem formals_chained {b : Built} (read : (outerOf b).unread = []) {c : Formal
       Chain (bindingLinks b.parts (bindingsWritten b)) c.formal c.target := by
   have here : c ∈ formalCalls b := mem
   have none_ := List.filter_eq_nil_iff.1
-    (List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 read).1).2) c here
+    (List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 read).2) c here
   have linked : c.linked b (callLinks b (formalCalls b)) = true := by simpa using none_
   rw [callLinks_of here] at linked
   unfold FormalCall.linked at linked
@@ -260,6 +259,15 @@ def Outer.indexOf? (o : Outer) (name : String) : Option Nat :=
 callee. -/
 def Outer.formal? (o : Outer) (caller : String) (offset : Nat) : Option String :=
   (o.formals.find? fun c => c.caller == caller && c.offset == offset).map (·.formal)
+
+/-- The formal a call of the function `caller` goes through, by its site. -/
+def Outer.formalSite? (o : Outer) (caller : String) (site : Modules.Site) : Option String :=
+  (o.formals.find? fun c => c.caller == caller && c.site == site).map (·.formal)
+
+/-- The declarations of the formals that calls go through, each once. No call
+runs one: it states the boundary its calls are judged by [FN-5]. -/
+def Outer.formalDecls (o : Outer) (b : Built) : List Callable :=
+  (o.formals.map (·.formal)).eraseDups.filterMap b.callable?
 
 /-- What each call names, as the linked source takes it. -/
 def Outer.names (o : Outer) (b : Built) : List ((String × Nat) × Prelude.CallName) :=

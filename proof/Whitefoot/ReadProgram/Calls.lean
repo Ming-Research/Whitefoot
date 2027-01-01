@@ -114,6 +114,11 @@ def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option S
     guard (b.callable? name).isSome
     return name
 
+/-- The function whose boundary judges a call that runs `target`: the formal
+it goes through, and the function itself where it goes through none [FN-5]. -/
+def judgedBy (b : Built) (o : Outer) (caller : Inst) (call : CallW) (target : String) : String :=
+  (o.formalSite? (b.parts.name caller) call.site).getD target
+
 /-- The paths a place selects, the reads of its offsets and the key sets
 on which the selection depends [REF-1, PRE-1]. -/
 structure ActualPlaces where
@@ -288,11 +293,11 @@ def argumentAt (tc : TypeCells Ty) (concrete : Bool)
 
 /-- Arguments are already in parameter order [GRAM-8]. Each key-set read
 keeps its argument's ordinal, including where two arguments use one set. -/
-def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Boundary Ty RelClause) (c : CallW)
+def callAt (tc : TypeCells Ty) (concrete : Bool) (judged : String) (callee : Boundary Ty RelClause) (c : CallW)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String) : Option CallSite := do
   guard (c.args.length == callee.params.length)
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
-  return { callee := target, args := args.map (·.1)
+  return { callee := judged, args := args.map (·.1)
            selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
 
 inductive CallKind where
@@ -316,8 +321,9 @@ def RecordBody.callsAt (r : RecordBody) (o : Outer) (prog : Prog Ty RelClause) (
   for c in stmt.calls do
     if (← r.callKind i c) == .boundary then
       let target ← callTarget r.built o r.caller.inst c
-      let boundary ← boundaryOf prog target
-      let site ← callAt r.built.relationInput.cells (concreteInstance r.caller.inst) target boundary c sc.read sc.value
+      let judged := judgedBy r.built o r.caller.inst c target
+      let boundary ← boundaryOf prog judged
+      let site ← callAt r.built.relationInput.cells (concreteInstance r.caller.inst) judged boundary c sc.read sc.value
       calls := calls ++ [(c.site, site)]
   return calls
 

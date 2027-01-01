@@ -994,13 +994,13 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
       rcases here with ⟨prod, rhs, right, expr⟩ | ⟨prod, d, rest, kids, rfl⟩
       · exact (SourceStarts.let_start accepts hf at' carried prod right expr call).2
       · exact SourceStarts.whole_startable accepts hf at' carried prod kids call
-    rcases startable with ⟨g', gf, names, _⟩ | ⟨g', target', _, same, waits, refs⟩
+    rcases startable with ⟨g', gf, names, _⟩ | ⟨g', target', _, same, waits, refs, written⟩
     · rw [callee] at names
       cases names
-    · rw [name, at_] at same
+    · have here' := same
+      rw [name, at_] at same
       cases same
-      obtain ⟨tok, from'⟩ := instanceOf?_target given
-      exact texts.host _ _ _ _ _ _ from' kind waits refs
+      exact texts.host _ _ _ _ _ _ written here' kind waits refs
   · intro prod e as one tail around
     rw [SourceTails.tail_outside accepts (fn_self fn) at' carried prod one tail] at around
     cases around

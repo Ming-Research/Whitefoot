@@ -36,14 +36,15 @@ def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
   return (stmt.calls.zip kinds).filterMap fun (c, k) => if k == .boundary then some c else none
 
 /-- The call marker, the result list and the row that discards unused
-results determine how many bindings the call establishes. -/
+results determine how many bindings the call establishes. `target` is the
+function it runs. -/
 def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
-    (site : CallSite) : Nat :=
+    (site : CallSite) (target : String) : Nat :=
   match stmt.kind with
   | .letList xs _ => xs.length
   | .call _ =>
     if site.starts then 0 else
-    match ps.code.base.source.fn? site.callee with
+    match ps.code.base.source.fn? target with
     | some g => if (ps.code.base.params.discarded pt g).isSome then g.results.length else 0
     | none => 1
   | _ => 1
@@ -53,13 +54,14 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
     (use : CallUse) : Option (NodeView Ty) := do
   let target ← callTarget r.built o r.caller.inst c
-  let callee ← boundaryOf prog target
-  let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read use.places.value
+  let judged := judgedBy r.built o r.caller.inst c target
+  let callee ← boundaryOf prog judged
+  let site ← callAt I.cells (concreteInstance r.caller.inst) judged callee c use.places.read use.places.value
   let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome }
   let (tail, sole, direct) ← r.transferShape i c
   if tail then
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
-  return .call site (destinations ps pt stmt site)
+  return .call site (destinations ps pt stmt site target)
 
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from

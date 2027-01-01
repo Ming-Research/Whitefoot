@@ -192,6 +192,13 @@ host functions, and those of the prelude that a call through a formal runs. -/
 def calleeHosts (b : Built) (o : Outer) : List String :=
   (b.callables.filter (!·.bodied)).map (·.name) ++ o.apps.map (·.1.id)
 
+/-- What a caller of a function formal sees of its declaration. -/
+def Callable.formalDecl (c : Callable) : FormalDecl where
+  name := c.name
+  waits := c.waits
+  references := (c.params.filter (·.2.isRef)).map (·.1)
+  row := c.row.filterMap fun e => (c.params.findIdx? (·.1 == e.entry.root)).map (e.entry.cat == .writes, ·, e.region)
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells
@@ -199,6 +206,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
     { boundaries := BoundaryGraph.read b o
+      formal := fun caller at_ => ((o.formal? caller at_).bind b.callable?).map Callable.formalDecl
       concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
       operation := tableOperation
       callee := calleeAt hosts

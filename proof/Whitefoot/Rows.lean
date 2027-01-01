@@ -421,9 +421,22 @@ structure ReadProgram.BoundaryGraph where
   edges : List (BNode × List BNode)
   words : List Bool
 
+/-- What the caller of a function formal sees of it [FN-5]: its name; whether it
+declares `waits`; its reference parameters; and its row, each entry with
+whether it writes, the ordinal of its parameter and what it selects there. -/
+structure FormalDecl where
+  name : String
+  waits : Bool := false
+  references : List String := []
+  row : List (Bool × Nat × RowRegion) := []
+
 /-- What the later parts give the rows. -/
 structure RowParams where
   boundaries : Option ReadProgram.BoundaryGraph := none
+  /-- The function formal a call written in a function of a name goes through, by
+  the offset of its callee. The judgments of a call read it, and no row does:
+  `callee` and `target` say what runs. -/
+  formal : String → Nat → Option FormalDecl := fun _ _ => none
   concrete : String → Bool := fun _ => false
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
@@ -1456,6 +1469,26 @@ def resolveCall (prm : RowParams) (src : Source) (call : Tree) : Callee :=
 its callee's first token. -/
 def instanceAt (prm : RowParams) (caller : String) (call : Tree) : Option CallTarget :=
   ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t => prm.target caller t.start
+
+/-- The function formal a call node in the function `caller` goes through. -/
+def formalCallee (prm : RowParams) (caller : String) (call : Tree) : Option FormalDecl :=
+  ((call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind fun t => prm.formal caller t.start
+
+/-- Whether the function a call is judged by waits, `own` telling it of the
+function that runs. A formal waits wherever the function bound to it does
+[FN-4]. -/
+def judgedWaits (prm : RowParams) (caller : String) (call : Tree) (own : Bool) : Bool :=
+  own || (formalCallee prm caller call).any (·.waits)
+
+/-- The reference parameters of the function a call is judged by, `own` being
+those of the function that runs. -/
+def judgedReferences (prm : RowParams) (caller : String) (call : Tree) (own : List String) : List String :=
+  ((formalCallee prm caller call).map (·.references)).getD own
+
+/-- The name of the function a call is judged by, `own` being that of the
+function that runs. -/
+def judgedCallee (prm : RowParams) (caller : String) (call : Tree) (own : String) : String :=
+  ((formalCallee prm caller call).map (·.name)).getD own
 
 /-- Write values to places in order, then go on. -/
 def writeAll {Q : Type} : List (Place × Held) → Row Q → Row Q

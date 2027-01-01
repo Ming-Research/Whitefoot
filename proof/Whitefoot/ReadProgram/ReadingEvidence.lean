@@ -24,8 +24,9 @@ local notation "sp" => r.params
 theorem readerTexts (read : readParallel g program = .ok r)
     (supplied : ∀ caller at_ t entry, (prm).target caller at_ = some t → t.kind = .supplied entry →
       entry.caller = none ∧ entry.phase = 0 ∧ (src).fn? entry.fn = none)
-    (host : ∀ caller at_ t fn writes ends, (prm).target caller at_ = some t → t.kind = .host fn writes ends →
-      t.waits = true → t.referenceParams ≠ []) :
+    (host : ∀ caller n t fn writes ends, StartWritten src caller n → instanceAt prm caller n = some t →
+      t.kind = .host fn writes ends → judgedWaits prm caller n t.waits = true →
+      judgedReferences prm caller n t.referenceParams ≠ []) :
     Kernel.ReaderTexts prm r.code.base.source := by
   have same : r.code.base.source = src := by
     rw [(parallelSource read).2.2.1,(parallelSource read).1]

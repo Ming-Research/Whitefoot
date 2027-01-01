@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SourceViews
+public import Whitefoot.ReaderTexts
 public import Whitefoot.BodyPositions
 public import Whitefoot.DescribeProof.Formed.Arrivals
 
@@ -108,12 +109,13 @@ theorem instanceOf_unmarked {caller : String} {e : Tree} {ck : List Tree} (h : s
   simp [instanceOf?, kids, marked]
 
 /-- The callee of an accepted starting call in the function `caller`: a
-function of the source, or an instance of one with no source body that waits
-and takes no reference [WAIT-3]. -/
+function of the source, or an instance of one with no source body, where the
+declaration that judges the call waits and takes no reference [WAIT-3, FN-5]. -/
 def Startable (prm : RowParams) (src : Source) (caller : String) (n : Tree) : Prop :=
   (∃ g gf, prm.callee src (callPath n) = .function g ∧ src.fn? g = some gf) ∨
-    ∃ g t, prm.callee src (callPath n) = .external g ∧ instanceAt prm caller n = some t ∧ t.waits = true ∧
-      t.referenceParams = []
+    ∃ g t, prm.callee src (callPath n) = .external g ∧ instanceAt prm caller n = some t ∧
+      judgedWaits prm caller n t.waits = true ∧ judgedReferences prm caller n t.referenceParams = [] ∧
+      StartWritten src caller n
 
 private theorem accepted_start {c : StartingCall} (h : startingCall c = none) :
     (∀ w, c.place ≠ .other w) ∧ c.calleeWaits = true ∧ c.referenceParams = [] := by
@@ -142,7 +144,7 @@ private theorem start_place {caller l : String} {p : StartPlace} {n : Tree} :
   repeat' split
   all_goals rfl
 
-private theorem start_callee {caller l : String} {p : StartPlace} {n : Tree}
+private theorem start_callee {caller l : String} {p : StartPlace} {n : Tree} (written : StartWritten src caller n)
     (waits : (startingAt prm src ty caller l p n).calleeWaits = true)
     (refs : (startingAt prm src ty caller l p n).referenceParams = []) : Startable prm src caller n := by
   unfold startingAt at waits refs
@@ -156,7 +158,7 @@ private theorem start_callee {caller l : String} {p : StartPlace} {n : Tree}
     | none => simp [callee, inst] at waits
     | some t =>
       simp only [callee, inst] at waits refs
-      exact .inr ⟨g, t, callee, inst, waits, refs⟩
+      exact .inr ⟨g, t, callee, inst, waits, refs, written⟩
   | _ => simp [callee] at waits
 
 /-- In an accepted source a statement that holds a marked call is a binding
@@ -177,7 +179,7 @@ theorem placed (accepts : sourceRejections prm src ty = []) {f : SourceFn} (hf :
     rw [at']
     exact List.mem_map.2 ⟨n, List.mem_filter.2 ⟨mem, marked⟩, rfl⟩
   obtain ⟨stands, waits, refs⟩ := accepted_start one
-  refine ⟨?_, start_callee waits refs⟩
+  refine ⟨?_, start_callee ⟨f, hf, rfl, pos, t, at', n, mem, marked, rfl⟩ waits refs⟩
   rw [start_place] at stands
   by_cases a : (spawnBinding? t).isSome = true
   · exact .inl a
@@ -270,11 +272,20 @@ theorem SameCall.target {a b : List Tree} {caller : String} (h : SameCall a b) :
     instanceAt prm caller (.node "call" a) = instanceAt prm caller (.node "call" b) := by
   simp only [instanceAt, Tree.kids, h.2]
 
+theorem SameCall.formal {a b : List Tree} {caller : String} (h : SameCall a b) :
+    formalCallee prm caller (.node "call" a) = formalCallee prm caller (.node "call" b) := by
+  simp only [formalCallee, Tree.kids, h.2]
+
+theorem SameCall.written {a b : List Tree} {caller : String} (h : SameCall a b)
+    (w : StartWritten src caller (.node "call" b)) : StartWritten src caller (.node "call" a) := by
+  obtain ⟨f, hf, name, pos, s, at', n, mem, marked, callee⟩ := w
+  exact ⟨f, hf, name, pos, s, at', n, mem, marked, callee.trans h.2.symm⟩
+
 theorem SameCall.startable {a b : List Tree} {caller : String} (h : SameCall a b)
     (callee : Startable prm src caller (.node "call" b)) : Startable prm src caller (.node "call" a) := by
-  unfold Startable at callee ⊢
-  rw [h.path, h.target]
-  exact callee
+  unfold Startable judgedWaits judgedReferences at callee ⊢
+  rw [h.path, h.target, h.formal]
+  exact callee.imp id fun ⟨g, t, names, inst, waits, refs, written⟩ => ⟨g, t, names, inst, waits, refs, h.written written⟩
 
 private theorem any_map {p : Tree → Bool} {g : Tree → Tree} (same : ∀ k, p (g k) = p k) :
     ∀ l : List Tree, (l.map g).any p = l.any p

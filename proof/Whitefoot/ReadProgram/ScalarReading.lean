@@ -195,6 +195,6 @@ private theorem unresolved (hosts : List String) (src : Source) (path : List Str
 theorem ReaderTexts.callee (b : Built) (o : Outer) (sel : Selected) (path : List String) (why : String)
     (h : (rowInputs b o sel).callee b.source path = .unresolved why) :
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts :=
-  unresolved ((b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name) b.source path why h
+  unresolved (calleeHosts b o) b.source path why h
 
 end Kernel.ReadProgram.Laws

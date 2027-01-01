@@ -48,6 +48,7 @@ def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     return (f.name, sig)
   return { prm, src := b.source, tc := I.cells, types := b.types, sigs
            concrete := fun n => (b.callable? n).any fun c => concreteInstance c.inst
+           formal := o.formal?
            windowRow := fun n => (o.app? n).any fun (a, s) => (windowRow? a s).isSome }
 
 structure Points where

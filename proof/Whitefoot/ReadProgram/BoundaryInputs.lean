@@ -41,6 +41,11 @@ def callable (b : Built) (c : Callable) : Option Links := do
   let types ← (c.params ++ c.results).mapM fun x => x.2.referent?
   return { types, formals := ← formalTypes sc ts cs fs }
 
+/-- The declaration of a formal that a call goes through. Its function binds no
+argument of its own. -/
+def formal (c : Callable) : Option Links := do
+  return { types := ← (c.params ++ c.results).mapM fun x => x.2.referent? }
+
 def below (b : Built) (t : Ty) : Option Links := do
   let parts := ownedStepTys b.inv t
   match t with
@@ -80,13 +85,15 @@ def walk (b : Built) (seen : List (Key × Links)) (pending : List Key) :
     walk b ((k, l) :: seen) (targets l ++ rest)
 partial_fixpoint
 
-/-- Number the declared callables first, then the bound signatures. -/
+/-- Number the declared callables first, those of the formals that calls go
+through last among them, then the bound signatures. -/
 def read (b : Built) (o : Outer) : Option BoundaryGraph := do
   let source ← b.callables.mapM (callable b)
   let supplied := o.apps.map fun (_, s) =>
     let bd := s.fn.boundary
     ({ types := bd.params.map (·.type) ++ bd.results } : Links)
-  let calls := source ++ supplied
+  let through ← (o.formalDecls b).mapM formal
+  let calls := source ++ supplied ++ through
   let nodes ← walk b [] (calls.flatMap targets)
   let types := nodes.filterMap fun (k, l) => k.getLeft?.map (·, l)
   let bindings := nodes.filterMap fun (k, l) => k.getRight?.map (·, l)
@@ -100,7 +107,7 @@ def read (b : Built) (o : Outer) : Option BoundaryGraph := do
     return (BNode.callable i, ← number l)
   let us ← (types.map Prod.snd).zipIdx.mapM fun (l, i) => do
     return (BNode.type i, ← number l)
-  return { names := b.callables.map (·.name) ++ o.apps.map (·.1.id), edges := fs ++ us,
+  return { names := b.callables.map (·.name) ++ o.apps.map (·.1.id) ++ (o.formalDecls b).map (·.name), edges := fs ++ us,
            words := ts.map fun t => (rowOf b.inv t).shared == .oneWordCell }
 
 /-- The member supplies each resolved call name once, in member order. -/

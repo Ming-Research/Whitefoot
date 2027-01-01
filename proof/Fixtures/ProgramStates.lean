@@ -272,9 +272,7 @@ def relying (through : Bool) : SourceProgram :=
       head ++ " -> result: unit pure {\n  let x = " ++ callee ++ "(n: n);\n  let y = need(n: x);\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let x = " ++
       call ++ "(n: 9_u64);\n  return unit;\n}\n")
 
--- the data has the actual's contract there, so the call has to be unread
-#eval judged "a postcondition only the actual states" (relying true)
-  [("unread " ++ reprStr ReadRecords.Form.boundCall, "op(n: n);")]
+#eval judged "a postcondition only the actual states" (relying true) [("requirement", "let y = need(n: x);")]
 #eval judged "the same caller with a direct call" (relying false) []
 
 def memberCaller : SourceProgram := bundle
@@ -291,8 +289,8 @@ def exactSite (src : SourceProgram) (snippet : String) : Option Modules.Site := 
   return ⟨Kernel.Modules.Fixtures.Forms.mainFile, before.length, before.length + snippet.length⟩
 
 #guard typingRefusals memberCaller == []
-#guard (unreadData given memberCaller).map (fun u => (u.form, some u.site)) ==
-  [(.boundCall, exactSite memberCaller "Stage::op(n: n)")]
+#eval judged "a postcondition only the actual states, through a member" memberCaller
+  [("requirement", "let y = need(n: x);")]
 #eval whole "direct call beside the bound member" (relying false)
 #eval whole "same variant through distinct aliases" variantAliases
 

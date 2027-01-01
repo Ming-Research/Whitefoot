@@ -58,9 +58,6 @@ inductive Form where
   /-- A header or local invariant or a separation certificate that gives no
   clause [REL-1, PAR-3]. -/
   | unreadClause
-  /-- A call through a function parameter or a bound member, whose contract and
-  row are the formal's [FN-5]. -/
-  | boundCall
   /-- A call through a function parameter or a bound member where no chain of
   the listed bindings leads from the formal to the function the call runs, or
   either does not read [FN-5, REL-6]. -/

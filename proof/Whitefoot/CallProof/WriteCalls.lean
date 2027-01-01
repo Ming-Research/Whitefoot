@@ -148,6 +148,11 @@ private theorem after_own {α : Type} {a : α} {xs : List α}
     Nat.add_sub_cancel_left, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
   exact hit
 
+private theorem left_at {α : Type} {xs : List α} {a : α} (ys : List α) (hit : xs[i]? = some a) :
+    (xs ++ ys)[i]? = some a := by
+  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
+  exact hit
+
 theorem callTree_at {kids : List Tree} {g : SourceFn} {fuel : Nat} {a : FootAccess SitePlace}
     (resolve : resolveCall c.prm c.src (.node "call" kids) = .function fn)
     (source : c.src.fn? fn = some g)
@@ -156,8 +161,7 @@ theorem callTree_at {kids : List Tree} {g : SourceFn} {fuel : Nat} {a : FootAcce
   unfold MemberCtx.treeAccesses
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?, source]
-  apply after_own
-  rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp effect).1]
+  exact after_own _ _ (left_at _ (left_at _ effect))
 
 theorem linkedTree_at {kids : List Tree} {fuel : Nat} {a : FootAccess SitePlace}
     (resolve : resolveCall c.prm c.src (.node "call" kids) = .external fn)
@@ -166,7 +170,7 @@ theorem linkedTree_at {kids : List Tree} {fuel : Nat} {a : FootAccess SitePlace}
   unfold MemberCtx.treeAccesses
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?]
-  exact after_own _ _ effect
+  exact after_own _ _ (left_at _ effect)
 
 /-- The statement itself has no accesses. Its trailing token adds
 none, so an index inside the call is unchanged at statement level. -/

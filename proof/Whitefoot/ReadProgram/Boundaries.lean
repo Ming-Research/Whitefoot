@@ -46,11 +46,14 @@ def pointLayout (b : Built) (o : Outer) (node : SourcePt → Option Nat) : Point
 
 /-- The program as chapter 9 judges it, `bodies` giving the resolved body of a
 function of the source. A function whose signature or contract does not read is
-absent, and `Built.unreadCallables` lists it. -/
+absent, and `Built.unreadCallables` lists it. A formal that a call goes through
+has its own boundary and no body. -/
 def functionsOf (b : Built) (o : Outer) (bodies : String → Option (BodyView Ty)) : Prog Ty RelClause :=
   (b.callables.filterMap fun c =>
     if c.bodied then (b.boundary? c).map fun boundary => { name := c.name, boundary, body := bodies c.name }
-    else b.hostFn c) ++ o.apps.map (·.2.fn)
+    else b.hostFn c) ++ o.apps.map (·.2.fn) ++
+    (o.formalDecls b).filterMap fun c =>
+      (b.boundary? c).map fun boundary => { name := c.name, boundary, body := none }
 
 /-- What chapter 9 reads of the program's types: their declarations, and the
 reads of the invariants a type carries. A constant's name in a clause is that
