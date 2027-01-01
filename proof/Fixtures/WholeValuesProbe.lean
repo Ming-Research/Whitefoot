@@ -35,28 +35,67 @@ def besideRows (w : Nat) (_ body : List String) : String :=
   fnProgram "same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure"
     ["requires forall both(k in 0_u64..2_u64): a[k] == b[k], a[k].g0 <= 3_u64"] (body ++ ["return 0_u64;"]) (wideOf w)
 
-def timed (what : String) (text : Nat → String) : IO Unit := do
-  let mut last := 0
-  for w in [16, 24, 28, 30, 32, 33, 34, 36, 38, 39, 40] do
-    if last < 8000 then
-      let t0 ← IO.monoMsNow
-      let p := (Judged.problems { what, text := text w }).length
-      IO.print s!"WIDTH {what} {w}: {p} "
-      let t1 ← IO.monoMsNow
-      let u := (unfinished what (text w) (paramsFor [])).length
-      IO.print s!"{u} "
-      let t2 ← IO.monoMsNow
-      IO.println s!"judge {t1 - t0} ms, unfinished {t2 - t1} ms"
-      last := t2 - t0
 def less (w : Nat) (posts : List String) : String :=
   ((ownedRows w posts []).replace s!"  requires forall same{w - 1}(k in 0_u64..2_u64): a[k].g{w - 1} == b[k].g{w - 1};\n" "")
 def equalLengths (t : String) : String := t.replace "contract {" "contract {\n  requires a.len == b.len;"
 def post : List String := ["ensures forall whole(k in 0_u64..a.len): a[k] == b[k]"]
-#eval timed "fact beside" (besideRows · [] ["invariant low: a[0_u64].g0 <= 3_u64;"])
-#eval timed "fact beside, too low" (besideRows · [] ["invariant low: a[0_u64].g0 <= 2_u64;"])
-#eval timed "lengths" (fun w => equalLengths (ownedRows w post []))
-#eval timed "lengths, less one" (fun w => equalLengths (less w post))
-#eval timed "literal" (ownedRows · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
-#eval timed "literal, less one" (less · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"])
+/-- A pure value's time, or that it took more than `most` ms. -/
+def within (most : Nat) (what : String) (f : Unit → Nat) : IO Bool := do
+  let t0 ← IO.monoMsNow
+  let t ← IO.asTask (prio := .dedicated) (do let r := f (); if r == 12345678 then IO.println "" else pure (); return r)
+  let mut waited := 0
+  while !(← IO.hasFinished t) && waited < most do
+    IO.sleep 50
+    waited := (← IO.monoMsNow) - t0
+  if ← IO.hasFinished t then
+    match t.get with
+    | .ok r => IO.println s!"WIDTH {what}: {r}, {(← IO.monoMsNow) - t0} ms"
+    | .error _ => IO.println s!"WIDTH {what}: failed"
+    return true
+  else
+    IO.println s!"WIDTH {what}: more than {most} ms"
+    return false
+
+def problemFor {σ : StateSetting} (st : State σ) (g : Stated) (shown : Bool) : Option Der.Problem :=
+  let us := g.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion st) (some us)
+  (g.checkedValues σ m []).bind fun g' =>
+    ObligationProblem.problemOf t (ObligationProblem.mappedTyped st t m us) [] shown g' [] (ObligationProblem.mappedMade m us)
+
+/-- The refusals at the exits where only some of the derivation is made. -/
+def atExit (stage : Nat) (text : String) : Nat :=
+  match treeOf text with
+  | none => 1000
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let prm := paramsFor []
+    let sp := sourceParams src (fnInfos tree src d) d
+    let c := Kernel.srcCode prm sp src
+    let asked := fun (st : State (sourceStateSettingOf d)) (o : Obligation) =>
+      match o with
+      | .holds _ _ s _ | .routed _ _ s =>
+        match stage with
+        | 0 => st.WellFormed
+        | 1 => (problemFor st s false).isSome
+        | 2 => (problemFor st s false).any fun p => decide p.WellFormed
+        | 3 => (problemFor st s false).any Der.provedBy
+        | 4 => (problemFor st s true).isSome
+        | 5 => (problemFor st s true).any Der.provedBy
+        | _ => srcDerives st o
+      | _ => srcDerives st o
+    (exitRejections sp src c asked).length
+
+def stages (what : String) (text : Nat → String) : IO Unit := do
+  for w in [24, 28, 32, 33, 36, 40] do
+    for stage in [0, 1, 2, 3, 4, 5, 6] do
+      unless ← within 15000 s!"{what} {w} stage {stage}" (fun _ => atExit stage (text w)) do return
+
+#eval stages "lengths" (fun w => equalLengths (ownedRows w post []))
+#eval stages "literal" (ownedRows · ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
+def invariantAt (text : String) : Nat := (Judged.problems { what := "", text }).length
+#eval show IO Unit from do
+  for w in [24, 32, 33, 40] do
+    unless ← within 15000 s!"beside {w}" (fun _ => invariantAt (besideRows w [] ["invariant low: a[0_u64].g0 <= 3_u64;"])) do return
 
 end WholeValuesProbe
