@@ -133,9 +133,8 @@ theorem Laid.paid_call (h : Laid prog c r) {f : Frame P} {fn : String} {e : P} {
     · cases eq
     · exact False.elim other.1
   | ended end_ =>
-    rw [(h.members.1 f.point fn end_).2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs _ := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn end_).2.2.2 f.act).ends.exec ran
+    cases returned
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _⟩ | ⟨_, eq, _⟩
     · exact False.elim kind

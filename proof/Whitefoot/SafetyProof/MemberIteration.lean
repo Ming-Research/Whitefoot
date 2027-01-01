@@ -100,7 +100,7 @@ private theorem emptyReturn {c : SiteCode} {site : SourceSite} {pt : SourcePt}
     intro other _
     cases other.form <;> simp [memberReturnPhase]
   rw [SiteCode.rowAt, absent]
-  simp [has, MemberAt.handBack, empty, MemberAt.handBackEach]
+  simp [has, MemberAt.handBack, empty, Row.handBackEach]
 
 private theorem returnedCut {r : StrandReach} {s t : Store} {row : Row SourcePt} {ev : List RowEvent}
     (path : RowPrefix r (.finish (.ret [])) s row t ev) :
