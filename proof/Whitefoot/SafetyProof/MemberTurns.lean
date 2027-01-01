@@ -46,6 +46,7 @@ theorem solo_own_next {bound : List (String × Owned)} (reads : SiteReads src pr
     (headed : SymCode.into (soloCode prm src f ms) q = .header e acts h) : DescribeProof.RootsLive.OwnNext h := by
   obtain ⟨_, _, _, h0, _, _, _, _, _, mem, light⟩ := solo_header headed
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  have entry : (siteStateParams src prm).entry f = some sig := entry
   have shape := DescribeProof.RootsLive.settled_shape (prm := prm) (sp := siteStateParams src prm) (src := src)
     (steps := stepBound f) entry mem
   intro c counted
@@ -132,7 +133,7 @@ theorem member_next (reads : SiteReads src prm bound) (rules : SiteRules src) (h
     have values := (headerValues_wf laws derive wfE (headerOk_of formed.formed)).2
     have raw := (header_wf laws derive values).2.wellFormed
     have before : CoversUnder _ (Kernel.header _ derive loop.enter loop.info) loop.at_ z :=
-      DescribeProof.covers_down laws raw (is ▸ covers)
+      FormsProof.covers_down laws raw (is ▸ covers)
     have sub := performs_nodes laws edge.run wf.wellFormed
     obtain ⟨t, n, was, holds, operand⟩ := step.stores reads laws wfE.wellFormed wf'.wellFormed formed.formed input
       counted (own c counted) before cov (by rw [← is]; exact fun n mem => sub n (toH.nodes n mem))

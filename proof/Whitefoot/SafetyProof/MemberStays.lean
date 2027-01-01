@@ -28,7 +28,7 @@ namespace Kernel.SiteEdges
 
 open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof.Formed SiteSteps
 open DescribeProof.Headers (Shuts OpensAt OpensFrom)
-open DescribeProof.AtomicPoints (Flat RootAt Around)
+open DescribeProof.AtomicPoints (Flat)
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember}
   {derive : SiteState src → Obligation → Bool} {D : SPt → Prop}
@@ -41,15 +41,16 @@ def Beside (a b : SPos) : Prop := ∃ block i j, a = block ++ [i] ∧ b = block 
 /-- Each later statement of a run a member is at stands in the block of the run's first. -/
 def Runs (ms : List SoloMember) : Prop := ∀ first here, SoloMember.statement first here ∈ ms → Beside first here
 
-theorem around_beside {body : List Tree} {a b c : SPos} (beside : Beside a b) (around : Around body c a) :
-    Around body c b := by
+theorem around_beside {body : List Tree} {a b c : SPos} (beside : Beside a b)
+    (around : DescribeProof.AtomicPoints.Around body c a) :
+    DescribeProof.AtomicPoints.Around body c b := by
   obtain ⟨block, i, j, rfl, rfl⟩ := beside
   obtain ⟨atomic, under, ne⟩ := around
   have above : c <+: block := (List.prefix_concat_iff.1 under).resolve_left ne
   refine ⟨atomic, above.trans (List.prefix_append _ _), fun eq => ?_⟩
   have short := above.length_le
-  rw [eq] at short
-  simp at short
+  rw [eq, List.length_append, List.length_singleton] at short
+  omega
 
 section Open
 
@@ -65,7 +66,8 @@ parameter's, or that of an atomic statement around the loop.** -/
 theorem member_open {pos : SPos} (judged : D (headerPt f pos)) {st : SiteState src}
     (look : (siteStatesOf (soloCode prm src f ms) derive).lookup (headerPt f pos) = some st) {r ver : String}
     (has : st.rootVer r = some ver) (ref : referentBinding r ≠ none) :
-    (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, RootAt f b r ∧ Around f.body b pos := by
+    (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, DescribeProof.AtomicPoints.RootAt f b r ∧
+      DescribeProof.AtomicPoints.Around f.body b pos := by
   obtain ⟨settled, counts, table, nexts, begins⟩ :=
     DescribeProof.RootTypes.settledFn_counts prm (siteSourceParams src prm) src (stepBound f) f
   obtain ⟨sameTable, sameNexts, sameStarts⟩ := siteSym_source prm src f
@@ -300,6 +302,7 @@ variable {bound : List (String × Owned)} (reads : SiteReads src prm bound) (law
 
 include reads laws hf flat starts runs F
 
+omit reads laws hf flat starts runs F in
 private theorem moved (h : LoopsStay prm src f ms derive D loops p a) {st : SiteState src}
     {acts : List (Act (siteStateSetting src))} {v w : SValuation} (steps : SiteSteps.Steps st acts a b v w)
     (edge : ∀ q e eacts info H x, SymCode.into (soloCode prm src f ms) q = .header e eacts info → D q →
@@ -321,7 +324,7 @@ theorem acts (h : LoopsStay prm src f ms derive D loops p a) {st : SiteState src
     {acts : List (Act (siteStateSetting src))} {v w : SValuation} (steps : SiteSteps.Steps st acts a b v w)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) r : Into (siteStateSetting src) SPt).edges ++
       SymCode.nextInputs (soloCode prm src f ms) r) : LoopsStay prm src f ms derive D loops p b :=
-  moved reads laws hf flat starts runs F h steps fun _ _ _ _ _ _ headed judged look root from_ =>
+  moved h steps fun _ _ _ _ _ _ headed judged look root from_ =>
     (member_shuts reads laws hf flat starts runs F headed judged look root from_).1 r acts edge
 
 /-- And so do those after a call. -/
@@ -330,7 +333,7 @@ theorem after (h : LoopsStay prm src f ms derive D loops p a) {st : SiteState sr
     (steps : SiteSteps.Steps st post a b v w)
     (into : (SymCode.into (soloCode prm src f ms) r : Into (siteStateSetting src) SPt) =
       .continuation p before info post) : LoopsStay prm src f ms derive D loops p b :=
-  moved reads laws hf flat starts runs F h steps fun _ _ _ _ _ _ headed judged look root from_ =>
+  moved h steps fun _ _ _ _ _ _ headed judged look root from_ =>
     (member_shuts reads laws hf flat starts runs F headed judged look root from_).2 r before info post into
 
 omit reads hf flat starts runs in

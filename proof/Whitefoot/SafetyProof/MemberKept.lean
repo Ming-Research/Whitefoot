@@ -93,19 +93,20 @@ theorem taken_effect {s : SiteState src} {act : Act (siteStateSetting src)} (h :
 /-- **The site's steps keep presence at a listed version.** -/
 theorem performs_good (laws : StateLaws (siteStateSetting src)) {r old : String} {pj : Option String}
     {cs : List ChangedPlace} {plain : Prop} (parts : PartsOnly cs) (run : Performs st acts a b prior out) :
-    WF st → st.has old = true → (∀ act ∈ acts, writesEffect act = false) → Good r pj cs old plain st a prior →
-      Good r pj cs old plain (siteActs st acts) b out := by
+    WF st → st.has old = true → (∀ act ∈ acts, writesEffect act = false) →
+      DescribeProof.Headers.Good r pj cs old plain st a prior →
+      DescribeProof.Headers.Good r pj cs old plain (siteActs st acts) b out := by
   have step : ∀ (s : SiteState src) (act : Act (siteStateSetting src)) (a b : ArrivalAt (siteStateSetting src))
       (prior next : SValuation → Prop), WF s → (taken s act).formedIn s = true → s.has old = true →
-      writesEffect act = false → Good r pj cs old plain s a prior →
+      writesEffect act = false → DescribeProof.Headers.Good r pj cs old plain s a prior →
       (∀ w, next w → FromAct s (taken s act) a b prior w) →
-      (siteAct s act).has old = true ∧ Good r pj cs old plain (siteAct s act) b next := by
+      (siteAct s act).has old = true ∧ DescribeProof.Headers.Good r pj cs old plain (siteAct s act) b next := by
     intro s act a b prior next wf formed hold shut good from_
     have one := perform_addsWF laws wf (taken s act) formed
     obtain ⟨two, after⟩ := siteAct_more laws wf formed
     obtain ⟨_, eq⟩ := (siteAct_adds s act).shape
     have held := one.1.kept.has hold
-    have acted : Good r pj cs old plain (s.perform (taken s act)) b next := fun w h =>
+    have acted : DescribeProof.Headers.Good r pj cs old plain (s.perform (taken s act)) b next := fun w h =>
       act_good laws wf formed hold (taken_effect shut) parts good w (from_ w h)
     refine ⟨two.kept.has held, grown_good one.2 after held two.nodes (fun o h => ?_)
       (fun w h ht hp => ⟨w, h, ht, hp, fun _ _ => rfl⟩) acted⟩
@@ -144,9 +145,10 @@ theorem member_effects {bound : List (String × Owned)} (reads : SiteReads src p
       SymCode.nextInputs (soloCode prm src f ms) r) : ∀ act ∈ acts, writesEffect act = false := by
   obtain ⟨settled, table, nexts⟩ := site_built prm src f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  have entry : (siteStateParams src prm).entry f = some sig := entry
   rcases List.mem_append.1 edge with edge | edge
   · have opens : OpensAt f p.pos acts := by
-      refine (solo_opens flat entry table (r := r) rfl).1 (p, acts) ?_
+      refine (solo_opens (ms := ms) flat entry table (r := r) rfl).1 (p, acts) ?_
       generalize (SymCode.into (soloCode prm src f ms) r : Into (siteStateSetting src) SPt) = i at edge ⊢
       cases i <;> exact edge
     exact fun act mem => (opens act mem).1
@@ -162,6 +164,7 @@ theorem after_effects {bound : List (String × Owned)} (reads : SiteReads src pr
       .continuation p before info after) : ∀ act ∈ after, writesEffect act = false := by
   obtain ⟨settled, table, nexts⟩ := site_built prm src f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  have entry : (siteStateParams src prm).entry f = some sig := entry
   exact fun act mem => ((solo_opens flat entry table into).2 p before info after rfl act mem).1
 
 /-! ## A loop of the code -/
@@ -241,7 +244,7 @@ def PresentAt (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMem
     (derive : SiteState src → Obligation → Bool) (loop : OpenLoop src) (x : SPt) (a : ArrivalAt (siteStateSetting src))
     (prior : SValuation → Prop) : Prop :=
   ∀ r pj cs old plain, PartsOnly cs → loop.enter.rootVer r = some old → Visible loop.enter loop.at_ r plain →
-    ∀ st, codeAt prm src f ms derive x = some st → Good r pj cs old plain st a prior
+    ∀ st, codeAt prm src f ms derive x = some st → DescribeProof.Headers.Good r pj cs old plain st a prior
 
 /-- What a run knows, at an arrival at `p`, of the loops it is in, the innermost first. -/
 structure LoopsKeep (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
@@ -312,7 +315,7 @@ theorem acted (h : LoopsKeep prm src f ms derive D loops p a prior) (laws : Stat
     (values : ∀ act ∈ acts, writesEffect act = false) {loop : OpenLoop src} (mem : loop ∈ loops) {x old : String}
     {pj : Option String} {cs : List ChangedPlace} {plain : Prop} (parts : PartsOnly cs)
     (root : loop.enter.rootVer x = some old) (visible : Visible loop.enter loop.at_ x plain) :
-    (siteActs st acts).has old = true ∧ Good x pj cs old plain (siteActs st acts) b out := by
+    (siteActs st acts).has old = true ∧ DescribeProof.Headers.Good x pj cs old plain (siteActs st acts) b out := by
   obtain ⟨here, H, L, _⟩ := h.stay loop mem
   have start := (L.start laws F).1
   have hold : st.has old = true :=
@@ -336,7 +339,7 @@ variable {bound : List (String × Owned)} {row : List RowEntry} {alive : String 
 private theorem measured_at (laws : StateLaws (siteStateSetting src)) {U : SiteState src} (wf : WF U)
     (made : ∀ T, codeAt prm src f ms derive r = some T → T = U.readMeasures)
     {loop : OpenLoop src} (good : ∀ x pj cs old plain, PartsOnly cs → loop.enter.rootVer x = some old →
-      Visible loop.enter loop.at_ x plain → U.has old = true ∧ Good x pj cs old plain U b out) :
+      Visible loop.enter loop.at_ x plain → U.has old = true ∧ DescribeProof.Headers.Good x pj cs old plain U b out) :
     PresentAt prm src f ms derive loop r b out := by
   intro x pj cs old plain parts root visible T look
   obtain ⟨has, good⟩ := good x pj cs old plain parts root visible
@@ -362,7 +365,7 @@ theorem step (h : LoopsKeep prm src f ms derive D loops p a prior)
     List.mem_append_left _ (by rw [into]; exact List.mem_singleton.2 rfl)
   have made : ∀ T, codeAt prm src f ms derive r = some T → T = (siteActs st acts).readMeasures := fun T at_ =>
     made_at F.listed.once at_ into (raw := siteActs st acts) (by
-      change (SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun st => siteActs st acts) = _
+      change (codeAt prm src f ms derive p).map (fun st => siteActs st acts) = _
       rw [look]
       rfl)
   refine h.cross laws F ((LoopsStay.acts reads laws hf flat starts runs F h.stay steps listed).to_point
@@ -371,7 +374,7 @@ theorem step (h : LoopsKeep prm src f ms derive D loops p a prior)
       h.acted laws F look wf edge.run (member_effects reads hf flat listed) mem (pj := pj) parts root visible
   rw [made T at_] at cov
   obtain ⟨u, hu, keeps, covers⟩ := performs_back laws edge.run wf w hw
-  exact ⟨u, hu, covers (DescribeProof.covers_down laws wf'.wellFormed cov), keeps⟩
+  exact ⟨u, hu, covers (FormsProof.covers_down laws wf'.wellFormed cov), keeps⟩
 
 /-- An invariant statement. -/
 theorem invariant (h : LoopsKeep prm src f ms derive D loops p a prior) {inv : LocalInvariant} {site : String}
@@ -390,7 +393,7 @@ theorem invariant (h : LoopsKeep prm src f ms derive D loops p a prior) {inv : L
   have made : ∀ T, codeAt prm src f ms derive r = some T →
       T = (State.localInvariant derive (siteActs st acts) inv site).readMeasures := fun T at_ =>
     made_at F.listed.once at_ into (raw := State.localInvariant derive (siteActs st acts) inv site) (by
-      change ((SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun st => siteActs st acts)).map _ = _
+      change ((codeAt prm src f ms derive p).map (fun st => siteActs st acts)).map _ = _
       rw [look]
       rfl)
   refine h.cross laws F ((LoopsStay.acts reads laws hf flat starts runs F h.stay steps listed).to_point
@@ -428,15 +431,15 @@ theorem join (h : LoopsKeep prm src f ms derive D loops p a prior) {j : String} 
   have listed : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) r : Into (siteStateSetting src) SPt).edges ++
       SymCode.nextInputs (soloCode prm src f ms) r := List.mem_append_left _ (by rw [into]; exact arm)
   obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts states i _ selected
-  change (SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun st => siteActs st acts) = some t at eq
-  rw [show SiteSteps.siteAt (soloCode prm src f ms) derive p = some st from look, Option.map_some,
+  change (codeAt prm src f ms derive p).map (fun st => siteActs st acts) = some t at eq
+  rw [look, Option.map_some,
     Option.some.injEq] at eq
   subst t
   have made : ∀ T, codeAt prm src f ms derive r = some T → T = (Kernel.join _ j fs sts).readMeasures := fun T at_ =>
     made_at F.listed.once at_ into (raw := Kernel.join _ j fs sts) (by
-      change ((SiteSteps.siteAt (soloCode prm src f ms) derive fork).bind fun f =>
-        (edgeStates (soloCode prm src f ms) derive inputs).bind fun xs => some (Kernel.join _ j f xs)) = _
-      rw [show SiteSteps.siteAt (soloCode prm src f ms) derive fork = some fs from atFork, states]
+      change ((codeAt prm src f ms derive fork).bind fun g =>
+        (edgeStates (soloCode prm src f ms) derive inputs).bind fun xs => some (Kernel.join _ j g xs)) = _
+      rw [atFork, states]
       rfl)
   have stay := LoopsStay.join laws F (LoopsStay.acts reads laws hf flat starts runs F h.stay steps listed) inside into
     arm look free i fun loop mem => .inr (within loop mem)
@@ -491,7 +494,7 @@ theorem returned (h : LoopsKeep prm src f ms derive D loops p a prior) {a1 a2 : 
   have made : ∀ T, codeAt prm src f ms derive r = some T →
       T = (siteActs (callContinuation _ (siteActs st before) info) after).readMeasures := fun T at_ =>
     made_at F.listed.once at_ into (raw := siteActs (callContinuation _ (siteActs st before) info) after) (by
-      change ((SiteSteps.siteAt (soloCode prm src f ms) derive p).map (fun st => siteActs st before)).map _ = _
+      change ((codeAt prm src f ms derive p).map (fun st => siteActs st before)).map _ = _
       rw [look]
       rfl)
   have stay := LoopsStay.after reads laws hf flat starts runs F
@@ -591,8 +594,9 @@ theorem next {loop : OpenLoop src} (h : LoopsKeep prm src f ms derive D (loop ::
     (mem : (p, acts) ∈ SymCode.nextInputs (soloCode prm src f ms) loop.point)
     (look : codeAt prm src f ms derive p = some st) (point : SitePoint row alive st a prior v)
     (edge : SiteSteps.SiteEdge row id st acts a b prior out) :
-    LoopsKeep prm src f ms derive D ({ loop with at_ := b, last :=
-      FromHeader loop.enter (siteActs st acts) loop.info b out } :: loops) loop.point b
+    LoopsKeep prm src f ms derive D ({ loop with
+      at_ := b
+      last := FromHeader loop.enter (siteActs st acts) loop.info b out } :: loops) loop.point b
       (FromHeader loop.enter (siteActs st acts) loop.info b out) := by
   have laws := rules.laws
   have wf := point.measured.wf
