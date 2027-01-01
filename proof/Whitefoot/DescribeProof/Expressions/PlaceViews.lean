@@ -374,8 +374,7 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     (binds : (st.lengthBase ⟨.through ref, path⟩).isSome = true) :
     LengthBased σ st a v ⟨.through ref, path⟩ n ty := by
   by_cases actual : st.bindMeasured ⟨.through ref, path⟩ "len" = none
-  ·
-    right
+  · right
     refine ⟨well, covers, ?_⟩
     unfold State.lengthBase at binds ⊢
     rw [actual] at binds ⊢
@@ -385,7 +384,7 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
       change some rty = some ty at type
       cases type
       cases fixed : (fixedLen σ rty (.name "%array")).isSome <;>
-        simp [refers, fixed, Option.orElse] at binds ⊢
+        simp [refers, fixed, Option.orElse, guard] at binds ⊢
       exact ⟨U, long⟩
   left
   have binds : (st.bindMeasured ⟨.through ref, path⟩ "len").isSome = true := Option.isSome_iff_ne_none.mpr actual
