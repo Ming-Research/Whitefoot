@@ -491,6 +491,42 @@ theorem strand?_of_nodup {P : Type} {m : Machine P} {y : Strand P} (nd : (m.stra
     (hy : y ∈ m.strands) : m.strand? y.id = some y :=
   OwnStep.find?_of_nodup nd hy
 
+/-- The wait that supplied a reservation, including its real scheduler
+step. A reused strand id alone does not identify this caller. -/
+structure GuardSavedAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
+    (s : StrandId) (g : GuardAttempt P) (u : Machine P) : Prop where
+  before : Reaches c env (Machine.start c) u
+  later : ∃ src v, stepAt c env u src = some v ∧ Reaches c env v m
+  base : g.base = u.counts g.origin
+  caller : ∃ x ∈ u.strands, s = x.id ∧ x.frames = g.frames ∧
+    ∃ seen, x.mode = .atomic g.target g.header seen g.entry
+  selected : g.header.resultBinding = some g.name
+  head : ∃ f fs, g.frames = f :: fs ∧ g.receiver = f.act ∧ g.origin = f.origin
+
+open FrameStep OwnStep in
+theorem Reaches.savedCaller {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (reach : Reaches c env (Machine.start c) m) :
+    ∀ t ∈ m.strands, ∀ g, t.attempt = some g → ∃ u, GuardSavedAt c env m t.id g u := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
+    (fun n => ∀ t ∈ n.strands, ∀ g, t.attempt = some g → ∃ u, GuardSavedAt c env n t.id g u)
+    ?_ ?_ reach
+  · intro t mem g active
+    obtain rfl := List.mem_singleton.mp mem
+    cases active
+  intro a b src before ih step t mem g active
+  have prior : AttemptsFrom a b := by
+    cases src with
+    | strand s =>
+      exact ((keptWalk c env s).step
+        (.initial s (inv_reaches before (inv_start c)) (strandIds_nodup before)) step).attempts
+    | host _ | terminate => exact (host_records (fun _ e => by cases e) step).2
+  obtain ⟨x, old, idEq, fromStep⟩ := prior t mem g active
+  rw [idEq]
+  rcases fromStep g active with inherited | ⟨frames, mode, base, selected, head⟩
+  · obtain ⟨u, start, ⟨action, v, first, rest⟩, base, caller, selected, head⟩ := ih x old g inherited
+    exact ⟨u, start, ⟨action, v, first, rest.tail step⟩, base, caller, selected, head⟩
+  · exact ⟨a, before, ⟨src, b, step, .refl _⟩, base, ⟨x, old, rfl, frames, mode⟩, selected, head⟩
+
 /-! ## At a machine of a run -/
 
 section

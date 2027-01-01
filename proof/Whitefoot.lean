@@ -622,6 +622,7 @@ public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 public import Whitefoot.ConcurrencyProof.MemberLineage.History
+public import Whitefoot.ConcurrencyProof.MemberLineage.GuardResults
 public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.ConcurrencyProof.MembersNeverWait
 public import Whitefoot.ConcurrencyProof.MemberScopes

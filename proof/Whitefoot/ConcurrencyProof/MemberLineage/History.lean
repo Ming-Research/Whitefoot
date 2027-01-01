@@ -363,6 +363,60 @@ section MemberInterval
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : CellDomain} {t : Strand P}
 
+/-- Only the final test of a call guard needs additional locality.
+Check the header at its original wait, including when the deciding
+return runs after nested calls or an unrelated retry. -/
+def WaitReads (c : C) (env : Env) (last : Machine P) : Prop :=
+  ∀ m s a u, Reaches c env m last → GuardSavedAt c env m s a u → ReadsResult a
+
+theorem outsideStep (facts : MemberFacts c env J V den T last)
+    (running : last.ended = none) (tests : WaitReads c env last)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (after : Reaches c env n last) (live : Active m y) (outside : ¬ y <+: m.originOf src.concerns) :
+    Protected m n y := by
+  have rest := Reaches.step m n last src step after
+  have state := (trackedPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    running ⟨before, rest⟩).state
+  cases src with
+  | strand s =>
+    obtain ⟨t, idEq, turn⟩ := turnOfStep (s := s) state before step after
+    subst s
+    rcases turn.scheduledCases facts.faithful.stayLocal facts.faithful.sites facts.permitted
+        running step with ordinary | ⟨_, _, decision⟩
+    · exact ordinary.protect y live outside
+    refine decision.protect ?_ live ?_
+    · intro a active
+      obtain ⟨u, wait⟩ := before.savedCaller t (List.mem_of_find?_eq_some turn.get) a active
+      exact tests m t.id a u rest wait
+    · change ¬ y <+: m.originOf t.id at outside
+      unfold Machine.originOf at outside
+      rw [turn.get] at outside
+      exact outside
+  | host s =>
+    exact (production (s := s) facts.faithful.stayLocal state before step after).protect y live outside
+  | terminate =>
+    have openEnd := openOfReaches after running
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    cases openEnd
+
+/-- Private bindings remain protected at every cut of the current
+installation, without requiring completed siblings to survive. -/
+theorem SameInstallation.protectedAt (same : SameInstallation m last y)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (tests : WaitReads c env last) (before : Reaches c env (Machine.start c) m)
+    (live : Active last y) (path : Reaches c env m u) (step : stepAt c env u src = some n)
+    (after : Reaches c env n last) (outside : ¬ y <+: u.originOf src.concerns) :
+    Protected u n y := by
+  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+  have rest := Reaches.step u n last src step after
+  have active := (same.split inv path rest).2.active (FrameStep.inv_reaches path inv) rest live
+  exact outsideStep facts running tests (append before path) step after active outside
+
 /-- A deciding return can remove keys but cannot be mistaken for a
 launch, even when the same key was present in an earlier attempt. -/
 theorem Decides.keys (decision : Decides c env last m n st) :
