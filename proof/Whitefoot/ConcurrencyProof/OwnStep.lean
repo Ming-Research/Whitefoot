@@ -250,7 +250,7 @@ theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
     simp only [settleGuard] at ok
     split at ok
     · cases ok
-      refine Finished.install rel ?_ hs hid (.of_cons steps stack) ⟨y, ?_⟩
+      refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩
       · change ((u.emit st.id (g.header.effects g.target)).strands.map (·.id)).Nodup
         rw [Machine.emit_strands, same]
         exact h.ids
@@ -260,7 +260,7 @@ theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
     · by_cases ready : g.canRetire u st.id = true
       · rw [ite_eq_left ready] at ok
         cases ok
-        refine Finished.install rel ?_ hs hid (.of_cons steps stack) ⟨y, ?_⟩
+        refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩
         · have nd : (u.strands.map (·.id)).Nodup := by rw [same]; exact h.ids
           exact List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) nd
         · have outside : g.child s = false := by
@@ -298,7 +298,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact (h.keep (h.rel.release hr) (release_strands hr)).set r hs hid (.of_frames hsteps hfr)
+        exact (h.keep (h.rel.release hr) (release_strands hr)).set r hs hid (.of_frames hsteps hfr (.kept same.attempt))
     | endOfLife o rcv =>
       cases hr : endOfLife a st.id o rcv with
       | error _ => simp [pendingStep, hr] at ok
@@ -306,14 +306,14 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact (h.keep (h.rel.life hr) (endOfLife_strands hr)).set r hs hid (.of_frames hsteps hfr)
+        exact (h.keep (h.rel.life hr) (endOfLife_strands hr)).set r hs hid (.of_frames hsteps hfr (.kept same.attempt))
     | drop act =>
       simp only [pendingStep] at ok
       split at ok
       · cases ok
       · cases ok
         exact (h.keep ((h.rel.emit _ _).drop act)
-          (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr)
+          (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr (.kept same.attempt))
   row := fun h ok src => h.keep ((frameWalk c env s).row h.rel ok src)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ fr _ adv _ _ => h.set (.ordinary (h.rel.set hs hid fr)) hs hid adv
@@ -631,7 +631,7 @@ theorem SeqRun.Steps.kept {s : StrandId} {m' : Machine P} (inv : Inv m) (ids : (
     refine StepWalk.shifted (keptWalk R.code R.env s).toControlWalk base sh
       (fun _ act k => k.keep (k.rel.drop act) rfl) fun x _ _ _ _ turn => ?_
     exact base.set (.ordinary (turn.rel inv)) turn.found (show x.id = s from StepWalk.found_id (m := m) turn.found)
-      (.of_cons rfl turn.frames)
+      (.of_cons rfl turn.frames (.kept rfl))
 
 open FrameStep OwnStep in
 theorem SeqRun.At.strandIds_nodup (h : R.At m) : (m.strands.map (·.id)).Nodup := by
@@ -647,6 +647,19 @@ theorem SeqRun.At.strandIds_nodup (h : R.At m) : (m.strands.map (·.id)).Nodup :
   | terminate =>
     cases step with
     | honest step => rw [host_ids (fun _ e => by cases e) step]; exact old.2
+
+/-- An actual turn of the run, including a shift of the sequential view,
+can only introduce a new saved caller at the corresponding atomic wait.
+The two lookups refer to adjacent machines, so the conclusion needs no
+assumption that a strand id identifies one invocation across retries. -/
+theorem SeqRun.At.attemptFrom {m' : Machine P} {s : StrandId} {x y : Strand P} (h : R.At m)
+    (goes : R.Goes m (.strand s) m') (hx : m.strand? s = some x) (hy : m'.strand? s = some y) :
+    AttemptFrom x y := by
+  obtain ⟨y', hy', kept⟩ := (SeqRun.Steps.kept h.inv h.strandIds_nodup (h.steps goes)).own x hx
+  obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
+  rcases kept with rfl | adv
+  · exact .kept rfl
+  · exact adv.attempt
 
 open FrameStep OwnStep in
 /-- A step of strand `s` leaves `s`'s record as it was or advances it. -/

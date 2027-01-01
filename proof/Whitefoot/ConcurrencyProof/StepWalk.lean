@@ -137,6 +137,7 @@ structure PendingRecord (x st : Strand P) : Prop where
   reach : st.reach = x.reach
   resultRelease : st.resultRelease = x.resultRelease
   holding : st.holding = x.holding
+  attempt : st.attempt = x.attempt
 
 /-- Each object the record `st` holds, which a step of strand `s` from `a`
 sets, was held by the strand's record `x` at `a`, or no other strand of `a`
@@ -150,24 +151,43 @@ of the running origin `o` numbered below `k`. -/
 def FramesFrom (x : Strand P) (o : StrandId) (k : Nat) (fs : List (Frame P)) : Prop :=
   ∀ g ∈ fs, (∃ g' ∈ x.frames, g'.origin = g.origin) ∨ ∃ j, j < k ∧ g.origin = o ++ [j]
 
-/-- A record `st` the step of a strand whose record was `x` sets: its count
-of steps is one more than `x`'s, and it has no frame when `x` has none. -/
-def Advances (x st : Strand P) : Prop :=
-  st.steps = x.steps + 1 ∧ (x.frames = [] → st.frames = [])
+/-- Starting an attempt saves the waiting caller before jumping to the guard.
+Every other step with a live attempt carries the entire saved record forward. -/
+def AttemptFrom (x st : Strand P) : Prop :=
+  ∀ g, st.attempt = some g → x.attempt = some g ∨
+    (x.frames = g.frames ∧ (∃ seen, x.mode = .atomic g.target g.header seen g.entry) ∧
+      g.header.resultBinding = some g.name ∧
+      ∃ f fs, g.frames = f :: fs ∧ g.receiver = f.act ∧ g.origin = f.origin)
+
+theorem AttemptFrom.kept {x st : Strand P} (e : st.attempt = x.attempt) : AttemptFrom x st :=
+  fun _ eq => .inl (e.symm.trans eq)
+
+theorem AttemptFrom.clear {x st : Strand P} (e : st.attempt = none) : AttemptFrom x st := by
+  intro g eq
+  rw [e] at eq
+  cases eq
+
+/-- The strand advances one step, preserving an empty stack and accounting
+for the source of any saved guard caller. -/
+structure Advances (x st : Strand P) : Prop where
+  steps : st.steps = x.steps + 1
+  empty : x.frames = [] → st.frames = []
+  attempt : AttemptFrom x st
 
 namespace Advances
 
 variable {x st : Strand P}
 
 theorem of_cons {f : Frame P} {callers : List (Frame P)} (hs : st.steps = x.steps + 1)
-    (e : x.frames = f :: callers) : Advances x st :=
-  ⟨hs, fun h => by rw [e] at h; cases h⟩
+    (e : x.frames = f :: callers) (origin : AttemptFrom x st) : Advances x st :=
+  ⟨hs, (fun h => by rw [e] at h; cases h), origin⟩
 
-theorem of_frames (hs : st.steps = x.steps + 1) (hf : st.frames = x.frames) : Advances x st :=
-  ⟨hs, fun h => hf.trans h⟩
+theorem of_frames (hs : st.steps = x.steps + 1) (hf : st.frames = x.frames)
+    (origin : AttemptFrom x st) : Advances x st :=
+  ⟨hs, (fun h => hf.trans h), origin⟩
 
 theorem goto (h : Advances x st) (p : P) : Advances x (st.goto p) := by
-  refine ⟨?_, fun hx => ?_⟩
+  refine ⟨?_, (fun hx => ?_), ?_⟩
   · have e : (st.goto p).steps = st.steps := by
       unfold Strand.goto
       split <;> rfl
@@ -177,6 +197,10 @@ theorem goto (h : Advances x st) (p : P) : Advances x (st.goto p) := by
     have e : st.goto p = st := by simp only [Strand.goto, hn]
     rw [e]
     exact hn
+  · intro g eq
+    apply h.attempt g
+    unfold Strand.goto at eq
+    split at eq <;> exact eq
 
 end Advances
 
@@ -913,7 +937,7 @@ theorem resume (w : ControlWalk c env s R Q) (h : R a m)
   subst dests
   have ordinary : Q a (m.setStrand st) :=
     w.set h hs hid (noLife_of_nil hp) (.tail e) (admitted_of_nil hp)
-      (.of_cons steps e) (.run mode hp release) (fun _ mem => .inl (held ▸ mem))
+      (.of_cons steps e (.kept attempt)) (.run mode hp release) (fun _ mem => .inl (held ▸ mem))
   unfold resumeCaller at ok
   rw [attempt] at ok
   split at ok
@@ -957,16 +981,16 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ∀ {st' : Strand P}, st'.pending = st.pending → ReleasesAdmitted st' :=
     fun e' => admitted_of_nil (e'.trans hp)
-  have adv : ∀ {st' : Strand P}, st'.steps = st.steps → Advances x st' :=
-    fun e' => Advances.of_cons (e'.trans hsteps) e
+  have adv : ∀ {st' : Strand P}, st'.steps = st.steps → st'.attempt = st.attempt → Advances x st' :=
+    fun e' ha => Advances.of_cons (e'.trans hsteps) e (.kept (ha.trans attempt))
   cases ctl <;> simp only [applyControl] at ok
   case goto =>
     cases ok
-    exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+    exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
   case call entry args dests resume =>
     cases ok
     exact w.set (w.call h ho ⟨x, hs⟩) hs hid owesNone
-      (.cons e rfl (.here e rfl)) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+      (.cons e rfl (.here e rfl)) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
   case ret results =>
     have exit := w.emit (y := st.id) (ks := activationEnd m f.act) h (fixedExit _ _) (stillExit _ _)
     repeat' split at ok
@@ -974,7 +998,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       | (cases ok; done)
       | (cases ok; exact w.finish (w.emit (w.ended h) (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])))
       | (rename_i hw; have out := w.write h hw own; cases ok
-         refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl) ?_ (take rfl)
+         refine w.set out hs hid (by simp [NoLifeOwed]) .nil ?_ (adv rfl rfl) ?_ (take rfl)
          · intro p walk mem
            simp only [List.mem_cons, List.mem_nil_iff, or_false, reduceCtorEq] at mem
            cases mem
@@ -985,10 +1009,10 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
            cases mem
            exact .inr (same.symm.trans (by assumption)))
       | (cases ok; exact w.set (w.lastReturn h _ _ leave fun ne => checked (fun _ => hid ▸ ne) (by assumption))
-          hs hid owesNone .nil (admitted rfl) (adv rfl)
+          hs hid owesNone .nil (admitted rfl) (adv rfl rfl)
           (.run running hp same) (take rfl))
       | (cases ok; exact w.set h hs hid owesNone .nil
-          (admitted rfl) (adv rfl) (.run running hp same) (take rfl))
+          (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl))
       | (rename_i _ hw; have out := w.writes (w.drop exit leave (by
            rw [Machine.emit_store]
            exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own
@@ -1001,7 +1025,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       · cases ok
       · rename_i allowed
         cases ok
-        refine w.set (w.call h ho ⟨x, hs⟩) hs hid ?_ (.cons e rfl (.tail e)) ?_ (adv rfl) ?_ (take rfl)
+        refine w.set (w.call h ho ⟨x, hs⟩) hs hid ?_ (.cons e rfl (.tail e)) ?_ (adv rfl rfl) ?_ (take rfl)
         · intro o r hr
           simp [hp] at hr
         · intro p wk hr
@@ -1023,14 +1047,14 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
   case start entry args dest next walk =>
     cases ok
     exact w.set (w.start h ho ⟨x, hs⟩ ⟨f, next, source⟩) hs hid owesNone
-      (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+      (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
   case join =>
     cases ok
-    exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
+    exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.empty hp (by simp) same) (take rfl)
   case joinOne =>
     split at ok
     · cases ok
-      exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
+      exact w.set h hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.empty hp (by simp) same) (take rfl)
     · cases ok
   case overlap entries cells next =>
     have g := w.counts (k := { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) h ho
@@ -1038,9 +1062,9 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     split at ok
     · cases ok
       exact w.set (w.note (w.launch g ho ⟨x, hs⟩)) hs hid owesNone
-        (.of_eq hfr) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
+        (.of_eq hfr) (admitted rfl) (adv rfl rfl) (.empty hp (by simp) same) (take rfl)
     · cases ok
-      refine w.set ?_ hs hid owesNone ?_ (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+      refine w.set ?_ hs hid owesNone ?_ (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
       · refine w.note (w.emit (w.inOrder g ho ⟨x, hs⟩) ?_ ?_)
         · intro k hk
           obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
@@ -1055,20 +1079,20 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     · rename_i _ hc
       cases ok
       exact w.set (w.create h ho hc ⟨x, f, callers, _, _, hs, e, source⟩ own (counted _))
-        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
     · cases ok
   case share =>
     split at ok
     · rename_i _ hsh
       cases ok
       exact w.set (w.share h hsh own ⟨x, f, callers, _, _, hs, e, source⟩)
-        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
     · cases ok
   case close =>
     split at ok
     · rename_i _ _ hc
       cases ok
-      exact w.close h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl) running same writes hr (take rfl)
+      exact w.close h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl rfl) running same writes hr (take rfl)
     · cases ok
   case scopeExit ends rel next =>
     split at ok
@@ -1079,7 +1103,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         · exact h
         · exact w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])
       cases ok
-      refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl) ?_ (take rfl)
+      refine w.set g hs hid ?_ (.here e rfl) ?_ (adv rfl rfl) ?_ (take rfl)
       · intro o r hr
         simp [hp] at hr
       · intro p wk hr
@@ -1103,7 +1127,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         cases ok
         refine w.set (beginStatements_keeps (R := fun n => R _ n)
             (fun mem held one => w.begin held one ⟨x, f, callers, _, _, _, hs, e, source, mem⟩) h hb) hs hid owesNone
-          (.of_eq hfr) (admitted rfl) (adv rfl) ⟨?_, ?_, ?_⟩ (take rfl)
+          (.of_eq hfr) (admitted rfl) (adv rfl rfl) ⟨?_, ?_, ?_⟩ (take rfl)
         · intro _ _ _ _ eq
           cases eq
           exact ⟨hfr, .inr ⟨_, _, e, source⟩⟩
@@ -1114,7 +1138,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     split at ok
     · rename_i _ _ hc
       cases ok
-      exact w.complete h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl) running same
+      exact w.complete h hc hs hid (by simp [hp]) (.here e rfl) (adv rfl rfl) running same
         (fun o ho => by simp at ho)
     · cases ok
   case host fn args waits dest writes next =>
@@ -1125,7 +1149,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       · cases ok
       · cases ok
         exact w.set (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes])) hs hid owesNone
-          (.here e rfl) (admitted rfl) (adv rfl) (.empty hp (by simp) same) (take rfl)
+          (.here e rfl) (admitted rfl) (adv rfl rfl) (.empty hp (by simp) same) (take rfl)
     · split at ok
       · cases ok
       · rename_i _ hw
@@ -1133,7 +1157,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
         · rename_i _ hd
           cases ok
           exact w.set (w.write (w.writes (w.emit g (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
-            hw own) hd own) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+            hw own) hd own) hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
         · cases ok
   case input =>
     split at ok
@@ -1141,7 +1165,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       cases ok
       exact w.set (w.counts (w.write h hw own) ho (by simp [lifecycleWrite_counts hw])
         (by simp [lifecycleWrite_counts hw]) (by simp [lifecycleWrite_counts hw]))
-        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
+        hs hid owesNone (.here e rfl) (admitted rfl) (adv rfl rfl) (.run running hp same) (take rfl)
     · cases ok
   case endExecution fn args status dest =>
     split at ok
@@ -1159,9 +1183,10 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
     (ok : atomicStep a st o header seen pt = .next n es)
     (hid : st.id = s) (hp : st.pending = []) (hfr : st.frames = x.frames)
     (hsteps : st.steps = x.steps + 1) (old : x.mode = .atomic o header seen pt)
-    (same : st.resultRelease = x.resultRelease) (hh : st.holding = x.holding) : Q a n := by
+    (same : st.resultRelease = x.resultRelease) (hh : st.holding = x.holding)
+    (attempt : st.attempt = x.attempt) : Q a n := by
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
-  have adv : Advances x st := .of_frames hsteps hfr
+  have adv : Advances x st := .of_frames hsteps hfr (.kept attempt)
   have take : ∀ {st' : Strand P}, st'.holding = st.holding → Takes a s x st' :=
     fun e' q hq => .inl (by rw [← hh, ← e']; exact hq)
   simp only [atomicStep] at ok
@@ -1175,12 +1200,19 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
     · cases ok
     · rename_i free
       split at ok
-      · split at ok
+      · rename_i name binding
+        split at ok
         · cases ok
         · split at ok
           · cases ok
-          · cases ok
-            refine w.set h hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
+          · rename_i f fs frames
+            cases ok
+            refine w.set h hs ?_ ?_ ?_ ?_ (by
+              apply Advances.goto
+              refine Advances.of_frames hsteps hfr ?_
+              intro g eq
+              obtain rfl := Option.some.inj eq
+              exact .inr ⟨hfr.symm, ⟨seen, old⟩, binding, f, fs, frames, rfl, rfl⟩) ?_ ?_
             · rw [goto_id]; exact hid
             · rw [goto_pending]; exact owesNone
             · refine FramesFrom.goto ?_ _
@@ -1198,7 +1230,7 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
         · cases ok
         · rename_i reads test
           cases ok
-          refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr) ?_ ?_
+          refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames hsteps hfr (.kept attempt)) ?_ ?_
           · refine w.emit h ?_ ?_
             · intro k hk
               rcases List.mem_append.mp hk with hk | hm
@@ -1257,7 +1289,7 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
         split at ok
         · rename_i d hj
           cases ok
-          refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
+          refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl (.kept rfl)) ?_
             (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
           · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _)) _ (fun act ha => ?_)
               fun _ _ x' hx => ?_
@@ -1285,7 +1317,7 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
         cases ok
         refine w.set (w.write (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes]))
           hw ⟨x, hs, rfl⟩) hs ?_ ?_ ?_ ?_
-          (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
+          (by apply Advances.goto; exact Advances.of_frames rfl rfl (.kept rfl)) ?_
           (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
         · rw [goto_id]; exact hid
         · rw [goto_pending]; exact noLife_of_nil (by simp)
@@ -1296,7 +1328,7 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
           · rw [goto_pending]
           · rw [goto_resultRelease]
       · cases ok
-  case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl mode rfl rfl
+  case atomic => exact w.atomicSteps h hs ok hid (by simp) rfl rfl mode rfl rfl rfl
 
 end ControlWalk
 
@@ -1334,7 +1366,7 @@ theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env
   | cons p rest =>
     simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
     simp only [hp] at ok
-    exact w.pending h hs ok hid hp rfl rfl rfl ⟨rfl, rfl, rfl, rfl⟩
+    exact w.pending h hs ok hid hp rfl rfl rfl ⟨rfl, rfl, rfl, rfl, rfl⟩
   | nil =>
     by_cases mode : x.mode = .run
     · simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
