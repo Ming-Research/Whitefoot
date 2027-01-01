@@ -1,6 +1,8 @@
 module
 
+public import Whitefoot.Reachability
 public import Whitefoot.OwnProofs.CapturePrefix
+public import Whitefoot.OwnProofs.MemberConclusions
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
@@ -387,6 +389,30 @@ theorem boundaryDistinct {Q : Type} {m : Machine SourcePt} {b : Machine Q}
     rw [ids]
     exact original.strands
 
+/-- Keep each original activation for the pairing test in push. The
+point and destinations use the names of the boundary being read. -/
+def boundaryFrame (m : Machine SourcePt) (f : Frame SourcePt) : Frame SourcePt :=
+  { m.statementFrame f with act := f.act }
+
+theorem boundaryFrame_readAct (m : Machine SourcePt) (f : Frame SourcePt) :
+    (boundaryFrame m f).readAct = f.readAct := by
+  suffices ∀ p : SourcePt, PointReading.act (p.atSite (viewNames m.running)) f.act =
+      PointReading.act p f.act from this f.point
+  rintro ⟨fn, pos, phase, _ | role⟩
+  · rfl
+  cases role with
+  | call _ | member _ => rfl
+  | launch _ _ inside => cases inside <;> rfl
+
+#print axioms boundaryFrame_readAct
+
+theorem boundaryChildren {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
+    (i : StrandId) (fs : List (Frame SourcePt)) :
+    ((InOrder.stack nodes (fs.map (boundaryFrame m))).any fun g => g.children.contains i) =
+      fs.any fun f => f.children.contains i := by
+  rw [InOrder.stack_children, List.any_map] <;> rfl
+
+#print axioms boundaryChildren
 #print axioms boundaryReads
 #print axioms boundaryDistinct
 
@@ -462,17 +488,34 @@ theorem countedAtCut (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.trace
 /-- Transfer the count at the cut through the comparison store, including
 retained references and changes in strand order. -/
 theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.Kept}
-    {strand : Strand SourcePt → Strand P}
+    {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {turn : Nat}
+    (run : RunTo code env ms turn) (here : ms turn = m)
+    (point : SourcePt → P) (frames : List (Frame SourcePt) → List (Frame P))
+    (steps : StrandId → Nat → Nat)
+    (children : ∀ i fs, ((frames fs).any fun g => g.children.contains i) =
+      fs.any fun f => f.children.contains i)
     (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
     (upto : cut ≤ limit) (checks : S.Static)
     (constants : constantsHeld S.tc S.prog (Machine.start S.code).store = true)
     (waiting : ∃ waits, WaitsFormed waits S.prog) (plain : literalsWithoutHandles S.prog = true)
     (turns : ∀ i < cut, ProjectedTurn S (qs i))
     (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
-    (same : SequentialArrivals.Reads strand m b) (kept : k.Stands b.store)
+    (objects : b.objects = m.objects) (ended : b.ended = m.ended) (host : b.endedByHost = m.endedByHost)
+    (stacks : b.strands = m.strands.map (InOrder.strand point frames steps))
+    (kept : k.Stands b.store)
     (carry : k.Carries b (qs cut)) (view : b.store = m.asSource.store)
-    (original : m.Distinct) (unique : (qs cut).Distinct)
     (live : m.ended = none) : HandlesCountedIn m := by
+  have path : Reaches code env (Machine.start code) m := by
+    rw [← here]
+    exact ReadyArrivalsProof.execution_reaches (PrefixInduction.actual run) _ _
+      (ReadyArrivalsProof.fromStart_last _ _)
+  have safe := Reachability.reached path
+  have original : m.Distinct := ⟨safe.1.1, safe.1.2, safe.objectKeys, safe.ids⟩
+  have atCut : S.At (qs cut) :=
+    ⟨start.1, start.2.trans (CapturePrefix.tracePath edges (Nat.zero_le _) upto)⟩
+  have unique : (qs cut).Distinct :=
+    ⟨atCut.safe.1.1, atCut.activationIds_nodup, atCut.safe.objectKeys, atCut.strandIds_nodup⟩
+  have same := boundaryReads point frames steps children view objects ended host stacks
   have once := boundaryDistinct same view original
   have active := same.ended.trans live
   have running : (qs cut).ended = none := carry.ended.symm.trans active
