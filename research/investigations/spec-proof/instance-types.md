@@ -386,10 +386,10 @@ the library that has no list of its own the check asks what the library supplies
   `Coe α (List α)`.
 - Anything else is a meaning the library lacks, and is allowed.
 
-`proof/test-standard-instances.sh` holds 34 replaced instances, those of the table
+`proof/test-standard-instances.sh` holds 37 replaced instances, those of the table
 and the conversions among them, and 27 that must pass.
 `.github/test-proof-cache.sh` holds 9 more, each with a false statement that then
-holds by `rfl`, and 3 that must pass. The check of main refuses none of these 43
+holds by `rfl`, and 3 that must pass. The check of main refuses none of these 46
 ([53056638719](https://github.com/Ming-Research/Whitefoot/actions/runs/53056638719)).
 The whole model passes with no exemption
 ([53056637912](https://github.com/Ming-Research/Whitefoot/actions/runs/53056637912)).

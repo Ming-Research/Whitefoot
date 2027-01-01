@@ -341,6 +341,18 @@ end
 section
 local instance (priority := low) secondReader {m : Type → Type} [Pure m] : MonadReaderOf Q (ReaderT Nat m) := ⟨fun _ => pure ⟨7⟩⟩
 end
+section
+local instance (priority := low) secondWith : MonadWithReaderOf Int (ReaderT Nat Id) := ⟨fun _ x => x⟩
+end
+section
+local instance (priority := low) controlTwo : MonadControl Option (StateT Nat (ReaderT Nat Option)) where
+  stM α := α × Nat
+  liftWith f := fun s r => (f (fun x => x s r)).map (·, 9)
+  restoreM x := fun _ _ => x
+end
+section
+local instance (priority := low) evalTwo : MonadEval Option (StateT Nat (ExceptT String Option)) := ⟨fun _ _ => none⟩
+end
 -- A parameter for an alias of the type hides the library's instance.
 abbrev N := Nat
 section
@@ -379,7 +391,8 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Replaced.loopQs' "Fixtures Replaced.loopQs'" 'Fixtures Replaced.hashQs' \
     'Fixtures Replaced.hashPair' 'Fixtures Replaced.strOption' 'Fixtures Replaced.hashList' 'Fixtures Replaced.loopPure ForIn' \
     "Fixtures Replaced.loopPure'" 'Fixtures Replaced.hashHidden' 'Fixtures Replaced.stateHidden' \
-    'Fixtures Replaced.coeProp' 'Fixtures Replaced.liftPure' 'Fixtures Replaced.secondState' 'Fixtures Replaced.secondReader' || failed=1
+    'Fixtures Replaced.coeProp' 'Fixtures Replaced.liftPure' 'Fixtures Replaced.secondState' 'Fixtures Replaced.secondReader' \
+    'Fixtures Replaced.secondWith' 'Fixtures Replaced.controlTwo' 'Fixtures Replaced.evalTwo' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean
