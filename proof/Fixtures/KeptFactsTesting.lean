@@ -539,9 +539,9 @@ def captured (sel : Capture) (count : Int) : State (within { cells with pageSize
     { cells with pageSize := fun _ => 4 }).applyAll
   [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "nine" (u 9) u64,
    .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) sel (lit count), .through "rs" [.index "zero"] (.value "nine") "xs1"]
--- The state does not say at which offsets the elements of a page, a segment or
--- the whole storage lie, so a write through one may have changed any element,
--- one before the page among them, and leaves the length.
+-- An ordinary element is not compared with a page, which overlaps it [OWN-7],
+-- nor with a segment or the whole storage. So a write through one may have
+-- changed any element, one before the page among them, and leaves the length.
 #guard [captured (.page "one") 4, captured (.segment "one") 4, captured .all 9].all fun st =>
   derived st (.rel (eq (len (n "xs")) (lit 9))) && derived st (.rel (le (element 1) (lit 9))) &&
     !derived st (.rel (le (element 4) (lit 5)))
