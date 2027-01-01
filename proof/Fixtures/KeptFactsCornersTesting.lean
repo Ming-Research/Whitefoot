@@ -17,11 +17,19 @@ is false at some arrival.
 namespace KeptFactsCornersTesting
 
 open Kernel RelProbe StateProbe
+open DerivedObligationsTesting (formedRefusal)
 open DerivedObligations (le lt ge at_)
-open DerivedObligationsTesting (eq lo hi all small ite derived limit)
+open DerivedObligationsTesting (eq lo hi all small ite derived)
 open KeptFactsTesting (defined call)
 
 def is (t : Term) (z : Int) : Stated := .rel (eq t (lit z))
+/-- Whether each element, field and payload a clause's conclusions read is defined at each tuple of its
+binders, which is an obligation of its own [REL-4]. -/
+def readsDefined {σ : StateSetting} (st : State σ) : Stated → Bool
+  | .rel _ => false
+  | .range c => st.WellFormed && (c.concl.flatMap Rel.reads).all fun t => match t with
+    | .index .. | .field .. | .payload .. => ObligationProblem.derives st (.scopedDefined .localInvariant 0 c.binders t)
+    | _ => true
 def again (info : CallInfo stSetting) : CallInfo stSetting := { info with result := "got2", site := "call2" }
 
 /-! ## A reference to one of two elements
@@ -147,7 +155,9 @@ def one : St := callContinuation stSetting (ranged.applyAll [.form "ri" "ws" [.i
 def other (x : String) : Rel := .cmp .ne (n "a") (n x)
 #guard derived one (every hi 5)
 #guard !derived one (every hi 4)
-#guard !derived one (every lo 5)
+-- The type of `ws[i]` gives `lo <= hi` there after the call, so 5 bounds each `lo` still.
+#guard derived one (every lo 5)
+#guard !derived one (every lo 4)
 #guard derived one (every lo 5 [other "i"])
 #guard !derived one (every lo 4 [other "i"])
 def either : St := bump ((ite ranged (to "i") (to "j")).applyAll [.read "vr" "r" []])
@@ -311,12 +321,14 @@ end Nested
 namespace Rows
 
 def cell (x y : String) : Term := .index (at_ "rows" x) (n y)
-def before : St := (stateAtEntry stSetting (sig [("rows", .arr (.arr u64), false), ("w", .arr u64, false), ("a", u64, false),
-      ("b", u64, false), ("c", u64, false), ("d", u64, false)]
-    [.rel (lt (n "a") (len (n "rows"))), .rel (lt (n "d") (len (n "rows"))), .rel (lt (n "b") (len (at_ "rows" "a"))),
-     .rel (lt (n "c") (len (at_ "rows" "a"))), .rel (lt (n "b") (len (at_ "rows" "d"))), .rel (.cmp .ne (n "a") (n "d")),
-     .rel (.cmp .ne (n "b") (n "c")), is (cell "a" "b") 5, is (cell "a" "c") 6, is (cell "d" "b") 7, is (len (n "rows")) 8,
-     is (len (at_ "rows" "a")) 9])).applyAll
+def params : List (String × T × Bool) := [("rows", .arr (.arr u64), false), ("w", .arr u64, false), ("a", u64, false),
+  ("b", u64, false), ("c", u64, false), ("d", u64, false)]
+def known : List Stated :=
+  [.rel (lt (n "a") (len (n "rows"))), .rel (lt (n "d") (len (n "rows"))), .rel (lt (n "b") (len (at_ "rows" "a"))),
+   .rel (lt (n "c") (len (at_ "rows" "a"))), .rel (lt (n "b") (len (at_ "rows" "d"))), .rel (.cmp .ne (n "a") (n "d")),
+   .rel (.cmp .ne (n "b") (n "c")), is (cell "a" "b") 5, is (cell "a" "c") 6, is (cell "d" "b") 7, is (len (n "rows")) 8,
+   is (len (at_ "rows" "a")) 9]
+def before : St := (stateAtEntry stSetting (sig params known)).applyAll
   [.read "va" "a" [], .read "vb" "b" [], .read "vd" "d" [], .read "vw" "w" [], .lit "one" (u 1) u64,
    .form "re" "rows" [.index "va", .index "vb"] (.ref u64) none]
 def set (st : St) : St := callContinuation stSetting st (call "setSecond" "q" "re" u64)
@@ -331,14 +343,30 @@ def cellSet : St := before.applyAll [.write "rows" [.index "vd", .index "vb"] (.
 #guard derived (set cellSet) (is (cell "d" "b") 1)
 #guard !derived (set cellSet) (is (cell "a" "b") 5)
 /-- `set rows[d] = w;` between: another row, so `r` still leads to `rows[a][b]`.
-That `a` and `d` differ is derived, and where a path leads is found from the
-versions' places alone (`leadsPast`), so the places after it are not kept. -/
+In a container whose slots depend on what it holds, the write may have moved the
+element `a` selects, and what a path leads to is then asked of the versions'
+places alone. -/
 def rowSet : St := before.applyAll [.write "rows" [.index "vd"] (.value "vw") "rows1"]
 #guard derived rowSet (is (cell "a" "c") 6)
-#guard limit (set rowSet) (is (cell "a" "c") 6)
-#guard limit (set rowSet) (is (len (n "rows")) 8)
-#guard limit (set rowSet) (is (len (at_ "rows" "a")) 9)
-#guard !derived (set rowSet) (is (cell "a" "b") 5)
+#guard formedRefusal (set rowSet) (is (cell "a" "c") 6)
+#guard formedRefusal (set rowSet) (is (len (n "rows")) 8)
+#guard formedRefusal (set rowSet) (is (len (at_ "rows" "a")) 9)
+#guard formedRefusal (set rowSet) (is (cell "a" "b") 5)
+
+/-- The same of arrays whose slots are their offsets, as in each type a range is
+formed of: the path leads to one place whatever the rows hold. -/
+def offsetRows : State KeptFactsTesting.Run.runs :=
+  callContinuation KeptFactsTesting.Run.runs ((KeptFactsTesting.Run.entered params known).applyAll
+    [.read "va" "a" [], .read "vb" "b" [], .read "vd" "d" [], .read "vw" "w" [], .lit "one" (u 1) u64,
+     .form "re" "rows" [.index "va", .index "vb"] (.ref u64) none, .write "rows" [.index "vd"] (.value "vw") "rows1"])
+    { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
+      contract := { params := ["q"], result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+#guard derived offsetRows (is (cell "a" "c") 6)
+#guard derived offsetRows (is (len (n "rows")) 8)
+#guard derived offsetRows (is (len (at_ "rows" "a")) 9)
+#guard !derived offsetRows (is (cell "a" "b") 5)
+#guard !derived offsetRows (is (cell "d" "b") 7)
 
 end Rows
 
@@ -405,7 +433,7 @@ def follows (viaRef : Bool) : List (List Stated × Stated) :=
 #guard (follows true)[3]?.any fun x => derived (array true x.1) x.2
 #guard (follows true)[4]?.any fun x => derived (array true x.1) x.2
 #guard (follows true)[5]?.any fun x => derived (array true x.1) x.2
-#guard [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && !derived (array r [clause r 9]) (clause r 9 []) &&
+#guard [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && derived (array r [clause r 9]) (clause r 9 []) && !readsDefined (array r [clause r 9]) (clause r 9 []) &&
   !derived (array r [under r, branch (el r "i"), clause r 9]) (.rel (le (bc (el r "i")) (lit 8))) && !derived (array r [under r, branches r]) (.rel (ge (bc (el r "i")) (lit 1)))
 
 /-- `match v^ { .. }`, whose arm says which variant `v^` holds. -/
@@ -443,21 +471,30 @@ def room (v : Term) : Stated := .rel (le (.add (n "i") (lit 4)) (len v))
 -- The same read of an array the function holds, beside the one through `v`.
 #guard derived (owned [four (n "v")]) (nonneg (n "v") back)
 #guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back)
-#guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
+-- A conclusion holds where its reads are defined [REL-3]; that each is defined is
+-- an obligation of its own, which a longer range does not meet [REL-4].
+#guard readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back)
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
+#guard !readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
 #guard derived (owned [four (n "v")]) (nonneg (n "v") even 2)
--- `2 * k` takes no odd value, so `v[2 * k]` for each `k` is no `v[m]` for each `m` (`moveOf`).
-#guard limit (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
-#guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+-- `2 * k` takes no odd value, so `v[2 * k]` for each `k` is no `v[m]` for each `m`
+-- (`moveOf`): what is known of it is known at the goal's own values of `k`.
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
+#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+#guard derived (on (.arr u64) []) (nonneg (deref "v") even 3)
+#guard !readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
+#guard !derived (on (.arr u64) [four (deref "v")]) (all "k" (lit 3) (ge (.index (deref "v") even) (lit 1)))
 #guard derived (owned [room (n "v")]) (nonneg (n "v") shift)
 #guard derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift)
-#guard !derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
+#guard derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
+#guard !readsDefined (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
 -- `v[k + i - 1]` for each `k` in `lo..hi`.
 def before (lo hi : Int) : Stated :=
   .range { name := "before", guards := [], concl := [ge (.index (deref "v") (.sub (.add (n "k") (n "i")) (lit 1))) (lit 0)],
            binders := [{ var := "k", lo := lit lo, hi := lit hi }] }
 #guard derived (on (.arr u64) [room (deref "v")]) (before 1 5)
-#guard !derived (on (.arr u64) [room (deref "v")]) (before 0 5)
-#guard !derived (on (.arr u64) [room (deref "v")]) (before 1 6)
+#guard derived (on (.arr u64) [room (deref "v")]) (before 0 5) && !readsDefined (on (.arr u64) [room (deref "v")]) (before 0 5)
+#guard derived (on (.arr u64) [room (deref "v")]) (before 1 6) && !readsDefined (on (.arr u64) [room (deref "v")]) (before 1 6)
 
 /-- `forall k in 0..v^.len when k + 1 < v^.len: v^[k] <= v^[k + 1]`. -/
 def adjacent (op : Cmp := .le) : Stated :=
@@ -587,22 +624,26 @@ end Forwarded
 
 /-! ## A row that names one element of its parameter
 
-`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The place a call changes
-ends before a subscript of the row's own (`Env.rowPlace`), so nothing of `xs` is
-known after it, though every other element and the length are kept [STATE-3]
-(#2093). -/
+`setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The length is kept even
+when the two indices may coincide. The bound on the other element needs the
+separation [STATE-3] (#2093). -/
 
 namespace RowElement
 
-def st : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false), ("j", u64, false)]
-    [.rel (lt (n "i") (len (n "xs"))), .rel (lt (n "j") (len (n "xs"))), .rel (.cmp .ne (n "i") (n "j")), is (at_ "xs" "j") 5,
-     is (at_ "xs" "i") 5, is (len (n "xs")) 9])).applyAll [.read "vi" "i" [], .form "rx" "xs" [] (.ref (.arr u64)) none])
+def written (extra : List Stated) : St := callContinuation stSetting ((stateAtEntry stSetting (sig [("xs", .arr u64, false), ("i", u64, false), ("j", u64, false)]
+    ([.rel (lt (n "i") (len (n "xs"))), .rel (lt (n "j") (len (n "xs"))), is (at_ "xs" "j") 5,
+     is (at_ "xs" "i") 5, is (len (n "xs")) 9] ++ extra))).applyAll [.read "vi" "i" [], .form "rx" "xs" [] (.ref (.arr u64)) none])
   { call "setAt" "p" "rx" (.arr u64) with
     values := [("i", "vi")], ctx := { params := [("p", .ref (.arr u64)), ("i", u64)], written := ["p"] }
     contract := { params := ["p", "i"], result := "result", requires := [], ensures := [] } }
-#guard limit st (is (at_ "xs" "j") 5)
-#guard limit st (is (len (n "xs")) 9)
+
+def st := written [.rel (.cmp .ne (n "i") (n "j"))]
+
+#guard derived st (is (at_ "xs" "j") 5)
+#guard derived st (is (len (n "xs")) 9)
 #guard !derived st (is (at_ "xs" "i") 5)
+#guard derived (written []) (is (len (n "xs")) 9)
+#guard !derived (written []) (is (at_ "xs" "j") 5)
 
 end RowElement
 
@@ -756,25 +797,47 @@ def twoForms (r : Bool) : Stated :=
            concl := [pos (at' r (.add (n "i") (n "k"))), pos (at' r (.sub (lit 3) (n "k")))] }
 #guard derived (over false [four (vs false), room (vs false)]) (twoForms false)
 #guard derived (over true [four (vs true), room (vs true)]) (twoForms true)
-#guard !derived (over true [four (vs true)]) (twoForms true)
+#guard derived (over true [four (vs true)]) (twoForms true) && !readsDefined (over true [four (vs true)]) (twoForms true)
 /-- `forall k in 0..4: v[i - k] >= 0`, `3 <= i < v.len`. -/
 def down (r : Bool) (top : Int := 4) : Stated := all "k" (lit top) (pos (at' r (.sub (n "i") (n "k"))))
 def high (r : Bool) : List Stated := [.rel (lt (n "i") (len (vs r))), .rel (ge (n "i") (lit 3))]
 #guard derived (over false (high false)) (down false)
 #guard derived (over true (high true)) (down true)
-#guard !derived (over true (high true)) (down true 5)
+#guard derived (over true (high true)) (down true 5) && !readsDefined (over true (high true)) (down true 5)
 /-- `forall k in 0..9 when i + k < v.len: v[i + k] >= 0`. -/
 def guarded (r : Bool) (op : Cmp := .lt) : Stated :=
   all "k" (lit 9) (pos (at' r (.add (n "i") (n "k")))) [.cmp op (.add (n "i") (n "k")) (len (vs r))]
 #guard derived (over false []) (guarded false)
 #guard derived (over true []) (guarded true)
-#guard !derived (over true []) (guarded true .le)
+#guard derived (over true []) (guarded true .le)
 /-- `forall x in 0..2, y in 0..2: v[x + y] >= 0`, `v.len >= 4`. -/
 def summed (r : Bool) : Stated := clause2 2 2 [pos (at' r (.add (n "x") (n "y")))]
 #guard derived (over false [four (vs false)]) (summed false)
--- No subscript is a binder alone, and none adds one to values outside the clause (`moveOf`).
-#guard limit (over true [four (vs true)]) (summed true)
-#guard !derived (over true []) (summed true)
+#guard derived (over true [four (vs true)]) (summed true) && readsDefined (over true [four (vs true)]) (summed true)
+#guard derived (over true []) (summed true) && !readsDefined (over true []) (summed true)
+#guard !derived (over true [four (vs true)]) (clause2 2 2 [ge (at' true (.add (n "x") (n "y"))) (lit 1)])
+/-- Each conclusion of a clause holds where its own reads are defined, whatever the
+others' are, and one that fails there is one the clause fails by. -/
+def apart (z : Int) : Stated := clause2 9 2 [pos (at' true (.add (n "x") (n "y"))), le (at' true (n "x")) (lit z)]
+#guard derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 5)
+#guard !derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 4)
+
+/-- At the only tuple, slot zero holds zero and slot one is absent.
+Each conclusion has its own definedness condition [REL-4]. -/
+def singletonZero : St := over true [is (len (vs true)) 1, is (at' true (lit 0)) 0]
+def separately (swap : Bool) (z : Int) : Stated :=
+  let here := ge (at' true (n "k")) (lit z)
+  let past := ge (at' true (.add (n "k") (lit 1))) (lit 1)
+  .range { name := "separate", binders := [{ var := "k", lo := lit 0, hi := lit 1 }],
+           guards := [], concl := if swap then [past, here] else [here, past] }
+#guard singletonZero.WellFormed && derived singletonZero (is (at' true (lit 0)) 0)
+#guard [false, true].all fun swap => derived singletonZero (separately swap 0)
+#guard [false, true].all fun swap => !derived singletonZero (separately swap 1)
+#guard !readsDefined singletonZero (separately false 0)
+-- An absent guard read disables the conclusion. A range end must still exist.
+#guard derived singletonZero (all "k" (lit 1) (ge (at' true (n "k")) (lit 1))
+  [pos (at' true (.add (n "k") (lit 1)))])
+#guard !derived singletonZero (all "k" (at' true (lit 1)) (pos (at' true (n "k"))))
 
 /-- `forall k in 0..4: v^[i + k] <= p^[k]`, a run of one parameter and another. -/
 def copied (op : Cmp := .le) : Stated := all "k" (lit 4) (.cmp op (.index (deref "v") (.add (n "i") (n "k"))) (.index (deref "p") (n "k")))
@@ -789,7 +852,8 @@ def short (r : Bool) (c : Rel) (op : Cmp := .lt) : Stated := all "k" (lit 9) c [
 def cap (r : Bool) (z : Int) : Rel := le (at' r (n "k")) (lit z)
 #guard derived (over false []) (short false (pos (at' false (n "k"))))
 #guard derived (over true []) (short true (pos (at' true (n "k"))))
-#guard !derived (over true []) (short true (pos (at' true (n "k"))) .le)
+#guard derived (over true []) (short true (pos (at' true (n "k"))) .le)
+#guard !derived (over true []) (short true (ge (at' true (n "k")) (lit 1)) .le)
 #guard derived (over false [short false (cap false 5)]) (short false (cap false 5))
 #guard derived (over true [short true (cap true 5)]) (short true (cap true 5))
 #guard !derived (over true [short true (cap true 5)]) (short true (cap true 4))
@@ -833,7 +897,8 @@ def noHalt (r : Bool) : Stated := all "k" (Payloads.top r) (isNot r "k" "Halt")
 def excluded (r : Bool) (gs : List String) : Stated := all "k" (Payloads.top r) (pos (bc (Payloads.el r "k"))) (gs.map (isNot r "k"))
 #guard derived (ops false []) (excluded false ["Halt", "Jump"])
 #guard derived (ops true []) (excluded true ["Halt", "Jump"])
-#guard !derived (ops true []) (excluded true ["Halt"])
+-- A `Jump` has no `Branch.c`: the clause holds where that is read, and its read is not defined.
+#guard derived (ops true []) (excluded true ["Halt"]) && !readsDefined (ops true []) (excluded true ["Halt"])
 
 /-- `setSecond(q: &q^[i].Branch.t);`, a variant's field of an element of a parameter's referent. -/
 def item (x : String) : Term := .index (deref "q") (n x)
@@ -895,7 +960,9 @@ def pointwise (op : Cmp := .le) (gs : List Rel := [lt (n "k") (len (deref "v")),
   all "k" (lit 9) (.cmp op (.index (deref "v") (n "k")) (.index (deref "p") (n "k"))) gs
 #guard derived (on (.arr u64) [pointwise]) (pointwise)
 #guard !derived (on (.arr u64) [pointwise]) (pointwise .lt)
-#guard !derived (on (.arr u64) [pointwise]) (pointwise .le [lt (n "k") (len (deref "v"))])
+-- With one guard the clause holds where `p^[k]` is defined, and says nothing of where that is.
+#guard derived (on (.arr u64) [pointwise]) (pointwise .le [lt (n "k") (len (deref "v"))]) &&
+  !readsDefined (on (.arr u64) [pointwise]) (pointwise .le [lt (n "k") (len (deref "v"))])
 
 end Closed
 
@@ -998,7 +1065,7 @@ def equal : St := chain 2 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) (acts [set_ "
 #guard !derived equal (is (hi (n "w")) 7)
 
 /-! Copies: `let t = w;`, `set w = t;` and `let t = r^;` among the branches. A write to
-one field of the last loses the others (`limit`, #2093). -/
+one field of the last leaves the others. -/
 def snapshot (x : String) (v ver : String) : List (Act stSetting) := [.read v x [], .declare "t" "t" v ver]
 def copied : St := iff 5 (acts [.write "t" [.field "secret"] (.value "one") "t5"]) id ((chain 2 start).applyAll (snapshot "w" "vt" "t0"))
 #guard derived copied (is (hi (n "t")) 7) && derived copied (is (lo (n "t")) 6)
@@ -1011,10 +1078,10 @@ def whole (m : Nat) : St := iff 5 (acts [.write "t" [.field "secret"] (.value "o
 #guard (whole 0).WellFormed && (copy (chain 3 start) "hi").WellFormed && late.WellFormed
 def wholeOnly : St := start.applyAll [.readThrough "vt" "vr" [], .declare "t" "t" "vt" "t0"]
 #guard derived wholeOnly (atMost (hi (n "t")) 8)
-#guard limit (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
-#guard limit (whole 0) (atMost (hi (n "t")) 8)
-#guard limit (whole 1) (atMost (hi (n "t")) 8)
-#guard limit (whole 2) (atMost (hi (n "t")) 8)
+#guard derived (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
+#guard derived (whole 0) (atMost (hi (n "t")) 8)
+#guard derived (whole 1) (atMost (hi (n "t")) 8)
+#guard derived (whole 2) (atMost (hi (n "t")) 8)
 #guard !derived (whole 2) (atMost (hi (n "t")) 7)
 
 /-! Elements: the same behind a subscript, with the length and a range fact. -/
@@ -1028,25 +1095,62 @@ def elements : St := iff 3 (bump 3) id (iff 2 (acts [elem 2 "vd" "secret"]) id (
 #guard derived elements (.rel (le (hi (deref "r")) (lit 8)))
 #guard Elements.lost.all (!derived elements ·)
 #guard !derived elements (.rel (le (hi (deref "r")) (lit 7)))
-def ranged (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [elem i "vi" "lo"]) id st)
-  ((stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++ ("i" :: flags).map (fun x => (x, u64, false)))
-    [.rel (lt (n "i") (len (n "ws"))), Elements.every lo 5, Elements.every hi 5])).applyAll (small ++ [.read "vi" "i" [], .lit "one" (u 9) u64]))
+def rangeEntry (bounds : List Stated) : St :=
+  (stateAtEntry stSetting (sig ([("ws", .arr .pair, false), ("m", u64, false)] ++
+    ("i" :: flags).map (fun x => (x, u64, false)))
+    (.rel (lt (n "i") (len (n "ws"))) :: bounds))).applyAll
+      (small ++ [.read "vi" "i" [], .lit "one" (u 9) u64])
+
+def ranged (m : Nat) : St :=
+  (List.range m).foldl (fun st i => iff i (acts [elem i "vi" "lo"]) id st)
+    (rangeEntry [Elements.every lo 5, Elements.every hi 5])
 #guard derived (ranged 1) (Elements.every hi 5)
 #guard !derived (ranged 1) (Elements.every hi 4)
 #guard !derived (ranged 1) (Elements.every lo 5)
 #guard (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-/-- `bump(p: &ws[i]);` in two branches. The type of `ws[i]` carries `lo <= hi`, so
-`lo <= 5` still follows after each call. That relation is lost at the second join
-(`limit`, #2093), at `i` and so for every element, and only a bound below the entry's is false. -/
-def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinuation stSetting st
-    { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
+/-- The same conditional calls, with or without their carried
+postconditions. Stopping at the read map retains the writes, result and
+observations of the call. `bump` has no explicit postcondition. -/
+def conditionalCalls (m : Nat) (entry : St) (ordered : Bool) : St :=
+  (List.range m).foldl (fun st i =>
+    let info := { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }
+    iff i (fun arm => if ordered then callContinuation stSetting arm info
+      else (callReadMap stSetting arm info).1) id st)
+    (entry.applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
+
+/-- With neither an entry bound on `lo` nor the postcondition `lo <= hi`,
+the preserved high field cannot supply a bound on the low field. -/
+def unorderedCalls : St := conditionalCalls 2 (rangeEntry [Elements.every hi 5]) false
+
+#guard unorderedCalls.WellFormed && derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
+#guard derived unorderedCalls (Elements.every hi 5)
+#guard !derived unorderedCalls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived unorderedCalls (Elements.every lo 5)
+
+/-- Even with the entry bound, a call can replace `lo`. The postcondition
+must participate on the paths that took either call. -/
+def unboundedWrites : St := conditionalCalls 2 (ranged 0) false
+
+#guard unboundedWrites.WellFormed && !derived unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived unboundedWrites (Elements.every lo 5)
+
+def calls : St := conditionalCalls 2 (ranged 0) true
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-#guard limit calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-#guard limit calls (Elements.every lo 5)
+#guard derived calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
 #guard !derived calls (Elements.every lo 4)
+/-- One conditional call: `lo <= 5` at each element, from the entry's bounds and the type's
+`lo <= hi` at the one the call may have written. After two, the derivation would have to try
+which of the two conditions held, and nothing it reads asks for their truth values [DER-1]. -/
+def callOnce : St := conditionalCalls 1 (ranged 0) true
+#guard callOnce.WellFormed && derived callOnce (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived callOnce (.rel (le (lo (at_ "ws" "i")) (lit 4)))
+#guard derived callOnce (Elements.every lo 5)
+#guard !derived callOnce (Elements.every lo 4)
+#guard (let st := conditionalCalls 1 (ranged 0) false
+        st.WellFormed && derived st (Elements.every hi 5) && !derived st (Elements.every lo 5))
 #guard derived (ranged 2) (Elements.every hi 5)
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
@@ -1056,6 +1160,19 @@ def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinu
 def literals (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [.write "xs" [.index "zero"] (.value "one") s!"xs{i}"]) id st)
   ((stateAtEntry stSetting (sig ([("xs", .arr u64, false), ("m", u64, false)] ++ flags.map (fun x => (x, u64, false)))
     [is (len (n "xs")) 4, is (.index (n "xs") (lit 1)) 5, is (.index (n "xs") (lit 0)) 5])).applyAll (small ++ [.lit "zero" (u 0) u64, .lit "one" (u 1) u64]))
+-- Only a literal offset separates the two reads before the problem is
+-- formed. The requirement m == 0 separates them in the derivation.
+def indexedAgain (index : String) : St :=
+  (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("m", u64, false)]
+    [is (len (n "xs")) 4, is (n "m") 0, is (.index (n "xs") (lit 1)) 5])).applyAll
+    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .read "vm" "m" [],
+     .read "before" "xs" [.index "one"], .write "xs" [.index index] (.value "one") "afterWrite",
+     .read "after" "xs" [.index "one"]]
+#guard (indexedAgain "zero").WellFormed && (indexedAgain "zero").oneValue 9 "before" "after"
+#guard !(indexedAgain "vm").oneValue 9 "before" "after" &&
+  derived (indexedAgain "vm") (is (.index (n "xs") (lit 1)) 5)
+#guard (indexedAgain "one").WellFormed && !(indexedAgain "one").oneValue 9 "before" "after" &&
+  !derived (indexedAgain "one") (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 1) (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 2) (is (len (n "xs")) 4)
 #guard derived (literals 2) (is (.index (n "xs") (lit 1)) 5)
@@ -1121,11 +1238,12 @@ def back (op : Cmp := .eq) : Stated := .rel (.cmp op (h (h (n "i"))) (n "i"))
 #guard !derived (beside 2 (base [inside])) inverse
 /-- Two elements with one `hi` are one element. -/
 def distinct : Stated := two [.cmp .ne (h (n "x")) (h (n "y"))] [.cmp .ne (n "x") (n "y")] (len (n "ws")) (len (n "ws"))
--- `hi` is one to one where it is its own inverse, as before the branches (#2093).
-#guard limit (beside 2 (base [inside, inverse])) distinct
+-- `hi` is one to one where it is its own inverse, as before the branches.
+#guard derived (beside 2 (base [inside, inverse])) distinct
+#guard !derived (beside 2 (base [inside])) distinct
 def owed (t : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := len (n "ws") }] t
--- Each `hi` is a subscript, so its read under a binder is defined (#2093).
-#guard !ObligationProblem.derives (beside 2 (base [inside])) (owed (h (h (n "k"))))
+-- Each `hi` is a subscript, so its read under a binder is defined.
+#guard ObligationProblem.derives (beside 2 (base [inside])) (owed (h (h (n "k"))))
 #guard !ObligationProblem.derives (beside 2 (base [])) (owed (h (h (n "k"))))
 
 /-! Reads in guards. -/
@@ -1136,7 +1254,10 @@ def secret (m : Nat) (st : St) : St := times m "ws" [.index "vi", .field "secret
 #guard !derived (secret 3 (base [ifLo 3])) (ifLo 4)
 -- A changed guard: `lo` is 9 at `i`, so the clause still holds there.
 #guard derived (beside 1 (base [ifLo 3])) (ifLo 3)
-#guard derived ((base [ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (ifLo 3)
+#guard !derived (beside 1 (base [ifLo 3])) (ifLo 9)
+def nine (st : St) : St := st.applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]
+#guard derived (nine (base [ifLo 3])) (ifLo 3)
+#guard !derived (nine (base [ifLo 3])) (ifLo 9)
 def ifHigh : Stated := eachW (le (h (n "k")) (lit 5)) [ge (l (n "k")) (lit 4)]
 #guard !derived (beside 2 (base [ifHigh])) ifHigh
 def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit z)) [.cmp .ne (n "k") (n "i")]
@@ -1149,11 +1270,11 @@ def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit 
 def hiOnce (st : St) : St := iff 6 (acts [.write "ws" [.index "vi", .field "hi"] (.value "one") "h6"]) id st
 def bound : Stated := Elements.every hi 5
 #guard derived (beside 2 (hiOnce (base [bound]))) (except h 5)
-#guard derived (hiOnce (beside 1 (base [bound]))) (except h 5)
 #guard derived (beside 2 (hiOnce (base [bound]))) (Elements.every hi 9)
 #guard !derived (beside 2 (hiOnce (base [bound]))) bound
 #guard !derived (hiOnce (beside 2 (base [bound]))) bound
 #guard !derived ((beside 2 (base [bound])).applyAll [.read "vj0" "us" [.index "vi"], .write "ws" [.index "vi"] (.value "vj0") "e6"]) bound
+#guard derived (hiOnce (beside 1 (base [bound]))) (except h 5)
 
 /-! Loops. -/
 def loop' (name : String) (f : String) (invs : List Stated) (st : St) : St := header stSetting (fun _ _ => true) st
@@ -1195,8 +1316,12 @@ def grid (m : Nat) : St := times m "g" [.index "vi", .index "vj", .field "lo"] (
 #guard derived (grid 2) (cellHi 5)
 #guard !derived (grid 2) (cellHi 4)
 def rowOf (m : Nat) : St := (grid m).applyAll [.read "vrow" "g" [.index "vi"], .declare "t" "t" "vrow" "t0"]
--- `let t = g[i];` holds what the clause over `g` says of its row (#2093).
-#guard limit (rowOf 1) (hU "t" 5)
+-- `let t = g[i];` holds what the clause over `g` says of its row.
+#guard derived (rowOf 0) (hU "t" 5)
+#guard !derived (rowOf 0) (hU "t" 4)
+#guard derived (rowOf 2) (hU "t" 5)
+#guard derived (rowOf 1) (hU "t" 5)
+#guard !derived (rowOf 1) (hU "t" 4)
 #guard !derived (rowOf 2) (hU "t" 4)
 
 /-! A variant's field. -/
@@ -1238,8 +1363,8 @@ def rel2 (op : Cmp) : Stated := eachW (.cmp op (l (n "k")) (h (n "k")))
 #guard derived (secret 2 (base [rel2 .lt])) (rel2 .lt)
 def shifted (op : Cmp := .le) : Stated := eachW (.cmp op (h (n "k")) (h (.add (n "k") (lit 1)))) [lt (.add (n "k") (lit 1)) (len (n "ws"))]
 #guard !derived (beside 2 (base [shifted])) (shifted .lt)
--- No write changes an `hi`, so the clause still holds (#2093).
-#guard limit (beside 1 (base [shifted])) shifted
+-- No write changes an `hi`, so the clause still holds.
+#guard derived (beside 1 (base [shifted])) shifted
 
 /-! Without a step the same clauses are derived, and through the chosen array after one. -/
 #guard derived (base [inside, inverse]) (back)
@@ -1251,19 +1376,32 @@ def eitherI (z : Int) : St := either [bound, hU "us" z, .rel (lt (n "i") (len (n
 #guard derived (beside 1 (eitherI 6)) (viaR 6)
 def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (acts [.through "vr" [.index "vi", .field "lo"] (.value "one") s!"g{i}"]) id st) st
 #guard derived (thru 2 (eitherI 5)) bound
+#guard derived (thru 2 (eitherI 5)) (viaR 5)
+#guard !derived (thru 2 (eitherI 5)) (viaR 4)
 #guard !derived (thru 2 (eitherI 5)) (viaRi 4)
 #guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
+#guard derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
 #guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0",
   .through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]) (viaR 5)
-#guard derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
 #guard derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
 #guard derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
 #guard derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
 #guard derived (thru 1 (eitherI 5)) (viaR 5)
--- The write through `r` under a second condition: each `hi` is one value still (#2093).
-#guard limit (thru 2 (eitherI 5)) (viaR 5)
-#guard !derived (thru 2 (eitherI 5)) (viaR 4)
 
+#guard derived (beside 2 (base [shifted])) shifted
+#guard derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
+#guard derived (hiOnce (beside 2 (base [bound]))) (except h 5)
+#guard derived (beside 2 (base [inside, inverse])) inverse
+#guard derived (beside 2 (base [inside, inverse])) back
+#guard derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (mixed "t" "t")
+#guard derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+#guard derived (thru 2 (eitherI 5)) (viaRi 5)
+#guard formedRefusal (beside 2 (base [inside])) back
+#guard formedRefusal (copyOf "ws" "t" (beside 2 (base [inside]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+#guard derived (beside 1 (base [inside, inverse])) inverse
+#guard derived (beside 1 (base [inside, inverse])) back
+#guard derived (copyOf "ws" "t" (beside 1 (base [inside, inverse]))) (mixed "t" "t")
+#guard derived (copyOf "ws" "t" (beside 1 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
 end Ranges
 
 end KeptFactsCornersTesting

@@ -250,6 +250,7 @@ import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
 import Fixtures.GrownFactsTesting
+import Fixtures.RowResultsTesting
 import Fixtures.SuccessiveRowsTesting
 import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting

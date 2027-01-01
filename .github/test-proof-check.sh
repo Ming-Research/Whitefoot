@@ -2049,7 +2049,7 @@ expect_sweep() {
         if $key == "" or any(.[]; .key == $key) or env.UNLISTED then .
         else . + [{key:$key,ref:$ref,id:100}] end' "$work/entries" > "$work/listed"
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/listed FAKE_GH_DELETED=$work/deleted \
+    CONFIG=${MAIN_CONFIG:-Linux-cfg} GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/listed FAKE_GH_DELETED=$work/deleted \
         perl "$sources" sweep ${kept[@]+"${kept[@]}"} > "$work/sweep.txt" 2>&1 \
         || fail "$1: it failed: $(cat "$work/sweep.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
@@ -2124,7 +2124,12 @@ start_case expect_sweep 'the older of them just kept' a3 a3 'fast:a2'
 entries fast:a1 fast:a2
 jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
 mv "$work/other-config" "$work/entries"
-start_case expect_sweep 'a build of another configuration' '' '' ''
+held w1=tree/a2
+MAIN_CONFIG=Linux-other start_case expect_sweep 'a work that tries a configuration main does not have' '' '' ''
+start_case expect_sweep "a work's build of a configuration main has left" '' '' 'fast-proof-v3-Linux-other-a1'
+jq '.[0].key |= sub("-[0-9a-f]+$"; "-'"$(tree_of a2)"'")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
+start_case expect_sweep 'another configuration of the same sources' '' '' ''
 FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
 grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the deletion of kept builds failed"
@@ -3517,7 +3522,7 @@ exit 1
 LEAN
     cat > "$past/real/bin/lake" <<'LAKE'
 #!/usr/bin/env bash
-[ "$*" = 'build +Whitefoot:olean +Fixtures.Case:olean' ] || { echo "asked: $*"; exit 2; }
+[ "$*" = "build ${FAKE_PAST_ASKED:-+Whitefoot:olean +Fixtures.Case:olean}" ] || { echo "asked: $*"; exit 2; }
 for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
     "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
 done
@@ -3535,10 +3540,13 @@ LAKE
 proof-past: compiling on past the modules that failed
 proof-past: 1 more errors in 1 modules that import a failed one; some may only follow from the errors above
 error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a failed module: $said"
+    [ "$(cat "$past/logs/past-errors")" = "$(printf '%s\n' "$said" | sed 1,2d)" ] || fail 'the errors past a failed module are not left for the results'
     [ -z "$(ls "$past/tmp")" ] || fail 'going on past a failed module leaves its files'
     [ ! -e "$past/checkout/proof/.lake/build/written" ] || fail 'a file written past a failed module is left in the build directory'
     past_failed FAKE_PAST_LEFT=Whitefoot.Top | grep -qx 'proof-past: not compiled, nor what imports them: Whitefoot.Top' \
         || fail 'a module that could not be compiled past a failed one is not named'
+    past_failed WHITEFOOT_PROOF_FILES='Whitefoot/High.lean Fixtures/Case.lean' FAKE_PAST_ASKED='+Whitefoot.High:olean +Fixtures.Case:olean' \
+        | grep -qx 'error: Whitefoot/High.lean:4:2: type mismatch' || fail 'going on past a failed module compiles more than the named files'
     # A build stopped at its limit leaves no process that writes later.
     past_failed FAKE_PAST_LATE=1 WHITEFOOT_PROOF_PAST_SECONDS=1 | grep -qx 'proof-past: stopped at its time limit; modules it did not reach may have more' \
         || fail 'going on past a failed module does not say that it was stopped'

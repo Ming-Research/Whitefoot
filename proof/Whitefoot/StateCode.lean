@@ -2598,6 +2598,16 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.rowQuery r = true → σ.apply r ws = some z → evalVals σ.toRelSetting f args = some (ws.map Val.ofOwned) →
     (∀ p ∈ args.toList.zip ws, ReadTyped σ f p.1 p.2) →
     ∃ t, evalRel σ.toRelSetting f (.bare (.row r [] args)) = some t ∧ z = Owned.bool t
+  /-- A relation over a row reads the value the state's row gives of the same
+  operands, each at the type of its value [OP-17] (L5). -/
+  row_value : ∀ (r q : String) (tys : List String) (ws : List Owned) (z : Owned) (args : Terms)
+      (f : RelFrame σ.toRelSetting), σ.rowKey r = some (q, tys) → σ.apply r ws = some z →
+    evalVals σ.toRelSetting f args = some (ws.map Val.ofOwned) →
+    (∀ p ∈ args.toList.zip ws, ReadTyped σ f p.1 p.2) →
+    evalVal σ.toRelSetting f (.row q tys args) = some (Val.ofOwned z) := by exact fun _ _ _ _ _ _ _ h => nomatch h
+  /-- A value of a float type is a float of its width [TYPE-12] (L3). -/
+  float_values : ∀ (w : Owned) (ty : σ.Ty) (n : Nat), σ.typed w ty = true → σ.floatOf ty = some n →
+    ∃ b, w = .float n b := by exact fun _ _ _ _ h => nomatch h
   truth_variants : σ.variants σ.truth = some ["False", "True"]
   row_facts_names : ∀ (r : String) (args : List Term) (res : Term), ∀ rel ∈ σ.rowFacts r args res,
     ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
@@ -2808,6 +2818,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     (tc.rangeKind ty ≠ none →
       (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
         ∀ h c j, (tc.subscript ty).slot h c j = j)
+  /-- Successive segment extents in one descriptor do not overlap [REF-4]. -/
+  segment_order : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
+    ∀ w i j a b c d, i < j → tc.segmentExtent ty w i = some (a, b) →
+      tc.segmentExtent ty w j = some (c, d) → b ≤ c
+  /-- Page and segment selectors use storage offsets directly [REF-4]. -/
+  descriptor_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
+    0 < tc.pageSize ty ∨ tc.segmented ty = true → ∀ h c j, (tc.subscript ty).slot h c j = j
   /-- The slot of an offset below the length is found from the offset and the
   words `layoutSupport` lists: a ring's start and capacity, and nothing for
   another type [TYPE-12, WIN-1]. So where two contents hold the same in those

@@ -144,7 +144,11 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
           acts = .read (name ++ " reference") r [] :: as ∧ at_.root = rd.referent r ∧
           at_.through = some (name ++ " reference") ∧ at_.referent = rd.place r) ∨
         ∃ above s rest run as made bs, steps = above ++ s :: rest ∧
-          (∀ k ∈ above, hasNode k.kids "range_tail" = false) ∧ hasNode s.kids "range_tail" = true ∧
+          (∃ front first more, steps = front ++ first :: more ∧
+            (∀ k ∈ front, hasNode k.kids "range_tail" = false) ∧ hasNode first.kids "range_tail" = true ∧
+            runSuffix? (.node p.prod ((.node "pbase" [.leaf x] :: front) ++ [first])) more =
+              some (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s]), rest)) ∧
+          hasNode s.kids "range_tail" = true ∧
           runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run ∧
           runActs rd (name ++ " run") fuel run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s]))) =
             some (as, made) ∧
@@ -162,23 +166,19 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
   split at found
   · next s rest after =>
     refine .inr (.inr ?_)
-    have front : p.kids.take ((steps.takeWhile fun s => !hasNode s.kids "range_tail").length + 1) =
-        .node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail" := by
-      rw [kids, List.take_succ_cons]
-      refine congrArg (Tree.node "pbase" [.leaf x] :: ·) ?_
-      refine (congrArg (List.take _) whole).trans ?_
-      simp
-    rw [front] at found
+    obtain ⟨⟨last, tail⟩, cut, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨above, step, eq, rfl, ranged⟩ := placeSuffix_parts kids after cut
     obtain ⟨run, borrows, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨as, made⟩, formed, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨bs, path⟩, more, found⟩ := Option.bind_eq_some_iff.1 found
     cases found
-    refine ⟨steps.takeWhile fun s => !hasNode s.kids "range_tail", s, rest, run, as, made, bs,
-      by rw [← after]; exact whole, fun k mem => ?_, ?_, borrows, formed, more, rfl, rfl, rfl, rfl⟩
-    · have := each k mem
-      simpa using this
-    · have := next_ s rest after
-      simpa using this
+    have firstRange : hasNode s.kids "range_tail" = true := by simpa using next_ s rest after
+    refine ⟨above, step, tail, run, as, made, bs, eq, ?_, ranged firstRange,
+      borrows, formed, more, rfl, rfl, rfl, rfl⟩
+    refine ⟨steps.takeWhile fun k => !hasNode k.kids "range_tail", s, rest,
+      by rw [← after]; exact whole, fun k mem => by simpa using each k mem, firstRange, ?_⟩
+    rw [kids, List.take_succ_cons, (List.prefix_iff_eq_take.1 (List.takeWhile_prefix _)).symm] at cut
+    exact cut
   · cases steps with
     | nil =>
       change some _ = some _ at found
@@ -486,6 +486,24 @@ theorem withRangeStep_ends {s lo hi : Tree} (range : RunStep s lo hi) (fuel : Na
     (k : KeyedPlace → Row Q) : withRangeStep prm source act names (fuel + 1) base s rest k =
       withEnds prm source act names fuel s lo hi (fun run => withElement prm source act names fuel run rest k) base := by
   rw [withRangeStep, range.ends] <;> rfl
+
+/-- A range followed by an element and ordinary steps can supply the
+base of another range. The continuation receives that exact place and
+its selector keys. If selection fails, the second endpoints are never read. -/
+theorem withRangeStep_next {s lo hi t l u : Tree} (first : RunStep s lo hi) (second : RunStep t l u)
+    (i : Tree) (mid rest : List Tree) (each : ∀ x ∈ i :: mid, TakenStep x)
+    (fuel : Nat) (base : Held) (k : KeyedPlace → Row Q) :
+    withRangeStep prm source act names fuel base s ((i :: mid) ++ t :: rest) k =
+      withRangeStep prm source act names fuel base s (i :: mid) fun q =>
+        withRangeStep prm source act names (fuel - 1 - mid.length - 1 - 1) q.borrowed t rest k := by
+  cases fuel with
+  | zero => rw [withRangeStep_zero, withRangeStep_zero]
+  | succ fuel =>
+    rw [withRangeStep_ends first, withRangeStep_ends first]
+    refine congrArg (fun next => withEnds prm source act names fuel s lo hi next base) (funext fun run => ?_)
+    refine (withElement_append i mid (t :: rest) fuel run k each).trans ?_
+    refine congrArg _ (funext fun q => ?_)
+    exact withSteps_range second rest k _ q
 
 /-- The row of a borrowed run walks its base and then its endpoints. -/
 theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {run : RunBorrow} {r : String}

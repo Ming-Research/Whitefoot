@@ -849,7 +849,8 @@ theorem whole_place {n : Nat} {t : Tree} {as : List (Act σ)} {q : PlaceAt}
       obtain ⟨r', scope, found⟩ := Option.bind_eq_some_iff.1 found
       dsimp only at found
       split at found
-      · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      · obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
         cases found
@@ -870,32 +871,21 @@ theorem whole_place {n : Nat} {t : Tree} {as : List (Act σ)} {q : PlaceAt}
             exact absurd whole (steps_path steps)
     · cases found
 
-theorem cut_steps (f : Tree → Bool) (l : List Tree) : l = l.takeWhile f ++ l.drop (l.takeWhile f).length := by
-  obtain ⟨t, eq⟩ := List.takeWhile_prefix (l := l) f
-  generalize l.takeWhile f = above at eq ⊢
-  subst eq
-  rw [List.drop_left]
-
 namespace Taking
 
 /-- A place that has a range step takes `c.place` where its run does, or a step
 after the run. -/
-theorem ranged {t s : Tree} {x : Tok} {steps rest : List Tree} {run : RunBorrow} {f : Tree → Bool}
-    (kids : t.kids = .node "pbase" [.leaf x] :: steps) (dropped : steps.drop (steps.takeWhile f).length = s :: rest)
-    (formed : runBorrow? (.node t.prod (t.kids.take ((steps.takeWhile f).length + 1) ++ [s])) = some run)
+theorem ranged {t s : Tree} {x : Tok} {steps above rest : List Tree} {run : RunBorrow}
+    (kids : t.kids = .node "pbase" [.leaf x] :: steps) (whole : steps = above ++ s :: rest)
+    (formed : runBorrow? (.node t.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run)
     (takes : c.Run run ∨ c.Hit rest) (quiet : ∀ u ∈ rest, isReferentStep u ≠ true) : c.Way t := by
   obtain ⟨s', last, base, _, range⟩ := run_shape formed
-  have last : (t.kids.take ((steps.takeWhile f).length + 1) ++ [s]).getLast? = some s' := last
+  have last : ((Tree.node "pbase" [.leaf x] :: above) ++ [s]).getLast? = some s' := last
   rw [List.getLast?_concat] at last
   cases last
-  have above : steps.take (steps.takeWhile f).length = steps.takeWhile f :=
-    (List.prefix_iff_eq_take.1 (List.takeWhile_prefix f)).symm
-  have base : run.base.kids = .node "pbase" [.leaf x] :: steps.takeWhile f := by
+  have base : run.base.kids = .node "pbase" [.leaf x] :: above := by
     rw [base]
-    show (t.kids.take ((steps.takeWhile f).length + 1) ++ [s]).dropLast = _
-    rw [List.dropLast_concat, kids, List.take_succ_cons, above]
-  have whole := cut_steps f steps
-  rw [dropped] at whole
+    exact List.dropLast_concat
   refine ⟨x, steps, kids, ?_, ?_⟩
   · rw [whole]
     rcases takes with (⟨x', steps', kids', takes, _⟩ | ends) | takes
@@ -1085,13 +1075,15 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
         dsimp only
         split
         · next s rest dropped =>
+          refine gives_bind (Q := fun z => runSuffix? _ _ = some z) (fun _ e => e) fun ⟨last, tail⟩ cut => ?_
+          obtain ⟨above, step, whole, rfl, _⟩ := placeSuffix_parts kids dropped cut
           refine gives_bind (Q := fun run => runBorrow? _ = some run) (fun _ e => e) fun run formed => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ inRun => ?_
-          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Hit rest) ∧
-            stepsActs rd name fuel steps.length rest = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
+          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Hit tail) ∧
+            stepsActs rd name fuel steps.length tail = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
             fun ⟨_, _⟩ ⟨inRest, after⟩ => ?_
-          exact gives_some fun cons => Taking.ranged kids dropped formed ((consumes_split cons).imp inRun inRest)
-            fun u mem is => steps_referent is rest _ _ _ mem after
+          exact gives_some fun cons => Taking.ranged kids whole formed ((consumes_split cons).imp inRun inRest)
+            fun u mem is => steps_referent is tail _ _ _ mem after
         · cases steps with
           | nil => exact gives_some fun cons => (still_nil cons).elim
           | cons s rest =>

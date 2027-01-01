@@ -210,7 +210,8 @@ theorem whole_binding {q : PlaceAt} (place : placeActs rd tag fuel (.node "place
     · rename_i x steps
       obtain ⟨b, look, place⟩ := Option.bind_eq_some_iff.1 place
       split at place
-      · obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+      · obtain ⟨⟨_, _⟩, _, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨⟨_, _⟩, _, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨⟨_, _⟩, _, place⟩ := Option.bind_eq_some_iff.1 place
         cases place
