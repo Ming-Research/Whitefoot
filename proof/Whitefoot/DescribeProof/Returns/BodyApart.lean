@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.PassedRows
-public import Whitefoot.DescribeProof.Returns.LookupGround
+public import Whitefoot.DescribeProof.Returns.ObservationGround
 public import Whitefoot.DescribeProof.Returns.Body
 public import Whitefoot.DescribeProof.Returns.Interval
 public import Whitefoot.DescribeProof.Returns.SuppliedSteps
@@ -47,7 +47,7 @@ theorem body_replay_apart {R : Reader} {w : Witness R} {permits : HostPermits}
     let ws := callPlaces (R.setting src) state info v a1.store
     TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       ws a1 a2 params atEnd →
-    (ws ≠ [] → WrittenObservations state a1 a2 ws) →
+    (ws ≠ [] → WrittenSupports state a1 a2 ws) →
     (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
   intro state ws taken observed
   letI := R.bodyTypes src

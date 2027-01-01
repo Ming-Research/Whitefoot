@@ -176,39 +176,4 @@ theorem ArgumentsMade.lookup_crossings {R : Reader} {w : Witness R} {permits : H
 
 #print axioms ArgumentsMade.lookup_crossings
 
-open StateProof.CallWrites
-
-/-- Both a physical return and a restored transfer use the argument turn for
-the initial comparison. No later turn or result is needed for an empty list. -/
-theorem ArgumentsMade.apart_replayed {R : Reader} {w : Witness R} {permits : HostPermits}
-    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
-    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
-    {v : SValuation} (given : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
-    {a2 : ArrivalAt (R.setting src)} {finish : Store} :
-    let writes := callPlaces (R.setting src) c.state c.info v c.a1.store
-    ReplayedWrites writes c.a1 a2 finish →
-    (writes ≠ [] → WrittenObservations c.state c.a1 a2 writes) →
-    (writes ≠ [] → (∀ x ∈ writes, ∀ y ∈ writes, y.2.covers x.2 = true → y.1 = x.1) →
-      (∀ x ∈ writes, PhysicalApart c.state a2 x.1 x.2) → lookupsKept c.state c.a1 a2 writes = true →
-      StoreTyped (R.setting src) c.state a2) →
-    (∀ x ∈ writes, PlaceApart c.state a2 x.1 x.2 true) ∧ lookupsKept c.state c.a1 a2 writes = true := by
-  intro writes replay written typed
-  have rooted := CallWriteApart.formed_roots (CallWriteApart.call_formed h.accepts h.reads c.at_.into c.at_.state).1
-  by_cases empty : writes = []
-  · rw [empty] at replay ⊢
-    exact ⟨by simp, empty_lookups h.laws cov rooted replay.same (fun p => replay.outside p (by simp))⟩
-  have before := CallWriteApart.apart_at_arguments h frames reach covered formed free so c.ready c.at_ given cov
-  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
-    CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
-  have separate := covering_root K outside c.at_.into c.at_.state on
-    (fun r => .inl (congrFun c.at_.place r)) given cov rooted (fun z hz => (before z hz).1)
-  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same
-    (changed_at_return replay.outside replay.around) (fun x hx => PhysicalApart.of_place (before x hx).2)
-    (c.lookup_crossings h frames reach covered formed free so given cov a2) separate (written empty)
-  have store := typed empty separate apart lookups
-  exact ⟨fun x hx => (apart x hx).place store, lookups⟩
-
 end Kernel.DescribeProof.Returns

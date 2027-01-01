@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Returns.LookupGround
+public import Whitefoot.DescribeProof.Returns.ObservationGround
 public import Whitefoot.DescribeProof.Returns.Body
 public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.Returns.TransferHandoff
@@ -52,7 +52,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
       CoversUnder (R.setting src) t.calling.state t.calling.a1 v →
       let c := t.calling
       let ws := callPlaces (R.setting src) c.state c.info v c.a1.store
-      ws ≠ [] → WrittenObservations c.state c.a1 a2 ws) :
+      ws ≠ [] → WrittenSupports c.state c.a1 a2 ws) :
     t.WritesApart := by
   letI := R.bodyTypes src
   let c := t.calling

@@ -108,7 +108,7 @@ theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Bo
     rcases where_ with below | ⟨above', mark, _⟩ | aux
     · exact .inl (part_of_disjoint (ov_apart_of_covers sep (below_prefix below) (ov_covers_refl _)))
     · left
-      rw [PartApart, mark, if_pos rfl]
+      rw [PartApart, mark, ite_eq_left rfl]
       cases hit : w.covers (a.below part.path) with
       | false => rfl
       | true =>
@@ -158,5 +158,115 @@ theorem ArgumentsMade.observation_apart {R : Reader} {w : Witness R} {permits : 
   have seen := (UnderRow.goes_from goes F.sel F.mode F.elem F.keyed).1
   rw [K.node.cells] at now
   exact observation_of_ground F.sel F.root seen mem loc nd reached root now selected over ground
+
+/-- Only a layout word beside a compared measure can still need an
+earlier witness. The measured word itself is apart from this write. -/
+def WrittenSupports (st : State σ) (a b : ArrivalAt σ) (ws : List (String × Place)) : Prop :=
+  ∀ r ver d base ks ty, (r, ver) ∈ st.roots →
+  st.formal? r = some d → a.capture d = some (.ref base ks) → st.tyOf ver = some ty →
+  (∃ y ∈ ws, y.1 = r) → captureContents b.store (.ref base ks) ≠ captureContents a.store (.ref base ks) →
+  ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store (.ref base ks)),
+  (∀ y ∈ ws, y.1 = r → y.2.covers (base.below part.path) ≠ true) →
+  ∀ w ∈ ws, w.1 ≠ r → ¬ PartApart w.2 (base.below part.path) part →
+  ∀ steps, MeasureSupportAt σ part [] (captureContents b.store (.ref base ks)) steps →
+  (base.below (steps.map RowStep.part)).overlaps w.2 = false →
+  ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store (.ref base ks)),
+    placeOf (.ref base ks) old.path = some (base.below part.path) ∧ EarlierRead old part
+
+open RootsMade FormalsApart OwnWriteApart StateProof.UnderRow CallWriteApart
+
+theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
+    (finish : ArrivalAt (R.setting src)) :
+    let ws := callPlaces (R.setting src) c.state c.info v c.a1.store
+    WrittenSupports c.state c.a1 finish ws → WrittenObservations c.state c.a1 finish ws := by
+  letI := R.bodyTypes src
+  intro ws supports r ver d capRef ty mem hd cap ht mine changed part hp dest loc own z hz different hit
+  have conflict : ¬ PartApart z.2 dest part := by
+    intro off
+    split at hit
+    · exact Bool.false_ne_true ((partApart_covers off).symm.trans hit)
+    · exact hit off
+  obtain ⟨outside, on, i, j, body, fn, b, n, o, rt, K⟩ :=
+    facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  have cover := cov
+  have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads c.at_.into c.at_.state).1
+  obtain ⟨wf, _, sep, t, _, _, trail⟩ := trail_on K outside on ⟨v, hv⟩
+  obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root K.premises.laws cover hz
+  obtain ⟨ty', _, _, c', _, ht', F, _, under, _⟩ := formal_at K on cover rooted mem hd (trail.at_ mem hd)
+  have eq : capRef = c' := Option.some.inj (cap.symm.trans F.held)
+  subst c'
+  have sameTy : ty' = ty := Option.some.inj (ht'.symm.trans ht)
+  subst ty'
+  have physical := (physical_placeOf capRef part).trans loc
+  cases hd0 : c.state.formal? z.1 with
+  | none =>
+    obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
+    have hq : c.a1.place r = some q := hq
+    have ne := sep.roots z.1 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf z.1).symm.trans hd0)
+      p0 hp0 r ⟨ver, mem⟩ (by rw [← Iterations.formal?_known wf, hd]; rfl) q hq
+    obtain ⟨e, he, ep⟩ := physical_root physical
+    have off := ov_overlaps_of_root (x := z.2) (y := dest) (fun eq =>
+      ne (root.symm.trans (eq.trans (ep.trans (under e he q hq)))))
+    exact (conflict (part_of_disjoint ((overlaps_comm _ _).trans off))).elim
+  | some d0 =>
+    obtain ⟨_, auth⟩ := call_written K c.at_.into c.at_.state on hv cover hz hd0
+    obtain ⟨ty0, _, _, _, _, hty0, F0, content0, _⟩ := formal_at K on cover rooted mem0 hd0 (trail.at_ mem0 hd0)
+    have source : UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act d0.parameter z.2 := by
+      refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F0 K.node.whole K.node.below trail.since
+        hd0 hver0 hty0 ?_
+      rw [attributed_at (a := c.a1) (b := { c.a1 with store := t }) hd0 F0.held F0.held rfl rfl content0]
+      exact auth
+    have ne : d0.parameter ≠ d.parameter := by
+      intro eq
+      apply different
+      rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
+        sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
+    rcases c.observation_apart h free so K F source ne hp loc with
+      clear | ⟨e, _, _, aux, base, ks, rfl, sepWord⟩
+    · exact (conflict clear).elim
+    have eq : base.below part.path = dest := Option.some.inj loc
+    subst dest
+    exact supports r ver d base ks ty mem hd cap ht mine changed part hp own z hz different conflict
+      e.path.steps aux sepWord
+
+/-- Both a physical return and a restored transfer use the argument turn for
+the initial comparison. No later turn or result is needed for an empty list. -/
+theorem ArgumentsMade.apart_replayed {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {v : SValuation} (given : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store} :
+    let writes := callPlaces (R.setting src) c.state c.info v c.a1.store
+    ReplayedWrites writes c.a1 a2 finish →
+    (writes ≠ [] → WrittenSupports c.state c.a1 a2 writes) →
+    (writes ≠ [] → (∀ x ∈ writes, ∀ y ∈ writes, y.2.covers x.2 = true → y.1 = x.1) →
+      (∀ x ∈ writes, PhysicalApart c.state a2 x.1 x.2) → lookupsKept c.state c.a1 a2 writes = true →
+      StoreTyped (R.setting src) c.state a2) →
+    (∀ x ∈ writes, PlaceApart c.state a2 x.1 x.2 true) ∧ lookupsKept c.state c.a1 a2 writes = true := by
+  intro writes replay written typed
+  have rooted := CallWriteApart.formed_roots (CallWriteApart.call_formed h.accepts h.reads c.at_.into c.at_.state).1
+  by_cases empty : writes = []
+  · rw [empty] at replay ⊢
+    exact ⟨by simp, empty_lookups h.laws cov rooted replay.same (fun p => replay.outside p (by simp))⟩
+  have before := CallWriteApart.apart_at_arguments h frames reach covered formed free so c.ready c.at_ given cov
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
+    CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  have separate := covering_root K outside c.at_.into c.at_.state on
+    (fun r => .inl (congrFun c.at_.place r)) given cov rooted (fun z hz => (before z hz).1)
+  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same
+    (changed_at_return replay.outside replay.around) (fun x hx => PhysicalApart.of_place (before x hx).2)
+    (c.lookup_crossings h frames reach covered formed free so given cov a2) separate
+    (c.written_observations h frames reach covered formed free so given cov a2 (written empty))
+  have store := typed empty separate apart lookups
+  exact ⟨fun x hx => (apart x hx).place store, lookups⟩
 
 end Kernel.DescribeProof.Returns
