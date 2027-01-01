@@ -44,7 +44,7 @@ def problems (expr : String) (apart high : Bool) : List String := Id.run do
   let m := SoloMember.iteration [0]
   let owed := m.unproved params src f (soloCode params src f [m])
   -- The loop comes first. Its judgment precedes the search for runs inside it.
-  let granted := (loopSite params src f [] [] [0]).any fun s =>
+  let granted := (loopSite (sitePermitted params src) params src f [] [] [0]).any fun s =>
     s.first == [0] && s.form == (if apart then .certified else .loop)
   let verdict := (certifiedOf src).map fun l => l.verdict params src
   let right := match apart, verdict with

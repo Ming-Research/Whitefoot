@@ -23,7 +23,7 @@ theorem cleanEdge {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMembe
   intro fault mem
   have bad : {point := p, fault} ∈ refusedAt p faults := List.mem_map.mpr ⟨fault, mem, rfl⟩
   have empty := List.isEmpty_iff.mp ok
-  unfold SoloMember.unproved at empty
+  unfold SoloMember.unproved SoloMember.unprovedIn at empty
   simp only [List.append_eq_nil_iff] at empty
   have parts := List.map_eq_nil_iff.mp empty.1.2
   apply (List.not_mem_nil (a := p))
@@ -93,8 +93,7 @@ open StateProof
 def rowInput {src : Source} (s : SiteState src) (acts : List (Act (siteStateSetting src)))
     (here : SiteState src) (r : String) (args : List String) : Prop :=
   ∃ name ty i, ((here, Act.row name r args ty), i) ∈
-    (siteInputsFor s acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx
+    (siteInputsFor s acts siteNeedsInput).zipIdx
 
 theorem cleanRow {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
     {c : SrcCode (siteStateSetting src)} (ok : m.owesNothing prm src f c = true)
@@ -136,7 +135,7 @@ theorem independentDomain {src : Source} {prm : RowParams} {f : SourceFn} {m : S
     cases spelling
   have reading : siteRowReading src here r args =
       some (.occurrence (Inventory.of []) [] (withIntervals here args raw)) := by
-    simp [siteRowReading, other, read]
+    simp [siteRowReading, siteRowReadingIn, other, read]
   apply intervalOccurrence_domain laws _ (ReadProgram.Laws.queries (siteInput src))
     wf cover fold read reading len held sound (cleanRow ok mine edge input)
   intro ty bits signed w ht hw

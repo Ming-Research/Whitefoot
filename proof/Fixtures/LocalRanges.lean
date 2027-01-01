@@ -23,8 +23,8 @@ def formation (src : Source) : List String :=
       let inv ← sp.localInvariant f p
       let steps ← inv.certificate
       let l := LocalScope.atPoint sp f p
-      let sc := l.scope (stepScope src {})
-      match formSteps (l.setting (stepSetting src [])) sc steps with
+      let sc := l.scope (stepScope (I := siteInput src) {})
+      match formSteps (l.setting (stepSetting (siteInput src) [])) sc steps with
       | .ok [_] => some "formed"
       | .ok _ => some "wrong count"
       | .error e => some e.rule
@@ -50,9 +50,9 @@ def unsaved (src : Source) (limit : Int) : String :=
     { name := "low", binders := [{ var := "k", lo := .lit 64 false 0, hi := .lit 64 false 2 }],
       guards := [], concl := [.cmp .le (.name "k") (.lit 64 false limit)] }
   let l : LocalScope := ⟨[.range c], []⟩
-  let C := l.setting (stepSetting src [])
+  let C := l.setting (stepSetting (siteInput src) [])
   let st := l.bindReads (σ := siteStateSetting src) {}
-  match formSteps C (l.scope (stepScope src st)) [.named "low" [.lit 64 false 1]] with
+  match formSteps C (l.scope (stepScope (I := siteInput src) st)) [.named "low" [.lit 64 false 1]] with
   | .error e => e.rule
   | .ok steps =>
     match deriveSteps C st steps with

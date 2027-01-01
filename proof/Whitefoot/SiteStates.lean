@@ -86,12 +86,14 @@ def siteInput (src : Source) : ChapterInput :=
 
 def siteRelSetting (src : Source) : RelSetting := (siteInput src).relSetting
 
-def siteStateSetting (src : Source) : StateSetting := (siteInput src).chapterSetting
+abbrev siteStateSetting (src : Source) : StateSetting := (siteInput src).chapterSetting
 
 /-- What the operation table says of a row's act, as `secondCaseRowReading`
 says it, but that an exact multiplication of two values that are no constants
-reads their intervals too. -/
-def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : String) (args : List String) :
+reads their intervals too. This and what follows take the input `I` a source
+gives (`siteInput`) and not the source, whose types are read anew wherever its
+input is asked for. -/
+def siteRowReadingIn (I : ChapterInput) (st : State I.chapterSetting) (r : String) (args : List String) :
     Option RowReading :=
   if (rowKeyParts r).1 == "array_filled" then
     match (rowKeyParts r).2, args, args.head?.bind fun x => st.tyOf (st.canon x) with
@@ -100,15 +102,18 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
       | some (b, s), some _ => if MT.isInt ty b s then some .always else none
       | _, _ => none
     | _, _, _ => none
-  else (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map fun occ =>
+  else (readOccurrence (σ := I.chapterSetting) MT.ownedTy? st r args).map fun occ =>
     .occurrence (Inventory.of []) [] (withIntervals st args occ)
+
+def siteRowReading (src : Source) := siteRowReadingIn (siteInput src)
 
 /-! ## Invariants -/
 
 /-- The type of a name in scope, `scope` being the bindings in scope by source
 name. -/
-def scopedTy (prm : RowParams) (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
-  (scope.lookup x).bind fun r => (siteBindings src f prm).lookup r
+def scopedTy (prm : RowParams) (src : Source) (f : SourceFn) (scope : List (String × String)) : String → Option MT :=
+  let tys := siteBindings src f prm
+  fun x => (scope.lookup x).bind fun r => tys.lookup r
 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
@@ -142,49 +147,52 @@ def siteContract (d : SiteTypes) (src : Source) (fn : String) : Option Contract 
 /-- What the symbolic code reads of a source's types and declarations, its
 invariants among them. It is given no loop's separation certificate, whose
 steps are judged at two iterations (`CertifiedAt.judge`). -/
-def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : SourceStateParams (siteStateSetting src) where
-  entry f := do
-    let d := SiteTypes.read src
-    guard (d.ready f.name)
-    let contract ← siteContract d src f.name
-    let ctx := siteContext d src f.name
-    return { fn := f.name, params := ctx.params.map fun (x, t) => (x, t, t.isRef), contract, ctx }
-  declared n :=
-    if let some decl := src.linked.lookup n then do
-      let [result] := decl.results | none
-      let resultTy := MT.owned result
-      let params := decl.params.map fun (x, mode, t) =>
-        (x, if mode == .owned then MT.owned t else .ref (RefKind.ofReferent t))
-      let written := params.filterMap fun (x, _) =>
-        if decl.effects.any fun (w, r, _) => w && r == x then some x else none
-      return Prelude.declaredAt (siteStateSetting src) decl.contract (decl.operation.getD n)
-        true params resultTy written decl.consts
-    else if n == "std::process::exit_status" then
-      (secondCaseDeclared src n).map fun d =>
-        { params := d.params, contract := d.contract, resultTy := d.resultTy,
-          ctx := { params := d.ctx.params, results := d.ctx.results, supplied := true } }
-    else do
-      let d := SiteTypes.read src
-      guard (d.ready n)
-      let contract ← siteContract d src n
-      let (_, resultTy) ← d.result src n
-      return { params := contract.params, contract, resultTy, ctx := siteContext d src n }
-  litTy := firstCaseLitTy
-  exprTy := (SiteTypes.read src).exprAt prm src
-  refOf := firstCaseRefOf
-  stateOf := (SiteTypes.read src).stateOf
-  headerInvariants f q := (siteHeaderInvariants prm src f q).filterMap id
-  localInvariant := localRead prm src
-  separation _ _ := none
-  rowReading := siteRowReading src
+def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : SourceStateParams (siteStateSetting src) :=
+  let d := SiteTypes.read src
+  { entry f := do
+      guard (d.ready f.name)
+      let contract ← siteContract d src f.name
+      let ctx := siteContext d src f.name
+      return { fn := f.name, params := ctx.params.map fun (x, t) => (x, t, t.isRef), contract, ctx }
+    declared n :=
+      if let some decl := src.linked.lookup n then do
+        let [result] := decl.results | none
+        let resultTy := MT.owned result
+        let params := decl.params.map fun (x, mode, t) =>
+          (x, if mode == .owned then MT.owned t else .ref (RefKind.ofReferent t))
+        let written := params.filterMap fun (x, _) =>
+          if decl.effects.any fun (w, r, _) => w && r == x then some x else none
+        return Prelude.declaredAt (siteStateSetting src) decl.contract (decl.operation.getD n)
+          true params resultTy written decl.consts
+      else if n == "std::process::exit_status" then
+        (secondCaseDeclared src n).map fun d =>
+          { params := d.params, contract := d.contract, resultTy := d.resultTy,
+            ctx := { params := d.ctx.params, results := d.ctx.results, supplied := true } }
+      else do
+        guard (d.ready n)
+        let contract ← siteContract d src n
+        let (_, resultTy) ← d.result src n
+        return { params := contract.params, contract, resultTy, ctx := siteContext d src n }
+    litTy := firstCaseLitTy
+    exprTy := d.exprAt prm src
+    refOf := firstCaseRefOf
+    stateOf := d.stateOf
+    headerInvariants f q := (siteHeaderInvariants prm src f q).filterMap id
+    localInvariant := localRead prm src
+    separation _ _ := none
+    rowReading := siteRowReading src }
 
 /-- The symbolic code of one function of a source: the part `srcCode` gives
 it. Every rule of a point of a function reads that function's points only. -/
-def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteStateSetting src) :=
-  let c := settledFn prm (siteStateParams src prm) src (stepBound f) f
+def siteSymIn {σ : StateSetting} (sp : SourceStateParams σ) (prm : RowParams) (src : Source) (f : SourceFn) :
+    SrcCode σ :=
+  let c := settledFn prm sp src (stepBound f) f
   { table := c.table, nexts := c.nexts, order := topo c.table, arrivals := c.arrivals, joins := c.joins,
     predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
     entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
+
+def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteStateSetting src) :=
+  siteSymIn (siteStateParams src prm) prm src f
 
 /-! ## Publication at an operation [OP-17]
 
@@ -378,8 +386,8 @@ def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=
 /-- Try the table's domain relation first. A domain atom can also
 discharge an obligation, but requires a second derivation only if the
 first one failed. The last resort uses the ordinary judgment unchanged. -/
-def siteRowFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
-    (derives : SiteState src → Obligation → Bool) (st : SiteState src) (r : String)
+def siteRowFaults {I : ChapterInput} (sp : SourceStateParams I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (st : State I.chapterSetting) (r : String)
     (args : List String) : List SiteFault :=
   match sp.rowReading st r args with
   | some (.occurrence inv bounds occ) =>
@@ -395,17 +403,33 @@ def siteRowFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
   | some .always => []
   | none => [.unread s!"the row {r}"]
 
+/-- The parameters that give a row's reading and nothing else, which is all that
+a row's judgment takes of them. -/
+def SourceStateParams.reading {σ : StateSetting} (read : State σ → String → List String → Option RowReading) :
+    SourceStateParams σ where
+  entry _ := none
+  declared _ := none
+  litTy _ := none
+  exprTy _ _ _ := none
+  refOf _ := none
+  stateOf _ := none
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  separation _ _ := none
+  rowReading := read
+
 /-- Add the table facts to the state the ordinary act produced. A repetition
 may have narrower intervals even when the name is an alias. -/
-def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src)) : SiteState src := Id.run do
+def siteAct {I : ChapterInput} (st : State I.chapterSetting) (act : Act I.chapterSetting) :
+    State I.chapterSetting := Id.run do
   let next := st.perform act
   let .row name r args _ := act | return next
-  let some occ := readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args | return next
+  let some occ := readOccurrence (σ := I.chapterSetting) MT.ownedTy? st r args | return next
   let some (row, ty) := occ.op.select? (Inventory.of []) [] occ.targs occ.tys | return next
   if !occ.op.isChecked && !(ty matches .int ..) then return next
-  if !occ.op.totalAt [] occ.targs && !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty then
+  if !occ.op.totalAt [] occ.targs && !(siteRowFaults (.reading (siteRowReadingIn I)) rowDerives st r args).isEmpty then
     return st.perform (.own name (.owned ty))
-  if basisContradictory (siteStateSetting src) st then return next
+  if basisContradictory I.chapterSetting st then return next
   let occ := allIntervals st args occ
   let v := next.canon name
   let terms := args.map st.termOf
@@ -418,15 +442,17 @@ def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src
     out := out.addFact s!"{name}:application{i}" cond (.rel (rEq (.name v) app)) .row
   return out
 
-def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src))) : SiteState src :=
+def siteActs {I : ChapterInput} (st : State I.chapterSetting) (acts : List (Act I.chapterSetting)) :
+    State I.chapterSetting :=
   acts.foldl siteAct st
 
 /-- Evaluate each edge before its join, header, invariant or call. -/
-def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
-    (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
-  let apply (p : SPt) (acts : List (Act (siteStateSetting src))) : Option (SiteState src) :=
+def siteTransfer {I : ChapterInput} (derives : State I.chapterSetting → Obligation → Bool)
+    (lookup : SPt → Option (State I.chapterSetting)) (into : Into I.chapterSetting SPt) :
+    Option (State I.chapterSetting) :=
+  let apply (p : SPt) (acts : List (Act I.chapterSetting)) : Option (State I.chapterSetting) :=
     (lookup p).map fun st => siteActs st acts
-  let out : Option (SiteState src) := match into with
+  let out : Option (State I.chapterSetting) := match into with
     | .entry sig => some (stateAtEntry _ sig)
     | .step p acts => apply p acts
     | .join j f ins => do
@@ -439,8 +465,8 @@ def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool
     | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant derives st inv site
   out.map State.readMeasures
 
-def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool) :
-    List (SPt × SiteState src) :=
+def siteStatesOf {I : ChapterInput} (c : SrcCode I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) : List (SPt × State I.chapterSetting) :=
   c.order.foldl (fun acc p =>
     match siteTransfer derives (fun q => acc.lookup q) (SymCode.into c p) with
     | some st => (p, st) :: acc
@@ -448,43 +474,45 @@ def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : 
 
 /-- A launch only needs its own predecessors. In particular there is no
 need to derive the body again to look up the state before it. -/
-def siteStateAt {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool)
-    (point : SPt) : Option (SiteState src) :=
+def siteStateAt {I : ChapterInput} (c : SrcCode I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (point : SPt) : Option (State I.chapterSetting) :=
   let needed := c.order.reverse.foldl (init := [point]) fun seen p =>
     if seen.contains p then (SymCode.into c p).deps ++ seen else seen
   (siteStatesOf { c with order := c.order.filter needed.contains } derives).lookup point
 
 /-- Each obligation is asked at the act that owes it. As in
 `SrcCode.transfers`, include the edges returning to a header and starts. -/
-def siteEdges {src : Source} (c : SrcCode (siteStateSetting src)) (states : List (SPt × SiteState src)) :
-    List (SPt × Option (SiteState src) × List (Act (siteStateSetting src))) :=
-  let fromPoint := fun (x : SPt × List (Act (siteStateSetting src))) => (x.1, states.lookup x.1, x.2)
+def siteEdges {I : ChapterInput} (c : SrcCode I.chapterSetting) (states : List (SPt × State I.chapterSetting)) :
+    List (SPt × Option (State I.chapterSetting) × List (Act I.chapterSetting)) :=
+  let fromPoint := fun (x : SPt × List (Act I.chapterSetting)) => (x.1, states.lookup x.1, x.2)
   (c.table.flatMap fun (_, into) =>
     into.edges.map fromPoint ++ match into with
       | .continuation p before info after =>
         [(p, (states.lookup p).map fun st => callContinuation _ (siteActs st before) info, after)]
       | _ => []) ++ c.nexts.flatMap (fun x => x.2.map fromPoint) ++ c.starts.map fun (p, before, _) => fromPoint (p, before)
 
-def siteActInputs {src : Source} (st : SiteState src) : List (Act (siteStateSetting src)) →
-    List (SiteState src × Act (siteStateSetting src))
+def siteActInputs {I : ChapterInput} (st : State I.chapterSetting) : List (Act I.chapterSetting) →
+    List (State I.chapterSetting × Act I.chapterSetting)
   | [] => []
   | [a] => [(st, a)]
   | a :: rest => (st, a) :: siteActInputs (siteAct st a) rest
 
 /-- Stop at the last act under judgment. Subsequent acts cannot contribute
 to its input. In particular, checking a row never republishes its own facts. -/
-def siteInputsFor {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src)))
-    (wanted : Act (siteStateSetting src) → Bool) :=
+def siteInputsFor {I : ChapterInput} (st : State I.chapterSetting) (acts : List (Act I.chapterSetting))
+    (wanted : Act I.chapterSetting → Bool) :=
   siteActInputs st (acts.reverse.dropWhile (fun a => !wanted a)).reverse
 
-def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
-    (derives : SiteState src → Obligation → Bool) (st : Option (SiteState src))
-    (acts : List (Act (siteStateSetting src))) : List SiteFault :=
+def siteNeedsInput {σ : StateSetting} (a : Act σ) : Bool :=
+  (a matches .row .. | .formRange .. | .slice ..) ||
+      a.place?.any (fun p => !p.path.subscripts.isEmpty)
+
+def siteFaults {I : ChapterInput} (sp : SourceStateParams I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (st : Option (State I.chapterSetting))
+    (acts : List (Act I.chapterSetting)) : List SiteFault :=
   match st with
-  | none => acts.filterMap fun a => if (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty) then some .noState else none
-  | some start => (siteInputsFor start acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx.flatMap fun ((here, a), i) =>
+  | none => acts.filterMap fun a => if siteNeedsInput a then some .noState else none
+  | some start => (siteInputsFor start acts siteNeedsInput).zipIdx.flatMap fun ((here, a), i) =>
     let subs := a.place?.toList.flatMap (judgeSubscriptsWith derives siteActs start (acts.take i))
     subs ++ match a with
       | .row _ r args _ => siteRowFaults sp derives here r args
@@ -532,7 +560,7 @@ def HeldProducts.hasPair (made : HeldProducts) (x y : String) : Bool :=
 
 /-- Ask the domain immediately before each application. Even a result
 aliased to a node from a single earlier arm can be established here. -/
-def productsAfter (src : Source) (st : State (siteStateSetting src)) (acts : List (Act (siteStateSetting src)))
+def productsAfter {I : ChapterInput} (st : State I.chapterSetting) (acts : List (Act I.chapterSetting))
     (made : HeldProducts) : HeldProducts :=
   (siteInputsFor st acts (fun a => a matches .row ..)).foldl (init := made) fun acc (here, act) =>
     match act with
@@ -540,23 +568,23 @@ def productsAfter (src : Source) (st : State (siteStateSetting src)) (acts : Lis
       let x := here.canon a
       let y := here.canon b
       if (rowKeyParts r).1 == "*" && !acc.hasPair x y &&
-          (siteRowFaults (siteStateParams src) rowDerives here r [a, b]).isEmpty then
+          (siteRowFaults (.reading (siteRowReadingIn I)) rowDerives here r [a, b]).isEmpty then
         (x, y, (here.perform act).canon name) :: acc
       else acc
     | _ => acc
 
 /-- The join's fork is not an extra path. Header entry suffices since a
 back edge cannot supply a product missing on the first visit. -/
-def productsInto (src : Source) (states : List (SPt × State (siteStateSetting src)))
-    (available : List (SPt × HeldProducts)) (into : Into (siteStateSetting src) SPt) : HeldProducts :=
+def productsInto {I : ChapterInput} (states : List (SPt × State I.chapterSetting))
+    (available : List (SPt × HeldProducts)) (into : Into I.chapterSetting SPt) : HeldProducts :=
   let incoming : List HeldProducts := into.edges.map fun (q, acts) =>
     match states.lookup q with
     | none => []
     | some st =>
-      let made := productsAfter src st acts ((available.lookup q).getD [])
+      let made := productsAfter st acts ((available.lookup q).getD [])
       match into with
       | .continuation _ _ info after =>
-        productsAfter src (callContinuation _ (siteActs st acts) info) after made
+        productsAfter (callContinuation _ (siteActs st acts) info) after made
       | _ => made
   match incoming with
   | [] => []
@@ -566,28 +594,30 @@ def productsInto (src : Source) (states : List (SPt × State (siteStateSetting s
 being the products the state has. No
 invariant a type declares and no range fact is among it, so a step that names
 one fails here, and the invariant it stands under is no fact. -/
-def stepSetting (src : Source) (made : List (String × String × String)) :
-    CertSetting (siteStateSetting src).toRelSetting (stateDerivation (siteStateSetting src) rowDerives) where
-  basis := fun (st : State (siteStateSetting src)) s => basisDecides st s
+def stepSetting (I : ChapterInput) (made : List (String × String × String)) :
+    CertSetting I.chapterSetting.toRelSetting (stateDerivation I.chapterSetting rowDerives) where
+  basis := fun (st : State I.chapterSetting) s => basisDecides st s
   outcome := fun _ _ => (.unproved, "")
   products := fun _ => made.map fun (x, y, v) => (.name x, .name y, .name (heldName v))
-  same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
+  same := fun (st : State I.chapterSetting) s t => sameValue st s t
   declared := fun _ => []
   held := fun _ _ _ => none
 
 /-- What a certificate's place gives its steps in a state: the names live
 there. -/
-def stepScope (src : Source) (st : State (siteStateSetting src)) : Scope (siteStateSetting src).toRelSetting :=
+def stepScope {I : ChapterInput} (st : State I.chapterSetting) : Scope I.chapterSetting.toRelSetting :=
   { ctx := { live := st.names.filterMap fun (x, r) => ((st.rootVer r).bind st.tyOf).map (x, ·) } }
 
 /-- The one derivation, of a source's states, an obligation with a certificate
 judged with its steps, in the state with each product it has named [PRF-1]. -/
-def derivesWith (src : Source) (made : HeldProducts) (st : State (siteStateSetting src)) (o : Obligation) : Bool :=
+def derivesIn (I : ChapterInput) (made : HeldProducts) (st : State I.chapterSetting) (o : Obligation) : Bool :=
   match o with
   | .holds _ _ _ (some _) =>
     let named := made.foldl (init := st) fun st (_, _, v) => boundTo st (heldName v) v
-    (certified (stepSetting src made) fun _ => stepScope src st).derives named o
+    (certified (stepSetting I made) fun _ => stepScope st).derives named o
   | o => rowDerives st o
+
+def derivesWith (src : Source) := derivesIn (siteInput src)
 
 /-- Without an entering path there is no product to fold. -/
 def siteDerives (src : Source) := derivesWith src []
@@ -602,36 +632,39 @@ def productHistory {σ : StateSetting} (st : State σ) :=
 multiplication can itself use an earlier proved invariant. Only a scaled
 local step needs this walk. Use the actual code after entering a member and
 withholding its unproved operations. -/
-def siteProducts (src : Source) (c : SrcCode (siteStateSetting src)) :
+def siteProducts {I : ChapterInput} (c : SrcCode I.chapterSetting) :
     Thunk (List ((List String × List (String × String) × List String) × HeldProducts)) :=
   Thunk.mk fun _ => Id.run do
-    let mut states : List (SPt × State (siteStateSetting src)) := []
+    let mut states : List (SPt × State I.chapterSetting) := []
     let mut available : List (SPt × HeldProducts) := []
     let mut atProof := []
     for p in c.order do
       let into := SymCode.into c p
-      let made := productsInto src states available into
+      let made := productsInto states available into
       if let .invariant q acts _ _ := into then
         if let some st := states.lookup q then
           atProof := (productHistory (siteActs st acts), made) :: atProof
-      if let some st := siteTransfer (derivesWith src made) (fun q => states.lookup q) into then
+      if let some st := siteTransfer (derivesIn I made) (fun q => states.lookup q) into then
         states := (p, st) :: states
         available := (p, made) :: available
     return atProof
 
 /-- A scaled certificate must work at every matching history in this code. -/
-def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
-    State (siteStateSetting src) → Obligation → Bool :=
-  let products := siteProducts src c
+def siteDerivationIn {I : ChapterInput} (c : SrcCode I.chapterSetting) :
+    State I.chapterSetting → Obligation → Bool :=
+  let products := siteProducts c
   fun st o =>
     match o with
     | .holds _ _ _ (some steps) =>
       if steps.any (fun | .scaled .. => true | _ => false) then
         let key := productHistory st
         let paths := products.get.filter fun x => x.1 == key
-        !paths.isEmpty && paths.all fun x => derivesWith src x.2 st o
-      else siteDerives src st o
-    | _ => siteDerives src st o
+        !paths.isEmpty && paths.all fun x => derivesIn I x.2 st o
+      else derivesIn I [] st o
+    | _ => derivesIn I [] st o
+
+def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
+    State (siteStateSetting src) → Obligation → Bool := siteDerivationIn (I := siteInput src) c
 
 /-! ## A member by itself -/
 
@@ -677,7 +710,8 @@ def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.reg
 /-- The loops inside the member with an invariant in the header that is not
 derived by the member itself: `c`, the code the member is judged on, has fewer
 there than the source writes [PAR-1, REL-6]. -/
-def refusedHeaders (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src)) : List SPt :=
+def refusedHeaders {σ : StateSetting} (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (c : SrcCode σ) : List SPt :=
   c.table.filterMap fun (p, i) =>
     match i with
     | .header _ _ h =>
@@ -688,17 +722,18 @@ def refusedHeaders (m : SoloMember) (prm : RowParams) (src : Source) (f : Source
 is and where, on the code `c` the member is entered in, with its states: a header
 with no description, a point with no state or no way on, or a call or a step that
 is not formed. Nothing is known of what a state after one leaves out. -/
-def gaps (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) (c : SrcCode (siteStateSetting src))
-    (states : List (SPt × State (siteStateSetting src))) : List String :=
+def gaps {σ : StateSetting} (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (sp : SourceStateParams σ) (derives : State σ → Obligation → Bool) (c : SrcCode σ)
+    (states : List (SPt × State σ)) : List String :=
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
     (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
     ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++
-    ((missingCalls prm (siteStateParams src prm) src c).filter fun x => mine x.1).map
+    ((missingCalls prm sp src c).filter fun x => mine x.1).map
       (fun x => at_ s!"the call of {x.2}" x.1) ++
     ((unformedCalls c states).filter fun x => mine x.1).map (fun x => at_ s!"the arguments of {x.2}" x.1) ++
-    ((unformedSteps c (siteDerives src) states).filter mine).map (at_ "a step that is not formed")
+    ((unformedSteps c derives states).filter mine).map (at_ "a step that is not formed")
 
 /-- This reading cannot derive a construction's type invariants [GRAM-13].
 Only the prelude's Bool constructors are known here to owe none. -/
@@ -718,23 +753,30 @@ does not derive, or an invariant in the header of a loop inside it. A local
 invariant is no obligation of the member: it is one of the source in order, and
 where the member does not derive it, it is no fact. A separation certificate
 inside it is judged apart (`SourceSite.members`). Nothing here says that every
-obligation was read and derived. -/
-def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
-    (c : SrcCode (siteStateSetting src)) : List String :=
-  let sp := siteStateParams src prm
-  let derives := siteDerivationFor src c
-  let states := siteStatesOf c derives
+obligation was read and derived. `sp`, `derives` and `states` are what the source
+gives for `c` (`unproved`). -/
+def unprovedIn {I : ChapterInput} (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (sp : SourceStateParams I.chapterSetting) (c : SrcCode I.chapterSetting)
+    (derives : State I.chapterSetting → Obligation → Bool) (states : List (SPt × State I.chapterSetting)) :
+    List String :=
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   let judged := ((siteEdges c states).flatMap fun (p, st, acts) =>
     if mine p then refusedAt p (siteFaults sp derives st acts) else []) ++ payloadRejections c derives
   (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
     (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
-    m.gaps prm src f c states ++
+    m.gaps prm src f sp (derivesIn I []) c states ++
     ((judged.map (·.point)).filter mine).map (at_ "an obligation") ++
     ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>
       (callRejection derives ((states.lookup p).map fun st => siteActs st before) [] info).isSome).map fun x =>
         at_ s!"a requirement of {x.2.2.callee}" x.1
+
+/-- What keeps a member's obligations from being proved on the code `c` of a
+source (`unprovedIn`). -/
+def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
+    (c : SrcCode (siteStateSetting src)) : List String :=
+  let derives := siteDerivationFor src c
+  m.unprovedIn prm src f (siteStateParams src prm) c derives (siteStatesOf c derives)
 
 /-- Whether each obligation of the member is read and derived. -/
 def owesNothing (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
@@ -755,10 +797,10 @@ def SrcCode.without {σ : StateSetting} (c : SrcCode σ) (dropped : List (SPt ×
 of its header before publishing any of that batch. A failed base must not
 prevent the others from entering the body, even at a header inside another
 one. Only after this walk can the next-header inputs be judged [PAR-1]. -/
-def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+def underived {I : ChapterInput} (fn : String) (m : SoloMember) (c : SrcCode I.chapterSetting)
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
-  let derives := siteDerivationFor src c
-  let initial : List (SPt × State (siteStateSetting src)) := []
+  let derives := siteDerivationIn c
+  let initial : List (SPt × State I.chapterSetting) := []
   let track := c.table.any fun x => match x.2 with
     | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
     | _ => false
@@ -777,8 +819,8 @@ def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteSt
           let h := { h with invariants := kept.map (·.1) }
           (Into.header e acts h, failed ++ (lost.map fun x => (p, x.2)).filter (!failed.contains ·))
       | _ => (into, failed)
-    let made := if track then productsInto src states available into else []
-    match siteTransfer (derivesWith src made) (fun q => states.lookup q) into with
+    let made := if track then productsInto states available into else []
+    match siteTransfer (derivesIn I made) (fun q => states.lookup q) into with
     | some st => ((p, st) :: states, (p, made) :: available, failed)
     | none => (states, available, failed)
   failed ++ c.table.flatMap fun (p, i) =>
@@ -787,7 +829,7 @@ def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteSt
       if !m.holds fn p || h.invariants.isEmpty then []
       else
         let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) =>
-          (states.lookup q).map fun (st : State (siteStateSetting src)) => nextBatchState (siteActs st acts) h
+          (states.lookup q).map fun (st : State I.chapterSetting) => nextBatchState (siteActs st acts) h
         h.invariants.zipIdx.filterMap fun (inv, k) =>
           let one := { h with invariants := [inv] }
           if failed.contains (p, k) || nexts.all (fun st => st.any fun x => one.batch.all (derives x))
@@ -800,12 +842,15 @@ before did not derive without the ones before it, until all that are left are
 derived with those left [PAR-1]. Those left are the most there are, since leaving
 a fact out derives nothing more. A round that goes on leaves one out, so `fuel`
 above their number is enough. -/
-def undrawn (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
+def undrawnIn {I : ChapterInput} (fn : String) (m : SoloMember) (c : SrcCode I.chapterSetting) :
     Nat → List (SPt × Nat) → List (SPt × Nat)
   | 0, dropped => dropped
   | fuel + 1, dropped =>
-    let next := underived src fn m c dropped
-    if next.length == dropped.length then dropped else undrawn src fn m c fuel next
+    let next := underived fn m c dropped
+    if next.length == dropped.length then dropped else undrawnIn fn m c fuel next
+
+def undrawn (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
+    Nat → List (SPt × Nat) → List (SPt × Nat) := undrawnIn (I := siteInput src) fn m c
 
 /-- How many header invariants the loops inside a member have. -/
 def innerInvariants {σ : StateSetting} (fn : String) (m : SoloMember) (c : SrcCode σ) : Nat :=
@@ -822,6 +867,14 @@ def enterAlone (src : Source) (fn : String) (c : SrcCode (siteStateSetting src))
   match innerInvariants fn m c with
   | 0 => c
   | n => c.without (undrawn src fn m c (n + 1) [])
+
+/-- `enterAlone` over the input of its source. -/
+def enterAloneIn (I : ChapterInput) (fn : String) (c : SrcCode I.chapterSetting) (m : SoloMember) :
+    SrcCode I.chapterSetting :=
+  let c := m.code fn c
+  match innerInvariants fn m c with
+  | 0 => c
+  | n => c.without (undrawnIn fn m c (n + 1) [])
 
 /-- The code a member is judged on: the function's own, entered through each
 enclosing member in turn, the outermost first, and then through the member. -/

@@ -935,6 +935,7 @@ public import Whitefoot.ReferenceLedger
 public import Whitefoot.SiteReading
 public import Whitefoot.OperandIntervals
 public import Whitefoot.SiteStates
+public import Whitefoot.SiteTable
 public import Whitefoot.SiteTypes
 public import Whitefoot.SiteTypesProof
 public import Whitefoot.SiteHeld

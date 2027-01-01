@@ -69,6 +69,13 @@ def siteSide (same : List (Option Nat)) (second : Bool) : Sym → Sym
 /-- The prefix of the names one member's own values have. -/
 def sideTag (second : Bool) : String := if second then "%second " else "%first "
 
+/-- The state at the header of a counted loop, with its binder's value and version. -/
+def headerLaunch {I : ChapterInput} (c : SrcCode I.chapterSetting) (header : SPt) :
+    Option (State I.chapterSetting × Option (String × String)) :=
+  match siteStateAt c (siteDerivationIn c) header, c.table.lookup header with
+  | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
+  | _, _ => none
+
 /-- The two members two places are compared for, by the paths that lead to the
 accesses: `outer` are the members their site lies in, and each path begins with
 the site's own member and goes on through the members inside it. `withheld` is
@@ -101,11 +108,8 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
     let c := soloCode prm src s.f s.outer
     (siteStateAt c (siteDerivationFor src c) { fn := s.f.name, pos := first }).map (·, none)
   | some (.iteration q) =>
-    let c := soloCode prm src s.f (s.outer ++ [.iteration q])
-    let header : SPt := { fn := s.f.name, pos := q, tag := "header" }
-    match siteStateAt c (siteDerivationFor src c) header, c.table.lookup header with
-    | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
-    | _, _ => none
+    headerLaunch (I := siteInput src) (soloCode prm src s.f (s.outer ++ [.iteration q]))
+      { fn := s.f.name, pos := q, tag := "header" }
   | none => none
 
 /-- Whether a name is one the launch gives both members: any its state has but
@@ -298,11 +302,11 @@ structure SoloReads (src : Source) where
   states : Thunk (List (SPt × State (siteStateSetting src)))
   products : Thunk (List (String × List (String × Bool)))
 
-/-- What is read of a member of the function `f`. -/
-def SoloKey.of (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn) : SoloReads src :=
-  let s : SitePair := { f, outer := k.outer, first := k.path, second := k.path, withheld := k.withheld }
-  let states : Thunk (List (SPt × State (siteStateSetting src))) := .mk fun _ => s.states prm src false
-  let launch := Thunk.mk fun _ => s.launch prm src
+/-- What is read of a member of the function `f` that has these states and this
+launch. -/
+def SoloKey.readsWith (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn)
+    (states : Thunk (List (SPt × State (siteStateSetting src))))
+    (launch : Thunk (Option (State (siteStateSetting src) × Option (String × String)))) : SoloReads src :=
   { prm, launch
     captured := .mk fun _ => do
       let some (.iteration loop) := k.path.head? | return []
@@ -317,6 +321,11 @@ def SoloKey.of (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn) : S
         ({ f, loop, outer := k.outer, withheld := k.withheld } : CertifiedAt).products prm src
       | _ => [] }
 
+/-- What is read of a member of the function `f`. -/
+def SoloKey.of (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn) : SoloReads src :=
+  let s : SitePair := { f, outer := k.outer, first := k.path, second := k.path, withheld := k.withheld }
+  k.readsWith prm src f (.mk fun _ => s.states prm src false) (.mk fun _ => s.launch prm src)
+
 /-- What is read of each member, or none of one in no function of the source. -/
 abbrev SoloReader (src : Source) := SoloKey → Option (SoloReads src)
 
@@ -327,21 +336,20 @@ def memberReads (prm : RowParams) (src : Source) : SoloReader src := fun k =>
 /-- What is read of some members, each formed once. -/
 abbrev ReadTable (src : Source) := List (SoloKey × Option (SoloReads src))
 
-/-- The table of the members `ks`. -/
-def readTable (prm : RowParams) (src : Source) (ks : List SoloKey) : ReadTable src :=
-  ks.eraseDups.map fun k => (k, memberReads prm src k)
+/-- The table of the members `ks`, read by `R`. -/
+def SoloReader.table {src : Source} (R : SoloReader src) (ks : List SoloKey) : ReadTable src :=
+  ks.eraseDups.map fun k => (k, R k)
 
 /-- What is read of a member, from the table where it is there. -/
-def ReadTable.look (prm : RowParams) (src : Source) (t : ReadTable src) (k : SoloKey) : Option (SoloReads src) :=
+def SoloReader.look {src : Source} (R : SoloReader src) (t : ReadTable src) : SoloReader src := fun k =>
   match t.find? (·.1 == k) with
   | some (_, r) => r
-  | none => memberReads prm src k
+  | none => R k
 
 /-- A table changes nothing of what is read. -/
-theorem ReadTable.look_readTable (prm : RowParams) (src : Source) (ks : List SoloKey) :
-    ReadTable.look prm src (readTable prm src ks) = memberReads prm src := by
+theorem SoloReader.look_table {src : Source} (R : SoloReader src) (ks : List SoloKey) : R.look (R.table ks) = R := by
   funext k
-  unfold ReadTable.look
+  unfold SoloReader.look
   split
   · rename_i k' r found
     have here := List.find?_some found
@@ -350,6 +358,15 @@ theorem ReadTable.look_readTable (prm : RowParams) (src : Source) (ks : List Sol
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj made
     rw [same]
   · rfl
+
+/-- The table of the members `ks`. -/
+def readTable (prm : RowParams) (src : Source) (ks : List SoloKey) : ReadTable src :=
+  (memberReads prm src).table ks
+
+def ReadTable.look (prm : RowParams) (src : Source) (t : ReadTable src) : SoloReader src := (memberReads prm src).look t
+
+theorem ReadTable.look_readTable (prm : RowParams) (src : Source) (ks : List SoloKey) :
+    ReadTable.look prm src (readTable prm src ks) = memberReads prm src := SoloReader.look_table ..
 
 /-- One of the two members of a pair. -/
 def SitePair.key (s : SitePair) (second : Bool) : SoloKey :=
@@ -1009,7 +1026,7 @@ def unfollowed : List String :=
           nexts.all (·.isSome) && (headerRejection derives h st (nexts.filterMap id)).isNone then none
         else some s!"an invariant of the header at {p.pos}"
       | _ => none
-  m.gaps prm src l.f c states ++ l.withheld.unread.map (s!"an unread row at {·}") ++
+  m.gaps prm src l.f (siteStateParams src prm) (siteDerives src) c states ++ l.withheld.unread.map (s!"an unread row at {·}") ++
     gaps ++
     (headers.filter fun q => (siteHeaderInvariants prm src l.f q).any (·.isNone) &&
       (inside q || before.get.contains { fn := l.f.name, pos := q, tag := "header" })).map

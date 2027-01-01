@@ -324,8 +324,8 @@ theorem Scanned.later {outer : List SoloMember} {b : SPos} {i : Nat} {granted : 
 
 theorem blockSites_scanned {outer : List SoloMember} {b : SPos} {len : Nat} (even : b.length % 2 = 0) :
     ∀ (fuel : Nat) (granted : List SourceSite) (i : Nat), Scanned prm src f outer b i granted →
-      (∃ j, Scanned prm src f outer b j (blockSites prm src f outer b len fuel granted i)) ∧
-        Grown b granted (blockSites prm src f outer b len fuel granted i)
+      (∃ j, Scanned prm src f outer b j (blockSites (sitePermitted prm src) prm src f outer b len fuel granted i)) ∧
+        Grown b granted (blockSites (sitePermitted prm src) prm src f outer b len fuel granted i)
   | 0, granted, i, h => ⟨⟨i, h⟩, .refl b granted⟩
   | fuel + 1, granted, i, h => by
     simp only [blockSites]
@@ -334,9 +334,9 @@ theorem blockSites_scanned {outer : List SoloMember} {b : SPos} {len : Nat} (eve
     · split
       · rename_i two
         obtain ⟨done, grown⟩ := blockSites_scanned even fuel _ _
-          (h.more (k := runLength prm src f granted outer b i len) even (by omega))
+          (h.more (k := runLength (sitePermitted prm src) prm src f granted outer b i len) even (by omega))
         exact ⟨done, (Grown.more (prm := prm) (src := src)
-          (s := { fn := f.name, first := b ++ [i], count := runLength prm src f granted outer b i len, outer })
+          (s := { fn := f.name, first := b ++ [i], count := runLength (sitePermitted prm src) prm src f granted outer b i len, outer })
           (List.prefix_append b [i])).trans grown⟩
       · exact blockSites_scanned even fuel _ _ h.later
 
@@ -605,7 +605,7 @@ theorem range_keeps {B : Type} {K : Nat → B → Prop} {Q : B → Prop} {step :
   exact last _ (all n)
 
 theorem loopSite_is {granted : List SourceSite} {outer : List SoloMember} {q : SPos} (s : SourceSite)
-    (h : loopSite prm src f granted outer q = some s) :
+    (h : loopSite (sitePermitted prm src) prm src f granted outer q = some s) :
     s.fn = f.name ∧ s.first = q ∧ s.form ≠ .run ∧ s.outer = outer := by
   unfold loopSite at h
   split at h
@@ -623,7 +623,7 @@ theorem loopSite_is {granted : List SourceSite} {outer : List SoloMember} {q : S
 theorem sitesIn_good :
     ∀ (fuel : Nat) (granted : List SourceSite) (outer : List SoloMember) (b : SPos), Good prm src f granted →
       Encloses granted outer b → b.length % 2 = 0 → (∀ g ∈ granted, ¬ b <+: g.first) →
-      Good prm src f (sitesIn prm src f fuel granted outer b) ∧ Grown b granted (sitesIn prm src f fuel granted outer b)
+      Good prm src f (sitesIn (sitePermitted prm src) prm src f fuel granted outer b) ∧ Grown b granted (sitesIn (sitePermitted prm src) prm src f fuel granted outer b)
   | 0, granted, _, b, good, _, _, _ => ⟨good, .refl b granted⟩
   | fuel + 1, granted, outer, b, good, encloses, even, clear => by
     unfold sitesIn
@@ -640,7 +640,7 @@ theorem sitesIn_good :
       intro i gr ⟨w, grown⟩
       refine range_keeps
         (K := fun k later => Inner prm src f gr
-          (inside (loopSite prm src f gr (within gr outer (b ++ [i])) (b ++ [i])) (within gr outer (b ++ [i]))
+          (inside (loopSite (sitePermitted prm src) prm src f gr (within gr outer (b ++ [i])) (b ++ [i])) (within gr outer (b ++ [i]))
             (b ++ [i])) b i k later)
         (Q := fun later => Walked prm src f outer b (i + 1) later ∧ Grown b granted later) ?_
         (w.enter even (w.encloses_at even) loopSite_is) fun _ h => ⟨w.next h, grown.trans h.shape⟩
@@ -652,7 +652,7 @@ theorem sitesIn_good :
 
 /-- The sites derived for one function. -/
 def sitesFor (prm : RowParams) (src : Source) (f : SourceFn) : List SourceSite :=
-  sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
+  sitesIn (sitePermitted prm src) prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
 
 theorem sitesFor_good (prm : RowParams) (src : Source) (f : SourceFn) : Good prm src f (sitesFor prm src f) :=
   (sitesIn_good _ [] [] [] ⟨by simp, by simp, by simp, .nil⟩ (by simp [Encloses]) rfl (by simp)).1

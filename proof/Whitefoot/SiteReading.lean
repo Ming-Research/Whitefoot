@@ -1045,13 +1045,19 @@ def withCells (cells : List String) : MemberCtx :=
   let c := { c with held := indices.map c.heldOf }
   { c with writes := indices.map fun i => .mk fun _ => c.writeAnalysis i }
 
+/-- The reading of a member of a site from that of its function, `flow` being
+what the function's reference variables may refer to. -/
+def ofRead (fn : FnReads) (flow : RefFlow) (outer : List SoloMember) (m : SoloMember) (cells : List String := [])
+    (within : List InnerSite := []) (withheld : Withheld := {}) : MemberCtx :=
+  let c := { fn with inner := declaredInside m fn.f }
+  withCells { toFnReads := c, outer, within, withheld, member := m, flow, innerFlow := .mk fun _ => .of c } cells
+
 /-- The reading of a member of a site, whose members may accumulate the
 bindings `cells`. -/
 def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (cells : List String := []) (within : List InnerSite := []) (withheld : Withheld := {}) : MemberCtx :=
   let fn := FnReads.of prm src f
-  let c := { fn with inner := declaredInside m f }
-  withCells { toFnReads := c, outer, within, withheld, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c } cells
+  ofRead fn (.of fn) outer m cells within withheld
 
 /-- The reading of a function's whole body, whose cell is what its reference
 parameter `x` leads to. -/

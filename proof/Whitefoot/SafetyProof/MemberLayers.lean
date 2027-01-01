@@ -136,11 +136,11 @@ theorem scaledHistory {src : Source} {code : SrcCode (siteStateSetting src)}
     {goal : Stated} {steps : List ProofUse}
     (scaled : steps.any (fun | .scaled .. => true | _ => false) = true)
     (derived : siteDerivationFor src code st (.holds place n goal (some steps)) = true) :
-    (∃ made, (productHistory st, made) ∈ (siteProducts src code).get) ∧
-    ∀ made, (productHistory st, made) ∈ (siteProducts src code).get →
+    (∃ made, (productHistory st, made) ∈ (siteProducts (I := siteInput src) code).get) ∧
+    ∀ made, (productHistory st, made) ∈ (siteProducts (I := siteInput src) code).get →
       derivesWith src made st (.holds place n goal (some steps)) = true := by
   let obligation := Obligation.holds place n goal (some steps)
-  let paths := (siteProducts src code).get.filter fun x => x.1 == productHistory st
+  let paths := (siteProducts (I := siteInput src) code).get.filter fun x => x.1 == productHistory st
   change (if steps.any (fun | .scaled .. => true | _ => false) then
     !paths.isEmpty && paths.all (fun x => derivesWith src x.2 st obligation)
     else siteDerives src st obligation) = true at derived
