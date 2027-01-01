@@ -1,4 +1,5 @@
 import Whitefoot.ViewsAgree
+import Whitefoot.Realizes
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
@@ -1078,6 +1079,50 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
   else [s!"direct entries: {reprStr got}, unread {reprStr (unreadIn directEntries)}"]
 #guard directSelection incomingEntries true == some true
 #guard callVerdicts incomingEntries == some []
+
+/-- Execute the self transfer in a frame with incoming references.
+Compare its accesses with the generated ownership node at the same point. -/
+private def incomingAccesses : Except String Unit := do
+  letI : DecidableEq Ty := Ty.decEq
+  let b := builtOf given incomingEntries
+  let some data := readCalls b (outerOf b) [] | throw "missing calls"
+  let some f := b.callables.find? (·.inst.fn.name == "walk") | throw "missing walk"
+  let pt : SourcePt := { fn := f.name, pos := [0] }
+  let ps := data.points
+  let some (fn, j) := ps.code.nodeOf ps.bodies pt | throw "missing point"
+  let some (c, input, node) := nodeAt? data.cells ps.bodies.prog (fun _ _ _ => false) fn j |
+    throw "missing node"
+  let caller : ActId := ([], 0)
+  let act : ActId := ([], 1)
+  let table := Place.binding caller "table"
+  let set := Place.binding caller "set"
+  let keys : Prelude.KeySet := {}
+  let args := boundArgs ["m", "keys", "entries"]
+    [("m", .ref table), ("keys", .ref set), ("entries", (Sel.entries table keys).capture [set])]
+  let start : Store := { acts := [act, caller], roots :=
+    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)] ++
+      args.map fun (x, h) => (Root.binding act x, h) }
+  let row := Code.rowAt ps.code pt act
+  let .ok _ events (.tail _ passed _) := execRow {} row start [] |
+    throw "expected tail transfer"
+  unless passed == args do throw "different arguments"
+  let val : Valuation := fun _ => keys.capture
+  let want := nodeAccesses (keyWidths val) c input node.evs
+  let got := RowEvent.accesses events
+  let before := fun i => match execRow {} (Row.beforeAccess pt i row) start [] with
+    | .ok s _ _ => some s
+    | _ => none
+  unless accessesMatch data.cells val start before act [] got want do
+    let matchesAt := (List.range got.length).map fun i =>
+      want.zipIdx.filterMap fun (s, n) =>
+        if (before i).any fun now =>
+            (got[i]?).any fun a => accessMatches data.cells val start now act [] a s
+        then some n else none
+    throw s!"row {reprStr got}, node {reprStr (want.map (·.kind))}, matching node indices {reprStr matchesAt}"
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| match incomingAccesses with
+  | .ok _ => []
+  | .error why => [why]
 
 end Kernel.ReadProgram.Fixtures
 
