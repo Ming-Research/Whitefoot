@@ -97,11 +97,11 @@ theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Bo
   | ref a ks =>
     cases sel
     have sep := off _ (rowReach_one e.path.steps a) (a.below (e.path.steps.map RowStep.part)) List.mem_cons_self
-    have prefix : RegionReads.Seen σ tc (RegionReads.Shaped tc) idx val ty obs
+    have seenCut : RegionReads.Seen σ tc (RegionReads.Shaped tc) idx val ty obs
         (e.path.place (Ty := T)).steps := by
       rw [List.prefix_iff_eq_take.mp pre]
       exact TypedPath.seen_take seen _
-    have where_ := locate_observation (steps := e.path.steps) prefix read
+    have where_ := locate_observation (steps := e.path.steps) seenCut read
     rw [List.nil_append] at where_
     have eq : a.below part.path = z := Option.some.inj loc
     subst z
@@ -116,5 +116,47 @@ theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Bo
         rw [Place.overlaps, bad, Bool.or_true] at sep
         contradiction
     · exact .inr ⟨e, he, cover.1.1.1, aux, a, ks, rfl, sep⟩
+
+/-- Compare a returned observation with a write through a different
+parameter using the actual argument turn, including empty captures. -/
+theorem ArgumentsMade.observation_apart {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    {writer : String} {dest : Place} {d : FormalReads} {t u : R.BodyTy} {x : Sel}
+    {priorStore : Store} {cap : Held} {type : (R.setting src).Ty}
+    (F : letI := R.bodyTypes src
+      UnderRow.FormalAt (R.setting src) (R.cells src) rt (w.callVal c.made c.g) fn.boundary o
+        c.made.store c.g.act c.state { c.a1 with store := priorStore } d type t u cap x)
+    (placed : letI := R.bodyTypes src
+      UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act writer dest)
+    (ne : writer ≠ d.parameter)
+    (read : part ∈ observed c.state d (c.a1.inputs d) c.a1.entry type contents)
+    (loc : placeOf cap part.path = some z) :
+    PartApart dest z part ∨
+      ∃ e ∈ body.row, e.path.param = d.parameter ∧ MeasureSupportAt (R.setting src) part [] contents e.path.steps ∧
+        ∃ a ks, cap = .ref a ks ∧ (a.below (e.path.steps.map RowStep.part)).overlaps dest = false := by
+  letI := R.bodyTypes src
+  obtain ⟨L, hL, mem⟩ := List.mem_flatten.mp (show part ∈
+    (observedEach c.state d (c.a1.inputs d) c.a1.entry type contents).flatten from read)
+  obtain ⟨path, hp, rfl⟩ := List.mem_map.mp hL
+  rw [← F.mode] at mem
+  rcases F.listed.read _ (w.callVal c.made c.g) F.read path hp with
+    ⟨ranged, m, rest, rfl⟩ | ⟨flag, code, ts, listed, resolved, goes⟩
+  · have run := F.mode.trans ranged
+    rw [run, step_length, List.mem_singleton] at mem
+    subst part
+    cases cap with
+    | owned | ref => cases run
+    | range => cases loc
+  obtain ⟨p, ⟨_, _, _, _, _, member, target, nd, reached, root, now, selected⟩, over⟩ := placed
+  have ground := c.ground_at h free so K ne listed resolved member target
+  have seen := (UnderRow.goes_from goes F.sel F.mode F.elem F.keyed).1
+  rw [K.node.cells] at now
+  exact observation_of_ground F.sel F.root seen mem loc nd reached root now selected over ground
 
 end Kernel.DescribeProof.Returns

@@ -80,6 +80,44 @@ theorem slot_apart_of_ground {b : Body T} {x y : String} {xs rest ts us : List (
   have sep := (RowComparison.query_apart query hu hv).1 r hr q hq
   exact ov_apart_of_covers sep below above
 
+theorem ArgumentsMade.ground_at {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    {writer reader : String} {ts ys : List (StepR R.BodyTy)}
+    {write : Bool} {code d : CodePath}
+    (ne : writer ≠ reader)
+    (listed : letI := R.bodyTypes src
+      (write, code) ∈ comparedCovers fn.boundary)
+    (resolved : o.resolve code = some (.path ⟨.refParam reader, ts⟩))
+    (member : letI := R.bodyTypes src
+      (true, d) ∈ comparedCovers fn.boundary)
+    (target : o.resolve d = some (.path ⟨.refParam writer, ys⟩)) :
+    apartGround (R.cells src) (R.answers src i j) body (w.callVal c.made c.g) c.made.store c.g.act
+      ⟨.refParam reader, ts⟩ ⟨.refParam writer, ys⟩ = true := by
+  letI := R.bodyTypes src
+  obtain ⟨hf, _, _, rfl⟩ := ViewsProof.viewAt_some K.node.view
+  obtain ⟨live, strand, lookup, _, pending, mode, rest⟩ := c.ready
+  have ordered : OrderedFrame (R.started src start received) env c.made c.s strand c.g :=
+    ⟨⟨newest_reached so.execution, live, lookup, pending, mode, rest⟩, so.inOrder⟩
+  let L : RPlace R.BodyTy := ⟨.refParam reader, ts⟩
+  let W : RPlace R.BodyTy := ⟨.refParam writer, ys⟩
+  have views := h.ownership.views.agree
+  have answer : R.answers src i j (.apart L W) = true := by
+    rw [views.answers i fn (List.getElem?_eq_some_iff.mp K.node.code).1 hf j]
+    exact resolved_cover_answer (h.paths.resolved _ _) listed member resolved target ne.symm
+  have real := codeRealizes h.accepts h.ownership free h.unlaunched
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
+  obtain ⟨other, found, ground⟩ := (rows c.made trivial).2 c.s strand c.g i j ordered K.node.node L W answer
+  rw [← h.runs.values c.made c.g, Others.read_ready K.premises.toLandsAt c.ready] at ground
+  have eq : other = body := Option.some.inj (found.symm.trans K.node.code)
+  subst other
+  exact ground
+
 /-- The entire window above a compared slot is apart from every place
 under a different parameter's written entry. The suffix after the
 slot need not stand in the original store. -/
@@ -109,21 +147,7 @@ theorem ArgumentsMade.slot_apart {R : Reader} {w : Witness R} {permits : HostPer
   obtain ⟨inside, found⟩ := List.getElem?_eq_some_iff.mp atStep
   have splitPath : ts.take k ++ step :: ts.drop (k + 1) = ts := by
     rw [← found, ← List.drop_eq_getElem_cons inside, List.take_append_drop]
-  obtain ⟨hf, _, _, rfl⟩ := ViewsProof.viewAt_some K.node.view
-  obtain ⟨live, strand, lookup, _, pending, mode, rest⟩ := c.ready
-  have ordered : OrderedFrame (R.started src start received) env c.made c.s strand c.g :=
-    ⟨⟨newest_reached so.execution, live, lookup, pending, mode, rest⟩, so.inOrder⟩
-  let L : RPlace R.BodyTy := ⟨.refParam reader, ts⟩
-  let W : RPlace R.BodyTy := ⟨.refParam writer, ys⟩
-  have views := h.ownership.views.agree
-  have answer : R.answers src i j (.apart L W) = true := by
-    rw [views.answers i fn (List.getElem?_eq_some_iff.mp K.node.code).1 hf j]
-    exact resolved_cover_answer (h.paths.resolved _ _) listed member resolved target ne.symm
-  have real := codeRealizes h.accepts h.ownership free h.unlaunched
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
-  obtain ⟨_, _, ground⟩ := (rows c.made trivial).2 c.s strand c.g i j ordered K.node.node L W answer
-  rw [← h.runs.values c.made c.g, Others.read_ready K.premises.toLandsAt c.ready] at ground
-  unfold L at ground
+  have ground := c.ground_at h free so K ne listed resolved member target
   rw [← splitPath] at ground
   have apart := slot_apart_of_ground (rest := ts.drop (k + 1)) slot left nd reached root now mem ground
   exact ov_apart_of_covers apart (ov_covers_refl _) over
