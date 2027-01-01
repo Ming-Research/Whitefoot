@@ -48,6 +48,10 @@ example (T : EdgeTyping R src f fn W) (plain : reach.redirect = [])
       ∀ v, out v → CoversUnder _ (st.applyAll pre) c v → UndefinedBefore _ (st.applyAll pre) v pre rest act :=
   H.memberStops base store acts names owner path
 
+section Site
+
+open SiteEdges StateProof.SourceEdges StateProof.Extend
+
 /-- The induction applies to the edges a site judges. Their facts come from the
 source and the judgment; the key sets of parameters stay a premise. -/
 example {parts : SiteParts R} {fr : Frame SourcePt} {ms : List SoloMember} {D : SPt → Prop} {Q : Type}
@@ -66,12 +70,14 @@ example {parts : SiteParts R} {fr : Frame SourcePt} {ms : List SoloMember} {D : 
     let W := SiteEdges.siteSource (R.params src) (R.source src) fn ms D (SPt.of fr.point) B fun _ _ _ _ _ => True
     ∀ V : ViewArrivals (R := siteReader R parts) (src := src) W fr.readAct reach start initial Valid,
       (∃ tree depth, (tree, rd, depth, q, written) ∈
-        rowReads (R.params src) (siteStateParams (R.source src) (R.params src)) (R.source src) fn fr.point) →
+        rowReads (R.params src) (siteSourceParams (R.source src) (R.params src)) (R.source src) fn fr.point) →
       KeysKept (R := siteReader R parts) (src := src) W rd →
       ∃ T, EdgePremises (R := siteReader R parts) (src := src) W
         (viewWalking (R := siteReader R parts) (src := src) (fn := fn) T plain V) fn rd q written := by
   intro W V listed keys
   exact ⟨_, viewPremises (R := siteReader R parts) (src := src)
     (SiteEdges.judged_facts undeclared reads laws found starts F) plain V listed (fun _ => ⟨[], trivial⟩) keys⟩
+
+end Site
 
 end Kernel.FirstRowView
