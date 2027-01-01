@@ -21,7 +21,7 @@ namespace Kernel.SiteEdges
 
 open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof.Formed SiteSteps
 open DescribeProof (RowFree)
-open DescribeProof.RootTypes (Want Typed MovesParts leavingSlots settledFn_counts solo_entered)
+open DescribeProof.RootTypes (Want MovesParts leavingSlots settledFn_counts solo_entered)
 open DescribeProof.RowBlocks (Whole part_lists point_typed)
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember} {D : SPt → Prop} {p : SPt}
@@ -36,7 +36,7 @@ theorem whole_results
       MovesParts (siteStateSetting src) prm src f p.pos m)
     (formed : st.actsFormed acts = true)
     (typed : ∀ pre post, acts = pre ++ post → WF (st.applyAll pre) ∧
-      Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre)) : ResultsTyped st acts := by
+      DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre)) : ResultsTyped st acts := by
   rcases whole.plain with free | plain
   · exact .ofRowFree free
   obtain ⟨rootTy, pageTy, map⟩ := DescribeProof.RootTypes.map_read reads hf
