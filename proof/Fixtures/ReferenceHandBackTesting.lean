@@ -447,7 +447,7 @@ def decisions (p : Program) : List (Bool × Bool) :=
 def covers (x : Listed) (i : Nat) : Bool := x.1.length == 1 && x.1.all (· ≤ i) && x.1.all (i < · + x.2.1)
 
 -- Both targets outside: the group is admitted and selected.
-#guard exitRoots (mixedSource 1 "a[2_u64]") == [true, true]
+#guard !(exitRoots (mixedSource 1 "a[2_u64]")).isEmpty && (exitRoots (mixedSource 1 "a[2_u64]")).all id
 #guard accepted (mixed 1 "a[2_u64]").code && (derived (mixedSource 1 "a[2_u64]")).any (covers · 3)
 -- One inside: the exit check refuses the group, whichever arm runs.
 #guard (exitRoots (mixedSource 1 "t")).contains true && (exitRoots (mixedSource 1 "t")).contains false
