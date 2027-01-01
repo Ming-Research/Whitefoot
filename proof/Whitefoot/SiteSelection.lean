@@ -18,6 +18,102 @@ the source.
 
 namespace Kernel
 
+/-- A list's successful map has a result for each entry, and no more. -/
+theorem mapM_some_each {A B : Type} {f : A → Option B} :
+    ∀ {l : List A} {ys : List B}, l.mapM f = some ys →
+      ys.length = l.length ∧ ∀ x ∈ l, ∃ y ∈ ys, f x = some y
+  | [], ys, h => by
+    rw [List.mapM_nil] at h
+    have h : some [] = some ys := h
+    cases h
+    exact ⟨rfl, by simp⟩
+  | a :: l, ys, h => by
+    rw [List.mapM_cons] at h
+    cases first : f a with
+    | none =>
+      rw [first] at h
+      have h : none = some ys := h
+      cases h
+    | some y =>
+      cases more : l.mapM f with
+      | none =>
+        rw [first, more] at h
+        have h : none = some ys := h
+        cases h
+      | some zs =>
+        rw [first, more] at h
+        have h : some (y :: zs) = some ys := h
+        cases h
+        obtain ⟨len, each⟩ := mapM_some_each more
+        refine ⟨by rw [List.length_cons, List.length_cons, len], ?_⟩
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact ⟨y, List.mem_cons_self, first⟩
+        · obtain ⟨z, hz, e⟩ := each x hx
+          exact ⟨z, List.mem_cons_of_mem _ hz, e⟩
+
+/-- A member's view preserves its waiting and control checks. -/
+theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
+    (h : memberOf prm src f outer m cells within = some v) :
+    (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
+  unfold memberOf at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact ⟨rfl, rfl⟩)
+
+/-- The two control checks made for every member of a permitted site. -/
+theorem permitted_control {prm : RowParams} {src : Source} {s : SourceSite}
+    (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
+    (hm : m ∈ s.solo) :
+    (MemberCtx.of prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false ∧
+    m.leaves f = false := by
+  unfold sitePermitted SourceSite.members membersOf at ok
+  rw [fn] at ok
+  dsimp only at ok
+  cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner) with
+  | none =>
+    rw [views] at ok
+    cases ok
+  | some ms =>
+    rw [views] at ok
+    obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
+    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
+    obtain ⟨waits, leaves⟩ := memberOf_control view
+    exact ⟨waits.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).1),
+      leaves.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).2)⟩
+
+/-- Waiting and leaving depend only on the source and row parameters.
+Check them before constructing cell analyses and proving member obligations. -/
+def quietSite (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  (src.fn? s.fn).all fun f => s.solo.all fun m =>
+    !m.leaves f && !MemberCtx.waitsIn prm src f m
+
+def sitePermittedFast (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  quietSite prm src s && sitePermitted prm src s
+
+@[csimp] theorem sitePermitted_eq_fast : @sitePermitted = @sitePermittedFast := by
+  funext prm src s
+  unfold sitePermittedFast
+  cases ok : sitePermitted prm src s with
+  | false => simp
+  | true =>
+    have quiet : quietSite prm src s = true := by
+      unfold quietSite
+      cases fn : src.fn? s.fn with
+      | none => rfl
+      | some f =>
+        apply List.all_eq_true.mpr
+        intro m hm
+        obtain ⟨waits, leaves⟩ := permitted_control ok fn hm
+        have noWait : MemberCtx.waitsIn prm src f m = false := waits
+        simp [leaves, noWait]
+    simp [quiet]
+
 /-- Whether a site lies in a member of the site `g`. -/
 def SourceSite.around (g s : SourceSite) : Bool :=
   g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer

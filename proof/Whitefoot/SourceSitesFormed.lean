@@ -270,40 +270,6 @@ theorem sitesOf_handsBack {prm : RowParams} {src : Source} {s : SourceSite} (h :
   rw [eq] at in_
   exact in_
 
-/-- A list's successful map has a result for each entry, and no more. -/
-theorem mapM_some_each {A B : Type} {f : A → Option B} :
-    ∀ {l : List A} {ys : List B}, l.mapM f = some ys →
-      ys.length = l.length ∧ ∀ x ∈ l, ∃ y ∈ ys, f x = some y
-  | [], ys, h => by
-    rw [List.mapM_nil] at h
-    have h : some [] = some ys := h
-    cases h
-    exact ⟨rfl, by simp⟩
-  | a :: l, ys, h => by
-    rw [List.mapM_cons] at h
-    cases first : f a with
-    | none =>
-      rw [first] at h
-      have h : none = some ys := h
-      cases h
-    | some y =>
-      cases more : l.mapM f with
-      | none =>
-        rw [first, more] at h
-        have h : none = some ys := h
-        cases h
-      | some zs =>
-        rw [first, more] at h
-        have h : some (y :: zs) = some ys := h
-        cases h
-        obtain ⟨len, each⟩ := mapM_some_each more
-        refine ⟨by rw [List.length_cons, List.length_cons, len], ?_⟩
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact ⟨y, List.mem_cons_self, first⟩
-        · obtain ⟨z, hz, e⟩ := each x hx
-          exact ⟨z, List.mem_cons_of_mem _ hz, e⟩
-
 /-- Each result of a list's successful map comes from one of its entries. -/
 theorem mapM_some_of {A B : Type} {f : A → Option B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ l, f x = some y
@@ -381,7 +347,7 @@ private theorem waits_atomless {c : MemberCtx} (quiet : c.waits = false) {p : SP
     (inside : c.member.region <+: p) (at' : stmtAt c.f.body p = some t) : t.stmt.prod ≠ "atomic_stmt" := by
   intro atomic
   have node := node_of_own inside at' ((SourceStarts.Below.refl t.stmt).own (by omega))
-  unfold MemberCtx.waits at quiet
+  unfold MemberCtx.waits MemberCtx.waitsIn at quiet
   have this := List.any_eq_false.mp (Bool.or_eq_false_iff.mp quiet).1 _ node
   simp [atomic] at this
 
@@ -392,7 +358,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
   have none_ : ∀ ck, Tree.node "call" ck ∈ t.stmt.own → hasLeaf ck "spawn" = true → False := by
     intro ck own marked
     have node : (p, Tree.node "call" ck) ∈ c.nodes := node_of_own inside at' own
-    unfold MemberCtx.waits at quiet
+    unfold MemberCtx.waits MemberCtx.waitsIn at quiet
     have nodes := (Bool.or_eq_false_iff.mp quiet).1
     have this := List.any_eq_false.mp nodes _ node
     simp [Tree.prod, Tree.kids, marked] at this
@@ -407,41 +373,6 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
     | some r =>
       obtain ⟨ck, own, marked⟩ := starts_own (t := t) (.inr (by rw [found]; simp))
       exact (none_ ck own marked).elim
-
-/-- A member's view preserves its waiting and control checks. -/
-theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
-    (h : memberOf prm src f outer m cells within = some v) :
-    (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
-  unfold memberOf at h
-  dsimp only at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact ⟨rfl, rfl⟩)
-
-/-- The two control checks made for every member of a permitted site. -/
-theorem permitted_control {prm : RowParams} {src : Source} {s : SourceSite}
-    (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
-    (hm : m ∈ s.solo) :
-    (MemberCtx.of prm src f s.outer m
-      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false ∧
-    m.leaves f = false := by
-  unfold sitePermitted SourceSite.members membersOf at ok
-  rw [fn] at ok
-  dsimp only at ok
-  cases views : s.solo.mapM (fun m => memberOf prm src f s.outer m
-      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner) with
-  | none =>
-    rw [views] at ok
-    cases ok
-  | some ms =>
-    rw [views] at ok
-    obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
-    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
-    obtain ⟨waits, leaves⟩ := memberOf_control view
-    exact ⟨waits.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).1),
-      leaves.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).2)⟩
 
 /-- No member of a permitted site, as its views are read, waits. -/
 private theorem permitted_quiet {prm : RowParams} {src : Source} {s : SourceSite}

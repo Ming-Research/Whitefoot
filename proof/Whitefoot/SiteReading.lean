@@ -1189,19 +1189,21 @@ call of a function that waits, a starting call, or a statement inside it that
 names the result of one started before the member, which joins it [WAIT-3].
 The join a run's own statement makes comes before that statement, in the
 starting strand (`runLength`). -/
-def waits : Bool :=
-  c.nodes.any (fun (_, n) =>
+def waitsIn (prm : RowParams) (src : Source) (f : SourceFn) (m : SoloMember) : Bool :=
+  (m.statementNodes f).any (fun (_, n) =>
     n.prod == "atomic_stmt" || (n.prod == "call" && (hasLeaf n.kids "spawn" ||
-      match resolveCall c.prm c.src n with
-      | .function g => (c.src.fn? g).any (·.waits)
-      | .external _ => (instanceAt c.prm c.f.name n).all (·.waits)
+      match resolveCall prm src n with
+      | .function g => (src.fn? g).any (·.waits)
+      | .external _ => (instanceAt prm f.name n).all (·.waits)
       | _ => false))) ||
-    (fnPositions c.f).any fun q =>
-      match (stmtAt c.f.body q).bind spawnBinding? with
-      | some (x, _) => (c.member.positions c.f).any fun p =>
-        p != c.member.region && (stmtAt c.f.body p).any fun s =>
-          (ownBases s.stmt true).contains x && (scopeAt c.f p).lookup x == some (binderName x q)
+    (fnPositions f).any fun q =>
+      match (stmtAt f.body q).bind spawnBinding? with
+      | some (x, _) => (m.positions f).any fun p =>
+        p != m.region && (stmtAt f.body p).any fun s =>
+          (ownBases s.stmt true).contains x && (scopeAt f p).lookup x == some (binderName x q)
       | none => false
+
+def waits : Bool := waitsIn c.prm c.src c.f c.member
 
 def leaves : Bool := c.member.leaves c.f
 
