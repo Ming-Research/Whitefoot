@@ -394,23 +394,45 @@ def constantsBy (b : Built) (bs : List BoundAt) : List ConstEntry :=
     (functionsBound bs).flatMap (parameterConstants b.parts))).filter fun c =>
       !b.constants.any (constantName ·.id == constantName c.id)
 
+/-- A program with further formals and functions, which are found after its own. -/
+def Built.binding (b : Built) (passed : List Callable)
+    (supplied : List (Prelude.Application × Prelude.Specialization)) (constants : List ConstEntry) : Built :=
+  { b with passed, supplied, constants := b.constants ++ constants }
+
+theorem Built.binding_passed (b : Built) (ps : List Callable)
+    (ss : List (Prelude.Application × Prelude.Specialization)) (ks : List ConstEntry) :
+    (b.binding ps ss ks).passed = ps := rfl
+
+theorem Built.binding_supplied (b : Built) (ps : List Callable)
+    (ss : List (Prelude.Application × Prelude.Specialization)) (ks : List ConstEntry) :
+    (b.binding ps ss ks).supplied = ss := rfl
+
+theorem Built.binding_source (b : Built) (ps : List Callable)
+    (ss : List (Prelude.Application × Prelude.Specialization)) (ks : List ConstEntry) :
+    (b.binding ps ss ks).source = b.source := rfl
+
 /-- The program with the names that its bindings use and its calls may not:
 each formal, whose declaration a call through it is judged by, and each
 function that is bound. They are found after the program's own, so no name
 that had a declaration gets another (`builtOf_own`). -/
 def builtOf (g : Given) (src : SourceProgram) : Built :=
-  let b := calledOf g src
-  let bound := bindingsWritten b
-  { b with passed := passedBy b src bound, supplied := suppliedBy b.parts bound
-           constants := b.constants ++ constantsBy b bound }
+  (calledOf g src).binding (passedBy (calledOf g src) src (bindingsWritten (calledOf g src)))
+    (suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)))
+    (constantsBy (calledOf g src) (bindingsWritten (calledOf g src)))
 
 theorem builtOf_passed (g : Given) (src : SourceProgram) :
-    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := rfl
+    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := by
+  unfold builtOf
+  exact Built.binding_passed ..
 
 theorem builtOf_supplied (g : Given) (src : SourceProgram) :
-    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := rfl
+    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := by
+  unfold builtOf
+  exact Built.binding_supplied ..
 
-theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
+theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := by
+  unfold builtOf
+  exact Built.binding_source ..
 
 /-- A name of one of the program's own functions finds that function. -/
 theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callable}

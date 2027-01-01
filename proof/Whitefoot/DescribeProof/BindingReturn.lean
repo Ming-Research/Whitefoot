@@ -23,7 +23,7 @@ actual can be a formal itself, whose guarantees the next binding gives.
 namespace Kernel.BoundActual
 
 open StateProof StateProof.Extend StateProof.Growing
-open DescribeProof DescribeProof.KnownReferents DescribeProof.CalleeEnds DescribeProof.ClauseReads
+open DescribeProof DescribeProof.KnownReferents DescribeProof.CalleeEnds ClauseReads
 
 variable {σ : StateSetting}
 
