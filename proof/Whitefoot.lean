@@ -2262,6 +2262,7 @@ public import Whitefoot.SafetyProof.LaunchBinder
 public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.MemberGuard
 public import Whitefoot.SafetyProof.SiteResults
+public import Whitefoot.SafetyProof.ExprResults
 public import Whitefoot.SafetyProof.FirstTurnInputs
 public import Whitefoot.SafetyProof.StarterFacts
 public import Whitefoot.SafetyProof.StarterLanded

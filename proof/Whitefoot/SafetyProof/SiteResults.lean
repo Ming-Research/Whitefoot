@@ -348,14 +348,14 @@ private theorem select_checked (inv : Inventory) {o : Op} (checked : o.isChecked
 
 /-! ## The expression -/
 
-private theorem mapM_same {A B : Type} {f g : A → Option B} : ∀ {l : List A}, (∀ a ∈ l, f a = g a) →
+theorem mapM_same {A B : Type} {f g : A → Option B} : ∀ {l : List A}, (∀ a ∈ l, f a = g a) →
     l.mapM f = l.mapM g
   | [], _ => rfl
   | a :: l, h => by
     rw [List.mapM_cons, List.mapM_cons, h a List.mem_cons_self,
       mapM_same fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
-private theorem mapM_over {A B C : Type} (f : A → B) (g : B → Option C) : ∀ l : List A,
+theorem mapM_over {A B C : Type} (f : A → B) (g : B → Option C) : ∀ l : List A,
     (l.map f).mapM g = l.mapM fun a => g (f a)
   | [] => rfl
   | a :: l => by rw [List.map_cons, List.mapM_cons, List.mapM_cons, mapM_over f g l]
