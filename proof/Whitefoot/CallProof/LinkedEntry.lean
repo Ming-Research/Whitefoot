@@ -44,7 +44,7 @@ structure Reading (σ : StateSetting) (c : C) (prog : Prog T K) (r : Realization
   nonhost : actual.host = false
   formal : Boundary T K
   written : boundaryOf prog e.written.callee = some formal
-  binding : SuppliedBinding path target.name e.written actual.boundary formal
+  binding : SuppliedBinding ((prm.formal point.fn offset).map (·.name)) target.name e.written actual.boundary formal
   describes : DescribesCall target actual e.written
   names : (formal.params.map (·.name)).Nodup
   values : List Held
@@ -103,12 +103,11 @@ theorem unique {t : CallTarget} (h : prm.target d.point.fn d.offset = some t) : 
 theorem shape :
     d.actual.boundary.params.map (fun p => (p.mode, p.type)) = d.formal.params.map (fun p => (p.mode, p.type)) ∧
     d.actual.boundary.results = d.formal.results := by
-  have h := d.binding
-  unfold SuppliedBinding at h
+  have h := d.binding.2.2
   split at h
   · rw [h]
     exact ⟨rfl, rfl⟩
-  · have eq := h.2
+  · have eq := h
     simp only [StateProof.SuppliedComparison.agrees, Bool.and_eq_true, decide_eq_true_eq] at eq
     exact eq.1.1
 

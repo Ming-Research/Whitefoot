@@ -56,7 +56,7 @@ def valueRow [TypeSys T] (b : Boundary T K) : Bool :=
 the state's full row and contract paths with the selected declaration
 before checking refinement. A start has two value-only signatures. -/
 def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
-    (prog : Prog T K) (site : CallSite) (path : List String) (selected : Option CallTarget)
+    (prog : Prog T K) (site : CallSite) (formalName : Option String) (selected : Option CallTarget)
     (declaration : String → Option (EntrySig σ)) (entry : SourcePt) : Bool := Id.run do
   let some t := selected | return false
   let .supplied pt := t.kind | return false
@@ -69,13 +69,13 @@ def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
     sig.params.map (fun p => (p.1, p.2.2)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
     actual.regionsRead σ t.name &&
     (actual.refParams.all fun x => (sig.contractPaths x).all fun q => (actual.contractPaths x).contains q) &&
-    (site.callee == t.name || (site.callee == String.intercalate "::" path &&
-      StateProof.SuppliedComparison.agrees actual formal site.args))
+    site.callee == formalName.getD t.name &&
+    (site.callee == t.name || StateProof.SuppliedComparison.agrees actual formal site.args)
 
 def suppliedSelection [TypeSys T] [ContractReads K] {σ : StateSetting}
-    (prog : Prog T K) (site : CallSite) (path : List String) (selected : Option CallTarget)
+    (prog : Prog T K) (site : CallSite) (formalName : Option String) (selected : Option CallTarget)
     (declaration : String → Option (EntrySig σ)) (entry : SourcePt) : Bool :=
-  selectionCore prog site path selected declaration entry &&
+  selectionCore prog site formalName selected declaration entry &&
     (!site.starts || selected.any fun t =>
       (boundaryOf prog t.name).any valueRow && (boundaryOf prog site.callee).any valueRow)
 
@@ -106,14 +106,14 @@ def suppliedAt [TypeSys T] [ContractReads K] {σ : StateSetting}
     (tc : TypeCells T) (bs : OwnProgram T) (fs : Prog T K) (states : String → Nat → OverlapAt T)
     (vm : ViewMap) (resolver : String → OverlapAt T) (k j : Nat) (pr : Nat → Query T → Bool)
     (st : AState T) (site : CallSite) (prm : RowParams) (pt : SourcePt) (offset : Nat)
-    (path : List String) (declaration : String → Option (EntrySig σ)) (entry : SourcePt)
+    (declaration : String → Option (EntrySig σ)) (entry : SourcePt)
     (starts : Bool) (operands : List Held) (args : List (String × Held)) (after : Store) (act : ActId) : Bool :=
   let selected := prm.target pt.fn offset
   suppliedRowsAgree bs fs states vm resolver &&
     suppliedEvent tc bs fs states vm k pr j st &&
     decide (((viewAt fs states vm k j).bind fun (_, b, i, _) => (b.node i).callSite?) = some site) &&
     decide (site.starts = starts) &&
-    suppliedSelection fs site path selected declaration entry &&
+    suppliedSelection fs site ((prm.formal pt.fn offset).map (·.name)) selected declaration entry &&
     (selected.any fun t => installedArgs t operands args after act) &&
     (!starts || (decide (args.map Prod.snd = operands) && operands.all fun h => h.targets.isNone))
 

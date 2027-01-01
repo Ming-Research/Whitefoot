@@ -314,16 +314,16 @@ theorem other_binding (prm : RowParams) (a b : CallTarget)
   rw [first_offset prm k at_] at found
   exact different (congrArg CallTarget.name (Option.some.inj (first.symm.trans found)))
 
-theorem binding : SuppliedBinding ["join"] "append#2" through appendBoundary joinBoundary :=
-  ⟨rfl, refinement⟩
+theorem binding : SuppliedBinding (some "join") "append#2" (through.withTarget "append#2")
+    appendBoundary joinBoundary := ⟨rfl, rfl, refinement⟩
 
-theorem direct : SuppliedBinding ["append"] "append#2" { through with callee := "append#2" }
-    appendBoundary appendBoundary := by simp [SuppliedBinding]
+theorem direct : SuppliedBinding none "append#2" { through with callee := "append#2" }
+    appendBoundary appendBoundary := ⟨rfl, rfl, rfl⟩
 
-theorem wrong_direct : ¬ SuppliedBinding ["append"] "append#2" { through with callee := "append#2" }
+theorem wrong_direct : ¬ SuppliedBinding none "append#2" { through with callee := "append#2" }
     appendBoundary joinBoundary := by
   intro h
-  have eq : joinBoundary = appendBoundary := h
+  have eq : joinBoundary = appendBoundary := h.2.2
   exact absurd (congrArg (fun b => b.params.map (·.name)) eq) (by decide +kernel)
 
 end ComparedCalls.BoundAppend

@@ -146,6 +146,9 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
     (actual : Boundary Ty RelClause) (projection : Body Ty) (wrongHandle : Option ObjId := none) : Bool :=
   let results : List Ty := [.named (.host "std::process::ExitStatus") [] [] []]
   let direct := site.callee == target.name
+  let prm := { prm with formal := fun caller pos =>
+    if !direct && caller == "main" && pos == offset then some { name := "@+m+a+i+n... formal 0" } else none }
+  let formalName := (prm.formal pt.fn offset).map (·.name)
   let caller : Body Ty :=
     { locals, results, nodes := [{ evs := [event], formalRow := if direct then none else some 1 }] }
   let names : ViewMap := ⟨fun i => if i == 0 then "main" else if i == 1 then site.callee else target.name,
@@ -159,10 +162,10 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
   let states := (callerAt p).states
   let selectAt := fun candidate (program : Kernel.Prog Ty RelClause) params d values =>
     suppliedAt (σ := p.setting) p.input.cells bs program states names (fun _ => viewFor p)
-      0 0 (fun _ _ => false) { live := locals.map Prod.fst } candidate params pt offset path
+      0 0 (fun _ _ => false) { live := locals.map Prod.fst } candidate params pt offset
       (fun x => if x == target.name then d else none) entry starts values args after act
   let select := fun program params d => selectAt site program params d operands
-  let boundary := fun program => suppliedSelection (σ := p.setting) program site path
+  let boundary := fun program => suppliedSelection (σ := p.setting) program site formalName
     (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry
   -- A declaration under the written spelling is not the formal of this
   -- instance, even if it has the same boundary and the same implementation.
@@ -170,9 +173,9 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
   let other := { site with callee := spelling }
   let extra : Kernel.Prog Ty RelClause := { name := spelling, boundary := formal, body := none } :: fs
   select fs prm (some sig) && boundary fs &&
-    (direct || !suppliedSelection (σ := p.setting) extra other path
+    (direct || !suppliedSelection (σ := p.setting) extra other formalName
       (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry) &&
-    !suppliedSelection (σ := p.setting) fs (site.withTarget "main") path
+    !suppliedSelection (σ := p.setting) fs (site.withTarget "main") formalName
       (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry &&
     (wrongHandle.all fun bad => !selectAt site fs prm (some sig) [.owned (.handle bad)]) &&
     !installedArgs target operands args {} act &&
@@ -180,6 +183,7 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
     !boundary (fs.filter (·.name != site.callee)) &&
     !selectAt { site with args := [] } fs prm (some sig) operands &&
     !selectAt site fs prm (some sig) [] &&
+    (direct || !select fs { prm with formal := fun caller pos => prm.formal caller (pos + 1) } (some sig)) &&
     !select fs { prm with target := fun _ _ => none } (some sig) &&
     !select fs prm none &&
     !select (fs.filter (·.name != target.name)) prm (some sig) &&

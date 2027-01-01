@@ -127,14 +127,13 @@ structure SuppliedRegions {σ : StateSetting} {T K : Type} [TypeSys T] [Contract
       σ.referent ty = some (tyOf t) ∧
       RegionReads.EntryListed σ o.tc actual o (formalReads σ sig x) (tyOf t) t
 
-/-- The symbolic call uses the actual instance's parameter names
-(`declaredCall?`, `startedCall?`). Chapter 9 may instead judge the
-written formal. A direct site retains exact boundary identity. -/
+/-- The same token selects the implementation and the optional instantiated
+formal. A direct site retains exact boundary identity. -/
 def SuppliedBinding {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    (path : List String) (name : String) (site : CallSite) (actual formal : Boundary T K) : Prop :=
-  if site.callee = name then formal = actual
-  else site.callee = String.intercalate "::" path ∧
-    StateProof.SuppliedComparison.agrees actual formal site.args = true
+    (formalName : Option String) (name : String) (site : CallSite) (actual formal : Boundary T K) : Prop :=
+  site.targetName = name ∧ site.callee = formalName.getD name ∧
+    if site.callee = name then formal = actual
+    else StateProof.SuppliedComparison.agrees actual formal site.args = true
 
 open DescribeProof.EntryArguments in
 /-- The counterpart of `EntriesRead` for direct calls, at the caller.
@@ -174,7 +173,7 @@ def SuppliedReading (w : Witness R) (src : SourceProgram) (env : Env) (start : E
           (body.node i).callSite? = some site ∧ info.callee = target.name ∧
           boundaryOf (R.functions src) target.name = some actual ∧
           boundaryOf (R.functions src) site.callee = some formal ∧
-          SuppliedBinding path target.name site actual formal ∧
+          SuppliedBinding (((R.params src).formal p.fn offset).map (·.name)) target.name site actual formal ∧
           (R.nodeStates src fn i).tc = R.cells src ∧
           SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
           SuppliedEvaluation w src env start received p entry target.name fn i site actual sig tyOf

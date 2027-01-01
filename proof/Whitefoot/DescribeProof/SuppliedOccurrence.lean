@@ -76,7 +76,7 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
   implementation : boundaryOf (R.functions src) t.name = some actual
   signature : boundaryOf (R.functions src) site.callee = some formal
   binding : letI := R.bodyTypes src
-            SuppliedBinding path t.name site actual formal
+            SuppliedBinding (((R.params src).formal g.point.fn offset).map (·.name)) t.name site actual formal
   operands : List Held
   resolver : String → OverlapAt R.BodyTy
   checked : letI := R.bodyTypes src
@@ -85,7 +85,7 @@ structure Incoming (w : Witness R) (src : SourceProgram) (env : Env) (start : En
             let atEvent := n.evs.dropLast.foldl (fun a ev => (evStep ctx a ev).1) initial
             suppliedAt (σ := R.setting src) (R.cells src) (R.bodies src) (R.functions src)
               (R.nodeStates src) w.views resolver k j (R.answers src k) atEvent site (R.params src)
-              g.point offset path (fun x => (R.declaration src x).map Prod.fst) f.point starts
+              g.point offset (fun x => (R.declaration src x).map Prod.fst) f.point starts
               operands args m.store f.act = true
 
 /-- The selected instance binds exactly the operand vector supplied to
