@@ -638,19 +638,20 @@ def lendsBoth (others : List (String × Owned)) : EntryStart :=
   (fun _ => "u64")
 #guard startCheck frozenCells (bodyOf readsAfterStore) (lendsBoth [("j", strct [boxed (u 1), .handle ([], 0)])])
   (fun x => if x == "j" then "BoxHandle" else "Shared") (fun _ => "u64")
+private theorem no_surviving_loan : ∀ written : List Place, lent "k" ∈ written → ∀ o, ¬ HandleKept (lendsBoth []) written o := by
+  intro written lost o kept
+  induction kept with
+  | caller mem _ free =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    have here := free (lent "k") lost
+    simp [Place.covers, lent] at here
+  | frozen _ _ _ _ ih => exact ih
+
 example (tc : TypeCells T) : ¬ StartFormed tc (some (bodyOf readsAfterStore)) (lendsBoth []) := by
   intro formed
-  have none_ : ∀ written : List Place, lent "k" ∈ written → ∀ o, ¬ HandleKept (lendsBoth []) written o := by
-    intro written lost o kept
-    induction kept with
-    | caller mem _ free =>
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-      have here := free (lent "k") lost
-      simp [Place.covers, lent] at here
-    | frozen _ _ _ _ ih => exact ih
   have kept := formed.kept _ rfl "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
     frozenValue (.inl List.mem_cons_self) _ rfl
-  exact none_ _ (by decide +kernel) _ kept
+  exact no_surviving_loan _ (by decide +kernel) _ kept
 
 /-- `main(r: &u64, q: &BoxHandle)` stores `v` in field `i` of what `q`
 selects, which releases the value there, then reads `r`. -/
@@ -1211,6 +1212,33 @@ theorem outer_startFormed : StartFormed cells (some (bodyOf readsLentState)) out
 
 theorem keepsFrozen_startFormed : StartFormed frozenCells (some (bodyOf readsAfterRelease)) keepsFrozen :=
   startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+
+/-- The original parameter has its source at entry. Requiring the same
+support as a used parameter would reject it in every store. -/
+example (s : Store) :
+    let b := { bodyOf readsAfterStore with row := [rowWrites "q"] }
+    EntryAnchors.Supports b (lendsBoth []) { roots := (lendsBoth []).roots } "r" (.ref frozenValue) ∧
+    ¬ LiveSupport (lentObjects (some b) (lendsBoth [])) s "r" (.ref frozenValue) := by
+  intro b
+  have formed : StartFormed frozenCells (some b) (lendsBoth []) :=
+    startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+      (by decide +kernel) (one_walk rfl)
+  refine ⟨EntryAnchors.supports (ty := "u64") (formed.kept b rfl)
+    (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
+    List.mem_cons_self List.mem_cons_self (fun _ mem => by cases mem), ?_⟩
+  intro live
+  have stands := Anchors.anchored_iff.mp (Anchors.live_iff.mp live).2 frozenValue List.mem_cons_self rfl
+  rcases stands with ⟨o, _, lent⟩ | ⟨q, mem, _⟩
+  · unfold lentObjects at lent
+    obtain ⟨body, eq, kept⟩ := (@decide_eq_true_iff _ (Classical.propDecidable _)).mp lent
+    cases eq
+    exact no_surviving_loan _ (by decide +kernel) o kept
+  · cases mem
+
+example (s : Store) :
+    LiveSupport (lentObjects (some (bodyOf readsAfterRelease)) keepsFrozen) s "r" (.ref frozenValue) :=
+  EntryAnchors.live_of_used (ty := "u64") (keepsFrozen_startFormed.kept _ rfl)
+    List.mem_cons_self List.mem_cons_self rfl (fun _ mem => by cases mem)
 
 /-- The unused entry copy can recover its original source at entry even
 though the write to q need not preserve that source. -/

@@ -130,16 +130,39 @@ def Supports (b : Body Ty) (start : EntryStart) (s : Store) (x : String) (h : He
   ∀ z ∈ h.named, ∀ i, z.root = .frozen i →
     ∃ q k, Source start (if b.inRow x then startWrites b start else []) q k ∧ Live s q k z
 
+private theorem named_part {h : Held} {z : Place} (named : z ∈ h.named) :
+    z ∈ h.targets.getD [] ∨ z ∈ h.support.places := by
+  cases hb : h.base <;>
+    simpa [Held.named, Held.support, RefSupport.places, Held.basePlace, hb, or_assoc] using named
+
 theorem supports {x : String} {ty : Ty} {h : Held}
     (kept : FrozenKept b start) (roots : ∀ a v, start.Holds a v → s.root? a = some v)
     (param : (x, ty, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
     (backed : ∀ a ∈ h.selectors, selectorBacked (s.get? a) = true) : Supports b start s x h := by
   refine ⟨backed, fun z named i root => ?_⟩
-  have part : z ∈ h.targets.getD [] ∨ z ∈ h.support.places := by
-    cases hb : h.base <;>
-      simpa [Held.named, Held.support, RefSupport.places, Held.basePlace, hb, or_assoc] using named
+  have part := named_part named
   obtain ⟨q, k, origin, get, xs, j, eq, chain⟩ := source roots (kept x ty h param arg z part i root)
   exact ⟨q, k, origin, get, xs, j, root.trans eq, chain⟩
+
+/-- A parameter reached by the row can use the same live-object test as
+an ordinary call. An unused parameter has only its initial source. -/
+theorem live_of_used {x : String} {ty : Ty} {h : Held}
+    (kept : FrozenKept b start) (param : (x, ty, BindMode.ref) ∈ b.params)
+    (arg : (x, h) ∈ start.args) (read : b.inRow x = true)
+    (backed : ∀ a ∈ h.selectors, selectorBacked (s.get? a) = true) :
+    LiveSupport (lentObjects (some b) start) s x h := by
+  refine Anchors.live_iff.mpr ⟨backed, Anchors.anchored_iff.mpr ?_⟩
+  intro z named frozen
+  have part := named_part named
+  cases root : z.root with
+  | frozen o =>
+    have src := kept x ty h param arg z part o root
+    unfold Body.inRow at read
+    rw [ite_eq_left read] at src
+    refine .inl ⟨o, root, ?_⟩
+    unfold lentObjects
+    exact (@decide_eq_true_iff _ (Classical.propDecidable _)).mpr ⟨b, rfl, src⟩
+  | _ => simp [root, Root.isFrozen] at frozen
 
 /-- A caller place lies outside the entry activation, including when
 the caller lends another reference into that same binding. -/
