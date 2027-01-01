@@ -247,6 +247,24 @@ def MemberEntryRows (i : Input R) (d : Reading R) (xs : Path) : Prop :=
           caller j u.store (rowStoreBefore i.code u st h) h rest (u.counts h.origin).started
           (.ok store events ctl) = true
 
+theorem Past.ordinary_rows {read : Event → Store} {m u : Event} {xs ys : Path}
+    (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs)) (plain : i.Plain m xs)
+    (sub : u :: ys <:+ xs)
+    (active : ¬ ∃ s x f act, RunningFrame i.code i.env u s x f ∧ f.point.caller = some (.call act)) :
+    RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u := by
+  have earlier := earlier_history (X := fun n zs => i.Done d read n zs) ex
+    (fun n v src reach step path zs run => (past n v src reach step path zs run).1) u ys sub
+  have calls := plain u (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self))
+  exact earlier.rows (by
+    intro x hx f hf
+    rcases (calls x hx f hf).1 with eq | ⟨_, eq⟩ <;> simp [SourcePt.inside, eq]) (by
+    intro s x f run
+    obtain ⟨fs, frames⟩ := run.2.2.2.2.2
+    have mem : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+    rcases (calls x (List.mem_of_find?_eq_some run.2.2.1) f mem).1 with eq | ⟨act, eq⟩
+    · exact eq
+    exact (active ⟨s, x, f, act, run, eq⟩).elim)
+
 theorem Past.entering_row {read : Event → Store} {m u : Event} {xs ys : Path}
     (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs)) (plain : i.Plain m xs)
     (members : i.MemberEntryRows d xs) (sub : u :: ys <:+ xs)
@@ -258,18 +276,7 @@ theorem Past.entering_row {read : Event → Store} {m u : Event} {xs ys : Path}
         (.ok store events ctl) = true := by
   by_cases active : ∃ s x f act, RunningFrame i.code i.env u s x f ∧ f.point.caller = some (.call act)
   · exact members u ys sub active row enters
-  have earlier := earlier_history (X := fun n zs => i.Done d read n zs) ex
-    (fun n v src reach step path zs run => (past n v src reach step path zs run).1) u ys sub
-  have calls := plain u (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self))
-  have evidence := earlier.rows (by
-    intro x hx f hf
-    rcases (calls x hx f hf).1 with eq | ⟨_, eq⟩ <;> simp [SourcePt.inside, eq]) (by
-    intro s x f run
-    obtain ⟨fs, frames⟩ := run.2.2.2.2.2
-    have mem : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
-    rcases (calls x (List.mem_of_find?_eq_some run.2.2.1) f mem).1 with eq | ⟨act, eq⟩
-    · exact eq
-    exact (active ⟨s, x, f, act, run, eq⟩).elim)
+  have evidence := Past.ordinary_rows past ex plain sub active
   have running : RunningFrame i.code i.env u k st h := by
     obtain ⟨live, x, found, _, empty, mode, frames⟩ := row.ready
     obtain rfl := Option.some.inj (found.symm.trans row.found)
