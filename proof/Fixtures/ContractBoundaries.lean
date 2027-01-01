@@ -6,24 +6,27 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 def verdict (p : SourceProgram) := ((R p).readable p, checksPass (R p) p)
 
 -- [FN-4, REL-6] The actual must admit every argument the formal admits.
+-- The binding itself owes the check even if the body never invokes run.
 def application (bound : String) := bundle ("fn act(x: u64) -> result: u64 pure" ++ bound ++ " {
   return x;
 }
 
 fn apply<fn run(x: u64) -> result: u64 pure>(x: u64) -> result: u64 pure {
-  return run(x: x);
+  return x;
 }
 
 fn main() -> result: unit pure {
-  let y = apply::<fn act>(x: 9_u64);
+  let y = apply::<fn act>(x: 1_u64);
   return unit;
 }
 ")
 
 #guard verdict (application "") == (true, true)
-#guard verdict (application " contract {
+def stronger := application " contract {
   requires x < 4_u64;
-}") == (true, false)
+}"
+#guard (R stronger).readable stronger
+#guard !checksPass (R stronger) stronger
 
 -- [TYPE-6] A local name stays live in nested blocks, but ends with its block.
 def scopes (first second : String) := bundle ("fn main(a: u64) -> result: unit pure {
