@@ -129,6 +129,32 @@ def first (reqs : List Stated) (more : List (Act σ) := []) : State σ :=
     ([.lit "i" (.int 64 false 0) (.owned Ty.u64), .read "x" "a" [.index "i"], localValue "x"] ++ more)
 def goal : Rel := .cmp .le (n "x") (number 4)
 def between : Stated := all 0 1 (atLeast (elem "v" (n "k"))) [atLeast (elem "w" (n "k"))]
+/-- The length reads request the windows' types without selecting any
+element. Only the application in the first instance can select v[0]. -/
+def withWindows (g : Rel) : Rel :=
+  .truth2 .band g (.truth2 .band (.cmp .eq (.measure (n "v") "len") (number 4))
+    (.cmp .eq (.measure (n "w") "len") (number 4)))
+
+def two := first [all 0 1 (atLeast (elem "v" (n "k")))]
+def three := first [between, all 0 1 (atLeast (elem "w" (n "k")))]
+def seeded := first [between, all 0 1 (atLeast (elem "w" (n "k")))]
+  [.read "y" "v" [.index "i"], localValue "y"]
+
+#guard derived two (withWindows goal)
+#guard !derived three (withWindows goal)
+#guard derived seeded (withWindows (.truth2 .band goal (atLeast (n "y"))))
+
+/-- Count selected schemas independently of the verdict. -/
+def selected (st : State σ) (g : Rel) : Option (List Nat × List Nat) := do
+  let (_, p) ← translated st g
+  let (init, schemas) := Der.St.init p .negated
+  let opened := Der.openAll p init
+  let one := (Der.instRound schemas opened (p.storage opened.reads) opened.allLits).1
+  return (one.formed.map (·.1), (Der.complete p .negated).1.formed.map (·.1))
+#guard selected two (withWindows goal) == some ([0], [0, 1])
+#guard selected three (withWindows goal) == some ([0], [0, 1])
+#guard selected seeded (withWindows (.truth2 .band goal (atLeast (n "y")))) == some ([0, 1], [0, 1, 2])
+
 #guard derived (first [all 0 1 (atLeast (elem "v" (n "k")))]) goal
 #guard !derived (first []) goal
 #guard !derived (first [all 0 1 (atLeast (elem "w" (n "k")))]) goal

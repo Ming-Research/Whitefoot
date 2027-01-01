@@ -139,11 +139,10 @@ each element of a range one leads to a value of the element type. So a read
 below it has a value where its subscripts lie inside the lengths and each
 variant it names is the one held. -/
 
-/-- The type of the referent of a reference that leads to one place in a
-parameter's referent, or where `run` to a range of elements there, where some
-read of the clauses goes through it. -/
+/-- A read through a parameter's referent or a captured run. A local
+run also supplies typed elements when the clause reads through it. -/
 def heldReferent (run : Bool) (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
-  if st.selectsFormal x && us.any (fun u => u.root == x && u.selection == some a) then
+  if (run || st.selectsFormal x) && us.any (fun u => u.root == x && u.selection == some a) then
     match (st.names.lookup x).bind st.rootVer with
     | some ver =>
       if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => t.capture.isRun == run) then

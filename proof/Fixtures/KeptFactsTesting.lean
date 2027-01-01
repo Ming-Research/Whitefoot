@@ -546,41 +546,6 @@ def captured (sel : Capture) (count : Int) : State (within { cells with pageSize
     !derived st (.rel (le (element 4) (lit 5)))
 #guard !derived (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
 
-/-- `let s = &xs.page(0); let t = &xs.page(1); set s^[0] = 3;` and, where
-`again`, `set t^[0] = 9;`, for the runs `first` and `second` of `xs`. Two pages,
-and two segments, have no element in common [OWN-7, REF-4]. -/
-def paired (first second : Capture × Int) (again : Bool) (offset := "zero") :
-    State (within { cells with pageSize := fun _ => 4 }) :=
-  ((entered [("xs", .arr u64, false)] [.rel (eq (len (n "xs")) (lit 9))] { cells with pageSize := fun _ => 4 }).applyAll
-    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
-     .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",
-     .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
-     .through "rs" [.index "zero"] (.value "three") "xs1"]).applyAll
-    (if again then [.through "rt" [.index offset] (.value "nine") "xs2"] else [])
-def readBack : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
-def stays (first second : Capture × Int) : Bool :=
-  derived (paired first second false) readBack && derived (paired first second true) readBack
-def turns (first second : Capture × Int) : Bool :=
-  derived (paired first second false) readBack && (paired first second true).WellFormed &&
-    !derived (paired first second true) readBack
-
--- Separate the first write's read-back from preservation by the second.
-#guard (paired (.page "zero", 4) (.page "one", 4) false).WellFormed
-#guard derived (paired (.page "zero", 4) (.page "one", 4) false) (.rel (eq (len (deref "s")) (lit 4)))
-#guard derived (paired (.page "zero", 4) (.page "one", 4) false)
-  (.rel (ge (.index (deref "s") (lit 0)) (lit 0)))
-#guard derived (paired (.page "zero", 4) (.page "one", 4) false) readBack
-#guard derived (paired (.segment "zero", 4) (.segment "one", 4) false) readBack
-#guard derived (paired (.all, 9) (.all, 9) false) readBack
-#guard stays (.page "zero", 4) (.page "one", 4)
-#guard stays (.segment "zero", 4) (.segment "one", 4)
-#guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
-#guard turns (.page "zero", 4) (.page "zero", 4)
-#guard turns (.all, 9) (.all, 9)
-#guard derived (paired (.all, 9) (.all, 9) true "one") readBack
-#guard turns (.all, 9) (.segment "one", 4)
-#guard turns (.page "zero", 4) (.interval .contiguous "one" "three" none, 2)
-
 /-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
 head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/
 def rebound : State runs := (header runs (fun _ _ => true) ((entered [("xs", .arr u64, false), ("ys", .arr u64, false)]

@@ -3169,11 +3169,36 @@ def leftTr (E : Env σ) (defs plain : List (Nat × VerDef)) : Key → Tr σ (Lis
     return .eq (Affine.var a - Affine.var b)
   | _ => .ok []
 
+/-- An operand that reads an unchanged part has the value of the read
+at its origin. Use only origins already named in the problem. -/
+def Env.operandOrigin (E : Env σ) (defs : List (Nat × VerDef)) (a : Der.Atom) : Affine :=
+  match E.keys[a]? with
+  | some (.read v p) =>
+    let o := leftOrigin defs defs.length v p
+    match E.key (.read o.1 o.2) with
+    | .ok b => Affine.var b
+    | .error _ => Affine.var a
+  | _ => Affine.var a
+
+/-- The same application at the older names of its operands [STATE-3].
+Applications remain outside the derivation's storage comparisons. -/
+def applicationTr (E : Env σ) (defs : List (Nat × VerDef)) : Key → Tr σ (List Lit)
+  | .read v p =>
+    if !(E.vers[v]? matches some (.app _)) then .ok []
+    else
+      let q := p.map (Der.Step.mapSub (Affine.bind (E.operandOrigin defs)))
+      if p == q then .ok []
+      else do
+        let a ← E.key (.read v p)
+        let b ← E.key (.read v q)
+        return [.eq (Affine.var a - Affine.var b)]
+  | _ => .ok []
+
 /-- These equalities for each read of the problem. -/
 def Env.leftFacts (E : Env σ) : List Lit :=
   let ds := E.originDefs
   let ps := plainDefs E.defs
-  E.keys.flatMap fun k => orNone (leftTr E ds ps k)
+  E.keys.flatMap fun k => orNone (leftTr E ds ps k) ++ orNone (applicationTr E ds k)
 
 /-- A read of a clause taken at the oldest version that holds its part. -/
 def originRead (defs : List (Nat × VerDef)) (r : Der.Read) : Der.Read :=
@@ -3240,6 +3265,7 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let ds := E.originDefs
   let ps := plainDefs E.defs
   let E := settleEach (leftTr · ds ps) E.keys E
+  let E := settleEach (applicationTr · ds) E.keys E
   settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
 
 /-- Whether a read's path, a row's operands or a literal name only atoms below a

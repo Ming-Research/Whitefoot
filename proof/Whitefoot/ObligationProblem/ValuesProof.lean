@@ -70,6 +70,7 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
@@ -185,14 +186,68 @@ theorem Base.originDefs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRe
     unfold Env.defs
     exact List.mem_flatMap.2 ⟨n, hn, ordinary⟩
 
+theorem Base.operandOrigin_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) (a : Der.Atom) :
+    (E.operandOrigin E.originDefs a).eval J.val = J.val a := by
+  unfold Env.operandOrigin
+  split
+  · next u p ha =>
+    dsimp only
+    split
+    · next b hb =>
+      rw [Affine.eval_var]
+      have h₁ : J.val a = partOf J (u, p) := by
+        unfold partOf
+        rw [hJ.mem]
+        exact B.key_at hJ ha
+      rw [h₁, leftOrigin_mem (B.originDefs_pass hJ) E.originDefs.length]
+      unfold partOf
+      rw [hJ.mem]
+      exact B.key_val hJ hb
+    · exact Affine.eval_var _ _
+  · exact Affine.eval_var _ _
+
+theorem Base.application_holds (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {k : Key} {ls : List Lit}
+    (h : applicationTr E E.originDefs k = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  intro l hl
+  cases k with
+  | read u p =>
+    unfold applicationTr at h
+    split at h
+    · cases h
+      cases hl
+    dsimp only at h
+    split at h
+    · cases h
+      cases hl
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    obtain ⟨b, hb, h⟩ := bind_ok h
+    cases pure_ok h
+    rw [List.mem_singleton.1 hl]
+    refine eq_holds ?_
+    rw [Affine.eval_var, Affine.eval_var, B.key_val hJ ha, B.key_val hJ hb]
+    have same : Der.Step.val J.val ∘ Der.Step.mapSub (Affine.bind (E.operandOrigin E.originDefs)) =
+        Der.Step.val J.val := by
+      funext s
+      cases s with
+      | sel => rfl
+      | sub e =>
+        simp only [Function.comp_apply, Der.Step.mapSub, Der.Step.val, Affine.eval_bind, B.operandOrigin_val hJ]
+    simp only [keyVal, List.map_map, same]
+  | _ => unfold applicationTr at h; cases h; cases hl
+
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
   intro l hl
-  obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
-    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.originDefs (plainDefs E.defs) k)) from hl)
-  obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-  exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
+  unfold Env.leftFacts at hl
+  obtain ⟨k, _, hl⟩ := List.mem_flatMap.1 hl
+  rcases List.mem_append.1 hl with hl | hl
+  · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+    exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
+  · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+    exact B.application_holds hJ ho l hl
 
 /-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
