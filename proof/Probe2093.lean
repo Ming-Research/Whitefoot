@@ -33,44 +33,55 @@ def posed : Option Posed := do
   let g' ← g.checkedValues secondCaseStateSetting m []
   some ⟨t, { st := t, typed := mappedTyped st t m us, made := mappedMade m us }, g'⟩
 
-def rounds (p : Posed) : Nat → Env secondCaseStateSetting
-  | 0 => p.env
-  | n + 1 => (rounds p n).fill p.st.facts [] false p.goal
+abbrev Step := Env secondCaseStateSetting → Env secondCaseStateSetting
 
-def filled (n : Nat) : Option Posed := posed.map fun p => { p with env := rounds p n }
-
-def problem : Option Der.Problem := posed.bind fun p =>
-  problemOf p.st p.env.typed [] false p.goal [] p.env.made
-
-def on (f : Posed → Bool) (n : Nat) : Bool := (filled n).any f
-def of (f : Der.Problem → Bool) : Bool := problem.any f
+def parts (p : Posed) : List Step :=
+  let fs := p.st.facts
+  [settle (goalTr · false p.goal) 4096, settle typedFacts 4096, settleEach factTr fs,
+   fun E => settleEach (schemaTr · · E.defs) fs E,
+   fun E => settleEach verTr E.reached E, fun E => settleEach slotFrame E.reached E,
+   fun E => settleEach nodeFacts E.reached E, fun E => settleEach truthTr E.reached E,
+   fun E => settleEach tagTr E.reached E, fun E => settleEach exTr E.reached E,
+   fun E => settleEach presentTr E.st.facts E, fun E => settleEach copiedTr E.st.facts E,
+   fun E => settleEach joinedFact E.st.joins E,
+   fun E => settleEach (leftTr · E.originDefs (plainDefs E.defs)) E.keys E,
+   fun E => settleEach (fun E k => joinTr E [] [] 0 k) E.keys E]
 
 def short (n : Nat) : Bool := Nat.ble n 100000
+def through (k : Nat) (f : Env secondCaseStateSetting → Bool) : Bool :=
+  posed.any fun p => f (((parts p).take k).foldl (fun E step => step E) p.env)
+def keysAt (k : Nat) : Bool := through k fun E => short E.keys.length
 
-def aState : Bool := asked.isSome
 def aPosed : Bool := posed.isSome
-def b1labels : Bool := on (fun p => short p.env.labels.length) 1
-def b1keys : Bool := on (fun p => short p.env.keys.length) 1
-def b1doms : Bool := on (fun p => short p.env.doms.length) 1
-def b2keys : Bool := on (fun p => short p.env.keys.length) 2
-def b2doms : Bool := on (fun p => short p.env.doms.length) 2
-def b3vers : Bool := on (fun p => short p.env.vers.length) 3
-def b3keys : Bool := on (fun p => short p.env.keys.length) 3
-def b3doms : Bool := on (fun p => short p.env.doms.length) 3
-def b3sound : Bool := on (fun p => p.env.sound) 3
-def cFacts : Bool := of fun p => short p.facts.length
-def cRanges : Bool := of fun p => short p.ranges.length
-def cSchemas : Bool := of fun p => short p.schemas.length
-def cVers : Bool := of fun p => short p.vers.length
-def cJoins : Bool := of fun p => short p.joins.length
-def cDomains : Bool := of fun p => p.domains.isEmpty
-def dFormed : Bool := of fun p => decide p.WellFormed
-def eReads : Bool := of fun p => short (Der.complete p .negated).1.reads.length
-def eCount : Bool := of fun p => short (Der.complete p .negated).1.atomCount
-def eNamed : Bool := of fun p => short (Der.elaborate p .negated).atomCount
-def eBounds : Bool := of fun p => short (Der.elaborate p .negated).st.bounds.length
-def fProved : Bool := of Der.provedBy
-def fNoDomains : Bool := of fun p => Der.provedBy { p with domains := [] }
+def k01goal : Bool := keysAt 1
+def k02typed : Bool := keysAt 2
+def k03facts : Bool := keysAt 3
+def k04schemas : Bool := keysAt 4
+def k05vers : Bool := keysAt 5
+def k06slots : Bool := keysAt 6
+def k07nodes : Bool := keysAt 7
+def k08truths : Bool := keysAt 8
+def k09tags : Bool := keysAt 9
+def k10existence : Bool := keysAt 10
+def k11present : Bool := keysAt 11
+def k12copied : Bool := keysAt 12
+def k13joined : Bool := keysAt 13
+def k14left : Bool := keysAt 14
+def k15joins : Bool := keysAt 15
+def tReads : Bool := through 1 fun E => short E.earlierReads.length
+def tCopies : Bool := through 1 fun E => (typedCopies E).toOption.any fun ls => short ls.length
+def tFacts : Bool := through 1 fun E => match typedFacts E with | .ok ls => short ls.length | .error _ => true
+def tOwn : Bool := through 1 fun E => match skipAll (termTr E { needs := true }) E.earlierReads with
+  | .ok ls => short ls.length
+  | .error _ => true
+def fFirst : Bool := through 2 fun E => E.st.facts.all fun f => match factTr E f with | .ok _ => true | .error _ => true
+def dDefs : Bool := through 3 fun E => short E.defs.length
+def dReached : Bool := through 3 fun E => short E.reached.length
+def dOrigins : Bool := through 13 fun E => short E.originDefs.length
+def problem : Option Der.Problem := posed.bind fun p =>
+  problemOf p.st p.env.typed [] false p.goal [] p.env.made
+def eFormed : Bool := problem.any fun p => decide p.WellFormed
+def fProved : Bool := problem.any Der.provedBy
 def gAnswer : Bool := asked.any fun x => derivesHolds x.1 [] x.2
 def hPr : Bool := (questions.find? isWrite).any fun (fn, j, q) => secondCasePr fn j q
 
@@ -78,7 +89,6 @@ def hPr : Bool := (questions.find? isWrite).any fun (fn, j, q) => secondCasePr f
 #eval (problem.map fun p => (p.facts.length, p.ranges.length, p.schemas.length, p.vers.length, p.reads.length,
   p.joins.length, p.domains.length))
 #eval (Probe2093.posed.map fun p => (p.st.nodes.length, p.st.facts.length))
-#eval ((filled 3).map fun p => (p.env.labels.length, p.env.vers.length, p.env.keys.length, p.env.doms.length))
 
 open Lean Meta in
 def says (c : Name) : MetaM Unit := do
@@ -88,8 +98,6 @@ def says (c : Name) : MetaM Unit := do
     | .error e => pure (((← (e.toMessageData {}).toString).take 120).toString)
   IO.println s!"KERNEL {c}: {said} in {(← IO.monoMsNow) - t0} ms"
 
-run_meta for c in [``aState, ``aPosed, ``b1labels, ``b1keys, ``b1doms, ``b2keys, ``b2doms, ``b3vers, ``b3keys, ``b3doms,
-    ``b3sound, ``cFacts, ``cRanges, ``cSchemas, ``cVers, ``cJoins, ``cDomains, ``dFormed, ``eReads, ``eCount, ``eNamed,
-    ``eBounds, ``fNoDomains, ``fProved, ``gAnswer, ``hPr] do says c
+run_meta for c in [``aPosed, ``k01goal, ``k02typed, ``k03facts, ``k04schemas, ``k05vers, ``k06slots, ``k07nodes, ``k08truths, ``k09tags, ``k10existence, ``k11present, ``k12copied, ``k13joined, ``k14left, ``k15joins, ``tReads, ``tCopies, ``tFacts, ``tOwn, ``fFirst, ``dDefs, ``dReached, ``dOrigins, ``eFormed, ``fProved, ``gAnswer, ``hPr] do says c
 
 end Probe2093

@@ -320,12 +320,14 @@ end Nested
 namespace Rows
 
 def cell (x y : String) : Term := .index (at_ "rows" x) (n y)
-def before : St := (stateAtEntry stSetting (sig [("rows", .arr (.arr u64), false), ("w", .arr u64, false), ("a", u64, false),
-      ("b", u64, false), ("c", u64, false), ("d", u64, false)]
-    [.rel (lt (n "a") (len (n "rows"))), .rel (lt (n "d") (len (n "rows"))), .rel (lt (n "b") (len (at_ "rows" "a"))),
-     .rel (lt (n "c") (len (at_ "rows" "a"))), .rel (lt (n "b") (len (at_ "rows" "d"))), .rel (.cmp .ne (n "a") (n "d")),
-     .rel (.cmp .ne (n "b") (n "c")), is (cell "a" "b") 5, is (cell "a" "c") 6, is (cell "d" "b") 7, is (len (n "rows")) 8,
-     is (len (at_ "rows" "a")) 9])).applyAll
+def params : List (String × T × Bool) := [("rows", .arr (.arr u64), false), ("w", .arr u64, false), ("a", u64, false),
+  ("b", u64, false), ("c", u64, false), ("d", u64, false)]
+def known : List Stated :=
+  [.rel (lt (n "a") (len (n "rows"))), .rel (lt (n "d") (len (n "rows"))), .rel (lt (n "b") (len (at_ "rows" "a"))),
+   .rel (lt (n "c") (len (at_ "rows" "a"))), .rel (lt (n "b") (len (at_ "rows" "d"))), .rel (.cmp .ne (n "a") (n "d")),
+   .rel (.cmp .ne (n "b") (n "c")), is (cell "a" "b") 5, is (cell "a" "c") 6, is (cell "d" "b") 7, is (len (n "rows")) 8,
+   is (len (at_ "rows" "a")) 9]
+def before : St := (stateAtEntry stSetting (sig params known)).applyAll
   [.read "va" "a" [], .read "vb" "b" [], .read "vd" "d" [], .read "vw" "w" [], .lit "one" (u 1) u64,
    .form "re" "rows" [.index "va", .index "vb"] (.ref u64) none]
 def set (st : St) : St := callContinuation stSetting st (call "setSecond" "q" "re" u64)
@@ -340,14 +342,30 @@ def cellSet : St := before.applyAll [.write "rows" [.index "vd", .index "vb"] (.
 #guard derived (set cellSet) (is (cell "d" "b") 1)
 #guard !derived (set cellSet) (is (cell "a" "b") 5)
 /-- `set rows[d] = w;` between: another row, so `r` still leads to `rows[a][b]`.
-That `a` and `d` differ is derived, and where a path leads is found from the
-versions' places alone (`leadsPast`), so the places after it are not kept. -/
+In a container whose slots depend on what it holds, the write may have moved the
+element `a` selects, and what a path leads to is then asked of the versions'
+places alone. -/
 def rowSet : St := before.applyAll [.write "rows" [.index "vd"] (.value "vw") "rows1"]
 #guard derived rowSet (is (cell "a" "c") 6)
-#guard limit (set rowSet) (is (cell "a" "c") 6)
-#guard limit (set rowSet) (is (len (n "rows")) 8)
-#guard limit (set rowSet) (is (len (at_ "rows" "a")) 9)
+#guard !derived (set rowSet) (is (cell "a" "c") 6)
+#guard !derived (set rowSet) (is (len (n "rows")) 8)
+#guard !derived (set rowSet) (is (len (at_ "rows" "a")) 9)
 #guard !derived (set rowSet) (is (cell "a" "b") 5)
+
+/-- The same of arrays whose slots are their offsets, as in each type a range is
+formed of: the path leads to one place whatever the rows hold. -/
+def offsetRows : State KeptFactsTesting.Run.runs :=
+  callContinuation KeptFactsTesting.Run.runs ((KeptFactsTesting.Run.entered params known).applyAll
+    [.read "va" "a" [], .read "vb" "b" [], .read "vd" "d" [], .read "vw" "w" [], .lit "one" (u 1) u64,
+     .form "re" "rows" [.index "va", .index "vb"] (.ref u64) none, .write "rows" [.index "vd"] (.value "vw") "rows1"])
+    { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
+      contract := { params := ["q"], result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+#guard derived offsetRows (is (cell "a" "c") 6)
+#guard derived offsetRows (is (len (n "rows")) 8)
+#guard derived offsetRows (is (len (at_ "rows" "a")) 9)
+#guard !derived offsetRows (is (cell "a" "b") 5)
+#guard !derived offsetRows (is (cell "d" "b") 7)
 
 end Rows
 

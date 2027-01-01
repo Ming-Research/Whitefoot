@@ -861,22 +861,21 @@ theorem variantValues_kept : ∀ t : Term, TermKept L t → ∀ v ∈ variantVal
   | .mul .., _, _, hv => by cases hv
 
 theorem distinctTerms_mem {t : Term} {ts : List Term} (h : t ∈ distinctTerms ts) : t ∈ ts := by
-  have fold : ∀ (ts acc : List Term),
-      t ∈ ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) acc → t ∈ acc ∨ t ∈ ts := by
+  have all : ∀ (ts found : List Term), t ∈ distinctTerms ts found → t ∈ found ∨ t ∈ ts := by
     intro ts
     induction ts with
     | nil => exact fun _ h => Or.inl h
     | cons a ts ih =>
-      intro acc h
-      rcases ih _ h with h | h
-      · dsimp only at h
-        split at h
-        · exact Or.inl h
+      intro found h
+      unfold distinctTerms at h
+      split at h
+      · exact (ih _ h).imp_right (List.mem_cons_of_mem _)
+      · rcases ih _ h with h | h
         · rcases List.mem_append.1 h with h | h
           · exact Or.inl h
           · rw [List.mem_singleton.1 h]
             exact Or.inr List.mem_cons_self
-      · exact Or.inr (List.mem_cons_of_mem _ h)
-  exact (fold ts [] h).resolve_left (by simp)
+        · exact Or.inr (List.mem_cons_of_mem _ h)
+  exact (all ts [] h).resolve_left (by simp)
 
 end Kernel.ObligationProblem

@@ -399,8 +399,13 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
             obtain ⟨_, _, h⟩ := bind_ok h
             cases pure_ok h
             cases List.mem_singleton.1 hd
-          · cases pure_ok h
-            cases hd
+          · split at h
+            · obtain ⟨_, _, h⟩ := bind_ok h
+              obtain ⟨_, _, h⟩ := bind_ok h
+              cases pure_ok h
+              cases List.mem_singleton.1 hd
+            · cases pure_ok h
+              cases hd
 
 theorem Base.passes (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {ds : List (Nat × Der.VerDef)}

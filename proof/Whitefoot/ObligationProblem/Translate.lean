@@ -1085,8 +1085,9 @@ def leftOrigin (defs : List (Nat × VerDef)) : Nat → Nat → List Der.Step →
     | _ => (seenAs (leftAs defs q) v, q)
 
 /-- Each of some terms once. -/
-def distinctTerms (ts : List Term) : List Term :=
-  ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
+def distinctTerms : List Term → (found : List Term := []) → List Term
+  | [], found => found
+  | t :: ts, found => if found.any (·.beq t) then distinctTerms ts found else distinctTerms ts (found ++ [t])
 
 /-- A read of the same parts of another name. -/
 def ofRoot (x : String) : Term → Option Term
@@ -1546,6 +1547,21 @@ def Env.indexedPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × S
       else none
   | _ => none
 
+/-- Whether a path of the type leads to one place whatever the value holds: a
+field has one, and so has an element whose offset is its slot. An alternative's
+field has one only where that alternative is the value's. -/
+def steady (σ : StateSetting) : σ.Ty → SPath → Bool
+  | _, [] => true
+  | ty, .field f :: rest =>
+    match σ.field ty f with
+    | some e => steady σ e.2 rest
+    | none => true
+  | _, .payload _ _ :: _ => false
+  | ty, .index _ :: rest => slotIsOffset σ ty &&
+    match σ.element ty with
+    | some el => steady σ el rest
+    | none => true
+
 /-- The version a version a call leaves has the content of but at and below a
 place, and the place: the one the call changes where the reference's path leads
 there in that version, and the fields the path starts with elsewhere. -/
@@ -1553,7 +1569,7 @@ def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPat
   (match E.indexedPath c n with
    | some k => some k
    | none => (E.rowAt c n).map fun (k : String × RefTarget × SPath) =>
-     (k.1, if k.2.1.path.all isField || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
+     (k.1, if steady σ n.ty k.2.1.path || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
        else (fieldSteps k.2.1.path).map .field)).filter fun k =>
     (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && slotsBeside σ n.ty
 
@@ -1689,24 +1705,77 @@ structure RunAt where
   path : SPath
   span : Option (ZBound × ZBound)
 
-/-- The runs a range reference may refer to. The offsets of an interval are its
-endpoints'. A page, a segment or the whole storage has some of the elements of
-its container, at offsets the state does not say. -/
-def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
+/-- Whether a target's condition has no input another than the one the condition
+`c` has of the same join. -/
+def _root_.Kernel.RefTarget.mayHold (c : Cond) (t : RefTarget) : Bool :=
+  !t.cond.any fun a => c.any fun b => a.join == b.join && a.input != b.input
+
+/-- The plain targets a reference may have where the condition `c` holds. -/
+def Env.basesOf (E : Env σ) (c : Cond) : Nat → String → Option (List RefTarget)
   | 0, _ => none
   | n + 1, x =>
     match E.st.node? (E.holder x) with
-    | some ⟨_, .ver (.joined _ ins), _⟩ => (ins.mapM fun y => E.runsOf n y).map List.flatten
-    | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun (t : RefTarget) =>
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      match inputTaken c j ins with
+      | some y => E.basesOf c n y
+      | none => (ins.mapM fun y => E.basesOf c n y).map List.flatten
+    | some ⟨_, .val (.ref ts), _⟩ =>
+      if (ts.filter (RefTarget.mayHold c)).all fun t => t.capture == .plain && t.projection.isNone then
+        some (ts.filter (RefTarget.mayHold c))
+      else none
+    | _ => none
+
+/-- The runs a range reference may refer to where the condition `c` holds. The
+offsets of an interval are its endpoints', from the start of the run it is taken
+of where it is taken of one. A page, a segment or the whole storage has some of
+the elements of its container, at offsets the state does not say. -/
+def Env.runsOf (E : Env σ) (c : Cond) : Nat → String → Option (List RunAt)
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? (E.holder x) with
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      match inputTaken c j ins with
+      | some y => E.runsOf c n y
+      | none => (ins.mapM fun y => E.runsOf c n y).map List.flatten
+    | some ⟨_, .val (.ref ts), _⟩ => ((ts.filter (RefTarget.mayHold c)).mapM fun (t : RefTarget) =>
         (match t.capture, t.projection with
         | .interval _ l h none, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
         | .interval _ l h (some r), none =>
-          (E.runsOf n r).map fun (us : List RunAt) =>
-            us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) }
+          match E.runsOf c n r with
+          | some us => some (us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) })
+          | none => (E.basesOf c n r).bind fun bs => bs.mapM fun (b : RefTarget) =>
+              if ((E.st.tyOf b.ver).bind fun ty => pathTy σ ty b.path).any fun ty => σ.slotsPath ty == [Layout.slots] then
+                some { root := b.root, ver := b.ver, path := b.path, span := some ({ names := [l] }, { names := [h] }) }
+              else none
         | .page _, none | .segment _, none | .all, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
+    | _ => none
+
+/-- A part of an element of a run: the run, the offset there, the path below the
+element, and the element's type. -/
+structure ElementAt (σ : StateSetting) where
+  run : RunAt
+  index : String
+  below : SPath
+  ty : Option σ.Ty
+
+/-- The parts of elements of runs a reference to one place may refer to where the
+condition `c` holds, where it was formed through a range reference. -/
+def Env.elementsOf (E : Env σ) (c : Cond) : Nat → String → Option (List (ElementAt σ))
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? (E.holder x) with
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      match inputTaken c j ins with
+      | some y => E.elementsOf c n y
+      | none => (ins.mapM fun y => E.elementsOf c n y).map List.flatten
+    | some ⟨_, .val (.ref ts), _⟩ => ((ts.filter (RefTarget.mayHold c)).mapM fun (t : RefTarget) =>
+        (match t.capture, t.projection with
+        | .element r (.index k :: rest), none => (E.runsOf c n r).map fun (us : List RunAt) =>
+            us.map fun u => { run := u, index := k, below := rest, ty := ((E.st.tyOf r).bind σ.referent).bind σ.element }
+        | _, _ => none : Option (List (ElementAt σ)))).map List.flatten
     | _ => none
 
 /-- The steps of a path, `tail` those of the value it leads to. The element a
@@ -1755,12 +1824,12 @@ def runWrite (n : SNode σ) : Option (String × RangeSource × Option String × 
   | _ => none
 
 /-- The version such a step's version keeps the content of, and the places
-where it does not [STATE-3]. -/
-def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
+where it does not, where the condition `c` holds [STATE-3]. -/
+def Env.runZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × List Zone) :=
   (runWrite n).bind fun w =>
     if w.2.1.projection.isNone && (E.st.tyOf w.1).any (σ.sameTy n.ty) &&
         ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
-      (E.runsOf E.st.nodes.length w.2.1.ref).bind fun us =>
+      (E.runsOf c E.st.nodes.length w.2.1.ref).bind fun us =>
         if us.all fun u => u.root == w.2.1.root && (E.st.tyOf u.ver).any (σ.sameTy n.ty) then
           some (w.1, us.map fun u =>
             u.zone σ n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
@@ -1854,11 +1923,11 @@ def _root_.Kernel.RefTarget.headZone (t : RefTarget) (σ : StateSetting) (ty : �
       else if t.capture.isRun && (σ.element e).isSome then [.any] else []) ty t.path }
 
 /-- The version a write or a call through a reference makes its own from, the
-reference, and the path below its place where a call's row names one. -/
+reference, and the path below its place. -/
 def headWrite (n : SNode σ) : Option (String × RangeSource × SPath) :=
   match n.kind with
   | .ver (.region old _ src row) => some (old, src, rowSteps row)
-  | .ver (.slots old src _ _) => some (old, src, [])
+  | .ver (.slots old src path _) => some (old, src, path)
   | _ => none
 
 /-- The place a write or a call changes in the version `other` through a
@@ -1871,6 +1940,42 @@ def Env.headKept (E : Env σ) (c : Cond) (ch : Option TargetChoice) (chosen othe
           ((σ.element m.ty).isNone || !(σ.slotsPath m.ty).isEmpty) then
         some (t.headZone σ m.ty ((E.st.tyOf w.2.1.ref).bind σ.referent) w.2.2)
       else none
+
+/-- The fields below a part of an element that a write or a call through a
+reference of type `r` to it starts with. -/
+def ElementAt.fields (e : ElementAt σ) (r : Option σ.Ty) (more : SPath) : SPath :=
+  if e.below.all isField && r.any fun r =>
+      (e.ty.bind fun t => pathTy σ t e.below).any (σ.sameTy r) && (fieldsAt σ r (fieldSteps more)).isSome then
+    (fieldSteps more).map .field
+  else []
+
+/-- The version a write or a call through a reference to an element of a run, or
+to a part of one, keeps the content of, and the places where it does not, where
+the condition `c` holds [STATE-3]. -/
+def Env.elementZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × List Zone) :=
+  (headWrite n).bind fun w =>
+    if w.2.1.projection.isNone && (E.st.tyOf w.1).any (σ.sameTy n.ty) &&
+        ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
+      (E.elementsOf c E.st.nodes.length w.2.1.ref).bind fun es =>
+        if es.all fun e => e.run.root == w.2.1.root && (E.st.tyOf e.run.ver).any (σ.sameTy n.ty) then
+          some (w.1, es.map fun e => e.run.zone σ n.ty e.ty (some e.index)
+            (e.below ++ e.fields ((E.st.tyOf w.2.1.ref).bind σ.referent) w.2.2))
+        else none
+    else none
+
+/-- The places a write or a call through a reference changes in the version
+`other`, where the condition `c` and the choice `ch` hold, which select the
+target whose new version is `chosen`. Where the new version has a definition
+under no condition, that one is used. -/
+def Env.chosenZones (E : Env σ) (c : Cond) (ch : Option TargetChoice) (chosen other : String) : Option (List Zone) :=
+  match E.headKept c ch chosen other with
+  | some z => some [z]
+  | none => (E.st.node? chosen).bind fun m =>
+    if (E.partZones m).isSome || (E.runZones [] m).isSome || (E.elementZones [] m).isSome then none
+    else
+      match E.runZones c m with
+      | some k => if k.1 == other then some k.2 else none
+      | none => (E.elementZones c m).bind fun k => if k.1 == other then some k.2 else none
 
 /-- Whether a name's node is a value that has a content of its own. -/
 def Env.holdsValue (E : Env σ) (y : String) : Bool :=
@@ -1886,7 +1991,7 @@ state, so a read at the place is the old one or that value. -/
 def Env.runPut (E : Env σ) (n : SNode σ) : Option (String × Nat) :=
   match n.kind with
   | .ver (.slots _ src (.index _ :: rest) (.value y)) =>
-    (E.runsOf E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
+    (E.runsOf [] E.st.nodes.length src.ref).bind fun us => us.head?.bind fun u0 =>
       if rest.all isField && E.holdsValue y && us.all (fun u => u.path.length == u0.path.length &&
           u.path.all (fun s => match s with | .payload _ _ => false | _ => true) &&
           (((E.st.tyOf src.ref).bind σ.referent).bind σ.element).any fun e =>
@@ -1993,12 +2098,12 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
         let p ← pathTr E place
         return [(self, .joined a ((new :: os).map some)), (new, .write o p .own)]
       | none =>
-        match E.headKept c choice chosen other with
-        | some z => do
+        match E.chosenZones c choice chosen other with
+        | some zs => do
           let o ← E.ver (E.along c other)
           let new ← E.ver (.taken n.name)
-          let cs ← zoneTr E n.ty z
-          return [(self, .joined a ((new :: os).map some)), (new, .kept o cs)]
+          let cs ← zs.mapM (zoneTr E n.ty)
+          return [(self, .joined a ((new :: os).map some)), (new, .kept o cs.flatten)]
         | none => do
           let new ← E.ver (.node chosen)
           return [(self, .joined a ((new :: os).map some))]
@@ -2027,13 +2132,19 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let o ← E.ver (.node k.1)
       return [(self, .write o p .own)]
     | none =>
-      match E.runZones n with
+      match E.runZones [] n with
       | some k => do
         let o ← E.ver (.node k.1)
         let cs ← k.2.mapM (zoneTr E n.ty)
         let w ← putTr E (E.runPut n)
         return [(self, .kept o cs.flatten w)]
-      | none => return []
+      | none =>
+        match E.elementZones [] n with
+        | some k => do
+          let o ← E.ver (.node k.1)
+          let cs ← k.2.mapM (zoneTr E n.ty)
+          return [(self, .kept o cs.flatten)]
+        | none => return []
 
 /-! ## Facts of nodes -/
 

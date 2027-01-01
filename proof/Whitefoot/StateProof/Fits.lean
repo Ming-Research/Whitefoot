@@ -170,6 +170,56 @@ theorem afterPath_walk (hl : StateLaws σ) {idx : String → Option Int} :
             obtain ⟨g1, g2⟩ := afterPath_walk hl rest w' el q u h1
             exact ⟨g1, fun r => by rw [List.append_assoc]; exact (hty (q ++ r)).trans (g2 r)⟩
 
+theorem numberAtMap_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
+    {version : Option Owned} {path : SPath} (no : (ty.any fun t => σ.entriesLength t path) = false)
+    (ne : path.isEmpty = false) : src.numberAtMap σ base parent capture ty rootTy version path = none := by
+  unfold RangeSource.numberAtMap
+  cases capture with
+  | none => rfl
+  | some g =>
+  cases ty with
+  | none => rfl
+  | some t =>
+  cases rootTy with
+  | none => rfl
+  | some _ =>
+  cases version with
+  | none => rfl
+  | some _ =>
+  have no : σ.entriesLength t path = false := no
+  have view : EntriesWord.ofView σ t g path = none := by
+    unfold EntriesWord.ofView
+    rw [no]
+    rfl
+  cases hg : (src.projection.isSome == parent.isSome) <;> simp [guard, ne, view]
+
+/-- Only a path to the length of a selection reads the number of one. -/
+theorem number_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
+    {version : Option Owned} {path mapPath : SPath}
+    (no : ((ty.bind σ.referent).any fun t => σ.entriesLength t path) = false) (ne : path.isEmpty = false) :
+    src.number σ base parent capture ty rootTy version path mapPath = none := by
+  refine Option.eq_none_iff_forall_ne_some.2 fun w eq => ?_
+  unfold RangeSource.number RangeSource.numberUnder at eq
+  rcases Growing.orElse_cases eq with eq | eq
+  · unfold RangeSource.numberFor at eq
+    split at eq
+    · rw [numberAtMap_none no ne] at eq
+      cases eq
+    · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨⟨q, el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
+      dsimp only at eq
+      rw [numberAtMap_none no ne] at eq
+      cases eq
+  · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨⟨q, w', el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
+    dsimp only at eq
+    rw [numberAtMap_none no ne] at eq
+    cases eq
+
 theorem past_of {t : RefTarget} {idx : String → Option Int} {base : Option Place} {parent : Option Held}
     {ty : Option σ.Ty} {b : Place} {el bt : σ.Ty} {path : SPath} {z : Path}
     (hs : t.start σ idx base parent ty = some (b, el, path))
