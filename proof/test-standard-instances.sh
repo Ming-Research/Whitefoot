@@ -385,7 +385,7 @@ EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
     'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' \
-    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.blindName BEq on Lean.Name' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
+    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.blindName BEq on Name' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
     'Fixtures Other.customLt LT on Nat' 'Fixtures Other.customLe LE on Nat' 'Fixtures Other.customDvd Dvd on Nat' \
     'Fixtures Other.customUnit Ord on Unit' 'Fixtures Other.customPow NatPow on Int' 'Fixtures Other.customSetoid Setoid on List Nat' \
     'Fixtures Other.viaAlias Bind on Option' 'Fixtures Other.viaLambda Functor on List' 'Fixtures Other.viaArgument Pure on Option' \
