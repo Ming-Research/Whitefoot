@@ -196,6 +196,15 @@ private def checkHeld (hi : Nat) : IO Unit := do
   let issues := a.failures.map fun (issue, pt) => (issue.rule, pt.map (·.pos))
   if hi == 3 then
     unless issues.isEmpty do throw (IO.userError s!"valid slice {reprStr issues}")
+    let prm := ps.code.base.params
+    let I := chapterInput b o prm
+    let code := srcCode prm (stateParams b o prm I) b.source
+    let states := statesOf code (localDerives b o prm I)
+    let some st := states.lookup { fn := "main", pos := [1] } |
+      throw (IO.userError "no incoming state after the constant slice")
+    let key := constantName (.named (.decl (bundleModuleOf p) "data"))
+    unless st.rootVer (State.constRootName key) == some (State.constVersion key) do
+      throw (IO.userError "constant slice lost its declaration version")
     let result := execute p
     unless result == "30" do throw (IO.userError s!"held slice returned {result}")
   else

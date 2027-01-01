@@ -137,6 +137,11 @@ theorem run_borrow_parts {p : Tree} {run : RunBorrow} (h : runBorrow? p = some r
 binding refers to, or below a run formed at a range step. -/
 theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
     {at_ : PlaceAt} (found : placeActs rd name (fuel + 1) p = some (acts, at_)) :
+    (∃ x steps ty value as, p.kids = .node "pbase" [.leaf x] :: steps ∧
+      rd.names.lookup x.text = none ∧ σ.constant x.text = some (ty, value) ∧
+      stepsActs rd name fuel 0 steps = some (as, at_.path) ∧
+      acts = .constant (name ++ " constant") x.text :: as ∧
+      at_.root = some (State.constRootName x.text) ∧ at_.through = none ∧ at_.referent = none) ∨
     ∃ x r steps, p.kids = .node "pbase" [.leaf x] :: steps ∧ List.lookup x.text rd.names = some r ∧
       ((∃ fuel', stepsActs rd name fuel' 0 steps = some (acts, at_.path) ∧ at_.root = some r ∧ at_.through = none ∧
           at_.referent = none) ∨
@@ -155,9 +160,16 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
   split at found
   case h_2 => cases found
   next x steps kids =>
-  obtain ⟨r, scope, found⟩ := Option.bind_eq_some_iff.1 found
+  split at found
+  · rename_i absent
+    obtain ⟨⟨ty, value⟩, decl, found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨⟨as, path⟩, walk, found⟩ := Option.bind_eq_some_iff.mp found
+    cases found
+    exact .inl ⟨x, steps, ty, value, as, kids, absent, decl, walk, rfl, rfl, rfl, rfl⟩
+  rename_i r scope
+  right
   refine ⟨x, r, steps, kids, scope, ?_⟩
-  dsimp only at found
+  try dsimp only at found
   obtain ⟨whole, each, next_⟩ := take_drop_while (fun s => !hasNode s.kids "range_tail") steps
   split at found
   · next s rest after =>
