@@ -1,0 +1,46 @@
+name: tmp-frozen-borrow
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          perl .github/run-check.pl frozen-borrow cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Check the programs
+        run: |
+          d=$RUNNER_TEMP/p; mkdir -p "$d"
+          make_() {
+            name=$1; shift
+            { printf '%s\n' 'fn main() -> result: unit pure {' \
+              '  let r = slots_new::<u64, 4>();' \
+              '  place_back(window: &r, value: 5_u64);' \
+              '  let k = frozen_new::<Slots<u64, 4>>(value: move r);' \
+              '  let rows = &k.inner;'
+              printf '  %s\n' "$@"
+              printf '%s\n' '  return unit;' '}'; } > "$d/$name.wf"
+          }
+          make_ 1-borrow 'let n = rows^.len;'
+          make_ 2-held-length 'invariant one: rows^.len == 1_u64;'
+          make_ 3-element 'let x = rows^[0_u64];'
+          make_ 4-held-element 'invariant five: rows^[0_u64] == 5_u64;'
+          make_ 5-formed-twice 'let again = &k.inner;' 'let a = rows^.len;' 'let b = again^.len;' 'invariant same: a == b;'
+          make_ 6-write 'set rows^[0_u64] = 1_u64;'
+          make_ 7-write-by-call 'place_back(window: rows, value: 6_u64);'
+          make_ 8-handle-moved 'let other = move k;' 'let n = rows^.len;'
+          bin=$(find compiler/target -type f -name whitefootc -perm -u+x | head -1)
+          echo "compiler $bin"
+          for f in "$d"/*.wf; do
+            echo "=== $(basename "$f")"; cat "$f"
+            set +e; timeout 60 "$bin" --check "$f"; code=$?; set -e
+            echo "--- exit $code"
+          done
