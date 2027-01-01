@@ -199,11 +199,8 @@ def termEnd (ls : List Lin) (up : Bool) (t : Term) : Int :=
 def formEnd (ls : List Lin) (up : Bool) (l : Lin) : Int :=
   l.terms.foldl (fun s p => s + p.2 * termEnd ls (up == decide (p.2 > 0)) p.1) l.k
 
-/-- The least integer above which the theory step finds a form contradictory
-with a set of relations; none where the set is contradictory at every value,
-where no value the ends allow is contradictory, or where the relations do not
-show each term of the form to be an integer. -/
-def sup (fs : List Rel) (F : Term) : Option Int :=
+/-- Check both ends before searching the interval for the first contradiction. -/
+def supWith (finish : List Rel → Term → Int → Int → Option Int) (fs : List Rel) (F : Term) : Option Int :=
   match Term.lin σ F with
   | none => none
   | some l =>
@@ -213,8 +210,15 @@ def sup (fs : List Rel) (F : Term) : Option Int :=
       let test := fun c => contra σ (atLeastNext F c :: fs)
       let a := formEnd ls false l - 1
       let b := formEnd ls true l
-      if !test a && test b && decide (a < b) then search test 1024 a b else none
+      if !test a && test b && decide (a < b) then finish fs F a b else none
     else none
+
+/-- The least integer above which the theory step finds a form contradictory
+with a set of relations; none where the set is contradictory at every value,
+where no value the ends allow is contradictory, or where the relations do not
+show each term of the form to be an integer. -/
+def sup : List Rel → Term → Option Int :=
+  supWith σ fun fs F => search (fun c => contra σ (atLeastNext F c :: fs)) 1024
 
 end Tables
 

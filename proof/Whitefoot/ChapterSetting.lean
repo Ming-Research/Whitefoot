@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.LayoutWords
 public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.ObligationProblem.TheoryProof
 public import Whitefoot.StateRows
 public import Whitefoot.StateSourceCode
 public import Whitefoot.TypeProof.Segments

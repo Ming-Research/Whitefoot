@@ -648,6 +648,53 @@ theorem contra_grows (fs : List Rel) (F : Term) {c d : Int} (hcd : c ≤ d)
       show (c + 1) + (Der.Affine.scale (-1) a).const ≤ (d + 1) + (Der.Affine.scale (-1) a).const
       omega
 
+/-- Two adjacent answers specify a monotone test everywhere. In particular
+the same halving search, even with too little fuel, can use a comparison. -/
+theorem threshold_test {test : Int → Bool} (hm : ∀ c d, c ≤ d → test c = true → test d = true)
+    (k : Int) (before : test (k - 1) = false) (atK : test k = true) :
+    test = fun x => decide (k ≤ x) := by
+  funext x
+  by_cases le : k ≤ x
+  · rw [hm k x le atK, decide_eq_true le]
+  · rw [decide_eq_false le]
+    cases hx : test x with
+    | false => rfl
+    | true => rw [hm x (k - 1) (by omega) hx] at before; cases before
+
+/-- The type bound itself and zero often give the exact upper bound at a
+join. Test the neighbouring integer too. If neither pair decides the
+threshold, keep the original search. -/
+def searchNear (test : Int → Bool) (a b : Int) : Option Int :=
+  if b - a ≤ 4 then search test 1024 a b
+  else if !test (b - 1) && test b then search (fun x => decide (b ≤ x)) 1024 a b
+  else if a < 0 ∧ 0 < b ∧ test 0 = true ∧ test (-1) = false then
+    search (fun x => decide (0 ≤ x)) 1024 a b
+  else search test 1024 a b
+
+theorem searchNear_eq {test : Int → Bool} (hm : ∀ c d, c ≤ d → test c = true → test d = true)
+    (a b : Int) : search test 1024 a b = searchNear test a b := by
+  unfold searchNear
+  split
+  · rfl
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    rw [threshold_test hm b h.1 h.2]
+  split
+  · rename_i h
+    rw [threshold_test hm 0 h.2.2.2 h.2.2.1]
+  · rfl
+
+def supNear (rs : RelSetting) : List Rel → Term → Option Int :=
+  supWith rs fun fs F => searchNear (fun c => contra rs (atLeastNext F c :: fs))
+
+@[csimp] theorem sup_eq_near : @sup = @supNear := by
+  funext rs
+  unfold sup supNear
+  apply congrArg (supWith rs)
+  funext fs F a b
+  exact searchNear_eq (fun _ _ h => contra_grows fs F h) a b
+
 theorem search_spec {test : Int → Bool} (hm : ∀ c d, c ≤ d → test c = true → test d = true) :
     ∀ (n : Nat) (a b c : Int), test a = false → test b = true → a < b → search test n a b = some c →
       test c = true ∧ ∀ d, d < c → test d = false
@@ -672,7 +719,7 @@ theorem search_spec {test : Int → Bool} (hm : ∀ c d, c ≤ d → test c = tr
 theorem sup_parts {fs : List Rel} {F : Term} {c : Int} (h : sup σ fs F = some c) :
     ((leaves F).all fun t => (tableOf σ (membersOf fs)).ints.any (·.beq t)) = true ∧
       contra σ (atLeastNext F c :: fs) = true ∧ ∀ d, d < c → contra σ (atLeastNext F d :: fs) = false := by
-  unfold sup at h
+  unfold sup supWith at h
   cases hF : Term.lin σ F with
   | none => rw [hF] at h; cases h
   | some l =>
