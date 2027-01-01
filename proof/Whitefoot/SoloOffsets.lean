@@ -70,6 +70,7 @@ theorem delivered {w : Machine SourcePt} (step : stepBy c env.solo u y = some w)
     have run := ran
     change execRow ({ st with steps := st.steps + 1 } : Strand SourcePt).reach
       (Code.rowAt c g.point g.act) u.store [] = _ at run
+    simp only [frames, mode, pending, active] at run
     simp only [run, applyControl, Bool.false_eq_true, ↓reduceIte, Strands.noteClaims_counts,
       StepWalk.counts_emit] at raw
     split at raw
@@ -78,6 +79,7 @@ theorem delivered {w : Machine SourcePt} (step : stepBy c env.solo u y = some w)
       split at raw
       · rename_i bound wrote
         cases raw
+        simp only [ended, mode, pending, active]
         exact ⟨changed, bound, pairs, wrote, rfl⟩
       · cases raw
   · cases step
