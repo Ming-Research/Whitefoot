@@ -791,7 +791,8 @@ def joinTargets {σ : StateSetting} (e0 : SourcePt) (chains : List (EdgeChain σ
 The operand walks can then form references without changing the root set.
 The symbolic setting must resolve the same declaration. -/
 def bodyConstants (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) : List (Act σ) :=
-  (usedConstantNames σ prm src f.body).map fun x => .constant ("body constant " ++ x) x
+  let statements := (fnPositions f).filterMap fun q => (stmtAt f.body q).map Tree.stmt
+  (usedConstantNames σ prm src statements).map fun x => .constant ("body constant " ++ x) x
 
 theorem bodyConstants_no_leave (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (z : String) :
     Act.leave z ∉ bodyConstants σ prm src f := by

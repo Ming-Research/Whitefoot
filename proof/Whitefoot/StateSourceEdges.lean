@@ -317,7 +317,12 @@ def heldAtTransfer {σ : StateSetting} (f : SourceFn) (pos : SPos) : List (Act �
 /-- Resolved declarations used in a body, in installation order. Keep only
 names known both to the machine and to the symbolic setting. -/
 def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (trees : List Tree) : List String :=
-  let used := (trees.flatMap Tree.tokens).map (·.text)
+  -- Clause and certificate names are resolved by the relation reader.
+  -- Only an executable place needs a version for the operand walk.
+  let used := trees.flatMap fun t =>
+    (ownNodes true ((t.tokens.length + 1) * 128) t).filterMap fun
+      | .node "pbase" [.leaf x] => some x.text
+      | _ => none
   (prm.installed src).filterMap fun (x, _) =>
     if used.contains x && (σ.constant x).isSome then some x else none
 
