@@ -19,8 +19,9 @@ the first (`RowApartOn`, `RowRangesApartOn`) can be written (`LiesOn.away`).
 The words of a layout are not in question here: `word_away` (`AwayMidRow.lean`)
 has them.
 
-A window is taken to fit its type only where a step goes through it
-(`FitsAlong`), since a value has holes while a statement runs.
+A window is taken to fit its type only where a step goes through it (`AlongTo`), since
+a value has holes while a statement runs, and a path is followed no further than a
+place it stops at, as one written since.
 -/
 
 @[expose] public section
@@ -80,11 +81,28 @@ layout of a window the path passes. -/
 def FoundOn (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
   Lies tc val st x ts y.prefixOnly z ∨ y.descriptor = true ∧ WordOn tc val st x ts y z
 
+/-- The path comes to a place of `stop` at or above `z`. -/
+def Stopped (stop : Place → Prop) (x : Sel) (ts : List (StepR T)) (z : Place) : Prop :=
+  ∃ k c, HeldWalk tc val st (!(ts.drop k).isEmpty) x (ts.take k) (.one c) ∧ stop c ∧ c.covers z = true
+
+/-- The part `y` is found on the path (`FoundOn`), or at or below a place of `stop` the
+path comes to. -/
+def FoundTo (stop : Place → Prop) (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
+  FoundOn tc val st x ts y z ∨ Stopped tc val st stop x ts z
+
+/-- `P` holds of each place the path comes to and of the step it takes there. The path is
+followed in each of the slots it goes on in, and as far as the values hold the variants
+it is taken of, and no further than a place of `stop`. -/
+def AlongTo (stop : Place → Prop) (P : Place → StepR T → Prop) : Sel → List (StepR T) → Prop
+  | _, [] => True
+  | x, r :: ts => (∃ c, x = .one c ∧ stop c) ∨ ((∀ c, x = .one c → P c r) ∧
+      (tagHeld st x r → ∀ y, StepNow tc val st (!ts.isEmpty) x r y → AlongTo stop P y ts))
+
 end Lies
 
 section Walk
 
-variable {tc : TypeCells T} {val : Valuation} {st : Store} {Fit : T → Owned → Prop}
+variable {tc : TypeCells T} {val : Valuation} {st : Store} {Fit : T → Owned → Prop} {stop : Place → Prop}
   {idx : String → Option Int}
 
 theorem _root_.Kernel.StandsFrom.cons [DecidableEq T] {x x' y : Sel} {s : StepR T} {ts : List (StepR T)}
@@ -137,26 +155,23 @@ theorem FoundOn.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : Obser
     | nil => cases hr
     | cons => exact Bool.true_or _
 
-theorem FoundOn.walk {ts : List (StepR T)} {y : ObservedPart} {z : Place} {x' : Sel} : ∀ {rs : List (StepR T)} {x : Sel},
-    HeldWalk tc val st (!ts.isEmpty) x rs x' → FoundOn tc val st x' ts y z → FoundOn tc val st x (rs ++ ts) y z
+theorem FoundTo.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : ObservedPart}
+    {z : Place} (variant : tagHeld st x s) (hx : StepNow tc val st (!ts.isEmpty) x s x')
+    (h : FoundTo tc val st stop x' ts y z) : FoundTo tc val st stop x (s :: ts) y z := by
+  rcases h with h | ⟨k, c, hc, at_, cov⟩
+  · exact Or.inl (h.cons variant hx)
+  · exact Or.inr ⟨k + 1, c, held_cons variant hx (cut_flag ts k) hc, at_, cov⟩
+
+theorem FoundTo.walk {ts : List (StepR T)} {y : ObservedPart} {z : Place} {x' : Sel} :
+    ∀ {rs : List (StepR T)} {x : Sel}, HeldWalk tc val st (!ts.isEmpty) x rs x' →
+      FoundTo tc val st stop x' ts y z → FoundTo tc val st stop x (rs ++ ts) y z
   | [], x, h, found => by
     have e : x' = x := h
     rw [← e]
     exact found
   | r :: rs, x, ⟨variant, u, hu, h⟩, found => by
     rw [join_flag] at hu
-    exact (FoundOn.walk h found).cons variant hu
-
-theorem fits_walk {ts : List (StepR T)} {x' : Sel} : ∀ {rs : List (StepR T)} {x : Sel},
-    HeldWalk tc val st (!ts.isEmpty) x rs x' → FitsAlong tc val st Fit x (rs ++ ts) → FitsAlong tc val st Fit x' ts
-  | [], x, h, fits => by
-    have e : x' = x := h
-    rw [e]
-    exact fits
-  | r :: rs, x, ⟨variant, u, hu, h⟩, fits => by
-    rw [join_flag] at hu
-    have fits : FitsAlong tc val st Fit x (r :: (rs ++ ts)) := fits
-    exact fits_walk h (fits.2 variant u hu)
+    exact (FoundTo.walk h found).cons variant hu
 
 /-- A step that looks an element or a segment up reads the length for that alone. -/
 theorem looked_up {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : Path} {q : LayoutQuery}
@@ -178,9 +193,9 @@ theorem word_here {t : σ.Ty} (words : WordsBesideSlots σ t) {p : Place} {a : O
     {s : StepR T} {ts : List (StepR T)} (hs : s.baseTy?.isSome = true ∨ ∃ m, s = .measure m) {base wd : Path}
     {q : LayoutQuery} (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true)
     (read : LengthRead tc val x s wd) (hx : x.path = base ++ wd) :
-    ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
+    ∃ r, x.path = base ++ r ∧ FoundTo tc val st stop (.one p) (s :: ts) x (p.below r) := by
   obtain ⟨i, rest, rfl, hi, _⟩ := words a q wd hwd
-  exact ⟨_, hx, Or.inr ⟨hd, 0, p, s, a, i, rest, rfl, rfl, hs, ha, hi, read, rfl⟩⟩
+  exact ⟨_, hx, Or.inl (Or.inr ⟨hd, 0, p, s, a, i, rest, rfl, rfl, hs, ha, hi, read, rfl⟩)⟩
 
 /-- A mark at the value the path starts from. -/
 theorem Lies.here (p : Place) (ts : List (StepR T)) : Lies tc val st (.one p) ts true p :=
@@ -257,7 +272,8 @@ theorem index_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {z : 
 /-- What a selector of slots observes, in the same way. -/
 theorem group_parts {t u : σ.Ty} (he : σ.element t = some u) {a : Owned} {sel : SRowSelection}
     (hs : ∀ lo hi, sel ≠ .interval lo hi) {picks : List (RunPick (Option Int))} {o : ObservationPath} {base : Path}
-    {x : ObservedPart} (hx : x ∈ observePath σ idx (.group sel picks :: o) base t (some a) false) (ht : x.typed = true) :
+    {x : ObservedPart} (hx : x ∈ observePath σ idx (.group sel picks :: o) base t (some a) false)
+    (ht : x.typed = true) :
     (x.descriptor = true ∧ ∃ wd, wd ∈ layoutPaths σ t a (.group idx sel) ∧
         x.lookup = lookupOf σ t a (.group idx sel) wd ∧ x.path = base ++ wd) ∨
       (x.prefixOnly = true ∧ x.path = base) ∨ ∃ ks out, σ.rowSlots t a sel idx = some ks ∧
@@ -303,12 +319,12 @@ def Beside (tc : TypeCells T) (val : Valuation) (x : ObservedPart) (r : StepR T)
 
 theorem Beside.found {x : ObservedPart} {r : StepR T} {q : Path} (h : Beside tc val x r q) {p : Place} {a : Owned}
     (ha : ownedAt st p = some a) (typed : r.baseTy?.isSome = true) (ts : List (StepR T)) :
-    FoundOn tc val st (.one p) (r :: ts) x (p.below q) := by
+    FoundTo tc val st stop (.one p) (r :: ts) x (p.below q) := by
   rcases h with ⟨mark, rfl⟩ | ⟨word, i, rest, rfl, hi, read⟩
-  · refine Or.inl ?_
+  · refine Or.inl (Or.inl ?_)
     rw [mark, below_nil]
     exact Lies.here p _
-  · exact Or.inr ⟨word, 0, p, r, a, i, rest, rfl, rfl, Or.inl typed, ha, hi, read, rfl⟩
+  · exact Or.inl (Or.inr ⟨word, 0, p, r, a, i, rest, rfl, rfl, Or.inl typed, ha, hi, read, rfl⟩)
 
 theorem beside_word {t : σ.Ty} (words : WordsBesideSlots σ t) {a : Owned} {wd : Path} {q : LayoutQuery}
     (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true) {r : StepR T}
@@ -445,7 +461,7 @@ theorem group_found {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gr
       · exact Or.inl (mark hx rfl rfl)
       · obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
         have inside := List.mem_range'_1.1 (pickRun_mem (n := out.2) hpick j hj)
-        rcases index_parts he.element hx with ⟨hd, wd, hq, hl, hp⟩ | ⟨hs, hp⟩ | ⟨k, hk, hx⟩
+        rcases index_parts he.element hx with ⟨hd, wd, hq, hl, hp⟩ | ⟨hs, hp⟩ | ⟨k, hk, hx'⟩
         · exact Or.inl ⟨wd, hp, beside_word he.layout hq hd
             (looked_up he.layout hq hl (.range b l h) (z := (j : Int)) (.inl rfl) ⟨j, rfl, inside.1, by omega⟩)⟩
         · exact Or.inl (mark rfl hs hp)
@@ -454,7 +470,7 @@ theorem group_found {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gr
             have h' : (j : Int) = (i : Int) := hi'
             omega
           subst e
-          rw [slot_at he.toWindowAlike] at hx
+          rw [slot_at he.toWindowAlike] at hx'
           have cut : StepNow tc val st false (.one p) (.range b l h)
               (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
             show (Sel.one p).rangeBelow tc st b (val l) (val h) = _
@@ -476,9 +492,9 @@ theorem group_found {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gr
               · have outN : ¬ val l + m < n := by omega
                 rw [ite_eq_left second]
                 exact (ite_eq_right outN).symm
-              · simp only [if_neg second, Option.map_none, Option.bind_none]
+              · simp only [ite_eq_right second, Option.map_none, Option.bind_none]
           · rw [owned_below ha]
-            exact hx
+            exact hx'
   | @page y b s plain hy he =>
     have fit := fit b rfl
     obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
@@ -552,9 +568,11 @@ theorem narrowed {picks rest : List (RunPick (Option Int))} {rs : List (StepR T)
     {b : RunBase} (keyed : b.keyed = false) {P : Nat → Option Place} {out : List Nat × Option Nat} :
     ∀ {ks : List Nat} {es : List Place}, pickRun picks ks = some out → Tracks ks es P →
       ∃ ks' es', pickRun rest ks' = some out ∧ Tracks ks' es' P ∧
-        ∀ more, HeldWalk tc val st more (.elems b es) rs (.elems b es') := by
+        (∀ more, HeldWalk tc val st more (.elems b es) rs (.elems b es')) ∧
+        ∀ (P : Place → StepR T → Prop) (ts : List (StepR T)), AlongTo tc val st stop P (.elems b es) (rs ++ ts) →
+          AlongTo tc val st stop P (.elems b es') ts := by
   induction n with
-  | nil picks => exact fun {ks es} h track => ⟨ks, es, h, track, fun _ => rfl⟩
+  | nil picks => exact fun {ks es} h track => ⟨ks, es, h, track, fun _ => rfl, fun _ _ along => along⟩
   | @within lo hi c l h picks rest rs hl hh _ ih =>
     intro ks es picked track
     subst hl
@@ -570,17 +588,24 @@ theorem narrowed {picks rest : List (RunPick (Option Int))} {rs : List (StepR T)
       intro i
       rw [List.getElem?_take, List.getElem?_take, List.getElem?_drop, List.getElem?_drop]
       by_cases inside : i < val h - val l
-      · simp only [if_pos inside]
+      · simp only [ite_eq_left inside]
         exact track _
-      · simp only [if_neg inside, Option.bind_none]
-    obtain ⟨ks', es', left, kept, walk⟩ := ih picked track'
-    refine ⟨ks', es', left, kept, fun more => ⟨trivial, _, ?_, walk more⟩⟩
-    show (if b.keyed = true then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) = some _
-    rw [keyed]
-    rfl
+      · simp only [ite_eq_right inside, Option.bind_none]
+    obtain ⟨ks', es', left, kept, walk, next⟩ := ih picked track'
+    have step : ∀ more, StepNow tc val st more (.elems b es) (.range c l h)
+        (.elems b ((es.drop (val l)).take (val h - val l))) := by
+      intro more
+      show (if b.keyed = true then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) = some _
+      rw [keyed]
+      rfl
+    refine ⟨ks', es', left, kept, fun more => ⟨trivial, _, step _, walk more⟩, fun P ts along => ?_⟩
+    rcases along with ⟨c, e, _⟩ | along
+    · cases e
+    · exact next P ts (along.2 trivial _ (step _))
 
 /-- An element the picks leave is one of the elements the path selects. -/
-theorem tracked {ks : List Nat} {es : List Place} {P : Nat → Option Place} (track : Tracks ks es P) {k : Nat} {e : Place}
+theorem tracked {ks : List Nat} {es : List Place} {P : Nat → Option Place} (track : Tracks ks es P) {k : Nat}
+    {e : Place}
     (hk : k ∈ ks) (at_ : P k = some e) : e ∈ es := by
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hk
   refine List.mem_of_getElem? (i := i) ?_
@@ -614,28 +639,40 @@ theorem group_base {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gro
   cases seen <;> exact ⟨rfl, fun _ => trivial⟩
 
 /-- Each part a state observes of the value at `p` is where chapter 9's path from `p`
-goes, or a word of a window the path passes (`FoundOn`). -/
-theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
-    ∀ {p : Place} {base : Path}, FitsAlong tc val st Fit (.one p) ts →
+goes, or a word of a window the path passes, or below a place the path stops at
+(`FoundTo`). -/
+theorem seen_found {Keeps : Place → StepR T → Prop}
+    (has : ∀ c r b a, Keeps c r → r.baseTy? = some b → ownedAt st c = some a → Fit b a)
+    {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
+    ∀ {p : Place} {base : Path}, AlongTo tc val st stop Keeps (.one p) ts →
       ∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.typed = true →
-        ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) ts x (p.below r) := by
+        ∃ r, x.path = base ++ r ∧ FoundTo tc val st stop (.one p) ts x (p.below r) := by
   have mark : ∀ {x y : ObservedPart} {p : Place} {base : Path} (ts : List (StepR T)), x = y → y.prefixOnly = true →
-      y.path = base → ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) ts x (p.below r) := by
+      y.path = base → ∃ r, x.path = base ++ r ∧ FoundTo tc val st stop (.one p) ts x (p.below r) := by
     intro x y p base ts e hs hp
     rw [e]
     refine ⟨[], by rw [hp, List.append_nil], ?_⟩
-    unfold FoundOn
+    unfold FoundTo FoundOn
     rw [hs, below_nil]
-    exact Or.inl (Lies.here p ts)
+    exact Or.inl (Or.inl (Lies.here p ts))
+  have halt : ∀ {t : σ.Ty} {o : ObservationPath} {x : ObservedPart} {p : Place} {base : Path} {ts : List (StepR T)},
+      (∃ c, Sel.one p = .one c ∧ stop c) → x ∈ observePath σ idx o base t (ownedAt st p) false →
+      ∃ r, x.path = base ++ r ∧ FoundTo tc val st stop (.one p) ts x (p.below r) := by
+    intro t o x p base ts ⟨c, e, at_⟩ hx
+    cases e
+    obtain ⟨r, hr⟩ := observe_prefix idx o base t _ x hx
+    exact ⟨r, hr.symm, Or.inr ⟨0, p, rfl, at_, ov_covers_below p r⟩⟩
   have part : ∀ (p : Place) (i : Nat), ownedAt st (p.below [i]) = (ownedAt st p).bind fun a => a.at? [i] :=
     fun p i => ownedAt_suffix st p [i]
   induction alike with
   | cut t o =>
     intro p base _ x hx _
     obtain ⟨r, hr⟩ := observe_prefix idx o base t _ x hx
-    exact ⟨r, hr.symm, Or.inl (Or.inr ⟨.one p, rfl, p, List.mem_singleton.2 rfl, ov_covers_below p r⟩)⟩
+    exact ⟨r, hr.symm, Or.inl (Or.inl (Or.inr ⟨.one p, rfl, p, List.mem_singleton.2 rfl, ov_covers_below p r⟩))⟩
   | @field t u f i o ts hf _ ih =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     rw [observe_field idx f o base t u i _ hf] at hx
     split at hx
     · rw [← part p i] at hx
@@ -645,6 +682,8 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     · exact mark _ (List.mem_singleton.1 hx) rfl rfl
   | @payload t u vn f vs v i o ts hv named hf _ ih =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     rw [observe_payload idx vn f o base t u i vs _ hv hf] at hx
     rcases List.mem_cons.1 hx with hx | hx
     · exact mark _ hx rfl rfl
@@ -661,12 +700,14 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       · cases hx
   | @index t u b s z o ts plain named he _ ih =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     cases ha : ownedAt st p with
     | none =>
       rw [ha, observe_index_none, List.mem_singleton] at hx
       exact mark _ hx rfl rfl
     | some a =>
-      have fit := fits.1 p b a rfl rfl ha
+      have fit := has p _ b a (fits.1 p rfl) rfl ha
       obtain ⟨n, h, c, wn, wh, wc, le⟩ := he.words a fit
       have hdesc := described ha wn wh wc
       rw [ha, observe_index idx _ o base t u a he.element] at hx
@@ -731,10 +772,12 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         obtain ⟨a, _, ha⟩ := Option.bind_eq_some_iff.1 hp
         rw [hp, hm a q ha] at e
         exact ⟨[k], congrArg ObservedPart.path e,
-          Or.inl (Lies.last (y := .one (p.below [k])) trivial rfl (List.mem_singleton.2 rfl)
-            (ov_covers_refl _))⟩
+          Or.inl (Or.inl (Lies.last (y := .one (p.below [k])) trivial rfl (List.mem_singleton.2 rfl)
+            (ov_covers_refl _)))⟩
   | @group t u sel r picks rest rs o seen front narrows =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     obtain ⟨typed, variant⟩ := group_base (st := st) seen
     cases ha : ownedAt st p with
     | none =>
@@ -742,14 +785,15 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       exact mark _ hx rfl rfl
     | some a =>
       rw [ha] at hx
-      rcases group_found seen ha (fun b hb => fits.1 p b a rfl hb ha) hx ht with
+      rcases group_found seen ha (fun b hb => has p _ b a (fits.1 p rfl) hb ha) hx ht with
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, beside.found ha typed rs⟩
-      · obtain ⟨ks', es', left, kept, walk⟩ := narrowed (tc := tc) (st := st) narrows (b := p.run) rfl picked track
+      · obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
+   (b := p.run) rfl picked track
         obtain ⟨r', hr⟩ := observe_prefix idx o _ _ _ x hx
         have mem := tracked kept (pickRun_mem (n := out.2) left k hk) at_
-        refine ⟨q ++ r', by rw [← hr, List.append_assoc], Or.inl (Or.inr ⟨.elems p.run es',
-          held_cons (variant p) (now_ordered (m := false) ?_ step) rfl (walk false), _, mem, ?_⟩)⟩
+        refine ⟨q ++ r', by rw [← hr, List.append_assoc], Or.inl (Or.inl (Or.inr ⟨.elems p.run es',
+          held_cons (variant p) (now_ordered (m := false) ?_ step) rfl (walk false), _, mem, ?_⟩))⟩
         · rcases front with front | front
           · exact Or.inl front
           · rw [front]
@@ -758,6 +802,8 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
           exact ov_covers_below _ _
   | @picked t u sel r picks rs o b s z ts seen front narrows named _ ih =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     obtain ⟨typed, variant⟩ := group_base (st := st) seen
     cases ha : ownedAt st p with
     | none =>
@@ -765,20 +811,25 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       exact mark _ hx rfl rfl
     | some a =>
       rw [ha] at hx
-      rcases group_found seen ha (fun b hb => fits.1 p b a rfl hb ha) hx ht with
+      rcases group_found seen ha (fun b hb => has p _ b a (fits.1 p rfl) hb ha) hx ht with
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, beside.found ha typed _⟩
-      · obtain ⟨ks', es', left, kept, walk⟩ := narrowed (tc := tc) (st := st) narrows (b := p.run) rfl picked track
+      · obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
+   (b := p.run) rfl picked track
         have at_ := pick_one kept left hk at_ named
         have step := fun more => now_ordered (m' := more) (Or.inl front) step
-        have here := fits_walk (walk _) (fits.2 (variant p) _ (step _))
+        have here := next Keeps _ (fits.2 (variant p) _ (step _))
+        rcases here with ⟨_, e, _⟩ | here
+        · cases e
         obtain ⟨r', hr, held⟩ := ih (here.2 trivial _ (step_element at_)) x hx ht
         rw [below_twice] at held
         exact ⟨q ++ r', by rw [hr, List.append_assoc],
-          ((FoundOn.cons (x := .elems p.run es') (s := .index b s) trivial (step_element at_) held).walk (walk _)).cons
+          ((FoundTo.cons (x := .elems p.run es') (s := .index b s) trivial (step_element at_) held).walk (walk _)).cons
             (variant p) (step _)⟩
   | @counted t u sel r picks rest rs o ts seen narrows =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     obtain ⟨typed, variant⟩ := group_base (st := st) seen
     cases ha : ownedAt st p with
     | none =>
@@ -786,15 +837,18 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       exact mark _ hx rfl rfl
     | some a =>
       rw [ha] at hx
-      rcases group_found seen ha (fun b hb => fits.1 p b a rfl hb ha) hx ht with
+      rcases group_found seen ha (fun b hb => has p _ b a (fits.1 p rfl) hb ha) hx ht with
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, beside.found ha typed _⟩
-      · obtain ⟨ks', es', left, _, _⟩ := narrowed (tc := tc) (st := st) narrows (b := p.run) rfl picked track
+      · obtain ⟨ks', es', left, _, _, _⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows (b := p.run) rfl
+          picked track
         have left : some (([] : List Nat), some ks'.length) = some out := left
         rw [← Option.some.inj left] at hk
         cases hk
   | @each t u b w w' o ts plain he one either more _ ih =>
     intro p base fits x hx ht
+    rcases fits with stopped | fits
+    · exact halt stopped hx
     have flag : (!ts.isEmpty) = true := by
       cases ts with
       | nil => exact absurd rfl more
@@ -806,7 +860,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     | some a =>
       rw [ha] at hx
       have seen : GroupSeen σ tc Fit idx val t u (.window (partWord w')) (.part b w') := .window plain he
-      rcases group_found seen ha (fun c hb => fits.1 p c a rfl hb ha) hx ht with
+      rcases group_found seen ha (fun c hb => has p _ c a (fits.1 p rfl) hb ha) hx ht with
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, (beside.part (c := b) (w := w)).found ha rfl ts⟩
       · have mem := tracked track (pickRun_mem (n := out.2) picked k hk) at_
@@ -846,11 +900,13 @@ theorem run_index {t u : σ.Ty} (he : σ.element t = some u) {es : List Place} {
 
 /-- `seen_found` through a reference to a range: the parts that lie in a place,
 as a mark of the range itself does not. -/
-theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
+theorem run_found {Keeps : Place → StepR T → Prop}
+    (has : ∀ c r b a, Keeps c r → r.baseTy? = some b → ownedAt st c = some a → Fit b a)
+    {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : RunSeen σ tc Fit idx val t o ts)
     {b : RunBase} {es ks : List Place} (ranged : ∀ c l h rest, ts = .range c l h :: rest → b.keyed = false)
-    (fits : FitsAlong tc val st Fit (.elems b es) ts) :
+    (fits : AlongTo tc val st stop Keeps (.elems b es) ts) :
     ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.typed = true →
-      ∀ z, physicalObservation (.range b es ks) x = some z → FoundOn tc val st (.elems b es) ts x z := by
+      ∀ z, physicalObservation (.range b es ks) x = some z → FoundTo tc val st stop (.elems b es) ts x z := by
   have at_none : ∀ {x : ObservedPart} {z : Place}, x.path = [] → physicalObservation (.range b es ks) x = some z →
       False := by
     intro x z hp hz
@@ -903,8 +959,8 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
       rfl
     · rw [List.getElem?_take, List.getElem?_drop, range_at]
       by_cases inside : i < val h - val l
-      · simp only [if_pos inside, Option.bind_some]
-      · simp only [if_neg inside, Option.bind_none]
+      · simp only [ite_eq_left inside, Option.bind_some]
+      · simp only [ite_eq_right inside, Option.bind_none]
   cases alike with
   | cut =>
     cases hp : x.path with
@@ -919,41 +975,49 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
         cases hz'
       | some e =>
         rw [placed hp he hz]
-        exact Or.inl (Or.inr ⟨.elems b es, rfl, e, List.mem_of_getElem? he, ov_covers_below e r⟩)
+        exact Or.inl (Or.inl (Or.inr ⟨.elems b es, rfl, e, List.mem_of_getElem? he, ov_covers_below e r⟩))
   | measure m o ts =>
     rw [step_length, List.mem_singleton] at hx
     rw [hx] at hz
     exact absurd hz (at_none rfl)
   | @index u c s z' o ts he named rest =>
+    rcases fits with ⟨_, e, _⟩ | fits
+    · cases e
     rcases run_index he hx with hp | ⟨j, e, hj, hej, hx⟩
     · exact absurd hz (at_none hp)
     · have e : val s = j := named j hj
       subst e
-      obtain ⟨r, hr, held⟩ := seen_found rest (fits.2 trivial _ (step_element hej)) x hx ht
+      obtain ⟨r, hr, held⟩ := seen_found has rest (fits.2 trivial _ (step_element hej)) x hx ht
       rw [placed hr hej hz]
       exact held.cons trivial (step_element hej)
   | @group u lo hi c l h picks rest rs o he hl hh narrows =>
     obtain ⟨out, k, e, picked, hk, at_, hx⟩ := between he hl hh hx
     obtain ⟨step, track⟩ := front (c := c) (l := l) (h := h) (ranged c l h rs rfl)
-    obtain ⟨ks', es', left, kept, walk⟩ := narrowed (tc := tc) (st := st) narrows (ranged c l h rs rfl) picked track
+    obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
+      (ranged c l h rs rfl) picked track
     obtain ⟨r, hr⟩ := observe_prefix idx o _ _ _ x hx
     rw [placed hr.symm at_ hz]
-    exact Or.inl (Or.inr ⟨_, held_cons trivial (step _) rfl (walk false), e,
-      tracked kept (pickRun_mem (n := out.2) left k hk) at_, ov_covers_below e r⟩)
+    exact Or.inl (Or.inl (Or.inr ⟨_, held_cons trivial (step _) rfl (walk false), e,
+      tracked kept (pickRun_mem (n := out.2) left k hk) at_, ov_covers_below e r⟩))
   | @picked u lo hi c c' l h s z' picks rs ts o he hl hh narrows named rest =>
+    rcases fits with ⟨_, e, _⟩ | fits
+    · cases e
     obtain ⟨out, k, e, picked, hk, at_, hx⟩ := between he hl hh hx
     obtain ⟨step, track⟩ := front (c := c) (l := l) (h := h) (ranged c l h _ rfl)
-    obtain ⟨ks', es', left, kept, walk⟩ := narrowed (tc := tc) (st := st) narrows (ranged c l h _ rfl) picked track
+    obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
+      (ranged c l h _ rfl) picked track
     have one := pick_one kept left hk at_ named
-    have here := fits_walk (walk _) (fits.2 trivial _ (step _))
-    obtain ⟨r, hr, held⟩ := seen_found rest (here.2 trivial _ (step_element one)) x hx ht
+    rcases next Keeps _ (fits.2 trivial _ (step _)) with ⟨_, e, _⟩ | here
+    · cases e
+    obtain ⟨r, hr, held⟩ := seen_found has rest (here.2 trivial _ (step_element one)) x hx ht
     rw [placed hr at_ hz]
-    exact ((FoundOn.cons (x := .elems b es') (s := .index c' s) trivial (step_element one) held).walk (walk _)).cons
+    exact ((FoundTo.cons (x := .elems b es') (s := .index c' s) trivial (step_element one) held).walk (walk _)).cons
       trivial (step _)
   | @counted u lo hi c l h picks rest rs o ts he hl hh narrows =>
     obtain ⟨out, k, e, picked, hk, at_, hx⟩ := between he hl hh hx
     obtain ⟨step, track⟩ := front (c := c) (l := l) (h := h) (ranged c l h _ rfl)
-    obtain ⟨ks', es', left, _, _⟩ := narrowed (tc := tc) (st := st) narrows (ranged c l h _ rfl) picked track
+    obtain ⟨ks', es', left, _, _, _⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
+      (ranged c l h _ rfl) picked track
     have left : some (([] : List Nat), some ks'.length) = some out := left
     rw [← Option.some.inj left] at hk
     cases hk

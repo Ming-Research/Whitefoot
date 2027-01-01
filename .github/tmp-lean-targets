@@ -1,7 +1,12 @@
-+Whitefoot.CallProof.PresentApart
-+Whitefoot.StateProof.PlacesSeen
-+Whitefoot.ReadProgram.Calls
++Whitefoot.StateProof.TypedPath
++Whitefoot.StateProof.Header.Descriptor
++Whitefoot.CallRuns
 +Whitefoot.DescribeProof.RowTargets
++Whitefoot.DescribeProof.OwnWriteTyped
++Whitefoot.DescribeProof.SavedPlaces.Slots
++Whitefoot.DescribeStatements.SuppliedOperands
++Whitefoot.ReadProgram.Calls
++Fixtures.LinkedRegions
 +Fixtures.StateCounterexamples
 +Fixtures.ProgramCalls
 +Fixtures.RunLengthOperands

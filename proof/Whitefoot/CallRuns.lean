@@ -43,7 +43,8 @@ structure CallPathsRead [DecidableEq T] [TypeSys T] [ContractReads K] (bodies : 
 /-- A `writes` entry of the row of `A`'s function stands in machine `m`, where `A`
 runs a row, and leads there to a place over `d`: each step is within its bounds
 and of the variant its value holds, and a range at the end takes the elements
-the window has (`SelectsNow`). `last` and `next` are read as a call reaches them.
+the window has (`HeldWalk`). `last` and `next` are read as a call reaches them, in
+each slot they may be while it runs.
 `RowCovers` asks no bound, so there an index past the window's length selects a
 free slot [EFF-2, WIN-1]. -/
 def StandsUnderRow [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -52,8 +53,7 @@ def StandsUnderRow [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c :
     ∃ e ∈ f.boundary.row, e.cat = .writes ∧ ∃ ts,
       (r.states fn i).resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩) ∧
       ∃ x, rootSel m.store A (.refParam e.root) = some x ∧
-        VariantsHeld (r.states fn i).tc (r.val m fr) m.store x (stepsDuringCall ts) ∧
-        ∃ y, StateProof.PlacesSeen.SelectsNow (r.states fn i).tc (r.val m fr) m.store x (stepsDuringCall ts) y ∧
+        ∃ y, HeldWalk (r.states fn i).tc (r.val m fr) m.store false x (stepsDuringCall ts) y ∧
           ∃ p ∈ y.places, p.covers d = true
 
 /-- A write made for activation `A` at a place it was passed, which the row of its

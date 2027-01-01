@@ -10,7 +10,7 @@ public import Whitefoot.StateProof.MidRow
 Chapter 7 types each place a reference selects and each place a row writes, by
 its address (`RowEdit.addressTy`), and the values of the machine's store fit
 those types. This file follows a typed path of an observation through the store
-part of the way along the row (`cut_along`). As long as no written place covers
+part of the way along the row (`along_typed`). As long as no written place covers
 where the path has come to, its windows have the words they had, and their
 shape. Where one does, all the path goes on to lies below that place. So each
 part a state observes there lies on the path in the machine's own store, below
@@ -263,7 +263,8 @@ theorem comes_field (w : Wrote tc rt s D t) {c : Place} {b u : T} {i : Nat}
     cases leaf
 
 theorem comes_payload (w : Wrote tc rt s D t) {c : Place} {b u : T} {v i : Nat} {fs : List T}
-    (plain : (tc.primitive b || tc.handle b) = false) (elem : tc.elem b = none) (variant : (tc.variants b)[v]? = some fs)
+    (plain : (tc.primitive b || tc.handle b) = false) (elem : tc.elem b = none)
+    (variant : (tc.variants b)[v]? = some fs)
     (field : fs[i]? = some u) (free : Clear D c) (tagged : ∃ a, ownedAt t c = some a ∧ a.tag? = some v)
     (comes : Comes tc rt s t c b) : Comes tc rt s t (c.below [i]) u := by
   obtain ⟨a, ha, tag⟩ := tagged
@@ -320,415 +321,370 @@ theorem head_of (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
   · rw [plain] at leaf
     cases leaf
 
-/-- What `cut_along` finds of a path: the windows it passes keep their words and
-their shape up to its end, or up to a place below a written one. -/
-def CutAt (tc : TypeCells T) (val : Valuation) (s t : Store) (D : List Place) (x : Sel) (ts : List (StepR T)) : Prop :=
-  ∃ k, FitsAlong tc val t (Shaped tc) x (ts.take k) ∧ KeepsAlong tc val t (SameHead tc s t) x (ts.take k) ∧
-    (ts.take k = ts ∨ ∀ y, VariantsHeld tc val t x (ts.take k) → walkFrom tc val t (some x) (ts.take k) = some y →
-      ∃ c, y = .one c ∧ ∃ d ∈ D, d.covers c = true)
+/-- What a path that `Wrote` leaves standing has at a place where the next step is `r`,
+if that step reads words of the layout there: the place has come to a type with slots, and
+no written place covers it. A step that counts slots there is taken from that type, and
+the window has the words it had, and its shape. -/
+def WindowKept (tc : TypeCells T) (rt : Root → Option T) (s t : Store) (D : List Place) (c : Place) (r : StepR T) :
+    Prop :=
+  (r.baseTy?.isSome = true ∨ ∃ m, r = .measure m) → ∃ b e, tc.elem b = some e ∧
+    (tc.primitive b || tc.handle b) = false ∧ Comes tc rt s t c b ∧ Clear D c ∧
+    ∀ b', r.baseTy? = some b' → b' = b ∧ SameHead tc s t c ∧ ∀ a, ownedAt t c = some a → Shaped tc b a
 
-/-- One step before a path that `CutAt` holds of. -/
-theorem CutAt.cons {x : Sel} {r : StepR T} {ts : List (StepR T)}
-    (fits : ∀ q b a, x = .one q → r.baseTy? = some b → ownedAt t q = some a → Shaped tc b a)
-    (heads : ∀ c, x = .one c → r.baseTy?.isSome = true → SameHead tc s t c)
-    (next : tagHeld t x r → ∀ y, selStep tc val t x r = some y → CutAt tc val s t D y ts) :
-    CutAt tc val s t D x (r :: ts) := by
-  by_cases go : tagHeld t x r ∧ ∃ y, selStep tc val t x r = some y
-  · obtain ⟨vh, y, hy⟩ := go
-    obtain ⟨k, f, h, ends⟩ := next vh y hy
-    refine ⟨k + 1, ⟨fits, fun _ y' hy' => ?_⟩, ⟨heads, fun _ y' hy' => ?_⟩, ?_⟩
-    · rw [hy] at hy'
-      cases hy'
-      exact f
-    · rw [hy] at hy'
-      cases hy'
-      exact h
-    · rcases ends with whole | cut
-      · exact Or.inl (congrArg (r :: ·) whole)
-      · refine Or.inr fun z vs hz => cut z (vs.2 y hy) ?_
-        have hz : walkFrom tc val t (selStep tc val t x r) (ts.take k) = some z := hz
-        rw [hy] at hz
-        exact hz
-  · refine ⟨ts.length + 1, ⟨fits, fun vh y hy => absurd ⟨vh, y, hy⟩ go⟩, ⟨heads, fun vh y hy => absurd ⟨vh, y, hy⟩ go⟩,
-      Or.inl (congrArg (r :: ·) List.take_length)⟩
+theorem WindowKept.shaped {c : Place} {r : StepR T} {b : T} {a : Owned} (h : WindowKept tc rt s t D c r)
+    (hb : r.baseTy? = some b) (ha : ownedAt t c = some a) : Shaped tc b a := by
+  obtain ⟨_, _, _, _, _, _, window⟩ := h (Or.inl (by rw [hb]; rfl))
+  obtain ⟨rfl, _, shape⟩ := window b hb
+  exact shape a ha
+
+theorem WindowKept.head {c : Place} {r : StepR T} (h : WindowKept tc rt s t D c r)
+    (base : r.baseTy?.isSome = true) : SameHead tc s t c := by
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 base
+  obtain ⟨_, _, _, _, _, _, window⟩ := h (Or.inl base)
+  exact (window b hb).2.1
+
+theorem formed_sel {st : Store} {x y : Sel} {r : StepR T} (h : formationStep tc val st x r = some y) :
+    selStep tc val st x r = some y := by
+  unfold formationStep at h
+  split at h
+  · exact h
+  · cases h
+
+/-- What a part of a window selects are slots of it. -/
+theorem part_slots {st : Store} {c : Place} {b : T} {w : WinPart} {z : Sel}
+    (h : formationStep tc val st (.one c) (.part b w) = some z) :
+    ∃ es, z = .elems c.run es ∧ ∀ e ∈ es, ∃ j, e = c.below (Layout.slotPath j) := by
+  obtain ⟨⟨n, h, m⟩, _, rfl⟩ := Option.map_eq_some_iff.1 (show (descriptor st c).map (fun (n, h, m) =>
+    Sel.elems c.run (slotPlaces (tc.subscript b) c h m (partOffsets w n m))) = some z from formed_sel h)
+  refine ⟨_, rfl, fun e he => ?_⟩
+  obtain ⟨j, _, rfl⟩ := List.mem_map.1 he
+  exact ⟨_, rfl⟩
+
+/-- A step that gives an ordered run from one place selects slots of it. -/
+theorem run_of_step {st : Store} {c : Place} {b : T} {r : StepR T} {more : Bool} {y : Sel} (base : r.baseTy? = some b)
+    (ordered : r.ordered = true) (h : StepNow tc val st more (.one c) r y) :
+    ∃ es, y = .elems c.run es ∧ ∀ e ∈ es, ∃ j, e = c.below (Layout.slotPath j) := by
+  have slots : ∀ {sub : Subscript} {h m : Nat} {offs : List Nat}, ∀ e ∈ slotPlaces sub c h m offs,
+      ∃ j, e = c.below (Layout.slotPath j) := by
+    intro sub h m offs e he
+    obtain ⟨j, _, rfl⟩ := List.mem_map.1 he
+    exact ⟨_, rfl⟩
+  cases r with
+  | range t lo hi =>
+    obtain ⟨⟨n, h', m⟩, _, h⟩ := Option.bind_eq_some_iff.1 (show (descriptor st c).bind (fun (n, h, m) =>
+      if !tc.segmented t && decide (n ≤ m) then
+        some (Sel.elems c.run (slotPlaces (tc.subscript t) c h m (offsets (val lo) (min (val hi) n))))
+      else none) = some y from h)
+    have h : (if (!tc.segmented t && decide (n ≤ m)) = true then
+        some (Sel.elems c.run (slotPlaces (tc.subscript t) c h' m (offsets (val lo) (min (val hi) n))))
+      else none) = some y := h
+    split at h
+    · cases h
+      exact ⟨_, rfl, slots⟩
+    · cases h
+  | part t w =>
+    have one : w.oneSlot = false := by simpa [StepR.ordered] using ordered
+    have h : if (more && w.oneSlot) = true then
+        ∃ z, formationStep tc val st (.one c) (.part t w.duringCall) = some z ∧ ∃ e ∈ z.places, y = .one e
+      else formationStep tc val st (.one c) (.part t w) = some y := h
+    rw [one, Bool.and_false, ite_eq_right Bool.false_ne_true] at h
+    exact part_slots h
+  | page t i =>
+    obtain ⟨⟨n, h, m⟩, _, rfl⟩ := Option.map_eq_some_iff.1 (show (descriptor st c).map (fun (n, h, m) =>
+      Sel.elems c.run (slotPlaces (tc.subscript t) c h m (offsets (val i * tc.pageSize t)
+        (min ((val i + 1) * tc.pageSize t) n)))) = some y from formed_sel h)
+    exact ⟨_, rfl, slots⟩
+  | segAll t =>
+    obtain ⟨⟨n, h, m⟩, _, rfl⟩ := Option.map_eq_some_iff.1 (show (descriptor st c).map (fun (_, h, m) =>
+      Sel.elems c.run (slotPlaces (tc.subscript t) c h m (offsets 0 m))) = some y from formed_sel h)
+    exact ⟨_, rfl, slots⟩
+  | segment t i =>
+    have sel := formed_sel (show formationStep tc val st (.one c) (.segment t i) = some y from h)
+    rw [segment_step] at sel
+    obtain ⟨⟨n, h, m⟩, _, sel⟩ := Option.bind_eq_some_iff.1 sel
+    obtain ⟨⟨lo, hi⟩, _, rfl⟩ := Option.map_eq_some_iff.1 sel
+    exact ⟨_, rfl, slots⟩
+  | index => cases ordered
+  | _ => cases base
+
+section Runs
+
+variable {stop : Place → Prop} {P : Place → StepR T → Prop} {st : Store} {b : RunBase}
+
+/-- A path that takes ranges of a run of elements goes on from some of them. -/
+theorem along_ranges {more : List (StepR T)} : ∀ {rs : List (StepR T)}, RangesOnly rs → ∀ {es : List Place},
+    (∀ es' : List Place, (∀ e ∈ es', e ∈ es) → AlongTo tc val st stop P (.elems b es') more) →
+      AlongTo tc val st stop P (.elems b es) (rs ++ more)
+  | [], _, es, h => h es fun _ he => he
+  | r :: rs, ranges, es, h => by
+    obtain ⟨t, lo, hi, rfl⟩ := ranges r List.mem_cons_self
+    show AlongTo tc val st stop P (.elems b es) (.range t lo hi :: (rs ++ more))
+    refine Or.inr ⟨fun c e => by cases e, fun _ y hy => ?_⟩
+    have hy : (if b.keyed = true then none else
+        some (Sel.elems b ((es.drop (val lo)).take (val hi - val lo)))) = some y := hy
+    split at hy
+    · cases hy
+    · cases hy
+      exact along_ranges (fun r hr => ranges r (List.mem_cons_of_mem _ hr)) fun es' sub => h es' fun e he =>
+        List.mem_of_mem_drop (List.mem_of_mem_take (sub e he))
+
+theorem along_end {rs : List (StepR T)} (ranges : RangesOnly rs) (es : List Place) :
+    AlongTo tc val st stop P (.elems b es) rs := by
+  have key := along_ranges (tc := tc) (val := val) (st := st) (stop := stop) (P := P) (b := b) (more := []) ranges
+    (es := es) fun _ _ => trivial
+  rw [List.append_nil] at key
+  exact key
+
+theorem along_index {t : T} {k : Sym} {ts : List (StepR T)} {es : List Place}
+    (each : ∀ e ∈ es, AlongTo tc val st stop P (.one e) ts) :
+    AlongTo tc val st stop P (.elems b es) (.index t k :: ts) := by
+  refine Or.inr ⟨fun _ e => by cases e, fun _ y hy => ?_⟩
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 (show es[val k]?.map Sel.one = some y from
+    formed_sel (show formationStep tc val st (.elems b es) (.index t k) = some y from hy))
+  exact each e (List.mem_of_getElem? he)
+
+theorem along_length (es : List Place) (m : Nat) : AlongTo tc val st stop P (.elems b es) [.measure m] :=
+  Or.inr ⟨fun _ e => by cases e, fun _ _ _ => trivial⟩
+
+end Runs
 
 /-- A typed path from a place keeps the words and the shape of each window it
 passes, as far as no written place covers where it has come to. -/
-theorem cut_along (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
+theorem along_typed (lawful : LawfulCells tc) (w : Wrote tc rt s D t)
     (fit : ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b → ownedAt s c = some v →
       ∃ m, fitsF tc m b v [] = true)
     {b : T} {ts : List (StepR T)} (typed : PathTyped tc b ts) :
-    ∀ {c : Place}, q.covers c = true → Comes tc rt s t c b → CutAt tc val s t D (.one c) ts := by
-  have cut : ∀ {c : Place} {ts : List (StepR T)}, ¬ Clear D c → CutAt tc val s t D (.one c) ts := by
-    intro c ts hc
-    refine ⟨0, trivial, trivial, Or.inr fun y _ hy => ?_⟩
-    cases hy
-    refine ⟨c, rfl, Classical.byContradiction fun none_ => hc fun d hd => ?_⟩
-    exact Bool.eq_false_iff.2 fun h => none_ ⟨d, hd, h⟩
+    ∀ {c : Place}, q.covers c = true → Comes tc rt s t c b →
+      AlongTo tc val t (Past D) (WindowKept tc rt s t D) (.one c) ts := by
   have down : ∀ {c : Place} (l : Path), q.covers c = true → q.covers (c.below l) = true :=
     fun l h => ov_covers_trans h (ov_covers_below _ l)
+  have cut : ∀ {c : Place} {r : StepR T} {ts : List (StepR T)}, ¬ Clear D c →
+      AlongTo tc val t (Past D) (WindowKept tc rt s t D) (.one c) (r :: ts) := by
+    intro c r ts hc
+    refine Or.inl ⟨c, rfl, Classical.byContradiction fun none_ => hc fun d hd => ?_⟩
+    exact Bool.eq_false_iff.2 fun h => none_ ⟨d, hd, h⟩
+  have window : ∀ {c : Place} {b e : T} {r : StepR T}, q.covers c = true → Comes tc rt s t c b →
+      tc.elem b = some e → (tc.primitive b || tc.handle b) = false → tc.keyed b = false → Clear D c →
+      r.baseTy? = some b → ∀ p, Sel.one c = .one p → WindowKept tc rt s t D p r := by
+    intro c b e r under comes elem plain keyed free hb p hp
+    cases hp
+    obtain ⟨head, shape⟩ := head_of lawful w fit under comes elem plain keyed free
+    refine fun _ => ⟨b, e, elem, plain, comes, free, fun b' hb' => ?_⟩
+    rw [hb] at hb'
+    cases hb'
+    exact ⟨rfl, head, shape⟩
+  have none_ : ∀ {c : Place} {r : StepR T}, r.baseTy? = none → (∀ m, r ≠ .measure m) →
+      ∀ p, Sel.one c = .one p → WindowKept tc rt s t D p r := by
+    intro c r base measure p _ h
+    rcases h with h | ⟨m, h⟩
+    · rw [base] at h
+      cases h
+    · exact absurd h (measure m)
   induction typed with
-  | nil b => exact fun _ _ => ⟨0, trivial, trivial, Or.inl rfl⟩
-  | measure m plain elem =>
-    exact fun _ _ => ⟨1, ⟨fun _ _ _ _ h _ => (by cases h), fun _ _ _ => trivial⟩,
-      ⟨fun _ _ h => (by cases h), fun _ _ _ => trivial⟩, Or.inl rfl⟩
+  | nil b => exact fun _ _ => trivial
+  | @measure b u m plain elem =>
+    intro c under comes
+    by_cases free : Clear D c
+    · refine Or.inr ⟨fun p hp => ?_, fun _ _ _ => trivial⟩
+      cases hp
+      exact fun _ => ⟨b, u, elem, plain, comes, free, fun _ h => by cases h⟩
+    · exact cut free
   | @field b u i ts plain elem struct_ hf _ ih =>
     intro c under comes
     by_cases free : Clear D c
-    · refine CutAt.cons (fun _ _ _ _ h _ => by cases h) (fun _ _ h => by cases h) fun _ y hy => ?_
+    · refine Or.inr ⟨none_ rfl (fun _ e => by cases e), fun _ y hy => ?_⟩
+      have hy : some (Sel.one (c.below [i])) = some y :=
+        formed_sel (show formationStep tc val t (.one c) (.field i) = some y from hy)
       cases hy
       exact ih (down [i] under) (comes_field w (fun v => fit c b v under) plain elem struct_ hf free comes)
     · exact cut free
   | @payload b u v i fs ts plain elem hv hf _ ih =>
     intro c under comes
     by_cases free : Clear D c
-    · refine CutAt.cons (fun _ _ _ _ h _ => by cases h) (fun _ _ h => by cases h) fun vh y hy => ?_
+    · refine Or.inr ⟨none_ rfl (fun _ e => by cases e), fun vh y hy => ?_⟩
+      have hy : some (Sel.one (c.below [i])) = some y :=
+        formed_sel (show formationStep tc val t (.one c) (.payload v i) = some y from hy)
       cases hy
       exact ih (down [i] under) (comes_payload w plain elem hv hf free vh comes)
     · exact cut free
   | @index b u k ts plain elem keyed _ ih =>
     intro c under comes
     by_cases free : Clear D c
-    · obtain ⟨head, shape⟩ := head_of lawful w fit under comes elem plain keyed free
-      refine CutAt.cons (fun p b' a hp hb ha => ?_) (fun p hp _ => ?_) fun _ y hy => ?_
-      · cases hp
-        cases hb
-        exact shape a ha
-      · cases hp
-        exact head
-      · obtain ⟨⟨n, h, m⟩, hd, hy⟩ := Option.bind_eq_some_iff.1
-          (show (descriptor t c).bind (fun (_, h, m) =>
-            (slotPlaces (tc.subscript b) c h m [val k]).head?.map Sel.one) = some y from hy)
-        cases hy
-        exact ih (down _ under) (comes_slot _ plain elem comes)
+    · refine Or.inr ⟨window under comes elem plain keyed free rfl, fun _ y hy => ?_⟩
+      obtain ⟨⟨n, h, m⟩, _, hy⟩ := Option.bind_eq_some_iff.1
+        (show (descriptor t c).bind (fun (_, h, m) =>
+          (slotPlaces (tc.subscript b) c h m [val k]).head?.map Sel.one) = some y from
+            formed_sel (show formationStep tc val t (.one c) (.index b k) = some y from hy))
+      cases hy
+      exact ih (down _ under) (comes_slot _ plain elem comes)
     · exact cut free
-  | @many b u r plain elem keyed hb =>
+  | @many b u r rs plain elem keyed hb front ranges =>
     intro c under comes
     by_cases free : Clear D c
-    · obtain ⟨head, shape⟩ := head_of lawful w fit under comes elem plain keyed free
-      refine CutAt.cons (fun p b' a hp hb' ha => ?_) (fun p hp _ => ?_) fun _ y hy =>
-        ⟨0, trivial, trivial, Or.inl rfl⟩
-      · cases hp
-        rw [hb] at hb'
-        cases hb'
-        exact shape a ha
-      · cases hp
-        exact head
+    · refine Or.inr ⟨window under comes elem plain keyed free hb, fun _ y hy => ?_⟩
+      rcases front with ordered | none_
+      · obtain ⟨es, rfl, _⟩ := run_of_step hb ordered hy
+        exact along_end ranges es
+      · rw [none_]
+        trivial
     · exact cut free
+  | @picked b u t' k r rs ts plain elem keyed hb ordered ranges _ ih =>
+    intro c under comes
+    by_cases free : Clear D c
+    · refine Or.inr ⟨window under comes elem plain keyed free hb, fun _ y hy => ?_⟩
+      obtain ⟨es, rfl, slots⟩ := run_of_step hb ordered hy
+      refine along_ranges ranges fun es' sub => along_index fun e he => ?_
+      obtain ⟨j, rfl⟩ := slots e (sub e he)
+      exact ih (down _ under) (comes_slot j plain elem comes)
+    · exact cut free
+  | @counted b u r rs m plain elem keyed hb ordered ranges =>
+    intro c under comes
+    by_cases free : Clear D c
+    · refine Or.inr ⟨window under comes elem plain keyed free hb, fun _ y hy => ?_⟩
+      obtain ⟨es, rfl, _⟩ := run_of_step hb ordered hy
+      exact along_ranges ranges fun es' _ => along_length es' m
+    · exact cut free
+  | @slot b u w ts plain elem keyed one more _ ih =>
+    intro c under comes
+    by_cases free : Clear D c
+    · refine Or.inr ⟨window under comes elem plain keyed free rfl, fun _ y hy => ?_⟩
+      have flag : (!ts.isEmpty) = true := by
+        cases ts with
+        | nil => exact absurd rfl more
+        | cons => rfl
+      have hy : if (!ts.isEmpty && w.oneSlot) = true then
+          ∃ z, formationStep tc val t (.one c) (.part b w.duringCall) = some z ∧ ∃ e ∈ z.places, y = .one e
+        else formationStep tc val t (.one c) (.part b w) = some y := hy
+      rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨flag, one⟩)] at hy
+      obtain ⟨z, hz, e, he, rfl⟩ := hy
+      obtain ⟨es, rfl, slots⟩ := part_slots hz
+      obtain ⟨j, rfl⟩ := slots e he
+      exact ih (down _ under) (comes_slot j plain elem comes)
+    · exact cut free
+
+/-- `along_typed` from what a reference holds. -/
+theorem along_from (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {x : Sel}
+    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
+      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
+    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) :
+    AlongTo tc val t (Past D) (WindowKept tc rt s t D) x ts := by
+  cases x with
+  | one c =>
+    exact along_typed lawful w (fit c List.mem_cons_self) typed (ov_covers_refl c) (comes c List.mem_cons_self)
+  | elems b es =>
+    have typed : RunTyped tc u ts := typed
+    cases typed with
+    | many ranges => exact along_end ranges es
+    | picked ranges rest =>
+      exact along_ranges ranges fun es' sub => along_index fun e he =>
+        along_typed lawful w (fit e (sub e he)) rest (ov_covers_refl e) (comes e (sub e he))
+    | counted m ranges => exact along_ranges ranges fun es' _ => along_length es' m
+
+/-- Each window of a path that stops nowhere fits. -/
+theorem fits_along {st : Store} {stop : Place → Prop} {P : Place → StepR T → Prop} {Fit : T → Owned → Prop}
+    (none_ : ∀ c, ¬ stop c) (has : ∀ c r b a, P c r → r.baseTy? = some b → ownedAt st c = some a → Fit b a) :
+    ∀ {ts : List (StepR T)} {x : Sel}, AlongTo tc val st stop P x ts → FitsAlong tc val st Fit x ts
+  | [], _, _ => trivial
+  | r :: ts, x, h => by
+    rcases h with ⟨c, _, at_⟩ | ⟨here, next⟩
+    · exact absurd at_ (none_ c)
+    · exact ⟨fun q b a hq hb ha => has q r b a (here q hq) hb ha, fun variant y hy =>
+        fits_along none_ has (next variant y hy)⟩
 
 /-! ## What a state observes there -/
 
 section Seen
 
-variable [DecidableEq T] {σ : StateSetting} {Fit : T → Owned → Prop} {idx : String → Option Int}
+variable {σ : StateSetting} {Fit : T → Owned → Prop} {idx : String → Option Int}
 
-omit [DecidableEq T] in
-/-- An observation goes the way of the path cut short. -/
+/-- An observation goes the way of the path cut short before its first selection. -/
 theorem seen_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : Seen σ tc Fit idx val ty o ts) :
-    ∀ k, Seen σ tc Fit idx val ty o (ts.take k) := by
+    ∀ k, (∀ r ∈ ts.take k, r.baseTy? = none) → Seen σ tc Fit idx val ty o (ts.take k) := by
+  have past : ∀ {ty : σ.Ty} {o : ObservationPath} {r : StepR T} {ts : List (StepR T)} (k : Nat),
+      r.baseTy?.isSome = true → (∀ r' ∈ (r :: ts).take k, r'.baseTy? = none) →
+      Seen σ tc Fit idx val ty o ((r :: ts).take k) := by
+    intro ty o r ts k base static
+    cases k with
+    | zero => exact .cut _ _
+    | succ k =>
+      rw [static r List.mem_cons_self] at base
+      cases base
+  have rest : ∀ {r : StepR T} {ts : List (StepR T)} {k : Nat}, (∀ r' ∈ (r :: ts).take (k + 1), r'.baseTy? = none) →
+      ∀ r' ∈ ts.take k, r'.baseTy? = none := fun h r' hr => h r' (List.mem_cons_of_mem _ hr)
   induction h with
   | cut ty o =>
-    intro k
+    intro k _
     rw [List.take_nil]
     exact .cut ty o
-  | field hf _ ih => intro k; cases k with
+  | field hf _ ih => intro k static; cases k with
     | zero => exact .cut _ _
-    | succ k => exact .field hf (ih k)
-  | payload hv hi hf _ ih => intro k; cases k with
+    | succ k => exact .field hf (ih k (rest static))
+  | payload hv hi hf _ ih => intro k static; cases k with
     | zero => exact .cut _ _
-    | succ k => exact .payload hv hi hf (ih k)
-  | index plain named alike _ ih => intro k; cases k with
-    | zero => exact .cut _ _
-    | succ k => exact .index plain named alike (ih k)
-  | measure hm words => intro k; cases k with
+    | succ k => exact .payload hv hi hf (ih k (rest static))
+  | measure hm words => intro k _; cases k with
     | zero => exact .cut _ _
     | succ k => rw [List.take_succ_cons, List.take_nil]; exact .measure hm words
-  | interval plain hl hh alike => intro k; cases k with
-    | zero => exact .cut _ _
-    | succ k => rw [List.take_succ_cons, List.take_nil]; exact .interval plain hl hh alike
-  | page plain hi alike => intro k; cases k with
-    | zero => exact .cut _ _
-    | succ k => rw [List.take_succ_cons, List.take_nil]; exact .page plain hi alike
-  | segment plain hi alike => intro k; cases k with
-    | zero => exact .cut _ _
-    | succ k => rw [List.take_succ_cons, List.take_nil]; exact .segment plain hi alike
-  | window plain alike => intro k; cases k with
-    | zero => exact .cut _ _
-    | succ k => rw [List.take_succ_cons, List.take_nil]; exact .window plain alike
+  | index => exact fun k static => past k rfl static
+  | each => exact fun k static => past k rfl static
+  | group seen | picked seen | counted _ seen =>
+    exact fun k static => past k (by cases seen <;> rfl) static
 
-omit [DecidableEq T] in
-/-- Where a range has elements below the length, the step to it selects some. -/
-theorem range_selects {st : Store} {z y : Sel} {b : T} {lo hi : Sym}
-    (h : z.rangeBelow tc st b (val lo) (val hi) = some y) :
-    ∃ base es, selStep tc val st z (.range b lo hi) = some (.elems base es) := by
-  cases z with
-  | one c =>
-    obtain ⟨⟨n, h', c'⟩, hd, _⟩ := Option.bind_eq_some_iff.1 h
-    have e : selStep tc val st (.one c) (.range b lo hi) =
-        some (.elems c.run (slotPlaces (tc.subscript b) c h' c' (offsets (val lo) (val hi)))) := by
-      simp only [selStep, hd, Option.map_some]
-    exact ⟨_, _, e⟩
-  | elems base es =>
-    simp only [Sel.rangeBelow] at h
-    split at h
-    · cases h
-    · rename_i keyed
-      have e : selStep tc val st (.elems base es) (.range b lo hi) =
-          some (.elems base ((es.drop (val lo)).take (val hi - val lo))) := by
-        simp only [selStep]
-        exact ite_eq_right keyed
-      exact ⟨_, _, e⟩
-
-/-- A part that lies on a path in the later store lies on it in the machine's, or
-below a place written since. -/
-theorem cut_before {x : Sel} {ts : List (StepR T)} (plain : ∀ r ∈ ts, plainStep r = true) {support : Bool} {z : Place}
-    {k : Nat} (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take k))
-    (ends : ts.take k = ts ∨ ∀ y, VariantsHeld tc val t x (ts.take k) →
-      walkFrom tc val t (some x) (ts.take k) = some y → ∃ c, y = .one c ∧ ∃ d ∈ D, d.covers c = true)
-    (lies : Lies tc val t x (ts.take k) support z) :
-    LiesOn tc val s x ts support z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
-  have plain' : ∀ r ∈ ts.take k, plainStep r = true := fun r hr => plain r (List.mem_of_mem_take hr)
-  rcases ends with whole | cut
-  · rw [whole] at keeps lies
-    exact lies_before plain keeps.kept lies
-  · rcases lies with ⟨hs, j, h, vs⟩ | ⟨y, h, vs, e, he, hc⟩
-    · rcases stands_before (D := D) (fun r hr => plain' r (List.mem_of_mem_take hr)) (keeps.kept.take j) vs h with
-        h | ⟨d, hd, cov⟩
-      · rw [List.take_take] at h
-        exact Or.inl (Or.inl ⟨hs, _, h⟩)
-      · exact Or.inr ⟨d, hd.front.front, cov z List.mem_cons_self⟩
-    · rcases h with h | ⟨front, b, lo, hi, w, eq, h, hy⟩
-      · obtain ⟨c, rfl, d, hd, cov⟩ := cut y vs h.2
-        rw [List.mem_singleton.1 he] at hc
-        rcases stands_before (D := D) plain' keeps.kept vs h with h | ⟨d', hd', cov'⟩
-        · exact Or.inr ⟨d, ⟨hd, k, c, h, cov⟩, ov_covers_trans cov hc⟩
-        · exact Or.inr ⟨d', hd'.front, ov_covers_trans (cov' c List.mem_cons_self) hc⟩
-      · obtain ⟨base, es, sel⟩ := range_selects hy
-        have walk : walkFrom tc val t (some x) (ts.take k) = some (.elems base es) := by
-          have first : walkFrom tc val t (some x) front = some w := h.2
-          rw [eq]
-          unfold walkFrom at first ⊢
-          rw [List.foldl_append, first]
-          exact sel
-        obtain ⟨c, bad, _⟩ := cut _ vs walk
-        cases bad
-
-/-! ## From what a reference holds -/
-
-omit [DecidableEq T] in
-/-- `cut_along` from what a reference holds. -/
-theorem cut_from (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {x : Sel}
-    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
-      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
-    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) :
-    CutAt tc val s t D x ts := by
-  cases x with
-  | one c =>
-    exact cut_along lawful w (fit c List.mem_cons_self) typed (ov_covers_refl c) (comes c List.mem_cons_self)
-  | elems b es =>
-    have typed : RunTyped tc u ts := typed
-    cases typed with
-    | nil => exact ⟨0, trivial, trivial, Or.inl rfl⟩
-    | @index b' k ts rest =>
-      refine CutAt.cons (fun _ _ _ h _ _ => by cases h) (fun _ h _ => by cases h) fun _ y hy => ?_
-      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 (show es[val k]?.map Sel.one = some y from hy)
-      have mem : e ∈ es := List.mem_of_getElem? he
-      exact cut_along lawful w (fit e mem) rest (ov_covers_refl e) (comes e mem)
-    | range | measure =>
-      exact CutAt.cons (fun _ _ _ h _ _ => by cases h) (fun _ h _ => by cases h) fun _ _ _ =>
-        ⟨0, trivial, trivial, Or.inl rfl⟩
-
-omit [DecidableEq T] in
 theorem run_take {ty : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (h : RunSeen σ tc Fit idx val ty o ts)
-    (k : Nat) : RunSeen σ tc Fit idx val ty o (ts.take k) := by
+    (k : Nat) (static : ∀ r ∈ ts.take k, r.baseTy? = none) : RunSeen σ tc Fit idx val ty o (ts.take k) := by
   cases h with
   | cut =>
     rw [List.take_nil]
     exact .cut _
   | measure m o => exact .measure m o _
-  | index he named h =>
-    cases k with
-    | zero => exact .cut _
-    | succ k => exact .index he named (seen_take h k)
-  | interval he hl hh =>
+  | index | group | picked | counted =>
     cases k with
     | zero => exact .cut _
     | succ k =>
-      rw [List.take_succ_cons, List.take_nil]
-      exact .interval he hl hh
-
-theorem stands_step {st : Store} {x z : Sel} {r : StepR T} {ts : List (StepR T)}
-    (h : StandsFrom tc val st x (r :: ts) z) : ∃ y, selStep tc val st x r = some y ∧ StandsFrom tc val st y ts z := by
-  obtain ⟨held, walk⟩ := h
-  simp only [stepsHeld, Bool.and_eq_true] at held
-  rw [walk_cons] at walk
-  cases hx : selStep tc val st x r with
-  | none =>
-    rw [hx, walk_none] at walk
-    cases walk
-  | some y =>
-    rw [hx] at walk held
-    exact ⟨y, rfl, held.2, walk⟩
-
-/-- Where a beginning of a typed path comes to, before the path's end: a place of
-the type the next step is taken from, or one below a written place. -/
-theorem comes_along (w : Wrote tc rt s D t)
-    (fit : ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b → ownedAt s c = some v →
-      ∃ m, fitsF tc m b v [] = true)
-    {b : T} {ts : List (StepR T)} (typed : PathTyped tc b ts) :
-    ∀ (k : Nat) {c c' : Place}, q.covers c = true → Comes tc rt s t c b → VariantsHeld tc val t (.one c) (ts.take k) →
-      StandsFrom tc val t (.one c) (ts.take k) (.one c') →
-      ts.drop k = [] ∨ (∃ d ∈ D, d.covers c' = true) ∨ ∃ b', Comes tc rt s t c' b' ∧ PathTyped tc b' (ts.drop k) := by
-  have zero : ∀ {b : T} {ts : List (StepR T)} {c c' : Place}, PathTyped tc b ts → Comes tc rt s t c b →
-      StandsFrom tc val t (.one c) (ts.take 0) (.one c') → ∃ b', Comes tc rt s t c' b' ∧ PathTyped tc b' (ts.drop 0) := by
-    intro b ts c c' typed comes h
-    have e : c = c' := Sel.one.inj (Option.some.inj h.2)
-    subst e
-    exact ⟨b, comes, typed⟩
-  have down : ∀ {c : Place} (l : Path), q.covers c = true → q.covers (c.below l) = true :=
-    fun l h => ov_covers_trans h (ov_covers_below _ l)
-  have below : ∀ {c c' : Place} {ts : List (StepR T)}, ¬ Clear D c → .deref ∉ ts →
-      StandsFrom tc val t (.one c) ts (.one c') → ∃ d ∈ D, d.covers c' = true := by
-    intro c c' ts hc nd h
-    refine Classical.byContradiction fun none_ => hc fun d hd => ?_
-    exact Bool.eq_false_iff.2 fun cov =>
-      none_ ⟨d, hd, ov_covers_trans cov (stands_under nd h c' List.mem_cons_self)⟩
-  have noDeref : ∀ {b : T} {ts : List (StepR T)} (k : Nat), PathTyped tc b ts → .deref ∉ ts.take k := by
-    intro b ts k typed hm
-    have bad := typed.plain _ (List.mem_of_mem_take hm)
-    cases bad
-  induction typed with
-  | nil b => exact fun k _ _ _ _ _ _ => Or.inl List.drop_nil
-  | measure m plain elem =>
-    intro k c c' _ comes _ h
-    cases k with
-    | zero => exact Or.inr (Or.inr (zero (.measure m plain elem) comes h))
-    | succ k => exact Or.inl (by rw [List.drop_succ_cons, List.drop_nil])
-  | many plain elem keyed hb =>
-    intro k c c' _ comes _ h
-    cases k with
-    | zero => exact Or.inr (Or.inr (zero (.many plain elem keyed hb) comes h))
-    | succ k => exact Or.inl (by rw [List.drop_succ_cons, List.drop_nil])
-  | @field b u i ts plain elem struct_ hf rest ih =>
-    intro k c c' under comes vs h
-    have typed : PathTyped tc b (.field i :: ts) := .field plain elem struct_ hf rest
-    cases k with
-    | zero => exact Or.inr (Or.inr (zero typed comes h))
-    | succ k =>
-      by_cases free : Clear D c
-      · obtain ⟨y, hy, h'⟩ := stands_step h
-        have vs' := vs.2 y hy
-        cases hy
-        rw [List.drop_succ_cons]
-        exact ih k (down [i] under) (comes_field w (fun v => fit c b v under) plain elem struct_ hf free comes) vs' h'
-      · exact Or.inr (Or.inl (below free (noDeref (k + 1) typed) h))
-  | @payload b u v i fs ts plain elem hv hf rest ih =>
-    intro k c c' under comes vs h
-    have typed : PathTyped tc b (.payload v i :: ts) := .payload plain elem hv hf rest
-    cases k with
-    | zero => exact Or.inr (Or.inr (zero typed comes h))
-    | succ k =>
-      by_cases free : Clear D c
-      · obtain ⟨y, hy, h'⟩ := stands_step h
-        have vs' := vs.2 y hy
-        cases hy
-        rw [List.drop_succ_cons]
-        exact ih k (down [i] under) (comes_payload w plain elem hv hf free vs.1 comes) vs' h'
-      · exact Or.inr (Or.inl (below free (noDeref (k + 1) typed) h))
-  | @index b u j ts plain elem keyed rest ih =>
-    intro k c c' under comes vs h
-    have typed : PathTyped tc b (.index b j :: ts) := .index plain elem keyed rest
-    cases k with
-    | zero => exact Or.inr (Or.inr (zero typed comes h))
-    | succ k =>
-      obtain ⟨y, hy, h'⟩ := stands_step h
-      have vs' := vs.2 y hy
-      obtain ⟨⟨n, h, m⟩, _, hy⟩ := Option.bind_eq_some_iff.1
-        (show (descriptor t c).bind (fun (_, h, m) =>
-          (slotPlaces (tc.subscript b) c h m [val j]).head?.map Sel.one) = some y from hy)
-      cases hy
-      rw [List.drop_succ_cons]
-      exact ih k (by exact down _ under) (by exact comes_slot _ plain elem comes) vs' h'
-
-/-- `comes_along` from what a reference holds. -/
-theorem comes_from (w : Wrote tc rt s D t) {x : Sel}
-    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
-      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
-    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) (k : Nat)
-    {c : Place} (vs : VariantsHeld tc val t x (ts.take k)) (h : StandsFrom tc val t x (ts.take k) (.one c)) :
-    ts.drop k = [] ∨ (∃ d ∈ D, d.covers c = true) ∨ ∃ b', Comes tc rt s t c b' ∧ PathTyped tc b' (ts.drop k) := by
-  cases x with
-  | one p => exact comes_along w (fit p List.mem_cons_self) typed k (ov_covers_refl p) (comes p List.mem_cons_self) vs h
-  | elems b es =>
-    have typed : RunTyped tc u ts := typed
-    cases k with
-    | zero =>
-      have bad : some (Sel.elems b es) = some (.one c) := h.2
+      have bad := static _ List.mem_cons_self
       cases bad
-    | succ k =>
-      cases typed with
-      | nil => exact Or.inl List.drop_nil
-      | @index b' j ts rest =>
-        obtain ⟨y, hy, h'⟩ := stands_step h
-        have vs' := vs.2 y hy
-        obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 (show es[val j]?.map Sel.one = some y from hy)
-        have mem : e ∈ es := List.mem_of_getElem? he
-        rw [List.drop_succ_cons]
-        exact comes_along w (fit e mem) rest k (ov_covers_refl e) (comes e mem) vs' h'
-      | range | measure => exact Or.inl (by rw [List.drop_succ_cons, List.drop_nil])
 
 /-- The place is a word of a window that a beginning of the path leads to in the
 store `s`, and the window has its type in the store `t`. `LengthRead` says how the part
 `y` reads it. -/
 def WordIn (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (s t : Store) (x : Sel) (ts : List (StepR T))
     (y : ObservedPart) (z : Place) : Prop :=
-  ∃ k c b e r i rest, StandsFrom tc val s x (ts.take k) (.one c) ∧ RowEdit.addressTy tc t rt c = some b ∧
-    tc.elem b = some e ∧ ts[k]? = some r ∧ i ≠ Layout.slots ∧ LengthRead tc val y r (i :: rest) ∧ z = c.below (i :: rest)
+  ∃ k c b e r i rest, WalkNow tc val s true x (ts.take k) (.one c) ∧ RowEdit.addressTy tc t rt c = some b ∧
+    tc.elem b = some e ∧ ts[k]? = some r ∧ i ≠ Layout.slots ∧ LengthRead tc val y r (i :: rest) ∧
+      z = c.below (i :: rest)
+
+theorem rest_cons {ts : List (StepR T)} {k : Nat} {r : StepR T} (h : ts[k]? = some r) :
+    ts.drop k = r :: ts.drop (k + 1) := by
+  obtain ⟨inside, at_⟩ := List.getElem?_eq_some_iff.1 h
+  rw [List.drop_eq_getElem_cons inside, at_]
 
 /-- A word of a window the path passes in the later store is one of a window it
 leads to in the machine's, or lies below a place written since. -/
-theorem word_before (w : Wrote tc rt s D t) {x : Sel}
-    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
-      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
-    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) {n : Nat}
-    (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take n)) {y : ObservedPart} {z : Place}
-    (h : WordOn tc val t x (ts.take n) y z) :
+theorem word_before [DecidableEq T] (w : Wrote tc rt s D t) {x : Sel} {ts : List (StepR T)}
+    (plain : ∀ r ∈ ts, plainStep r = true)
+    (along : AlongTo tc val t (Past D) (WindowKept tc rt s t D) x ts) {y : ObservedPart} {z : Place}
+    (h : WordOn tc val t x ts y z) :
     WordIn tc rt val s t x ts y z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
-  obtain ⟨k, c, r, a, i, rest, hc, vs, hr, hw, ha, hi, read, rfl⟩ := h
-  have low := stands_before (D := D) (fun r hr => typed.plain r (List.mem_of_mem_take (List.mem_of_mem_take hr)))
-    (keeps.kept.take k) vs hc
-  rw [List.getElem?_take] at hr
-  split at hr
-  · rename_i less
-    rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt less)] at low hc vs
-    rcases low with hs | ⟨d, hd, cov⟩
-    · obtain ⟨inside, at_⟩ := List.getElem?_eq_some_iff.1 hr
-      have below : (∃ d ∈ D, d.covers c = true) →
-          ∃ d, Met tc val s D x ts d ∧ d.covers (c.below (i :: rest)) = true :=
-        fun ⟨d, hd, cov⟩ => ⟨d, ⟨hd, k, c, hs, cov⟩, ov_covers_trans cov (ov_covers_below _ _)⟩
-      rcases comes_from w fit typed comes k vs hc with nil_ | cov | ⟨b, come, ty⟩
-      · rw [List.drop_eq_getElem_cons inside] at nil_
-        cases nil_
-      · exact Or.inr (below cov)
-      · rw [List.drop_eq_getElem_cons inside, at_] at ty
-        generalize ts.drop (k + 1) = more at ty
-        have elem : ∃ e, tc.elem b = some e ∧ (tc.primitive b || tc.handle b) = false := by
-          cases ty with
-          | field => rcases hw with hw | ⟨_, hw⟩ <;> cases hw
-          | payload => rcases hw with hw | ⟨_, hw⟩ <;> cases hw
-          | index plain elem | many plain elem | measure _ plain elem => exact ⟨_, elem, plain⟩
-        obtain ⟨e, elem, plain⟩ := elem
-        by_cases free : Clear D c
-        · rcases come with addr | ⟨_, two⟩ | leaf
-          · exact Or.inl ⟨k, c, b, e, r, i, rest, hs, (address_wrote w free).trans addr, elem, hr, hi, read, rfl⟩
-          · rw [two] at ha
-            cases ha
-          · rw [plain] at leaf
-            cases leaf
-        · refine Or.inr (below (Classical.byContradiction fun none_ => free fun d hd => ?_))
-          exact Bool.eq_false_iff.2 fun cov => none_ ⟨d, hd, cov⟩
-    · exact Or.inr ⟨d, hd.front, ov_covers_trans (cov c List.mem_cons_self) (ov_covers_below _ _)⟩
-  · cases hr
+  obtain ⟨k, c, r, a, i, rest, hc, hr, hw, ha, hi, read, rfl⟩ := h
+  have drop := rest_cons hr
+  have flag : (!(ts.drop k).isEmpty) = true := by
+    rw [drop]
+    rfl
+  have key := cut_before (D := D) (val := val) (fun _ _ h base => h.head base) plain along k (y := .one c)
+  rw [flag] at key
+  rcases key hc with ⟨hs, along⟩ | ⟨d, hd, cov⟩
+  · rw [drop] at along
+    rcases along with ⟨c', e, d, hd, cov⟩ | ⟨here, _⟩
+    · cases e
+      exact Or.inr ⟨d, ⟨hd, k, c, by rw [flag]; exact hs, cov⟩, ov_covers_trans cov (ov_covers_below _ _)⟩
+    · obtain ⟨b, e, elem, parts, come, free, _⟩ := here c rfl hw
+      rcases come with addr | ⟨_, two⟩ | leaf
+      · exact Or.inl ⟨k, c, b, e, r, i, rest, hs, (address_wrote w free).trans addr, elem, hr, hi, read, rfl⟩
+      · rw [two] at ha
+        cases ha
+      · rw [parts] at leaf
+        cases leaf
+  · exact Or.inr ⟨d, hd, ov_covers_trans (cov c List.mem_cons_self) (ov_covers_below _ _)⟩
 
 /-- Where a part a state observes in the later store lies: on chapter 9's path in the
 store of the row's machine, or below a place written since that the path meets
@@ -739,23 +695,20 @@ def FoundBefore (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (s
     y.descriptor = true ∧ WordIn tc rt val s t x ts y z
 
 /-- A part found on the path in the later store, taken back to the earlier one. -/
-theorem found_before (w : Wrote tc rt s D t) {x : Sel}
-    (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
-      ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
-    {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) {n : Nat}
-    (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take n))
-    (ends : ts.take n = ts ∨ ∀ y, VariantsHeld tc val t x (ts.take n) →
-      walkFrom tc val t (some x) (ts.take n) = some y → ∃ c, y = .one c ∧ ∃ d ∈ D, d.covers c = true)
-    {y : ObservedPart} {z : Place} (h : FoundOn tc val t x (ts.take n) y z) : FoundBefore tc rt val s t D x ts y z := by
-  rcases h with lies | ⟨hd, word⟩
-  · exact Or.inl (cut_before typed.plain keeps ends lies)
-  · rcases word_before w fit typed comes keeps word with word | met
+theorem found_before [DecidableEq T] (w : Wrote tc rt s D t) {x : Sel} {ts : List (StepR T)}
+    (plain : ∀ r ∈ ts, plainStep r = true)
+    (along : AlongTo tc val t (Past D) (WindowKept tc rt s t D) x ts) {y : ObservedPart} {z : Place}
+    (h : FoundTo tc val t (Past D) x ts y z) : FoundBefore tc rt val s t D x ts y z := by
+  rcases h with (lies | ⟨hd, word⟩) | stopped
+  · exact Or.inl (lies_before (fun _ _ h base => h.head base) plain along lies)
+  · rcases word_before w plain along word with word | met
     · exact Or.inr ⟨hd, word⟩
     · exact Or.inl (Or.inr met)
+  · exact Or.inl (Or.inr (stopped_before (fun _ _ h base => h.head base) plain along stopped))
 
 /-- Each part a state observes of the value at `c` is found from the store of the
 row's machine. -/
-theorem seen_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {c : Place}
+theorem seen_before [DecidableEq T] (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {c : Place}
     (fit : ∀ q ∈ (Sel.one c).places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
       ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
     {b : T} {ts : List (StepR T)} (typed : FromTyped tc b (.one c) ts)
@@ -764,33 +717,24 @@ theorem seen_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {c : Place
     ∀ x ∈ observePath σ idx o base ty (ownedAt t c) false, x.typed = true →
       ∃ r, x.path = base ++ r ∧ FoundBefore tc rt val s t D (.one c) ts x (c.below r) := by
   intro x hx ht
-  obtain ⟨k, fits, keeps, ends⟩ := cut_from (val := val) lawful w fit typed comes
-  obtain ⟨r, hr, found⟩ := seen_found (seen_take seen k) fits x hx ht
-  exact ⟨r, hr, found_before w fit typed comes keeps ends found⟩
+  have along := along_from (val := val) lawful w fit typed comes
+  obtain ⟨r, hr, found⟩ := seen_found (fun _ _ _ _ h hb ha => h.shaped hb ha) seen along x hx ht
+  exact ⟨r, hr, found_before w typed.plain along found⟩
 
 /-- `seen_before` through a reference to a range. -/
-theorem run_before (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {b : RunBase} {es ks : List Place}
+theorem run_before [DecidableEq T] (lawful : LawfulCells tc) (w : Wrote tc rt s D t) {b : RunBase} {es ks : List Place}
     (fit : ∀ q ∈ (Sel.elems b es).places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
       ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
     {u : T} {ts : List (StepR T)} (typed : FromTyped tc u (.elems b es) ts)
     (comes : ∀ q ∈ (Sel.elems b es).places, Comes tc rt s t q u) {ty : σ.Ty} {o : ObservationPath}
-    (seen : RunSeen σ tc (Shaped tc) idx val ty o ts) (ranged : ∀ c l h, ts = [.range c l h] → b.keyed = false) :
+    (seen : RunSeen σ tc (Shaped tc) idx val ty o ts)
+    (ranged : ∀ c l h rest, ts = .range c l h :: rest → b.keyed = false) :
     ∀ x ∈ observePath σ idx o [] ty (some (projectRange t es)) true, x.typed = true →
       ∀ z, physicalObservation (.range b es ks) x = some z → FoundBefore tc rt val s t D (.elems b es) ts x z := by
   intro x hx ht z hz
-  obtain ⟨k, fits, keeps, ends⟩ := cut_from (val := val) lawful w fit typed comes
-  have ranged' : ∀ c l h, ts.take k = [.range c l h] → b.keyed = false := by
-    intro c l h e
-    have typed : RunTyped tc u ts := typed
-    cases k with
-    | zero => cases e
-    | succ k =>
-      cases typed with
-      | nil => cases e
-      | index => cases e
-      | range => exact ranged _ _ _ rfl
-      | measure => rw [List.take_succ_cons, List.take_nil] at e; cases e
-  exact found_before w fit typed comes keeps ends (run_found (run_take seen k) ranged' fits x hx ht z hz)
+  have along := along_from (val := val) lawful w fit typed comes
+  exact found_before w typed.plain along
+    (run_found (fun _ _ _ _ h hb ha => h.shaped hb ha) seen ranged along x hx ht z hz)
 
 end Seen
 
