@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunOperands
+public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.PlacesJoined
 public import Whitefoot.DescribeProof.HeldReferences.Access
@@ -281,37 +282,6 @@ theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
     rw [fresh] at old
     cases old
 
-/-- The reference a place goes through is read from a binding or made by
-an interval. In particular it is never the intermediate projection of a slice. -/
-private theorem through_producer {rd : ActReads σ} {fuel : Nat} {p : Tree} {at1 : PlaceAt}
-    {acts : List (Act σ)} (found : placeActs rd name fuel p = some (acts, at1))
-    (through : at1.through = some ref) :
-    ∃ act ∈ acts, mainName act = some ref ∧ ∀ x y path ty, act ≠ .refPart x y path ty := by
-  cases fuel with
-  | zero => unfold placeActs at found; cases found
-  | succ fuel =>
-    obtain ⟨_, r, _, _, _, ways⟩ := place_cases found
-    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, _, _, _, rfl, _, goes, _⟩ |
-      ⟨_, _, _, _, _, _, _, _, _, _, _, ran, _, rfl, _, goes, _⟩
-    · cases through.symm.trans none_
-    · exact ⟨_, List.mem_cons_self, goes.symm.trans through, by intro x y path ty bad; cases bad⟩
-    cases fuel with
-    | zero => unfold runActs at ran; cases ran
-    | succ fuel =>
-      obtain ⟨_, _, _, _, _, _, _, _, parts, rfl⟩ := run_cases ran
-      cases parts.forms with
-      | known | part =>
-        exact ⟨_, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self),
-          goes.symm.trans through, by intro x y path ty bad; cases bad⟩
-      | below =>
-        exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)),
-          goes.symm.trans through, by intro x y path ty bad; cases bad⟩
-
-/-- If the slice divides a projection made immediately before it, the
-source of that projection was already named before the endpoints. -/
-def ProjectionMade {σ : StateSetting} (init : List (Act σ)) (parent : String) : Prop :=
-  ∀ pre source path ty, init = pre ++ [.refPart parent source path ty] → ActsMake pre source
-
 /-- Align the cut with the range step of the place, even if later
 subscripts of the place evaluate other slices. Split the taken prefix
 at the base and both endpoints, before asking for the run target. -/
@@ -328,7 +298,9 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
     (taken : ActsTaken (R.setting src) S init b a held inputs) :
     ∀ result len parent mode lower upper ty extent,
       act = .slice result len parent mode lower upper ty extent →
-      ActsMake init parent ∧ ProjectionMade init parent ∧ SliceRuns (S.applyAll init) a inputs parent := by
+      (FirstRead S init parent ∨ ∃ pre source path partTy,
+        init = pre ++ [.refPart parent source path partTy] ∧ FirstRead S pre source) ∧
+      SliceRuns (S.applyAll init) a inputs parent := by
   intro result len parent mode lower upper ty extent isSlice
   subst act
   have same : result = ref := Option.some.inj main
@@ -368,12 +340,12 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
         obtain ⟨first, final⟩ := align _ _ tail eq rfl
         cases final
         subst init
-        refine ⟨⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩, ?_, ?_⟩
-        · intro pre source path ty split
-          obtain ⟨same, last⟩ := List.append_inj' split rfl
-          cases (List.cons.inj last).1
-          rw [← same]
-          exact ((place_made parts.base).2 _ (parent_through parts.source parentEq)).left.left
+        obtain ⟨_, _, tail', binding, read⟩ :=
+          first_range_read plain borrowed parts.base (parent_through parts.source parentEq)
+        obtain ⟨_, _, listed⟩ := given.reads
+        have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed binding).1
+        refine ⟨.inr ⟨_, _, _, _, rfl, _, tail' ++ ls ++ us, own, ?_⟩, ?_⟩
+        · rw [read] <;> rfl
         rw [State.applyAll_append]
         obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1
         obtain ⟨before, part⟩ := RootTypes.formed_append pre
@@ -387,22 +359,12 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
         rw [List.append_assoc bs ls us] at taken ⊢
         obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
         rw [State.applyAll_append]
-        have projection : ProjectionMade (bs ++ (ls ++ us)) parent := by
-          intro pre x path ty split
-          obtain ⟨producer, member, named, other⟩ := through_producer parts.base (parent_through parts.source source)
-          have inside : producer ∈ bs ++ (ls ++ us) := List.mem_append_left _ member
-          rw [split] at inside
-          rcases List.mem_append.mp inside with h | h
-          · have checked := (RootTypes.formed_append (RootTypes.formed_append formed.1).1).1
-            rw [List.append_assoc bs ls us, split] at checked
-            obtain ⟨before, last⟩ := RootTypes.formed_append checked
-            have known := ActsMake.known prem.laws wf before (n := parent) ⟨producer, h, named⟩
-            have impossible := not_given prem.laws (acts_wellFormed prem.laws wf before) last known
-              _ List.mem_cons_self
-            simp [Act.gives] at impossible
-          · exact False.elim (other _ _ _ _ (List.mem_singleton.mp h))
+        obtain ⟨_, _, tail', binding, read⟩ :=
+          first_range_read plain borrowed parts.base (parent_through parts.source source)
+        obtain ⟨_, _, listed⟩ := given.reads
+        have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed binding).1
         suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
-          ⟨h.1.left, projection, h.2⟩
+          ⟨.inl ⟨_, tail' ++ (ls ++ us), own, by rw [read] <;> rfl⟩, h.2⟩
         refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
           (later := left ++ more) ?_ placed base ends source rfl
         simpa only [List.append_assoc] using edge

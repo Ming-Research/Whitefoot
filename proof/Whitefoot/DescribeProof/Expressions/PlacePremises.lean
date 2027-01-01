@@ -335,13 +335,6 @@ def PartSourceFits {σ : StateSetting} (S : State σ) (source : String) (path : 
     ∀ base ty, (S.tyOf (S.canon source)).bind σ.referent = some base →
       σ.referent result = some ty → pathTy σ base path = some ty
 
-/-- Classify the producer independently of whether its own parent
-has a holder. Each divided operand is checked at the shorter prefix. -/
-def RunPartSource {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
-  ∃ name parent path result, act = .refPart name parent path result ∧
-    HeldReferences.PartOrdinary S parent path ∧
-    SelectedAt (S.perform act) w parent (PartSourceFits S parent path result)
-
 def IntervalSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
   ∃ len root path result mode lo hi parent e,
     act = .formRange name len root path result (.interval mode lo hi parent) e
@@ -357,67 +350,19 @@ def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
       ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- Match the canonical operand to an actual covered producer, retaining
-the arrival at its input for the next step back. -/
-def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String)
-    (pre : List (Act σ)) (producer : Act σ) (name : String) (b : ArrivalAt σ) (v : SValuation) : Prop :=
-  ∃ since mid, init = pre ++ producer :: since ∧ mainName producer = some name ∧
-    ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
-    ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
-    CoversUnder σ ((S.applyAll pre).perform producer) c v ∧
-    ((S.applyAll pre).perform producer).holdersOf name = [] ∧
-    ∀ root rest, S.formal? root = none → init ≠ .read ref root [] :: rest
+/-- The first action reads the binding from which the place starts. -/
+def FirstRead {σ : StateSetting} (S : State σ) (init : List (Act σ)) (ref : String) : Prop :=
+  ∃ root rest, S.formal? root = none ∧ init = .read ref root [] :: rest
 
-/-- Only an unsupported producer, a missing source name, or a pending
-source of an earlier division needs an external path argument. -/
-inductive PendingParent {σ : StateSetting} (S : State σ) :
-    List (Act σ) → ArrivalAt σ → ArrivalAt σ → (SValuation → Prop) → String → Prop where
-  | unsupported {init a c inputs ref pre act name b v}
-      (atCut : ParentProducer S init a c inputs ref pre act name b v)
-      (interval : ¬ IntervalSourceAct act name) (slice : ¬ SliceSourceAct act name)
-      (part : ¬ RunPartSource (S.applyAll pre) act v) : PendingParent S init a c inputs ref
-  | missing {init a c inputs ref pre act name b v source}
-      (atCut : ParentProducer S init a c inputs ref pre act name b v)
-      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
-      (absent : ¬ ActsMake pre source) : PendingParent S init a c inputs ref
-  | earlier {init a c inputs ref pre act name b v source}
-      (atCut : ParentProducer S init a c inputs ref pre act name b v)
-      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
-      (pending : PendingParent S pre a b inputs source) : PendingParent S init a c inputs ref
-
-/-- A division of the reference read at the start cannot need an
-unheld producer. This includes aliases of an earlier value. -/
-theorem read_resolved {σ : StateSetting} {S : State σ} {init : List (Act σ)}
-    {a c : ArrivalAt σ} {inputs : SValuation → Prop} {ref root : String} {rest : List (Act σ)}
-    (plain : S.formal? root = none) (first : init = .read ref root [] :: rest) :
-    ¬ PendingParent S init a c inputs ref := by
-  intro pending
-  cases pending with
-  | unsupported atCut _ _ _ | missing atCut _ _ _ | earlier atCut _ _ _ =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, notRead⟩ := atCut
-    exact notRead root rest plain first
-
-/-- As for a root interval, a temporary source can be traced locally
-when every matching producer has a path proof. -/
-def BoundSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
-  ∃ name len ref mode lo hi tr e,
-    act = .slice name len ref mode lo hi tr e ∧
-    ((S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref)
-
-/-- The last act before division projected the storage from a reference.
-A temporary source is traced in the strictly shorter prefix before
-the projection. This quiet act leaves the arrival unchanged. -/
-def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) (w : SValuation) : Prop :=
-  ∃ pre parent source path partTy len result mode lo hi resultTy e,
-    init = pre ++ [Act.refPart parent source path partTy] ∧
-    act = .slice result len parent mode lo hi resultTy e ∧
-    ((S.applyAll pre).holdersOf source ≠ [] ∨
-      ¬ PendingParent S pre a c inputs source) ∧
-    HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
-    SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
+/-- Only the typing of a projection immediately before a slice can
+remain to be supplied for a range producer. -/
+def SliceProjectionGap {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (act : Act σ) (w : SValuation) : Prop :=
+  ∀ result len parent mode lo hi resultTy e, act = .slice result len parent mode lo hi resultTy e →
+    ∃ pre source path partTy, init = pre ++ [Act.refPart parent source path partTy] ∧
+      FirstRead S pre source ∧
+      ¬ (HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
+        SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy))
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
@@ -429,8 +374,7 @@ def SpotStarts : Prop :=
     (∃ name fuel init act rest ops st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧
       mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ¬ IntervalSourceAct act ref ∧
-      ¬ BoundSlice st0 init b a held act ∧
-      ¬ ProjectedSlice st0 init b a held act v ∧
+      SliceProjectionGap st0 init act v ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
