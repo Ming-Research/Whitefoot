@@ -353,8 +353,8 @@ theorem second_operation_uses {scope : List (String × String)} {original x e : 
 
 /-- The operation consumes each held operand in the rewritten expression.
 Only the events after the operation need a separate no-binding argument.
-This applies to both a listed item and an ordinary second row. -/
-theorem operation_held_unselected (index : Option Nat)
+This applies to the second row of a statement that is no list of stages. -/
+theorem operation_held_unselected
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
@@ -362,8 +362,8 @@ theorem operation_held_unselected (index : Option Nat)
     (moved : partMove? (scopeAt fn g.point.pos) original = some move)
     (kids : RowKids x original) (W : RootTypes.Written x)
     (rewritten : ∃ fuel, statementRead (R.params src) (R.source src) fn g.point =
-      some (move.stmt, move.savedNames g.point.pos index ++ scopeAt fn g.point.pos, fuel))
-    (member : name ∈ move.savedNames g.point.pos index) (recorded : made.record = true)
+      some (move.stmt, move.names g.point.pos ++ scopeAt fn g.point.pos, fuel))
+    (member : name ∈ move.names g.point.pos) (recorded : made.record = true)
     {suffix : List RowEvent} (later : ∀ ev ∈ suffix, ¬ Binds ev) :
     Unselected (made.emit s ((own ++ suffix).map RowEvent.toEvKind)).trace (.binding g.readAct name.2) := by
   obtain ⟨_, _, stmt, scope, fuel, e, _, running, named, read, item, ⟨_, decl, inside, _⟩, _, walk⟩ := called
@@ -376,15 +376,8 @@ theorem operation_held_unselected (index : Option Nat)
   subst scope
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
   have used := second_operation_uses moved kids W item held
-  have lookup : (move.savedNames g.point.pos index ++ scopeAt fn g.point.pos).lookup z.1 =
-      some (binderName (saveKey index z.1) g.point.pos) := by
-    cases index with
-    | none => exact held_lookup (move := move) (scope := scopeAt fn g.point.pos) g.point.pos held
-    | some i =>
-      exact listed_lookup (move := move) (scope := scopeAt fn g.point.pos)
-        (listedItem (scopeAt fn g.point.pos) i x) g.point.pos held
   have spends := operation_spends (act := g.readAct) (fuel := fuel) here.reach_plain
-    lookup used decl inside (.ret [])
+    (held_lookup (scope := scopeAt fn g.point.pos) g.point.pos held) used decl inside (.ret [])
   have ran := walk (fun _ => .finish (.ret [])) []
   simp only [execRow, List.nil_append] at ran
   obtain ⟨pre, val, more, splitAt, quiet⟩ := spends _ _ _ _ _ ran
@@ -419,7 +412,7 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
     cases here.fn_.symm.trans named
     simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
       active, ↓reduceIte] at read <;> cases read
-  refine operation_held_unselected none here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
+  refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
   simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
     ite_eq_right ordinary, sc, moved]
   <;> rfl
