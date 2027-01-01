@@ -15,6 +15,7 @@ the translation does not give, as in `DerivedObligationsTesting.lean`.
 namespace KeptFactsTesting
 
 open Kernel RelProbe StateProbe
+open DerivedObligationsTesting (formedRefusal)
 open DerivedObligations (le lt ge at_)
 open DerivedObligationsTesting (eq lo hi all small ite derived limit)
 
@@ -91,7 +92,7 @@ def variants (reqs : List Stated) : St := ite ((stateAtEntry stSetting
   [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
 def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
 #guard derived (variants [branches "a", branches "b"]) (branches "r")
-#guard !derived (variants [branches "a"]) (branches "r")
+#guard formedRefusal (variants [branches "a"]) (branches "r")
 #guard !defined (variants [branches "a"]) (.payload (deref "r") "Branch" "c")
 
 /-- `let r = if m < 10 { a } else { b };`, two reference parameters. -/
@@ -105,9 +106,12 @@ def los : List Rel := [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 6)]
 def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 #guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
--- Clauses that read `a^.lo` alone say nothing of the whole of `a^`, which is
--- what `r^` reads (#2093).
-#guard limit (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
+-- Clauses that read `a^.lo` and `b^.lo` alone give that part of `r^`, and no other.
+#guard derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard !derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 5)))
+#guard formedRefusal (params .pair [eq (lo (deref "a")) (lit 6)]) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard formedRefusal (params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 7)])
+  (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
 end TwoTargets
@@ -309,7 +313,14 @@ def four : Stated := .rel (ge (len (deref "v")) (lit 4))
 #guard derived (on (.arr u64) [four, upto 3]) (upto 4)
 #guard !derived (on (.arr u64) [four, upto 3]) (upto 2)
 #guard derived (on (.arr u64) [four]) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
-#guard !derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
+-- Without the length some element is not there. The clause says nothing of it, and
+-- that each read is defined is an obligation of its own [REL-3, REL-4].
+#guard derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 0)))
+#guard !derived (on (.arr u64) []) (all "k" (lit 4) (ge (.index (deref "v") (n "k")) (lit 1)))
+def owed (reqs : List Stated) (top : Int) (i : Term) : Bool :=
+  (on (.arr u64) reqs).WellFormed && ObligationProblem.derives (on (.arr u64) reqs)
+    (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := lit top }] (.index (deref "v") i))
+#guard owed [four] 4 (n "k") && !owed [four] 5 (n "k") && !owed [] 4 (n "k")
 
 /-- The length is known from the requirement alone. A read of it under a
 binder that it does not name is that same read. -/
@@ -322,9 +333,9 @@ def below (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
 def nonneg (i : Term) (guards : List Rel := []) (top : Int := 4) : Stated :=
   all "k" (lit top) (ge (.index (deref "v") i) (lit 0)) guards
 #guard derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)) [] 3)
-#guard !derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1)))
+#guard derived (on (.arr u64) [four]) (nonneg (.add (n "k") (lit 1))) && !owed [four] 4 (.add (n "k") (lit 1))
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 4)] 9)
-#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [lt (n "k") (lit 5)] 9)
 
 /-- `forall j in 0..4, i in 0..j: v^[i] <= v^[j]`, or the converse. -/
 def sorted (converse := false) : Stated :=
@@ -335,12 +346,11 @@ def sorted (converse := false) : Stated :=
 #guard derived (on (.arr u64) [four, sorted]) sorted
 #guard !derived (on (.arr u64) [four, sorted]) (sorted true)
 
-/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. No read has the subscript `k`, so
-no instance of what is known of `v^[h]` under both variables is formed [DER-1]. -/
+/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. -/
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
-#guard limit (on (.arr u64) [four, upto 3]) (below2 3)
+#guard derived (on (.arr u64) [four, upto 3]) (below2 3)
 #guard !derived (on (.arr u64) [four, upto 3]) (below2 2)
 
 -- A binder with the reference's name takes it.
@@ -348,14 +358,20 @@ def below2 (z : Int) : Stated :=
 
 -- A read in a guard is defined by the binders alone.
 #guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)])
-#guard !derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#guard derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#guard !derived (on (.arr u64) [four]) (all "k" (lit 5) (le (.index (deref "v") (n "k")) (lit 8)) [le (.index (deref "v") (n "k")) (lit 9)])
 
 /-- `forall k in 0..4: p^[v^[k]] >= 0`, each `v^[k]` below 8 and `z` elements in `p^`. -/
 def nested (z : Int) : St := stateAtEntry stSetting (sig [("v", .ref (.arr u64), true), ("p", .ref (.arr u64), true)]
   [four, .rel (ge (len (deref "p")) (lit z)), all "k" (lit 4) (lt (.index (deref "v") (n "k")) (lit 8))])
 def through : Stated := all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 0))
 #guard derived (nested 8) through
-#guard !derived (nested 7) through
+-- `p^[7]` may not be there, which the obligation that the read is defined refuses.
+#guard derived (nested 7) through
+#guard !derived (nested 7) (all "k" (lit 4) (ge (.index (deref "p") (.index (deref "v") (n "k"))) (lit 1)))
+def throughOwed (z : Int) : Bool := (nested z).WellFormed && ObligationProblem.derives (nested z)
+  (.scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := lit 4 }] (.index (deref "p") (.index (deref "v") (n "k"))))
+#guard throughOwed 8 && !throughOwed 7
 
 /-- `entry(q^[k])` after `set q^[i] = 1;`. -/
 def entryUpto (z : Int) : Stated :=
@@ -491,8 +507,9 @@ def sliced : State runs := through (cut.applyAll [.lit "three" (u 3) u64,
 
 /-- `let s = &rows[i][2..5]; setSecond(q: s);`. -/
 def row (x : String) (z : Int) : Term := .index (at_ "rows" x) (lit z)
-def nestedRows (tc : TypeCells T := cells) : State (within tc) := through ((entered (tc := tc) [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
-    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))), .rel (.cmp .ne (n "i") (n "j")),
+def nestedRows (tc : TypeCells T := cells) (apart : Bool := true) : State (within tc) := through ((entered (tc := tc) [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
+    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))),
+     .rel (if apart then .cmp .ne (n "i") (n "j") else le (n "i") (n "j")),
      .rel (eq (len (at_ "rows" "i")) (lit 9)), .rel (eq (len (at_ "rows" "j")) (lit 9)),
      .rel (eq (row "i" 1) (lit 5)), .rel (eq (row "i" 3) (lit 5)), .rel (eq (row "j" 3) (lit 5))]).applyAll
   [.read "vi" "i" [], .lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64,
@@ -502,16 +519,18 @@ def nestedRows (tc : TypeCells T := cells) : State (within tc) := through ((ente
 #guard derived nestedRows (.rel (eq (row "j" 3) (lit 5)))
 #guard derived nestedRows (.rel (eq (len (at_ "rows" "i")) (lit 9)))
 #guard !derived nestedRows (.rel (eq (row "i" 3) (lit 5)))
+#guard formedRefusal (nestedRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 /-- `rows` is a container whose offsets are not its slots, as a ring's are not.
-The call may then have changed the same elements of each row, so the one of
-another row is not known to stay. -/
+The borrow selected the row at the offset `i` there, and another offset of the
+same ring has another slot, so the other row stays. -/
 def ringRows : TypeCells T := { cells with
   rangeKind := fun t => match t with
     | .arr (.arr _) => none
     | t => cells.rangeKind t }
-#guard limit (nestedRows ringRows) (.rel (eq (row "j" 3) (lit 5)))
+#guard derived (nestedRows ringRows) (.rel (eq (row "j" 3) (lit 5)))
+#guard formedRefusal (nestedRows ringRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 #guard derived (nestedRows ringRows) (.rel (eq (row "i" 1) (lit 5)))
-#guard !derived (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
+#guard formedRefusal (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
 
 /-- `let s = &xs.page(1);`, the segment 1 or the whole of `xs`, whose pages have
 four elements, and `set s^[0] = 9;`. -/
@@ -520,13 +539,13 @@ def captured (sel : Capture) (count : Int) : State (within { cells with pageSize
     { cells with pageSize := fun _ => 4 }).applyAll
   [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "nine" (u 9) u64,
    .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) sel (lit count), .through "rs" [.index "zero"] (.value "nine") "xs1"]
--- The state does not say at which offsets the elements of a page, a segment or
--- the whole storage lie, so a write through one may have changed any element,
--- one before the page among them, and leaves the length.
+-- An ordinary element is not compared with a page, which overlaps it [OWN-7],
+-- nor with a segment or the whole storage. So a write through one may have
+-- changed any element, one before the page among them, and leaves the length.
 #guard [captured (.page "one") 4, captured (.segment "one") 4, captured .all 9].all fun st =>
   derived st (.rel (eq (len (n "xs")) (lit 9))) && derived st (.rel (le (element 1) (lit 9))) &&
     !derived st (.rel (le (element 4) (lit 5)))
-#guard limit (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
+#guard !derived (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
 
 /-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
 head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/
@@ -562,9 +581,10 @@ def after (reqs : List Rel) : State runs := through ((parameter reqs).applyAll [
 def below : List Rel := [lt (n "i") (len (deref "v")), le item (lit 5)]
 #guard defined (after below) item
 #guard !derived (after below) (.rel (le item (lit 5)))
--- Two reads of one range are two copies of its elements, which nothing equates,
--- so a requirement on an element is not known of a later read.
-#guard limit (parameter below) (.rel (le item (lit 5)))
+-- The entry observation and a second read select the same element [STATE-3].
+#guard derived (parameter below) (.rel (le item (lit 5)))
+#guard !derived (parameter below) (.rel (le item (lit 4)))
+#guard !derived parameter (.rel (le item (lit 5)))
 
 end Run
 
@@ -650,7 +670,9 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 #guard onBoth lengthened (upTo (n "n"))
 #guard refused lengthened (upTo (.add (n "n") (lit 1)))
 #guard onBoth resized (upTo (n "n") admitted)
-#guard refused resized (upTo (n "n")) && refused resized other
+-- An element that is no longer there is one the clause says nothing of [REL-3].
+#guard onBoth resized (upTo (n "n")) && refused resized other
+#guard refused resized (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #guard refused resized (upTo (len (n "v")))
 
 -- `bump(p: r);` after either.
@@ -661,7 +683,7 @@ def resized (ring : Bool) : State (windows ring) := step (before ring) "lengthen
 /-- `take_back(w: &v);`, which leaves each element but the last. -/
 def taken (ring : Bool) : State (windows ring) := step (before ring) "take_back" shorter
 #guard onBoth taken (upTo (len (n "v")))
-#guard refused taken (upTo (n "n"))
+#guard onBoth taken (upTo (n "n")) && refused taken (all "a" (n "n") (eq (lo (at_ "v" "a")) (lit 5)))
 #guard onBoth (fun ring => step (before ring) "take_back") (upTo (.add (n "n") (lit (-1))) admitted)
 #guard refused (fun ring => step (before ring) "take_back") (upTo (n "n") admitted)
 
@@ -715,19 +737,40 @@ def appended (ring : Bool) : State (twoWindows ring) := callContinuation (twoWin
 #guard [false, true].all fun ring => !derived (appended ring) (filled inner (len inner) 5)
 #guard [false, true].all fun ring => (appended ring).WellFormed && !derived (appended ring) (filled log (n "m") 7 [lt (n "a") (len log)])
 
-/-- `grow(w: &s, c: 40);`, which gives `s` storage of its own. Its row writes
-the whole of `s`, and says of the elements only that they are the same ones, of
-which the translation has nothing. -/
-def regrown : State (twoWindows false) := callContinuation (twoWindows false) (both false)
-  { callee := "grow", values := [("c", "forty")], refs := [("w", "rs")], result := "got", resultTy := u64, site := "call"
+/-- `grow(w: &s, c: 40);` or `grow_paged`, which gives `s.inner` more room. The
+effect row writes the whole of `s`, and OP-17's row for the operation says that
+each element and the length are the same. -/
+def regrow (callee : String) (st : State (twoWindows false)) : State (twoWindows false) := callContinuation (twoWindows false) st
+  { callee, values := [("c", "forty")], refs := [("w", "rs")], result := "got", resultTy := u64, site := "call"
     ctx := { params := [("w", T.ref T.pair), ("c", u64)], written := ["w"] }
     contract := { params := ["w", "c"], result := "result", requires := []
                   ensures := [{ route := none, body := .rel (eq (len (.field (deref "w") "inner"))
                     (.entry (len (.field (deref "w") "inner")))) }] } }
 #guard derived (both false) (filled inner (n "n") 5)
-#guard derived regrown (.rel (eq (len inner) (n "n")))
-#guard limit regrown (filled inner (n "n") 5)
-#guard !derived regrown (filled inner (n "n") 4)
+def growths : List String := ["grow", "grow_paged"]
+#guard growths.all fun f => derived (regrow f (both false)) (.rel (eq (len inner) (n "n")))
+#guard growths.all fun f => derived (regrow f (both false)) (filled inner (n "n") 5)
+#guard growths.all fun f => derived (regrow f (both false)) (filled log (n "m") 7)
+#guard growths.all fun f => !derived (regrow f (both false)) (filled inner (n "n") 4)
+/-- `s.inner` has room for `m`. -/
+def room : Stated := .rel (eq (.measure inner "cap") (n "m"))
+def roomy : State (twoWindows false) := (stateAtEntry (twoWindows false)
+    { fn := "f", ctx := {}, params := [("s", T.pair, false), ("n", u64, false), ("m", u64, false)]
+      contract := { params := ["s", "n", "m"], result := "result", ensures := [],
+                    requires := [.rel (eq (n "n") (len inner)), room, filled inner (len inner) 5] } }).applyAll
+  [.form "rs" "s" [] (T.ref T.pair) none, .lit "forty" (u 40) u64]
+-- The room of before is no fact of after, where the elements' values are.
+#guard derived roomy room
+#guard growths.all fun f => (regrow f roomy).WellFormed && !derived (regrow f roomy) room
+#guard growths.all fun f => derived (regrow f roomy) (filled inner (n "n") 5)
+-- A call with the same effect row that is no row of the operation table says
+-- nothing of the elements.
+#guard !derived (regrow "replace" (both false)) (filled inner (n "n") 5)
+/-- `set s.inner[m] = 40;` after the growth, which changes the element at `m` alone. -/
+def reset (f : String) : State (twoWindows false) := (regrow f (both false)).applyAll
+  [.read "vm" "m" [], .form "re" "s" [.field "inner", .index "vm"] (T.ref u64) none, .through "re" [] (.value "forty") "s9"]
+#guard growths.all fun f => derived (reset f) (filled inner (n "n") 5 [.cmp .ne (n "a") (n "m")])
+#guard growths.all fun f => (reset f).WellFormed && !derived (reset f) (filled inner (n "n") 5)
 
 end Grown
 

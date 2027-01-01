@@ -323,6 +323,7 @@ theorem active_measure (laws : StateLaws σ) {E : Env σ} {C : Ctx} {I : Interp}
     dsimp only at h
     obtain ⟨a, _, h⟩ := bind_ok h
     obtain ⟨need, hneed, h⟩ := bind_ok h
+    obtain ⟨_, _, h⟩ := bind_ok h
     cases pure_ok h
     have A := D0.part hs
     rw [rel_evalVal_measure] at hx

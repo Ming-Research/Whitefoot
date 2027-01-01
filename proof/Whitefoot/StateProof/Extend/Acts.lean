@@ -769,10 +769,10 @@ theorem formRun_wf {st : State σ} (w : WF st) {name length : String} {ts : List
 
 /-- A target below a root reads names of the state, where its subscripts and what it
 captures do. -/
-theorem rootTarget_ok {st : State σ} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
+theorem rootTarget_ok {st : State σ} {ownedRoot : Bool} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
     (hv : st.rootVer root = some ver) (hsub : path.subscripts.all st.readsVal = true)
     (hops : selector.operands.all st.readsVal = true) :
-    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩ := by
+    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false, ownedRoot⟩ := by
   refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
   have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
   rcases List.mem_append.1 hy' with hy' | hy'

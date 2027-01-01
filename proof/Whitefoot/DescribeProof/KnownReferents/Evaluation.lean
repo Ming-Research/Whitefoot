@@ -233,7 +233,9 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
     dsimp only at h
     split at h
     · next s rest hd =>
-      obtain ⟨within, more⟩ := ok.cut hk hd
+      obtain ⟨⟨last, suffix⟩, cut, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨above, step, whole, rfl, _⟩ := placeSuffix_parts hk hd cut
+      obtain ⟨within, more⟩ := ok.cut hk whole
       obtain ⟨rb, hb, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, src⟩, run, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h

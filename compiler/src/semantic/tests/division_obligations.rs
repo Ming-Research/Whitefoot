@@ -785,3 +785,90 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_accepts(source);
 }
+
+/// The range fact has no fixed divisor until its read is instantiated at 0.
+/// Even with that same selecting read, admitting zero must leave x unrestricted.
+#[test]
+fn domain_fact_at_selected_element() {
+    for (bound, proves) in [("== 2_u64", true), ("== 0_u64", false), ("<= 2_u64", false)] {
+        let program = format!(
+            r#"fn need(x: u64) -> result: unit pure contract {{
+  requires x <= 4_u64;
+}} {{
+  return unit;
+}}
+
+fn pass(v: &[u64], x: u64) -> result: unit pure contract {{
+  requires v^.len == 1_u64;
+  requires v^[0_u64] {bound};
+  requires forall fits(k in 0_u64..v^.len): bor(bnot(5_u64 %defined v^[k]), x <= 4_u64);
+}} {{
+  let done = need(x: x);
+  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+        );
+        let check = |program: &str, proves: bool| {
+            if proves {
+                assert_accepts(program.as_bytes());
+            } else {
+                with_semantics(program.as_bytes(), |outcome| {
+                    let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+                        panic!("expected an unproved requirement for {bound}, got {outcome:?}");
+                    };
+                    assert_eq!(issue.rule(), SemanticRule::Rel6);
+                    assert!(
+                        matches!(issue.kind(), SemanticIssueKind::UndischargedRelation {
+                            place: crate::RelationPlace::Requirement, instance, ..
+                        } if instance == "x <= 4_u64")
+                    );
+                });
+            }
+        };
+        check(&program, proves);
+        // Both guard polarities require a produced Bool. At zero only the
+        // negated guard fires. An interval containing both fixes neither.
+        for (guard, active) in [
+            ("5_u64 %defined v^[k]", proves),
+            ("bnot(5_u64 %defined v^[k])", bound == "== 0_u64"),
+        ] {
+            let guarded = program.replace(
+                ": bor(bnot(5_u64 %defined v^[k]), x <= 4_u64);",
+                &format!(" when {guard}: x <= 4_u64;"),
+            );
+            check(&guarded, active);
+        }
+    }
+}
+
+/// [OP-17, OP-18] Each trial fixes y, but the state before trials does
+/// not. The negative domain atom in a fact therefore stays symbolic.
+#[test]
+fn trial_divisors_cannot_fold_a_domain_fact() {
+    let source = r#"fn need(x: u64) -> result: unit pure contract {
+  requires x <= 4_u64;
+} {
+  return unit;
+}
+
+fn probe(x: u64, y: u64) -> result: unit pure contract {
+  requires bor(y == 2_u64, y == 3_u64);
+  requires bor(bnot(5_u64 /defined y), x <= 4_u64);
+} {
+  need(x: x);
+  return unit;
+}
+"#;
+    let issue = super::undischarged(source.as_bytes());
+    assert_eq!(issue.place, crate::RelationPlace::Requirement);
+    assert_eq!(issue.instance, "x <= 4_u64");
+    assert_eq!(issue.disposition, DerivedDisposition::Unproved);
+    for choice in ["y == 2_u64", "y == 3_u64"] {
+        let fixed = source.replace("bor(y == 2_u64, y == 3_u64)", choice);
+        assert_accepts(fixed.as_bytes());
+    }
+}

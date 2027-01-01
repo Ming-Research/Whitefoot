@@ -32,7 +32,7 @@ theorem place_run_typed {σ : StateSetting} {src : Source} {prm : RowParams} {sp
     {bound : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} (reads : StateReading src prm sp bound)
     (hf : f ∈ src.fns) (atoms : HeldAtoms m.held) {p : Tree} {x : Tok} {above : List Tree} {s : Tree} {rest : List Tree}
     (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
-    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) (range : hasNode s.kids "range_tail" = true)
+    (range : hasNode s.kids "range_tail" = true)
     (mem : (q, m.written (placeExpr p)) ∈ typedExprs f) :
     (q, m.written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])))) ∈ typedExprs f := by
   have source : m.written (placeExpr p) = placeExpr (m.written p) := by
@@ -46,13 +46,12 @@ theorem place_run_typed {σ : StateSetting} {src : Source} {prm : RowParams} {sp
   have kids' : (m.written p).kids =
       .node "pbase" [.leaf x] :: (above.map m.written ++ m.written s :: rest.map m.written) := by
     rw [shape, List.map_append] <;> rfl
-  have within := run_within kids' (fun a ha => by
-      obtain ⟨a', ha', rfl⟩ := List.mem_map.1 ha
-      rw [suffix_kids (is a' (List.mem_append_left _ ha')), has_written atoms]
-      exact no a' ha') (by
+  have within := run_at_step (p := m.written p)
+    (front := .node "pbase" [.leaf x] :: above.map m.written) (step := m.written s)
+    (rest := rest.map m.written) kids' (by
       rw [suffix_kids (is s (List.mem_append_right _ List.mem_cons_self)), has_written atoms]
       exact range)
-  have typed := all _ (run_typed fit0 le he kids' (first_within within)).1
+  have typed := all _ (run_typed fit0 le he kids' within).1
   have prod : p.prod = "place" := by rw [whole] <;> rfl
   have prod' : (m.written p).prod = "place" := (written_prod atoms p).trans prod
   have formed : m.written (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) =
@@ -242,7 +241,7 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
     {steps : List Tree} (is : p.prod = "place") (walked : WalkSource fn q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
     (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) ∧
-      ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
+      ∀ above k rest, steps = above ++ k :: rest →
         hasNode k.kids "range_tail" = true →
         (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [k])))) ∈ typedExprs fn := by
   obtain ⟨w, permits, h⟩ := given.premises
@@ -260,12 +259,12 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
       exact ((typed_fit h.reads hf _ typed).kid (k := .node "atom" [mv.written p]) List.mem_cons_self).kid
         List.mem_cons_self
     obtain ⟨_, suffix, _, _⟩ := place_shape held_ fit kids
-    refine ⟨fun k hk a ha atom => ?_, fun above k rest split no range => ?_⟩
+    refine ⟨fun k hk a ha atom => ?_, fun above k rest split range => ?_⟩
     · rw [back]
       exact offset_typed held_ (steps_seen h.reads hf held_ is mem k (by rw [kids]; exact List.mem_cons_of_mem _ hk)
         (suffix k hk)) (suffix k hk) ha atom
     · rw [back]
-      exact place_run_typed h.reads hf held_ (by rw [kids, split]) no range mem
+      exact place_run_typed h.reads hf held_ (by rw [kids, split]) range mem
   · have one : steps = [] ∨ ∃ k t, steps = [k] ∧ k.kids = [.leaf t] := by
       unfold barePlace at bare
       rw [kids] at bare
@@ -282,7 +281,7 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
       have n := congrArg List.length split
       simp only [List.length_append, List.length_cons, List.length_nil] at n
       omega
-    · refine ⟨fun k' mem a ha atom => ?_, fun above k' rest split _ range => ?_⟩
+    · refine ⟨fun k' mem a ha atom => ?_, fun above k' rest split range => ?_⟩
       · rw [List.mem_singleton.1 mem, one] at ha
         rw [List.mem_singleton.1 ha] at atom
         exact absurd atom (by simp [Tree.prod])
@@ -373,7 +372,7 @@ theorem walkedOn_steps (given : OperandPremises env start received m prior s f K
     {steps : List Tree} (is : p.prod = "place") (on : WalkedOn R src f fn rd q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
     (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a)) ∧
-      ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
+      ∀ above k rest, steps = above ++ k :: rest →
         hasNode k.kids "range_tail" = true →
         (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [k])))) ∈ typedExprs fn := by
   obtain ⟨more, walked⟩ := on.1

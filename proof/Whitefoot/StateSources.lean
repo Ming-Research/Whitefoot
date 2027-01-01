@@ -267,7 +267,7 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
   | some ver =>
     let path := path.canonical st.canon
     let target : RefTarget :=
-      { cond := [], root, ver, path, capture := selector.canonical st.canon, projection := st.projectionOf root }
+      { cond := [], root, ver, path, capture := selector.canonical st.canon, projection := st.projectionOf root, ownedRoot := (st.formal? root).isNone }
     let st := st.addValue name (.ref [target]) ty
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
@@ -434,6 +434,7 @@ structure ReadMap where
   length : String → Option String := fun _ => none
   requests : Option (List ReadUse) := none
   inputs : List ReadInput := []
+  parts : Bool := false -- a choice of references may read of a parameter's version the parts it has alone
 
 /-- One private input for a family of indexed reads under its binders.
 The batch may be installed before the new nodes are evaluated. -/
@@ -763,6 +764,17 @@ binders, the same read outside them. -/
 def _root_.Kernel.ReadUse.forms (u : ReadUse) : List ReadUse :=
   if u.term.names.any fun x => u.scope.any (·.var == x) then [u] else [u, { u with scope := [] }]
 
+/-- The read of the same part of what another reference name leads to. -/
+def _root_.Kernel.Term.ofReferent (y : String) : Term → Term
+  | .deref _ => .deref (.name y)
+  | .field t f => .field (t.ofReferent y) f
+  | .payload t v f => .payload (t.ofReferent y) v f
+  | .index t i => .index (t.ofReferent y) i
+  | .measure t m => .measure (t.ofReferent y) m
+  | t => t
+
+def _root_.Kernel.ReadUse.ofRoot (u : ReadUse) (y : String) : ReadUse := { u with root := y, term := u.term.ofReferent y }
+
 /-- A contract occurrence can reuse its own activation's descriptor
 only while its frozen arguments still denote their entry values.
 When passing a subrange or forwarding a reference under a different
@@ -890,19 +902,32 @@ def hasAlternatives (st : State σ) (ref : String) : Bool :=
 def readsTarget (st : State σ) (ref : String) : Bool :=
   (st.singleTarget ref).isSome || st.hasAlternatives ref
 
+/-- Whether the version of the parameter whose whole referent a target is has each
+part the clauses ask of the reference `x`: a clause of the function reads that part
+of the parameter [STATE-6]. -/
+def partsKnown (st : State σ) (m : ReadMap) (x : String) (atEntry : Bool) (t : RefTarget) : Bool :=
+  m.parts && !atEntry && t.path.isEmpty && match st.formal? t.root with
+  | none => false
+  | some d => d.mode.isNone && (m.requested x atEntry).any fun us => !us.isEmpty && us.all fun u =>
+      (u.ofRoot d.parameter).forms.any fun w =>
+        d.requirements.any (fun a => a.selection == some false && observes σ d true (st.depKept d) a w a.term w.term) ||
+          d.postconditions.any fun a => a.selection == some false && observes σ d false (st.depKept d) a w a.term w.term
+
 /-- The read of each alternative from its root's version, where every
-alternative is one place of the referent's type that the version shows. -/
-def alternativeReads (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) :
-    Option (List RefRead) :=
-  if ts.all fun t => t.capture == .plain && (st.projectionOf t.root).isNone && st.versionRead t.root t.path &&
+alternative is one place of the referent's type that the version shows, or one of
+which it has all that is asked (`known`). -/
+def alternativeReads (st : State σ) (known : RefTarget → Bool) (ts : List RefTarget) (version : String → Option String)
+    (ty : σ.Ty) : Option (List RefRead) :=
+  if ts.all fun t => t.capture == .plain && (st.projectionOf t.root).isNone && (st.versionRead t.root t.path || known t) &&
       (version t.root).any fun ver => (st.placeTy ver t).any (σ.sameTy ty) then
     some (ts.map fun t => ⟨t, (version t.root).getD "", t.path, "", none⟩)
   else none
 
 /-- What a read through alternatives holds: what the selected one gives, or an
 observation of the store where one of them is not known. -/
-def alternativeVal (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) : SVal :=
-  match st.alternativeReads ts version ty with
+def alternativeVal (st : State σ) (known : RefTarget → Bool) (ts : List RefTarget) (version : String → Option String)
+    (ty : σ.Ty) : SVal :=
+  match st.alternativeReads known ts version ty with
   | some reads => .refRead reads { root := "" }
   | none => .guarded ts none
 
@@ -924,12 +949,13 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
           !ts.all (fun t => (version t.root).any st.isVer) then acc
       else
         let name := s.unused ("observation " ++ ref)
+        let known := st.partsKnown m x atEntry
         let m := { m with
-          inputs := if (st.alternativeReads ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
+          inputs := if (st.alternativeReads known ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
         let m := if atEntry then
             { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
           else { m with deref := fun y => if y == x then some name else m.deref y }
-        (s.addNode name (.val (st.alternativeVal ts version ty)) ty, m)) (st, m)
+        (s.addNode name (.val (st.alternativeVal known ts version ty)) ty, m)) (st, m)
     if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
     else
       let (s, z) := s.lengthNode ref
@@ -939,8 +965,8 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
 /-- Read a single target from its version, or a choice between
 the paths of a header or of a join from the requested store of the frame. -/
 def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none)
-    (requests : Option (List ReadUse) := none) : State σ × ReadMap :=
-  let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome }
+    (requests : Option (List ReadUse) := none) (parts : Bool := false) : State σ × ReadMap :=
+  let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome, parts }
   xs.eraseDups.foldl (fun (acc : State σ × ReadMap) x =>
     let (st, m) := acc
     match st.names.lookup x with

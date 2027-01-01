@@ -301,6 +301,15 @@ theorem Reading.present (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
   rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
+theorem Reading.floatAt_val (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {k : Nat}
+    (h : E.endAt C v p (.floatAt k) = .ok a) {w : Owned} {ty : σ.Ty}
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
+    I.val a = floatAt k w := by
+  obtain ⟨n, hn, ha⟩ := R.endAt h hs
+  have hl := labelAt_spec hn
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
+  simp only [endLeaf, hl]
+
 /-! ## What a translation says of a term -/
 
 /-- What a translated term that reads a version along a path says of it. -/
@@ -456,14 +465,29 @@ theorem rangeFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p
     cases hl
 
 theorem presentFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {ty : σ.Ty}
-    {ls : List Lit} (h : presentFacts E C v p = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
+    {ls : List Lit} (h : presentFacts E C v p ty = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : ∀ l ∈ ls, l.holds I := by
   unfold presentFacts at h
   split at h
-  · obtain ⟨a, ha, rfl⟩ := map_ok h
-    intro l hl
-    rw [List.mem_singleton.1 hl, holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
-    rfl
+  · obtain ⟨a, ha, h⟩ := bind_ok h
+    have one : (isOne a).holds I := by
+      rw [holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
+      rfl
+    split at h
+    · next n hn =>
+      split at h
+      · obtain ⟨b, hb, h⟩ := bind_ok h
+        cases pure_ok h
+        intro l hl
+        rcases List.mem_cons.1 hl with rfl | hl
+        · exact one
+        obtain ⟨bits, rfl⟩ := laws.float_values w ty n ht hn
+        rw [List.mem_singleton.1 hl, holds_isOne, R.floatAt_val hb hs]
+        simp [floatAt]
+      · cases pure_ok h
+        simpa using one
+    · cases pure_ok h
+      simpa using one
   · cases h
     intro l hl
     cases hl
@@ -1145,8 +1169,43 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
     dsimp only at h
     obtain ⟨a, ha, h⟩ := bind_ok h
     obtain ⟨need, hneed, h⟩ := bind_ok h
+    obtain ⟨has, hhas, h⟩ := bind_ok h
     cases pure_ok h
     have A := D.part hs
+    have hfacts : ∀ l ∈ has, l.holds I := by
+      intro l hl
+      cases need with
+      | none =>
+        cases (show (Except.ok [] : Tr σ (List Lit)) = .ok has from hhas)
+        cases hl
+      | some ds =>
+        unfold measuredFacts at hhas
+        dsimp only at hhas
+        split at hhas
+        · next hc =>
+          have hty : r.typed = true := (Bool.and_eq_true_iff.1 hc).1
+          obtain ⟨b, hb, rfl⟩ := map_ok hhas
+          rw [List.mem_singleton.1 hl]
+          refine holds_under.2 fun hh => ?_
+          unfold measureNeed at hneed
+          cases hn : C.needs with
+          | false =>
+            rw [hn] at hneed
+            cases hneed
+          | true =>
+            rw [hn, hty] at hneed
+            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hneed
+            have hds := Except.ok.inj hneed
+            split at hds
+            · next hhm =>
+              obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hds hh
+              have hw := (A.read _ _ _ h1).2.2 w h2
+              obtain ⟨z, hz, _⟩ := laws.measure_present ty m w (hw.2.2 hty) hhm
+              rw [holds_isOne, R.measured hb hw.1, hz]
+              rfl
+            · cases hds
+        · cases hhas
+          cases hl
     -- a value whose measure the term is
     have hm : ∀ c e w, readAt σ.toRelSetting f false t = some (c, ty, e) → c.value? = some w →
         evalVal σ.toRelSetting f (.measure t m) = (σ.measure ty m w).map Val.int := by
@@ -1156,7 +1215,8 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
       rcases hpl with ⟨rt, hd, rfl⟩ | ⟨u, rfl⟩
       · simp only [Cursor.measure, h2, Option.bind_some]
       · simp only [Cursor.measure, h2, Option.bind_some]
-    refine ⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩, D.2⟩
+    refine ⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩,
+      fun l hl => (List.mem_append.1 hl).elim (D.2 l) (hfacts l)⟩
     · cases h1 : readAt σ.toRelSetting f false t with
       | none => simp [evalVal, h1] at hx
       | some q =>

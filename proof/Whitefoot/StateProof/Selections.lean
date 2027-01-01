@@ -3378,9 +3378,10 @@ structure MapGrow (m m' : ReadMap) (x : String) : Prop where
   deref : ∀ y, y ≠ x → m'.deref y = m.deref y
   entryDeref : ∀ y, y ≠ x → m'.entryDeref y = m.entryDeref y
   length : ∀ y, y ≠ x → m'.length y = m.length y
+  parts : m'.parts = m.parts
 
 theorem MapGrow.refl (m : ReadMap) (x : String) : MapGrow m m x :=
-  ⟨rfl, rfl, rfl, ⟨[], rfl⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, ⟨[], rfl⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, rfl⟩
 
 /-- What a selection asks of the store for one leg: nothing where no use is
 asked for, else its source in every state the leg may be made in. -/
@@ -3610,7 +3611,7 @@ theorem mapSelections_grow {t : State σ} {m : ReadMap} {x ref : String} {tg : R
   rw [e2]
   have hne : ∀ {y : String}, y ≠ x → (y == x) = false := fun h => beq_eq_false_iff_ne.2 h
   exact ⟨rfl, rfl, rfl, ⟨n2, rfl⟩, fun y h => by dsimp only; rw [hne h]; rfl,
-    fun y h => by dsimp only; rw [hne h]; rfl, fun y h => by dsimp only; rw [hne h]; rfl⟩
+    fun y h => by dsimp only; rw [hne h]; rfl, fun y h => by dsimp only; rw [hne h]; rfl, rfl⟩
 
 /-- **A selection of one path.** The facts `State.mapSelections` adds are of
 the types of values with contents, and the value the map gives each leg, and
@@ -3830,9 +3831,9 @@ theorem alternativeStep_cases (t : State σ) (ts : List RefTarget) (x ref : Stri
     alternativeStep t ts x ref ty entryVers acc atEntry = acc ∨
       alternativeStep t ts x ref ty entryVers acc atEntry =
           (acc.1.addNode (acc.1.unused ("observation " ++ ref))
-              (.val (t.alternativeVal ts (legVers t entryVers atEntry) ty)) ty,
+              (.val (t.alternativeVal (t.partsKnown acc.2 x atEntry) ts (legVers t entryVers atEntry) ty)) ty,
             alternativeMap acc.2 x (acc.1.unused ("observation " ++ ref)) atEntry
-              (t.alternativeReads ts (legVers t entryVers atEntry) ty).isSome) ∧
+              (t.alternativeReads (t.partsKnown acc.2 x atEntry) ts (legVers t entryVers atEntry) ty).isSome) ∧
         (acc.2.requested x atEntry).any List.isEmpty = false := by
   obtain ⟨s, m⟩ := acc
   cases atEntry with
@@ -3869,7 +3870,7 @@ theorem alternativeStep_grow (t : State σ) (ts : List RefTarget) (x ref : Strin
   · rw [h]
     have hne : ∀ {y : String}, y ≠ x → ¬ (y == x) = true := fun h h' => h (beq_iff_eq.1 h')
     refine ⟨grow_addNode (nameFree_prefix acc.1 "observation " ref (by decide)) _ _,
-      ⟨rfl, rfl, rfl, alternativeMap_inputs _ _ _ _ _, fun y hy => ?_, fun y hy => ?_, fun _ _ => rfl⟩,
+      ⟨rfl, rfl, rfl, alternativeMap_inputs _ _ _ _ _, fun y hy => ?_, fun y hy => ?_, fun _ _ => rfl, rfl⟩,
       addNode_facts _ _ _ _, rfl, fun hb => ?_, fun hb => ?_⟩
     · cases atEntry
       · exact ite_eq_right (hne hy)
@@ -3888,6 +3889,26 @@ def TargetRead (t s : State σ) (v : SValuation) (ts : List RefTarget) (version 
   ∀ u ∈ ts, u.selected v (evalAll σ v s) = true → ∀ ver, version u.root = some ver → u.capture = .plain →
     t.projectionOf u.root = none → t.versionRead u.root u.path = true →
     readContent σ (evalAll σ v s) s.tyOf ver u.path = some (.owned W)
+
+/-- Where the version of the selected path has the parts the clauses ask, and not
+all, what it holds there is one `P` a caller shows of it. -/
+def PartRead (t s : State σ) (v : SValuation) (m : ReadMap) (x : String) (atEntry : Bool) (ts : List RefTarget)
+    (version : String → Option String) (ty : σ.Ty) (P : Owned → Prop) : Prop :=
+  ∀ u ∈ ts, u.selected v (evalAll σ v s) = true → ∀ ver, version u.root = some ver → u.capture = .plain →
+    t.projectionOf u.root = none → t.versionRead u.root u.path = false → t.partsKnown m x atEntry u = true →
+    ∃ W', P W' ∧ readContent σ (evalAll σ v s) s.tyOf ver u.path = some (.owned W') ∧
+      inTypeRange σ (.owned W') ty = true
+
+theorem partsKnown_same {t : State σ} {m m' : ReadMap} {x : String} (h : MapGrow m m' x) (atEntry : Bool) :
+    t.partsKnown m' x atEntry = t.partsKnown m x atEntry := by
+  funext u
+  unfold State.partsKnown ReadMap.requested
+  rw [h.parts, h.requests]
+
+theorem partsKnown_entry {t : State σ} {m : ReadMap} {x : String} {u : RefTarget} :
+    t.partsKnown m x true u = false := by
+  unfold State.partsKnown
+  simp
 
 /-- A read of versions through the one selected path is the read of its version. -/
 theorem refRead_single {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
@@ -3911,16 +3932,18 @@ theorem refRead_single {v : SValuation} {memo : List (String × Option Held)} {t
 
 theorem alternativeStep_value {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
     {f : RelFrame σ.toRelSetting} {ts : List RefTarget} {x ref : String} {ty : σ.Ty}
-    {entryVers : String → Option String} {acc : State σ × ReadMap} {atEntry : Bool} {W : Owned}
+    {entryVers : String → Option String} {acc : State σ × ReadMap} {atEntry : Bool} {W : Owned} {P : Owned → Prop}
     (hg : Grow (alternativeStep t ts x ref ty entryVers acc atEntry).1 s)
     (hown : ∀ i ∈ (alternativeStep t ts x ref ty entryVers acc atEntry).2.inputs, v.own i.name = i.content σ f)
     (hin : acc.2.requested x atEntry = some [] ∨
       (∀ n, (⟨n, x, atEntry⟩ : ReadInput).content σ f = some (.owned W)) ∧ inTypeRange σ (.owned W) ty = true ∧
-        TargetRead t s v ts (legVers t entryVers atEntry) W)
+        TargetRead t s v ts (legVers t entryVers atEntry) W ∧
+        PartRead t s v acc.2 x atEntry ts (legVers t entryVers atEntry) ty P)
     (ha : activeChoice v (evalAll σ v s) ts = true)
     (hnone : (if atEntry then acc.2.entryDeref x else acc.2.deref x) = none) :
     ∀ y, (if atEntry then (alternativeStep t ts x ref ty entryVers acc atEntry).2.entryDeref x
-      else (alternativeStep t ts x ref ty entryVers acc atEntry).2.deref x) = some y → Holds1 s v y W ty := by
+      else (alternativeStep t ts x ref ty entryVers acc atEntry).2.deref x) = some y →
+      ∃ W', (W' = W ∨ P W') ∧ Holds1 s v y W' ty := by
   intro y hy
   rcases alternativeStep_cases t ts x ref ty entryVers acc atEntry with h | ⟨h, hne⟩
   · rw [h, hnone] at hy
@@ -3940,21 +3963,23 @@ theorem alternativeStep_value {t s : State σ} (hw : s.WellFormed = true) {v : S
         rw [ite_eq_left hself] at h1
         exact (Option.some.inj h1).symm
     subst hyy
-    rcases hin with h0 | ⟨hin, hr, hread⟩
+    rcases hin with h0 | ⟨hin, hr, hread, hpart⟩
     · rw [h0] at hne
       cases hne
     · have hmem := addNode_mem (unused_apart acc.1 _ []).2.1 hg
-      refine holds1_of_node hw hmem rfl ?_ hr
-      generalize legVers t entryVers atEntry = version at hown hread ⊢
-      cases hk : t.alternativeReads ts version ty with
+      generalize legVers t entryVers atEntry = version at hown hread hpart hmem
+      generalize hkn : t.partsKnown acc.2 x atEntry = known at hown hmem
+      cases hk : t.alternativeReads known ts version ty with
       | none =>
+        refine ⟨W, Or.inl rfl, holds1_of_node hw hmem rfl ?_ hr⟩
         rw [hk] at hown
-        rw [show t.alternativeVal ts version ty = .guarded ts none by unfold State.alternativeVal; rw [hk]]
+        rw [show t.alternativeVal known ts version ty = .guarded ts none by unfold State.alternativeVal; rw [hk]]
         show (if activeChoice v (evalAll σ v s) ts = true then v.own (acc.1.unused ("observation " ++ ref)) else none) = _
         rw [ite_eq_left ha]
         exact (hown ⟨acc.1.unused ("observation " ++ ref), x, atEntry⟩ List.mem_cons_self).trans (hin _)
       | some reads =>
-        rw [show t.alternativeVal ts version ty = .refRead reads { root := "" } by unfold State.alternativeVal; rw [hk]]
+        rw [show t.alternativeVal known ts version ty = .refRead reads { root := "" } by
+          unfold State.alternativeVal; rw [hk]] at hmem
         unfold State.alternativeReads at hk
         split at hk
         · next hall =>
@@ -3970,8 +3995,18 @@ theorem alternativeStep_value {t s : State σ} (hw : s.WellFormed = true) {v : S
           cases hv : version u.root with
           | none => rw [hv] at hty; cases hty
           | some ver =>
-            rw [refRead_single (g := fun t => (version t.root).getD "") hu, hv]
-            exact hread u hm hs ver hv hplain hproj hvr
+            have content : ∀ W', readContent σ (evalAll σ v s) s.tyOf ver u.path = some (.owned W') →
+                inTypeRange σ (.owned W') ty = true →
+                Holds1 s v (acc.1.unused ("observation " ++ ref)) W' ty := fun W' h1 h2 =>
+              holds1_of_node hw hmem rfl (by
+                rw [refRead_single (g := fun t => (version t.root).getD "") hu, hv]
+                exact h1) h2
+            cases hwhole : t.versionRead u.root u.path with
+            | true => exact ⟨W, Or.inl rfl, content W (hread u hm hs ver hv hplain hproj hwhole) hr⟩
+            | false =>
+              rw [hwhole, Bool.false_or] at hvr
+              obtain ⟨W', h1, h2, h3⟩ := hpart u hm hs ver hv hplain hproj hwhole ((congrFun hkn u).trans hvr)
+              exact ⟨W', Or.inr h1, content W' h2 h3⟩
         · cases hk
 
 theorem mapAlternatives_grow (t : State σ) (m : ReadMap) (x ref : String) (entryVers : String → Option String) :
@@ -4002,11 +4037,12 @@ theorem mapAlternatives_grow (t : State σ) (m : ReadMap) (x ref : String) (entr
     obtain ⟨n2, e2⟩ := m2.inputs
     exact ⟨m2.name.trans m1.name, m2.requests.trans m1.requests, m2.shadowed.trans m1.shadowed,
       ⟨n2 ++ n1, by rw [e2, e1, List.append_assoc]⟩, fun y h => (m2.deref y h).trans (m1.deref y h),
-      fun y h => (m2.entryDeref y h).trans (m1.entryDeref y h), fun y h => (m2.length y h).trans (m1.length y h)⟩
+      fun y h => (m2.entryDeref y h).trans (m1.entryDeref y h), fun y h => (m2.length y h).trans (m1.length y h),
+      m2.parts.trans m1.parts⟩
   split
   · exact ⟨g1.trans g2, m3⟩
   · refine ⟨(g1.trans g2).trans ((lengthNode_grow a.1 ref).trans
-      (guardRead_grow _ _ _)), m3.name, m3.requests, m3.shadowed, m3.inputs, m3.deref, m3.entryDeref, fun y h => ?_⟩
+      (guardRead_grow _ _ _)), m3.name, m3.requests, m3.shadowed, m3.inputs, m3.deref, m3.entryDeref, fun y h => ?_, m3.parts⟩
     have hne : (y == x) = false := beq_eq_false_iff_ne.2 h
     dsimp only
     rw [hne]
@@ -4025,7 +4061,8 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
       (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
         ((∀ b' es ks, h ≠ .range b' es ks) → inTypeRange σ (.owned (W b)) target = true) ∧
         (t.hasAlternatives ref = true →
-          TargetRead t s v (t.targetsOf t.nodes.length ref) (legVers t entryVers b) (W b)))
+          TargetRead t s v (t.targetsOf t.nodes.length ref) (legVers t entryVers b) (W b) ∧
+          (b = false → PartRead t s v m x false (t.targetsOf t.nodes.length ref) (legVers t entryVers false) target (P false))))
     (ha : t.hasAlternatives ref = true → activeChoice v (evalAll σ v s) (t.targetsOf t.nodes.length ref) = true)
     (hcap : contentIn (evalAll σ v s) (t.canon ref) = some h)
     (href : t.has ref = true ∨ (t.aliases.lookup ref).isSome = true)
@@ -4063,14 +4100,23 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
   dsimp only at hg hown ⊢
   have hin := fun b physical => (hin b physical).imp_right fun h => (⟨h.1, h.2.1, h.2.2 hal⟩ : _ ∧ _ ∧ _)
   generalize hts : t.targetsOf t.nodes.length ref = ts at hin ha hkind hg hown ⊢
-  generalize ts.all (·.capture.isRun) = range at hkind hg hown ⊢
+  have hone : ts.all (·.capture.isRun) = true → ∀ u ∈ ts, u.capture ≠ .plain := fun h u hu e => by
+    have h1 : u.capture.isRun = true := List.all_eq_true.1 h u hu
+    rw [e] at h1
+    cases h1
+  generalize ts.all (·.capture.isRun) = range at hkind hg hown hone ⊢
   have hrt : ∀ b, ¬(range = true ∧ LengthOnly m x b) → m.requested x b = some [] ∨ (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
       inTypeRange σ (.owned (W b)) (if range = true then σ.projectionTy target else target) = true ∧
-        TargetRead t s v ts (legVers t entryVers b) (W b) := by
+        TargetRead t s v ts (legVers t entryVers b) (W b) ∧
+        (b = false → PartRead t s v m x false ts (legVers t entryVers false)
+          (if range = true then σ.projectionTy target else target) (P false)) := by
     intro b physical
     rcases hin b (fun c => physical ⟨hkind.2 c.1, c.2⟩) with h0 | ⟨h1, h2, h3⟩
     · exact Or.inl h0
-    · refine Or.inr ⟨h1, ?_, h3⟩
+    · refine Or.inr ⟨h1, ?_, h3.1, fun hb u hu hs ver hv hplain hproj hvr hk => ?_⟩
+      rotate_left
+      · rw [ite_eq_right fun hr => hone hr u hu hplain]
+        exact h3.2 hb u hu hs ver hv hplain hproj hvr hk
       split
       · next hr =>
         obtain ⟨b', es, ks, he⟩ := hkind.1 hr
@@ -4079,18 +4125,21 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
   obtain ⟨g1, m1, f1, l1, _, e1⟩ := alternativeStep_grow t ts x ref
     (if range = true then σ.projectionTy target else target) entryVers (t, m) false
   have v1 := fun (physical : ¬(range = true ∧ LengthOnly m x false)) hg' hown' => alternativeStep_value (t := t) (acc := (t, m)) (atEntry := false) (entryVers := entryVers)
-    (ref := ref) (f := f) hw hg' hown' (hrt false physical) ha hnone.1
+    (ref := ref) (f := f) hw hg' hown' (P := P false)
+    ((hrt false physical).imp_right fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2 rfl⟩) ha hnone.1
   generalize alternativeStep t ts x ref (if range = true then σ.projectionTy target else target) entryVers (t, m)
     false = a1 at g1 m1 f1 l1 e1 v1 hg hown ⊢
   obtain ⟨g2, m2, f2, l2, d2, _⟩ := alternativeStep_grow t ts x ref
     (if range = true then σ.projectionTy target else target) entryVers a1 true
   have v2 := fun (physical : ¬(range = true ∧ LengthOnly m x true)) hg' hown' => alternativeStep_value (t := t) (acc := a1) (atEntry := true) (entryVers := entryVers)
-    (ref := ref) (f := f) (W := W true) hw hg' hown' (by
+    (ref := ref) (f := f) (W := W true) (P := P true) hw hg' hown' (by
       have hq : a1.2.requested x true = m.requested x true := by
         unfold ReadMap.requested
         rw [m1.requests]
       rw [hq]
-      exact hrt true physical) ha (by
+      exact (hrt true physical).imp_right fun h => ⟨h.1, h.2.1, h.2.2.1, fun u _ _ _ _ _ _ _ hk => by
+        rw [partsKnown_entry] at hk
+        cases hk⟩) ha (by
       show a1.2.entryDeref x = none
       rw [e1 rfl]
       exact hnone.2.1)
@@ -4106,12 +4155,12 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
       by_cases count : range = true ∧ LengthOnly m x false
       · exact Or.inl count
       rw [d2 rfl] at hy
-      exact Or.inr ⟨_, Or.inl rfl, v1 count (g2.trans hg')
-        (fun i hi => hown' i (by rw [i2]; exact List.mem_append_right _ hi)) y hy⟩
+      exact Or.inr (v1 count (g2.trans hg')
+        (fun i hi => hown' i (by rw [i2]; exact List.mem_append_right _ hi)) y hy)
     · intro y hy
       by_cases count : range = true ∧ LengthOnly m x true
       · exact Or.inl count
-      exact Or.inr ⟨_, Or.inl rfl, v2 count hg' hown' y hy⟩
+      exact Or.inr (v2 count hg' hown' y hy)
   have hfacts : a.1.facts = t.facts := f2.trans f1
   have hlen0 : a.2.length x = none := by rw [l2, l1]; exact hnone.2.2
   split at hg
@@ -4625,7 +4674,7 @@ theorem alternativeStep_inputs {t0 : State σ} (t : State σ) (ts : List RefTarg
   · rw [e]
     exact h
   · rw [e]
-    cases (t.alternativeReads ts (legVers t entryVers atEntry) ty).isSome with
+    cases (t.alternativeReads (t.partsKnown acc.2 x atEntry) ts (legVers t entryVers atEntry) ty).isSome with
     | false => exact h.add h0 _ _ _ _ _
     | true => exact h.grow (grow_addNode (nameFree_prefix acc.1 "observation " ref (by decide)) _ _)
 
