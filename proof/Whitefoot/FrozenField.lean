@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Rows
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StateProof.Basics
 public import Whitefoot.PremiseFormsProof
 
 /-! # Direct projection through a frozen handle [SHARE-3] -/
@@ -94,6 +96,47 @@ theorem stepsAtCut {m : Machine P} {st : Strand P} {f : Frame P}
   simp only [withSteps, shape, cell] at run
   exact atCut run same source
 
+/-- Earlier moves and claims can touch other fields of the same root. -/
+theorem beforeRead {start row : Row P} {initial : Store} {q : Place}
+    (path : RowPrefix r start initial row s prior)
+    (apart : ∀ a ∈ RowEvent.accesses prior, a.writes = true → a.place.overlaps q = false) :
+    s.get? q = initial.get? q := by
+  induction path with
+  | entry => rfl
+  | @step row u acc a added next t _ move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at apart
+    refine Eq.trans ?_ (ih fun b mem => apart b (List.mem_append_left _ mem))
+    rcases move.storeEffect with ⟨rfl, _⟩ | ⟨_, put, write, _⟩
+    · rfl
+    · exact StateProof.get?_put_apart put (apart a (List.mem_append_right _ (List.mem_singleton_self _))
+        (by simp [Access.writes, write]))
+
+/-- After the handle read, even if the suffix stops, the next cut keeps
+the store and records exactly one new read. Its source is in the prefix. -/
+theorem afterRead {start : Row P} {initial : Store} {st : Strand P} {f : Frame P}
+    {prm : RowParams} {src : Source} {a : ActId} {scope : List (String × String)}
+    {fuel : Nat} {step : Tree} {rest : List Tree} {dot name : Tok} {o : ObjId}
+    (shape : step.kids = [.leaf dot, .leaf name])
+    (cell : prm.throughFrozen src step = true)
+    (path : RowPrefix st.reach start initial
+      (withSteps prm src a scope (fuel + 1) p (step :: rest) k) s prior)
+    (apart : ∀ b ∈ RowEvent.accesses prior, b.writes = true →
+      b.place.overlaps (access st.reach p).place = false)
+    (source : Origin initial st f (RowEvent.accesses prior) (access st.reach p).place)
+    (defined : (access st.reach p).defined s st.reach.holding = true)
+    (got : s.get? (access st.reach p).place = some (.owned (.handle o))) :
+    RowPrefix st.reach start initial
+      (withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k) s
+      (prior ++ [.access (access st.reach p) none]) ∧
+    ∀ later, SelectsHandle initial st f (ReadIn
+      (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
+  have atEntry := (beforeRead path apart).symm.trans got
+  refine ⟨?_, fun _ => selected (p := p) atEntry source⟩
+  simp only [withSteps, shape, withField, cell, ↓reduceIte] at path
+  exact path.step (.read rfl defined got)
+
+#print axioms beforeRead
+#print axioms afterRead
 #print axioms stepsAtCut
 #print axioms atCut
 
