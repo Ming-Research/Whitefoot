@@ -136,7 +136,7 @@ theorem PointTells.row (h : PointTells Q I N V P prm src act f pt pi) (caller : 
       split
       · exact (h.hold stage m moves).row
       · refine StmtTells.row (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
-          (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }) (h.second stage m moves) ?_
+          (pt := ⟨pt.fn, pt.pos, if pt.phase = afterPartMove then 0 else pt.phase, none⟩) (h.second stage m moves) ?_
         have same : m.stmt.prod = pi.stmt.prod := by
           unfold partMove? at moves
           split at moves
