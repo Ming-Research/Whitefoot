@@ -1,4 +1,5 @@
 import Fixtures.StateJudgments
+import Whitefoot.DescribeProof.SelectedVersions
 
 /-!
 # Joins and invariants met between two statements [STATE-4, STATE-5, REL-3]
