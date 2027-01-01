@@ -457,10 +457,14 @@ theorem conclTr_cases {C : Ctx} {guards : List Lit} (r : Rel) :
     cases t with
     | row q tys args =>
       right
-      unfold conclTr
-      split
-      · exact .inl ⟨q, tys, args, rfl, rfl⟩
-      · exact .inr rfl
+      by_cases floats : (typesOf σ.toRelSetting (E.typeName C) args).any
+          (fun ats => ats.any (fun t => (σ.floatOf t).isSome)) = true
+      · refine .inl ⟨q, tys, args, rfl, ?_⟩
+        simp only [conclTr]
+        exact ite_eq_left floats
+      · right
+        simp only [conclTr]
+        exact ite_eq_right floats
     | _ => exact .inr (.inr rfl)
   | isV t neg vn =>
     cases t with
