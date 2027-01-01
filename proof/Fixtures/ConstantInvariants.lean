@@ -21,7 +21,8 @@ private def evaluated (b : Built) : List (Option Bool) :=
 
 private def check (label text : String) (expected : List Nat) (count : Nat) (truth : Option Bool := none) : IO Unit := do
   let src := processBundle text
-  let failures := refused src
+  let failures := (refusalsWith (fun b _ => b.deriveAt) src).map fun (why, site) =>
+    (why, site.map (lineAt src))
   let b := builtOf given src
   let c := b.carrying
   let value := fun x => (constantNamed b.constants x).map (·.value)
@@ -37,7 +38,7 @@ private def check (label text : String) (expected : List Nat) (count : Nat) (tru
   unless rejected.map Prod.snd == wanted do
     throw (IO.userError s!"{label}: rejected constant clauses {rejected.map Prod.snd}")
   unless b.unreadInvariants.isEmpty && counts.sum == count && failures.isEmpty && domains == expected do
-    throw (IO.userError s!"{label}: clauses {counts}, missing reads {domains}, state failures {failures}")
+    throw (IO.userError s!"{label}: clauses {counts}, missing reads {domains}, state failures {reprStr failures}")
 
 #eval check "field named len"
   (include_str "../../tests/conformance/cases/inv1-neg-len-field-factor.wf") [] 0
@@ -56,6 +57,18 @@ private def fixedIndex (index : String) :=
 
 #eval check "last element" (fixedIndex "1_u64") [] 1
 #eval check "one past end" (fixedIndex "2_u64") [0] 1
+
+private def indexed (limit lower : String) :=
+  "const values: Array<u64, 3> =[7_u64, 2_u64, 5_u64];\n\nfn read(i: u64) -> result: unit pure contract {\n  requires i < " ++
+    limit ++ ";\n} {\n  invariant lower: " ++ lower ++ " <= values[i];\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+
+private def indexedFailures (limit lower : String) :=
+  let src := processBundle (indexed limit lower)
+  (refusalsWith (fun b _ => b.deriveAt) src).map fun (_, site) => site.map (lineAt src)
+
+#guard (indexedFailures "3_u64" "2_u64").isEmpty
+#guard (indexedFailures "3_u64" "3_u64").eraseDups == [some "invariant lower: 3_u64 <= values[i];"]
+#guard (indexedFailures "4_u64" "2_u64").eraseDups == [some "invariant lower: 2_u64 <= values[i];"]
 
 private def constructionPair (label text before after : String) : IO Unit := do
   let original := builtOf given (processBundle text)

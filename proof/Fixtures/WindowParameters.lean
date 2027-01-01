@@ -8,34 +8,6 @@ namespace Kernel.ReadProgram.Fixtures.WindowParameters
 
 local instance : DecidableEq Ty := Ty.decEq
 
-private def traceWrites (label : String) (r : Parallel)
-    (answers : Nat → Nat → Query Ty → Bool) : IO Unit := do
-  let ps := r.calls.points
-  letI := r.built.typeSys
-  for (body, k) in ps.bodies.prog.zipIdx do
-    let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
-    let some f := r.calls.functions.fn? name | continue
-    let pass := (analyzeBody r.calls.cells (answers k) body).pass
-    for (node, j) in body.nodes.zipIdx do
-      let some (some st) := pass.ins[j]? | continue
-      let o := r.calls.nodeStates name j
-      let rows := f.boundary.rowCovers
-      for ev in node.evs do
-        let writes := match ev with
-          | .call _ _ ws _ _ => ws
-          | .pop p _ => [p]
-          | _ => []
-        for w in writes.flatMap (Kernel.resolve st) do
-          let .path p := w | continue
-          let covers := rows.map fun (_, cp) => (cp.steps, (o.resolve cp).isSome, o.covers cp p)
-          let targets := st.holders.flatMap (·.targets)
-          for t in targets do
-            let .path q := t | continue
-            if p.root == q.root then continue else pure ()
-            let c : Ctx Ty := { tc := r.calls.cells, pr := answers k, body, node := j }
-            let why := (answers k j (.apart p q), reachedApart c w t, mayProperPrefixAt c w t)
-            IO.println s!"{label} {j} {reprStr (p.root, p.steps.map StepR.tag, q.root, covers, why)}"
-
 private def answersFor (r : Parallel) : Nat → Nat → Query Ty → Bool :=
   let ps := r.calls.points
   letI := r.built.typeSys
@@ -47,7 +19,6 @@ private def answersFor (r : Parallel) : Nat → Nat → Query Ty → Bool :=
 private def check (label text : String) : IO Unit := do
   let src := bundle text
   let .ok r := readParallel given src | throw (IO.userError s!"{label}: unread body")
-  traceWrites label r (answersFor r)
   let issues := checkOwnership r.calls.cells (answersFor r) r.calls.points.bodies.prog
   let states := refused src
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do

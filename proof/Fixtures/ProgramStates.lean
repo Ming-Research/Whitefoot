@@ -31,7 +31,8 @@ def refusalDetail : Obligation → String
 
 /-- What the acceptance conditions refuse, each with the site it is written at.
 `change` alters the setting's inputs, for a control. -/
-def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
+def refusalsWith (judge : Built → (I : ChapterInput) → State I.chapterSetting → Obligation → Bool)
+    (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
     (detail : Bool := false) : List (String × Option Modules.Site) :=
   let b := builtOf given src
   let o := outerOf b
@@ -43,7 +44,7 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
     let I := change (chapterInput b o prm)
     let sp := stateParams b o prm I
     let c := srcCode prm sp b.source
-    let derives : State I.chapterSetting → Obligation → Bool := ObligationProblem.derives
+    let derives := judge b I
     let states := statesOf c derives
     let site (fn : String) (pos : SPos) : Option Modules.Site :=
       (b.source.fn? fn).bind fun f => (stmtAt f.body pos).bind b.siteOf
@@ -82,6 +83,10 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
           ((b.source.fn? r.point.fn).bind fun f => (fnPositions f).find? fun pos => s!"invariant {pos}" == name).bind
             (site r.point.fn)
         | _ => site r.point.fn r.point.pos)
+
+def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
+    (detail : Bool := false) : List (String × Option Modules.Site) :=
+  refusalsWith (fun _ _ => ObligationProblem.derives) src change detail
 
 /-- The line of a record's text that a site starts at, from there on. -/
 def lineAt (src : SourceProgram) (s : Modules.Site) : String :=
