@@ -120,10 +120,17 @@ structure ActualPlaces where
   paths : List CodePath
   offsets : List CodePath := []
   selectors : List CodePath := []
+  /-- Only a bare read of this integer is replaced by a literal in the source. -/
+  folds : Bool := false
+
+def ActualPlaces.operandPaths (ps : ActualPlaces) (a : AtomW) : List CodePath :=
+  match a with
+  | .read _ => if ps.folds then [] else ps.paths
+  | _ => ps.paths
 
 /-- What the chapter 6 bindings and the flow of references give at a point.
 A reference binding gives its possible targets after dereferencing, including
-their key-set dependencies. A whole constant read has no path. -/
+their key-set dependencies. Constant addresses use the expanded declaration name. -/
 structure PlaceScope where
   inv : Inventory
   binding : String → Option (Ty × BindMode × ActualPlaces)
@@ -137,15 +144,19 @@ def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × A
   let root := if m == .own then SRoot.binding x else .refParam x
   return (t, m, { paths := [⟨root, []⟩] })
 
-/-- A whole integer constant became a literal in the expanded source, so
-it contributes no access. Resolve it in the record where it was written. -/
-def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option (Ty × Int) := do
+/-- Resolve a constant in the record where it was written, before deciding
+whether this occurrence denotes storage or a literal. -/
+def RecordBody.constantEntry (r : RecordBody) (i : Nat) (x : String) : Option ConstEntry := do
   let stmt ← r.scope.d.stmts[i]?
   let key ← match lookup r.scope (constNameUse x (some i) stmt.site) with
     | .ok (.target (.decl d _) _) => some (ConstId.named d)
     | .ok (.local l) => some (.parameter r.caller.inst l.name)
     | _ => none
-  let c ← constantNamed r.built.constants (constantName key)
+  constantNamed r.built.constants (constantName key)
+
+/-- A whole integer read contributes a literal to the symbolic arguments. -/
+def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option (Ty × Int) := do
+  let c ← r.constantEntry i x
   return (c.type, ← c.int?)
 
 /-- A parameter's type and mode come from the signature. Like a local,
@@ -161,7 +172,9 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
     mode := fun x => (names.lookup x).bind fun key => (declared x key).map Prod.snd
     binding := fun x => do
       match names.lookup x with
-      | none => return ((← r.folded i x).1, .own, { paths := [] })
+      | none =>
+        let c ← r.constantEntry i x
+        return (c.type, .own, { paths := [⟨.constant (constantName c.id), []⟩], folds := c.int?.isSome })
       | some key =>
         let (t, m) ← declared x key
         if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })
@@ -244,6 +257,7 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
       offsets := base.offsets ++ offsets
+      folds := base.folds && ss.isEmpty
       selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
@@ -257,9 +271,9 @@ def PlaceScope.offsetStep (sc : PlaceScope) : Modules.PStep → Option (List Cod
 
 def PlaceScope.offsetReads (sc : PlaceScope) : AtomW → Option (List CodePath)
   | .lit .. => some []
-  | .read p | .move p | .borrow p => do
+  | a@(.read p) | a@(.move p) | a@(.borrow p) => do
     let q ← sc.read p
-    return q.offsets ++ q.paths
+    return q.offsets ++ q.operandPaths a
 end
 
 /-- One argument at the point where its value has been captured. A copied
@@ -283,8 +297,9 @@ def argumentAt (tc : TypeCells Ty) (concrete : Bool)
     -- Chapter 6 has matched the argument's type to the instantiated
     -- parameter. At a copy type a template's move denotes a read [FN-2].
     let consumes := a.isMove && !(concrete && tc.copy formal.type)
-    guard (!consumes || actual.paths.length == 1)
-    return (.byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
+    let paths := actual.operandPaths a
+    guard (!consumes || paths.length == 1)
+    return (.byValue consumes paths.head? (paths.drop 1 ++ actual.offsets) v, [])
 
 /-- Arguments are already in parameter order [GRAM-8]. Each key-set read
 keeps its argument's ordinal, including where two arguments use one set. -/
@@ -690,7 +705,8 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
           let (_, m, _) ← sc.binding p.base
           if m != .ref || !p.steps.isEmpty then
             let write ← if a.isMove then sc.consumes tc concrete p else some false
-            out := out ++ (← sc.access p write)
+            let places ← sc.read p
+            out := out ++ readsOf places.offsets ++ (places.operandPaths a).map fun q => ⟨write, q⟩
     if kind == .exchange then
       for a in e.atoms do
         let p ← match a with
