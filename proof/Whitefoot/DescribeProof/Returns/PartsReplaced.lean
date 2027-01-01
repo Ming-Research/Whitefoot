@@ -466,7 +466,7 @@ theorem formal_typed (laws : StateLaws σ) {d : FormalReads} {c : Held} {entry :
         have looked : part.lookup.isSome = true := by
           rw [hl]
           rfl
-        rcases lookup_kept kept mem hd cap hty seen hz looked with ⟨y, hy, cover⟩ | alike
+        rcases lookup_kept kept mem hd cap hty seen hz looked with ⟨y, hy, cover⟩ | ⟨alike, _⟩
         · -- The length is written through this root.
           have up : ∀ z', z'.covers z = true → SameShape s' a'.store z' := by
             intro z' above

@@ -345,8 +345,10 @@ example (σ : StateSetting) (ty el byte : σ.Ty) (slot : σ.wildElement ty = som
     (field : σ.payloadField el "Some" "value" = some (0, byte)) :
     DiffersAt (namedAt σ [changePayload] true ty) (roomsAt σ [changePayload] true ty)
         implicitSeven explicitFortyOne ∧
+    headerOverlay σ true implicitSeven explicitFortyOne ty [changePayload] = explicitFortyOne ∧
     ¬ TakesAt (namedAt σ [changePayload] true ty)
-        (headerOverlay σ true implicitSeven explicitFortyOne ty [changePayload]) explicitFortyOne := by
+      ((changePayload.partsIn σ true implicitSeven ty).foldl (takeFrom explicitFortyOne) implicitSeven)
+      explicitFortyOne := by
   have put : implicitSeven.setAt [0, 0] (some (.int 8 false 41)) = some explicitFortyOne := by rfl
   have named : namedAt σ [changePayload] true ty (tagsTo (some implicitSeven) [0, 0]) := by
     refine ⟨changePayload, List.mem_cons_self, [(none, 0), (some 1, 0)], [], rfl, ?_⟩
@@ -356,11 +358,26 @@ example (σ : StateSetting) (ty el byte : σ.Ty) (slot : σ.wildElement ty = som
       (.payload variants field rfl (.here false byte))
   constructor
   · exact (DiffersAt.same implicitSeven).write named put
-  have old : headerOverlay σ true implicitSeven explicitFortyOne ty [changePayload] = implicitSeven := by
-    simp [headerOverlay, overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach,
-      ChangedPlace.partsFrom, ChangedPlace.roomsFrom, changePayload, wildParts, slot, slotsBelow,
-      implicitSeven, Owned.at?, Owned.partNumbers, Sparse.keys]
-  rw [old]
+  have withKeys : changePayload.partsIn σ true implicitSeven ty
+      (explicitFortyOne.storedKeys (explicitFortyOne.size + 1)) = [[0, 0]] := by
+    change changePayload.partsIn σ true implicitSeven ty [0] = _
+    change (wildParts σ true (some implicitSeven) ty [.index "*", .payload "Some" "value"] [0]).map Prod.fst = _
+    rw [wildParts, slot]
+    simp only [implicitSeven, slotsBelow, ↓reduceIte, Option.bind_some, Owned.at?, Owned.wildNumbers,
+      Sparse.keys, List.nil_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    rw [wildParts, variants, field]
+    rfl
+  constructor
+  · change (changePayload.partsIn σ true implicitSeven ty
+      (explicitFortyOne.storedKeys (explicitFortyOne.size + 1))).foldl (takeFrom explicitFortyOne)
+        implicitSeven = explicitFortyOne
+    rw [withKeys]; rfl
+  have old : changePayload.partsIn σ true implicitSeven ty = [] := by
+    simp [ChangedPlace.partsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom, changePayload, wildParts,
+      slot, slotsBelow, implicitSeven, Owned.at?, Owned.wildNumbers, Owned.partNumbers, Sparse.keys]
+  have skipped : (changePayload.partsIn σ true implicitSeven ty).foldl (takeFrom explicitFortyOne)
+      implicitSeven = implicitSeven := by rw [old]; rfl
+  rw [skipped]
   intro takes
   have eq := takes [0, 0] named (setAt_reaches put) (by rfl)
   change some (Owned.int 8 false 7) = some (Owned.int 8 false 41) at eq

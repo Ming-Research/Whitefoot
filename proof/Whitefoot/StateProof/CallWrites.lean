@@ -189,7 +189,9 @@ theorem shown_parts {st : State σ} {info : CallInfo σ} {u : SValuation} {a a' 
     (hp : part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store c)) {z : Place}
     (hz : placeOf c part.path = some z) :
     (∃ q, PathAt st info u a.store r q ∧ q <+: part.path) ∨
-      Alike (contentValue (evalAll σ u st) o) (captureContents a.store c) part := by
+      (Alike (contentValue (evalAll σ u st) o) (captureContents a.store c) part ∧
+        (contentValue (evalAll σ u st) o).all (·.unmapped part.path) =
+          (captureContents a.store c).all (·.unmapped part.path)) := by
   have h1 := List.all_eq_true.1 (show st.roots.all _ = true from h) (r, o) hm
   dsimp only at h1
   rw [hf, Option.all_some] at h1
@@ -212,7 +214,8 @@ theorem shown_parts {st : State σ} {info : CallInfo σ} {u : SValuation} {a a' 
     subst h3'
     obtain ⟨e, q, hq, hpath⟩ := places_path hone hy
     exact Or.inl ⟨q, hq, placeOf_order K.apart (K.path e y q hpath) hz h4⟩
-  · exact Or.inr (alike_of_partAlike h2)
+  · rw [Bool.and_eq_true, beq_iff_eq] at h2
+    exact Or.inr ⟨alike_of_partAlike h2.1, h2.2⟩
 
 /-! ## The premises of the return, under the new valuation -/
 
@@ -359,6 +362,86 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
 
 /-! ## A written root -/
 
+/-- A changed parent is copied from the store or is an aggregate
+above a write. Only an untouched parent needs the old comparison. -/
+theorem Mixed.clear {Q : Path → Prop} {w p m : Owned} (M : Mixed Q w p m)
+    (T : ∀ q, Q q → Due Q w p q) {path : Path} (actual : p.unmapped path = true)
+    (old : (∀ q, Q q → ¬ q <+: path) → w.unmapped path = true) : m.unmapped path = true := by
+  refine unmapped_iff.mpr fun x tail eq ne k hit => ?_
+  by_cases under : ∃ q, Q q ∧ q <+: x
+  · obtain ⟨q, hq, pre⟩ := under
+    obtain ⟨r, hr, sub, take⟩ := taken_at T hq
+    rw [M.under r x hr take (sub.trans pre)] at hit
+    exact unmapped_iff.mp actual x tail eq ne k hit
+  have off : ∀ q, Q q → ¬ q <+: x := fun q hq pre => under ⟨q, hq, pre⟩
+  by_cases above : ∃ q, Q q ∧ x <+: q
+  · obtain ⟨q, hq, pre⟩ := above
+    have agg := (shape_over T hq pre off).2
+    rw [← M.above x off, shapeAt_some, hit] at agg
+    cases agg
+  have side : ∀ q, Q q → ¬ x <+: q := fun q hq pre => above ⟨q, hq, pre⟩
+  rw [M.beside x (fun q hq => ⟨off q hq, side q hq⟩)] at hit
+  have before := old fun q hq pre =>
+    (List.prefix_or_prefix_of_prefix (show x <+: path from ⟨tail, eq.symm⟩) pre).elim (side q hq) (off q hq)
+  exact unmapped_iff.mp before x tail eq ne k hit
+
+/-- A projected ordinal without a place is outside the captured sequence. -/
+theorem placeless_clear {c : Held} {path : Path} {w : Owned}
+    (range : ∀ b es ks, c = .range b es ks → w.shape.isSome = true ∧ w.partCount = es.length)
+    (held : ∀ a, c ≠ .owned a) (missing : placeOf c path = none) : w.unmapped path = true := by
+  cases c with
+  | owned a => exact absurd rfl (held a)
+  | ref => cases missing
+  | range b es ks =>
+    obtain ⟨agg, count⟩ := range b es ks rfl
+    cases path with
+    | nil => rfl
+    | cons i t =>
+      have absent : es[i]? = none := Option.map_eq_none_iff.mp
+        (show es[i]?.map (fun p => (⟨p.root, p.path ++ t⟩ : Place)) = none from missing)
+      have bound : w.partCount ≤ i := by rw [count]; exact List.getElem?_eq_none_iff.mp absent
+      refine unmapped_iff.mpr fun x r eq _ k hit => ?_
+      cases x with
+      | nil =>
+        rw [Writes.at_nil] at hit
+        cases hit
+        cases agg
+      | cons j s =>
+        have same : i = j := (List.cons.inj eq).1
+        rw [← same, at_beyond agg bound] at hit
+        cases hit
+
+theorem parents_unchanged {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop} {c : Held}
+    (paths : OwnPaths W Q F c) {s t : Store} (C : Changed W s t)
+    {part : ObservedPart} {z : Place} (hz : placeOf c part.path = some z)
+    (off : ∀ q, Q q → ¬ q <+: part.path)
+    (apart : part.lookup = none → ∀ q, F q → PartApart q z part)
+    (lookup : part.lookup.isSome = true → lookupParents s t z = true) :
+    (captureContents t c).all (·.unmapped part.path) = (captureContents s c).all (·.unmapped part.path) := by
+  suffices same : ordinaryParents (captureContents t c) [[part]] =
+      ordinaryParents (captureContents s c) [[part]] by
+    have one : ∀ a : Option Owned, ordinaryParents a [[part]] = a.all (·.unmapped part.path) := by
+      intro a
+      cases a <;> simp [ordinaryParents]
+    rw [one, one] at same
+    exact same
+  refine ordinaryParents_store fun ps hp item hi y hy q cov ne => ?_
+  obtain rfl := List.mem_singleton.mp hp
+  have eq : item = part := List.mem_singleton.mp hi
+  subst item
+  rw [physical_placeOf, hz] at hy
+  cases hy
+  cases hl : part.lookup with
+  | some _ => exact lookupParents_iff.mp (lookup (by rw [hl]; rfl)) q cov ne
+  | none =>
+    refine C.ordinary fun a ha => Bool.eq_false_iff.mpr fun over => ?_
+    obtain ⟨r1, p1⟩ := covers_iff.mp over
+    obtain ⟨r2, p2⟩ := covers_iff.mp cov
+    have hit : a.covers z = true := covers_iff.mpr ⟨r2.trans r1, p1.trans p2⟩
+    rcases paths.split a ha with ⟨x, hx, at_⟩ | other
+    · exact off x hx (placeOf_order paths.apart at_ hz hit)
+    · exact Bool.false_ne_true ((partApart_covers (apart hl a other)).symm.trans hit)
+
 /-- The version of a root some place is written through holds what the store
 holds after the call. -/
 theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
@@ -415,12 +498,11 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     intro c1 ty1 hc1 hty1
     have hcc : c1 = c := Option.some.inj (hc1.symm.trans hcap)
     have htt : ty1 = ty := Option.some.inj (hty1.symm.trans F.verTy)
-    subst hcc
-    subst htt
+    subst c ty
     have hafter := K.after
     rw [h2] at hafter
     have ho : contentValue (evalAll σ u st) o = some w := contentValue_of h1
-    refine ⟨?_, fun hnr hreg => ?_, fun part hobs z hz => ?_⟩
+    refine ⟨?_, fun hnr hreg => ?_, ?_, fun part hobs z hz => ?_⟩
     · rintro b es ks rfl
       have hpe : p = projectRange a'.store es := Option.some.inj hafter
       refine ⟨?_, by rw [hpe]; rfl, by rw [hpe]; exact projectRange_count _ _⟩
@@ -457,19 +539,56 @@ theorem written_holds (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
         obtain ⟨_, hv0, _⟩ := F.plain hnr (observed_some hreg)
         rw [ho] at hv0
         exact ⟨(inRange_tag _ (.inl ⟨tg, hm1, hwt⟩)).trans hv0, (inRange_tag _ (.inl ⟨tg, hp1, hwt⟩)).trans hv0⟩
+    · have actual := parents_after R.same hm hf hcap F.verTy R.typed
+      rw [← hafter] at actual
+      refine ordinaryParents_iff.mpr fun ps mem part hp => ?_
+      have clear : p.unmapped part.path = true := ordinaryParents_iff.mp actual ps mem part hp
+      refine M.clear T clear fun off => ?_
+      cases hz : placeOf c1 part.path with
+      | none =>
+        refine placeless_clear (fun b es ks he => ?_) (fun a he => ?_) hz
+        · obtain ⟨_, hw, count⟩ := F.count b es ks he
+          rw [ho] at hw
+          cases hw
+          obtain ⟨x, hq⟩ := hx
+          have agg := (shape_over T hq List.nil_prefix (fun q hq pre =>
+            off q hq (pre.trans List.nil_prefix))).2
+          rw [shapeAt_nil] at agg
+          exact ⟨agg, count⟩
+        · have held := F.held
+          rw [he] at held
+          cases held
+      | some z =>
+        have seen : part ∈ observed st d (a.inputs d) a.entry ty1 (captureContents a'.store c1) := by
+          rw [← hafter]
+          exact List.mem_flatten.mpr ⟨ps, mem, hp⟩
+        have shown := (shown_parts R.shown R.one hm hf K hcap F.verTy hx seen hz).resolve_left
+          (fun ⟨q, hq, pre⟩ => off q hq pre)
+        have same := parents_unchanged (part := part) (ownPaths_of K) R.changed hz off (fun hl q hq => by
+          obtain ⟨root, hne, _, h⟩ := R.others r q hq
+          refine protected_parts (placeApart_formal h hm hne hf) hcap' F.verTy part ?_ z hz fun _ => hl
+          rw [hin', R.same.1]
+          exact seen) (fun hl => by
+            rcases lookup_kept R.kept hm hf hcap F.verTy seen hz hl with ⟨y, hy, over⟩ | kept
+            · obtain ⟨e, q, hq, path⟩ := places_path R.one hy
+              exact absurd (placeOf_order K.apart (K.path e y q path) hz over) (off q hq)
+            · exact kept.2)
+        have eq := shown.2.trans same.symm
+        rw [ho, ← hafter] at eq
+        exact eq.trans clear
     · rw [hafter] at hobs ⊢
       have h := alike_after (ownPaths_of K) R.changed hafter.symm M T hz (fun hl q hq => by
           obtain ⟨root, hne, _, h⟩ := R.others r q hq
           refine protected_parts (placeApart_formal h hm hne hf) hcap' F.verTy part ?_ z hz fun _ => hl
           rw [hin', R.same.1]
           exact hobs) (fun hl => by
-          rcases lookup_kept R.kept hm hf hcap F.verTy hobs hz hl with ⟨y, hy, hcov⟩ | h
+          rcases lookup_kept R.kept hm hf hcap F.verTy hobs hz hl with ⟨y, hy, hcov⟩ | ⟨h, _⟩
           · obtain ⟨e, q, hq, hpath⟩ := places_path R.one hy
             exact Or.inl ⟨q, hq, placeOf_order K.apart (K.path e y q hpath) hz hcov⟩
           · rw [hafter]
             exact Or.inr h) (by
           rw [← ho]
-          exact shown_parts R.shown R.one hm hf K hcap F.verTy hx hobs hz)
+          exact (shown_parts R.shown R.one hm hf K hcap F.verTy hx hobs hz).imp_right And.left)
       rw [← hafter]
       exact h
 
@@ -769,7 +888,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             · rw [C.types _ (hvers _ _ hm)]
               exact htyv.trans ((C.types _ hold).trans h1)
             · rw [hcontent]
-              exact holds_put K hcap hroot hq hafter hal H hput
+              exact holds_put R.same hm R.typed K hcap hroot hq hafter hal H hput
       refine ⟨I', fun n hn => ?_, fun rv hrv' => ?_, fun r n hrn => ?_⟩
       · rw [hnodes] at hn
         rcases List.mem_cons.1 hn with rfl | hn

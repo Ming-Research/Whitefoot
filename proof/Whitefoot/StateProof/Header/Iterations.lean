@@ -647,6 +647,11 @@ structure FormalParts (st : State σ) (d : FormalReads) (memo : List (String × 
   agree : observedEach st d memo entry ty (captureContents now c) =
     observedEach st d memo entry ty (contentValue memo ver)
 
+  actualParents : ordinaryParents (captureContents now c)
+    (observedEach st d memo entry ty (captureContents now c)) = true
+  versionParents : ordinaryParents (contentValue memo ver)
+    (observedEach st d memo entry ty (contentValue memo ver)) = true
+
 theorem formalParts_of (hl : StateLaws σ) {st : State σ} {d : FormalReads} {memo : List (String × Option Held)}
     {entry now : Store} {root ver : String} {p : Place}
     (h : formalAgreement st d memo entry now root ver p = true) :
@@ -659,7 +664,8 @@ theorem formalParts_of (hl : StateLaws σ) {st : State σ} {d : FormalReads} {me
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hie, hiv⟩, hsame⟩, hpar⟩, hcap⟩, hsnap⟩, hlen⟩, htyped⟩, hobs⟩ := h
     have hct : ty = cur := hl.same_ty _ _ hsame
     subst hct
-    refine ⟨c, ty, hh, hty, hcur, hie, hiv, (sameHeld_eq hpar).symm, hcap, hsnap, ?_, ?_, htyped, hobs⟩
+    obtain ⟨heq, ha, hv⟩ := ordinaryAgreement_iff.mp hobs
+    refine ⟨c, ty, hh, hty, hcur, hie, hiv, (sameHeld_eq hpar).symm, hcap, hsnap, ?_, ?_, htyped, heq, ha, hv⟩
     · rintro b es ks rfl
       dsimp only at hlen
       cases hv : contentValue memo ver with
@@ -684,7 +690,8 @@ theorem FormalParts.agreement (hl : StateLaws σ) {st : State σ} {d : FormalRea
   rw [F.capture, F.entryTy, F.verTy]
   dsimp only
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
-  refine ⟨⟨⟨⟨⟨⟨⟨⟨F.isEntry, F.isVer⟩, hl.same_ty_refl ty⟩, ?_⟩, F.held⟩, F.snapshot⟩, ?_⟩, F.typed⟩, F.agree⟩
+  refine ⟨⟨⟨⟨⟨⟨⟨⟨F.isEntry, F.isVer⟩, hl.same_ty_refl ty⟩, ?_⟩, F.held⟩, F.snapshot⟩, ?_⟩, F.typed⟩,
+    ordinaryAgreement_iff.mpr ⟨F.agree, F.actualParents, F.versionParents⟩⟩
   · rw [F.parameter]
     exact held_same_refl c
   · have hplain := F.plain

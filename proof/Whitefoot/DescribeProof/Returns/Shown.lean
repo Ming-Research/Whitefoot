@@ -40,6 +40,48 @@ theorem part_alike {x y : Option Owned} {part : ObservedPart} (h : Alike x y par
       | true => exact beq_iff_eq.mpr (h.1 _ (List.prefix_refl _) fun e => not_marked look e)
       | false => exact decide_eq_true (h.2.1 look mark)
 
+/-- Below a common value, only the parents above it need comparing. -/
+theorem unmapped_below {x y : Option Owned} {cut path : Path}
+    (value : x.bind (·.at? cut) = y.bind (·.at? cut))
+    (parents : ∀ q : Path, q <+: cut → q ≠ cut →
+      ordinaryNode (x.bind (·.at? q)) = ordinaryNode (y.bind (·.at? q)))
+    (under : cut <+: path) : x.all (·.unmapped path) = y.all (·.unmapped path) := by
+  have expand : ∀ a : Option Owned, a.all (·.unmapped path) =
+      (List.range path.length).all fun i => ordinaryNode (a.bind (·.at? (path.take i))) := by
+    intro a
+    cases a with
+    | none => simp [List.all_eq_true, ordinaryNode]
+    | some w =>
+      rw [Option.all_some, Owned.unmapped]
+      refine listAll_congr _ fun i _ => ?_
+      simp only [Option.bind_some]
+      cases w.at? (path.take i) with
+      | none => rfl
+      | some b => cases b <;> rfl
+  rw [expand, expand]
+  refine listAll_congr _ fun i _ => ?_
+  by_cases below : cut <+: path.take i
+  · obtain ⟨tail, eq⟩ := below
+    rw [← eq, at_append, at_append y, value]
+  exact parents _ ((List.prefix_or_prefix_of_prefix (List.take_prefix i path) under).resolve_right below)
+    (fun eq => below (eq ▸ List.prefix_refl _))
+
+/-- The ordinal is a child of the projection. The entry's physical key
+does not occur among the ordinary parents of that ordinal. -/
+theorem unmapped_projected {x y : Owned} {i : Nat} {path : Path}
+    (shape : x.shape = y.shape) (agg : x.shape.isSome = true)
+    (value : x.at? [i] = y.at? [i]) (under : [i] <+: path) :
+    x.unmapped path = y.unmapped path := by
+  refine unmapped_below (x := some x) (y := some y) value ?_ under
+  intro q pre ne
+  have lt := Nat.lt_of_le_of_ne pre.length_le fun eq => ne (pre.eq_of_length eq)
+  have empty : q = [] := List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ lt))
+  have other : y.shape.isSome = true := by rw [← shape]; exact agg
+  have clear : ∀ w : Owned, w.shape.isSome = true → ordinaryNode (some w) = true := by
+    intro w hw
+    cases w <;> first | rfl | cases hw
+  rw [empty, Option.bind_some, Option.bind_some, Writes.at_nil, Writes.at_nil, clear x agg, clear y other]
+
 theorem whole_observed {d : FormalReads} {memo : List (String × Option Held)} {entry now : Store}
     {r ver : String} {p : Place} {c : Held} {ty : σ.Ty}
     (F : FormalParts st d memo entry now r ver p c ty) (plain : d.mode.isSome = false)
@@ -60,7 +102,9 @@ def PartialObservations (st : State σ) (v : SValuation) (a b : ArrivalAt σ)
     (d.mode.isSome = false → [] ∉ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) →
     ∀ part ∈ observed st d (evalAll σ v st) a.entry ty (captureContents b.store c),
       ∀ z, physicalObservation c part = some z → (∀ q, (r, q) ∈ ws → q.covers z ≠ true) →
-        Alike (contentValue (evalAll σ v st) ver) (captureContents a.store c) part
+        Alike (contentValue (evalAll σ v st) ver) (captureContents a.store c) part ∧
+        (contentValue (evalAll σ v st) ver).all (·.unmapped part.path) =
+          (captureContents a.store c).all (·.unmapped part.path)
 
 theorem shown_alike (laws : StateLaws σ) (cov : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) (parts : PartialObservations st v a b ws) :
@@ -96,13 +140,13 @@ theorem shown_alike (laws : StateLaws σ) (cov : CoversUnder σ st a v)
         · obtain ⟨q, hq, over⟩ := covered
           exact .inl (List.any_eq_true.mpr ⟨(r, q), hq, by simp [over]⟩)
         right
-        apply part_alike
+        rw [Bool.and_eq_true, beq_iff_eq]
         by_cases equal : contentValue (evalAll σ v st) ver = captureContents a.store c
         · rw [equal]
-          exact ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
-        refine parts r ver hm d hf ⟨y, hy⟩ p c ty F equal
+          exact ⟨part_alike ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩, rfl⟩
+        refine And.imp part_alike id (parts r ver hm d hf ⟨y, hy⟩ p c ty F equal
           (fun plain whole => equal (whole_observed F plain whole)) part ?_ z hz
-          (fun q hq over => covered ⟨q, hq, over⟩)
+          (fun q hq over => covered ⟨q, hq, over⟩))
         unfold observed observedEach at hp ⊢
         rw [idx] at hp
         exact hp

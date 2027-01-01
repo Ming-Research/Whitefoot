@@ -460,7 +460,8 @@ def storeTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Bool :=
     | some d =>
       match a.capture d, st.tyOf ver with
       | some h, some ty =>
-        (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all (·.typed)
+        ordinaryParents (captureContents a.store h) (observedEach st d (a.inputs d) a.entry ty (captureContents a.store h)) &&
+          (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all (·.typed)
       | _, _ => false
 
 def StoreTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=
@@ -1913,8 +1914,22 @@ def shownAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arri
       (observed st d (a.inputs d) a.entry ty (captureContents a'.store h)).all fun part =>
         (physicalObservation h part).all fun z =>
           written.any (fun w => w.1 == r && w.2.covers z) ||
-            partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part
+            (partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part &&
+              ((contentValue (evalAll σ v st) ver).all (·.unmapped part.path) ==
+                (captureContents a.store h).all (·.unmapped part.path)))
     | _, _ => false
+
+/-- The parent check depends only on whether a strict prefix is a table. -/
+def ordinaryNode : Option Owned → Bool
+  | some (.keyed _) => false
+  | _ => true
+
+/-- A lookup may cross a captured key. Keep the kind of each physical
+parent without excluding keyed captures. -/
+def lookupParents (s t : Store) (z : Place) : Bool :=
+  (List.range z.path.length).all fun i =>
+    let q : Place := ⟨z.root, z.path.take i⟩
+    ordinaryNode (ownedAt t q) == ordinaryNode (ownedAt s q)
 
 /-- Whether each element and segment the state looks up in a formal's referent
 after a call is found where it was found before, or was not found then either.
@@ -1931,7 +1946,7 @@ def lookupsKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (writt
       (observed st d (a.inputs d) a.entry ty (captureContents a'.store h)).all fun part =>
         part.lookup.isNone || (physicalObservation h part).all fun z =>
           written.any (fun w => w.1 == r && w.2.covers z) ||
-            partAlike (captureContents a.store h) (captureContents a'.store h) part
+            (partAlike (captureContents a.store h) (captureContents a'.store h) part && lookupParents a.store a'.store z)
     | _, _ => false
 
 /-- An operand of a table row's call as the store `s` has it, with its type: a
@@ -1983,7 +1998,9 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
       | some h, some ty =>
         (observed st d (a.inputs d) a.entry ty (captureContents a'.store h)).all fun part =>
           (physicalObservation h part).all fun z =>
-            if p.covers z then partAlike (some w') (some w) { part with path := z.path.drop p.path.length }
+            if p.covers z then
+              partAlike (some w') (some w) { part with path := z.path.drop p.path.length } &&
+                w'.unmapped (z.path.drop p.path.length) == w.unmapped (z.path.drop p.path.length)
             else !z.covers p || part.prefixOnly || decide (w' = w)
       | _, _ => false
 

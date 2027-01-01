@@ -327,7 +327,7 @@ theorem PhysicalApart.place {st : State σ} {a : ArrivalAt σ} {root : String} {
     rename_i c t
     dsimp only at all ⊢
     refine List.all_eq_true.2 fun part seen => ?_
-    have ok : part.typed = true := List.all_eq_true.1 all part seen
+    have ok : part.typed = true := List.all_eq_true.1 (Bool.and_eq_true_iff.mp all).2 part seen
     rw [ok, Bool.true_and, Bool.true_and, physical_placeOf]
     cases hl : part.lookup with
     | some _ => rfl
@@ -343,6 +343,48 @@ theorem PhysicalApart.place {st : State σ} {a : ArrivalAt σ} {root : String} {
           rw [overlaps_comm z q]
           simp only [Bool.false_eq_true, ↓reduceIte, partApart_overlaps sep pre, Bool.not_false]
 
+theorem Changed.ordinary {W : Place → Prop} {s t : Store} (C : Changed W s t) {z : Place}
+    (h : ∀ q, W q → q.covers z = false) : ordinaryNode (ownedAt t z) = ordinaryNode (ownedAt s z) := by
+  by_cases hit : ∃ q, W q ∧ z.covers q = true
+  · obtain ⟨q, hw, hc⟩ := hit
+    have ne : z ≠ q := by
+      rintro rfl
+      exact Bool.false_ne_true ((h _ hw).symm.trans (covers_self _))
+    rcases C.above q hw z hc ne h with ⟨_, _, _, _, hs, ht, _⟩ | ⟨_, _, hs, ht, _⟩ <;>
+      rw [hs, ht] <;> rfl
+  · rw [C.value fun q hw => ?_]
+    unfold Place.overlaps
+    rw [h q hw, Bool.false_or]
+    exact Bool.eq_false_iff.mpr fun hz => hit ⟨q, hw, hz⟩
+
+theorem lookupParents_iff {s t : Store} {z : Place} :
+    lookupParents s t z = true ↔ ∀ q : Place, q.covers z = true → q ≠ z →
+      ordinaryNode (ownedAt t q) = ordinaryNode (ownedAt s q) := by
+  unfold lookupParents
+  rw [List.all_eq_true]
+  constructor
+  · intro all q cov ne
+    obtain ⟨root, pre⟩ := covers_iff.mp cov
+    have eq : (⟨z.root, z.path.take q.path.length⟩ : Place) = q := by
+      rw [root, ← List.prefix_iff_eq_take.mp pre]
+    have lt : q.path.length < z.path.length := by
+      apply Nat.lt_of_not_ge
+      intro h
+      rw [List.take_of_length_le h] at eq
+      exact ne eq.symm
+    have same := all _ (List.mem_range.mpr lt)
+    dsimp only at same
+    rw [eq] at same
+    exact beq_iff_eq.mp same
+  · intro keep i hi
+    apply beq_iff_eq.mpr
+    refine keep _ (covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩) ?_
+    intro eq
+    have len := congrArg (fun p : Place => p.path.length) eq
+    simp only [List.length_take] at len
+    have := List.mem_range.mp hi
+    omega
+
 /-- An element a formal looks up is found after a call where it was before, but
 where the call writes the length through the formal's own root. -/
 theorem lookup_kept {st : State σ} {a a' : ArrivalAt σ} {written : List (String × Place)}
@@ -351,7 +393,7 @@ theorem lookup_kept {st : State σ} {a a' : ArrivalAt σ} {written : List (Strin
     {part : ObservedPart} (hp : part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store c)) {z : Place}
     (hz : placeOf c part.path = some z) (hl : part.lookup.isSome = true) :
     (∃ y, (r, y) ∈ written ∧ y.covers z = true) ∨
-      Alike (captureContents a.store c) (captureContents a'.store c) part := by
+      (Alike (captureContents a.store c) (captureContents a'.store c) part ∧ lookupParents a.store a'.store z = true) := by
   have h1 := List.all_eq_true.1 (show st.roots.all _ = true from h) (r, ver) hm
   dsimp only at h1
   rw [hf, Option.all_some, hcap, hty] at h1
@@ -367,7 +409,8 @@ theorem lookup_kept {st : State σ} {a a' : ArrivalAt σ} {written : List (Strin
     rw [Bool.and_eq_true, beq_iff_eq] at h3
     have h4 : r' = r := h3.1
     exact .inl ⟨y, h4 ▸ hy, h3.2⟩
-  · exact .inr (alike_of_partAlike h2)
+  · obtain ⟨alike, parents⟩ := Bool.and_eq_true_iff.mp h2
+    exact .inr ⟨alike_of_partAlike alike, parents⟩
 
 /-! ## A root no place is written through -/
 
@@ -384,6 +427,8 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     | some d => ∀ h ty, contentIn (evalAll σ u st) d.capture = some h → st.tyOf (entryVerName r) = some ty →
         observedEach st d (evalAll σ u st) a.entry ty (captureContents a'.store h) =
           observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ∧
+        ordinaryParents (captureContents a'.store h) (observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h)) =
+          ordinaryParents (captureContents a.store h) (observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h)) ∧
         ((∀ b es ks, h ≠ .range b es ks) → observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) ≠ [] →
           (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
           ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
@@ -423,9 +468,44 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
       refine hap.formal hm hne hfo hacap' F.verTy part ?_ z hz hl
       rw [hin', hs.1]
       exact hpart
-    refine ⟨?_, fun hnr hne => ?_⟩
-    case refine_2 =>
-      cases h with
+    have same : observedEach st d (evalAll σ u st) a.entry ty (captureContents a'.store h) =
+        observedEach st d (evalAll σ u st) a.entry ty (captureContents a.store h) := by
+      unfold observedEach
+      dsimp only
+      apply List.map_congr_left
+      intro o ho
+      refine (region_alike laws F.held _ o (fun b es ks he => ?_) fun part hpart z hz => ?_).symm
+      · subst he
+        exact ⟨_, _, rfl, rfl, by
+          show some (false, 0, (projectSlots a'.store es).length) = some (false, 0, (projectSlots a.store es).length)
+          rw [projectSlots_length, projectSlots_length], rfl, projectRange_count _ _⟩
+      · have hpart' := mem_observed hidx ho hpart
+        cases hl : part.lookup with
+        | none => exact (alike_kept C hz hl fun q hq => hapart q hq part hpart' z hz hl).symm
+        | some k =>
+          rcases lookup_kept hk hm hfo hacap F.verTy hpart' hz (by rw [hl]; rfl) with ⟨y, hy, _⟩ | h
+          · exact absurd hy (hno y)
+          · exact h.1.symm
+    refine ⟨same, ?_, fun hnr hne => ?_⟩
+    · refine ordinaryParents_store fun ps hp part mem z hz q cov ne => ?_
+      rw [← same] at hp
+      have seen : part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store h) := by
+        unfold observed observedEach
+        rw [hidx]
+        exact List.mem_flatten.mpr ⟨ps, hp, mem⟩
+      rw [physical_placeOf] at hz
+      cases hl : part.lookup with
+      | none =>
+        refine C.ordinary fun w hw => Bool.eq_false_iff.mpr fun over => ?_
+        obtain ⟨r1, p1⟩ := covers_iff.mp over
+        obtain ⟨r2, p2⟩ := covers_iff.mp cov
+        have off := partApart_covers (hapart w hw part seen z hz hl)
+        exact Bool.false_ne_true (off.symm.trans (covers_iff.mpr ⟨r2.trans r1, p1.trans p2⟩))
+      | some _ =>
+        rcases lookup_kept hk hm hfo hacap F.verTy seen hz (by rw [hl]; rfl) with ⟨y, hy, _⟩ | kept
+        · exact absurd hy (hno y)
+        · exact lookupParents_iff.mp kept.2 q cov ne
+    · cases h with
       | owned _ =>
         have hheld := F.held
         cases hheld
@@ -450,22 +530,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
             covers_iff.2 ⟨a1, a2.trans (List.prefix_append _ _)⟩
           rw [h2] at h3
           cases h3
-    unfold observedEach
-    dsimp only
-    apply List.map_congr_left
-    intro o ho
-    refine (region_alike laws F.held _ o (fun b es ks he => ?_) fun part hpart z hz => ?_).symm
-    · subst he
-      exact ⟨_, _, rfl, rfl, by
-        show some (false, 0, (projectSlots a'.store es).length) = some (false, 0, (projectSlots a.store es).length)
-        rw [projectSlots_length, projectSlots_length], rfl, projectRange_count _ _⟩
-    · have hpart' := mem_observed hidx ho hpart
-      cases hl : part.lookup with
-      | none => exact (alike_kept C hz hl fun q hq => hapart q hq part hpart' z hz hl).symm
-      | some k =>
-        rcases lookup_kept hk hm hfo hacap F.verTy hpart' hz (by rw [hl]; rfl) with ⟨y, hy, _⟩ | h
-        · exact absurd hy (hno y)
-        · exact h.symm
+
 
 /-! ## A root after the call -/
 
@@ -504,6 +569,25 @@ theorem ordinary_after {st S : State σ} {a a' : ArrivalAt σ} {u : SValuation} 
     rw [e1, C.content _ hh', C.types _ hh']
     exact ⟨h4, h5⟩
 
+/-- The store check uses the same capture and frozen inputs after the call. -/
+theorem parents_after {st : State σ} {a a' : ArrivalAt σ} (hs : a.sameBut a')
+    {r o : String} {d : FormalReads} {c : Held} {ty : σ.Ty} (hm : (r, o) ∈ st.roots) (hf : st.formal? r = some d)
+    (hcap : a.capture d = some c) (hty : st.tyOf o = some ty) (htyped : StoreTyped σ st a') :
+    ordinaryParents (captureContents a'.store c)
+      (observedEach st d (a.inputs d) a.entry ty (captureContents a'.store c)) = true := by
+  have all := List.all_eq_true.mp (show st.roots.all _ = true from htyped) (r, o) hm
+  have cap : a'.capture d = some c := by
+    unfold ArrivalAt.capture at hcap ⊢
+    rw [hs.1, hs.2.1]
+    exact hcap
+  have inputs : a'.inputs d = a.inputs d := by
+    unfold ArrivalAt.inputs
+    rw [hs.1, hs.2.1]
+  simp only [hf, cap, hty, Bool.and_eq_true] at all
+  have actual := all.2.1
+  rw [inputs, hs.1] at actual
+  exact actual
+
 /-- The parts a formal observes after the call are values of their types. -/
 theorem typed_after {st : State σ} {a a' : ArrivalAt σ} {memo : List (String × Option Held)} (hs : a.sameBut a')
     {r o : String} {d : FormalReads} {c : Held} {ty : σ.Ty} (hm : (r, o) ∈ st.roots) (hf : st.formal? r = some d)
@@ -523,7 +607,7 @@ theorem typed_after {st : State σ} {a a' : ArrivalAt σ} {memo : List (String �
     rw [e1, e2]
   simp only [hf, hcap', hty, Bool.and_eq_true] at h1
   rw [hin', e1] at h1
-  exact List.all_eq_true.1 h1.2 part (mem_observed hidx hreg hp)
+  exact List.all_eq_true.1 h1.2.2 part (mem_observed hidx hreg hp)
 
 /-- An entry that names the whole referent names no window part. -/
 theorem reached_whole {r : RowRegion} {ev : Term → Option Int} (h : r.reached.region ev = []) : r.reached = r := by
@@ -622,6 +706,8 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
       (contentValue (evalAll σ u S) n).isSome = (captureContents a'.store c).isSome ∧
         (contentValue (evalAll σ u S) n).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
         (captureContents a'.store c).all (fun w => inTypeRange σ (.owned w) ty) = true)
+    (parents : ordinaryParents (contentValue (evalAll σ u S) n)
+      (observedEach st d (a.inputs d) a.entry ty (captureContents a'.store c)) = true)
     (hobs : ∀ reg ∈ d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false,
       observePath σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) reg [] ty
           (captureContents a'.store c) d.mode.isSome =
@@ -643,7 +729,7 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
   rw [hfS]
   dsimp only
   refine FormalParts.agreement laws (c := c) (ty := ty) ⟨?_, ?_, hnt, ?_, hnv, ?_, ?_, ?_, hcount,
-    fun hnr hne => hplain hnr fun h0 => hne ?_, ?_, ?_⟩
+    fun hnr hne => hplain hnr fun h0 => hne ?_, ?_, ?_, ?_, ?_⟩
   · rw [C.content _ hcapH]
     exact F.capture
   · rw [C.types _ hentH]
@@ -666,6 +752,19 @@ theorem formal_after (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
     exact typed_after hs hm hf hcap hidx F.verTy htyped hreg hp
   · rw [e1, hobsS, hobsS]
     exact List.map_congr_left hobs
+  · have actual := parents_after hs hm hf hcap F.verTy htyped
+    rw [e1, hobsS]
+    unfold observedEach at actual
+    rw [hidx] at actual
+    exact actual
+  · rw [e1, hobsS]
+    have same : observedEach st d (evalAll σ u st) a.entry ty (captureContents a'.store c) =
+        observedEach st d (evalAll σ u st) a.entry ty (contentValue (evalAll σ u S) n) :=
+      List.map_congr_left hobs
+    rw [← same]
+    unfold observedEach at parents
+    rw [hidx] at parents
+    exact parents
 
 /-! ## The coverage after the call -/
 

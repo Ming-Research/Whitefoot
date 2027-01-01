@@ -444,6 +444,21 @@ def Owned.partNumbers : Owned → List Nat
   | .keyed s => s.keys
   | _ => []
 
+def Owned.directKeys : Owned → List Nat
+  | .keyed s => s.keys
+  | _ => []
+
+/-- Keys stored anywhere in a content, including a hole's key. Only
+explicit cells can contain further tables. This finite walk supplies
+candidates for a wildcard over a copy with an implicit payload. -/
+def Owned.storedKeys : Nat → Owned → List Nat
+  | 0, _ => []
+  | n + 1, w =>
+    w.directKeys ++ w.partNumbers.flatMap fun i =>
+      match w.at? [i] with
+      | some child => Owned.storedKeys n child
+      | none => []
+
 /-- The path to the slot sequence of a value of a type. A captured range is its
 own sequence. -/
 def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
@@ -472,6 +487,15 @@ theorem StateSetting.wild_cases {σ : StateSetting} {ty el : σ.Ty}
   | none => rw [he] at h; exact .inr h
   | some e => rw [he] at h; exact .inl h
 
+/-- Extra keys from the other content can expose an implicit payload.
+Never extend the bounds of an ordinary sequence. -/
+def Owned.wildNumbers (w : Owned) : List Nat → List Nat
+  | [] => w.partNumbers
+  | k :: ks =>
+    match w with
+    | .keyed s => s.keys ++ (k :: ks)
+    | _ => w.partNumbers
+
 /-- The parts of a content that a path names, with their types. A subscript, a
 constant one included, stands for any offset, so it names every slot, and no
 fact is used to tell two of them apart [STATE-5]. A payload step names a part
@@ -479,23 +503,23 @@ only where the content holds the step's variant: a write through one variant
 does not change what is read through another, for the enum holds the written
 one when it is made, and a change of the variant is a changed place of its
 own. -/
-def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath → List (Path × σ.Ty)
-  | _, _, ty, [] => [([], ty)]
-  | _, o, ty, .field f :: rest =>
+def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath → optParam (List Nat) [] → List (Path × σ.Ty)
+  | _, _, ty, [], _ => [([], ty)]
+  | _, o, ty, .field f :: rest, extra =>
     match σ.field ty f with
-    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+    | some (i, el) => (wildParts σ false (o.bind (·.at? [i])) el rest extra).map fun x => (i :: x.1, x.2)
     | none => []
-  | _, o, ty, .payload vn f :: rest =>
+  | _, o, ty, .payload vn f :: rest, extra =>
     match σ.variants ty, σ.payloadField ty vn f with
     | some vs, some (i, el) =>
       if (o.bind Owned.tag?).isSome && indexIn vn vs == o.bind Owned.tag? then
-        (wildParts σ false (o.bind (·.at? [i])) el rest).map fun x => (i :: x.1, x.2)
+        (wildParts σ false (o.bind (·.at? [i])) el rest extra).map fun x => (i :: x.1, x.2)
       else []
     | _, _ => []
-  | projected, o, ty, .index _ :: rest =>
+  | projected, o, ty, .index _ :: rest, extra =>
     match σ.wildElement ty, o.bind (·.at? (slotsBelow σ projected ty)) with
-    | some el, some slots => slots.partNumbers.flatMap fun k =>
-        (wildParts σ false (slots.at? [k]) el rest).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
+    | some el, some slots => (slots.wildNumbers extra).flatMap fun k =>
+        (wildParts σ false (slots.at? [k]) el rest extra).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
     | _, _ => []
 
 /-- What `f` gives for each of the parts of `o` that holds a value, each path
@@ -511,37 +535,37 @@ def underParts {τ β : Type} (o : Owned) (parts : List (Path × τ)) (f : Path 
 unknown tail may lead to [REF-1, STATE-5]. The steps are those of the types,
 the walk is over the value, so a recursive type needs no bound on the depth.
 `n` steps suffice where `n` is the size of `o`. -/
-def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → List (Path × Owned × σ.Ty)
-  | 0, _, o, ty => [([], o, ty)]
-  | n + 1, projected, o, ty =>
+def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → optParam (List Nat) [] → List (Path × Owned × σ.Ty)
+  | 0, _, o, ty, _ => [([], o, ty)]
+  | n + 1, projected, o, ty, extra =>
     ([], o, ty) :: ((σ.partSteps ty).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
-      underParts o (wildParts σ projected (some o) ty [s]) fun _ w t => tailValues σ n false w t
+      underParts o (wildParts σ projected (some o) ty [s] extra) fun _ w t => tailValues σ n false w t extra
 
 /-- The values at and below the parts of `o` that the path `R` names. -/
-def valuesBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) :
+def valuesBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) (extra : List Nat := []) :
     List (Path × Owned × σ.Ty) :=
-  underParts o (wildParts σ projected (some o) ty R) fun q w t => tailValues σ w.size (projected && q.isEmpty) w t
+  underParts o (wildParts σ projected (some o) ty R extra) fun q w t => tailValues σ w.size (projected && q.isEmpty) w t extra
 
 /-- The parts of `o` a changed place's own path names from `o`: the whole slot
 sequence where the place ends at a subscript, the word where it is a measure,
 and else the parts its path names. A captured range holds its elements alone
 [REF-4], so no word of its own is a measure of it. -/
-def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) (extra : List Nat := []) : List Path :=
   match c.word, c.path.getLast? with
-  | some m, _ => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path).flatMap fun x =>
+  | some m, _ => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path extra).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
-  | none, some (.index _) => (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun x =>
+  | none, some (.index _) => (wildParts σ projected (some o) ty c.path.dropLast extra).filterMap fun x =>
       (σ.wildElement x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
-  | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
+  | none, _ => (wildParts σ projected (some o) ty c.path extra).map (·.1)
 
 /-- The slot sequences of the windows whose measure a changed place's own path
 names from `o`. A value of a type without elements has no slot sequence, though
 it may store a measure, as a `KeySet` does, and a value that stores no such
 measure is no such window, as a captured range is none. -/
-def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) (extra : List Nat := []) :
     List Path :=
   match c.word with
-  | some m => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path).filterMap fun x =>
+  | some m => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path extra).filterMap fun x =>
       if (σ.element x.2).isSome then
         ((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map fun _ => x.1 ++ σ.slotsPath x.2
       else none
@@ -550,19 +574,19 @@ def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (t
 /-- What `f` gives of `o`, or, below an unknown tail, of each value the tail
 may lead to. -/
 def ChangedPlace.fromEach (σ : StateSetting) (f : Bool → Owned → σ.Ty → List Path) (projected : Bool) (o : Owned)
-    (ty : σ.Ty) (c : ChangedPlace) : List Path :=
+    (ty : σ.Ty) (c : ChangedPlace) (extra : List Nat := []) : List Path :=
   match c.above with
   | none => f projected o ty
-  | some R => (valuesBelow σ projected o ty R).flatMap fun y =>
+  | some R => (valuesBelow σ projected o ty R extra).flatMap fun y =>
       (f (projected && y.1.isEmpty) y.2.1 y.2.2).map (y.1 ++ ·)
 
 /-- The parts of `o` a changed place names. -/
-def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
-  c.fromEach σ (fun projected o ty => c.partsFrom σ projected o ty) projected o ty
+def ChangedPlace.partsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) (extra : List Nat := []) : List Path :=
+  c.fromEach σ (fun projected o ty => c.partsFrom σ projected o ty extra) projected o ty extra
 
 /-- The slot sequences of the windows whose measure a changed place is. -/
-def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) : List Path :=
-  c.fromEach σ (fun projected o ty => c.roomsFrom σ projected o ty) projected o ty
+def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) (extra : List Nat := []) : List Path :=
+  c.fromEach σ (fun projected o ty => c.roomsFrom σ projected o ty extra) projected o ty extra
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
@@ -617,7 +641,8 @@ def takeShared (post w : Owned) (q : Path) : Owned :=
 /-- The content `o` with the parts of it that a changed place names taken from
 `h`, and nothing else [STATE-5]. -/
 def overlayPlace (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty) (c : ChangedPlace) : Owned :=
-  (c.partsIn σ projected o ty).foldl (takeFrom h) ((c.roomsIn σ projected o ty).foldl (roomFrom h) o)
+  let keys := h.storedKeys (h.size + 1)
+  (c.partsIn σ projected o ty keys).foldl (takeFrom h) ((c.roomsIn σ projected o ty keys).foldl (roomFrom h) o)
 
 /-- The content `o` with each changed place taken from `h`, one after another.
 Only the outermost selection of a range formal uses its captured order.
@@ -1908,6 +1933,17 @@ def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
     (w : Option Owned) (includeEntry : Bool := false) : List ObservedPart :=
   (observedEach st d memo entry ty w includeEntry).flatten
 
+/-- Only strict parents matter. The observed value itself may contain a
+map, and an unobserved sibling is never inspected. -/
+def ordinaryParents (content : Option Owned) (regions : List (List ObservedPart)) : Bool :=
+  content.all fun w => regions.all fun parts => parts.all fun part => w.unmapped part.path
+
+/-- Compare ordinary observations region by region, before translating
+projected ordinals into captured places. -/
+def ordinaryAgreement (actual version : Option Owned)
+    (parts current : List (List ObservedPart)) : Bool :=
+  decide (parts = current) && ordinaryParents actual parts && ordinaryParents version current
+
 /-- Whether a formal's version agrees with the store at the point: the
 snapshot is the store at entry, and the version is observed as the store is.
 An observation below a selection that fails tells no content from another, so
@@ -1931,7 +1967,7 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
        | _ => parts.isEmpty || (version.isSome == actual.isSome &&
            version.all (fun w => inTypeRange σ (.owned w) current) &&
            actual.all (fun w => inTypeRange σ (.owned w) current))) &&
-      parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
+      parts.all (·.all (·.typed)) && ordinaryAgreement actual version parts (observedEach st d memo entry ty version)
   | _, _, _ => false
 
 /-- A synthetic formal root is never an ordinary source binding. -/

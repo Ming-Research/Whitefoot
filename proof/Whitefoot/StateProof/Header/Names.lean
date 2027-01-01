@@ -149,8 +149,8 @@ theorem tagsTo_numbers : ∀ (p : Path) (o : Option Owned), (tagsTo o p).map Pro
   | [], _ => rfl
   | i :: p, o => congrArg (i :: ·) (tagsTo_numbers p (o.bind fun w => w.at? [i]))
 
-theorem wildParts_tags : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty) (x : Path × σ.Ty),
-    x ∈ wildParts σ projected o ty P → TagSteps σ projected ty P (tagsTo o x.1) x.2
+theorem wildParts_tags {extra : List Nat} : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty) (x : Path × σ.Ty),
+    x ∈ wildParts σ projected o ty P extra → TagSteps σ projected ty P (tagsTo o x.1) x.2
   | [], projected, o, ty, x, h => by
     rw [wildParts, List.mem_singleton] at h
     subst h
@@ -207,13 +207,13 @@ theorem ReachesIn.below {o : Option Owned} {x p : Path} (h : ReachesIn o (x ++ p
   exact ⟨hp, t, ps, by rw [← bind_at_append]; exact h1, h2⟩
 
 /-- Every next index on this path is listed, including explicit sparse keys. -/
-def ListedIn (o : Option Owned) (p : Path) : Prop :=
-  ∀ q i, q ++ [i] <+: p → ∃ w, (o.bind fun a => a.at? q) = some w ∧ i ∈ w.partNumbers
+def ListedIn (o : Option Owned) (p : Path) (extra : List Nat := []) : Prop :=
+  ∀ q i, q ++ [i] <+: p → ∃ w, (o.bind fun a => a.at? q) = some w ∧ i ∈ w.wildNumbers extra
 
-theorem ListedIn.above {o : Option Owned} {p q : Path} (h : ListedIn o p) (pre : q <+: p) :
-    ListedIn o q := fun x i hx => h x i (hx.trans pre)
+theorem ListedIn.above {extra : List Nat} {o : Option Owned} {p q : Path} (h : ListedIn o p extra) (pre : q <+: p) :
+    ListedIn o q extra := fun x i hx => h x i (hx.trans pre)
 
-theorem ListedIn.value {o : Owned} {x y : Path} (h : ListedIn (some o) (x ++ y)) (hy : y ≠ [] ∨ x = []) :
+theorem ListedIn.value {extra : List Nat} {o : Owned} {x y : Path} (h : ListedIn (some o) (x ++ y) extra) (hy : y ≠ [] ∨ x = []) :
     ∃ w, o.at? x = some w := by
   cases y with
   | nil =>
@@ -223,21 +223,22 @@ theorem ListedIn.value {o : Owned} {x y : Path} (h : ListedIn (some o) (x ++ y))
     obtain ⟨w, hw, _⟩ := h x i ⟨y, by rw [List.append_assoc]; rfl⟩
     exact ⟨w, hw⟩
 
-theorem listed_of_reaches {o : Owned} {p : Path} (r : Reaches o p) : ListedIn (some o) p := by
+theorem listed_of_reaches {extra : List Nat} {o : Owned} {p : Path} (r : Reaches o p) : ListedIn (some o) p extra := by
   intro q i pre
   obtain ⟨_, _, _, at_, lt⟩ := r q i pre
-  exact ⟨_, at_, List.mem_range.2 lt⟩
+  refine ⟨_, at_, ?_⟩
+  cases extra <;> exact List.mem_range.2 lt
 
-theorem ListedIn.below {o : Option Owned} {x p : Path} (h : ListedIn o (x ++ p)) :
-    ListedIn (o.bind fun w => w.at? x) p := by
+theorem ListedIn.below {extra : List Nat} {o : Option Owned} {x p : Path} (h : ListedIn o (x ++ p) extra) :
+    ListedIn (o.bind fun w => w.at? x) p extra := by
   intro q i pre
   obtain ⟨w, hw, mem⟩ := h (x ++ q) i (by
     rw [List.append_assoc]
     exact (List.prefix_append_right_inj x).2 pre)
   exact ⟨w, by rw [← bind_at_append]; exact hw, mem⟩
 
-theorem tags_listed {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
-    ∀ (o : Option Owned) (p : Path), s = tagsTo o p → ListedIn o p → (p, t) ∈ wildParts σ projected o ty P := by
+theorem tags_listed {extra : List Nat} {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
+    ∀ (o : Option Owned) (p : Path), s = tagsTo o p → ListedIn o p extra → (p, t) ∈ wildParts σ projected o ty P extra := by
   induction h with
   | here =>
     intro o p e _
@@ -343,8 +344,8 @@ theorem named_closed (cs : List ChangedPlace) (projected : Bool) (ty : σ.Ty) (r
 
 /-! ### The parts a content gives are named -/
 
-theorem tailValues_tags : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
-    y ∈ tailValues σ n projected o ty →
+theorem tailValues_tags {extra : List Nat} : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
+    y ∈ tailValues σ n projected o ty extra →
       o.at? y.1 = some y.2.1 ∧ ∃ T, TagSteps σ projected ty T (tagsTo (some o) y.1) y.2.2
   | 0, projected, o, ty, y, h => by
     rw [tailValues, List.mem_singleton] at h
@@ -368,8 +369,8 @@ theorem tailValues_tags : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ.
 
 theorem tags_isEmpty (o : Option Owned) (p : Path) : (tagsTo o p).isEmpty = p.isEmpty := by cases p <;> rfl
 
-theorem valuesBelow_tags {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath} {y : Path × Owned × σ.Ty}
-    (h : y ∈ valuesBelow σ projected o ty R) :
+theorem valuesBelow_tags {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath} {y : Path × Owned × σ.Ty}
+    (h : y ∈ valuesBelow σ projected o ty R extra) :
     o.at? y.1 = some y.2.1 ∧ ∃ T, TagSteps σ projected ty (R ++ T) (tagsTo (some o) y.1) y.2.2 := by
   unfold valuesBelow at h
   obtain ⟨x, hx, w, hw, z, hz, rfl⟩ := mem_underParts.1 h
@@ -381,8 +382,8 @@ theorem valuesBelow_tags {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath}
   rw [tags_isEmpty]
   exact hT
 
-theorem partsFrom_tags {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (h : p ∈ c.partsFrom σ projected o ty) : TagNames σ c projected ty (tagsTo (some o) p) := by
+theorem partsFrom_tags {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.partsFrom σ projected o ty extra) : TagNames σ c projected ty (tagsTo (some o) p) := by
   cases hw : c.word with
   | some m =>
     cases hr : (projected && c.path.isEmpty) with
@@ -411,9 +412,9 @@ theorem partsFrom_tags {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedP
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
       exact .part hw hl (wildParts_tags _ _ _ _ y hy)
 
-theorem mem_roomsFrom {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} :
-    p ∈ c.roomsFrom σ projected o ty ↔ ∃ m, c.word = some m ∧ (projected && c.path.isEmpty) = false ∧
-      ∃ x ∈ wildParts σ projected (some o) ty c.path, (σ.element x.2).isSome = true ∧
+theorem mem_roomsFrom {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} :
+    p ∈ c.roomsFrom σ projected o ty extra ↔ ∃ m, c.word = some m ∧ (projected && c.path.isEmpty) = false ∧
+      ∃ x ∈ wildParts σ projected (some o) ty c.path extra, (σ.element x.2).isSome = true ∧
         ∃ w q, o.at? x.1 = some w ∧ σ.measurePath x.2 w m = some q ∧ p = x.1 ++ σ.slotsPath x.2 := by
   unfold ChangedPlace.roomsFrom
   cases c.word with
@@ -439,17 +440,17 @@ theorem mem_roomsFrom {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPl
         rw [ite_eq_left he, h1, Option.bind_some, h2]
         rfl
 
-theorem roomsFrom_tags {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (h : p ∈ c.roomsFrom σ projected o ty) : TagRooms σ c projected ty (tagsTo (some o) p) := by
+theorem roomsFrom_tags {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.roomsFrom σ projected o ty extra) : TagRooms σ c projected ty (tagsTo (some o) p) := by
   obtain ⟨m, hw, hr, x, hx, he, w, q, _, hm, rfl⟩ := mem_roomsFrom.1 h
   have steps := wildParts_tags _ _ _ _ x hx
   rw [tagsTo_append]
   exact .room hw (by rw [steps.empty]; exact hr) steps he hm (tagsTo_numbers _ _)
 
-theorem fromEach_tags {f : Bool → Owned → σ.Ty → List Path} {F : Bool → σ.Ty → Tagged → Prop} {c : ChangedPlace}
+theorem fromEach_tags {extra : List Nat} {f : Bool → Owned → σ.Ty → List Path} {F : Bool → σ.Ty → Tagged → Prop} {c : ChangedPlace}
     (one : ∀ {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}, p ∈ f projected o ty →
       F projected ty (tagsTo (some o) p)) {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}
-    (h : p ∈ c.fromEach σ f projected o ty) : FromEach σ F c projected ty (tagsTo (some o) p) := by
+    (h : p ∈ c.fromEach σ f projected o ty extra) : FromEach σ F c projected ty (tagsTo (some o) p) := by
   unfold ChangedPlace.fromEach at h
   unfold FromEach
   cases ha : c.above with
@@ -466,15 +467,15 @@ theorem fromEach_tags {f : Bool → Owned → σ.Ty → List Path} {F : Bool →
       exact one hr
     · rw [tagsTo_append, Option.bind_some, at_]
 
-theorem partsIn_named {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : p ∈ c.partsIn σ projected o ty) : namedAt σ cs projected ty (tagsTo (some o) p) :=
+theorem partsIn_named {extra : List Nat} {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
+    {ty : σ.Ty} {p : Path} (h : p ∈ c.partsIn σ projected o ty extra) : namedAt σ cs projected ty (tagsTo (some o) p) :=
   ⟨c, hc, _, [], (List.append_nil _).symm, fromEach_tags (σ := σ) (c := c)
-    (f := fun pj w t => c.partsFrom σ pj w t) (F := TagNames σ c) partsFrom_tags h⟩
+    (f := fun pj w t => c.partsFrom σ pj w t extra) (F := TagNames σ c) partsFrom_tags h⟩
 
-theorem roomsIn_named {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : p ∈ c.roomsIn σ projected o ty) : roomsAt σ cs projected ty (tagsTo (some o) p) :=
+theorem roomsIn_named {extra : List Nat} {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs) {projected : Bool} {o : Owned}
+    {ty : σ.Ty} {p : Path} (h : p ∈ c.roomsIn σ projected o ty extra) : roomsAt σ cs projected ty (tagsTo (some o) p) :=
   ⟨c, hc, fromEach_tags (σ := σ) (c := c)
-    (f := fun pj w t => c.roomsFrom σ pj w t) (F := TagRooms σ c) roomsFrom_tags h⟩
+    (f := fun pj w t => c.roomsFrom σ pj w t extra) (F := TagRooms σ c) roomsFrom_tags h⟩
 
 /-! ### And what is named, a content gives where it has it -/
 
@@ -514,9 +515,9 @@ theorem tags_split {o : Option Owned} {p : Path} {s b : Tagged} (h : tagsTo o p 
 
 /-- What a place's own path names, but the whole of the value it starts from,
 has a value above it. -/
-theorem TagNames.partsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
-    {p : Path} (h : TagNames σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
-    p ∈ c.partsFrom σ projected o ty := by
+theorem TagNames.partsFrom {extra : List Nat} (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
+    {p : Path} (h : TagNames σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p extra) :
+    p ∈ c.partsFrom σ projected o ty extra := by
   generalize e : tagsTo (some o) p = s at h
   cases h with
   | part hw hl steps =>
@@ -541,9 +542,9 @@ theorem TagNames.partsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected :
     have hm' : σ.measurePath t u m = some p2 := (laws.measure_path t m u w).trans hm
     simp [hu, hm']
 
-theorem TagRooms.roomsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
-    {p : Path} (h : TagRooms σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
-    p ∈ c.roomsFrom σ projected o ty := by
+theorem TagRooms.roomsFrom {extra : List Nat} (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
+    {p : Path} (h : TagRooms σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p extra) :
+    p ∈ c.roomsFrom σ projected o ty extra := by
   generalize e : tagsTo (some o) p = s at h
   cases h with
   | @room s b t m w q hw hr steps he hm hb =>
@@ -597,14 +598,14 @@ theorem TagRooms.proper (laws : StateLaws σ) {c : ChangedPlace} {T : SPath} {pr
       rw [← hb, (List.append_eq_nil_iff.1 h1).2]
       rfl
 
-theorem fromEach_found (laws : StateLaws σ) {f : Bool → Owned → σ.Ty → List Path} {F : Bool → σ.Ty → Tagged → Prop}
+theorem fromEach_found {extra : List Nat} (laws : StateLaws σ) {f : Bool → Owned → σ.Ty → List Path} {F : Bool → σ.Ty → Tagged → Prop}
     {c : ChangedPlace}
-    (one : ∀ {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}, F projected ty (tagsTo (some o) p) → ListedIn (some o) p →
+    (one : ∀ {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}, F projected ty (tagsTo (some o) p) → ListedIn (some o) p extra →
       p ∈ f projected o ty)
     (proper : ∀ {R T : SPath} {projected : Bool} {ty t : σ.Ty} {s r : Tagged}, c.above = some R →
       TagSteps σ projected ty T s t → F (projected && s.isEmpty) t r → s = [] ∨ r ≠ [])
     {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path} (h : FromEach σ F c projected ty (tagsTo (some o) p))
-    (reach : ListedIn (some o) p) : p ∈ c.fromEach σ f projected o ty := by
+    (reach : ListedIn (some o) p extra) : p ∈ c.fromEach σ f projected o ty extra := by
   unfold FromEach at h
   unfold ChangedPlace.fromEach
   cases ha : c.above with
@@ -627,14 +628,14 @@ theorem fromEach_found (laws : StateLaws σ) {f : Bool → Owned → σ.Ty → L
     rw [Option.bind_some, hw] at own
     exact own
 
-theorem named_partsIn (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false) {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagNames σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
-    p ∈ c.partsIn σ projected o ty :=
+theorem named_partsIn {extra : List Nat} (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false) {projected : Bool} {o : Owned}
+    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagNames σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p extra) :
+    p ∈ c.partsIn σ projected o ty extra :=
   fromEach_found laws (fun h r => h.partsFrom laws r) (fun ha steps h => h.proper laws hc ha steps) h reach
 
-theorem named_roomsIn (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagRooms σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
-    p ∈ c.roomsIn σ projected o ty :=
+theorem named_roomsIn {extra : List Nat} (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {o : Owned}
+    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagRooms σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p extra) :
+    p ∈ c.roomsIn σ projected o ty extra :=
   fromEach_found laws (fun h r => h.roomsFrom laws r) (fun _ steps h => h.proper laws steps) h reach
 
 /-! ## A place that takes in another names what it names -/

@@ -859,65 +859,148 @@ theorem mix_admits {a b c : Option Owned} (hm : OMix a b c) {z : Int} (h : lengt
       · cases hh <;> rfl
       · cases hh <;> exact h.symm
 
+/-- At an entering edge both inputs exclude a sparse parent on each
+ordinary path. Any mix of their contents preserves this property. -/
+theorem Mix.unmapped {o x z : Owned} (mix : Mix o x z) {p : Path}
+    (left : o.unmapped p = true) (right : x.unmapped p = true) : z.unmapped p = true := by
+  refine unmapped_iff.2 fun q r eq ne m hm => ?_
+  have lo := unmapped_iff.1 left q r eq ne
+  have hi := unmapped_iff.1 right q r eq ne
+  rcases mix.at q with same | same | ⟨a, b, c, ha, hb, hc, child⟩
+  · exact lo m (same.symm.trans hm)
+  · exact hi m (same.symm.trans hm)
+  obtain rfl := Option.some.inj (hc.symm.trans hm)
+  cases child with
+  | left => exact lo m ha
+  | right => exact hi m hb
+  | parts _ _ _ head _ _ _ _ =>
+    rcases head with h | h
+    · cases h
+      exact lo _ ha
+    · cases h
+      exact hi _ hb
+
+theorem Mix.ordinaryParents {o x z : Owned} (mix : Mix o x z) {regions : List (List ObservedPart)}
+    (left : Kernel.ordinaryParents (some o) regions = true)
+    (right : Kernel.ordinaryParents (some x) regions = true) :
+    Kernel.ordinaryParents (some z) regions = true := by
+  exact ordinaryParents_iff.2 fun ps hp part mem =>
+    mix.unmapped (ordinaryParents_iff.1 left ps hp part mem) (ordinaryParents_iff.1 right ps hp part mem)
+
+/-- Only the paths emitted by this observation constrain its parents.
+A mix of two equal observations needs no such restriction. -/
+def ClearParts (check : Bool) (w : Option Owned) (base : Path) (xs : List ObservedPart) : Prop :=
+  check = true → ∀ a, w = some a → ∀ x ∈ xs, ∀ p, x.path = base ++ p → a.unmapped p = true
+
+variable {check : Bool}
+
+namespace ClearParts
+
+variable {w : Option Owned} {base : Path} {xs ys : List ObservedPart}
+
+theorem left (h : ClearParts check w base (xs ++ ys)) : ClearParts check w base xs :=
+  fun on a ha x hx => h on a ha x (List.mem_append_left _ hx)
+
+theorem right (h : ClearParts check w base (xs ++ ys)) : ClearParts check w base ys :=
+  fun on a ha x hx => h on a ha x (List.mem_append_right _ hx)
+
+theorem tail {y : ObservedPart} (h : ClearParts check w base (y :: xs)) : ClearParts check w base xs :=
+  fun on a ha x hx => h on a ha x (List.mem_cons_of_mem _ hx)
+
+theorem each {l : List Nat} {f : Nat → List ObservedPart} (h : ClearParts check w base (l.flatMap f))
+    {k : Nat} (hk : k ∈ l) : ClearParts check w base (f k) :=
+  fun on a ha x hx => h on a ha x (List.mem_flatMap.2 ⟨k, hk, hx⟩)
+
+theorem mapped {α : Type} {l : List α} {f : α → ObservedPart} {a : Owned}
+    (h : ClearParts check (some a) base (l.map f)) {k : α} (hk : k ∈ l)
+    {p : Path} (eq : (f k).path = base ++ p) : check = true → a.unmapped p = true :=
+  fun on => h on a rfl _ (List.mem_map_of_mem (f := f) hk) p eq
+
+theorem down {a : Owned} {p : Path} {o : ObservationPath} {el : σ.Ty} {i : String → Option Int}
+    (h : ClearParts check (some a) base (observePath σ i o (base ++ p) el (a.at? p) false)) :
+    (check = true → a.unmapped p = true) ∧
+      ClearParts check (a.at? p) (base ++ p) (observePath σ i o (base ++ p) el (a.at? p) false) := by
+  constructor
+  · intro on
+    obtain ⟨x, rest, eq, r, hr⟩ := observe_first i o (base ++ p) el (a.at? p)
+    have all := h on a rfl x (by rw [eq]; exact List.mem_cons_self) (p ++ r)
+      (by rw [← List.append_assoc]; exact hr.symm)
+    refine unmapped_iff.2 fun q t e ne => unmapped_iff.1 all q (t ++ r)
+      (by rw [e, List.append_assoc]) (fun he => ne (List.append_eq_nil_iff.1 he).1)
+  · intro on b hb x hx r hr
+    have all := h on a rfl x hx (p ++ r) (by rw [hr, List.append_assoc])
+    refine unmapped_iff.2 fun q t e ne m bad => unmapped_iff.1 all (p ++ q) t
+      (by rw [e, List.append_assoc]) ne m ?_
+    rw [rel_at?_append, hb, Option.bind_some]
+    exact bad
+
+end ClearParts
+
 /-- What a relation of three values of a type gives at a part of them: the third
 is the first's or the second's, or the second has none and the third has the
 first's tag and number of parts, or the relation holds of them, in either order
-of the first two. -/
-def Near (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) (ty : σ.Ty) (a b c : Option Owned) : Prop :=
+of the first two. Only the unrestricted mix can reverse the order. -/
+def Near (check : Bool) (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) (ty : σ.Ty) (a b c : Option Owned) : Prop :=
   c = a ∨ c = b ∨ (∃ u w, a = some u ∧ b = none ∧ c = some w ∧ SameHeader u w) ∨
-    ∃ u v w, a = some u ∧ b = some v ∧ c = some w ∧ (M false ty u v w ∨ M false ty v u w)
+    ∃ u v w, a = some u ∧ b = some v ∧ c = some w ∧ (M false ty u v w ∨ check = false ∧ M false ty v u w)
 
 /-- A relation of three values of a type under which the third is observed as the
 first where the first two are observed alike: the third has the first's tag and
 number of parts, is the first where the two are equal, has their layout words
 where these agree, and is related so at each part a step reaches. Its flag is set
 at the private projection of a range. -/
-structure Blend (σ : StateSetting) (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) : Prop where
+structure Blend (σ : StateSetting) (check : Bool) (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) : Prop where
   head : ∀ {pj ty a b c}, M pj ty a b c → SameHeader a c
   whole : ∀ {ty a c}, M false ty a a c → c = a
-  elements : ∀ {ty a b c k}, M true ty a b c → (σ.element ty).isSome = true → a.at? [k] = b.at? [k] →
+  elements : ∀ {ty a b c k}, M true ty a b c → (σ.element ty).isSome = true → (check = true → a.unmapped [k] = true) → a.at? [k] = b.at? [k] →
     c.at? [k] = a.at? [k]
-  word : ∀ {ty a b c w q p}, M false ty a b c → p ∈ layoutPaths σ ty w q → a.at? p = b.at? p → c.at? p = a.at? p
-  admits : ∀ {ty a b c w q p z}, M false ty a b c → p ∈ layoutPaths σ ty w q →
+  word : ∀ {ty a b c w q p}, M false ty a b c → p ∈ layoutPaths σ ty w q → (check = true → a.unmapped p = true) → a.at? p = b.at? p → c.at? p = a.at? p
+  admits : ∀ {ty a b c w q p z}, M false ty a b c → p ∈ layoutPaths σ ty w q → (check = true → a.unmapped p = true) →
     lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z → lengthAdmits (c.at? p) z = lengthAdmits (a.at? p) z
   field : ∀ {pj ty a b c f k el}, M pj ty a b c → σ.field ty f = some (k, el) →
-    Near M el (a.at? [k]) (b.at? [k]) (c.at? [k])
+    (check = true → a.unmapped [k] = true) → Near check M el (a.at? [k]) (b.at? [k]) (c.at? [k])
   payload : ∀ {pj ty a b c vs vn f n k el}, M pj ty a b c → σ.variants ty = some vs →
     σ.payloadField ty vn f = some (k, el) → indexIn vn vs = some n → c.tag? = some n →
-      Near M el (a.at? [k]) (b.at? [k]) (c.at? [k])
+      (check = true → a.unmapped [k] = true) → Near check M el (a.at? [k]) (b.at? [k]) (c.at? [k])
   slot : ∀ {pj ty a b c el k}, M pj ty a b c → σ.element ty = some el →
-    Near M el (a.at? (slotAt σ pj ty k)) (b.at? (slotAt σ pj ty k)) (c.at? (slotAt σ pj ty k))
+    (check = true → a.unmapped (slotAt σ pj ty k) = true) →
+    Near check M el (a.at? (slotAt σ pj ty k)) (b.at? (slotAt σ pj ty k)) (c.at? (slotAt σ pj ty k))
 
 variable {M : Bool → σ.Ty → Owned → Owned → Owned → Prop}
 
 /-- Where the first two contents have equal layout words, the third answers the
 query as the first does. -/
-theorem layout_blend (laws : StateLaws σ) (B : Blend σ M) {ty : σ.Ty} {o x z : Owned} (hm : M false ty o x z)
+theorem layout_blend (laws : StateLaws σ) (B : Blend σ check M) {ty : σ.Ty} {o x z : Owned} (hm : M false ty o x z)
     (base : Path) (q q' : LayoutQuery)
-    (h : layoutWords σ false base ty (some o) q = layoutWords σ false base ty (some x) q') :
+    (h : layoutWords σ false base ty (some o) q = layoutWords σ false base ty (some x) q')
+    (clear : ClearParts check (some o) base (layoutWords σ false base ty (some o) q)) :
     SameLayout σ ty o z q ∧ layoutWords σ false base ty (some z) q = layoutWords σ false base ty (some o) q := by
   have hh := B.head hm
   obtain ⟨hs, hw⟩ := layout_listed laws hh.1 hh.2 fun p hp => by
     obtain ⟨hv, hl⟩ := words_known base (listedValue σ ty o q) (listedValue σ ty x q') (lookupOf σ ty o q)
       (lookupOf σ ty x q') _ _ h p hp
+    have good : check = true → o.unmapped p = true := by
+      simp only [layoutWords, Bool.false_eq_true, ite_false] at clear
+      exact clear.mapped hp rfl
     cases h0 : lookupOf σ ty o q p with
     | none =>
       have hx : lookupOf σ ty x q' p = none := hl.symm.trans h0
       rw [listedValue_whole h0, listedValue_whole hx] at hv
-      have hz := B.word hm hp hv
+      have hz := B.word hm hp good hv
       exact ⟨(lookupOf_same laws ty z o q p hz).trans h0, listedValue_same laws ty z o q p hz⟩
     | some k =>
       obtain ⟨k, y⟩ := k
       have hx : lookupOf σ ty x q' p = some (k, y) := hl.symm.trans h0
-      have h1 := B.admits hm hp ((lookupOf_bit h0).trans (lookupOf_bit hx).symm)
+      have h1 := B.admits hm hp good ((lookupOf_bit h0).trans (lookupOf_bit hx).symm)
       rw [← h0]
       exact lookupOf_admits laws ty o z q p h0 h1.symm
   exact ⟨hs, hw base⟩
 
 /-- What the observation below a step keeps, as the steps above it use it. -/
-def Keeps (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) (idx : String → Option Int) (o : ObservationPath) : Prop :=
-  ∀ (base : Path) (ty : σ.Ty) (a b c : Option Owned), Near M ty a b c →
+def Keeps (check : Bool) (M : Bool → σ.Ty → Owned → Owned → Owned → Prop) (idx : String → Option Int) (o : ObservationPath) : Prop :=
+  ∀ (base : Path) (ty : σ.Ty) (a b c : Option Owned), Near check M ty a b c →
     observePath σ idx o base ty a false = observePath σ idx o base ty b false →
+    ClearParts check a base (observePath σ idx o base ty a false) →
       observePath σ idx o base ty c false = observePath σ idx o base ty a false
 
 /-- A content observed as an absent one has no value below it observed, so
@@ -1020,16 +1103,18 @@ theorem observe_absent (laws : StateLaws σ) {a c : Owned} (hh : SameHeader a c)
 /-- An element of the third content is observed as the first content's at that
 position, where that one is observed as an element of the second, at whatever
 position. -/
-theorem index_blend (laws : StateLaws σ) (B : Blend σ M) {o : ObservationPath} (ih : Keeps M idx o) (projected : Bool)
+theorem index_blend (laws : StateLaws σ) (B : Blend σ check M) {o : ObservationPath} (ih : Keeps check M idx o) (projected : Bool)
     (base : Path) (ty : σ.Ty) {a b c : Owned} (hm : M projected ty a b c) (i j : Int)
     (h : observePath σ idx (.index i :: o) base ty (some a) projected =
-      observePath σ idx (.index j :: o) base ty (some b) projected) :
+      observePath σ idx (.index j :: o) base ty (some b) projected)
+    (clear : ClearParts check (some a) base (observePath σ idx (.index i :: o) base ty (some a) projected)) :
     observePath σ idx (.index i :: o) base ty (some c) projected =
       observePath σ idx (.index i :: o) base ty (some a) projected := by
   have hh := B.head hm
   cases he : σ.element ty with
   | none => rw [step_index_none idx i o base ty _ projected he, step_index_none idx i o base ty _ projected he]
   | some el =>
+    rw [step_index idx i o base ty el (some a) projected he] at clear
     rw [step_index idx i o base ty el (some a) projected he, step_index idx j o base ty el (some b) projected he] at h
     rw [step_index idx i o base ty el (some a) projected he, step_index idx i o base ty el (some c) projected he]
     have h := congrArg (fun l => l ++ ([] : List ObservedPart)) h
@@ -1045,7 +1130,7 @@ theorem index_blend (laws : StateLaws σ) (B : Blend σ M) {o : ObservationPath}
           (if 0 ≤ i ∧ i.toNat < a.partCount then some i.toNat else none)
         rw [hh.2]
       | false =>
-        obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1
+        obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1 clear.left
         exact ⟨hw, hs.2.symm⟩
     rw [hw.1, hw.2]
     cases hs : slotOf σ projected ty (some a) i with
@@ -1054,16 +1139,21 @@ theorem index_blend (laws : StateLaws σ) (B : Blend σ M) {o : ObservationPath}
       have hc := h3 k hs
       rw [List.append_nil, List.append_nil] at hc
       simp only [slotTail, Option.bind_some]
-      rw [ih _ _ _ _ _ (B.slot hm he) hc]
+      rw [hs] at clear
+      simp only [slotTail, Option.bind_some] at clear
+      obtain ⟨good, next⟩ := clear.right.tail.down
+      rw [ih _ _ _ _ _ (B.slot hm he good) hc next]
 
 /-- `index_blend` for elements a selector names by their slots. -/
-theorem stored_blend (B : Blend σ M) {o : ObservationPath} (ih : Keeps M idx o) (projected : Bool) (base : Path)
+theorem stored_blend (B : Blend σ check M) {o : ObservationPath} (ih : Keeps check M idx o) (projected : Bool) (base : Path)
     (ty : σ.Ty) {a b c : Owned} (hm : M projected ty a b c) (i j : Nat)
-    (h : storedParts σ idx o base ty (some a) projected i = storedParts σ idx o base ty (some b) projected j) :
+    (h : storedParts σ idx o base ty (some a) projected i = storedParts σ idx o base ty (some b) projected j)
+    (clear : ClearParts check (some a) base (storedParts σ idx o base ty (some a) projected i)) :
     storedParts σ idx o base ty (some c) projected i = storedParts σ idx o base ty (some a) projected i := by
   cases he : σ.element ty with
   | none => rw [stored_none idx o base ty _ projected i he, stored_none idx o base ty _ projected i he]
   | some el =>
+    rw [stored_some idx o base ty el (some a) projected i he] at clear
     rw [stored_some idx o base ty el (some a) projected i he, stored_some idx o base ty el (some b) projected j he] at h
     rw [stored_some idx o base ty el (some c) projected i he, stored_some idx o base ty el (some a) projected i he]
     have h := congrArg (fun l => l ++ ([] : List ObservedPart)) h
@@ -1078,28 +1168,33 @@ theorem stored_blend (B : Blend σ M) {o : ObservationPath} (ih : Keeps M idx o)
       have hk := h3 k hs
       rw [List.append_nil, List.append_nil] at hk
       simp only [slotTail, Option.bind_some]
-      rw [ih _ _ _ _ _ (B.slot hm he) hk]
+      rw [hs] at clear
+      simp only [slotTail, Option.bind_some] at clear
+      obtain ⟨good, next⟩ := clear.tail.down
+      rw [ih _ _ _ _ _ (B.slot hm he good) hk next]
 
-theorem selected_blend (laws : StateLaws σ) (B : Blend σ M) {o : ObservationPath} (ih : Keeps M idx o)
+theorem selected_blend (laws : StateLaws σ) (B : Blend σ check M) {o : ObservationPath} (ih : Keeps check M idx o)
     (projected : Bool) (base : Path) (ty : σ.Ty) {a b c : Owned} (hm : M projected ty a b c) (sel : SRowSelection)
     (i j : Nat)
     (h : selectedParts σ idx o base ty (some a) projected sel i =
-      selectedParts σ idx o base ty (some b) projected sel j) :
+      selectedParts σ idx o base ty (some b) projected sel j)
+    (clear : ClearParts check (some a) base (selectedParts σ idx o base ty (some a) projected sel i)) :
     selectedParts σ idx o base ty (some c) projected sel i = selectedParts σ idx o base ty (some a) projected sel i := by
   cases sel with
-  | interval => exact index_blend idx laws B ih projected base ty hm _ _ h
-  | _ => exact stored_blend idx B ih projected base ty hm i j h
+  | interval => exact index_blend idx laws B ih projected base ty hm _ _ h clear
+  | _ => exact stored_blend idx B ih projected base ty hm i j h clear
 
 /-- Where the first two contents are observed alike, so is the third. -/
-theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : ObservationPath, Divides o →
+theorem observe_blend (laws : StateLaws σ) (B : Blend σ check M) : ∀ o : ObservationPath, Divides o →
     ∀ (projected : Bool) (base : Path) (ty : σ.Ty) (a b c : Owned),
       (projected = true → (σ.element ty).isSome = true ∧ a.partCount = b.partCount) → M projected ty a b c →
       observePath σ idx o base ty (some a) projected = observePath σ idx o base ty (some b) projected →
+      ClearParts check (some a) base (observePath σ idx o base ty (some a) projected) →
         observePath σ idx o base ty (some c) projected = observePath σ idx o base ty (some a) projected := by
   intro o
   induction o with
   | nil =>
-    intro _ projected base ty a b c hp hm h
+    intro _ projected base ty a b c hp hm h clear
     cases projected with
     | false =>
       rw [observe_nil, observe_nil] at h
@@ -1114,18 +1209,20 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       rw [observe_elements idx base ty el a he, observe_elements idx base ty el c he, hc]
       refine List.map_congr_left fun k hk => ?_
       have hv : a.at? [k] = b.at? [k] := congrArg ObservedPart.value (List.map_inj_left.1 h k hk)
-      rw [B.elements hm some_ hv]
+      rw [observe_elements idx base ty el a he] at clear
+      have good : check = true → a.unmapped [k] = true := clear.mapped hk rfl
+      rw [B.elements hm some_ good hv]
   | cons s o ih =>
-    intro hd projected base ty a b c hp hm h
+    intro hd projected base ty a b c hp hm h clear
     have hh := B.head hm
-    have below : Divides o → Keeps M idx o := by
-      intro hd base ty a b c near h
-      rcases near with rfl | rfl | ⟨u, w, rfl, rfl, rfl, same⟩ | ⟨u, v, w, rfl, rfl, rfl, hm | hm⟩
+    have below : Divides o → Keeps check M idx o := by
+      intro hd base ty a b c near h clear
+      rcases near with rfl | rfl | ⟨u, w, rfl, rfl, rfl, same⟩ | ⟨u, v, w, rfl, rfl, rfl, hm | ⟨off, hm⟩⟩
       · rfl
       · exact h.symm
       · exact (observe_absent idx laws same o base ty h).trans h.symm
-      · exact ih hd false base ty u v w (fun h => nomatch h) hm h
-      · exact (ih hd false base ty v u w (fun h => nomatch h) hm h.symm).trans h.symm
+      · exact ih hd false base ty u v w (fun h => nomatch h) hm h clear
+      · exact (ih hd false base ty v u w (fun h => nomatch h) hm h.symm (fun on => nomatch off.symm.trans on)).trans h.symm
     cases s with
     | field f =>
       cases hf : σ.field ty f with
@@ -1133,8 +1230,13 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
       | some r =>
         obtain ⟨k, el⟩ := r
         rw [step_field idx f o base ty el k _ projected hf, step_field idx f o base ty el k _ projected hf] at h ⊢
-        exact below hd _ _ _ _ _ (B.field hm hf) h
+        rw [step_field idx f o base ty el k _ projected hf] at clear
+        simp only [Option.isSome_some, ite_true, Option.bind_some] at clear
+        obtain ⟨good, next⟩ := clear.down
+        exact below hd _ _ _ _ _ (B.field hm hf good) h next
     | payload u f =>
+      rw [step_payload] at clear
+      have restClear := clear.tail
       rw [step_payload, step_payload] at h ⊢
       have h := List.cons.inj h
       have ht : (some a).bind Owned.tag? = (some b).bind Owned.tag? :=
@@ -1150,21 +1252,24 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
         | none => rfl
         | some r =>
           obtain ⟨k, el⟩ := r
-          rw [hv, hf] at h2
-          dsimp only at h2 ⊢
+          rw [hv, hf] at h2 restClear
+          dsimp only at h2 restClear ⊢
           split
           · next hc' =>
             obtain ⟨some_, is⟩ := Bool.and_eq_true_iff.1 hc'
             obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 some_
             rw [ite_eq_left hc', ite_eq_left hc'] at h2
+            rw [ite_eq_left hc'] at restClear
+            obtain ⟨good, next⟩ := restClear.down
             rw [show observePath σ idx o (base ++ [k]) el ((some c).bind fun a => a.at? [k]) false =
               observePath σ idx o (base ++ [k]) el ((some a).bind fun a => a.at? [k]) false from
-                below hd _ _ _ _ _ (B.payload hm hv hf ((beq_iff_eq.1 is).trans hn) (hc.trans hn)) h2]
+                below hd _ _ _ _ _ (B.payload hm hv hf ((beq_iff_eq.1 is).trans hn) (hc.trans hn) good) h2 next]
           · rfl
-    | index z => exact index_blend idx laws B (below hd) projected base ty hm z z h
+    | index z => exact index_blend idx laws B (below hd) projected base ty hm z z h clear
     | every =>
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
+      rw [step_every] at clear
       rw [step_every, step_every] at h ⊢
       obtain ⟨h1, h2, h3⟩ := words_divide (layoutWords_descriptor projected base ty _ _)
         (layoutWords_descriptor projected base ty _ _) rfl rfl h
@@ -1178,17 +1283,18 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
           show some (Int.ofNat c.partCount) = some (Int.ofNat a.partCount)
           rw [hh.2]
         | false =>
-          obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1
+          obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1 clear.left
           exact ⟨hw, hs.2.2.symm⟩
       rw [← hn] at h3
       rw [hw.1, hw.2]
       have he := range_divides
         (fun k => index_divides idx hdiv projected base ty (some a) (some b) (Int.ofNat k) (Int.ofNat k))
         _ [] [] (by rw [h3])
-      rw [flatMap_eq fun k hr => index_blend idx laws B hk projected base ty hm _ _ (he k hr)]
+      rw [flatMap_eq fun k hr => index_blend idx laws B hk projected base ty hm _ _ (he k hr) (clear.right.tail.each hr)]
     | group sel =>
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
+      rw [step_group] at clear
       rw [step_group, step_group] at h ⊢
       have hw : positionWords σ idx projected base ty (some a) sel = positionWords σ idx projected base ty (some b) sel →
           positionWords σ idx projected base ty (some c) sel = positionWords σ idx projected base ty (some a) sel ∧
@@ -1205,13 +1311,13 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
           cases sel with
           | interval => exact ⟨rfl, rfl⟩
           | _ =>
-            obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1
+            obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1 clear.left
             exact ⟨hw, (group_slots hs).symm⟩
       have ha := positionWords_descriptor (σ := σ) idx projected base ty (some a) sel
       have hb := positionWords_descriptor (σ := σ) idx projected base ty (some b) sel
       cases hka : positionsOf σ idx projected ty (some a) sel with
       | none =>
-        rw [hka] at h hw
+        rw [hka] at h hw clear
         cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
@@ -1222,7 +1328,7 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
           obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
           exact nomatch congrArg ObservedPart.typed h2
       | some l =>
-        rw [hka] at h hw
+        rw [hka] at h hw clear
         cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
@@ -1238,7 +1344,7 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
             (fun i => selected_nonempty idx sel i o base ty (some a) projected) l l' h3
           rw [flatMap_eq fun i hi => by
             obtain ⟨j, hj⟩ := he i hi
-            exact selected_blend idx laws B hk projected base ty hm sel _ _ hj]
+            exact selected_blend idx laws B hk projected base ty hm sel _ _ hj (clear.right.tail.each hi)]
     | measure m =>
       cases projected with
       | true =>
@@ -1247,19 +1353,20 @@ theorem observe_blend (laws : StateLaws σ) (B : Blend σ M) : ∀ o : Observati
           [{ absentPart base with number := some (Int.ofNat a.partCount), backed := false, typed := m == "len" }]
         rw [hh.2]
       | false =>
+        rw [step_measure] at clear
         rw [step_measure, step_measure] at h ⊢
         obtain ⟨h1, _, _⟩ := words_divide (layoutWords_descriptor false base ty _ _)
           (layoutWords_descriptor false base ty _ _) rfl rfl h
-        obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1
+        obtain ⟨hs, hw⟩ := layout_blend laws B hm base _ _ h1 clear.left
         rw [hw]
         simp only [Option.bind_some]
         rw [hs.2.1, hs.2.2]
     | missing => rw [observe_missing, observe_missing]
 
 /-- A mix with the first content's tag and number of parts is so related. -/
-theorem mix_blend : Blend σ fun _ _ a b c => Mix a b c ∧ SameHeader a c := by
+theorem mix_blend : Blend σ false fun _ _ a b c => Mix a b c ∧ SameHeader a c := by
   have near : ∀ {ty : σ.Ty} {a b c : Option Owned}, OMix a b c →
-      Near (fun _ _ a b c => Mix a b c ∧ SameHeader a c) ty a b c := by
+      Near false (fun _ _ a b c => Mix a b c ∧ SameHeader a c) ty a b c := by
     intro ty a b c h
     rcases h with h | h | ⟨u, v, w, ha, hb, hc, hm⟩
     · exact .inl h
@@ -1267,16 +1374,16 @@ theorem mix_blend : Blend σ fun _ _ a b c => Mix a b c ∧ SameHeader a c := by
     · refine .inr (.inr (.inr ⟨u, v, w, ha, hb, hc, ?_⟩))
       rcases hm.header with hh | hh
       · exact .inl ⟨hm, hh⟩
-      · exact .inr ⟨hm.symm, hh⟩
+      · exact .inr ⟨rfl, hm.symm, hh⟩
   exact {
     head := fun h => h.2
     whole := fun h => h.1.self rfl
-    elements := fun h _ e => h.1.at_same e
-    word := fun h _ e => h.1.at_same e
-    admits := fun h _ e => mix_admits (h.1.at _) e
-    field := fun h _ => near (h.1.at _)
-    payload := fun h _ _ _ _ => near (h.1.at _)
-    slot := fun h _ => near (h.1.at _) }
+    elements := fun h _ _ e => h.1.at_same e
+    word := fun h _ _ e => h.1.at_same e
+    admits := fun h _ _ e => mix_admits (h.1.at _) e
+    field := fun h _ _ => near (h.1.at _)
+    payload := fun h _ _ _ _ _ => near (h.1.at _)
+    slot := fun h _ _ => near (h.1.at _) }
 
 /-- Where two contents are observed alike, so is every mix of them. -/
 theorem observe_mix (laws : StateLaws σ) (o : ObservationPath) (hd : Divides o) (projected : Bool) (base : Path)
@@ -1285,9 +1392,9 @@ theorem observe_mix (laws : StateLaws σ) (o : ObservationPath) (hd : Divides o)
     (h : observePath σ idx o base ty (some a) projected = observePath σ idx o base ty (some b) projected) :
     observePath σ idx o base ty (some c) projected = observePath σ idx o base ty (some a) projected := by
   rcases hm.header with hh | hh
-  · exact observe_blend idx laws mix_blend o hd projected base ty a b c hp ⟨hm, hh⟩ h
+  · exact observe_blend idx laws mix_blend o hd projected base ty a b c hp ⟨hm, hh⟩ h (fun on => nomatch on)
   · exact (observe_blend idx laws mix_blend o hd projected base ty b a c (fun he => ⟨(hp he).1, (hp he).2.symm⟩)
-      ⟨hm.symm, hh⟩ h.symm).trans h.symm
+      ⟨hm.symm, hh⟩ h.symm (fun on => nomatch on)).trans h.symm
 
 /-! ## The regions of a formal -/
 

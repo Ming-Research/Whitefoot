@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.OrdinaryParents
 
 /-!
 # Piece 5 of part L8's proofs: a function's entry (#898)
@@ -1630,7 +1631,7 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
           exact (Bool.and_eq_true_iff.1 hany').1
       exact plainClause_iff.2 fun _ => ⟨rfl, hin, hin⟩
     | owned w' => simp [captureTyped] at hct
-  · first | trivial | rfl
+  · exact OrdinaryParents.entry_agreement hl (d := formalReads σ sig x) hct rfl
 
 theorem entryRoots_covered_at (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) : CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) := by

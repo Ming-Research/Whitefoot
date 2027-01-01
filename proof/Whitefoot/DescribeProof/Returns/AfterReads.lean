@@ -383,7 +383,8 @@ between the write and that lookup. -/
 def LookupAgreement (s t : Store) (q : Place) (i : Int) : Prop :=
   ∀ z, q.covers z = true →
     (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape ∧
-    lengthAdmits (ownedAt s z) i = lengthAdmits (ownedAt t z) i
+    lengthAdmits (ownedAt s z) i = lengthAdmits (ownedAt t z) i ∧
+    ordinaryNode (ownedAt t z) = ordinaryNode (ownedAt s z)
 
 private theorem length_integer {s : Store} {w : Place} {n : Nat}
     (word : wordAt s w Layout.len = some n) :
@@ -416,8 +417,8 @@ theorem length_agreement {s t : Store} {w : Place} {n m : Nat} {i : Int}
   cases tail with
   | nil =>
     rw [before, after] at keep
-    exact ⟨rfl, keep⟩
-  | cons => exact ⟨rfl, rfl⟩
+    exact ⟨rfl, keep, rfl⟩
+  | cons => exact ⟨rfl, rfl, rfl⟩
 
 /-- A lookup needs agreement along its prefixes, including at any
 length word that a write covers. -/
@@ -448,7 +449,7 @@ theorem lookup_at_word {s t : Store} {c : Held} {part : ObservedPart} {z : Place
     rw [content_placeOf s hz, content_placeOf t hz]
     by_cases hit : ∃ w ∈ ws, w.2.covers z = true
     · obtain ⟨w, hw, over⟩ := hit
-      exact (crossing w hw over z over).2
+      exact (crossing w hw over z over).2.1
     exact (quiet_shape changed z fun w hw => Bool.eq_false_iff.mpr fun over => hit ⟨w, hw, over⟩).admits i
 
 /-- Even a newly visible descendant of a listed write is disjoint from
@@ -497,11 +498,21 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
         (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
       ∀ z, placeOf c part.path = some z → part.lookup.isSome = true →
       (∀ w ∈ ws, w.1 = r → w.2.covers z ≠ true) →
-      partAlike (captureContents a.store c) (captureContents b.store c) part = true := by
+      (partAlike (captureContents a.store c) (captureContents b.store c) part &&
+        lookupParents a.store b.store z) = true := by
     intro r ver d c ty mem hd cap ht part hp z hz marked off
     obtain ⟨⟨i, k⟩, hl⟩ := Option.isSome_iff_exists.mp marked
-    exact lookup_at_word changed hz hl fun w hw over =>
-      crossing r ver d c ty mem hd cap ht part hp z hz i k hl w hw (fun eq => off w hw eq over) over
+    have crossed : ∀ w ∈ ws, w.2.covers z = true → LookupAgreement a.store b.store w.2 i :=
+      fun w hw over => crossing r ver d c ty mem hd cap ht part hp z hz i k hl w hw
+        (fun eq => off w hw eq over) over
+    refine Bool.and_eq_true_iff.mpr ⟨lookup_at_word changed hz hl crossed, lookupParents_iff.mpr ?_⟩
+    intro q above _
+    by_cases hit : ∃ w ∈ ws, w.2.covers q = true
+    · obtain ⟨w, hw, over⟩ := hit
+      exact (crossed w hw (ov_covers_trans over above) q over).2.2
+    apply changed.ordinary
+    rintro p ⟨root, hw⟩
+    exact Bool.eq_false_iff.mpr fun over => hit ⟨(root, p), hw, over⟩
   have stable (r ver d c ty) (mem : (r, ver) ∈ st.roots) (hd : st.formal? r = some d)
       (cap : a.capture d = some c) (ht : st.tyOf ver = some ty) (off : ∀ w ∈ ws, w.1 ≠ r) :=
     unwritten_observed (b := b) laws cov rooted changed first mem hd cap ht off (by
@@ -509,7 +520,8 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
         List.any_eq_false.mpr fun w hw eq => off w hw (beq_iff_eq.mp eq)
       have check := checks r ver d c ty mem hd cap ht
       rw [no, ite_eq_right Bool.false_ne_true] at check
-      exact fun part hp z hz marked => check part hp z hz marked fun w hw eq => (off w hw eq).elim)
+      exact fun part hp z hz marked =>
+        (Bool.and_eq_true_iff.mp (check part hp z hz marked fun w hw eq => (off w hw eq).elim)).1)
   constructor
   · intro w hw
     constructor

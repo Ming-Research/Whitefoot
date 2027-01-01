@@ -39,6 +39,7 @@ structure AlikeAfter (st : State σ) (a : ArrivalAt σ) (u : SValuation) (d : Fo
   plain : (∀ b es ks, c ≠ .range b es ks) →
     d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false ≠ [] →
       inTypeRange σ (.owned m) ty = true ∧ inTypeRange σ (.owned p) ty = true
+  parents : ordinaryParents (some m) (observedEach st d (a.inputs d) a.entry ty (some p)) = true
   parts : ∀ part ∈ observed st d (a.inputs d) a.entry ty (some p), ∀ z, placeOf c part.path = some z →
     Alike (some p) (some m) part
 
@@ -123,14 +124,14 @@ theorem holds_agrees (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt �
     · rw [h1] at hafter
       have hn : contentValue (evalAll σ u S) n = none := by rw [contentValue_eq, h2, h1]
       refine formal_after laws hw hs hc hr C hm hf ((hformal r).trans hf) F hnv hnt htyped (fun b es ks he => ?_)
-        (fun _ _ => by rw [hn, ← hafter]; exact ⟨rfl, rfl, rfl⟩) fun reg _ => by rw [hn, ← hafter]
+        (fun _ _ => by rw [hn, ← hafter]; exact ⟨rfl, rfl, rfl⟩) (by rw [hn]; rfl) fun reg _ => by rw [hn, ← hafter]
       rw [he] at hafter
       cases hafter
     · rw [h1] at hafter
       have hn : contentValue (evalAll σ u S) n = some m := contentValue_of h2
       have A := h3 c' ty hcap F.verTy
       refine formal_after laws hw hs hc hr C hm hf ((hformal r).trans hf) F hnv hnt htyped (fun b es ks he => ?_)
-        (fun hnr hreg => ?_) fun reg hreg => ?_
+        (fun hnr hreg => ?_) (by rw [hn, ← hafter]; exact A.parents) fun reg hreg => ?_
       · obtain ⟨h4, _, h5⟩ := A.range b es ks he
         exact ⟨m, hn, by rw [← (shape_parts h4).2]; exact h5⟩
       · rw [hn, ← hafter]
@@ -168,6 +169,43 @@ theorem putPart_reads {w m m' : Owned} {q : Path} (h : w.putPart q m = some m') 
     rw [rel_at?_append, h1]
     rfl
 
+/-- Above or beside the replacement, an ordinary path keeps its parents.
+Inside the window the comparison transfers clearance from the actual window. -/
+theorem putPart_clear {m m' w w' p : Owned} {q path : Path}
+    (put : w'.putPart q m = some m') (ne : m.at? q ≠ some w') (at_ : p.at? q = some w)
+    (old : m.unmapped path = true) (actual : p.unmapped path = true)
+    (under : ∀ t, q ++ t = path → w'.unmapped t = w.unmapped t) :
+    m'.unmapped path = true := by
+  obtain ⟨below, _, beside, _, _⟩ := putPart_reads put ne
+  refine unmapped_iff.mpr fun x r eq nr k found => ?_
+  by_cases inside : q <+: x
+  · obtain ⟨t, rfl⟩ := inside
+    rw [below] at found
+    have sub : q ++ (t ++ r) = path := by rw [← List.append_assoc, ← eq]
+    have clear : w'.unmapped (t ++ r) = true := by
+      rw [under _ sub]
+      refine unmapped_iff.mpr fun y s e ns l hit => ?_
+      refine unmapped_iff.mp actual (q ++ y) s (by rw [← sub, e, List.append_assoc]) ns l ?_
+      rw [rel_at?_append, at_, Option.bind_some, hit]
+    exact unmapped_iff.mp clear t r rfl nr k found
+  by_cases above : x <+: q
+  · obtain ⟨tail, rfl⟩ := above
+    cases tail with
+    | nil => exact inside (by rw [List.append_nil]; exact List.prefix_refl _)
+    | cons j tail =>
+      unfold Owned.putPart at put
+      rw [ite_eq_right ne] at put
+      have set : m.setAt (x ++ j :: tail) (some w') = some m' := by
+        cases x <;> exact put
+      obtain ⟨a, b, ha, hb, update⟩ := setAt_above x j tail m m' _ set
+      rw [found] at hb
+      cases hb
+      rcases setAt_tag update with ⟨_, _, tag⟩ | ⟨_, _, rfl, _⟩
+      · cases tag
+      · exact unmapped_iff.mp old x r eq nr _ ha
+  rw [beside x inside above] at found
+  exact unmapped_iff.mp old x r eq nr k found
+
 /-- A shape gives the range of a type, whichever value has it. -/
 theorem range_of_shape {x y : Owned} (hs : x.shape = y.shape) (h : x.shape.isSome = true) (ty : σ.Ty) :
     inTypeRange σ (.owned x) ty = inTypeRange σ (.owned y) ty := by
@@ -179,6 +217,7 @@ theorem range_of_shape {x y : Owned} (hs : x.shape = y.shape) (h : x.shape.isSom
 holds `w`, what the row gives at the store's operands. The row gives `w'` at
 the versions', which is alike as far as the state observes it. -/
 theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : String} {c : Held}
+    (hs : a.sameBut a') (hm : (r, o) ∈ st.roots) (typed : StoreTyped σ st a')
     (K : Captured st u a a' r c) (hcap : ∀ d, st.formal? r = some d → a.capture d = some c)
     (hroot : st.rootVer r = some o) {q : Path} {z : Place} (hz : placeOf c q = some z) {w w' : Owned}
     (hafter : ownedAt a'.store z = some w) {written : List (String × Place)}
@@ -228,7 +267,7 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
       intro hq
       rw [hq, Writes.at_nil] at hpq
       exact Option.some.inj hpq
-    refine ⟨fun b es ks he => ?_, fun hnr hreg => ?_, fun part hpart y hy => ?_⟩
+    refine ⟨fun b es ks he => ?_, fun hnr hreg => ?_, ?_, fun part hpart y hy => ?_⟩
     · obtain ⟨g1, g2, g3⟩ := A.range b es ks he
       have hq : q ≠ [] := by
         intro hq
@@ -242,6 +281,16 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
         exact g2
       · rw [← inRange_tag ty (r5 hq).2]
         exact g1
+    · have actual := parents_after hs hm hf hc1 hty typed
+      rw [← hpa] at actual
+      refine ordinaryParents_iff.mpr fun ps mem part hp =>
+        putPart_clear (path := part.path) hput hsame hpq (ordinaryParents_iff.mp A.parents ps mem part hp)
+          (ordinaryParents_iff.mp actual ps mem part hp) ?_
+      intro t ht
+      have hw := List.all_eq_true.mp hal part (List.mem_flatten.mpr ⟨ps, mem, hp⟩)
+      rw [physical_placeOf, ← ht, placeOf_append hz t, Option.all_some, ite_eq_left (covers_append z t)] at hw
+      have eq := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hw).2
+      simpa only [List.drop_left] using eq
     · obtain ⟨a1, a2, a3⟩ := A.parts part hpart y hy
       have hw := List.all_eq_true.1 hal part hpart
       rw [physical_placeOf, hy, Option.all_some] at hw
@@ -260,7 +309,7 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
           rw [hyt]
           exact List.drop_left
         rw [ite_eq_left hcov, hdrop] at hw
-        obtain ⟨b1, b2, b3⟩ := alike_of_partAlike hw
+        obtain ⟨b1, b2, b3⟩ := alike_of_partAlike (Bool.and_eq_true_iff.mp hw).1
         have hat : ∀ x : Path, p.at? (q ++ x) = w.at? x := by
           intro x
           rw [rel_at?_append, hpq]
