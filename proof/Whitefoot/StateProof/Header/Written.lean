@@ -888,34 +888,76 @@ theorem location_changed {src : RangeSource} {row : RowRegion} {cs : List Change
 
 /-- A place a reference holds is one a location of the reference names, whose
 changed place is among the reference's. -/
-theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option Held} {h : Held} {refTy : Option σ.Ty}
-    {ty at_ : σ.Ty} {w : Owned} {row : RowRegion} {cs : List ChangedPlace} {run : Bool}
-    (within : src.within σ base parent (some h) refTy (some ty) (some w) = true) (some_ : src.locs.isEmpty = false)
-    (changes : src.changes row = some cs)
-    (kind : (∃ p ks, h = .ref p ks ∧ run = false ∧ refTy.bind σ.referent = some at_) ∨
-      ∃ b es ks, h = .range b es ks ∧ run = true ∧ (refTy.bind σ.referent).bind σ.element = some at_)
-    {p : Place} (mem : p ∈ heldPlaces h) {q : Path} (path : src.versionPath base parent p = some q) :
-    w.unmapped q = true ∧ ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = run ∧ l.changed row = some (root, c) ∧
+theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
+    {ty at_ : σ.Ty} {w : Owned} {row : RowRegion} {cs : List ChangedPlace} {p : Place} {ks : List Place}
+    (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
+    (kind : refTy.bind σ.referent = some at_) {q : Path} (path : src.versionPath base parent p = some q) :
+    w.unmapped q = true ∧ ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = false ∧ l.changed row = some (root, c) ∧
       l.names σ src.projection.isSome w ty at_ q = true := by
-  unfold RangeSource.within at within
-  rw [some_, Bool.false_or] at within
-  have within : (heldPlaces h).all (fun p => (src.locs.any fun l => l.mode.isSome == run &&
-      src.placed σ l base parent (some ty) (some w) (some at_) p) &&
-        (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) = true := by
-    rcases kind with ⟨p, ks, rfl, rfl, e⟩ | ⟨b, es, ks, rfl, rfl, e⟩
-    · rw [← e]
-      exact within
-    · rw [← e]
-      exact within
-  obtain ⟨one, plain⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within p mem)
-  rw [path] at plain
-  refine ⟨plain, ?_⟩
-  obtain ⟨l, hl, one⟩ := List.any_eq_true.1 one
-  obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.1 one
+  rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
+  have one := List.all_eq_true.mp within p List.mem_cons_self
+  change ((src.locs.any fun l => l.mode.isSome == false &&
+    src.placed σ l base parent (some ty) (some w) (refTy.bind σ.referent) p) &&
+    (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) = true at one
+  rw [kind, path] at one
+  obtain ⟨found, plain⟩ := Bool.and_eq_true_iff.mp one
+  obtain ⟨l, hl, good⟩ := List.any_eq_true.mp found
+  obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
   unfold RangeSource.placed at placed
   rw [path] at placed
   obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
-  exact ⟨l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
+  exact ⟨plain, l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
+
+/-- Both ordinary and selected elements give the steps to the precise
+slot. No old stored-key membership is required for a selected entry. -/
+theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {b : RunBase} {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
+    {row : RowRegion} {cs : List ChangedPlace}
+    (within : src.within σ base parent (some (.range b es ks)) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
+    {p : Place} (mem : p ∈ es) {q : Path} (path : src.versionPath base parent p = some q) :
+    ∃ el, ∃ l : HeaderLoc, ∃ root c, (refTy.bind σ.referent).bind σ.element = some el ∧ c ∈ cs ∧
+      l.mode.isSome = true ∧ l.changed row = some (root, c) ∧
+      LocSteps σ l (if l.mode.isSome then [.index "*"] else []) src.projection.isSome ty (tagsTo (some w) q) el := by
+  rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
+  have one := List.all_eq_true.mp within p mem
+  change (((src.locs.any fun l => l.mode.isSome == true &&
+    src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) &&
+    (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) ||
+    src.entryWithin σ base parent (refTy.bind σ.referent) (some ty) (some w) p) = true at one
+  rcases Bool.or_eq_true.mp one with plain | selected
+  · obtain ⟨l, hl, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp plain).1
+    obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
+    unfold RangeSource.placed at placed
+    rw [path] at placed
+    cases he : (refTy.bind σ.referent).bind σ.element with
+    | none => rw [he] at placed; cases placed
+    | some el =>
+      rw [he] at placed
+      obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
+      exact ⟨el, l, root, c, rfl, hc, beq_iff_eq.mp mode, changed, names_steps laws placed⟩
+  · unfold RangeSource.entryWithin at selected
+    rw [path] at selected
+    cases hv : refTy.bind σ.referent with
+    | none => rw [hv] at selected; cases selected
+    | some view =>
+      rw [hv, Option.bind_some] at selected
+      rw [Option.bind_some]
+      cases he : σ.element view with
+      | none => rw [he] at selected; cases selected
+      | some el =>
+        rw [he] at selected
+        obtain ⟨checks, found⟩ := Bool.and_eq_true_iff.mp selected
+        obtain ⟨matchTy, projected⟩ := Bool.and_eq_true_iff.mp checks
+        obtain ⟨u, hu, same⟩ := any_some matchTy
+        have viewed := hu.trans (congrArg some (laws.same_ty _ _ same).symm)
+        obtain ⟨l, hl, names⟩ := List.any_eq_true.mp found
+        have mode : l.mode.isSome = true := (Bool.and_eq_true_iff.mp names).1
+        obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
+        refine ⟨el, l, root, c, rfl, hc, mode, changed, ?_⟩
+        rw [ite_eq_left mode]
+        exact namesEntry_loc laws names viewed he fun h => by simpa [h] using projected
 
 theorem changed_path (p : SPath) : ({ path := p } : RowRegion).changed [] = some { path := p } := by
   simp [RowRegion.changed]
@@ -957,7 +999,7 @@ theorem address_named (laws : StateLaws σ) {src : RangeSource} {idx : String �
     rcases address_steps h with ⟨p0, ks, el, q0, tail, t, rfl, hel, hq, rfl, steps⟩ |
       ⟨b, es, ks, e, arr, el, i, x, rest, q0, tail, t, rfl, hi, rfl, harr, hel, hq, rfl, steps⟩
     · obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
-        (.inl ⟨p0, ks, rfl, rfl, hel⟩) (List.mem_singleton.2 rfl) hq
+        hel hq
       obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq) names changed (r := tagsTo (w.at? q0) tail)
         (fun c0 h0 => .inl ⟨mode, by
           rw [changed_path] at h0
@@ -966,9 +1008,11 @@ theorem address_named (laws : StateLaws σ) {src : RangeSource} {idx : String �
       refine ⟨c, hc, a, b, ?_, n⟩
       rw [tagsTo_append]
       exact eq
-    · obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
-        (.inr ⟨b, es, ks, rfl, rfl, by rw [harr]; exact hel⟩) (List.mem_of_getElem? hi) hq
-      obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq) names changed (r := tagsTo (w.at? q0) tail)
+    · obtain ⟨u, l, root, c, hu, hc, mode, changed, names⟩ := within_run laws within some_ changes
+        (List.mem_of_getElem? hi) hq
+      rw [harr, Option.bind_some, hel] at hu
+      cases hu
+      obtain ⟨a, b, eq, n⟩ := loc_named_of_steps laws (versionPath_flag hq) names changed (r := tagsTo (w.at? q0) tail)
         (fun c0 h0 => .inr ⟨mode, arr, (none, 0), hel, by
           rw [changed_path] at h0
           cases h0
@@ -1037,7 +1081,7 @@ theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {c
     rw [← e, versionPath_append apart hq0] at hq
     obtain rfl := Option.some.inj hq
     obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
-      (.inl ⟨p0, ks, rfl, rfl, href⟩) (List.mem_singleton.2 rfl) hq0
+      href hq0
     obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq0) names changed (r := tagsTo (some sel) part.path)
       (fun c0 h0 => .inl ⟨mode, own h0 mem fun x s k hx le => by
         obtain ⟨u, hu⟩ := le
@@ -1063,41 +1107,26 @@ theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {c
       have slot : ((Parts.ofList xs).get? i).join = w.at? q0 := by
         rw [get?_ofList, hxs]
         rfl
-      cases hel : σ.element arr with
-      | none =>
-        -- A run's elements have a type, by which a location names one.
-        exfalso
-        unfold RangeSource.within at within
-        rw [some_, Bool.false_or, href] at within
-        have within : (heldPlaces (.range b es ks)).all (fun p => (src.locs.any fun l => l.mode.isSome == true &&
-            src.placed σ l base parent (some ty) (some w) (σ.element arr) p) &&
-              (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) = true := within
-        obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within e (List.mem_of_getElem? he))
-        obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
-        have placed := (Bool.and_eq_true_iff.1 one).2
-        unfold RangeSource.placed at placed
-        rw [hq0, hel] at placed
-        cases placed
-      | some el =>
-        obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
-          (.inr ⟨b, es, ks, rfl, rfl, by rw [href]; exact hel⟩) (List.mem_of_getElem? he) hq0
-        obtain ⟨a, b', eq, n⟩ := loc_named laws (versionPath_flag hq0) names changed (r := tagsTo (w.at? q0) rest)
-          (fun c0 h0 => .inr ⟨mode, arr, (some 0, i), hel, by
-            have u := own h0 mem fun x s k held le => by
-              rw [hx] at le
-              cases x with
-              | nil => simp [Owned.at?] at held
-              | cons j x =>
-                obtain ⟨rfl, u, hu⟩ := List.cons_prefix_cons.1 le
-                refine absurd ?_ (noMap (q0 ++ x) (k :: u) (by rw [← hu]; simp) (List.cons_ne_nil _ _) s)
-                rw [at_cons, at_part, slot] at held
-                rw [rel_at?_append]
-                exact held
-            rw [hx, tagsTo_agg, slot] at u
-            exact u⟩)
-        refine ⟨c, hc, a, b', ?_, n⟩
-        rw [tagsTo_append]
-        exact eq
+      obtain ⟨el, l, root, c, hel, hc, mode, changed, names⟩ := within_run laws within some_ changes
+        (List.mem_of_getElem? he) hq0
+      rw [href, Option.bind_some] at hel
+      obtain ⟨a, b', eq, n⟩ := loc_named_of_steps laws (versionPath_flag hq0) names changed (r := tagsTo (w.at? q0) rest)
+        (fun c0 h0 => .inr ⟨mode, arr, (some 0, i), hel, by
+          have u := own h0 mem fun x s k held le => by
+            rw [hx] at le
+            cases x with
+            | nil => simp [Owned.at?] at held
+            | cons j x =>
+              obtain ⟨rfl, u, hu⟩ := List.cons_prefix_cons.1 le
+              refine absurd ?_ (noMap (q0 ++ x) (k :: u) (by rw [← hu]; simp) (List.cons_ne_nil _ _) s)
+              rw [at_cons, at_part, slot] at held
+              rw [rel_at?_append]
+              exact held
+          rw [hx, tagsTo_agg, slot] at u
+          exact u⟩)
+      refine ⟨c, hc, a, b', ?_, n⟩
+      rw [tagsTo_append]
+      exact eq
 
 end HeaderPlaces
 end StateProof

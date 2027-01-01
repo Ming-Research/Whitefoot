@@ -124,11 +124,10 @@ theorem last_plain {l : HeaderLoc} (h : (if l.mode.isSome = true then [.index "*
 /-- A location that names all of a value is the place of the value itself. So
 an entry that changes all of what a reference there refers to changes all of
 the value. -/
-theorem loc_root (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty}
-    (names : l.names σ projected w ty at_ [] = true) {row : RowRegion} {root : String} {c : ChangedPlace}
+theorem loc_root {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty}
+    (steps : LocSteps σ l (if l.mode.isSome then [.index "*"] else []) projected ty (tagsTo (some w) []) at_) {row : RowRegion} {root : String} {c : ChangedPlace}
     (hc : l.changed row = some (root, c)) :
     l.mode.isSome = false ∧ (row.changed [] = some { path := [] } → c = { path := [] }) := by
-  have steps := names_steps laws names
   have nil : tagsTo (some w) [] = [] := rfl
   rw [nil] at steps
   unfold LocSteps at steps
@@ -188,16 +187,16 @@ theorem address_inside (laws : StateLaws σ) {src : RangeSource} {idx : String �
       ⟨b, es, ks, e', arr, el, i, x, rest, q0, tail, t, rfl, hi, _, harr, hel, hq, e, _⟩
     · obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 (e.symm.trans nil)
       obtain ⟨_, l, root, c, hc, _, changed, names⟩ := within_loc within some_ changes
-        (.inl ⟨p0, ks, rfl, rfl, hel⟩) (List.mem_singleton.2 rfl) hq
+        hel hq
       have empty := steps.empty
       rw [tags_isEmpty] at empty
       obtain rfl : path = [] := List.isEmpty_iff.1 empty.symm
-      rw [(loc_root laws names changed).2 (changed_path [])] at hc
+      rw [(loc_root (names_steps laws names) changed).2 (changed_path [])] at hc
       exact inside hc
     · obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 (e.symm.trans nil)
-      obtain ⟨_, l, root, c, _, mode, changed, names⟩ := within_loc within some_ changes
-        (.inr ⟨b, es, ks, rfl, rfl, by rw [harr]; exact hel⟩) (List.mem_of_getElem? hi) hq
-      have plain := (loc_root laws names changed).1
+      obtain ⟨_, l, root, c, _, _, mode, changed, names⟩ := within_run laws within some_ changes
+        (List.mem_of_getElem? hi) hq
+      have plain := (loc_root names changed).1
       rw [mode] at plain
       cases plain
 
@@ -275,34 +274,6 @@ theorem parts_root (laws : StateLaws σ) {row : RowRegion} {idx : String → Opt
     | rfl
     | exact absurd h2 (List.cons_ne_nil _ _)
 
-/-- A run's elements have a type, by which a location names one. -/
-theorem range_element {src : RangeSource} {base : Option Place} {parent : Option Held} {b : RunBase}
-    {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
-    (within : src.within σ base parent (some (.range b es ks)) refTy (some ty) (some w) = true)
-    (some_ : src.locs.isEmpty = false) {e : Place} (he : e ∈ es) :
-    ∃ el, (refTy.bind σ.referent).bind σ.element = some el := by
-  cases hel : (refTy.bind σ.referent).bind σ.element with
-  | some el => exact ⟨el, rfl⟩
-  | none =>
-    exfalso
-    unfold RangeSource.within at within
-    rw [some_, Bool.false_or] at within
-    have within : (heldPlaces (.range b es ks)).all (fun p => (src.locs.any fun l => l.mode.isSome == true &&
-        src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) &&
-          (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) = true := within
-    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within e he)
-    obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
-    have placed := (Bool.and_eq_true_iff.1 one).2
-    unfold RangeSource.placed at placed
-    rw [hel] at placed
-    cases hv : src.versionPath base parent e with
-    | none =>
-      rw [hv] at placed
-      cases placed
-    | some q =>
-      rw [hv] at placed
-      cases placed
-
 /-- The path of a version that a listed entry writes. -/
 theorem row_inside (laws : StateLaws σ) {st : State σ} (wf : WF st) {u : SValuation} {s : Store} {ref : String}
     {t : RefTarget} {row : RowRegion} {ps : List Place} (places : rowPlaces σ st u s ref t row = some ps)
@@ -349,8 +320,8 @@ theorem row_inside (laws : StateLaws σ) {st : State σ} (wf : WF st) {u : SValu
           ((st.projectionOf t.root).bind (contentIn (evalAll σ u st))) p0).bind w.at? = some target from selected)
       obtain ⟨rfl, whole⟩ := above hq0 (Option.some.inj place)
       obtain ⟨_, l, root, c', hc', _, changed, names⟩ := within_loc within some_ changes
-        (.inl ⟨p0, ks, rfl, rfl, hty⟩) (List.mem_singleton.2 rfl) hq0
-      rw [(loc_root laws names changed).2 (parts_root laws mem sup whole)] at hc'
+        hty hq0
+      rw [(loc_root (names_steps laws names) changed).2 (parts_root laws mem sup whole)] at hc'
       exact inside hc'
     | range b' es ks =>
       obtain ⟨xs, rfl, slots⟩ := contents_slots (src := st.rangeSource t.root ref) selected
@@ -364,10 +335,9 @@ theorem row_inside (laws : StateLaws σ) {st : State σ} (wf : WF st) {u : SValu
           (show es[i]?.map (fun p => (⟨p.root, p.path ++ rest⟩ : Place)) = some z from place)
         obtain ⟨q0, hq0, _⟩ := slots i e he
         obtain ⟨rfl, _⟩ := above hq0 eq
-        obtain ⟨el, hel⟩ := range_element within some_ (List.mem_of_getElem? he)
-        obtain ⟨_, l, root, c', _, mode, changed, names⟩ := within_loc within some_ changes
-          (.inr ⟨b', es, ks, rfl, rfl, hel⟩) (List.mem_of_getElem? he) hq0
-        have plain := (loc_root laws names changed).1
+        obtain ⟨_, l, root, c', _, _, mode, changed, names⟩ := within_run laws within some_ changes
+          (List.mem_of_getElem? he) hq0
+        have plain := (loc_root names changed).1
         rw [mode] at plain
         cases plain
 

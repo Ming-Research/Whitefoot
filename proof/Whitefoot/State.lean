@@ -1006,10 +1006,21 @@ def heldPlaces : Held → List Place
   | .range _ es _ => es
   | _ => []
 
+/-- Check a captured slot against the Entries view and the map in
+the version being written. A projected root must itself have elements. -/
+def RangeSource.entryWithin (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent : Option Held) (view ty : Option σ.Ty) (w : Option Owned) (p : Place) : Bool :=
+  match src.versionPath base parent p, ty, w, view, view.bind σ.element with
+  | some q, some ty, some w, some v, some el =>
+    (σ.entryElement v).any (σ.sameTy el) &&
+      (!src.projection.isSome || (σ.element ty).isSome) &&
+      src.locs.any fun l => l.namesEntry σ src.projection.isSome w ty el q
+  | _, _, _, _, _ => false
+
 /-- Whether the locations of a reference name each place it holds, in the
 content `w` of a version of its root, of type `ty`, that a write through it is
-made in, a run's as a run's elements, and none inside a map
-(`Owned.unmapped`). A reference formed where an enum held one variant leads,
+made in. A run may name a captured map slot through an Entries view.
+Ordinary places still require `Owned.unmapped`. A reference formed where an enum held one variant leads,
 where the enum holds another, to a place its selected path no longer names; a write
 there is one no program makes, since writing the enum ends the references
 below it. The root of a range formal is written along its own elements, and has
@@ -1025,8 +1036,9 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
       | .range .. => true
       | _ => false
     (heldPlaces h).all fun p =>
-      (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
+      let plain := (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
         (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
+      if run then plain || src.entryWithin σ base parent referent ty w p else plain
 
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in

@@ -133,7 +133,7 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
   · rintro s ⟨c0, mem, first, rest, split, n⟩
     obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
     obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
-      (.inl ⟨p, ks, rfl, rfl, ref⟩) (List.mem_singleton.2 rfl) path
+      ref path
     unfold FromEach at n
     rw [changed_above h0] at n
     have own : OwnNames σ l row arr s := by
@@ -145,7 +145,7 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
   · rintro s ⟨c0, mem, room⟩
     obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
     obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
-      (.inl ⟨p, ks, rfl, rfl, ref⟩) (List.mem_singleton.2 rfl) path
+      ref path
     unfold FromEach at room
     rw [changed_above h0] at room
     rcases loc_rooms laws (versionPath_flag path) names changed mode h0 room with room' | n
