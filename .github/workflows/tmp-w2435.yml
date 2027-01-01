@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [programs, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        part: [programs, ent5-pos-header-real-boundary, ent5-neg-header-frozen-nested, ent6-pos-join-shape-independence, prf1-pos-full-use-capacity-nonredundant, op6-pos-generic-conversions, range5-pos-shared-store-across-variants, ref2-pos-apart-use-argument-before-the-owner-moves, run-generic-owning-map-behavior, run-sysout-redirect-same-sink-order, x-base64-rfc-vectors-exact-product-run, x-wc-chunk-summary-run]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
