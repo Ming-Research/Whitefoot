@@ -1,7 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.FormalVersions
-public import Whitefoot.DescribeProof.Expressions.PlaceReferences
+public import Whitefoot.DescribeProof.Expressions.FormedTargets
+public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.RunBounds
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
@@ -211,6 +212,87 @@ theorem projected_slice_types {σ : StateSetting} (laws : StateLaws σ) {S : Sta
   unfold State.tyOf at bound
   rw [source.canon, source.node] at bound
   exact bound
+
+/-- Endpoints can consume a binding but preserve the walk that supplied
+a nonempty projection. The bare-reference alternative has no such steps. -/
+theorem projected_walk {S : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {v w : SValuation} {at_ : PlaceAt} {above : List Tree} {kp : KeyedPlace}
+    (after : AfterTaken f.readAct S st c.store a.store v w)
+    (steps : at_.path ≠ [])
+    (says : BaseSays (R.params src) (R.source src) f.readAct at_ above S c v kp.borrowed) :
+    Reached (R.params src) (R.source src) f.readAct at_ (belowSteps above) st a w kp := by
+  have on : ReadOn S c.store v st a.store w := by
+    refine ⟨after.store, ?_, ?_⟩
+    · intro x h content
+      obtain ⟨_, node, called⟩ := node_of_content content
+      have present : S.has (S.canon x) = true := by
+        rw [← called]
+        exact has_of_mem node
+      rw [after.carried.names x (known_of_content content), after.carried.content present]
+      exact content
+    · intro x t type
+      rw [after.carried.names x (RootTypes.known_of_ty type), after.carried.type (has_of_tyOf type)]
+      exact type
+  rcases BaseSays.later (c := a) on says with ⟨_, _, _, empty, _⟩ | ⟨other, same, reached⟩
+  · exact (steps empty).elim
+  cases kp
+  cases other
+  unfold KeyedPlace.borrowed at same
+  cases same
+  exact reached
+
+/-- Execute the projection before the slice. The selected parent gives
+the projection and the keys, even for a target reached through an element.
+Only a formal root needs a comparison of the tags above the storage. -/
+theorem projected_slice_taken (given : OperandPremises env start received m prior s f K fn rd q written)
+    {at_ : PlaceAt} {parent : String} {tr : (R.setting src).Ty} {kp : KeyedPlace} {steps : List Tree}
+    (edge : OnEdge R src m prior s f (.refPart ref parent at_.path tr :: later) st a out)
+    (through : at_.through = some parent) (nonempty : at_.path ≠ [])
+    (walk : ∀ v, out v → CoversUnder (R.setting src) st a v →
+      Reached (R.params src) (R.source src) f.readAct at_ steps st a v kp ∧ at_.Is st a v kp.place)
+    (tags : ∀ v, out v → CoversUnder (R.setting src) st a v → ∀ t,
+      (st.targetsOf st.nodes.length parent).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+      ∀ d, st.formal? t.root = some d →
+        tagsAlike (R.setting src) st v a t.root (some (.ref kp.place [])) = true) :
+    let T := st.perform (.refPart ref parent at_.path tr)
+    ∃ mid, ActsTaken (R.setting src) st [.refPart ref parent at_.path tr] a a out mid ∧
+      ∀ w, mid w → contentIn (evalAll (R.setting src) w T) (T.canon ref) = some kp.borrowed := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  let part : PlaceAt := {root := none, through := some parent, path := at_.path}
+  refine place_formed prem.laws wf (q := part) (name := ref) (ty := tr) (p := kp.place) (keys := kp.keys)
+    rfl (RootTypes.formed_cons formed).1 ?_
+  intro v holds covers
+  obtain ⟨reached, named⟩ := walk v holds covers
+  have source := named.2 parent through
+  have keys := reached.keys
+  unfold PlaceAt.Keys at keys
+  rw [through] at keys
+  refine .inl ⟨⟨fun _ bad => by cases bad, ?_⟩,
+    counted_offsets prem.laws prem.reads.lengths reached.offsets, fun _ bad => by cases bad, ?_⟩
+  · intro x eq
+    have same : parent = x := Option.some.inj (show some parent = some x from eq)
+    subst x
+    exact source
+  intro _ x eq
+  have same : parent = x := Option.some.inj (show some parent = some x from eq)
+  subst x
+  obtain ⟨⟨t, one, found⟩, valid, _⟩ := source
+  refine ⟨valid, keys, ?_⟩
+  intro u mem selected
+  have inside : u ∈ (st.targetsOf st.nodes.length parent).filter
+      (RefTarget.selected v (evalAll (R.setting src) v st)) := List.mem_filter.2 ⟨mem, selected⟩
+  rw [one] at inside
+  have equal : u = t := List.mem_singleton.1 inside
+  subst u
+  have recorded := given.projects_at edge parent _ mem
+  refine ⟨fun single _ => recorded single, fun empty => (nonempty (List.append_eq_nil_iff.mp empty).2).elim,
+    fun _ input => formed_part_keys wf one (fun single _ => recorded single) keys input, ?_⟩
+  intro b lands
+  obtain rfl := Option.some.inj (found.symm.trans lands)
+  cases formal : st.formal? t.root with
+  | none => simp [tagsAlike, formal]
+  | some d => exact tags v holds covers _ one d formal
 
 /-- Read the storage type from the reference at the endpoint cut. One
 covered valuation suffices to recover the element check, which applies
