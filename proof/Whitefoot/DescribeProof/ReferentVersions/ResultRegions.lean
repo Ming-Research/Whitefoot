@@ -179,11 +179,12 @@ theorem missing_post_name (laws : StateLaws σ) {sig : EntrySig σ} {a : Arrival
     | none => exact .inr ⟨ty, decl⟩
     | some z => cases missing.symm.trans (entry_constant arrival known decl)
 
-/-- Positions along the observed path. An expression used as an
-offset may itself contain reads, which have observations of their own. -/
+/-- Offsets after the first selection. A missing first step is
+rejected by the entry comparison itself. Expressions used as offsets
+have separate observations for their own reads. -/
 def pathOffsets : Term → List Term
   | .field t _ | .payload t .. | .measure t _ => pathOffsets t
-  | .index t i => i :: pathOffsets t
+  | .index t i => pathOffsets t ++ (match t with | .deref _ => [] | _ => [i])
   | _ => []
 
 private theorem missing_first (pos : Term → ObservationStep) :
@@ -203,10 +204,21 @@ private theorem missing_first (pos : Term → ObservationStep) :
     intro ok mem
     rw [Term.observation] at mem ⊢
     rcases List.mem_append.mp mem with earlier | last
-    · obtain ⟨rest, eq⟩ := missing_first pos t (fun j hj => ok j (List.mem_cons_of_mem _ hj)) earlier
+    · obtain ⟨rest, eq⟩ := missing_first pos t (fun j hj => ok j (List.mem_append_left _ hj)) earlier
       rw [eq]
       exact ⟨_, rfl⟩
-    · exact (ok i List.mem_cons_self (List.mem_singleton.mp last).symm).elim
+    · have eq := (List.mem_singleton.mp last).symm
+      by_cases atRoot : ∃ x, t = .deref x
+      · obtain ⟨x, rfl⟩ := atRoot
+        rw [eq]
+        exact ⟨[], rfl⟩
+      apply False.elim
+      refine ok i ?_ eq
+      rw [pathOffsets]
+      apply List.mem_append_right
+      cases t with
+      | deref x => exact (atRoot ⟨x, rfl⟩).elim
+      | _ => exact List.mem_cons_self
 
 /-- Only a retained name needs an independent value. Literals
 evaluate directly and an undefined compound offset gives index -1. -/
@@ -270,6 +282,70 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
   obtain ⟨u, hu, eq⟩ := List.mem_map.mp post
   exact clause false u (List.mem_filter.mp hu).1 eq.symm
 
+/-- Cases left for a retained contract index after reading the
+declared ranges, constant values and actual integer arguments. -/
+structure UnresolvedName {σ : StateSetting} (sig : EntrySig σ) (a : ArrivalAt σ)
+    (req : Bool) (x : String) : Prop where
+  parameter : ∀ ty, (x, ty, false) ∈ sig.params → σ.range ty = none ∧
+    ∀ p, a.place x = some p → ∀ bits signed z, a.store.get? p ≠ some (.owned (.int bits signed z))
+  constant : ∀ ty z, σ.constant x ≠ some (ty, some z)
+  post : req = false → (∃ ty, (x, ty, false) ∈ sig.params ∧ σ.range ty = none) ∨
+    ∃ ty, σ.constant x = some (ty, none)
+
+theorem unresolved_name (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {u : ReadUse} {req : Bool} {x : String}
+    (keep : u.keepPosition σ d req (.name x) = true)
+    (missing : entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = none) :
+    UnresolvedName sig a req x := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro ty param
+    constructor
+    · cases bounds : σ.range ty with
+      | none => rfl
+      | some pair =>
+        obtain ⟨lo, hi⟩ := pair
+        obtain ⟨_, found, _⟩ := entry_range laws arrival known param bounds
+        cases missing.symm.trans found
+    · intro p at_ bits signed z stored
+      cases missing.symm.trans (entry_integer laws arrival known param at_ stored)
+  · intro ty z decl
+    cases missing.symm.trans (entry_constant arrival known decl)
+  · rintro rfl
+    exact missing_post_name laws arrival known keep missing
+
+/-- For a row, only positions without a counted word, nonnegative
+integer argument, bounded unsigned parameter or natural constant
+need another source of evidence. -/
+structure UncountedPosition {σ : StateSetting} (sig : EntrySig σ) (a : ArrivalAt σ)
+    (x : String) : Prop where
+  parameter : ∀ ty, (x, ty, false) ∈ sig.params →
+    (∀ lo hi, σ.range ty = some (lo, hi) → lo < 0) ∧
+    ∀ p, a.place x = some p → ∀ bits signed z, a.store.get? p = some (.owned (.int bits signed z)) →
+      z < 0 ∧ (bits = 64 → signed ≠ false)
+  constant : ∀ ty z, σ.constant x = some (ty, some z) → z < 0
+
+theorem uncounted_position (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {x : String}
+    (missing : ¬ ∃ k : Nat, entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some (k : Int)) :
+    UncountedPosition sig a x := by
+  have negative : ∀ z, entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z → z < 0 := by
+    intro z read
+    by_cases ok : 0 ≤ z
+    · exact (missing ⟨z.toNat, read.trans (congrArg some (Int.toNat_of_nonneg ok).symm)⟩).elim
+    omega
+  refine ⟨?_, fun _ _ decl => negative _ (entry_constant arrival known decl)⟩
+  intro ty param
+  constructor
+  · intro lo hi bounds
+    obtain ⟨z, found, low, _⟩ := entry_range laws arrival known param bounds
+    exact Int.lt_of_le_of_lt low (negative z found)
+  · intro p at_ bits signed z held
+    refine ⟨negative z (entry_integer laws arrival known param at_ held), ?_⟩
+    rintro rfl rfl
+    exact missing (entry_word laws arrival known param at_ held)
+
 /-- Read the entry versions at their original bindings, even when the
 current version of a parameter holds a different value. -/
 theorem frozen_at_start (laws : StateLaws σ) {sig : EntrySig σ} {a b : ArrivalAt σ} {T : State σ}
@@ -310,9 +386,10 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
       ∀ fn ∈ (R.source src).fns, g.point = entryOf fn → ∀ sig, (R.stateParams src).entry fn = some sig →
         let b := R.reading src first [] s g
         EntryArrival (R.setting src) sig b → ∀ r d, (r, d) ∈ (entryRoots (R.setting src) sig).known →
-          let eval := entryIndex (R.setting src) sig b.entry (entryFrame (R.setting src) sig b).roots d
-          (∀ row ∈ d.rows, ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int)) ∧
-            ClauseNames (R.setting src) d eval) (r : String) :
+          (∀ row ∈ d.rows, ∀ n ∈ row.positions, ¬ UncountedPosition sig b n) ∧
+            ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+              ∀ x, Term.name x ∈ pathOffsets u.term → u.keepPosition (R.setting src) d req (.name x) = true →
+                ¬ UnresolvedName sig b req x) (r : String) :
     TargetRegions (callContinuation (R.setting src) (st.applyAll before) info) a2 r := by
   letI := R.bodyTypes src
   have know := FormalsApart.runsKnown covered formed h.static
@@ -357,7 +434,15 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
     by_cases empty : prev = []
     · subst prev
       obtain ⟨counted, names⟩ := initial first g earlier.execution began.ready fn hg point sig sigEntry arrival r d known
-      have offsets := entry_offsets arrival known counted names
+      have offsets := entry_offsets arrival known (by
+        intro row mem n pos
+        apply Classical.byContradiction
+        exact fun missing => counted row mem n pos (uncounted_position h.laws arrival known missing)) (by
+        intro req u mem x pos keep
+        cases read : entryIndex (R.setting src) sig (R.reading src first [] s g).entry
+            (entryFrame (R.setting src) sig (R.reading src first [] s g)).roots d (.name x) with
+        | some z => exact ⟨z, rfl⟩
+        | none => exact (names req u mem x pos keep (unresolved_name h.laws arrival known keep read)).elim)
       rw [arrival.2.1] at offsets
       exact offsets
     · have pos := (h.entered free first prev earlier.execution earlier.inOrder empty s g began.ready began.arrives
