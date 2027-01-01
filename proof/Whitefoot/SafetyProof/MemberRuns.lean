@@ -98,6 +98,148 @@ theorem leave {loop : OpenLoop src}
     MemberRun prm src f ms derive D row alive id base p a prior loops :=
   ⟨.leave p a prior loop loops h.run, h.keep.leave, fun old mem => h.first old (List.mem_cons_of_mem _ mem)⟩
 
+private theorem adds_name {s t : SiteState src} (more : Adds s t) {x : String}
+    (used : s.namesJoin x = true) : t.namesJoin x = true :=
+  DescribeProof.Headers.names_join more.nodes ((DescribeProof.Headers.Records.refl _).adds more) used
+
+private theorem edge_name (laws : StateLaws (siteStateSetting src)) (run : Performs st acts a b prior out)
+    (wf : WF st) {x : String} (used : st.namesJoin x = true) :
+    WF (siteActs st acts) ∧ (siteActs st acts).namesJoin x = true := by
+  induction run with
+  | nil => exact ⟨wf, used⟩
+  | cons s act _ _ _ _ _ _ formed _ _ _ _ ih
+  | known s act _ _ _ _ _ _ _ _ formed _ _ _ _ _ ih =>
+    obtain ⟨more, next⟩ := siteAct_more laws wf formed
+    exact ih next (adds_name ((perform_addsWF laws wf (taken s act) formed).1.trans more) used)
+
+/-- Keep the name at each open header separately. A back edge restores
+that header's state, which need not include facts made later in the body. -/
+theorem named_run (G : RunGround prm src f ms derive D row alive base bound)
+    (run : RunFrom (soloCode prm src f ms) derive row alive id base p a prior loops)
+    {m : Entered src} (start : base = some m) (x : String) (named : m.state.namesJoin x = true)
+    (done : ∃ v, prior v) :
+    a.took x = m.at_.took x ∧
+    (∀ s, codeAt prm src f ms derive p = some s → s.namesJoin x = true) ∧
+    ∀ l ∈ loops, ∀ s, codeAt prm src f ms derive l.point = some s → s.namesJoin x = true := by
+  have laws := G.rules.laws
+  have once := G.formed.listed.once
+  have measured : ∀ {s : SiteState src}, WF s → s.namesJoin x = true → s.readMeasures.namesJoin x = true :=
+    fun wf => adds_name (readMeasures_more laws wf).quiet.adds
+  induction run with
+  | entry _ _ _ _ _ _ whole => simp [whole] at start
+  | member e eq =>
+    have equal := Option.some.inj (eq.symm.trans start)
+    subst m
+    refine ⟨rfl, ?_, by simp⟩
+    intro s look
+    rw [← Option.some.inj ((G.begun e eq).1.symm.trans look)]
+    exact named
+  | step p q acts st a b prior out loops _ edge look before taken ih =>
+    obtain ⟨same, prev⟩ := taken.run.choices done
+    obtain ⟨old, present, rest⟩ := ih prev
+    refine ⟨by rw [same, old], ?_, rest⟩
+    intro s here
+    obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
+    obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
+    obtain rfl := made_at once here edge (raw := siteActs st acts) (by
+      change (siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts) = _
+      rw [look]
+      rfl)
+    exact measured wf kept
+  | join q j fork fs inputs sts i p acts st a b prior out loops _ edge atFork states formed wfs _ selected
+      look fresh _ before taken ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
+    obtain ⟨old, present, rest⟩ := ih prev
+    obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
+    have kept := (edge_name laws taken.run point.measured.wf (present st look)).2
+    have ne : x ≠ j := fun eq => Bool.false_ne_true (fresh.symm.trans (eq ▸ kept))
+    refine ⟨?_, ?_, rest⟩
+    · change (if x == j then some i else b.took x) = _
+      rw [beq_eq_false_iff_ne.mpr ne, same, old]
+    intro s here
+    obtain ⟨_, next, _⟩ := point.acts G.rules taken
+    obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts states i _ selected
+    change (siteAt (soloCode prm src f ms) derive p).map (fun u => siteActs u acts) = some t at eq
+    rw [look, Option.map_some, Option.some.injEq] at eq
+    subst t
+    obtain rfl := made_at once here edge (raw := Kernel.join _ j fs sts) (by
+      change ((siteAt (soloCode prm src f ms) derive fork).bind fun f => (edgeStates (soloCode prm src f ms) derive inputs).bind fun xs =>
+        some (Kernel.join _ j f xs)) = _
+      rw [atFork, states]
+      rfl)
+    exact joined_names G.rules next formed wfs place fresh kept
+  | invariant p q acts inv site st a b prior out loops _ edge look before taken _ _ _ _ ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
+    obtain ⟨old, present, rest⟩ := ih prev
+    refine ⟨by rw [same, old], ?_, rest⟩
+    intro s here
+    obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
+    obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
+    have more := DescribeProof.RootTypes.invariant_quiet laws derive wf inv site
+    obtain rfl := made_at once here edge (raw := State.localInvariant derive (siteActs st acts) inv site) (by
+      change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
+      rw [look]
+      rfl)
+    exact measured more.2 (adds_name more.1.adds kept)
+  | returned p q before info after st a a1 a2 b prior args out params result loops _ edge look earlier taken formed
+      back _ _ _ finish ih =>
+    obtain ⟨last, _, fromInput, _⟩ := finish.run.choices done
+    obtain ⟨v, input, covered, _⟩ := fromInput
+    obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
+    obtain ⟨old, present, rest⟩ := ih prev
+    have middle := (back v input covered).1.1.2.2.1
+    refine ⟨by rw [last, middle, same, old], ?_, rest⟩
+    intro s here
+    obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks earlier G.begun st look
+    obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
+    have call := callContinuation_wf laws wf formed
+    obtain ⟨afterWF, afterName⟩ := edge_name laws finish.run call.2 (adds_name call.1 kept)
+    obtain rfl := made_at once here edge (raw := siteActs (callContinuation _ (siteActs st before) info) after) (by
+      change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t before)).map _ = _
+      rw [look]
+      rfl)
+    exact measured afterWF afterName
+  | enter p q acts info st a b prior out loops _ edge look before taken formed _ _ _ ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
+    obtain ⟨old, present, rest⟩ := ih prev
+    have headerName : ∀ s, siteAt (soloCode prm src f ms) derive q = some s → s.namesJoin x = true := by
+      intro s here
+      obtain ⟨_, point, _⟩ := run_covered_at G.rules once G.checks before G.begun st look
+      obtain ⟨wf, kept⟩ := edge_name laws taken.run point.measured.wf (present st look)
+      have carry := (Carries.refl wf).header laws derive formed.formed
+      obtain rfl := made_at once here edge (raw := Kernel.header _ derive (siteActs st acts) info) (by
+        change ((siteAt (soloCode prm src f ms) derive p).map (fun t => siteActs t acts)).map _ = _
+        rw [look]
+        rfl)
+      exact measured carry.wf (DescribeProof.Headers.names_join carry.nodes carry.records kept)
+    refine ⟨by rw [same, old], headerName, ?_⟩
+    intro l mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact headerName
+    · exact rest l mem
+  | next _ _ _ _ _ _ _ loop _ _ _ _ taken _ _ _ _ _ ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := taken.run.choices ⟨v, input⟩
+    obtain ⟨old, _, rest⟩ := ih prev
+    have saved := rest loop List.mem_cons_self
+    refine ⟨by rw [same, old], saved, ?_⟩
+    intro l mem
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact saved
+    · exact rest l (List.mem_cons_of_mem _ mem)
+  | leave _ _ _ _ _ _ ih =>
+    obtain ⟨old, present, rest⟩ := ih done
+    exact ⟨old, present, fun l mem => rest l (List.mem_cons_of_mem _ mem)⟩
+  | others _ _ _ _ _ _ _ _ same _ ih =>
+    obtain ⟨v, input, _⟩ := done
+    rw [same]
+    exact ih ⟨v, input⟩
+
+#print axioms named_run
+
 section Edges
 
 variable (G : RunGround prm src f ms derive D row alive base bound)
@@ -120,6 +262,16 @@ theorem choice {m : Entered src} (start : base = some m) {v : SValuation}
   rw [atPoint.measured.covered.1, (G.begun m start).2.measured.covered.1]
   exact same
 
+/-- This includes choices mentioned only by facts or join records. -/
+theorem state_choice {m : Entered src} (start : base = some m) {v : SValuation}
+    (look : codeAt prm src f ms derive p = some st) (atPoint : SitePoint row alive st a prior v)
+    (x : String) (named : m.state.namesJoin x = true) :
+    v.took x = m.value.took x ∧ st.namesJoin x = true := by
+  obtain ⟨same, present, _⟩ := named_run G h.run start x named ⟨v, atPoint.measured.input⟩
+  rw [atPoint.measured.covered.1, (G.begun m start).2.measured.covered.1]
+  exact ⟨same, present st look⟩
+
+#print axioms state_choice
 #print axioms choice
 
 /-- A step of the code. -/
