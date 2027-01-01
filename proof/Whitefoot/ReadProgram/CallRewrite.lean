@@ -184,9 +184,10 @@ theorem rewrite_call_start {ks : List Tree} {e : Setting} {a : Around} {fuel : N
           (ReadRecords.child? · "targs") = list at clean ⊢
         generalize list.bind (closedArguments e) = args at clean ⊢
         cases list <;> cases args
-        all_goals first
-          | simp [Setting.report] at clean
-          | cases id <;> cases v <;> exact ⟨_, _, rfl⟩
+        · cases id <;> cases v <;> exact ⟨_, _, rfl⟩
+        · cases id <;> cases v <;> exact ⟨_, _, rfl⟩
+        · simp [Setting.report] at clean
+        · cases id <;> cases v <;> exact ⟨_, _, rfl⟩
       obtain ⟨w, ws, eq⟩ := emitted
       simp only [eq]
       exact replaced_start w ws _ head
