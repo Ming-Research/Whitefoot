@@ -162,6 +162,18 @@ def Aligned (y : StrandId) (fn : String) (os : List SiteOffset)
 variable {m : Machine SourcePt} {g : Frame SourcePt} {k : Nat} {place : SitePlace} {history : Ledger}
   {e : Entered src}
 
+/-- One successful transition out of a specified cut. Support for its
+actions is part of the segment, including each continuation taken. -/
+def StepAt (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (os : List SiteOffset)
+    (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
+    (alive : String → Prop) (id : ActId) (e : Entered src)
+    (localAt : Machine SourcePt → EdgeCut src → Prop)
+    (u : Machine SourcePt) (x : EdgeCut src) : Prop :=
+  ∀ w, stepBy c env.solo u y = some w →
+    ∃ z, Segment prm src f ms derive D row alive id (some e) x z ∧
+      localAt w z ∧ Aligned y fn os w z
+
 /-- A local simulation on cuts. The transition only consumes the current
 cut and a single successful equation. The auxiliary relation can retain
 the caller while another frame executes. -/
@@ -170,9 +182,8 @@ def Advances (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (os
     (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
     (alive : String → Prop) (id : ActId) (e : Entered src)
     (localAt : Machine SourcePt → EdgeCut src → Prop) : Prop :=
-  ∀ u w x, localAt u x → Aligned y fn os u x → stepBy c env.solo u y = some w →
-    ∃ z, Segment prm src f ms derive D row alive id (some e) x z ∧
-      localAt w z ∧ Aligned y fn os w z
+  ∀ u x, localAt u x → Aligned y fn os u x →
+    StepAt c env y fn os prm f ms derive D row alive id e localAt u x
 
 variable {os : List SiteOffset}
 
@@ -193,7 +204,7 @@ theorem reached_cut (G : RunGround prm src f ms derive D row alive (some e) boun
   | start => exact ⟨EnteredCut e, MemberRun.begin_ rfl, birth, aligned⟩
   | step _ step ih =>
     obtain ⟨x, run, atX, matchX⟩ := ih
-    obtain ⟨z, edges, atZ, matchZ⟩ := advance _ _ x atX matchX step
+    obtain ⟨z, edges, atZ, matchZ⟩ := advance _ x atX matchX _ step
     exact ⟨z, edges.advance G run, atZ, matchZ⟩
 
 /-- Recover the run needed by a read at a visible point, even when the

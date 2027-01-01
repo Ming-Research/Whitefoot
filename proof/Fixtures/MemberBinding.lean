@@ -323,3 +323,73 @@ def copied (initial : Nat) : Option (Nat × Nat × Bool) := do
 #guard copied 0 == some (0, 0, true)
 
 end MemberBinding
+
+namespace MemberBinding
+open Kernel Kernel.SiteEdges Kernel.SiteSteps
+
+def running (b : Binding) : Started SiteCode :=
+  ⟨b.code, Code.entryStart b.code, Code.entryStart_formed b.code⟩
+
+theorem binding_step {i : Nat} {b : Binding} (found : binding i = some b) :
+    stepBy (running b) SharedOffsets.env.solo b.before b.strand = some b.after := by
+  rw [stepBy_started]
+  simp only [binding, bindingIn, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    Option.some.injEq] at found
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ran, _, _, rfl⟩ := found
+  exact ran
+
+def atNext (b : Binding) (next : SPos) : Bool :=
+  standsAt b.strand "main" next b.after && !(next == b.frame.point.pos)
+
+def nextCheck (b : Binding) : Bool := Id.run do
+  let some f := source.fn? "main" | return false
+  let some site := LaunchRun.siteIn source | return false
+  let some g := rowFrame? b.after (.strand b.strand) | return false
+  return atNext b g.point.pos &&
+    stepB source (soloCode secondCaseParams source f [.iteration site.first]) b
+      { fn := "main", pos := g.point.pos }
+
+#guard (binding 1).any nextCheck
+#guard (binding 0).any nextCheck
+
+/-- The next visible statement is past the use of q. No equality
+between the logical and physical stores of other members is needed. -/
+theorem next_aligned {b : Binding} {next : SPos} (ok : atNext b next = true)
+    (a : ArrivalAt (siteStateSetting source)) (out : SValuation → Prop) :
+    Aligned b.strand "main" [.value b.q b.frame.point.pos] b.after
+      (⟨{ fn := "main", pos := next }, a, out, []⟩ : EdgeCut source) := by
+  simp only [atNext, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne] at ok
+  obtain ⟨s, g, tail, strand, frames, _, _, pos, _⟩ := visible_here ok.1
+  rintro p ⟨t, h, rest, atT, atH, _, _, atP, _⟩
+  obtain rfl := Option.some.inj (strand.symm.trans atT)
+  obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans atH)
+  have eq := pos.symm.trans atP
+  subst p
+  refine ⟨rfl, ?_⟩
+  intro r i n hit
+  cases i with
+  | zero => simp [Ne.symm ok.2] at hit
+  | succ i => simp at hit
+
+theorem binding_at (laws : StateLaws (siteStateSetting source)) {i : Nat} {b : Binding}
+    (found : binding i = some b) (f : SourceFn) (site : SourceSite) (next : SPos)
+    (D : SPt → Prop) (alive : String → Prop) (e : Entered source)
+    (ready : atNext b next = true)
+    (ok : stepB source (soloCode secondCaseParams source f [.iteration site.first]) b
+      { fn := "main", pos := next } = true) :
+    let ms := [SoloMember.iteration site.first]
+    let derive := siteJudge secondCaseParams source f ms
+    ∃ st, codeAt secondCaseParams source f ms derive (SPt.of b.frame.point) = some st ∧
+      CoversUnder _ st (arrival source b) (inputs source b st) ∧
+      StepAt (running b) SharedOffsets.env b.strand "main" [.value b.q b.frame.point.pos]
+        secondCaseParams f ms derive D [] alive b.frame.act e (fun w z => z.arrival.store = w.store)
+        b.before ⟨SPt.of b.frame.point, arrival source b, fun v => v = inputs source b st, []⟩ := by
+  obtain ⟨st, result, out, look, cover, store, segment⟩ :=
+    step_sound source laws f site b _ D alive (some e) ok
+  refine ⟨st, look, cover, ?_⟩
+  intro w step
+  obtain rfl := Option.some.inj (step.symm.trans (binding_step found))
+  exact ⟨_, segment, store, next_aligned ready result out⟩
+
+#print axioms binding_at
+end MemberBinding
