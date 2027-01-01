@@ -1581,6 +1581,7 @@ theorem strandStep [Code C P] [RecordFree C P] {c : C} {env : Env} {es : List Ef
       have clear : x.windows = [] := Machine.bare_strand (st := st) bare found
       rw [rowStamp_bare c (Machine.bare_members bare) t clear, WindowStamp.kinds_none,
         windowBoundary_bare c m.store t clear, windowStrand_none] at raw
+      dsimp only
       rw [rowStamp_bare c nextBare (k₁.store t) clear, WindowStamp.kinds_none,
         windowBoundary_bare c n.store (k₁.store t) clear, windowStrand_none]
       refine control (h₁.claims (RowEvent.accesses evs)) plain raw ?_
