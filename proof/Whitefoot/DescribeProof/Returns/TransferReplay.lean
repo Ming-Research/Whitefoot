@@ -177,13 +177,16 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
   have seg : AboveIn W.call.strand W.below.length v m earlier (n :: later) := by
     rw [current.depth]
     exact full
-  let B : TransferReturn R src hist :=
+  have freshAct : g.act = (old.act.1, (m.counts old.act.1).acts) := by
+    rw [P.act, P.outgoing, P.transfer.1]
+  let B : TransferReturn R src env start hist :=
     { calling := { s := W.call.strand, made := m, earlier, g := old, q, before, info, after, st := σ, inputs, a1,
                    args := values, ready := P.row.ready, at_ }
       strand := st, callers := W.below, store, events, entry := g.point, passed := args, rel, next := v, first := a
       since := b :: since, begun := z, fresh := g, under, n, later, k := h, rs, atEnd
       row := ⟨P.row.ready, P.row.found, P.row.frames, P.row.ran⟩
-      given, segment := seg, starts := P.starts, within := P.within
+      given, segment := seg, act := freshAct, point := rfl, dests := P.dests
+      installed := ⟨received, P.made.2.2.2.1, P.clearing⟩, starts := P.starts, within := P.within
       ready := ClauseReads.ready_of_running P.first, unready := P.unready exA, found := P.first.2.2.1
       frames := P.top, returns := ret, level }
   have parts := resolve.2 frames reach led rowsPass argsApart entered writes covered codeFormed rootsTyped others

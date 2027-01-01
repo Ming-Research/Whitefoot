@@ -434,7 +434,8 @@ end BodyReturn
 the first turn of the activation that replaced the caller's, and the return row
 of the activation that ran last at the same depth. Nothing says that the
 replaced activation runs again. -/
-structure TransferReturn (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) where
+structure TransferReturn (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (prior : List (Machine SourcePt)) where
   calling : ArgumentsMade R src
   strand : Strand SourcePt
   callers : List (Frame SourcePt)
@@ -459,6 +460,12 @@ structure TransferReturn (R : Reader) (src : SourceProgram) (prior : List (Machi
     (R.reading src calling.made calling.earlier calling.s calling.g) calling.inputs store events
     (.tail entry passed rel) calling.a1 calling.args
   segment : AboveIn calling.s callers.length next calling.made calling.earlier (n :: later)
+  act : fresh.act = (calling.g.act.1, (calling.made.counts calling.g.act.1).acts)
+  point : fresh.point = entry
+  dests : fresh.dests = calling.g.dests
+  installed : ∃ received : start.Formed,
+    stepBy (R.started src start received) env calling.made calling.s = some next ∧
+    Clearing (R.started src start received) env fresh first since begun
   starts : (next :: calling.made :: calling.earlier) <:+ (first :: since)
   within : (first :: since) <:+ (n :: later)
   ready : Ready first calling.s fresh
@@ -470,34 +477,35 @@ structure TransferReturn (R : Reader) (src : SourceProgram) (prior : List (Machi
 
 namespace TransferReturn
 
-variable {R : Reader} {src : SourceProgram} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {prior : List (Machine SourcePt)}
 
 /-- The history the clauses of the replaced activation's return are read in:
 its replacement's own first turn if that transferred again, else the end. -/
-def view (b : TransferReturn R src prior) : (R.setting src).History :=
+def view (b : TransferReturn R src env start prior) : (R.setting src).History :=
   R.history src (ClauseReads.contractHistory b.fresh.act b.k.act b.first.trace b.atEnd.trace)
 
 /-- An arrival whose store is the replaced activation's with the places the
 transfer lists taken from the end. No later turn of that activation is meant. -/
-structure Restores (b : TransferReturn R src prior) (a2 : ArrivalAt (R.setting src)) : Prop where
+structure Restores (b : TransferReturn R src env start prior) (a2 : ArrivalAt (R.setting src)) : Prop where
   same : b.calling.a1.sameBut a2
   replayed : ∀ v, b.calling.args v → CoversUnder (R.setting src) b.calling.state b.calling.a1 v →
     ReplayedWrites (callPlaces (R.setting src) b.calling.state b.calling.info v b.calling.a1.store)
       b.calling.a1 a2 b.atEnd.store
 
 /-- The entries the transfer writes resolve (`ArgumentsMade.Resolves`). -/
-def Resolves (b : TransferReturn R src prior) : Prop :=
+def Resolves (b : TransferReturn R src env start prior) : Prop :=
   b.calling.Resolves b.entry b.store b.fresh.act b.passed
 
 /-- The slots and lengths of the references the return's clauses read through
 (`ArgumentsMade.Lengths`). -/
-def Lengths (b : TransferReturn R src prior) : Prop :=
+def Lengths (b : TransferReturn R src env start prior) : Prop :=
   ∀ a2, b.Restores a2 →
     b.calling.Lengths b.fresh.act b.passed b.view (OriginalReadAt b.first b.fresh.act b.atEnd.trace) b.atEnd.trace a2
 
 /-- The writes stay apart in the store after them, and the lookups that place
 them answer as before (`CallWriteApartAfter` of a call). -/
-def WritesApart (b : TransferReturn R src prior) : Prop :=
+def WritesApart (b : TransferReturn R src env start prior) : Prop :=
   ∀ a2, b.Restores a2 → ∀ v, b.calling.args v →
     CoversUnder (R.setting src) b.calling.state b.calling.a1 v →
     (∀ w ∈ callPlaces (R.setting src) b.calling.state b.calling.info v b.calling.a1.store,
@@ -516,11 +524,12 @@ def AtBodyReturns (S : ∀ {R : Reader} {src : SourceProgram} {m : Machine Sourc
     BeforeReads fun R src _ _ m prior => ∀ b : BodyReturn R src m prior, S b
 
 /-- `AtBodyReturns` for a self-tail transfer whose call returned. -/
-def AtTransferReturns (S : ∀ {R : Reader} {src : SourceProgram} {prior : List (Machine SourcePt)},
-    TransferReturn R src prior → Prop) : Prop :=
+def AtTransferReturns (S : ∀ {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {prior : List (Machine SourcePt)},
+    TransferReturn R src env start prior → Prop) : Prop :=
   FramesAgree → ParametersReachStorage → CallPlacesLed → RowsPassArguments → EntryArgumentsApart →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → CallWritesApart →
-    BeforeReads fun R src _ _ _ prior => ∀ b : TransferReturn R src prior, S b
+    BeforeReads fun R src env start _ prior => ∀ b : TransferReturn R src env start prior, S b
 
 def SuppliedCallsKept : Prop := AtBodyReturns BodyReturn.SuppliedKept
 
