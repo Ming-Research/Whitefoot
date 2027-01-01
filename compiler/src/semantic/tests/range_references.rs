@@ -2001,7 +2001,11 @@ fn probe(v: &[u64], x: u64) -> result: unit pure contract {
 }
 "#;
     let tighter = source.replace("x <= 1_u64", "x <= 0_u64");
-    assert_call_goal(tighter.as_bytes(), DerivedDisposition::Unproved, "x <= 0_u64");
+    assert_call_goal(
+        tighter.as_bytes(),
+        DerivedDisposition::Unproved,
+        "x <= 0_u64",
+    );
     assert_accepts(source.as_bytes());
 }
 
@@ -2021,7 +2025,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [STATE-3, REF-4] The nested element reference captures both starts.
-/// Rebinding their source leaves the previous row untouched.
+/// Rebinding their source leaves the row before the run untouched.
 #[test]
 fn nested_run_element_keeps_both_captured_starts() {
     let source = r#"struct Row {
@@ -2029,9 +2033,9 @@ fn nested_run_element_keeps_both_captured_starts() {
 }
 
 fn update(rows: &Array<Row, 3>) -> result: unit writes(rows) contract {
-  requires rows^[1_u64].cells[2_u64] == 5_u64;
+  requires rows^[0_u64].cells[2_u64] == 5_u64;
   requires rows^[2_u64].cells[2_u64] == 5_u64;
-  ensures rows^[1_u64].cells[2_u64] == 5_u64;
+  ensures rows^[0_u64].cells[2_u64] == 5_u64;
 } {
   let start = 1_u64;
   let cell = &rows^[start..3_u64][1_u64].cells[start..3_u64][1_u64];
@@ -2041,7 +2045,7 @@ fn update(rows: &Array<Row, 3>) -> result: unit writes(rows) contract {
 }
 "#;
     assert_accepts(source.as_bytes());
-    let stale = source.replace("ensures rows^[1_u64]", "ensures rows^[2_u64]");
+    let stale = source.replace("ensures rows^[0_u64]", "ensures rows^[2_u64]");
     assert_rule_kind(stale.as_bytes(), SemanticRule::Rel6, |kind| {
         matches!(
             kind,
