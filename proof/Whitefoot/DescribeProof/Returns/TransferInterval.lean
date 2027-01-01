@@ -414,6 +414,59 @@ private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     generalize M.store.get? q = v at same ⊢
     cases same <;> exact ⟨_, _, _, rfl⟩
 
+/-- Locate the first check that prevents a concrete walk from standing.
+The prefix before it is usable, including all its variant tags. -/
+def FailedStep {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st : Store)
+    (x : Sel) (ss : List (StepR T)) : Prop :=
+  ∃ pre step post z, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
+    StandsFrom tc v st x pre z ∧
+    (¬ tagHeld st z step ∨ z.stepBound tc v st step = false ∨ z.stepShaped tc v st step = false)
+
+theorem checked_or_failed {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation)
+    (st : Store) (x : Sel) (ss : List (StepR T)) :
+    (VariantsHeld tc v st x ss ∧ stepsHeld tc v st x ss = true) ∨ FailedStep tc v st x ss := by
+  induction ss generalizing x with
+  | nil => exact .inl ⟨trivial, rfl⟩
+  | cons a ss ih =>
+    have here : (¬ tagHeld st x a ∨ x.stepBound tc v st a = false ∨ x.stepShaped tc v st a = false) →
+        FailedStep tc v st x (a :: ss) :=
+      fun bad => ⟨[], a, ss, x, rfl, trivial, ⟨rfl, rfl⟩, bad⟩
+    by_cases tag : tagHeld st x a
+    · cases bound : x.stepBound tc v st a with
+      | false => exact .inr (here (.inr (.inl bound)))
+      | true =>
+        cases shape : x.stepShaped tc v st a with
+        | false => exact .inr (here (.inr (.inr shape)))
+        | true =>
+          cases next : selStep tc v st x a with
+          | none => left; simp [VariantsHeld, tag, next, stepsHeld, bound, shape]
+          | some y =>
+            rcases ih y with ⟨tags, held⟩ | ⟨pre, step, post, z, eq, tags, ⟨held, walk⟩, bad⟩
+            · left; simp [VariantsHeld, tag, next, tags, stepsHeld, bound, shape, held]
+            · right
+              refine ⟨a :: pre, step, post, z, congrArg (List.cons a) eq, ?_, ⟨?_, ?_⟩, bad⟩
+              · simp [VariantsHeld, tag, next, tags]
+              · simp [stepsHeld, bound, shape, next, held]
+              · change walkFrom tc v st (selStep tc v st x a) pre = some z
+                rw [next]
+                exact walk
+    · exact .inr (here (.inl tag))
+
+/-- Even cutting a final range at the current length does not give a
+standing cover for this entry. -/
+def FailedSelection {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (r : Realization T SourcePt) (m : Machine SourcePt) (g : Frame SourcePt)
+    (fn : String) (i : Nat) (f : Fn T K) (d : Place) : Prop :=
+  ∃ en ∈ f.boundary.row, en.cat = .writes ∧ ∃ ts k, EntryAt (r.states fn i) en ts k ∧
+    ∃ x, rootSel m.store g.act (.refParam en.root) = some x ∧
+      let tc := (r.states fn i).tc
+      let v := r.val m g
+      let ss := stepsDuringCall ts
+      (∃ y, walkFrom tc v m.store (some x) ss = some y ∧ ∃ z ∈ y.places, z.covers d = true) ∧
+        FailedStep tc v m.store x ss ∧
+        (VariantsHeld tc v m.store x ss → ∀ y, StateProof.PlacesSeen.SelectsNow tc v m.store x ss y →
+          ¬ ∃ z ∈ y.places, z.covers d = true)
+
 /-- The actual returning node and the access in its own prefix store.
 Follow the node path while the returning activation is present and
 the declared row across handoffs to the first replacement. -/
@@ -442,7 +495,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
         RowCovers c env (R.functions src) r ms e A (ms first).store true x.place ∧
           (∃ strand y g f b, RunningFrame c env (ms first) strand y g ∧ g.act = A ∧
             AtNode (R.functions src) r g.point name (w.views.node fn 0) f b ∧
-            EntrySelection r (ms first) g name (w.views.node fn 0) f x.place) ∧
+            FailedSelection r (ms first) g name (w.views.node fn 0) f x.place) ∧
           ∀ u, first ≤ u → u ≤ e → (ms u).hasFrame fr.act →
             NodePath (R.functions src) r (ms e) fr (ms u).store name j b true x.place)
 
@@ -517,6 +570,10 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
       obtain ⟨chain, passed, now, before, reaches⟩ := F.final_node h.unlaunched runN node rowN
         at_ old.1 old.2.1 ⟨d, hd, over⟩
       rw [writes] at reaches
+      by_cases stands : StandsUnderRow (R.started src start received) env (R.functions src)
+          (w.realization src) (turn last history prior.length) g.act x.place
+      · rw [P.act] at stands
+        exact stands
       have selected : FinalSelection w src env start received last history prior.length later.length
           g.act W.call.fn under f evs i x := by
         rw [P.act]
@@ -540,13 +597,24 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
             have firstRun : RunningFrame (R.started src start received) env (turn last history prior.length)
                 W.call.strand z g := by rw [atA]; exact P.first
             refine ⟨_, _, g, entryFn, entryBody, firstRun, P.act, initial, ?_⟩
-            refine F.premises.first_selection (j := earlier.length) (t := later.length)
-              (s₀ := s₀) (st₀ := st₀) (parent := parent) ?_ F.first.after (Nat.le_trans F.ran (Nat.le_of_lt F.last))
-              (Nat.le_of_lt F.last) firstRun initial ?_
-            · rw [P.act]
-              exact begins
-            · rw [P.act]
-              exact row
+            have entry : EntrySelection (w.realization src) (turn last history prior.length) g
+                (w.views.name W.call.fn) (w.views.node W.call.fn 0) entryFn x.place := by
+              refine F.premises.first_selection (j := earlier.length) (t := later.length)
+                (s₀ := s₀) (st₀ := st₀) (parent := parent) ?_ F.first.after (Nat.le_trans F.ran (Nat.le_of_lt F.last))
+                (Nat.le_of_lt F.last) firstRun initial ?_
+              · rw [P.act]
+                exact begins
+              · rw [P.act]
+                exact row
+            obtain ⟨en, mem, wr, ts, k₀, E, base, startAt, y, walk, hit⟩ := entry
+            refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, ?_⟩
+            · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
+              rintro ⟨tags, held⟩
+              exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
+                base, startAt, tags, y, .inl ⟨held, walk⟩, hit⟩
+            · intro tags other cut covered
+              exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
+                base, startAt, tags, other, cut, covered⟩
           intro u lo hi has
           exact F.premises.node_path_before hi F.last has runN node path (fun hit => untouched.1 (hit.sooner lo))
         rcases evidence with same | layouts

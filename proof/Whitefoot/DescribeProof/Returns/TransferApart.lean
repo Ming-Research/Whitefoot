@@ -115,7 +115,8 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
       have eq : prior = t.n :: t.later := by
         by_cases lt : t.later.length + 1 < prior.length
         · obtain ⟨x, _, _, recorded⟩ := return_step pr free so.execution t.returns lt
-          exact (Option.noConfusion (step.symm.trans recorded))
+          have impossible := step.symm.trans recorded
+          cases impossible
         exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
       have placed := final eq step fn body current out evs L.ran
       rw [history] at placed
