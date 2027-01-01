@@ -18,7 +18,7 @@ which the certificates and the typed store supply at the use.
 
 namespace Kernel.ReadBodies
 
-variable {Ty Q : Type} [DecidableEq Ty] {tc : TypeCells Ty} {c : Ctx Ty} {val : Valuation}
+variable {Ty Q : Type} {tc : TypeCells Ty} {c : Ctx Ty} {val : Valuation}
   {entry s : Store} {act : ActId} {st : AState Ty} {p : RPlace Ty} {q q' : Place} {e : StepR Ty}
   {l : Loc Ty}
 
@@ -47,6 +47,14 @@ private theorem step_before {n : Nat} (lt : n < p.steps.length) : (p.extend [e])
 
 private theorem step_last : (p.extend [e]).steps[p.steps.length]? = some e := by
   simp [RPlace.extend]
+
+private theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
+    ∃ x, o = some x ∧ f x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
+variable [DecidableEq Ty]
 
 /-- A bounded path stays so over a step whose bound and shape hold at the
 place it has reached. -/
@@ -111,8 +119,9 @@ theorem Stands.step (h : Stands tc val entry s act st p q) (plain : e ≠ .deref
     | cover a t suf measured =>
       refine ⟨bounded, ?_⟩
       dsimp only [selects, Loc.extend, inStore, Loc.known] at sel ⊢
-      obtain ⟨x, hx, holds⟩ := Option.any_eq_true.mp sel
-      exact Option.any_eq_true.mpr ⟨x, hx, holds_on holds under⟩
+      obtain ⟨x, hx, holds⟩ := any_some sel
+      rw [hx]
+      exact holds_on holds under
     | path a =>
       have at_ := goes a.root
       unfold formationStep at at_
@@ -134,6 +143,7 @@ theorem Stands.below (h : Stands tc val entry s act st p q) {i : Nat}
   have under : q.covers (q.below [i]) = true := ov_covers_iff.mpr ⟨rfl, ⟨[i], rfl⟩⟩
   rcases part with rfl | ⟨v, rfl⟩ | rfl <;> exact h.step (by intro eq; cases eq) under fun _ => rfl
 
+omit [DecidableEq Ty] in
 /-- The read of the place a row stands at is the one its node lists. -/
 theorem Stands.reads (h : Stands tc val entry s act st p q) {dests : List Place} {w : Option (RPlace Ty)} :
     accessMatches tc val entry s act dests { kind := .read, place := q } ⟨.read, resolve st p, false, w, none⟩ =

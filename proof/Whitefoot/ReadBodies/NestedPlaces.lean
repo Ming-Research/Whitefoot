@@ -278,14 +278,17 @@ structure Supplies (N : Naming Ty) (entry s : Store) (act : ActId) : Prop where
   leads : ∀ b v, N.Through b → s.get? (Place.binding act b) = some v →
     ∃ q keys, v = .ref q keys ∧ Stands N.c.tc N.val entry s act N.st ⟨.binding b, [.deref]⟩ q
 
+omit [DecidableEq Ty] in
 theorem stands_binding {tc : TypeCells Ty} {val : Valuation} {st : AState Ty} {b : String} :
     Stands tc val entry s act st ⟨.binding b, []⟩ (Place.binding act b) :=
   ⟨.path ⟨.binding b, []⟩, List.mem_singleton.mpr rfl, rfl, rfl⟩
 
+omit [DecidableEq Ty] in
 theorem stands_constant {tc : TypeCells Ty} {val : Valuation} {st : AState Ty} {x : String} :
     Stands tc val entry s act st ⟨.constant x, []⟩ ⟨.constant x, []⟩ :=
   ⟨.path ⟨.constant x, []⟩, List.mem_singleton.mpr rfl, rfl, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- A binding is at one place. -/
 theorem Stands.at_binding {tc : TypeCells Ty} {val : Valuation} {st : AState Ty} {b : String} {q : Place}
     (h : Stands tc val entry s act st ⟨.binding b, []⟩ q) : q = Place.binding act b := by
