@@ -212,6 +212,55 @@ theorem RowPremises.node_covers (R : RowPremises prog c r env ms p) {e q t n : N
   | false => rfl
   | true => exact absurd (hz.under cov) untouched
 
+/-- A row prefix can edit unrelated roots. For transporting a cut,
+mark every place on another root as touched. None can cover the access. -/
+theorem RowPremises.node_reached_root (R : RowPremises prog c r env ms p)
+    {M : Machine P} {S : Store} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (at_ : AtNode prog r fr.point fn i f b) {w : Bool} {d : Place}
+    (h : NodeReaches prog r M fr S fn i b w d) (unchanged : S.root? d.root = M.store.root? d.root) :
+    NodePath prog r M fr M.store fn i b w d := by
+  obtain ⟨bound, X, mem, ⟨y, root⟩, write, reaches⟩ := h
+  refine ⟨bound, X, mem, ⟨y, root⟩, write, ?_⟩
+  intro m lem
+  have lem : m ≤ (X.path.steps.take (anchorSteps X.path.steps).length).length := lem
+  rw [List.length_take] at lem
+  have small := Nat.le_trans lem (Nat.min_le_left _ _)
+  rw [up_to_cut _ small]
+  obtain ⟨z, hz, cov⟩ := reaches m small
+  unfold Realization.reachedAt at hz
+  obtain ⟨l, hl, hz⟩ := List.mem_flatMap.mp hz
+  obtain ⟨sel, hsel, hz⟩ := ViewsProof.mem_places hz
+  obtain ⟨l', res⟩ := reached_resolves hl
+  have known : l'.known.root = .refParam y := (R.paths.rooted fn i (X.path.upTo m) l' res).trans root
+  rw [(reached_root res hl).trans known] at hsel
+  obtain ⟨plain, parts⟩ := R.parts fn f b i _ l' at_.fn at_.body (.inr ⟨X, mem, ⟨y, root⟩, m, rfl⟩) res
+  let U := formationStore M.store S fr.act (.refParam y)
+  let touched := fun q : Place => d.root ≠ q.root
+  have storage (step : StepR T) (q : Place) :
+      touched q ∨ StorageAlike (r.states fn i).tc M.store U touched q step := by
+    by_cases eq : d.root = q.root
+    · refine .inr (same_storage step ?_)
+      change M.store.root? q.root = (S.setRoot (.binding fr.act (entryName y))
+        (M.store.root? (.binding fr.act (entryName y)))).root? q.root
+      by_cases entry : q.root = .binding fr.act (entryName y)
+      · rw [entry, Store.root?_setRoot_self]
+      rw [Store.root?_setRoot_other _ _ entry, ← eq, unchanged]
+    exact .inl eq
+  have alike : LocAlike (r.states fn i).tc (r.val M fr) M.store U touched fr.act (r.targets M fr) l' := by
+    obtain ⟨all, last⟩ := prefix_steps l'
+    refine ⟨?_, ⟨fun h => plain (all _ h), fun s hs => parts s (last s hs),
+      fun _ step q _ _ => storage step q⟩, ?_⟩
+    · rw [known]
+      exact referent_congr (Store.root?_setRoot_self S (.binding fr.act (entryName y))
+        (M.store.root? (.binding fr.act (entryName y)))).symm
+    rintro _ _ _ _ rfl
+    exact ⟨fun h => plain (List.mem_append_right _ h), fun s hs => parts s (last_right hs),
+      fun _ step q _ _ => storage step q⟩
+  refine reached_back res alike (fun q hq => ?_) hl false hsel ⟨z, hz, cov⟩
+  cases hit : q.covers d with
+  | false => rfl
+  | true => exact (hq (covers_root hit)).elim
+
 /-- A path that reaches the place of an access, read in a store since the frame
 ran the node, covers it. -/
 theorem RowPremises.node_reached (R : RowPremises prog c r env ms p) {e q t n : Nat} {S : Store} {s : StrandId}
