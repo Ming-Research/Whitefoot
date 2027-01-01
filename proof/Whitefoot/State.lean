@@ -936,20 +936,34 @@ def HeaderLoc.namesEntry (σ : StateSetting) (l : HeaderLoc) (projected : Bool) 
       | some (.keyed _) => true
       | _ => false
 
+/-- Whether a place of the root is that of a number in the fixed table of a map. The
+version of a parameter's referent can be older than the store, and have no map where
+the store has one, so nothing is looked up in it here: a read of the number looks the
+map up in the version it reads (`RangeSource.number`). -/
+def RangeSource.numberPlace (src : RangeSource) (σ : StateSetting) (base : Option Place) (parent : Option Held)
+    (at_ : Option σ.Ty) (p : Place) : Bool :=
+  (at_.any fun a => σ.sameTy a (σ.int 64 false)) && (src.versionPath base parent p).isSome &&
+    match p.path.reverse with
+    | n :: k :: _ => k == Layout.lengths && decide (n < 2 ^ 64)
+    | _ => false
+
 /-- Whether the location a header saved a target with names the place `p`. The
 value the iteration chose the target by has the type of the reference. A cover
 names every place below its prefix [REF-1], a length of selected entries only
 where a location it was joined of may be one. Neither that length nor an entry of a
 map is a place of the root's version a write may name, so `HeaderLoc.names` leaves
-both out. -/
+both out. That the path of a length's target leads to its place is asked beside this
+(`RefTarget.leadsTo`). -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
   if t.entriesLength then
     let keys := (parent.map Held.selectors).getD []
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
-      (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-      (src.numberFor σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome
+      if t.path.isEmpty && t.projection.isSome then
+        (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+          (src.numberAtMap σ base parent (some (.ref p keys)) at_ ty w []).isSome
+      else src.numberPlace σ base parent at_ p
   else
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     src.placed σ l base parent ty w at_ p ||
@@ -957,8 +971,7 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
        | some q, some ty, some w, some at_ => l.namesEntry σ src.projection.isSome w ty at_ q
        | _, _, _, _ => false) ||
       (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
-        (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-        (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
+        src.numberPlace σ base parent at_ p)
 
 /-- The places a reference holds: its own, or the elements of its run. -/
 def heldPlaces : Held → List Place

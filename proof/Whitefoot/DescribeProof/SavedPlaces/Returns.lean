@@ -126,7 +126,7 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
   have live := valid.known cover al old localRoot posA content typed refer known still
   rw [selected_shared wf wt sub keeps (after.1.trans (took.trans cover.1.symm)) hx] at one
   refine (
-    n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)).map ?_
+    n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)).map (tyOf_cases wf wt sub (.inl hx)) ?_
   rintro ⟨own, level, source⟩
   have heads := above r x p g old plain localRoot posA live still content
   obtain ⟨_, there, _⟩ := kept r x p g u ty old posA live still content typed refer known

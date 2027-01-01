@@ -2320,13 +2320,13 @@ public import Whitefoot.DescribeProof.HeldReferences.ActiveTables
 public import Whitefoot.DescribeProof.HeldReferences.LocalLengths
 public import Whitefoot.DescribeProof.HeldReferences.NumberActs
 public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
-public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
 public import Whitefoot.DescribeProof.HeldReferences.NumberBase
 public import Whitefoot.DescribeProof.HeldReferences.NumberBorrow
 public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
 public import Whitefoot.DescribeProof.HeldReferences.NumberEntry
 public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
+public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 public import Whitefoot.DescribeProof.HeldReferences.NumberPart
 public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
 public import Whitefoot.DescribeProof.HeldReferences.NumberPoints

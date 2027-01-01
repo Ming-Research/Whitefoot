@@ -60,7 +60,7 @@ theorem NamedWith.read (laws : StateLaws σ) (wf : S.WellFormed = true)
   rw [targets] at one
   exact (named root ver (by rw [q.roots]; exact mem)
     (by rw [known_in wf well.wellFormed q.adds.nodes hv]; exact knownV)
-    (by rw [type, Option.bind_some, refers]; rfl) p pos live t one g held).map fun n => n.copied
+    (by rw [type, Option.bind_some, refers]; rfl) p pos live t one g held).map (typed.trans type.symm) fun n => n.copied
     well.wellFormed ht has (typed.trans type.symm) targets
 
 /-- A quiet act that creates no reference has no new location to

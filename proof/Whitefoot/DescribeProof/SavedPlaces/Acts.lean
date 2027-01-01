@@ -49,16 +49,16 @@ theorem PlacesNamed.held (laws : StateLaws σ) (wf : S.WellFormed = true)
   rw [places] at known
   rw [types] at refer
   rw [targets] at one
-  exact (was r ver root known refer p at_ still t one g ((sameHeld_eq same).trans content)).map fun n => n.copied
+  exact (was r ver root known refer p at_ still t one g ((sameHeld_eq same).trans content)).map types fun n => n.copied
     wf (has_of_isVer (wf_rootVer wf (r, ver) root)) has types targets
 
 theorem NamedValue.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
     (named : NamedValue S v a (S.canon ref)) (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (writes : t.writable = true) :
     heldWithin σ S v t ref = true :=
-  (named known refer t one g content |>.ordinary ordinary).1.heldWithin laws content ordinary
+  (named known refer t one g content |>.ordinary writes).1.heldWithin laws content (writable_ordinary writes)
 
 theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (q : Quiet S T) (keeps : KeepsInputs S v w) (took : w.took = v.took) (place : w.place = v.place)
@@ -68,7 +68,7 @@ theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
   rw [tyOf_cases wf wt q.adds.nodes (.inl has)] at ref
   rw [content_kept wf wt q.adds.nodes keeps has] at content
   rw [selected_shared wf wt q.adds.nodes keeps took has] at one
-  exact (was known ref t one g content).map fun n => n.quiet wf wt q keeps place has
+  exact (was known ref t one g content).map (tyOf_cases wf wt q.adds.nodes (.inl has)) fun n => n.quiet wf wt q keeps place has
 
 theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
     {made : List String} {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true)

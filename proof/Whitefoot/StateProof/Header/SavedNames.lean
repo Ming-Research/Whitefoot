@@ -67,6 +67,16 @@ theorem indexPath_named (h : HeaderInfo) (r root : String) (p : SPath) :
     h.indexPath r root p = namedFrom (nameBase h r root) p :=
   nameStep_all p (nameBase h r root) []
 
+theorem named_shape : ∀ (p : SPath) (k : String), (namedFrom k p).shape = p.shape
+  | [], _ => rfl
+  | s :: p, k => by
+    cases s <;> simp only [namedFrom, SPath.shape, List.map_cons] <;> exact congrArg (List.cons _) (named_shape p _)
+
+/-- Renaming the subscripts of a path leaves its shape. -/
+theorem indexPath_shape (h : HeaderInfo) (r root : String) (p : SPath) : (h.indexPath r root p).shape = p.shape := by
+  rw [indexPath_named]
+  exact named_shape _ _
+
 /-- `x` is `k` and more, which starts with a character no component has. -/
 def Extends (k x : String) : Prop := ∃ c t, Delim c ∧ x.toList = k.toList ++ c :: t
 

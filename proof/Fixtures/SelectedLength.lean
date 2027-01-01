@@ -249,11 +249,16 @@ private def nested (ks : Prelude.KeySet) : Bool :=
   let t : RefTarget := { cond := [], root := "s", ver := "state", path := [.field "users"],
                          capture := .element "before" [.field "len"], entriesLength := true }
   let loc := savedAt t.path
-  let saved := { t with capture := Capture.saved loc }
+  let saved := { t with capture := Capture.saved loc, choice := some "length" }
+  let rival := (m.below [1]).below [Layout.lengths, ks.keys.length]
+  let fits := fun p => saved.fits σ v memo (fun x => if x == "length" then some (MT.ref (.one Ty.u64)) else types x)
+    (.ref p [first])
   let placed := saved.placed σ loc (some m) none (some root) (some stateValue) (some (.owned Ty.u64))
   t.given σ v memo types "made" == some (.ref q [first]) &&
     ({ t with path := [.field "other"] } : RefTarget).given σ v memo types "made" == none &&
-    placed q && !placed ((m.below [1]).below [Layout.lengths, ks.keys.length])
+    -- The path of the saved target tells the two maps apart, and the place alone that it is a number's.
+    fits q && !fits rival && placed q && !placed (userMap.below [Layout.slots, ks.keys.length]) &&
+      !placed (other.below [Layout.lengths, ks.keys.length])
 
 #guard sets.all nested
 

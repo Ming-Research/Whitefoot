@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
+public import Whitefoot.DescribeProof.HeldReferences.NumberSite
 
 /-! # Borrowing again the length of a selection from a map the function reaches itself -/
 
@@ -20,8 +21,8 @@ theorem LocalLength.version (was : LocalLength σ st v s A tg h ty) (ver : Strin
   exact ⟨was.mark, was.other, was.hit, was.outside, was.recorded, was.table, l, none_, settled_ver settled ver⟩
 
 /-- A saved length that is borrowed again is the one its holder has. -/
-theorem LocalLength.element (was : LocalLength σ st v s A tg h ty) {par ver : String} {l : HeaderLoc}
-    (cap : tg.capture = .saved l) (content : contentIn (evalAll σ v st) par = some h)
+theorem LocalLength.element (was : LocalLength σ st v s A tg h ty) {par ver : String}
+    (content : contentIn (evalAll σ v st) par = some h)
     (typed : (st.tyOf par).bind σ.referent = some ty) :
     LocalLength σ st v s A (FormsProof.elementPart st par [] ver tg) h ty := by
   have mark : (FormsProof.elementPart st par [] ver tg).entriesLength = true := by
@@ -97,11 +98,26 @@ theorem taken_alias_local (laws : StateLaws σ) (wf : st.WellFormed = true) (cov
     exact give { tg with ver } (by simp [State.partTarget, at_.version, cap]) (was.version ver)
   | saved l =>
     refine give (FormsProof.elementPart st (st.canon ref) [] ver tg) ?_
-      (was.element cap content (by rw [typed, Option.bind_some, refers]))
+      (was.element content (by rw [typed, Option.bind_some, refers]))
     simp only [State.partTarget, at_.version, Option.map_some, cap, FormsProof.elementPart]
   | _ =>
     rw [cap] at single
     cases single
+
+/-- The output of the borrow keeps what its reference is known to be. -/
+theorem local_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
+    (taken : ActTaken σ S u a b (.refPart name ref path ty))
+    (output : ActOutput S (.refPart name ref path ty) u w)
+    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
+    (made : let T := S.perform (.refPart name ref path ty)
+            (∃ h, contentIn (evalAll σ u T) (T.canon name) = some h) ∧ TracksLocal σ T u b.store A (T.canon name)) :
+    let T := S.perform (.refPart name ref path ty)
+    TracksLocal σ T w b.store A (T.canon name) := by
+  obtain ⟨⟨h, content⟩, made⟩ := made
+  obtain ⟨now, has, keeps, took, place⟩ := part_keeps laws wf formed cover taken output after content
+  exact made.extend now now (fun _ h => h) (fun _ => rfl) keeps took (fun _ _ => by rw [place]) has
+    (fun _ _ _ _ _ k _ hk ht => ⟨k, hk, ht⟩)
 
 theorem number_part_local (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
@@ -111,10 +127,10 @@ theorem number_part_local (laws : StateLaws σ) (wf : S.WellFormed = true)
     (track : TracksLocal σ S u a.store A (S.canon ref)) :
     let T := S.perform (.refPart name ref path ty)
     NumberFollows T w b.store A (T.canon name) ∧ TypedName T w b.store (T.canon name) := by
-  obtain ⟨⟨h, content⟩, made⟩ := taken_alias_local laws wf cover formed taken track
-  obtain ⟨now, has, keeps, took, place⟩ := part_keeps laws wf formed cover taken output after content
-  have moved := made.extend now now (fun _ h => h) (fun _ => rfl) keeps took (fun _ _ => by rw [place]) has
-    (fun _ _ _ _ _ k _ hk ht => ⟨k, hk, ht⟩)
+  have made := taken_alias_local laws wf cover formed taken track
+  have moved := local_part_moved laws wf formed cover taken output after made
+  obtain ⟨⟨h, content⟩, _⟩ := made
+  obtain ⟨now, has, keeps, _, _⟩ := part_keeps laws wf formed cover taken output after content
   refine ⟨⟨⟨has, fun _ _ _ _ => ?_⟩, .inr (.inr moved)⟩, moved.typed laws⟩
   rw [content_kept now now (fun _ h => h) keeps has, content]
   rfl

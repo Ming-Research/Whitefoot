@@ -142,7 +142,9 @@ theorem number_leads {k : Path} (apart : StateProof.SavedInput.Apart src.project
     Option.some.inj (leads.symm.trans (StateProof.SavedInput.path_of_lands apart lands))
   obtain ⟨v, rfl, at_⟩ := Option.bind_eq_some_iff.mp at_
   have table := Kernel.WaysKept.MapPaths.inMap_iff.mp valid
-  rw [Option.bind_some, rel_at?_append, at_, Option.bind_some]
+  change v.at? q = some x at at_
+  change v.at? (q ++ [Layout.lengths, word.count]) = _
+  rw [rel_at?_append, at_, Option.bind_some]
   change x.at? ([Layout.lengths] ++ [word.count]) = _
   rw [rel_at?_append, table]
   rfl

@@ -253,7 +253,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · obtain ⟨_, _, was⟩ := here _ _ _ content typed0 refers known'
         obtain ⟨_, _, bad⟩ := was.ref
         cases bad
-    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
+    obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
     obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
@@ -265,7 +265,9 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one
-    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content |>.ordinary settled.fixed.noLength).quiet wf wt q output.1 placeKept has
+    rcases source known' refer u one _ content with named | ⟨_, _, _, word, eq, _⟩
+    case inr => cases eq
+    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := named.quiet wf wt q output.1 placeKept has
     rw [sameRoot] at rootVer names level
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
     have fixedU : u.cond = [] ∧ u.choice = none :=

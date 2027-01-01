@@ -235,7 +235,7 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     rw [typed, Option.bind_some, refers]
     rfl
   obtain ⟨⟨ev, found, named⟩, _⟩ := (value known refer t only e.held read).resolve_right
-    fun ⟨_, _, _, word, same⟩ => noLength word (read.trans (congrArg some same))
+    fun ⟨_, _, _, word, same, _⟩ => noLength word (read.trans (congrArg some same))
   have same := Option.some.inj (found.symm.trans version)
   subst ev
   unfold SourceWithin

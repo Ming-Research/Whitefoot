@@ -42,7 +42,7 @@ theorem projected_placed (laws : StateLaws σ) {l : HeaderLoc} {a : Owned}
     (path : tg.path = []) (empty : l.path = []) (apart : g.holds w.place = false) :
     tg.placed σ l (some w.map) (some g) (some u) (some a) (some (σ.int 64 false)) w.place = true := by
   obtain ⟨xs, rfl, _, _, _⟩ := view_count view
-  simp [RefTarget.placed, length, root, proj, path, empty, exact_, RangeSource.numberFor, RangeSource.numberAtMap,
+  simp [RefTarget.placed, length, root, proj, path, empty, exact_, RangeSource.numberAtMap,
     EntriesWord.saved, view, size, laws.same_ty_refl, guard, Held.selectors, EntriesWord.held, apart]
 
 theorem projected_physical (view : EntriesWord.ofView σ u g [.field "len"] = some w)

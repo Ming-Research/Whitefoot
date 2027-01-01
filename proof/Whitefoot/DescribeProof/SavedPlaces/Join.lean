@@ -64,7 +64,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
       rw [← selected_atJoin wf take.jwf take.sub fresh i v a hy]
       exact selected
     have n := was r y (mem_of_lookup _ old) ok ref p here live u incoming g held
-    refine n.map fun z => z.carried wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) hy rfl (formal _) ?_
+    refine n.map (tyOf_cases wf take.jwf take.sub (.inl hy)) fun z => z.carried wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) hy rfl (formal _) ?_
       (joined_version take common _)
     simp only [rootContent, formal, b, ArrivalAt.capture]
   rcases which with same | ⟨_, ins, ty, input, node⟩
@@ -74,7 +74,9 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   · obtain ⟨ok, selected⟩ := joined_selected take.jwf node input take.took (evalAll σ w J) known
     rw [selected] at one
     obtain ⟨u, oldOne, rfl⟩ := List.map_eq_singleton_iff.mp one
-    refine Or.imp (fun n => n.joined take.jwf present type node input) (fun h => h) (carry u ok oldOne)
+    refine Or.imp (fun n => n.joined take.jwf present type node input) (fun scalar => ?_) (carry u ok oldOne)
+    rw [type]
+    exact scalar
 
 /-- The parts and measures added after joining versions change no
 binding, root content or selected alternative. -/

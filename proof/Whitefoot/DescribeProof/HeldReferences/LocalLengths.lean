@@ -159,11 +159,9 @@ theorem under_hit {q : Place} {ks : List Place} (outside : tg.path = [] → st.p
   exact (targetAt_iff (tg := underLengths tg l) hp hr hv ht hb rfl).2
     (.inr (.inl ⟨rfl, by simp [underLengths, Capture.isRun, Capture.mode?, none_], ⟨m, named, over⟩, inside⟩))
 
-/-- The target of a length selects one place. -/
-theorem LocalLength.single (was : LocalLength σ st v s A tg h ty) : tg.capture.mode? = none := by
-  obtain ⟨q, ks, eq⟩ := was.ref
-  have hit := was.hit
-  rw [eq] at hit
+/-- The target of a reference that is no run selects one place. -/
+theorem single_target {q : Place} {ks : List Place} (hit : targetAt σ st v s tg (.ref q ks) ty = true) :
+    tg.capture.mode? = none := by
   obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v)
     (memo := evalAll σ v st) (tyOf := st.tyOf) hit (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
   have run := source.ref_kind
@@ -173,6 +171,38 @@ theorem LocalLength.single (was : LocalLength σ st v s A tg h ty) : tg.capture.
   | some m =>
     rw [kind] at run
     cases run
+
+theorem LocalLength.single (was : LocalLength σ st v s A tg h ty) : tg.capture.mode? = none := by
+  obtain ⟨q, ks, rfl⟩ := was.ref
+  exact single_target was.hit
+
+/-- The place of a reference that does not resolve by its target's path alone lies in its root. -/
+theorem settled_inside {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {q : Place} {ks : List Place}
+    (settled : Settled σ st v s A tg (.ref q ks) ty) (other : tg.capture ≠ .plain) :
+    ∃ p parent, v.place tg.root = some p ∧ parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent ∧
+      Inside st tg p parent q := by
+  obtain ⟨p, k, b, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
+  refine ⟨p, parent, hp, hb, ?_⟩
+  rcases way with ⟨plain, _⟩ | ⟨_, _, _, inside⟩ | ⟨_, _, _, g, _, _, _, _, sel, kind⟩
+  · exact absurd plain other
+  · exact inside
+  have stand := stand_of cover hp hr ht hb
+  obtain ⟨y, hy, over⟩ := source_covers sel
+  have above : Inside st tg p parent y.1 := by
+    rcases kind with ⟨_, _, _, rfl, run, _⟩ | ⟨q', _, rfl, _, inside⟩
+    · exact (run.each _ (places_held hy)).2
+    · have same : y.1 = q' := List.mem_singleton.mp (places_held hy)
+      rw [same]
+      exact inside
+  obtain ⟨z, hz, more⟩ := (inside_iff stand).mp above
+  exact (inside_iff stand).mpr ⟨z, hz, covers_through more over⟩
+
+theorem LocalLength.inside {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {q : Place} {ks : List Place}
+    (was : LocalLength σ st v s A tg (.ref q ks) ty) :
+    ∃ p parent, v.place tg.root = some p ∧ parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent ∧
+      Inside st tg p parent q := by
+  obtain ⟨l, _, settled⟩ := was.saved
+  exact settled_inside cover settled (by simp [underLengths])
 
 /-- A call that keeps the number's check, and the tags above its place, keeps the length. -/
 theorem LocalLength.returned (was : LocalLength σ st v s A tg h ty) (now : targetAt σ st v t tg h ty = true)

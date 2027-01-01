@@ -171,6 +171,6 @@ theorem PlacesNamed.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
   rw [HeldReferences.known_in wf wt quiet.adds.nodes hx] at known
   rw [tyOf_cases wf wt quiet.adds.nodes (.inl hx)] at ref
   rw [selected_shared wf wt quiet.adds.nodes keeps took hx] at one
-  exact (n r x now known ref p at_ live t one g held).map fun h => h.quiet wf wt quiet keeps place hx
+  exact (n r x now known ref p at_ live t one g held).map (tyOf_cases wf wt quiet.adds.nodes (.inl hx)) fun h => h.quiet wf wt quiet keeps place hx
 
 end Kernel.DescribeProof.SavedPlaces

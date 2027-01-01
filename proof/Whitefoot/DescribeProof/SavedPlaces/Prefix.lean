@@ -30,19 +30,19 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
     (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (writes : t.writable = true) :
     heldWithin σ S v t (t.capture.source (S.canon ref)) = true := by
   have value : NamedValue S v a (S.canon ref) := by
     rcases available with ⟨valid, held⟩ | mem
     · obtain ⟨_, al, _⟩ := lasts
       exact named.1.held laws wf al valid held
     · exact named.2 _ mem
-  have both := (value known refer t one g content).ordinary ordinary
+  have both := (value known refer t one g content).ordinary writes
   have has : S.has (S.canon ref) = true := by
     obtain ⟨_, hr⟩ := Option.isSome_iff_exists.1 refer
     obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.1 hr
     exact has_of_tyOf ty
-  exact both.2.heldWithin laws wf has both.1 content ordinary
+  exact both.2.heldWithin laws wf has both.1 content (writable_ordinary writes)
 
 /-- Both kinds of edge supply the names at the end of the actual
 prefix. The argument acts precede a call. Only the listed continuation
@@ -140,7 +140,7 @@ theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine Sourc
         ((T.applyAll pre).targetsOf (T.applyAll pre).nodes.length ((T.applyAll pre).canon ref)).filter
           (RefTarget.selected w (evalAll (R.setting src) w (T.applyAll pre))) = [t] →
         contentIn (evalAll (R.setting src) w (T.applyAll pre)) ((T.applyAll pre).canon ref) = some g →
-        t.entriesLength = false →
+        t.writable = true →
         heldWithin (R.setting src) (T.applyAll pre) w t (t.capture.source ((T.applyAll pre).canon ref)) = true := by
   have wf : T.WellFormed = true := by
     cases origin with
