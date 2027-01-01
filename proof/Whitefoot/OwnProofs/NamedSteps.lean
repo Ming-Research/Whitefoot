@@ -301,11 +301,14 @@ theorem emit (y y' : StrandId) (es es' : List EvKind) : Reading g f (m.emit y es
       h.hostDone, h.ends⟩
 
 theorem setObj (o : ObjId) (v : Obj) : Reading g f (m.setObj o v) (n.setObj o v) :=
-  ⟨h.store, h.live, congrArg (List.map fun (i, x) => if i == o then (i, v) else (i, x)) h.objects, h.strands, h.walks,
+  ⟨h.store, h.live,
+    congrArg (fun l : List (ObjId × Obj) => l.map fun (i, x) => if i == o then (i, v) else (i, x)) h.objects,
+    h.strands, h.walks,
     h.origins, h.members, h.ended, h.endedByHost, h.shared, h.hostDone, h.ends⟩
 
 theorem setCounts (o : StrandId) (c : Counts) : Reading g f (m.setCounts o c) (n.setCounts o c) :=
-  ⟨h.store, h.live, h.objects, h.strands, h.walks, congrArg (fun l => (o, c) :: l.filter (·.1 != o)) h.origins,
+  ⟨h.store, h.live, h.objects, h.strands, h.walks,
+    congrArg (fun l : List (StrandId × Counts) => (o, c) :: l.filter (·.1 != o)) h.origins,
     h.members, h.ended, h.endedByHost, h.shared, h.hostDone, h.ends⟩
 
 theorem setStrand (F : StrandMap g k f) (st : Strand P) : Reading g f (m.setStrand st) (n.setStrand (f st)) := by
@@ -620,7 +623,6 @@ theorem Reading.life (h : Reading g f m n) (R : Names g) {o : ObjId} {r : Option
       rename_i w walk
       cases ok
       refine ⟨_, ?_, base⟩
-      rw [walk]
       exact congrArg (fun z => Except.ok (_, [Pending.release ⟨z, []⟩ w])) (R.object ob.kind o).symm
     | some d =>
       rw [life_received d found alive] at ok
@@ -700,7 +702,7 @@ theorem Reading.owed (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
     refine ⟨_, rfl, ?_⟩
     have same := ((h.emit st.id (f st).id (activationEnd m act) (activationEnd n act)).drop R fix).setStrand F
       { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
-    rw [F.completed] at same
+    rw [F.completed st (st.completed || (st.frames.isEmpty && st.pending.isEmpty))] at same
     exact same
 
 #print axioms Reading.owed
@@ -722,16 +724,21 @@ theorem StrandMap.reached (F : StrandMap g k f) (straight : st.redirect = []) (p
     (f st).reached (p.renamed g) = (st.reached p).renamed g := by
   rw [Strand.reached_nil ((F.redirect st).trans straight), Strand.reached_nil straight]
 
+/-- The step leaves the strand with the frames given in both readings. -/
+theorem Reading.setFrames (h : Reading g f m n) (F : StrandMap g k f) {fs : List (Frame P)} {fs' : List (Frame Q)}
+    (stack : k fs = fs') :
+    Reading g f (m.setStrand { st with frames := fs }) (n.setStrand { f st with frames := fs' }) := by
+  have same := h.setStrand F { st with frames := fs }
+  rw [F.frames st fs, stack] at same
+  exact same
+
 theorem Reading.goto (h : Reading g f m n) (F : StrandMap g k f) {next : P} {next' : Q}
     (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs)
     (ok : applyControl env m st a as (.goto next) xs es = .next m' es') :
     ∃ n', applyControl env' n (f st) b bs (.goto next') xs' es = .next n' es' ∧ Reading g f m' n' := by
   simp only [applyControl] at ok ⊢
   cases ok
-  refine ⟨_, rfl, ?_⟩
-  have same := h.setStrand F { st with frames := { a with point := next } :: as }
-  rw [F.frames, stack] at same
-  exact same
+  exact ⟨_, rfl, h.setFrames F stack⟩
 
 theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {entry resume : P}
     {entry' resume' : Q} {args : List (String × Held)} {dests : List Place} (origin : b.origin = a.origin)
@@ -744,27 +751,13 @@ theorem Reading.call (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {
     ∃ n', applyControl env' n (f st) b bs
         (.call entry' (args.map fun x => (x.1, x.2.renamed g)) (dests.map (Place.renamed g)) resume') xs' es =
           .next n' es' ∧ Reading g f m' n' := by
-  have act : ((b.origin, (n.counts b.origin).acts) : ActId) = (a.origin, (m.counts a.origin).acts) := by
-    rw [origin, h.counts]
-  have count : ({ n.counts b.origin with acts := (n.counts b.origin).acts + 1 } : Counts) =
-      { m.counts a.origin with acts := (m.counts a.origin).acts + 1 } := by
-    rw [origin, h.counts]
-  simp only [applyControl] at ok ⊢
+  obtain ⟨point, act, sent, children, o⟩ := b
+  change o = a.origin at origin
+  subst origin
+  simp only [h.counts] at stack
+  simp only [applyControl, h.counts] at ok ⊢
   cases ok
-  refine ⟨_, rfl, ?_⟩
-  have bound := h.bind R fix args
-  rw [← act] at bound
-  have base := (bound.emit st.id (f st).id (bindEvents (b.origin, (n.counts b.origin).acts) args)
-    (bindEvents (b.origin, (n.counts b.origin).acts) (args.map fun x => (x.1, x.2.renamed g)))).setCounts a.origin
-      { m.counts a.origin with acts := (m.counts a.origin).acts + 1 }
-  have same := base.setStrand F { st with frames :=
-    { point := entry, act := (a.origin, (m.counts a.origin).acts), dests, origin := a.origin } ::
-      { a with point := resume } :: as }
-  rw [F.frames, stack, act] at same
-  rw [act, count]
-  rw [act] at same
-  simp only [origin] at same ⊢
-  exact same
+  exact ⟨_, rfl, (((h.bind R fix args).emit st.id (f st).id _ _).setCounts a.origin _).setFrames F stack⟩
 
 private theorem results_renamed : ∀ (ps : List Place) (vs : List Owned),
     (ps.map (Place.renamed g)).zip (vs.map Held.owned) =
@@ -826,10 +819,7 @@ theorem Reading.ret (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {r
   rw [← act] at base
   obtain ⟨n₁, e₁, h₁⟩ := Reading.writes (y' := (f st).id) R base (by rw [act]; exact writes)
   rw [F.writes, e₁]
-  refine ⟨_, rfl, ?_⟩
-  have same := h₁.setStrand F { st with frames := c :: cs }
-  rw [F.frames, stack] at same
-  exact same
+  exact ⟨_, rfl, h₁.setFrames F stack⟩
 
 theorem Reading.creates (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {kind : ObjKind}
     {walk : Owned → List ObjId} {v : Owned} {dest : Place} {next : P} {next' : Q} (straight : st.redirect = [])
@@ -837,20 +827,17 @@ theorem Reading.creates (h : Reading g f m n) (R : Names g) (F : StrandMap g k f
     (ok : applyControl env m st a as (.create kind walk v dest next) xs es = .next m' es') :
     ∃ n', applyControl env' n (f st) b bs (.create kind walk v (dest.renamed g) next') xs' es = .next n' es' ∧
       Reading g f m' n' := by
-  have counts : n.counts b.origin = m.counts a.origin := by rw [origin, h.counts]
-  simp only [applyControl] at ok ⊢
+  obtain ⟨point, act, sent, children, o⟩ := b
+  change o = a.origin at origin
+  subst origin
+  simp only [applyControl, h.counts] at ok ⊢
   split at ok <;> try contradiction
   rename_i m₁ first
   cases ok
   obtain ⟨n₁, e₁, h₁⟩ := h.create (y' := (f st).id) R first
-  have same := (h₁.setCounts a.origin
-    { m.counts a.origin with creations := (m.counts a.origin).creations + 1 }).setStrand F
-      { st with frames := { a with point := next } :: as }
-  rw [F.frames, stack] at same
-  rw [F.writes, F.reached straight, counts]
-  rw [← origin] at e₁ same
+  rw [F.writes, F.reached straight]
   simp only [e₁]
-  exact ⟨_, rfl, same⟩
+  exact ⟨_, rfl, (h₁.setCounts a.origin _).setFrames F stack⟩
 
 theorem Reading.shares (h : Reading g f m n) (R : Names g) (F : StrandMap g k f) {o : ObjId} {dest : Place}
     {next : P} {next' : Q} (straight : st.redirect = [])
@@ -863,11 +850,9 @@ theorem Reading.shares (h : Reading g f m n) (R : Names g) (F : StrandMap g k f)
   rename_i m₁ first
   cases ok
   obtain ⟨n₁, e₁, h₁⟩ := h.share (y' := (f st).id) R first
-  have same := h₁.setStrand F { st with frames := { a with point := next } :: as }
-  rw [F.frames, stack] at same
   rw [F.writes, F.reached straight]
   simp only [e₁]
-  exact ⟨_, rfl, same⟩
+  exact ⟨_, rfl, h₁.setFrames F stack⟩
 
 end Controls
 

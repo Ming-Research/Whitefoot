@@ -163,12 +163,12 @@ def separate : List String := ["w^ apart a^[0]", "a^[0] apart w^"]
 
 -- No state is read at the update of a loop that is a site, so nothing but the
 -- row answers yes there. The header and the launch compare the literal offset
--- with itself. Whether the element kept is still within the length is asked
--- after the call, at the node that ends the temporaries of its statement and
--- not at the update.
+-- with itself. Whether the element kept is within the length is answered only
+-- at the node that forms its reference: the reader answers a question about a
+-- length only where an event of the node asks it.
 #guard (readAt taking [site [0]]).any fun r =>
   between r == [⟨2, true, ["0 <= 0"], [], []⟩, ⟨2, true, ["0 <= 0"], [], []⟩, ⟨loopLaunchPhase, false, [], [], []⟩] &&
-    (rows r).any fun x => x.phase == 1 && x.values.contains "0 < len s@[0, 0, 0]"
+    ((rows r).filter fun x => x.values.contains "0 < len s@[0, 0, 0]").map (·.phase) == [0]
 
 -- The same loop run in order has a state at its update.
 #guard (readAt taking []).any fun r => (rows r).any fun x => x == ⟨3, true, ["0 <= 0"], [], []⟩
