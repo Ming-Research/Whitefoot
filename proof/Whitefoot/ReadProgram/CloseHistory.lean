@@ -3,6 +3,7 @@ module
 public import Whitefoot.ReadProgram.SuppliedHistory
 public import Whitefoot.DescribeProof.SuppliedClose
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
 
 /-! # The close step before a supplied return on the specified history -/
 
@@ -69,3 +70,98 @@ theorem closeTurn {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
 #print axioms closeTurn
 
 end Kernel.SuppliedRunsFor
+
+namespace Kernel.FrameSlot
+open Strands
+
+private theorem closeFacts {m u : Machine SourcePt} {s : StrandId} {hs : List ObjId}
+    {handle dest : Place} {ps : List Pending}
+    (closed : Kernel.close m s hs handle dest = .ok (u, ps)) :
+    ∃ o ob, m.store.get? handle = some (.owned (.handle o)) ∧
+      m.store.put handle none = some u.store ∧ m.obj? o = some ob ∧
+      ob.handles ≠ 0 ∧ ps = if ob.handles - 1 == 0 then
+        [.endOfLife o (if ob.kind == .shared then some dest else none)] else [] := by
+  simp only [Kernel.close] at closed
+  split at closed
+  · rename_i o t _ _ get put
+    have stored : u.store = t := by rw [endHandle_store closed, Machine.emit_store]
+    simp only [endHandle, HeldLive.obj?_emit] at closed
+    split at closed
+    · cases closed
+    rename_i ob hit
+    split at closed
+    · cases closed
+    rename_i nonzero
+    refine ⟨o, ob, get, by rw [stored]; exact put, hit, by simpa using nonzero, ?_⟩
+    dsimp only at closed
+    split at closed
+    · rename_i last
+      cases closed
+      rw [ite_eq_left last]
+    · rename_i more
+      cases closed
+      rw [ite_eq_right more]
+  · cases closed
+  · cases closed
+
+/-- Count handles before the operation and identify the exact queue
+installed by this close. No equality of stores across strands is used. -/
+theorem RowTurn.closeQueue {c : Prelude.LinkedSites} {env : Env} {a b : Machine SourcePt}
+    {s : StrandId} {st z : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {handle dest : Place} {next : SourcePt} {out : Store} {events : List RowEvent}
+    (turn : RowTurn c env a b s st f fs)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) a.store [] =
+      .ok out events (.close handle dest next))
+    (found : b.strand? s = some z) :
+    ∃ o ob, out.get? (st.reached handle) = some (.owned (.handle o)) ∧
+      out.put (st.reached handle) none = some b.store ∧ a.obj? o = some ob ∧
+      ob.handles ≠ 0 ∧ z.pending = if ob.handles - 1 == 0 then
+        [.endOfLife o (if ob.kind == .shared then some (st.reached dest) else none)] else [] := by
+  obtain ⟨look, empty, mode, stack, step, _⟩ := turn
+  obtain ⟨_, _, n, _, control, rfl⟩ := ReplaySteps.rowNextOfWith step look empty mode stack ran
+  obtain ⟨u, ps, closed, stored, strands⟩ := ctlClose_strands control
+  rw [ReplaySteps.stamped_strands] at strands
+  rw [ExitOthers.commit_strand?] at found
+  change strandAt n.strands s = some z at found
+  rw [strands] at found
+  have eq := Option.some.inj (found.symm.trans (strandAt_setL_self (y := st) look rfl))
+  obtain ⟨o, ob, get, put, hit, pos, queue⟩ := closeFacts closed
+  rw [ReplaySteps.stamped_store] at get put
+  rw [SerialMemberShared.stamped_obj] at hit
+  obtain ⟨old, original, rfl⟩ := Option.map_eq_some_iff.mp hit
+  refine ⟨o, old, get, ?_, original, pos, ?_⟩
+  · rw [← stored] at put
+    exact put
+  · rw [eq]
+    change ps ++ st.pending = _
+    rw [empty, List.append_nil]
+    exact queue
+
+/-- A running endpoint has an empty queue. A pending receiver on this
+strand therefore has a real scheduling edge on the given suffix. -/
+theorem ToRow.receiver {c : Prelude.LinkedSites} {env : Env} {s : StrandId}
+    {b m : Machine SourcePt} {past later : List (Machine SourcePt)}
+    {z st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {o : ObjId} {dest : Place} {ps : List Pending}
+    (scan : ToRow c env s f fs m later b past z)
+    (due : z.pending = .endOfLife o (some dest) :: ps)
+    (now : m.strand? s = some st) (empty : st.pending = []) :
+    ∃ x y earlier, (b :: past) <:+ (x :: earlier) ∧ (y :: x :: earlier) <:+ (m :: later) ∧
+      BeforeDispatch c env s z b past x earlier ∧ x.strand? s = some z ∧
+      stepBy c env x s = some y ∧
+      ∃ u pend, endOfLife x z.id o (some dest) = .ok (u, pend) ∧ y.store = u.store := by
+  cases scan with
+  | idle _ look =>
+    rw [Option.some.inj (look.symm.trans now), empty] at due
+    cases due
+  | row _ _ _ turn =>
+    rw [turn.2.1] at due
+    cases due
+  | pending before left right found step _ _ _ _ _ _ =>
+    exact ⟨_, _, _, left, right, before, found, step,
+      DescribeProof.SuppliedClose.receiver_step (c := c) (env := env) found due step⟩
+
+#print axioms RowTurn.closeQueue
+#print axioms ToRow.receiver
+
+end Kernel.FrameSlot
