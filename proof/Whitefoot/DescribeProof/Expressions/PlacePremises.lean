@@ -409,7 +409,7 @@ def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
     init = pre ++ [Act.refPart parent source path partTy] ∧
     act = .slice result len parent mode lo hi resultTy e ∧
     ((S.applyAll pre).holdersOf source ≠ [] ∨
-      (ActsMake pre source ∧ ¬ PendingParent S pre a c inputs source)) ∧
+      ¬ PendingParent S pre a c inputs source) ∧
     HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
     SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
 

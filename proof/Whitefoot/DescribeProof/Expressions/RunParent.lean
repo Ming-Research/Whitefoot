@@ -116,6 +116,17 @@ theorem RunActsOf.parent_cut (given : OperandPremises env start received m prior
     · exact (operands_empty rd fuel).atom _ _ _ parts.upper act right
   exact ⟨cut, empties⟩
 
+theorem parent_through {rd : ActReads σ} {run : RunBorrow} {at1 : PlaceAt} {ty : σ.Ty} {made : RunSource}
+    (source : runSource rd run at1 ty = some made) (parent : made.parent = some ref) :
+    at1.through = some ref := by
+  obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases source
+  rcases ways with ⟨_, _, _, ⟨x, atX, same⟩, _⟩ | ⟨_, other⟩
+  · exact atX.trans (same.symm.trans parent)
+  rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, _, _, x, atX, same⟩
+  · cases none_.symm.trans parent
+  · cases none_.symm.trans parent
+  · exact atX.trans (same.symm.trans parent)
+
 /-- A slice without an intervening refPart divides exactly the
 reference produced by the base. No assumption about the parent's
 contents before the endpoints is required. -/
@@ -134,14 +145,7 @@ theorem SliceRuns.of_parts (given : OperandPremises env start received m prior s
     (parent : made.parent = some ref)
     (slice : form = [.slice name (name ++ " length") ref made.mode lo hi ty (.sub (.name hi) (.name lo))]) :
     ActsMake bs ref ∧ SliceRuns ((st.applyAll bs).applyAll (ls ++ us)) c out ref := by
-  have through : at1.through = some ref := by
-    obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
-    rcases ways with ⟨_, _, _, ⟨x, atX, same⟩, _⟩ | ⟨_, other⟩
-    · exact atX.trans (same.symm.trans parent)
-    rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, _, _, x, atX, same⟩
-    · cases none_.symm.trans parent
-    · cases none_.symm.trans parent
-    · exact atX.trans (same.symm.trans parent)
+  have through := parent_through parts.source parent
   obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
   subst form
   exact ⟨(place_made parts.base).2 ref through, targets.after_operands given cut ends empties⟩
@@ -209,14 +213,7 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
         rw [first]
         apply ActsMake.left
         apply ActsMake.left
-        apply (place_made parts.base).2
-        obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
-        rcases ways with ⟨_, _, _, ⟨x, atX, from_⟩, _⟩ | ⟨_, other⟩
-        · exact atX.trans (from_.symm.trans same.symm)
-        rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, _, _, x, atX, from_⟩
-        · cases same.trans none_
-        · cases same.trans none_
-        · exact atX.trans (from_.symm.trans same.symm)
+        exact (place_made parts.base).2 _ (parent_through parts.source same.symm)
       | part => cases (align (bs ++ ls ++ us) _ tail eq rfl).2
       | below =>
         have regroup : ∀ (ys : List (Act σ)) u v,
@@ -262,6 +259,37 @@ theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
     rw [fresh] at old
     cases old
 
+/-- The reference a place goes through is read from a binding or made by
+an interval. In particular it is never the intermediate projection of a slice. -/
+private theorem through_producer {rd : ActReads σ} {fuel : Nat} {p : Tree} {at1 : PlaceAt}
+    {acts : List (Act σ)} (found : placeActs rd name fuel p = some (acts, at1))
+    (through : at1.through = some ref) :
+    ∃ act ∈ acts, mainName act = some ref ∧ ∀ x y path ty, act ≠ .refPart x y path ty := by
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+    obtain ⟨_, r, _, _, _, ways⟩ := place_cases found
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, _, _, _, rfl, _, goes, _⟩ |
+      ⟨_, _, _, _, _, _, _, _, _, _, _, ran, _, rfl, _, goes, _⟩
+    · cases through.symm.trans none_
+    · exact ⟨_, List.mem_cons_self, goes.symm.trans through, by intro x y path ty bad; cases bad⟩
+    cases fuel with
+    | zero => unfold runActs at ran; cases ran
+    | succ fuel =>
+      obtain ⟨_, _, _, _, _, _, _, _, parts, rfl⟩ := run_cases ran
+      cases parts.forms with
+      | known | part =>
+        exact ⟨_, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self),
+          goes.symm.trans through, by intro x y path ty bad; cases bad⟩
+      | below =>
+        exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)),
+          goes.symm.trans through, by intro x y path ty bad; cases bad⟩
+
+/-- If the slice divides a projection made immediately before it, the
+source of that projection was already named before the endpoints. -/
+def ProjectionMade {σ : StateSetting} (init : List (Act σ)) (parent : String) : Prop :=
+  ∀ pre source path ty, init = pre ++ [.refPart parent source path ty] → ActsMake pre source
+
 /-- Align the cut with the range step of the place, even if later
 subscripts of the place evaluate other slices. Split the taken prefix
 at the base and both endpoints, before asking for the run target. -/
@@ -278,7 +306,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
     (taken : ActsTaken (R.setting src) S init b a held inputs) :
     ∀ result len parent mode lower upper ty extent,
       act = .slice result len parent mode lower upper ty extent →
-      ActsMake init parent ∧ SliceRuns (S.applyAll init) a inputs parent := by
+      ActsMake init parent ∧ ProjectionMade init parent ∧ SliceRuns (S.applyAll init) a inputs parent := by
   intro result len parent mode lower upper ty extent isSlice
   subst act
   have same : result = ref := Option.some.inj main
@@ -311,14 +339,19 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
       | known root path place =>
         have bad := (align (bs ++ ls ++ us) _ tail eq rfl).2
         cases bad
-      | below par baseTy _ _ _ _ =>
+      | below par baseTy _ parentEq _ _ =>
         have regroup : ∀ (ys : List (Act (R.setting src))) u v,
             ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
         rw [regroup (bs ++ ls ++ us)] at eq
         obtain ⟨first, final⟩ := align _ _ tail eq rfl
         cases final
         subst init
-        refine ⟨⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩, ?_⟩
+        refine ⟨⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩, ?_, ?_⟩
+        · intro pre source path ty split
+          obtain ⟨same, last⟩ := List.append_inj' split rfl
+          cases (List.cons.inj last).1
+          rw [← same]
+          exact ((place_made parts.base).2 _ (parent_through parts.source parentEq)).left.left
         rw [State.applyAll_append]
         obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1
         obtain ⟨before, part⟩ := RootTypes.formed_append pre
@@ -332,8 +365,22 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
         rw [List.append_assoc bs ls us] at taken ⊢
         obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
         rw [State.applyAll_append]
+        have projection : ProjectionMade (bs ++ (ls ++ us)) parent := by
+          intro pre x path ty split
+          obtain ⟨producer, member, named, other⟩ := through_producer parts.base (parent_through parts.source source)
+          have inside : producer ∈ bs ++ (ls ++ us) := List.mem_append_left _ member
+          rw [split] at inside
+          rcases List.mem_append.mp inside with h | h
+          · have checked := (RootTypes.formed_append (RootTypes.formed_append formed.1).1).1
+            rw [List.append_assoc bs ls us, split] at checked
+            obtain ⟨before, last⟩ := RootTypes.formed_append checked
+            have known := ActsMake.known prem.laws wf before (n := parent) ⟨producer, h, named⟩
+            have impossible := not_given prem.laws (acts_wellFormed prem.laws wf before) last known
+              _ List.mem_cons_self
+            cases impossible
+          · exact False.elim (other _ _ _ _ (List.mem_singleton.mp h))
         suffices h : ActsMake bs parent ∧ SliceRuns ((S.applyAll bs).applyAll (ls ++ us)) a inputs parent from
-          ⟨h.1.left, h.2⟩
+          ⟨h.1.left, projection, h.2⟩
         refine SliceRuns.of_parts given targets parts rfl borrowed mem origin
           (later := left ++ more) ?_ placed base ends source rfl
         simpa only [List.append_assoc] using edge

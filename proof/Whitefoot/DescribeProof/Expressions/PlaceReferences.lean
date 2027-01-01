@@ -277,7 +277,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       rw [source.canon, source.node] at type
       have resultEq : result = tr := Option.some.inj type
       subst result
-      obtain ⟨makes, runs⟩ := cut.slice_operands given runTargets found main since placed prefixTaken
+      obtain ⟨makes, _, runs⟩ := cut.slice_operands given runTargets found main since placed prefixTaken
         ref len parent mode lo hi tr e rfl
       rw [List.append_assoc] at full
       refine RunOrigins.at_selected one ?_ one
@@ -309,6 +309,9 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         rw [output.canon, output.node] at type
         have resultEq : resultTy = tr := Option.some.inj type
         subst resultTy
+        obtain ⟨_, projection, _⟩ := cut.slice_operands given runTargets found main since placed prefixTaken
+          ref len parent mode lo hi tr e rfl
+        have makes := projection pre source path partTy rfl
         refine RunOrigins.at_selected one ?_ one
         refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
         intro u admitted before back _ target selected
@@ -349,7 +352,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
             produced before value refersPart selected ?_
           intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
           obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
-          rcases available with holders | ⟨makes, resolved⟩
+          rcases available with holders | resolved
           · exact RunOrigins.held prem.laws well ready.plain valid holders places
               sourceValue sourceTy refer picked current
           · have preEvals : Formed.ArgumentActs pre :=
