@@ -373,7 +373,7 @@ theorem Alike.returned {info : CallInfo σ} {a b : ArrivalAt σ} {params : List 
     rw [h.same]
   have reads : ∀ f, CallReadSources σ st info v f = CallReadSources σ st info w f := by
     intro f
-    unfold CallReadSources ReturnSelectionSource
+    unfold CallReadSources ReturnReadSource ReturnSelectionSource
     simp only [h.source]
   unfold CallReturned at back ⊢
   simp only [h.compared, h.selected, h.same, h.rowPlaces, h.callPlaces, shown, reads, h.agrees]

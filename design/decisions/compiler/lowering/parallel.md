@@ -83,7 +83,7 @@ What a split loop may write is recorded on its own instructions where the analys
 - replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
 
 ### decision indexed-reductions-use-private-cells
-A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.
+A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, which touches no element whose private cell is unchanged.
 - rejected: an agent proposed atomic updates of the shared cells; the owner rejected it, because each update pays synchronization and hot-cell contention, and minimum, maximum and wrapping multiplication need compare-and-swap loops (data: `research/investigations/indexed-reductions/DESIGN.md`).
 - rejected: an agent proposed dividing the cells among the workers; the owner rejected it, because every worker then scans every iteration and evaluates its subscript, multiplying that work by the worker count (data: `research/investigations/indexed-reductions/DESIGN.md`).
 

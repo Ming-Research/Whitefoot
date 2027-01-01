@@ -32,15 +32,20 @@ namespace RowReasons
 
 variable {c : SiteCode}
 
-theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+/-- The row at a point of the source goes on at points of the source, or, from
+the header of a counted loop that is a site, at the launch of its range. -/
+theorem plainRow_settles {G : SourcePt → Prop} (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+    (to : ∀ q : SourcePt, q.caller = none → G q)
+    (launch : c.isLoop pt.fn pt.pos = true → ∀ phase range refs,
+      G { fn := pt.fn, pos := pt.pos, phase, caller := some (.launch (some range) refs none) })
     (plain : pt.caller = none)
     (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
         RowStands c.base.params c.base.source f pt s) (act : ActId) :
-    RowEnds (Control.Settled (Bare c)) RowFine (c.plainRow pt act) := by
-  have source : RowEnds (Control.Settled (Bare c)) RowFine
+    RowEnds (Control.Settled G) RowFine (c.plainRow pt act) := by
+  have source : RowEnds (Control.Settled G) RowFine
       (sourceRowOf c.base.params c.base.source posInfo pt act) :=
-    sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain (stands _ _ _) act
+    sourceRowWith_ends (mk := fun q _ => q) texts (fun q _ none => to q none) posInfo plain (stands _ _ _) act
   unfold SiteCode.plainRow
   split
   · exact source
@@ -53,8 +58,8 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
       · refine .read _ _ fun _ => .read _ _ fun _ => ?_
         split
         · split
-          · exact readRefs_ends _ (fun _ => .finish _ (.inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩)) _ _
-          · exact .finish _ (.inl plain)
+          · exact readRefs_ends _ (fun _ => .finish _ (launch loop _ _ _)) _ _
+          · exact .finish _ (to _ plain)
         · exact .outside _ (by decide +kernel)
     · split
       · unfold loopEndRow
@@ -62,11 +67,20 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
         · exact .outside _ (by decide +kernel)
         · refine .read _ _ fun _ => ?_
           split
-          · exact .write _ _ _ (.finish _ (.inl plain))
+          · exact .write _ _ _ (.finish _ (to _ plain))
           · exact .outside _ (by decide +kernel)
       · split
-        · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
+        · exact ends_edge (mk := fun q _ => q) fun q _ none => to q none
         · exact source
+
+theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+    (plain : pt.caller = none)
+    (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
+        RowStands c.base.params c.base.source f pt s) (act : ActId) :
+    RowEnds (Control.Settled (Bare c)) RowFine (c.plainRow pt act) :=
+  plainRow_settles texts (fun _ none => .inl none)
+    (fun loop _ _ _ => .inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩) plain stands act
 
 private theorem memberCallRow_ends {pt : SourcePt} (held : c.callHeld pt.fn pt.pos = true) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (memberCallRow c.base.params c.base.source pt caller) := by

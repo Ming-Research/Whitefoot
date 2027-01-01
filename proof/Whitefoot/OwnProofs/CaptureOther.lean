@@ -121,14 +121,15 @@ theorem Landing.other (account : Account R.toRealized m g.act prior rs v)
     exact same r (StrandLocal.readable_of_accessible (names g mem) r accessible owned)
   have both := Paths.account (R := R) (m := m) (old := v) held free (before.tail step)
     found mem point body state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl,
+    .kept (.inl rfl) (.other before look mem fun s turn eq => other (by rw [turn]; exact eq.symm)), .same _ _⟩
 
 /-- When a previously idle frame can run its row, install the
 ordinary operands of that row. All identities inherited from its
 earlier arrival keep their readings, including at a loop head. -/
 theorem Landing.resume {rest : List (Frame P)} {nextReads : List (Nat × Nat)}
     {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    (kept : Landing R.toRealized m n src g.act v prior rs v prior)
+    (kept : Landing R.toRealized m n src g.act v prior rs v prior) (idle : Idle m n src g.act)
     (free : R.toRealized.MemberFree) (after : Reaches R.code R.env (Machine.start R.code) n)
     (found : n.strand? y.id = some y) (frames : y.frames = g :: rest) (running : y.mode = .run)
     (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a)
@@ -141,7 +142,9 @@ theorem Landing.resume {rest : List (Frame P)} {nextReads : List (Nat × Nat)}
   obtain ⟨frame, operands, updated⟩ := paths.resume (Realized.ins_of_stateAt body state) shape fresh same
   have both := Paths.account (R := R) (m := m) updated free after found member point body state operands frame.update
   have active := running_active (R := R) free after found running frames
-  exact ⟨_, both.1, both.2, fun _ wait => (active wait).elim, .kept⟩
+  exact ⟨_, both.1, both.2, fun _ wait => (active wait).elim,
+    .kept (.inr ⟨y.id, y, g, fn, j, b, nextReads, found, member, rfl, point, body, shape,
+      CaptureFresh.compatible_of_reads fresh same, rfl⟩) idle, CaptureFresh.renew_draws _ _ _ _⟩
 
 open CapturePrefix
 
@@ -185,7 +188,7 @@ theorem Landing.started (d : RowDone C P Ty) {entry p : P} {args : List (String 
   have absent : ∀ t ∈ d.m.strands, ∀ h ∈ t.frames, h.act ≠ (RowControl.child d, 0) :=
     fun _ ht _ hh => Hold.act_ne_started d.reached ht hh _
   refine ⟨next, _, account, ?_, ?_, .entry (f := RowControl.started d entry) absent found ?_
-    rfl given.point given.body⟩
+    rfl given.point given.body, CaptureFresh.renew_draws 0 _ _ _⟩
   · intro s t h look member eq
     have plain := free.stack before look
     rw [speakers_plain plain] at member
@@ -234,10 +237,11 @@ theorem turn_cases {past future : ActId → List (Nat × Nat)} {old : ActId → 
     by_cases empty : future h.act = []
     · apply ordinary h.act (old h.act) (origins h.act)
       rw [empty]
-      exact ⟨⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩
+      exact ⟨⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history, .same _ _⟩
     obtain ⟨⟨rest, frames⟩, run, fresh⟩ := reading t ht h hh empty
     obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live t.id t look h hh
-    obtain ⟨next, land⟩ := Landing.resume (R := R) kept free after found frames run point body state
+    obtain ⟨next, land⟩ := Landing.resume (R := R) kept
+      (.other before look hh fun s turn eq => active (by rw [turn]; exact eq.symm)) free after found frames run point body state
       (shape fn b body) (fresh fn j b point body) (same h.act)
     exact ordinary _ next _ land
   · apply ordinary act (old act) (origins act)

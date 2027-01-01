@@ -40,7 +40,8 @@ An atomic statement counts as a waiting call, and its guard and block contain no
 - rejected: an agent proposed ordering separate handles by the struct fields that contain them; the owner rejected it, because the same two handles can occur in structs in opposite orders.
 
 ### decision an-atomic-statement-names-one-changing-object
-An atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
+An atomic statement names at most one ordinary object and any number of settling states. Outside their declaring module, settling states admit only reads through every binding.
+- rejected: an agent proposed refusing a mutable handle at the statement header; the owner rejected it, because it would also refuse existing reads and require a separate read-only handle.
 - replaced: One object for each statement, cancellations included, was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
 - rejected: an agent proposed any number of read-only shares beside one written object; the overseer rejected it for the owner, because a statement would again read several ordinary objects at once, which the runtime must then always hold, and taking that back is hard.
 - rejected: an agent proposed a readable `fired` on the watch, each read at its own point; the overseer rejected it for the owner, because two reads in one statement may then differ, no fact from the guard holds in the block, and every existing program changes.

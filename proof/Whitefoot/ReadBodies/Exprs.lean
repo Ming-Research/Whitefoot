@@ -58,6 +58,9 @@ structure Inputs (Ty : Type) where
   tc : TypeCells Ty
   types : String → Option (BodyTypes Ty)
   sigs : List (String × Body Ty)
+  /-- Declaring modules of the instantiated function and its target state,
+  keyed by the written ordinal before the target is selected [SHARE-2]. -/
+  atomicModules : String → SPos → Nat → Option (Modules.ModId × Modules.ModId) := fun _ _ _ => none
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false

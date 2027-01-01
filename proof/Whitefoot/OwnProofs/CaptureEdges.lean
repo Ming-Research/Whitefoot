@@ -564,6 +564,7 @@ theorem delivered_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       CapturesCarried d.R.tc rb dest old next store d.f.act ∧
       HeaderLayouts d.R.tc rb dest next store rt d.f.act ∧
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
+      CaptureFresh.Renews d.b j reads old next ∧
       Paths (Arrived d j G entry next) d.R.tc next store rt d.f.act
         (TargetIdentities.renew j store d.f.act G) d.b dest := by
   have compatible := CaptureFresh.compatible_of_reads fresh same
@@ -577,7 +578,8 @@ theorem delivered_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
     obtain ⟨w, hit, _, wit⟩ := pick h mem valid
     exact ⟨w, hit, wit.1⟩
   obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
-  refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem, ?_⟩
+  refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem,
+    ⟨shape, compatible, picked, rfl⟩, ?_⟩
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have state := Realized.ins_of_stateAt d.body landed
   obtain ⟨idx, onEntry⟩ := TargetIdentities.analysis_input state
@@ -650,6 +652,7 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       CapturesCarried d.R.tc rb dest old next d.store d.f.act ∧
       HeaderLayouts d.R.tc rb dest next d.store rt d.f.act ∧
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
+      CaptureFresh.Renews d.b j reads old next ∧
       Paths (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
         (TargetIdentities.renew j d.store d.f.act G) d.b dest := by
   obtain ⟨chosen, pick⟩ := choose_output d choices
@@ -693,6 +696,7 @@ theorem continuation_values {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
             CapturesCarried R.tc (reboundAt b k) dest (R.val m f) next store f.act ∧
             HeaderLayouts R.tc (reboundAt b k) dest next store rt f.act ∧
             (∀ i v, (i, v) ∈ reads → next (.at i) = v) ∧
+            CaptureFresh.Renews b k reads (R.val m f) next ∧
             Paths (Arrived d k G entry next) R.tc next store rt f.act
               (TargetIdentities.renew k store f.act G) b dest := by
   obtain ⟨fn, j, b, node, a, out, site⟩ := SharesKept.at_of reach run res

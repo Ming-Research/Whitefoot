@@ -161,9 +161,10 @@ theorem returnsReference_stops :
 
 /-! ## What the premises on attempts refuse and accept -/
 
-/-- Whether each running frame's row attempts its node's accesses at `m`
-(`RowsAttemptTheirNode`), under the values `val` gives an activation's
-captured symbols, or their own numbers. -/
+/-- Whether each running frame's row attempts its node's accesses at `m` and
+saves the references the node prepares, the two halves of
+`RowsAttemptTheirNode`, under the values `val` gives an activation's captured
+symbols, or their own numbers. -/
 def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fun _ => Sym.own) : Bool :=
   m.strands.all fun st =>
     match st.pending, st.mode, st.frames with
@@ -172,7 +173,9 @@ def attemptsAt (L : Lowered) (m : Machine Pt) (val : ActId → Sym → Nat := fu
       | some (c, a, node) =>
         (Code.rowAt L f.point f.act).attemptsAll st.reach
           (attemptRealizes c L.prog { node := fun p => some p } st.reach st.frames (val f.act) m.store f.act
-            (rowStoreBefore L m st f) a node) m.store []
+            (rowStoreBefore L m st f) a node) m.store [] &&
+          (Code.rowAt L f.point f.act).attemptsAll st.reach
+            (fun row now _ => letI := L.reading; savesPrepared f.act node row now) m.store []
       | none => false
     | _, _, _ => true
 
