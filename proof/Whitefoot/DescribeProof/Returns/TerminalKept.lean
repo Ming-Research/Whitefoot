@@ -632,23 +632,52 @@ theorem stepped_of_goes {T : Type} {tc : TypeCells T} {d : FormalReads} {val : V
       obtain rfl : rest = [] := List.eq_nil_of_length_eq_zero (Nat.succ.inj len)
       exact .nil el
 
+/-- Where there is no value, only the whole of it is observed at a terminal. -/
+theorem observe_vacant {o : ObservationPath} {base : Path} {ty : σ.Ty} {x : ObservedPart}
+    (plain : ∀ m, ObservationStep.measure m ∉ o) (mem : x ∈ observePath σ idx o base ty none false)
+    (terminal : x.support = false) : o = [] := by
+  cases o with
+  | nil => rfl
+  | cons s rest =>
+    exfalso
+    have all : ∀ y ∈ observePath σ idx (s :: rest) base ty none false, y.support = true := by
+      intro y hy
+      cases s with
+      | measure m => exact absurd List.mem_cons_self (plain m)
+      | payload v f =>
+        unfold observePath at hy
+        simp only [Option.bind_none, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hy
+        split at hy <;> rw [List.mem_singleton.1 hy]
+      | field f =>
+        unfold observePath at hy
+        simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hy
+        split at hy <;> rw [List.mem_singleton.1 hy]
+      | group sel =>
+        unfold observePath at hy
+        cases sel <;> simp at hy <;> rw [hy]
+      | _ =>
+        unfold observePath at hy
+        simp at hy
+        rw [hy]
+    rw [all x mem] at terminal
+    cases terminal
+
 /-- A place under one that a row writes in one store is attributed to the row in another,
 where the parameter's offsets are the same, what the later store holds is typed, and the way
 to the place is kept. The whole of what a parameter refers to has no way to keep, and may be
 vacant in the later store. -/
 theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String} {d : FormalReads} {h : Held}
-    {ty : σ.Ty} {p : Place} {v : Owned} {w : Option Owned} (formal' : T.formal? root = some d)
+    {ty : σ.Ty} {p : Place} (formal' : T.formal? root = some d)
     (capture' : b.capture d = some h) (version' : T.rootVer root = some vb) (type' : T.tyOf vb = some ty)
     (frozen : frozenIndex T b.entry (b.inputs d) d = frozenIndex S a.entry (a.inputs d) d)
     (mode : heldRange h = d.mode.isSome)
     (typed : ∀ y ∈ observed T d (b.inputs d) b.entry ty (captureContents b.store h), y.typed = true)
-    (old : captureContents a.store h = some v) (new : captureContents b.store h = w)
     {row : RowRegion} (listed : row ∈ d.writes) (unmeasured : row.measured = false)
     (front : d.mode.isSome = true → FromElements (row.region (frozenIndex S a.entry (a.inputs d) d)))
     (steps : Stepped σ d.mode.isSome ty (row.region (frozenIndex S a.entry (a.inputs d) d)))
-    (kept : ∀ r, placeOf h r = some p → r = [] ∨ ∃ w', w = some w' ∧
-      WayKept σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
-        (row.region (frozenIndex S a.entry (a.inputs d) d)) ty h v w' r)
+    (kept : ∀ r, placeOf h r = some p → r = [] ∨ ∃ v w, captureContents a.store h = some v ∧
+      captureContents b.store h = some w ∧ WayKept σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
+        (row.region (frozenIndex S a.entry (a.inputs d) d)) ty h v w r)
     {ps : List Place} (written : row.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
       (captureContents a.store h) = some ps) (under : ∃ z ∈ ps, z.covers p = true) :
     attributedWrite T b root p true = true := by
@@ -665,7 +694,6 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
   obtain ⟨part, chosen, physical⟩ := Extend.mapM_mem _ mapped z among
   obtain ⟨mem, ends⟩ := List.mem_filter.1 chosen
   have terminal : part.support = false := by simpa using ends
-  rw [old] at mem
   let eval := frozenIndex S a.entry (a.inputs d) d
   have plain := region_unmeasured unmeasured eval
   have each := region_each row eval
@@ -678,8 +706,8 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
     have ends : z.path ++ tail = pp := eq
     rw [here, ← ends]
   obtain ⟨tail, at_⟩ := path
-  have shown : Shows (row.parts σ (fun x => eval (.name x)) ty w (heldRange h)) part := by
-    rcases kept _ at_ with empty | ⟨w, rfl, K⟩
+  have shown : Shows (row.parts σ (fun x => eval (.name x)) ty (captureContents b.store h) (heldRange h)) part := by
+    rcases kept _ at_ with empty | ⟨v, w, old, new, K⟩
     · have nil := (List.append_eq_nil_iff.1 empty).1
       cases range : heldRange h with
       | true =>
@@ -689,12 +717,22 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
         | _ => cases range
       | false =>
         rw [range] at mem
-        obtain ⟨t, path, _, _, whole⟩ := observe_terminal _ (row.region eval) [] ty (some v) plain part mem terminal
-        rw [nil, List.nil_append] at path
-        have region := whole path.symm
-        show Shows (observePath σ (fun x => eval (.name x)) (row.region eval) [] ty w false) part
+        have region : row.region eval = [] := by
+          cases old : captureContents a.store h with
+          | none =>
+            rw [old] at mem
+            exact observe_vacant (o := row.region eval) (base := []) (ty := ty) plain mem terminal
+          | some v =>
+            rw [old] at mem
+            obtain ⟨t, path, _, _, whole⟩ :=
+              observe_terminal _ (row.region eval) [] ty (some v) plain part mem terminal
+            rw [nil, List.nil_append] at path
+            exact whole path.symm
+        show Shows (observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents b.store h) false) part
         rw [region, observe_nil]
         exact ⟨_, List.mem_singleton.2 rfl, rfl, nil.symm⟩
+    rw [old] at mem
+    rw [new]
     cases range : heldRange h with
     | false =>
       rw [range] at mem
@@ -718,22 +756,21 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
           (steps.2 (mode.symm.trans range)) mem terminal
           (by rw [List.nil_append, ← split]; exact List.prefix_append _ _)
   obtain ⟨y, hy, sup, yp⟩ := shown
-  have good : ∀ x ∈ row.parts σ (fun x => eval (.name x)) ty w (heldRange h), x.typed = true := by
+  have good : ∀ x ∈ row.parts σ (fun x => eval (.name x)) ty (captureContents b.store h) (heldRange h), x.typed = true := by
     intro x hx
     refine typed x (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, OwnEntry.region_mem listed _, rfl⟩, ?_⟩)
     show x ∈ observePath σ (fun y => frozenIndex T b.entry (b.inputs d) d (.name y))
       (row.region (frozenIndex T b.entry (b.inputs d) d)) [] ty (captureContents b.store h) d.mode.isSome
-    rw [frozen, new, ← mode]
+    rw [frozen, ← mode]
     exact hx
   obtain ⟨qs, places, all⟩ := row_placed (row := row) (idx := fun x => eval (.name x)) (ty := ty) (h := h)
-    (w := w) fun x hx => ⟨good x hx, unmeasured_backed _ _ _ _ _ plain each x hx, fun ends => by
+    (w := captureContents b.store h) fun x hx => ⟨good x hx, unmeasured_backed _ _ _ _ _ plain each x hx, fun ends => by
       cases h with
       | owned => cases at_
       | ref => rfl
       | range base es ks =>
-        have held : w = some (projectRange b.store es) := new.symm
         have typed := good x hx
-        rw [held] at hx
+        change x ∈ row.parts σ _ ty (some (projectRange b.store es)) true at hx
         obtain ⟨k, t, path, inside⟩ := range_placed (front mode.symm) hx ends typed
         rw [projectRange_count] at inside
         rw [physical_placeOf, path]
@@ -742,7 +779,7 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
         rfl⟩
   refine attributed_of (ty := ty) formal' capture' (by rw [version']; exact type') listed unmeasured (ps := qs) ?_
     ⟨z, all y hy sup z ?_, covers⟩
-  · rw [frozen, new]
+  · rw [frozen]
     exact places
   · rw [physical_placeOf, yp]
     exact physical

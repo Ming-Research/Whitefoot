@@ -128,9 +128,9 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     {base : Place} (here : b.place root = some base) (below : p.root = base.root)
     (typed : (RowEdit.addressTy (R.cells src) c.a1.store rt p).isSome = true)
     (path : WritePath R w src c.made c.g view n o c.a1.store d.parameter p) (around : AroundHeld c.a1.store p)
-    (kept : ∀ ty h', c.a1.capture d = some h' → ∃ x, captureContents c.a1.store h' = some x ∧
+    (kept : ∀ old ty h', c.state.rootVer root = some old → c.state.tyOf old = some ty → c.a1.capture d = some h' →
       ∀ row ∈ d.writes, row.measured = false → ∀ r, placeOf h' r = some p →
-        r = [] ∨ ∃ y, captureContents a2.store h' = some y ∧
+        r = [] ∨ ∃ x y, captureContents c.a1.store h' = some x ∧ captureContents a2.store h' = some y ∧
           WayKept (R.setting src) (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
             (row.region (frozenIndex c.state c.a1.entry (c.a1.inputs d) d)) ty h' x y r) :
     attributedWrite ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p true = true ∧
@@ -167,8 +167,9 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     path.row K on cov0 rooted0 kf.mem kf.formal around
   obtain rfl : c' = h' := Option.some.inj (cap.symm.trans kf.before)
   obtain rfl : ty' = ty := Option.some.inj (hty.symm.trans kf.typeBefore)
-  obtain ⟨x, before, way⟩ := kept ty' c' cap
-  exact attributed_kept (S := c.state) (a := c.a1) formal kf.after version kf.typeAfter kf.frozen mode kf.typed before
-    (by rw [store]) listed unmeasured front steps (way row listed unmeasured) written covered
+  exact attributed_kept (S := c.state) (a := c.a1) formal kf.after version kf.typeAfter kf.frozen mode kf.typed
+    listed unmeasured front steps (by
+      rw [store]
+      exact kept old ty' c' version0 hty cap row listed unmeasured) written covered
 
 end Kernel.DescribeProof.Returns
