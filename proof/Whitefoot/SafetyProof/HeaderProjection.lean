@@ -66,7 +66,7 @@ theorem headerSelection {T : Type} {body : Body T} {runs : String → Option Boo
     exact ⟨.elems base es, rfl, held x ty named _
       (.elems ⟨base.toPlace.renamed g, base.start⟩ (es.map (·.renamed g))) found rfl⟩
 
-private theorem bindingRead {r : StrandReach} {base : ActId} {x : String} {v : Held}
+private theorem headerEndpointAllowed {r : StrandReach} {base : ActId} {x : String} {v : Held}
     (straight : r.redirect = []) (live : base ∈ q.store.acts)
     (get : q.store.get? (Place.binding base x) = some v) :
     (holderRead r (fun _ => base) x).defined q.store r.holding = true := by
@@ -104,14 +104,14 @@ theorem headerEndpoints {T : Type} {tc : TypeCells T} {r u : StrandReach}
   simp only [headerReads, RowAnswers] at answers ⊢
   intro v _ low
   have first := transport i v low
-  have allowed := bindingRead straight live first
+  have allowed := headerEndpointAllowed straight live first
   rw [holderRead, straight] at allowed
   rw [straight] at answers
   obtain ⟨kind, more⟩ := answers _ allowed first
   refine ⟨wordBack kind, ?_⟩
   intro w _ high
   have second := transport top w high
-  have valid := bindingRead straight live second
+  have valid := headerEndpointAllowed straight live second
   rw [holderRead, straight] at valid
   refine ⟨wordBack (more _ valid second).1, ?_⟩
   split

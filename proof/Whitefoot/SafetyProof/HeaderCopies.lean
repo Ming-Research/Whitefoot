@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.SafetyProof.HeaderValues
 public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.SafetyProof.LaunchInputs
@@ -132,6 +133,47 @@ theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machi
   obtain ⟨z, sel⟩ := selected
   exact ⟨act, name, z, whole, read, get, sel⟩
 
+/-- Connect the read on the header edge to the actual indexed member
+on the later launch edge. In particular, the new record includes the
+same range base even when its list of targets is empty. -/
+theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {parent st : Strand SourcePt} {f g : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {lower upper : Place} {home : String → ActId} {names : List String}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt} {after : List RowEvent}
+    {es : Entries} {cs : List Cell} {q entry : SourcePt} {callers : List (Frame SourcePt)}
+    {index : Nat} {args prior rest : List (String × Held)} {x : String} {v : Held}
+    (run : RunTo code env ms j) (earlier : n < j)
+    (lookup : (ms n).strand? st.id = some parent) (stack : parent.frames = f :: fs)
+    (step : stepBy code env (ms n) st.id = some (ms (n+1)))
+    (kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st)
+    (shape : Code.rowAt code f.point f.act = headerReads lower upper home names next leave)
+    (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
+      .ok (ms n).store after (.goto g.point)) (launch : leave ≠ g.point)
+    (saves : ∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside))
+    (running : Launch.Running code env (ms j) st g callers (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (install : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst) :
+    let dest : ActId := (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    ∃ act name z d,
+      parent.reached (Place.binding (home x) x) = Place.binding act name ∧
+      ReadAt code env ms j st g x v n (.binding act name) ∧
+      (ms n).store.root? (.binding act name) = some v ∧ v.sel? = some z ∧
+      (ms (j+1)).store.root? (.binding dest x) = some v ∧
+      (ms j).trace.size ≤ d ∧
+      lastBind (ms (j+1)).trace (.binding dest x) = some (d,z.places,v.support) := by
+  have mem : (x,v) ∈ g.point.refs := by
+    rw [saved]
+    exact List.mem_append.mpr (.inr List.mem_cons_self)
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, reads⟩ :=
+    headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup stack step kept shape ran launch saves
+  obtain ⟨act, name, z, place, read, get, sel⟩ := reads x v mem
+  obtain ⟨installed, d, fresh, born⟩ := orderedInstalled (ms := ms) (j := j)
+    running choice install (run.started (Nat.le_refl j)) member saved last (RowFormedStep.held_parts sel).1
+  exact ⟨act, name, z, d, place, read, get, sel, installed, fresh, born⟩
+
+#print axioms headerInstalled
 #print axioms headerLocations
 #print axioms headerCut
 #print axioms headerToMember
