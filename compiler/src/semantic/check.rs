@@ -92,7 +92,7 @@ use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
-use super::{CheckStop, CheckedProgram, EntrySignatures};
+use super::{CheckStop, CheckedProgram};
 use control::{ControlCounters, ControlScope};
 use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
@@ -846,8 +846,12 @@ struct Checker<'check, 'unit> {
 /// Unsupported language families remain explicit compiler capability results;
 /// only a proved numbered-rule violation becomes [`SemanticOutcome::SourceIssue`].
 /// `scope` says whose verdict the check is.
-///
-/// `receipts` are the proof receipts [MOD-8]: a function whose
+#[must_use]
+pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
+    check_semantics_with(resolved, scope, true, None)
+}
+
+/// [`check_semantics`] with proof receipts [MOD-8]: a function whose
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
@@ -856,56 +860,13 @@ struct Checker<'check, 'unit> {
 /// allocation ceilings, the operand intervals the range judgment reads and
 /// the permission evidence the permission table is judged from. So a check
 /// takes receipts whether the overlap lowering is on or off.
-///
-/// `entries` are functions of the unit that must have the process signature
-/// [PROG-3, MOD-9], which is judged as signature closure ends.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
     scope: VerdictScope,
-    receipts: Option<&dyn receipts::ProofReceipts>,
-    entries: &[crate::EntryRequest<'_>],
+    receipts: &dyn receipts::ProofReceipts,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, receipts, entries)
-}
-
-/// [`check_semantics_with_receipts`] with no receipt and no entry.
-#[cfg(test)]
-#[must_use]
-pub(crate) fn check_semantics(
-    resolved: &ResolvedSyntaxUnit,
-    scope: VerdictScope,
-) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, None, &[])
-}
-
-/// [PROG-3, MOD-9] judges only the signatures of a module's entries, stopping
-/// once signature closure is complete, for a module whose own verdict, which
-/// does not depend on which functions are entries, is already held.
-pub(crate) fn judge_entry_signatures(
-    resolved: &ResolvedSyntaxUnit,
-    scope: VerdictScope,
-    entries: &[crate::EntryRequest<'_>],
-) -> EntrySignatures {
-    let closed = with_checker(
-        resolved,
-        scope,
-        true,
-        None,
-        effect_repairs::RepairMode::Ordinary,
-        |checker| {
-            checker
-                .close_signatures(&CheckContext::default(), entries)
-                .map(|_| ())
-        },
-    );
-    match closed {
-        Ok(()) => EntrySignatures::Fit,
-        Err(CheckStop::Issue(issue)) if issue.rule == SemanticRule::Prog3 => {
-            EntrySignatures::Unfit(issue)
-        }
-        Err(_) => EntrySignatures::Unjudged,
-    }
+    check_semantics_with(resolved, scope, true, Some(receipts))
 }
 
 /// [`check_semantics`] with entailment rejection disabled, so unit tests can
@@ -916,7 +877,7 @@ pub(crate) fn judge_entry_signatures(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, false, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -926,7 +887,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -936,7 +897,7 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 fn check_semantics_with(
@@ -944,7 +905,6 @@ fn check_semantics_with(
     scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
-    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
@@ -952,7 +912,6 @@ fn check_semantics_with(
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
-        entries,
     );
     let result = match result {
         Err(CheckStop::Issue(mut issue))
@@ -974,7 +933,6 @@ fn check_semantics_with(
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
-                entries,
             ) {
                 Err(CheckStop::Issue(repaired)) if repaired.rule == SemanticRule::Eff2 => {
                     Err(CheckStop::Issue(repaired))
@@ -1021,34 +979,7 @@ fn check_semantics_attempt(
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
-    entries: &[crate::EntryRequest<'_>],
 ) -> Result<CheckedProgramData, CheckStop> {
-    with_checker(
-        resolved,
-        scope,
-        reject_entailment,
-        receipts,
-        repair_mode,
-        |checker| {
-            let result = checker.check_program(&CheckContext::default(), entries);
-            let result = checker.analysis.match_diagnostics.finish(result);
-            // A test's recording of type properties reads what this attempt
-            // formed, on a stop as on success.
-            checker.analysis.finish_musttail_checks(result)
-        },
-    )
-}
-
-/// Runs `check` on a fresh checker of the unit, after the judgments that
-/// precede every declaration's.
-fn with_checker<T>(
-    resolved: &ResolvedSyntaxUnit,
-    scope: VerdictScope,
-    reject_entailment: bool,
-    receipts: Option<&dyn receipts::ProofReceipts>,
-    repair_mode: effect_repairs::RepairMode,
-    check: impl FnOnce(&mut Checker<'_, '_>) -> Result<T, CheckStop>,
-) -> Result<T, CheckStop> {
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations, scope);
@@ -1081,7 +1012,12 @@ fn with_checker<T>(
             reject_entailment,
             receipts,
         );
-        check(&mut checker)
+        let result = checker.check_program(&CheckContext::default());
+        let result = checker.analysis.match_diagnostics.finish(result);
+        let result = checker.analysis.finish_musttail_checks(result);
+        // A test's recording of type properties reads what this attempt
+        // formed, on a stop as on success.
+        result
     })
 }
 
@@ -1437,13 +1373,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
     }
 
-    /// The judgments through signature closure [DIAG-4]; gives the unit's
-    /// item declarations.
-    fn close_signatures(
+    fn check_program(
         &mut self,
         check_context: &CheckContext<'_>,
-        entries: &[crate::EntryRequest<'_>],
-    ) -> Result<Vec<NodeId>, CheckStop> {
+    ) -> Result<CheckedProgramData, CheckStop> {
         self.types.declarations.check_documentation_text()?;
         self.check_musttail_positions()?;
         self.check_spawn_positions()?;
@@ -1456,19 +1389,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.complete_nominals(check_context)?;
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
-        for entry in entries {
-            self.types
-                .check_entry_signature(entry.module, entry.name, entry.public)?;
-        }
-        Ok(items)
-    }
-
-    fn check_program(
-        &mut self,
-        check_context: &CheckContext<'_>,
-        entries: &[crate::EntryRequest<'_>],
-    ) -> Result<CheckedProgramData, CheckStop> {
-        let items = self.close_signatures(check_context, entries)?;
         self.collect_type_invariants(check_context)?;
         self.form_generic_invariants(check_context)?;
         self.types.judge_member_contracts()?;
@@ -1662,12 +1582,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.types
             .collect_function_templates(check_context, items)?;
         self.validate_formal_declarations(check_context)?;
-        self.collect_concrete_function_signatures(check_context)?;
-        if self.types.verdict_scope == VerdictScope::Bundle {
-            self.types
-                .check_entry_signature(crate::ModuleId::BUNDLE_ROOT, "main", false)?;
-        }
-        Ok(())
+        self.collect_concrete_function_signatures(check_context)
     }
 
     /// Collects every const declaration with a nominal-free type. Runs before
@@ -3067,121 +2982,6 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok((missing, extra))
     }
-
-    /// Whether a written type names the declaration `name` of `std::process`,
-    /// directly or through an alias.
-    fn names_process_type(&self, node: NodeId, name: &str) -> Result<bool, CheckStop> {
-        let declarations = &self.declarations;
-        let resolved = declarations.resolved;
-        if !declarations.tree.names_nominal(node)? {
-            return Ok(false);
-        }
-        let usage =
-            declarations.use_at(&CheckContext::default(), node, crate::LexicalUseRole::Type)?;
-        let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else {
-            return Ok(false);
-        };
-        let bundle = resolved.syntax().classified_bundle().source_bundle();
-        Ok(resolved.declaration(declaration).is_some_and(|declared| {
-            declared.spelling() == name
-                && declared
-                    .module()
-                    .and_then(|module| bundle.module(module))
-                    .is_some_and(|module| {
-                        module.package() == crate::Package::Standard && module.path() == ["process"]
-                    })
-        }))
-    }
-
-    /// [PROG-3] Look up the declaration before inspecting its instances.
-    /// Even an unused generic function has a declaration.
-    fn check_entry_signature(
-        &self,
-        module: crate::ModuleId,
-        name: &str,
-        public: bool,
-    ) -> Result<(), CheckStop> {
-        let resolved = self.declarations.resolved;
-        let Some(entry) = self.function_templates.iter().find(|entry| {
-            entry.name == name
-                && resolved
-                    .declaration(entry.declaration)
-                    .and_then(crate::DeclarationRecord::module)
-                    == Some(module)
-        }) else {
-            return Ok(());
-        };
-        // A named selection must first resolve to a public nongeneric
-        // function. MOD-9 locates that failure on the graph entry.
-        if public
-            && (!entry.generic_parameters.is_empty()
-                || !resolved
-                    .declaration(entry.declaration)
-                    .is_some_and(crate::DeclarationRecord::is_public))
-        {
-            return Ok(());
-        }
-        let tree = &self.declarations.tree;
-        let written_type = |node: NodeId| -> Result<NodeId, CheckStop> {
-            tree.first_child_with(node, Production::Type)?
-                .ok_or_else(|| CheckStop::from(SemanticCompilerFailure::InvalidCanonicalTree))
-        };
-        let parameters = match tree.first_child_with(entry.node, Production::ParamList)? {
-            Some(list) => tree.children_with(list, Production::Param)?,
-            None => Vec::new(),
-        };
-        let parameters_fit = match parameters.as_slice() {
-            [] => true,
-            [parameter] => {
-                self.declarations.parse_parameter_mode(*parameter)? == CheckedMode::Own
-                    && self.names_process_type(written_type(*parameter)?, "Inputs")?
-            }
-            _ => false,
-        };
-        let results = tree.children_with(entry.node, Production::ResultBinding)?;
-        let result_fits = match results.as_slice() {
-            [result] => {
-                let rtype = tree
-                    .first_child_with(*result, Production::Rtype)?
-                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                self.names_process_type(written_type(rtype)?, "ExitStatus")?
-            }
-            _ => false,
-        };
-        let Some(mechanical_fix) = repairs::entry_signature_repair(
-            entry.generic_parameters.is_empty(),
-            parameters_fit,
-            result_fits,
-        ) else {
-            return Ok(());
-        };
-        let effects = tree
-            .first_child_with(entry.node, Production::Effects)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let start = tree.coordinate(entry.node)?.start().value() as usize;
-        let end = tree.coordinate(effects)?.end().value() as usize;
-        let coordinate = resolved
-            .declaration(entry.declaration)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?
-            .origin()
-            .coordinate();
-        let file = resolved
-            .syntax()
-            .classified_bundle()
-            .source_bundle()
-            .file(coordinate.source())
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let signature = std::str::from_utf8(&file.bytes()[start..end])
-            .map_err(|_| SemanticCompilerFailure::InvalidCanonicalTree)?
-            .to_owned();
-        self.declarations.issue_at(SemanticRule::Prog3, entry.node, coordinate,
-            SemanticIssueKind::InvalidEntrySignature {
-                signature,
-                required_signature: "nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus",
-                mechanical_fix,
-            })
-    }
-
     /// The module whose inventory declares a source nominal; `None` for a
     /// PRE-1 or compiler-owned nominal [MOD-3].
     pub(in crate::semantic::check) fn nominal_module(

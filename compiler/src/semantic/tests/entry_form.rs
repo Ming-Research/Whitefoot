@@ -167,13 +167,13 @@ fn bundle_main_requires_the_process_signature() {
         "fn main() -> result: u64 pure {\n  return 0_u64;\n}\n".to_owned(),
         format!("fn main() -> (a: {status}, b: {status}) pure {{\n  return {zero}, {zero};\n}}\n"),
     ] {
-        with_semantics(source.as_bytes(), |outcome| match outcome {
-            SemanticOutcome::Complete(_) => admitted.push(source.clone()),
-            SemanticOutcome::SourceIssue { issue, .. } => {
-                assert_eq!(issue.rule().id(), "PROG-3", "{source}: {issue:?}");
+        let inputs = [crate::SourceInput::new("entry.wf", source.as_bytes())];
+        match crate::check(&inputs, crate::CompilerLimits::default()) {
+            Ok(()) => admitted.push(source),
+            Err(failure) => {
+                assert_eq!(failure.rule_id(), Some("PROG-3"), "{source}: {failure}");
             }
-            other => panic!("{source}: {other:?}"),
-        });
+        }
     }
     assert!(
         admitted.is_empty(),

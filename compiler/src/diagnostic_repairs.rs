@@ -8,6 +8,30 @@ pub(crate) use reserved_names::{reserved_name_fix, source_word};
 
 use crate::syntax::LayoutDifference;
 
+/// [PROG-3] one change for each part of an entry's signature that does not
+/// fit, and nothing when every part does.
+pub(crate) fn entry_signature_repair(
+    nongeneric: bool,
+    parameters_fit: bool,
+    result_fits: bool,
+) -> Option<String> {
+    let changes = [
+        (nongeneric, "remove the generic parameters"),
+        (
+            parameters_fit,
+            "take no parameters, or one `std::process::Inputs` by value",
+        ),
+        (
+            result_fits,
+            "return exactly one `std::process::ExitStatus`, built with `std::process::exit_status`",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(fits, change)| (!fits).then_some(change))
+    .collect::<Vec<_>>();
+    (!changes.is_empty()).then(|| changes.join("; "))
+}
+
 /// The mark that opens a described value.
 pub(crate) const DESCRIBED_OPEN: char = '\u{2039}';
 /// The mark that closes a described value.

@@ -6,10 +6,10 @@
 use super::{
     BuildCache, CheckOutcome, CompilationFailure, CompilerLimits, EntryRequest, MODULE_VERDICTS,
     ModuleCheck, ResolutionOutcome, Selection, SourceInput, canonical_program, content_digest,
-    decode_outcome, encode_outcome, module_syntax, record_acceptances, resolve,
-    validated_acceptance,
+    decode_outcome, encode_outcome, module_syntax, record_acceptances, resolution_failure,
+    resolve_with_entries, validated_acceptance,
 };
-use crate::semantic::EntrySignatures;
+use crate::ResolutionRule;
 
 /// [MOD-8] a composition holds only while every selected module's own
 /// verdict does. Each module is checked against its dependencies' interfaces
@@ -115,11 +115,11 @@ pub(super) fn misfit(entries: &[EntryRequest<'_>], failure: &CompilationFailure)
 
 /// [PROG-3] judges the signatures of the entries of a module whose own
 /// verdict is held, or reuses the answer recorded for the same records and
-/// entries. It checks no function body. A module without a held verdict has
-/// them judged within its check instead. Signature closure precedes every
-/// judgment of a body [DIAG-4], so this failure comes before a held
-/// rejection of a later stage; a fault of an earlier stage is no answer here
-/// and is left to the held verdict.
+/// entries. It stops with signature closure, before any semantic judgment. A
+/// module without a held verdict has them judged within its check instead.
+/// This failure comes before a held rejection of a later stage [DIAG-4]; a
+/// fault of an earlier stage is no answer here and is left to the held
+/// verdict.
 pub(super) fn judge(
     graph: &crate::ModuleGraph,
     check: &ModuleCheck<'_>,
@@ -143,22 +143,19 @@ pub(super) fn judge(
     }
     let canonical = canonical_program(&check.selected, Some(graph.modules()), limits)?;
     let bundle = canonical.classified_bundle().source_bundle().clone();
-    let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
-        return Ok(());
-    };
-    let scope = crate::VerdictScope::Module(check.target);
-    match crate::semantic::judge_entry_signatures(&resolved, scope, entries) {
-        EntrySignatures::Fit => {
+    match resolve_with_entries(canonical, entries) {
+        ResolutionOutcome::SourceIssue { issue, .. } if issue.rule() == ResolutionRule::Prog3 => {
+            return Err(resolution_failure(&issue, &bundle));
+        }
+        // An earlier rejection is the held verdict's to report.
+        ResolutionOutcome::SourceIssue { .. } | ResolutionOutcome::CompilerFailure { .. } => {}
+        ResolutionOutcome::Complete(_) => {
             if let Some(cache) = cache {
                 record(check, entries, limits, cache);
             }
-            Ok(())
         }
-        EntrySignatures::Unfit(issue) => {
-            Err(CompilationFailure::semantic(&issue, &resolved, &bundle))
-        }
-        EntrySignatures::Unjudged => Ok(()),
     }
+    Ok(())
 }
 
 /// [MOD-9] Every named entry declared in a checked module must fit,

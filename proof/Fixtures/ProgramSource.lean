@@ -561,4 +561,23 @@ def readerVerdict (src : SourceProgram) (name : String) : Modules.Verdict :=
   | .reject r => r.rule == "PROG-3" && r.site.file == ([], "module.wfm")
   | _ => false
 
+/-! A wrong entry beside a second fault [DIAG-4]. `entryGraph "unit"` already
+has one of interface correspondence: the definition of `second` differs. -/
+
+def rejectedBy (src : SourceProgram) (rule : String) : Bool :=
+  match readerVerdict src "first" with
+  | .reject r => r.rule == rule
+  | _ => false
+
+-- A fault of the semantic stage is reported only beside fitting entries.
+def rowFault := "\nfn helper(value: u8) -> result: unit reads(value) {\n  return unit;\n}\n"
+#guard rejectedBy (entryGraph "std::process::ExitStatus" rowFault) "EFF-1"
+#guard rejectedBy (entryGraph "unit" rowFault) "PROG-3"
+
+-- MOD-14 is of the same stage, so the first of the two in the source is reported.
+def hidden := "struct Hidden {\n  value: u8;\n}\n\n"
+def leak := "public fn leak(value: Hidden) -> result: unit"
+#guard rejectedBy (entryGraph "unit" "" (hidden ++ leak ++ " pure doc \"Leaks.\";\n\n")) "MOD-14"
+#guard rejectedBy (entryGraph ("unit pure doc \"Two.\";\n\n" ++ leak) "" hidden) "PROG-3"
+
 end Kernel.ReadProgram.Fixtures

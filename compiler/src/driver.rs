@@ -53,8 +53,8 @@ use crate::{
     EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
     LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
     ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, classify_terminals, finalize, lex, parse, parse_graph,
-    render_canonical, resolve,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
+    parse_graph, render_canonical, resolve_with_entries,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -3580,7 +3580,31 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let canonical = canonical_program(inputs, modules, limits)?;
-    with_canonical_program_using(canonical, scope, receipts, &[], continuation)
+    // A source bundle's `main` is its entry; a module program's entries are
+    // judged with the verdict of the module that declares them.
+    let main = EntryRequest {
+        module: crate::ModuleId::BUNDLE_ROOT,
+        name: "main",
+        public: false,
+        no_heap: false,
+    };
+    let entries = match scope {
+        crate::VerdictScope::Bundle => std::slice::from_ref(&main),
+        crate::VerdictScope::Module(_) | crate::VerdictScope::Composition => &[],
+    };
+    with_canonical_program_using(canonical, scope, receipts, entries, continuation)
+}
+
+/// A rejection of a stage the resolver judges.
+fn resolution_failure(issue: &crate::ResolutionIssue, bundle: &SourceBundle) -> CompilationFailure {
+    CompilationFailure::at_source(
+        CompilationStage::Resolution,
+        issue.rule().id(),
+        issue,
+        bundle,
+        issue.origin().coordinate(),
+        Anchor::Start,
+    )
 }
 
 fn canonical_program(
@@ -3612,17 +3636,10 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let bundle = canonical.classified_bundle().source_bundle().clone();
-    let resolved = match resolve(canonical) {
+    let resolved = match resolve_with_entries(canonical, entries) {
         ResolutionOutcome::Complete(complete) => complete,
         ResolutionOutcome::SourceIssue { issue, .. } => {
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Resolution,
-                issue.rule().id(),
-                &issue,
-                &bundle,
-                issue.origin().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(resolution_failure(&issue, &bundle));
         }
         ResolutionOutcome::CompilerFailure { failure, .. } => {
             return Err(CompilationFailure::new(
@@ -3632,8 +3649,12 @@ where
             ));
         }
     };
-    let outcome =
-        crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries);
+    let outcome = match receipts {
+        Some(receipts) => {
+            crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts)
+        }
+        None => check_semantics(&resolved, scope),
+    };
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,
         SemanticOutcome::SourceIssue { issue, .. } => {
@@ -3645,14 +3666,7 @@ where
             return Err(CompilationFailure::semantic(&issue, &resolved, &bundle));
         }
         SemanticOutcome::ResolutionIssue { issue, .. } => {
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Resolution,
-                issue.rule().id(),
-                &issue,
-                &bundle,
-                issue.origin().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(resolution_failure(&issue, &bundle));
         }
         SemanticOutcome::Unsupported { unsupported, .. } => {
             return Err(CompilationFailure::unsupported(&unsupported, &bundle));

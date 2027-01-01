@@ -18,6 +18,7 @@ use super::{DeclarationKey, ItemHome, ItemKey};
 
 mod admission;
 mod correspondence;
+mod entry;
 mod inventory;
 mod lookup;
 mod prelude;
@@ -269,7 +270,17 @@ impl From<ResolutionCompilerFailure> for BuildStop {
 /// Resolves every active-specification declaration and lexical use in canonical syntax.
 #[must_use]
 pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
-    match build_tables(&syntax) {
+    resolve_with_entries(syntax, &[])
+}
+
+/// [`resolve`] of a unit in which `entries` are functions that must have the
+/// process signature [PROG-3, MOD-9].
+#[must_use]
+pub(crate) fn resolve_with_entries(
+    syntax: CanonicalSyntaxUnit,
+    entries: &[crate::EntryRequest<'_>],
+) -> ResolutionOutcome {
+    match build_tables(&syntax, entries) {
         Ok(tables) => ResolutionOutcome::Complete(ResolvedSyntaxUnit {
             syntax,
             scopes: tables.scopes,
@@ -292,7 +303,10 @@ pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
     }
 }
 
-fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
+fn build_tables(
+    syntax: &CanonicalSyntaxUnit,
+    entries: &[crate::EntryRequest<'_>],
+) -> Result<Tables, BuildStop> {
     let topology = &syntax.finalized.topology;
     let scopes = ScopeBuild::build(topology, syntax.finalized.parsed.classified.source_bundle())?;
     // [DIAG-1] fixes this order: complete unit-wide REL-3 admission precedes
@@ -607,8 +621,10 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &postcondition_entry_uses,
             &lexical_uses,
         )?;
-        // [MOD-6] public signatures close over accessible vocabulary.
-        if let Some(issue) = check_public_closure(
+        // Signature closure [DIAG-4]: public signatures close over accessible
+        // vocabulary [MOD-14] and entries have the process signature [PROG-3].
+        // The first rejection in source order is the stage's.
+        let private_name = check_public_closure(
             topology,
             &scopes,
             classified,
@@ -618,7 +634,21 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
                     .iter()
                     .flat_map(|record| record.provisional_uses.iter()),
             ),
-        )? {
+        )?;
+        let wrong_entry = entry::Entries {
+            syntax,
+            scopes: &scopes,
+            declarations: &declarations,
+            metas: &declaration_metas,
+            index: &declaration_index,
+            uses: &lexical_uses,
+        }
+        .check(entries)?;
+        if let Some(issue) = private_name
+            .into_iter()
+            .chain(wrong_entry)
+            .min_by_key(|issue| EventKey::from_origin(issue.origin()))
+        {
             return Err(BuildStop::Issue(Box::new(issue)));
         }
         // [MOD-7] every paired definition repeats its interface declaration.
