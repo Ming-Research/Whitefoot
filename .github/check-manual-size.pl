@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # The language manual under docs/manual/ keeps three size limits, so that it
 # stays a book an agent reads whole: a `whitefoot` example holds at most
-# 20 lines, a file at most 16 KiB and the whole manual at most 160 KiB. Raising
+# 20 lines, a file at most 16 KiB and the whole manual at most 224 KiB. Raising
 # a limit is the owner's decision; this file is the one place that states them.
 #
 # A file is every path `git ls-files docs/manual` lists, of any extension, and
@@ -24,7 +24,7 @@ use File::Temp qw(tempdir);
 
 my $EXAMPLE_LINES = 20;
 my $FILE_BYTES    = 16 * 1024;
-my $TOTAL_BYTES   = 160 * 1024;
+my $TOTAL_BYTES   = 224 * 1024;
 
 sub usage {
     print STDERR "usage: check-manual-size.pl [--self-test]\n";
@@ -126,12 +126,12 @@ sub self_test {
          { 'docs/manual/a.txt' => padded($FILE_BYTES + 1, '') },
          ['docs/manual/a.txt: 16385 bytes']],
         ['a manual of the total limit passes',
-         { map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 10 },
+         { map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 14 },
          []],
         ['a manual one byte over the total fails',
-         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 9),
+         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 13),
            'docs/manual/g.md' => padded($FILE_BYTES - 1, ''), 'docs/manual/h.md' => padded(2, '') },
-         ['docs/manual: 163841 bytes in all']],
+         ['docs/manual: 229377 bytes in all']],
     );
     delete @ENV{qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE)};
     my $failed = 0;

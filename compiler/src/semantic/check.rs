@@ -846,7 +846,7 @@ struct Checker<'check, 'unit> {
 /// `scope` says whose verdict the check is.
 #[must_use]
 pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, None)
+    check_semantics_with(resolved, scope, true, None, &[])
 }
 
 /// [`check_semantics`] with proof receipts [MOD-8]: a function whose
@@ -862,9 +862,10 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> Se
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
     scope: VerdictScope,
-    receipts: &dyn receipts::ProofReceipts,
+    receipts: Option<&dyn receipts::ProofReceipts>,
+    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, Some(receipts))
+    check_semantics_with(resolved, scope, true, receipts, entries)
 }
 
 /// [`check_semantics`] with entailment rejection disabled, so unit tests can
@@ -875,7 +876,7 @@ pub(crate) fn check_semantics_with_receipts(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None, &[])
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -885,7 +886,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -895,7 +896,7 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
 }
 
 fn check_semantics_with(
@@ -903,6 +904,7 @@ fn check_semantics_with(
     scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
+    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
@@ -910,6 +912,7 @@ fn check_semantics_with(
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
+        entries,
     );
     let result = match result {
         Err(CheckStop::Issue(mut issue))
@@ -931,6 +934,7 @@ fn check_semantics_with(
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
+                entries,
             ) {
                 Err(CheckStop::Issue(repaired)) if repaired.rule == SemanticRule::Eff2 => {
                     Err(CheckStop::Issue(repaired))
@@ -977,6 +981,7 @@ fn check_semantics_attempt(
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
+    entries: &[crate::EntryRequest<'_>],
 ) -> Result<CheckedProgramData, CheckStop> {
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
@@ -1010,7 +1015,7 @@ fn check_semantics_attempt(
             reject_entailment,
             receipts,
         );
-        let result = checker.check_program(&CheckContext::default());
+        let result = checker.check_program(&CheckContext::default(), entries);
         let result = checker.analysis.match_diagnostics.finish(result);
         let result = checker.analysis.finish_musttail_checks(result);
         // A test's recording of type properties reads what this attempt
@@ -1374,6 +1379,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
     fn check_program(
         &mut self,
         check_context: &CheckContext<'_>,
+        entries: &[crate::EntryRequest<'_>],
     ) -> Result<CheckedProgramData, CheckStop> {
         self.types.declarations.check_documentation_text()?;
         self.check_musttail_positions()?;
@@ -1387,6 +1393,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.complete_nominals(check_context)?;
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
+        for entry in entries {
+            self.types
+                .check_entry_signature(entry.module, entry.name, entry.public)?;
+        }
         self.collect_type_invariants(check_context)?;
         self.form_generic_invariants(check_context)?;
         self.types.judge_member_contracts()?;
@@ -1583,7 +1593,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_concrete_function_signatures(check_context)?;
         if self.types.verdict_scope == VerdictScope::Bundle {
             self.types
-                .check_entry_signature(crate::ModuleId::BUNDLE_ROOT, "main")?;
+                .check_entry_signature(crate::ModuleId::BUNDLE_ROOT, "main", false)?;
         }
         Ok(())
     }
@@ -3006,7 +3016,12 @@ impl<'unit> TypeContext<'unit> {
 
     /// [PROG-3] Look up the declaration before inspecting its instances.
     /// Even an unused generic function has a declaration.
-    fn check_entry_signature(&self, module: crate::ModuleId, name: &str) -> Result<(), CheckStop> {
+    fn check_entry_signature(
+        &self,
+        module: crate::ModuleId,
+        name: &str,
+        public: bool,
+    ) -> Result<(), CheckStop> {
         let resolved = self.declarations.resolved;
         let Some(entry) = self.function_templates.iter().find(|entry| {
             entry.name == name
@@ -3017,6 +3032,16 @@ impl<'unit> TypeContext<'unit> {
         }) else {
             return Ok(());
         };
+        // A named selection must first resolve to a public nongeneric
+        // function. MOD-9 locates that failure on the graph entry.
+        if public
+            && (!entry.generic_parameters.is_empty()
+                || !resolved
+                    .declaration(entry.declaration)
+                    .is_some_and(crate::DeclarationRecord::is_public))
+        {
+            return Ok(());
+        }
         if entry.generic_parameters.is_empty()
             && let Some(sig) = self
                 .signatures

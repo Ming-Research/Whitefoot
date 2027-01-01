@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod cache;
 mod diagnostic;
 mod entry_records;
+mod entry_signatures;
+use entry_signatures::{require_module_verdicts, require_selected_verdicts};
 mod module_syntax;
 mod packages;
 mod reads;
@@ -51,8 +53,8 @@ use crate::{
     EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
     LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
     ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
-    parse_graph, render_canonical, resolve,
+    TerminalOutcome, audit_canonical, classify_terminals, finalize, lex, parse, parse_graph,
+    render_canonical, resolve,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -1347,7 +1349,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, cache, prepared) {
+        || match check.run_using(graph, limits, cache, prepared, &[]) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1711,6 +1713,7 @@ impl<'input> ModuleCheck<'input> {
         limits: CompilerLimits,
         cache: Option<&BuildCache>,
         prepared: Option<CanonicalSyntaxUnit>,
+        entries: &[EntryRequest<'_>],
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
             let reads = reads::DeclarationReads::new(resolved);
@@ -1740,6 +1743,7 @@ impl<'input> ModuleCheck<'input> {
             canonical,
             scope,
             cache.map(|cache| cache as &dyn ProofReceipts),
+            entries,
             continuation,
         )
     }
@@ -1996,54 +2000,6 @@ fn validated_acceptance(
         }
     }
     Ok(Some(recorded.pending))
-}
-
-/// [MOD-8] a composition holds only while every selected module's own
-/// verdict does. Each module is checked against its dependencies' interfaces
-/// alone, in row order, reusing an acceptance a cache recorded for exactly
-/// its inputs. DIAG-1 admits syntax across all selected records first; the
-/// first subsequent rejected module's failure is the composition's.
-fn require_module_verdicts(
-    graph: &crate::ModuleGraph,
-    inputs: &[SourceInput<'_>],
-    modules: &[crate::ModuleId],
-    limits: CompilerLimits,
-    cache: Option<&BuildCache>,
-) -> Result<(), CompilationFailure> {
-    let checks = modules
-        .iter()
-        .map(|module| ModuleCheck::new(graph, inputs, *module, false))
-        .collect::<Vec<_>>();
-    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
-    for (check, canonical) in checks.iter().zip(prepared) {
-        if validated_acceptance(graph, inputs, check, limits, cache)?.is_some() {
-            continue;
-        }
-        let reading = content_digest(&check.reading);
-        let recorded = cache
-            .and_then(|cache| cache.load(MODULE_VERDICTS, &check.material))
-            .and_then(|payload| decode_outcome(&payload, &reading));
-        if matches!(recorded, Some(CheckOutcome::Accepted { .. })) {
-            continue;
-        }
-        // A rejection is left to a module check, which records it with its
-        // impact report; a build needs only its first failure.
-        let judged = check.run_using(graph, limits, cache, canonical)?;
-        if let Some(cache) = cache {
-            record_acceptances(graph, inputs, check, &judged, limits, cache);
-            let pending = judged
-                .first()
-                .map(|judged| judged.pending.clone())
-                .unwrap_or_default();
-            // A failed publication costs only a later recomputation.
-            let _ = cache.store(
-                MODULE_VERDICTS,
-                &check.material,
-                &encode_outcome(&CheckOutcome::Accepted { pending }, &reading),
-            );
-        }
-    }
-    Ok(())
 }
 
 /// A composition check's result as a verdict records it: an acceptance, or a
@@ -2325,6 +2281,19 @@ pub fn entry_verdict(
                 .collect::<Vec<_>>();
             let verdicts = crate::in_parallel(&work, |(check, prepared)| {
                 let name = module_name(graph, check.target);
+                if check.target == selection.module {
+                    let canonical = prepared
+                        .lock()
+                        .expect("one owner per prepared module")
+                        .take();
+                    let result =
+                        check.run_using(graph, limits, cache, canonical, &[selection.request()]);
+                    return Ok(CheckVerdict {
+                        subject: name,
+                        outcome: outcome_of(result.map(|_| Vec::new()), &check.selected)?,
+                        reused: false,
+                    });
+                }
                 match known.iter().find(|verdict| verdict.subject == name) {
                     Some(verdict) => Ok(verdict.clone()),
                     None => module_verdict_using(
@@ -2825,7 +2794,7 @@ pub fn check_module_entry(
     let inputs = &with_library_records(graph, inputs);
     let selection = entry_selection(graph, entry)?;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);
-    require_module_verdicts(graph, inputs, &modules, limits, None)?;
+    require_selected_verdicts(graph, inputs, &modules, limits, None, Some(&selection))?;
     with_checked_program(
         &selected,
         Some(graph.modules()),
@@ -2990,7 +2959,7 @@ fn build_module_entry_reporting(
                 }
             }
             entry_records::Comparison::Changed(changed) => {
-                require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+                require_selected_verdicts(graph, inputs, &modules, limits, cache, Some(&selection))?;
                 verdicts_held = true;
                 if let Some(cache) = cache
                     && recorded.table().means_the_same(&changed, &selected, cache)
@@ -3018,7 +2987,7 @@ fn build_module_entry_reporting(
         }
     }
     if !verdicts_held {
-        require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+        require_selected_verdicts(graph, inputs, &modules, limits, cache, Some(&selection))?;
     }
     let reported = compile_selected(
         &selected,
@@ -3595,7 +3564,7 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let canonical = canonical_program(inputs, modules, limits)?;
-    with_canonical_program_using(canonical, scope, receipts, continuation)
+    with_canonical_program_using(canonical, scope, receipts, &[], continuation)
 }
 
 fn canonical_program(
@@ -3620,6 +3589,7 @@ fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
     scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
+    entries: &[EntryRequest<'_>],
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
@@ -3646,12 +3616,7 @@ where
             ));
         }
     };
-    let outcome = match receipts {
-        Some(receipts) => {
-            crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts)
-        }
-        None => check_semantics(&resolved, scope),
-    };
+    let outcome = crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries);
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,
         SemanticOutcome::SourceIssue { issue, .. } => {

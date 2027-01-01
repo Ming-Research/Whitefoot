@@ -774,8 +774,9 @@ fn process_signature_follows_the_graph_and_the_unnamed_selection() {
     ];
     for extra in ["", "\nentry other = pkg::main;\n"] {
         let text = format!("pkg: [std::process];\n\nentry app = pkg::run;\n{extra}");
-        let graph = crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
-            .expect("the graph forms");
+        let graph =
+            crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+                .expect("the graph forms");
         let inputs = module_inputs(&graph, &records);
         for result in [
             super::check_module_program(&graph, &inputs, limits),
@@ -812,77 +813,6 @@ fn process_signature_follows_the_graph_and_the_unnamed_selection() {
             assert!(failure.contains("fn main() -> result: unit pure"));
         }
     }
-}
-
-/// [MOD-9] an entry selects a function its module's own inventory
-/// declares: a PRE-1 function is no entry even when the first registered
-/// module is selected, whose row a prelude function's checked record
-/// shares, and a named entry's rejection is located at its `entry_decl`.
-#[test]
-fn an_entry_selects_its_modules_own_function_and_is_located_when_refused() {
-    let graph = crate::form_module_graph(
-            SourceInput::new(
-                "modules.wfg",
-                b"pkg::a: [std::process];\npkg: [pkg::a, std::process];\n\nentry main = pkg::main;\n\nentry hidden = pkg::a::seven;\n",
-            ),
-            CompilerLimits::default(),
-        )
-        .expect("the graph forms");
-    let records: [(&str, &[u8]); 4] = [
-            (
-                "a/module.wfm",
-                b"public fn value() -> result: u8 pure doc \"Seven.\";\n",
-            ),
-            (
-                "a/a.wf",
-                b"fn value() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn seven() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n",
-            ),
-            ("module.wfm", ROOT_INTERFACE),
-            (
-                "main.wf",
-                b"fn main() -> status: std::process::ExitStatus pure {\n  let code = pkg::a::value();\n  return std::process::exit_status(code: code);\n}\n",
-            ),
-        ];
-    let inputs = module_inputs(&graph, &records);
-    let limits = CompilerLimits::default();
-    super::check_module_entry(&graph, &inputs, super::ModuleEntry::Named("main"), limits)
-        .expect("the named entry composes");
-    super::check_module_entry(
-        &graph,
-        &inputs,
-        super::ModuleEntry::Function {
-            module: "pkg::a",
-            function: "seven",
-        },
-        limits,
-    )
-    .expect("an unnamed entry may select a private function");
-    let prelude = super::check_module_entry(
-        &graph,
-        &inputs,
-        super::ModuleEntry::Function {
-            module: "pkg::a",
-            function: "exit_status",
-        },
-        limits,
-    )
-    .expect_err("a PRE-1 function is no function of pkg::a");
-    assert_eq!(prelude.rule_id(), Some("MOD-9"));
-    let named =
-        super::check_module_entry(&graph, &inputs, super::ModuleEntry::Named("hidden"), limits)
-            .expect_err("a named entry runs a public function");
-    assert_eq!(named.rule_id(), Some("MOD-9"));
-    let location = named.location().expect("a named entry is written");
-    assert_eq!(
-        (location.path(), location.line(), location.column()),
-        ("modules.wfg", 6, 1)
-    );
-    assert!(
-        named
-            .to_string()
-            .starts_with("modules.wfg:6:1: error[MOD-9]: EntryFunctionPrivate\n  source: entry hidden = pkg::a::seven;\n"),
-        "{named}"
-    );
 }
 
 /// [MOD-8] after an interface edit, the impact report lists every
