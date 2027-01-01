@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Functions
 import Fixtures.ProgramSource
 import Whitefoot.Interpreter
 import Whitefoot.ReadProgram.RowInputs
@@ -121,3 +122,62 @@ def stepsIn (src : SourceProgram) : List (List String × Bool × Bool × Bool) :
    (["[", "1_u64"], false, false, false)] then [] else [s!"steps: {stepsIn paged}"])
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures.LengthProbe
+open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
+
+def processBundle (text : String) : SourceProgram :=
+  let dir := (libFile "process" "module.wfm").1
+  let selected := "public opaque nocopy struct ExitStatus {\n}\npublic fn exit_status(code: u8) -> result: ExitStatus pure doc \"Returns the status that reports code when the entry returns it or exit_now ends the execution with it.\";\n"
+  inputOf (.bundle [mainFile]) [[], dir.dropLast, dir]
+    [(mainFile, text), ((dir.dropLast, "modules.wfg"), "pkg::process: [];\n"),
+     (libFile "process" "module.wfm", selected)]
+
+def program (decls : String) (body : List String) : String :=
+  decls ++ "fn main() -> status: std::process::ExitStatus pure {\n" ++ "".intercalate (body.map (· ++ "\n")) ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+def decls : String := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
+  "nocopy struct Slot {\n  lo: u64;\n  hi: u64;\n  k: u64;\n  top: u64;\n  token: Token;\n}\n\n" ++
+  "fn look(at: &u64, token: Token) -> made: u64 reads(at) {\n  return at^ +wrap token.number;\n}\n\n" ++
+  "fn peek(run: &[u64], token: Token) -> made: u64 reads(run) {\n  return run^.len +wrap token.number;\n}\n\n" ++
+  "fn take(x: u64, token: Token) -> made: u64 pure waits {\n  return x +wrap token.number;\n}\n\n"
+
+/-- The call after a `v` of threes and a `Slot` whose fields are the subscripts, and its result. -/
+def text (call : String) : String :=
+  (program decls ["  let v = array_filled::<u64, 3>(value: 3_u64);", "  let t = Token(number: 6_u64, mark: 4_u64);",
+    "  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, top: 2_u64, token: move t);", s!"  let x = {call};",
+    "  let y = x;"]).replace "ExitStatus pure {" "ExitStatus pure waits {"
+
+def savePositions (source : String) : String := Id.run do
+  let [before, call] := source.splitOn "  let x = " | return ""
+  let mut bindings := ""
+  let mut saved := call
+  for (field, localName) in [("lo", "lo"), ("hi", "hi"), ("k", "k"), ("top", "top"), ("token.number", "number")] do
+    let place := "s." ++ field
+    if saved.contains place then
+      bindings := bindings ++ s!"  let {localName} = {place};\n"
+      saved := saved.replace place localName
+  return before ++ bindings ++ "  let x = " ++ saved
+
+
+def positionPrograms : List (String × Nat) := [
+  (text "take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", 0),
+  (text "spawn take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", 1)]
+
+#eval show IO Unit from do
+  for (source, starts) in positionPrograms do
+    unless source.contains "].len" do continue
+    for saved in [false, true] do
+      let original := if saved then savePositions source else source
+      let src := processBundle original
+      let b := builtOf given src
+      let reading := match readCallsChecked b (outerOf b) [] with
+        | .ok _ => "ok"
+        | .error es => reprStr (es.map (·.form))
+      let returned := (original.replace "status: std::process::ExitStatus" "result: u64").replace
+        "return std::process::exit_status(code: 0_u8);" "return y;"
+      let result := Kernel.ReadProgram.Fixtures.runs (bundle returned)
+      IO.println s!"length probe starts={starts} saved={saved} read={reading} result={result}"
+
+end Kernel.ReadProgram.Fixtures.LengthProbe
