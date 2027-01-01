@@ -96,8 +96,15 @@ def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
         (p.name, Term.field (.name p.name) "inner") :: args else args
     | _ => args
   let clause := fun (s : Stated) => readMeasures inv ctx roots ((s.expand b.defines).substMany subst)
+  -- In the three fill contracts the element equality is inactive at
+  -- a copy type without value equality [REL-3]. Keep the size clauses.
+  let inactive := ["array_filled", "box_array_filled", "box_segments_filled"].contains f.name &&
+    params.any (fun p => p.name == "value" && !decideEq inv ctx p.type)
+  let ensures := b.ensures.filter fun e => match e.body with
+    | .range c => !(inactive && c.name == "filled")
+    | _ => true
   return { defines := [], requires := b.requires.map clause,
-           ensures := b.ensures.map fun e => { e with body := clause e.body } }
+           ensures := ensures.map fun e => { e with body := clause e.body } }
 
 /-- The row is independent of the application's type substitution. -/
 def Function.effectRow (f : Function) : Option EffRow :=

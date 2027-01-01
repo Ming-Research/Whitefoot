@@ -51,6 +51,22 @@ private def flagIs (b : Bool) (name : String) :=
 #guard Prelude.preorder.contains ["box_segments_filled", "k"]
 #guard !(Prelude.moduleNames.any (·.1 == "inner"))
 
+-- The filled equality requires value equality at the instance [REL-3].
+-- Length and segment size promises remain active for either element.
+private def fillPosts (op : String) (cs : List CArg) (t : Ty) (count : Nat) : Bool :=
+  (Prelude.specializationOf op [t] cs).any fun s =>
+    s.contract.ensures.length == count && s.fn.boundary.ensures.length == count &&
+      s.contract.ensures.any (fun e => match e.body with
+        | .range c => c.name == "filled"
+        | _ => false) == (t == u8)
+
+#guard fillPosts "array_filled" [.lit 2] (.float 64) 1
+#guard fillPosts "box_array_filled" [] (.float 64) 1
+#guard fillPosts "box_segments_filled" [] (.float 64) 2
+#guard fillPosts "array_filled" [.lit 2] u8 2
+#guard fillPosts "box_array_filled" [] u8 2
+#guard fillPosts "box_segments_filled" [] u8 3
+
 #guard (Prelude.instanceOf "box_segments_filled" [u8]).any fun fn =>
   let b := fn.boundary
   b.supplied && !fn.host && fn.body.isNone &&
