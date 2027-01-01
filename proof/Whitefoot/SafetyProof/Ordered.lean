@@ -435,6 +435,41 @@ structure Initial : Prop where
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 
+/-- Both entry consumers use the same received argument list and typing.
+The saved-copy comparison transfers the empty machine write list to the
+original arguments. Thus no support-only observation has to count as a
+write, and caller-retained objects need no restriction on their kind. -/
+theorem processArrival {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy} {ct : String → R.BodyTy} {ot : Nat → R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (found : (R.bodies i.src)[0]? = some b)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (typed : StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+      ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot) :
+    EntryStackRoots i.start ∧ startWrites b i.start = [] ∧
+    ReceivedArgs (R.cells i.src) (Machine.start i.code).store
+      (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  have member := List.mem_of_getElem? found
+  have plain : ∀ x t, (x, t, BindMode.own) ∈ b.params → machineName x = false := by
+    intro x t param
+    have mem : x ∈ (b.params ++ b.locals).map Prod.fst :=
+      List.mem_map.mpr ⟨_, List.mem_append.mpr (.inl param), rfl⟩
+    have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b member)).2
+    simpa using List.all_eq_true.mp all x
+      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
+  have rows : rowsOnRefParams (R.bodies i.src) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp program).2).1
+  have first := typed
+  rw [found] at first
+  obtain ⟨stack, empty, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
+    (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
+    first shape (modes sig named) received plain rows member
+  have same := entry_writes_eq_start (P := SourcePt) (c := i.code) rows found a.names a.copies
+  exact ⟨stack, same.symm.trans empty, a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩
+
 /-- The two invocation forms need no independent argument, write or stack
 evidence. The caller and object declarations still use one joint typing. -/
 theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
@@ -454,30 +489,18 @@ theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
     (caller : ∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x))
     (objects : ∀ k x, i.start.objects[k]? = some x → d.nodes.object k = some (ot k)) :
     i.Initial d := by
-  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
-  have member := List.mem_of_getElem? found
-  have plain : ∀ x t, (x, t, BindMode.own) ∈ b.params → machineName x = false := by
-    intro x t param
-    have mem : x ∈ (b.params ++ b.locals).map Prod.fst :=
-      List.mem_map.mpr ⟨_, List.mem_append.mpr (.inl param), rfl⟩
-    have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b member)).2
-    simpa using List.all_eq_true.mp all x
-      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
-  have rows : rowsOnRefParams (R.bodies i.src) = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp program).2).1
-  have first := typed
-  rw [found] at first
-  obtain ⟨stack, _, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
-    (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
-    first shape (modes sig named) received plain rows member
+  obtain ⟨stack, empty, args⟩ := processArrival (i := i) (d := d) program names found shape modes typed
   refine ⟨program, names, entry, ⟨domain, ⟨ct, ot, typed, meets, caller, objects⟩, ?_, ?_⟩,
     stack, cells, b, found, nonempty⟩
   · intro other eq
     obtain rfl := Option.some.inj (eq.symm.trans found)
-    exact .inr fun q mem => ⟨a.constants q mem, a.unfrozen q mem⟩
+    left
+    intro sig named q written
+    rw [empty] at written
+    cases written
   · intro other eq
     obtain rfl := Option.some.inj (eq.symm.trans found)
-    exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩
+    exact args
 
 /-- Restrict the two total typing witnesses to the storage actually
 present at invocation. The code points and all other readings are unchanged. -/
