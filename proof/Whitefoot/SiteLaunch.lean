@@ -745,4 +745,46 @@ theorem indexedHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {r
 
 #print axioms indexedHeader
 
+/-- The two saved words must be read through the preheader names.
+Coverage types the lower ordinary root, and formation gives both endpoints
+the same type and excludes an entry version for an absent counter. -/
+theorem rangeFromReads {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
+    {s : SiteState src} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive s a prior v) (derive : SiteState src → Obligation → Bool)
+    {h : HeaderInfo} {n : Counted} (formed : (alone h).formedIn s [] = true)
+    (counter : h.counted = some n) {lo hi : Int}
+    (localLower : ∀ r, s.names.lookup n.lower = some r → s.formal? r = none)
+    (lower : ((s.names.lookup n.lower).bind a.place).bind a.store.get? = some (.owned (.int 64 false lo)))
+    (upper : ((s.names.lookup n.upper).bind a.place).bind a.store.get? = some (.owned (.int 64 false hi)))
+    (unused : s.rootVer n.root = none)
+    (free : ∀ node ∈ (header _ derive s (alone h)).nodes, n.root ∉ node.placeRoots) :
+    CountedRange derive s a h n lo hi := by
+  obtain ⟨rl, ru, vl, vu, ty, ends⟩ :=
+    HeaderBinder.countedOk_of rules.laws formed (b := n) counter
+  rw [ends.nameLower, Option.bind_some] at lower
+  rw [ends.nameUpper, Option.bind_some] at upper
+  obtain ⟨pl, placedL, getL⟩ := Option.bind_eq_some_iff.mp lower
+  obtain ⟨pu, placedU, getU⟩ := Option.bind_eq_some_iff.mp upper
+  obtain ⟨p, atRoot, agrees⟩ := point.measured.covered.2.2.2.1 (rl, vl) (mem_of_lookup _ ends.verLower)
+  have same : p = pl := Option.some.inj (atRoot.symm.trans placedL)
+  subst p
+  change RootAgreement s _ _ _ rl vl pl at agrees
+  rw [RootAgreement, localLower rl ends.nameLower] at agrees
+  have held := agrees.2.1 _ _ getL ends.tyLower
+  have word : ty = (siteStateSetting src).int 64 false :=
+    ChapterInput.int_type (I := siteInput src) (ty := ty) (b := 64) (s := false) (z := lo)
+      (Bool.and_eq_true_iff.mp held).2
+  have typed : s.versionType rl [] = some ((siteStateSetting src).int 64 false) := by
+    apply DescribeProof.RootTypes.rootTyOf_versionType point.measured.wf
+    rw [State.rootTyOf, ends.verLower, Option.bind_some, ends.tyLower, word]
+  refine ⟨formed, counter, ⟨rl, ru, pl, pu, ends.nameLower, ends.nameUpper, typed,
+    placedL, placedU, getL, getU⟩, ?_, free⟩
+  apply Bool.eq_false_iff.mpr
+  intro existsEntry
+  have present := ends.entry existsEntry
+  rw [unused] at present
+  cases present
+
+#print axioms rangeFromReads
+
 end Kernel.MemberEntry
