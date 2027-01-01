@@ -3,6 +3,8 @@ module
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.EdgeBegins
 
 /-! # Window targets before a call
 
@@ -124,5 +126,48 @@ theorem argument_windows {w : Witness R} {permits : HostPermits} {fn : SourceFn}
     (held v given cover) (cuts v given cover) table
 
 #print axioms argument_windows
+
+theorem viewedValuesProbe {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (view : Machine SourcePt → Machine SourcePt) (rules : MeasureRules R src)
+    (sound : DerivesSound (R.setting src) (R.derives src))
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (each : ∀ u ys, (u :: ys) <:+ m :: xs → ViewedEdges R src track view u ys)
+    (walk : R.Walked src s id (view m :: xs.map view) p a prior)
+    (steps : TraceCases R src s id p.fn row known used (view m :: xs.map view)) :
+    ValuesAt row (fun _ => False) (R.symbolic src) (R.derives src) p a prior := by
+  obtain ⟨L, over, selected⟩ := passages walk
+  have code := rules.code sound
+  have all := steps.overLocal rules.laws code.wellFormed rules.reads code.formed over
+  refine (all ?_ (List.suffix_refl _) rfl _ over.newest).values _ (fun _ _ h => False.elim h)
+  intro x mem _
+  obtain ⟨_, path⟩ := EdgeFacts.pathOn view rules ex none_ each (selected x mem)
+  obtain ⟨st, v, record⟩ := path.record code
+  exact ⟨st, v, record.lookup, record.measured.input, record.measured.covered⟩
+
+theorem argumentSupportProbe {fn : SourceFn} {body : Body R.BodyTy}
+    {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} {known : List (String × FormalReads)}
+    (rules : MeasureRules R src) (call : ArgumentsAt R src m xs s g q before info after st inputs a1 args)
+    (hg : fn ∈ (R.source src).fns) (name : (SPt.of g.point).fn = fn.name)
+    (startRow : RowStart known body g.readAct st (R.reading src m xs s g))
+    (along : ∀ pre post, before = pre ++ post →
+      (st.applyAll pre).known = known ∧ RowsSelected (R.setting src) (st.applyAll pre) body.row) :
+    ActsSupport body.row g.readAct st before (R.reading src m xs s g) inputs := by
+  obtain ⟨listed, formed, _⟩ := call_transfer rules.accepts rules.reads call.into call.state
+  have operands := WaysKept.call_operands rules.reads call.into
+  refine startRow.support rules.laws formed along ?_
+  intro pre action post eq writes c d out taken x batch given fresh cover one
+  subst before
+  have mem : action ∈ pre ++ action :: post := List.mem_append_right _ List.mem_cons_self
+  have names := listed_names rules.accepts rules.reads rules.laws hg name listed action mem
+  cases action with
+  | write root path wk ver =>
+    exact ⟨names.2, write_beside rules.accepts rules.reads rules.laws hg name listed names.1⟩
+  | through ref path wk ver => cases operands _ mem
+  | _ => cases writes
+
+#print axioms viewedValuesProbe
+#print axioms argumentSupportProbe
 
 end Kernel.StateProof
