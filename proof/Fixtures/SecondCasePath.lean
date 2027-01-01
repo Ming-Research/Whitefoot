@@ -13,8 +13,8 @@ the store of the machine it reaches; nothing here asks whether a state covers
 an arrival or whether an answer is true. `moveTrails_good` says that each trail
 is then a path of such edges.
 
-A returning row stands after the exit of its scopes, where the source has no
-point. A trail waits there at the point before the exit.
+A returning row stands after the exit of its scopes, and `secondCasePointOf`
+gives it the point before the exit. A trail waits there.
 -/
 
 namespace SecondCaseRuns.LoweredWalk
@@ -51,8 +51,17 @@ def route (from_ : SPt) : Nat → SPt → List SPt
         if (SymCode.nextInputs secondCaseSym q).any fun x => decide (x.1 = from_) then [q] else route from_ n e ++ [q]
       | _ => [q]
 
-/-- The acts of an edge leave the history the machine it reaches has. -/
-def historyAt {P : Type} (m : Machine P) : StatementInstances.HistoryOf T := fun _ _ _ _ => ValidityDigest.ofTrace m.trace
+/-- What the consumption of a place leaves valid [REF-2]. -/
+def consumedAt (p : Place) (d : ValidityDigest) : ValidityDigest :=
+  d.filterMap (ValidityDigest.leave (ValidityDigest.ends (.consume p)))
+
+/-- The acts of an edge leave the history the machine it reaches has. A release
+of several roots consumes one after another, and each leaves what it does not
+end. -/
+def historyAt {P : Type} (m : Machine P) : StatementInstances.HistoryOf T := fun act p _ before =>
+  match act, p with
+  | .write _ _ .consumed _, some p => consumedAt p before
+  | _, _ => ValidityDigest.ofTrace m.trace
 
 /-- One edge, at the machine `m` it reaches, with what a call there returned. -/
 def edgeTo {P : Type} (later : SValuation) (body : Body String) (act : ActId) (m : Machine P) (result : Option Owned) (z : Stand T)

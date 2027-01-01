@@ -173,7 +173,7 @@ section Edges
 variable {α : Type} (history : HistoryOf σ) (later : SValuation) (c : SrcCode σ)
   (derive : State σ → Obligation → Bool) (body : Body α) (id : ActId)
 
-/-- The acts of an edge from the state `st`, with what their one write needs. -/
+/-- The acts of an edge from the state `st`, with what their writes need. -/
 def actsFrom (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) :
     Option (ArrivalAt σ × SValuation) :=
   if acts.all rooted && supportB history later body id st acts a v then pinActs history later st acts a v else none

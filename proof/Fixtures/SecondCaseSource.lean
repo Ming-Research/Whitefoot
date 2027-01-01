@@ -403,8 +403,10 @@ machine before it, whose row gives what a call returned. -/
 def after (at_ : Moment → Moment → Bool) (store before : ActId → Store → Store) : Option Bool := do
   let all := momentsFrom 88 firstMoment
   let (k, next) ← (all.zip (all.drop 1)).find? fun x => at_ x.1 x.2
-  let (_, f) ← (readyOf k.current).head?
-  let prev := { k.current with store := before f.act k.current.store }
+  let (_, f) ← (readyOf next.current).head?
+  let prev := match (readyOf k.current).head? with
+    | some (_, g) => { k.current with store := before g.act k.current.store }
+    | none => k.current
   return (nextMoment { k with current := prev } { next.current with store := store f.act next.current.store }).ok
 
 def same (_ : ActId) (s : Store) : Store := s
