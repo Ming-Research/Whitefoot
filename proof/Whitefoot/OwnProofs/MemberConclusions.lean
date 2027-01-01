@@ -93,7 +93,7 @@ theorem Ordered.premises (h : Ordered R sizes last)
 theorem ordered_of_premises (given : RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) :
     ∃ sizes, Ordered R sizes m := by
   obtain ⟨real, _, ⟨reach, limit⟩, _⟩ := given
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
   exact ⟨sizes, ordered_of_read path limit (relation_parts real).1 (relation_parts real).2.1⟩
 
 /-- A frame that runs a node there is one the run executes. -/
@@ -121,8 +121,8 @@ theorem stopped {why : String} {group : StopGroup}
   obtain ⟨step, owned, site, here, same⟩ := stuck
   obtain ⟨live, st, found, _, _⟩ := Stops.stuck_at step
   obtain rfl : st.id = s := by simpa using List.find?_some found
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
-  have path := cleared (.refl _) path live found
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
+  have path := cleared (.refl _) path limit live found
   have h := ordered_of_read path limit (relation_parts real).1 (relation_parts real).2.1
   have over := h.premises given
   have both := h.stops (fun _ zero member => h.member_quiet over zero member) found (by simp) step
@@ -341,7 +341,7 @@ theorem stateContentsFit_of_realizes
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     StateContentsFit R := by
   rintro m ⟨reach, limit⟩
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
   have h : Ordered R sizes m :=
     ordered_of_read path limit (relation_parts real).1 fun u _ => (relation_parts real).2.1 u trivial
   have localReal := real.mono (on' := UpTo R.code R.env m) (over' := Crossed R.code R.env m)
@@ -387,7 +387,7 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
   have made : ∀ {u : Machine P} {sizes : Extra}, NoneTaken u →
       StepPath (Timed R.code R.env sizes) (Machine.start R.code) u → Ordered R sizes u := fun limit path =>
     ordered_of_read path limit (relation_parts real).1 fun u _ => (relation_parts real).2.1 u trivial
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
   obtain ⟨_, agreed, counted⟩ :=
     reached_view (made limit path) real holds constants keeps bare exits starts waiting contents rows plain
   refine ⟨agreed.agree.1, fun u start finish => ?_, fun o ob look alive => ?_⟩

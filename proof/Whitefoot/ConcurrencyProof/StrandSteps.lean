@@ -176,6 +176,38 @@ theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Stran
   obtain ⟨t', found, le, _⟩ := stepTaken (steady reach) step get kept
   exact ⟨t', found, le⟩
 
+/-- On an ordered prefix, a retry cannot remove any strand. A removed
+strand would itself witness overlap, even after its launch key is gone. -/
+theorem orderedCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) (limit : NoneTaken v) :
+    ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps := by
+  apply stepCount reach step get
+  intro other missing
+  have keep {w : Machine P} (rel : RecordChanges u w src.concerns) : w.strand? x = some t := by
+    by_cases eq : w.strand? x = u.strand? x
+    · exact eq.trans get
+    have absent := (rel.1 x other eq).1
+    rw [get] at absent
+    contradiction
+  rcases frameRecords _ _ c env u v src reach step with rel |
+    ⟨w, _, st, g, rel, _, _, _, hid, _, _, _, _, rfl⟩
+  · rw [keep rel] at missing
+    contradiction
+  have found := keep rel
+  have empty : w.strands.any (fun z => g.child z.id) = false :=
+    (Bool.or_eq_false_iff.mp limit.1).2
+  have outside : g.child x = false := by
+    apply Bool.eq_false_iff.mpr
+    intro hit
+    have yes : w.strands.any (fun z => g.child z.id) = true :=
+      List.any_eq_true.mpr ⟨t, List.mem_of_find?_eq_some found, by rwa [StepWalk.found_id found]⟩
+    exact Bool.false_ne_true (empty.symm.trans yes)
+  have ne : x ≠ st.id := by rwa [hid]
+  rw [FrameStep.strand?_setStrand_other _ ne, StepWalk.strand_retire, outside,
+    ite_eq_right (by decide : ¬ false = true), found] at missing
+  contradiction
+
 /-- A completed member may disappear. Its last count remains available
 at the preceding cut and contributes to the total after retirement. -/
 theorem countOrRetired {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}

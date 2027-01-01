@@ -559,7 +559,7 @@ theorem Progress.retire (h : Progress a m) (g : GuardAttempt P) : Progress a (g.
   refine ⟨h.trace, ?_, h.keeps, ?_, h.ended⟩
   · intro clean
     have flags : (m.retiredOverlap || m.members.any (fun x => g.child x.1 && x.2.taken)) = false :=
-      clean.1
+      (Bool.or_eq_false_iff.mp clean.1).1
     simp only [Bool.or_eq_false_iff] at flags
     refine h.ordered ⟨flags.1, ?_⟩
     intro x hx

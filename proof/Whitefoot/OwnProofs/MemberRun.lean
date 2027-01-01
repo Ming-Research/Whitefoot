@@ -52,7 +52,7 @@ theorem in_order {last : Machine P} (reach : Reaches R.code R.env (Machine.start
     (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u) :
     ∃ sizes, StepPath (Timed R.code R.env sizes) (Machine.start R.code) last ∧
       (inOrder R sizes last).At (project (ofExtra sizes) R.nodeOf last) := by
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
   exact ⟨sizes, path, (group_simulation R sizes limit entry rows points).atLast path limit rows⟩
 
 end Kernel.InOrder

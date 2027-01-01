@@ -118,6 +118,11 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   -- records disappear, never on publication or on the ordered path.
   let retired := if taken && result.shared == returning.shared then 8 else 0
   guard (result.retiredTaken == returning.retiredTaken + retired)
+  guard (result.retiredOverlap == (returning.retiredOverlap || retired != 0))
+  -- Isolate the evidence from the actual retiring strands.
+  if taken && result.shared == returning.shared then
+    let noKeys ← stepBy c env { returning with members := [], retiredOverlap := false } []
+    guard (noKeys.retiredOverlap && noKeys.retiredTaken == result.retiredTaken)
   -- Seed both kinds of private recipient at the last return. Reusing
   -- the caller's next ordinal or a member id must not reuse its changes.
   if result.shared == returning.shared then

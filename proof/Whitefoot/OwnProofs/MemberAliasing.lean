@@ -275,7 +275,7 @@ theorem callAliasing : CallAliasing := by
     store evs ctl res a ha hw ho
   obtain ⟨given, _, at_⟩ := id runs
   obtain ⟨real, _, ⟨_, limit⟩, _⟩ := id given
-  obtain ⟨sizes, start, timed, duration⟩ := timed_call run₀.1 (src := .strand s) step path
+  obtain ⟨sizes, start, timed, duration⟩ := timed_call run₀.1 (src := .strand s) step path limit
   have after := start.tail timed
   have h : Ordered R sizes m := ordered_of_read (append_path after (above_path duration)) limit
     (relation_parts real).1 (relation_parts real).2.1
