@@ -274,16 +274,19 @@ which the two differ. -/
 A length that took `a[1]` from view is a change `WaysKept.LengthChange` admits
 only where the element was consumed since the reference was bound. -/
 
+/-- The caller's binding, which holds a reference to the element. -/
+def way : Root := .binding ([], 0) "way"
+
 /-- A history whose second event takes the element out of the slot. -/
 def removed : History :=
   let took : Event := { strand := [], kind := .access { kind := .consume, place := slot 2 }, origin := [] }
   #[took, took]
 
-theorem length_followed : WaysKept.LengthChange (windows [element]) removed 0 (slot 2) window
+theorem length_followed : WaysKept.LengthChange (windows [element]) removed 0 way (.ref (slot 2)) (slot 2) window
     (projV [2, 3, 9]) (projV [1, 3, 9]) 1 :=
   .inr ⟨2, 1, rfl, rfl, by decide, fun _ => ⟨1, _, by decide, rfl, rfl⟩⟩
 
-theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 (slot 2) window
+theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 way (.ref (slot 2)) (slot 2) window
     (projV [2, 3, 9]) (projV [1, 3, 9]) 1 := by
   rintro (same | ⟨_, n, _, after, _, lost⟩)
   · have eq : (some 2 : Option Int) = some 1 :=

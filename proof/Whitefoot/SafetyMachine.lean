@@ -676,7 +676,7 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
                     · cases hs
                     · rename_i store evs ctl hx
                       have start : ((({ m with store } : Machine P).emit st.id
-                          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).ended = none := by
+                          ((rowStamp c m store st f callers ctl).kinds evs)).noteClaims (RowEvent.accesses evs)).ended = none := by
                         exact (Machine.ended_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans hm
                       have id : st.id = s := by
                         have := List.find?_some hst

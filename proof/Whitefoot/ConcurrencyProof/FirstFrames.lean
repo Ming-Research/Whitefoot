@@ -488,10 +488,12 @@ private theorem own (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.s
         split at h
         · cases h
         · rename_i store evs ctl row
-          have strands := FrameSample.afterRow_strands m st.id store evs
-          have members := FrameSample.afterRow_members m st.id store evs
-          have counts := FrameSample.afterRow_counts m st.id store evs
-          have h : applyControl env (FrameSample.afterRow m st.id store evs) _ f callers ctl _ _ = .next n e := h
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
+          have strands := ReplaySteps.stamped_strands m st.id store evs stamp
+          have members : (m.afterStampedRow st.id store evs stamp).members = m.members := by
+            rw [Machine.afterStampedRow_eq]
+            exact Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))
+          have counts := ReplaySteps.stamped_counts m st.id store evs stamp
           have stays : FirstOf m.members f → ctl.StaysFirst G := fun first =>
             own_execRow_finishes _ (rows.stays _ _ (hst.frames f (by rw [eq]; exact List.mem_cons_self) first)) row
           have numbered : ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ i, g.act.1 = f.origin ++ [i] →

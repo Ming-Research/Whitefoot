@@ -1420,11 +1420,11 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             fun g hg => hshape.children g (by rw [hfr]; exact List.mem_cons_of_mem _ hg)
           rw [hex] at hjn
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
                 ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
           rcases running_cases hreal hrun with ⟨fn, j, hfn, hrz⟩ | library
           rotate_left

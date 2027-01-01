@@ -26,7 +26,7 @@ theorem returnsKeepStore : ReturnsKeepStore := by
     inputs a1 args at_ given
   have earlierSo := soFar_before so row.before
   obtain ⟨n, later, under, k, rs, atEnd, _, ends, running, source⟩ :=
-    returned_edits h covered free so ready arrived row at_ given
+    returned_edits h free so ready arrived row at_ given
   let b : BodyReturn R src m prior :=
     { s, f, made, earlier, g, strand, store, events, entry, passed, dests, resume, q, before, info, after, st, inputs,
       a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running }
@@ -34,11 +34,11 @@ theorem returnsKeepStore : ReturnsKeepStore := by
     references R w permits src env start received h free m prior so b
   have places := named frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
-  have parts := resolve frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
+  have parts := resolve.1 frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
   have alike := shownPartsAlike frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
-  have words := lengths frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
+  have words := lengths.1 frames reach led rowsPass argsApart entered writes covered formed typed others rows ways
     references R w permits src env start received h free m prior so b
   obtain ⟨a2, kept⟩ := body_kept h rowsPass covered formed typed others rows ways references free so
     (rowsPass covered formed typed others rows R w permits src env start received h free made earlier earlierSo)

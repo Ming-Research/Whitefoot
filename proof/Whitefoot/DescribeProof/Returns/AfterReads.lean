@@ -151,7 +151,7 @@ theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   apply Nat.le_of_not_gt
   intro inside
   let slots := slotPlaces (o.tc.subscript t) w head cap
-  let clipped := Sel.elems w.run (slots (offsets (val lo) (min (val hi) n)))
+  let clipped := Sel.elems (w.run.advance (val lo)) (slots (offsets (val lo) (min (val hi) n)))
   let filled := Sel.elems w.run (slots (offsets 0 n))
   have visible : (⟨.refParam x, xs ++ [.range t lo hi]⟩ : RPlace T).Present o.tc val s act clipped := by
     refine .inr ⟨xs, t, lo, hi, .one w, rfl, left, ?_⟩

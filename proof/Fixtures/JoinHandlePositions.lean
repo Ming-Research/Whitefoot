@@ -356,19 +356,19 @@ def sameStrand (s t : Strand Pt) : Bool :=
     s.completed == t.completed && s.member == t.member && s.starter == t.starter &&
     s.redirect.isEmpty && t.redirect.isEmpty && s.within == t.within && s.withinReadOnly == t.withinReadOnly &&
     s.resultTo == t.resultTo && s.result == t.result && s.resultRelease.isNone &&
-    t.resultRelease.isNone && s.steps == t.steps
+    t.resultRelease.isNone && s.steps == t.steps && s.windows == t.windows
 
 theorem eq_of_sameStrand {s t : Strand Pt} (h : sameStrand s t = true) : s = t := by
   obtain ⟨id, frames, mode, pending, holding, readOnly, completed, member, starter, redirect,
-    within, withinReadOnly, resultTo, result, resultRelease, steps⟩ := s
+    within, withinReadOnly, resultTo, result, resultRelease, steps, windows⟩ := s
   obtain ⟨id', frames', mode', pending', holding', readOnly', completed', member', starter',
-    redirect', within', withinReadOnly', resultTo', result', resultRelease', steps'⟩ := t
+    redirect', within', withinReadOnly', resultTo', result', resultRelease', steps', windows'⟩ := t
   simp only [sameStrand, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
-    hred'⟩, hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
+    hred'⟩, hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩, hwin⟩ := h
   have e := mode_eq hm
-  subst hid hfr e hp hp' hh hr hc hmem hs hred hred' hw hwr hrt hres hrr hrr' hst
+  subst hid hfr e hp hp' hh hr hc hmem hs hred hred' hw hwr hrt hres hrr hrr' hst hwin
   rfl
 
 /-- The fields `MemberControl` compares, both strands running with nothing owed. -/

@@ -426,7 +426,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
             subst e
             rw [slot_at he.toWindowAlike] at hr
             have cut : (Sel.one p).rangeBelow tc st b (val l) (val h) =
-                some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
+                some (.elems (p.run.advance (val l)) (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
               simp only [Sel.rangeBelow, hdesc, Option.bind_some, plain, le plain, Bool.not_false, Bool.true_and,
                 decide_true, ↓reduceIte]
             obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) (j := i)
@@ -461,7 +461,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
           show ((Sel.one p).lenShaped tc st b && decide (0 < tc.pageSize b)) = true
           rw [shaped_of plain hdesc (le plain), decide_eq_true size]
           rfl
-        have sel : selStep tc val st (.one p) (.page b s) = some (.elems p.run (slotPlaces (tc.subscript b) p d c
+        have sel : selStep tc val st (.one p) (.page b s) = some (.elems (p.run.advance (val s * tc.pageSize b)) (slotPlaces (tc.subscript b) p d c
             (offsets (val s * tc.pageSize b) (min ((val s + 1) * tc.pageSize b) n)))) := by
           simp only [selStep, hdesc, Option.map_some]
         rw [slot_at he.toWindowAlike] at hr
@@ -500,7 +500,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
             simp only [Sel.stepShaped, got, hdesc, runs, ext, Option.any_some, Bool.true_and]
             exact decide_eq_true ⟨ord, top⟩
           have sel : selStep tc val st (.one p) (.segment b s) =
-              some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets lo hi))) := by
+              some (.elems (p.run.advance lo) (slotPlaces (tc.subscript b) p d c (offsets lo hi))) := by
             simp only [selStep, got, hdesc, ext, Option.map_some]
           rw [slot_at he.toWindowAlike] at hr
           obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
@@ -634,7 +634,7 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             omega
           obtain ⟨r, hr⟩ := observe_prefix idx o _ _ _ x hx
           have cut : (Sel.elems b es).rangeBelow tc st c (val l) (val h) =
-              some (.elems b ((es.drop (val l)).take (val h - val l))) := by
+              some (.elems (b.advance (val l)) ((es.drop (val l)).take (val h - val l))) := by
             simp only [Sel.rangeBelow, ranged c l h rfl, Bool.false_eq_true, ↓reduceIte]
           have mem : e ∈ (es.drop (val l)).take (val h - val l) := by
             refine List.mem_of_getElem? (i := i - val l) ?_

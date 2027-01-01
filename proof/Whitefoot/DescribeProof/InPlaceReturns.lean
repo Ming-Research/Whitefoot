@@ -1,5 +1,8 @@
 module
 
+public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.Returns.Turns
 public import Whitefoot.DescribeProof.Since
 public import Whitefoot.DescribeProof.InPlaceCalls
 public import Whitefoot.DescribeProof.StartsPrecede
@@ -48,6 +51,7 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     {inputs values : SValuation → Prop} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noStart : ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk)
+    (noTail : ∀ entry passed rel, c ≠ .tail entry passed rel)
     (noHost : ∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next)
     (noEnd : ∀ fn args status dest, c ≠ .endExecution fn args status dest)
     (given : ArgumentsGiven R src m s f st before info a inputs store events c a1 values) :
@@ -62,6 +66,7 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     | exact last
     | exact absurd rfl (noCall _ _ _ _)
     | exact absurd rfl (noStart _ _ _ _ _)
+    | exact absurd rfl (noTail _ _ _)
     | exact absurd rfl (noHost _ _ _ _ _ _)
     | exact absurd rfl (noEnd _ _ _ _)
 
@@ -171,16 +176,52 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     | exact absurd rfl (noSite _ _ _)
     | simp only [Control.evaluatesArguments, jump_plain h so ready arrives row]
 
+/-- A transfer removes its activation from the stack on the transfer step.
+If the same activation arrives later, it would have to be present on that
+step too, even if cleanup or another strand intervened. -/
+theorem resumed_no_tail {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed}
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c) :
+    ∀ entry passed rel, c ≠ .tail entry passed rel := by
+  rintro entry passed rel rfl
+  obtain ⟨n, sub, step, live, _⟩ := left_by h ex ready arrives row
+  have runs := h.earlier ex row.before
+  have same : f.act = g.act := (Others.read_ready h ready).symm.trans
+    (row.own.symm.trans (Others.read_ready runs.toLandsAt row.ready))
+  have running : RunningFrame (R.started src entryStart received) env made s strand g := by
+    obtain ⟨alive, y, found, _, pending, mode, tail⟩ := row.ready
+    have eq := Option.some.inj (found.symm.trans row.running)
+    subst y
+    exact ⟨runs.reaches, alive, row.running, pending, mode, tail⟩
+  have first : (Returns.turn m prior earlier.length).hasFrame g.act := by
+    rw [Returns.turn_eq (row.before.trans (List.suffix_cons m prior))]
+    exact CallProof.running_has running
+  have last : (Returns.turn m prior prior.length).hasFrame g.act := by
+    rw [Returns.turn_eq (List.suffix_refl (m :: prior))]
+    obtain ⟨_, y, found, _, _, _, rest, frames⟩ := ready
+    exact ⟨y, List.mem_of_find?_eq_some found, f, by rw [frames]; exact List.mem_cons_self, same⟩
+  have between := CallProof.frame_between (Returns.turn_run ex) (Nat.le_succ earlier.length)
+    (show earlier.length + 1 ≤ prior.length from row.before.length_le) (Nat.le_refl _) first last
+  have now : n.hasFrame g.act := by rw [← Returns.turn_eq sub]; exact between
+  obtain ⟨y, hy, k, hk, eq⟩ := now
+  exact CallProof.left_gone running step live row.row (.inr ⟨_, _, _, rfl⟩) y hy
+    (CallProof.mem_framed.mpr ⟨k, hk, eq⟩)
+
 section Return
 
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    {s : StrandId} {act : ActId}
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
-    (row : CallRow R src prior s act made earlier g strand store events c)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noJoin : ∀ dest next, c ≠ .joinOne dest next)
     (noHost : ∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next)
@@ -191,7 +232,7 @@ variable {w : Witness R} {permits : HostPermits} {env : Env}
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1
       args)
 
-include h covered so row noCall noJoin noHost noEnd at_ given
+include h covered so ready arrives row noCall noJoin noHost noEnd at_ given
 
 /-- The remaining acts can start at this return, using the very same
 result and history as the caller's store guarantee. -/
@@ -204,10 +245,11 @@ theorem returned_with_edge :
           (.owned r) args) ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-          (made.afterRow s a1.store own) ∧
+          (made.afterRow s a1.store own) a2.history ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_at_call h covered so row noJoin ⟨start, before, info, after, at_.into⟩
-  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
+  have noTail := resumed_no_tail h so.execution ready arrives row
+  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noTail noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
   obtain ⟨refs, params, result, all⟩ :=
     kept_with_refs h.static covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed here ran each
@@ -223,10 +265,10 @@ theorem returned :
       ValidAs made s g.readAct own (st.applyAll before) a1 ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-          (made.afterRow s a1.store own) ∧
+          (made.afterRow s a1.store own) a2.history ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨_, own, r, targs, here, valid, _, rest⟩ :=
-    returned_with_edge h covered so row noCall noJoin noHost noEnd at_ given
+    returned_with_edge h covered so ready arrives row noCall noJoin noHost noEnd at_ given
   exact ⟨own, r, targs, here, valid, rest⟩
 
 end Return

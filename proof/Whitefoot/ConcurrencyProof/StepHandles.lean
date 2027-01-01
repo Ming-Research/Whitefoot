@@ -251,7 +251,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
 theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Strand P} {s : StrandId}
     {ctl : Control P} {accs : List Access} {eff es : List Effect}
     (look : a.strand? s = some x) (frames : x.frames = f :: callers) (owed : x.pending = [])
-    (mode : x.mode = .run) (live : x.completed = false) (eq : st = { x with steps := x.steps + 1 })
+    (mode : x.mode = .run) (live : x.completed = false) {windows : List (ActId × List WindowExtent)}
+    (eq : st = { x with steps := x.steps + 1, windows })
     (ok : applyControl env a st f callers ctl accs eff = .next n es) : Up ctl o a n := by
   subst eq
   let c : RootChanges.OneRow P := ⟨f.point, .finish ctl⟩
@@ -390,19 +391,22 @@ theorem rise [Code C P] {c : C} {env : Env} {src : StepSource} {b b' : Obj}
           simp [rowStep, frames] at raw
         | cons f fs =>
           obtain ⟨s, evs, ctl, m₂, e', row, ctlStep, done⟩ := ReplaySteps.rowNext whole look hp hm frames
-          have rowLook : (ReplaySteps.rowMachine u x.id s evs).strand? y = some x := by
+          let stamp := rowStamp c u s x f fs ctl
+          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
+          have rowLook : (u.afterStampedRow x.id s evs stamp).strand? y = some x := by
             unfold Machine.strand?
-            rw [ReplaySteps.rowMachine_strands]
+            rw [ReplaySteps.stamped_strands]
             exact look
-          have up := control (o := o) rowLook frames hp hm active rfl ctlStep
+          have up := control (o := o) (st := running) (windows := running.windows)
+            rowLook frames hp hm active rfl ctlStep
           refine ⟨x, f, fs, s, evs, ctl, by rw [id], by rw [id]; exact look, hm, hp, frames, row,
             by rw [id]; exact whole, ?_⟩
           refine up.resolve_left fun less => ?_
-          have start : Less o u (ReplaySteps.rowMachine u x.id s evs) := by
+          have start : Less o u (u.afterStampedRow x.id s evs stamp) := by
             intro d found
-            have same : ((ReplaySteps.rowMachine u x.id s evs).obj? o).map Obj.handles =
+            have same : ((u.afterStampedRow x.id s evs stamp).obj? o).map Obj.handles =
                 (u.obj? o).map Obj.handles := by
-              unfold ReplaySteps.rowMachine
+              rw [Machine.afterStampedRow_eq]
               (rw [HeldLive.handles_noteClaims, HeldLive.obj?_emit]) <;> rfl
             rw [found] at same
             obtain ⟨d', found', eq⟩ := Option.map_eq_some_iff.mp same

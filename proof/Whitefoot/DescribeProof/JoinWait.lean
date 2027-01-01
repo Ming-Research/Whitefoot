@@ -64,7 +64,7 @@ theorem joined_at (h : DescribePremises w permits src env start received)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next)) :
     R.Moment src m prior s f m.view [] ∧ f.point = next ∧
     ∃ t under n later k rs atEnd, t ∈ g.children ∧ FrameReturns R src prior t under n later k rs atEnd ∧
-      under.frames = [k] ∧ under.resultTo = some dest ∧
+      later.length + 1 < prior.length ∧ under.frames = [k] ∧ under.resultTo = some dest ∧
       ∃ z st y, (w.realized src env start received).run.StepFrom z s st m ∧ st.pending = [] ∧
         st.mode = .joining [t] [] next ∧ st.frames ≠ [] ∧ st.holding = strand.holding ∧
         z.strand? t = some y ∧ y.resultTo = some dest ∧ y.result = some (.owned (packResults rs)) ∧
@@ -97,13 +97,23 @@ theorem joined_at (h : DescribePremises w permits src env start received)
   obtain ⟨under, n, later, k, rs, atEnd, ends, alone, to_, value⟩ :=
     ChildReturn.returned h free target done_ rest z exZ (List.mem_of_find?_eq_some foundY)
   rw [ExitOthers.strand_id foundY] at ends
+  have followed : later.length + 1 < (z :: rest).length := by
+    rcases List.suffix_cons_iff.mp ends.before with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      obtain ⟨_, _, there, going, _⟩ := ends.ready
+      obtain rfl := Option.some.inj (foundY.symm.trans there)
+      rw [done_] at going
+      cases going
+    · have := shorter.length_le
+      simp only [List.length_cons] at this ⊢
+      omega
   have sameStore := waited.same
   have sameTrace := waited.trace
   rw [stored, holds] at sameStore
   rw [trace, holds] at sameTrace
   refine ⟨.inr ⟨made, earlier, g, strand, store, events, _, row, rfl, m, z :: rest, List.suffix_refl _,
     ?_, ?_, ?_, rfl⟩, congrArg Frame.point (ready_frame ready back), t, under, n, later, k, rs, atEnd, child,
-    ends, alone, to_, z, st, y, hfrom, due, mode, by rw [stack]; exact List.cons_ne_nil _ _, holds, foundY, target,
+    ends, followed, alone, to_, z, st, y, hfrom, due, mode, by rw [stack]; exact List.cons_ne_nil _ _, holds, foundY, target,
     value, sameStore, sameTrace⟩
   · have := row.before.length_le
     simp only [List.length_cons] at this ⊢

@@ -63,11 +63,11 @@ def mappedTyped (st t : State σ) (m : ReadMap) (us : List ReadUse) : List Strin
     | none => (m.name u.root).filter fun y => (t.tyOf y).any fun ty => (σ.referent ty).isNone
     | some _ => if (m.length u.root).isNone && !st.selectsFormal u.root then u.mapped m else none).eraseDups
 
-/-- The names a map gives to referents, each of which holds an owned value
-where its read is available: a reference that is no range leads to one. -/
+/-- Each available selection names an owned value, including a range's
+captured length or the projection used to read an element. -/
 def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
   (us.filterMap fun u =>
-    if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
+    if u.selection.isSome then u.mapped m else none).eraseDups
 
 /-- Resolve numerical occurrences after the original values and inputs
 have been fixed. Entry reads still use the source state's entry versions. -/

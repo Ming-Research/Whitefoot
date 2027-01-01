@@ -191,11 +191,11 @@ theorem back (respect : DrainedStepsRespect) (premises : CleanupPremises c env)
 theorem starts_none (label : (drainedLabelOf m n a).Alike l) {t : StrandId} (none : ∀ e ∈ l.events, e.kind ≠ .start t) :
     ∀ e ∈ stepEvents m n, e.kind ≠ .start t := by
   intro e he k
-  obtain ⟨e', he', al⟩ := label.1.2.1.symm.mem he
+  obtain ⟨e', he', al⟩ := label.1.2.1.symm.mem he (congrArg EvKind.records k)
   exact none e' he' (al.kind k (by simp))
 
 theorem ends_of (label : (drainedLabelOf m n a).Alike l) (o : ObjId) : stepEnds m n o = l.endsOf o :=
-  alike_count (key_same (fun e => e.kind == .handleEnd o) fun e rs k => by rw [k]; rfl) label.1.2.1
+  alike_count (endsCounted o) label.1.2.1
 
 end
 

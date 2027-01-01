@@ -122,7 +122,7 @@ private theorem own_kind {d : String} (h : (testKind? s).getD s.prod = d) (noIf 
 /-- The phases of this group past a statement's first row, but for the second
 row of a part move. -/
 def Resuming (phase : Nat) : Prop :=
-  phase = 1 ∨ phase = 2 ∨ phase = 3 ∨ phase = 10 ∨ phase = 16 ∨ phase = 18 ∨ phase = 19
+  phase = 1 ∨ phase = 2 ∨ phase = 3 ∨ phase = 10 ∨ phase = 18 ∨ phase = 19
 
 set_option maxHeartbeats 2000000 in
 /-- Each edge of a statement past its first row has no call and goes to such a
@@ -509,7 +509,7 @@ theorem second_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
     (act : ActId) :
     hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   have eleven : pt.phase = 11 := second
-  refine SitePlaces.no_slots_kept (.inr (.inr (.inr eleven))) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
+  refine SitePlaces.no_slots_kept (.inr (.inr (.inr (.inl eleven)))) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
     (second_begins names plain (fun g pi found info => .inl ⟨second, pm, ?_⟩) act))
   obtain rfl : fn = g := Option.some.inj (fn_.symm.trans found)
   obtain ⟨pi', info', stmt, scope, _⟩ := position_info stands

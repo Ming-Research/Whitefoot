@@ -242,7 +242,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
     obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
-    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording here.ready here.at_ ran step
+    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording (reached_bare reach) here.ready here.at_ ran step
     obtain rfl := Option.some.inj (found.symm.trans at_)
     refine ⟨by unfold Strand.goesOn; rw [mode, frames]; rfl, ?_⟩
     rw [store]

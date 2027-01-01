@@ -189,19 +189,19 @@ inductive TransferStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt
   | returned {p q : SPt} {st : State (R.setting src)} {a a1 a2 : ArrivalAt (R.setting src)}
       {inputs args : SValuation → Prop} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
       {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-      (s : StrandId) (act : ActId) :
+      {view : (R.setting src).History} (s : StrandId) (act : ActId) :
       R.stateAt src p = some st → R.Traced src s act (m :: prior) p a inputs →
       R.CallEnded src s act (m :: prior) p q a a1 args a2 →
       SymCode.into (R.symbolic src) q = .continuation p pre info post →
       ActsTaken (R.setting src) st pre a a1 inputs args →
       (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-        CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+        CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
       ResultEntry (R.setting src) info result →
       PostconditionsAtReturn (R.setting src) info
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+        (returnFrame (R.setting src) params result a1.store a2.store view) →
       InvariantsAtReturn (R.setting src) info
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+        (returnFrame (R.setting src) params result a1.store a2.store view) →
       (∃ b after, ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
         (FromCall (st.applyAll pre) info a1 a2 result.held args) after) →
       TransferStart R src m prior p (callContinuation (R.setting src) (st.applyAll pre) info) a2

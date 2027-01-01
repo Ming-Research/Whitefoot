@@ -560,7 +560,7 @@ theorem newSite_open (facts : MemberFacts c env J V den T b.start) (w : Began c 
     obtain ⟨j, a, ha, rfl⟩ := columnMem hx
     exact w.childAt ha
   refine ⟨w.occurs, ⟨waiting b, w.starterAt, w.row.empty, rfl, rfl⟩, ?_, ?_, ⟨columnSize _ _ _, ?_⟩, used, whole,
-    ?_, ?_, ?_⟩
+    ?_, ?_, ?_, LevelSite.initialWindows (o := newSite b parts s) rfl⟩
   · intro st look
     obtain rfl : waiting b = st := Option.some.inj (w.starterAt.symm.trans look)
     rfl
@@ -825,6 +825,7 @@ theorem newSite_lower (facts : MemberFacts c env J V den T b.start) (w : Began c
             (Strand.goto { waiting b with mode := .run } b.next).frames
           mode := z.mode
           pending := z.pending.map (Pending.onStack b z.id)
+          windows := (waiting b).windows
           holding := if z.holding.isEmpty then (waiting b).holding else z.holding
           readOnly := if z.holding.isEmpty then (waiting b).readOnly else z.readOnly } : Strand P) =
           parent := by

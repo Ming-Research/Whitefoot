@@ -181,23 +181,56 @@ theorem EdgeGood.row {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r
     fun c e h1 h2 => (h.after c e h1 h2).leavingNone sub, fun e c e' t => (h.exit e c e' t).mono sub,
     fun x e => (h.start x e).mono sub⟩
 
-theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty) {gone : List String}
-    {leaves : List (Act σ)} (same : leaves = gone.map Act.leave) (from_ : SourcePt) :
-    RowGood W gone st (match e.call with
-      | some c => { e with src := from_, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := from_, acts := e.acts ++ leaves }) := by
-  subst same
+/-- Leaving fewer roots is asking less of an edge. -/
+theorem RowGood.fewer {gone : List String} {e : SymEdge σ} (h : RowGood W gone st e) (wait : Bool) :
+    RowGood W (if wait then [] else gone) st e := by
+  cases wait with
+  | false => exact h
+  | true =>
+    have less : ∀ {p : Prop} {s : State σ} {acts : List (Act σ)}, Leaving p W gone s acts → Leaving p W [] s acts :=
+      fun ⟨core, rest, e, plain, all, _⟩ => ⟨core, rest, e, plain, all, fun _ h => absurd h List.not_mem_nil⟩
+    exact ⟨fun e => less (h.acts e), h.before, fun c e h1 h2 => less (h.after c e h1 h2), h.exit, h.start⟩
+
+/-- An edge of the second row of a part move, from `from_`: the slots `names`
+leave on it, but on an edge to where a transfer waits for a join. -/
+abbrev secondEdge (names : List (String × String)) (from_ : SourcePt) (e : SymEdge σ) : SymEdge σ :=
+  match e.call with
+  | some c => { e with src := from_, call := some { c with after := c.after ++ (names.map fun (_, r) => .leave r : List (Act σ)) } }
+  | none => { e with src := from_, acts := e.acts ++
+      ((if e.dst.phase == 16 then [] else names).map fun (_, r) => .leave r : List (Act σ)) }
+
+theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty)
+    (names : List (String × String)) (from_ : SourcePt) :
+    RowGood W (if (secondEdge names from_ e).dst.phase == 16 then [] else names.map (·.2)) st
+      (secondEdge names from_ e) := by
+  unfold secondEdge
   cases called : e.call with
   | none =>
-    exact ⟨fun _ => (h.acts called).leaving sub gone, fun _ e' => (nomatch e'), fun _ e' => (nomatch e'),
-      fun _ _ e' => (nomatch e'), fun x e' => (h.start x e').mono sub⟩
+    have acts := (h.acts called).leaving sub (names.map (·.2))
+    rw [List.map_map] at acts
+    dsimp only
+    by_cases wait : (e.dst.phase == 16) = true
+    · rw [ite_eq_left wait, ite_eq_left wait]
+      exact ⟨fun _ => (h.acts called).leaving sub [], fun _ e' => (nomatch e'), fun _ e' => (nomatch e'),
+        fun _ _ e' => (nomatch e'), fun x e' => (h.start x e').mono sub⟩
+    · rw [ite_eq_right wait, ite_eq_right wait]
+      exact ⟨fun _ => acts, fun _ e' => (nomatch e'), fun _ e' => (nomatch e'),
+        fun _ _ e' => (nomatch e'), fun x e' => (h.start x e').mono sub⟩
   | some c =>
+    dsimp only
+    refine RowGood.fewer ?_ _
     refine ⟨fun e' => (nomatch e'), fun _ _ => (h.before c called).mono sub, fun c' e' h1 h2 => ?_, fun e' c' e2 t => ?_,
       fun x e' => (h.start x e').mono sub⟩
     · cases e'
-      exact (h.after c called h1 h2).leaving sub gone
+      have acts := (h.after c called h1 h2).leaving sub (names.map (·.2))
+      rw [List.map_map] at acts
+      exact acts
     · cases e2
-      exact AllWanted.append.2 ⟨(h.exit e' c called t).mono sub, leaving_wanted gone _⟩
+      refine AllWanted.append.2 ⟨(h.exit e' c called t).mono sub, ?_⟩
+      have acts := leaving_wanted (want := W) (names.map (·.2)) (t.applyAll c.after)
+      unfold RootTypes.leaving at acts
+      rw [List.map_map] at acts
+      exact acts
 
 theorem made_row {established : List String} {k : Nat} {q : Option Arrival} {owns : List (String × String)}
     (h : Leaving False C gone st acts) (no : ¬Passes q) :

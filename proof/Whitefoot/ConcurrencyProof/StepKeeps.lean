@@ -316,11 +316,11 @@ theorem ret_bare {env : Env} {results : List Owned} {accs : List Access} {eff es
     exact bare none_
 
 /-- What a row's control leaves of the record. -/
-theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : List Effect}
+theorem controls {windows : List (ActId × List WindowExtent)} {env : Env} {ctl : Control P} {accs : List Access} {eff es : List Effect}
     (look : u.strand? s = some x) (hp : x.pending = []) (hm : x.mode = .run) (frames : x.frames = f :: callers)
     (strands : M.strands = u.strands) (record : M.record = true)
     (trace : ∃ new, M.trace.toList = u.trace.toList ++ new)
-    (ok : applyControl env M { x with steps := x.steps + 1 } f callers ctl accs eff = .next m₂ es) :
+    (ok : applyControl env M { x with steps := x.steps + 1, windows := windows } f callers ctl accs eff = .next m₂ es) :
     Kept u m₂ s := by
   have origin : x.origin = f.origin := by simp only [Strand.origin, frames]
   have fx : Fit x := ⟨fun h => absurd hp h, fun k h => by rw [hm] at h; simp [Mode.begun] at h⟩
@@ -435,7 +435,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
           cases ok
           obtain ⟨new, tr', each⟩ := begins record began
           obtain ⟨e, he, kind⟩ := each j named
-          have ev : stepEvents u (b.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
+          have ev : stepEvents u (b.setStrand { ({ x with steps := x.steps + 1, windows := windows } : Strand P) with
               mode := .atomic k hd [] next }) = old ++ new :=
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr]; exact tr')
           exact ⟨e, by rw [ev]; exact List.mem_append_right _ he, kind⟩
@@ -452,14 +452,14 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       obtain ⟨new, tr, each⟩ := completes record done
       obtain ⟨old, tr'⟩ := trace
       refine .set look hL (X := { x with
-          steps := x.steps + 1, holding := [], readOnly := false,
+          steps := x.steps + 1, windows := windows, holding := [], readOnly := false,
           frames := { f with point := next } :: callers, pending := pend ++ x.pending })
         (by (rw [Strands.setStrand_strands, OwnStep.complete_strands _ done]) <;> rfl) rfl ⟨rfl,
           ⟨fun _ => hm, fun _ h => rfl⟩, headKids frames rfl own, fun k => ?_, fun p h => ?_,
             fun k h => ?_, fun k h => ?_, fun _ h => h⟩
       · by_cases hk : k ∈ x.holding
         · obtain ⟨e, he, kind⟩ := each k hk
-          have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
+          have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1, windows := windows } : Strand P) with
               holding := [], readOnly := false, frames := { f with point := next } :: callers,
               pending := pend ++ x.pending }) = old ++ new :=
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
@@ -475,7 +475,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
           cases this
       · rcases h with h | h
         · obtain ⟨e, he, kind⟩ := each k h
-          have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1 } : Strand P) with
+          have ev : stepEvents u (m'.setStrand { ({ x with steps := x.steps + 1, windows := windows } : Strand P) with
               holding := [], readOnly := false, frames := { f with point := next } :: callers,
               pending := pend ++ x.pending }) = old ++ new :=
             StepCounts.stepEvents_append (by rw [← List.append_assoc, ← tr']; exact tr)
@@ -492,7 +492,7 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       · cases ok
       · cases ok
         exact .set look hL (X := { x with
-            steps := x.steps + 1, frames := { f with point := next } :: callers,
+            steps := x.steps + 1, windows := windows, frames := { f with point := next } :: callers,
             mode := .host (M.counts f.origin).hostCalls dest writes next none })
           (by (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl) rfl
           (.waits calm hp (fun _ => rfl) rfl rfl (headKids frames rfl fun i hi => .inl (idle rfl hi)))
@@ -629,9 +629,10 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} (record : u.record
         split at raw
         · cases raw
         · rename_i store evs ctl _
-          have tally := StepCounts.rowTally record store x.id evs
+          have tally := StepCounts.rowTally record store x.id evs (rowStamp c u store x f callers ctl)
           obtain ⟨new, tr, _⟩ := tally.events
-          exact controls look hp hm frames (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+          exact controls (windows := (windowStrand x callers ctl (windowBoundary c u.store store x f callers ctl)).windows)
+            look hp hm frames (by rw [Machine.noteClaims_strands, Machine.emit_strands])
             (tally.record.trans record) ⟨new, tr⟩ raw
 
 /-- The host's production of an outcome. -/
@@ -924,7 +925,7 @@ theorem endingEvent (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       rw [empty] at rowEnds
-      simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+      simp only [applyControl, empty, List.isEmpty_nil, ↓reduceIte] at control
       split at control
       · cases control
       · cases control

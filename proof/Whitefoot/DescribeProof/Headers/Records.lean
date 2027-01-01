@@ -211,7 +211,7 @@ theorem return_took (h : StaticPremises w permits src env start received) {p r :
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have wf := accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     have grown := (Identities.acts_ok h.laws pre _ wf okPre).2

@@ -4676,10 +4676,10 @@ def slice (lo hi : String) (parent : Option String := none) : Capture :=
   .interval .contiguous lo hi parent
 def formSlice (c : Capture) (k : Int) : Act cx :=
   .formRange "r" "size" "xs" [] refTy c (lit k)
-def witnessFor (es : List Place) (k : Int) := val machine []
-  [("r", .range (pl "xs").run es), ("size", o k)]
-def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
-  let v := witnessFor es k
+def witnessFor (es : List Place) (k : Int) (start : Nat := 0) := val machine []
+  [("r", .range ((pl "xs").run.advance start) es), ("size", o k)]
+def realizesSlice (c : Capture) (es : List Place) (k : Int) (start : Nat := 0) : Bool :=
+  let v := witnessFor es k start
   let act := formSlice c k
   let st := operands.perform act
   act.formedIn operands && st.WellFormed && covers st machine v &&
@@ -4726,18 +4726,19 @@ def viaRef : Act cx := .through "whole" [.index "j"] (.value "ix") "update"
 #guard sameHeld (contentIn (evalAll cx (val a []) (refState.perform viaRef)) "update?0")
   (some (.owned (arrV [3, 1])))
 
-#guard realizesSlice left [slot 0] 1 && realizesSlice right [slot 1] 1
+#guard realizesSlice left [slot 0] 1 && realizesSlice right [slot 1] 1 1
 #guard realizesSlice whole [slot 0, slot 1] 2
-#guard realizesSlice (slice "i2" "i2") [] 0
+#guard realizesSlice (slice "i2" "i2") [] 0 2
+#guard !realizesSlice (slice "i2" "i2") [] 0 0
 #guard !realizesSlice left [slot 1] 1 && !realizesSlice whole [slot 1, slot 0] 2
-#guard !realizesSlice right [slot 1] 2 && !realizesSlice (slice "i2" "i1") [] 0
+#guard !realizesSlice right [slot 1] 2 1 && !realizesSlice (slice "i2" "i1") [] 0 2
 #guard !(formSlice (slice "missing" "i1") 1).formedIn operands
 #guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy
   (.interval .run "i0" "i1" none) (lit 1)
 #guard !rangeAt cx operands (witnessFor [slot 0] 1) machine "r" "xs" [] refTy left (lit 2)
 #guard [left, right].zipIdx.all fun (c, i) =>
   let st := operands.perform (formSlice c 1)
-  let v := witnessFor [slot i] 1
+  let v := witnessFor [slot i] 1 i
   let f := frameOf cx st (evalAll cx v st) machine.entry machine.store machine.history
   let after := storeOf [("xs", .owned (storage 9))]
   reads f (if i == 0 then 3 else 7) && reads { f with now := after } (if i == 0 then 3 else 9) &&
@@ -4749,7 +4750,7 @@ def subslice := slice "i1" "i2" (some "r")
 def child : Act cx := .formRange "s" "length" "xs" [] refTy subslice (lit 1)
 def subVal (i : Nat) :=
   (witnessFor [slot 0, slot 1] 2).supply
-    [("s", some (.range (pl "xs").run [slot i])), ("length", some (o 1))]
+    [("s", some (.range ((pl "xs").run.advance i) [slot i])), ("length", some (o 1))]
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
@@ -4781,12 +4782,12 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
   (s.checkedValues cx m).any fun body => decideStated cx.toRelSetting f body
 
 #guard [left, right].zipIdx.all fun (c, i) =>
-  mappedAt (named c) (witnessFor [slot i] 1) 1 (len (deref "r"))
+  mappedAt (named c) (witnessFor [slot i] 1 i) 1 (len (deref "r"))
 #guard [left, right].zipIdx.all fun (c, i) =>
-  mappedAt (named c) (witnessFor [slot i] 1) (if i == 0 then 3 else 7) (atOffset 0)
+  mappedAt (named c) (witnessFor [slot i] 1 i) (if i == 0 then 3 else 7) (atOffset 0)
 #guard !(Term.toValues ((named right).valuesFor ["r"]).2 [] (atOffset 1)).definedIn cx.toRelSetting
   (let t := ((named right).valuesFor ["r"]).1
-   frameOf cx t (evalAll cx (witnessFor [slot 1] 1) t) machine.entry machine.store machine.history)
+   frameOf cx t (evalAll cx (witnessFor [slot 1] 1 1) t) machine.entry machine.store machine.history)
 
 #guard (withChild.singleTarget "s").any fun t =>
   throughPlace cx withChild (subVal 1) machine.store "s" t [.index "i0"] == some (slot 1) &&
@@ -4799,7 +4800,7 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 -- element in the machine array lies below the slots descriptor.
 def logical : RangeSource := ⟨"p^", "s", some "p", []⟩
 def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
-def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
+def childHeld : Option Held := some (.range ((pl "xs").run.advance 1) [slot 1])
 #guard logical.versionPath none parentHeld (slot 1) == some [1]
 #guard (logical.versionPath none childHeld (slot 0)).isNone
 #guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
@@ -4817,15 +4818,15 @@ def beforeWrite : Cx :=
   (st.addMapped "first" oldRead m .entry).perform (.lit "nine" (u 9) u64)
 def afterWrite : Cx := beforeWrite.perform (.through "r" [.index "i0"] (.value "nine") "w")
 def withBinding (second : Int) : ArrivalAt cx :=
-  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs").run [slot 1])] }
+  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range ((pl "xs").run.advance 1) [slot 1])] }
 
 #guard beforeWrite.facts.any (·.id == "first")
-#guard covers beforeWrite (withBinding 7) (witnessFor [slot 1] 1)
-#guard covers afterWrite (withBinding 9) (witnessFor [slot 1] 1)
-#guard !covers afterWrite (withBinding 7) (witnessFor [slot 1] 1)
+#guard covers beforeWrite (withBinding 7) (witnessFor [slot 1] 1 1)
+#guard covers afterWrite (withBinding 9) (witnessFor [slot 1] 1 1)
+#guard !covers afterWrite (withBinding 7) (witnessFor [slot 1] 1 1)
 #guard
   let (st, m) := afterWrite.valuesFor ["r"] (fun _ => some "xs0")
-  let v := witnessFor [slot 1] 1
+  let v := witnessFor [slot 1] 1 1
   let f := frameOf cx st (evalAll cx v st) machine.entry (withBinding 9).store machine.history
   let matchesValue := fun t z => ((Stated.rel (.cmp .eq t (lit z))).checkedValues cx m).any
     (decideStated cx.toRelSetting f)
@@ -4847,10 +4848,10 @@ def moveCut : List (Act cx) := [.write "cut" [] (.value "i0") "cut1", .read "cur
 def afterCut := splitState.applyAll moveCut
 def cutArrival (k : Int) : ArrivalAt cx :=
   { arriveCx [("cut", o k), ("xs", .owned (storage 7)),
-      ("l", .range (pl "xs").run [slot 0]), ("r", .range (pl "xs").run [slot 1])] with
+      ("l", .range (pl "xs").run [slot 0]), ("r", .range ((pl "xs").run.advance 1) [slot 1])] with
     entry := storeOf [("cut", o 1)], history := [rootOf "l", rootOf "r"] }
 def cutVal := val (cutArrival 1) [("entry cut", u 1)]
-  [("l", .range (pl "xs").run [slot 0]), ("lsize", o 1), ("r", .range (pl "xs").run [slot 1]), ("size", o 1)]
+  [("l", .range (pl "xs").run [slot 0]), ("lsize", o 1), ("r", .range ((pl "xs").run.advance 1) [slot 1]), ("size", o 1)]
 
 def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
   let (t, m) := st.valuesFor ["l", "r"]
@@ -4860,7 +4861,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
     ((Stated.rel (.cmp .eq term (lit z))).checkedValues cx m).any (decideStated cx.toRelSetting f)
   st.WellFormed && covers st a cutVal && covers t a cutVal &&
     [("l", 0, 3), ("r", 1, 7)].all fun (x, i, z) =>
-      sameHeld (contentIn memo x) (some (.range (pl "xs").run [slot i])) &&
+      sameHeld (contentIn memo x) (some (.range ((pl "xs").run.advance i) [slot i])) &&
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
@@ -4878,7 +4879,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
 -- parameter binding, with its own validity root.
-def passed : Held := .range (pl "xs").run [slot 1]
+def passed : Held := .range ((pl "xs").run.advance 1) [slot 1]
 def argName (direct : Bool) := if direct then "r" else "arg"
 def sending (direct : Bool) : Cx :=
   if direct then operands.perform (formSlice right 1)
@@ -4948,16 +4949,16 @@ example (direct : Bool) (es : List Place) :
 
 -- Read the two equalities from ArgsBind itself. Changing only the caller's
 -- history must fail even when both sides still hold the same range.
-private theorem bindingRequires {direct : Bool} {sent : Held} {es : List Place} {history : List Root}
-    (h : bindsRange direct sent (.range (pl "xs").run es) history) :
-    sent = .range (pl "xs").run es ∧ history.contains (rootOf (argName direct)) = true := by
+private theorem bindingRequires {direct : Bool} {sent : Held} {base : RunBase} {es : List Place} {history : List Root}
+    (h : bindsRange direct sent (.range base es) history) :
+    sent = .range base es ∧ history.contains (rootOf (argName direct)) = true := by
   obtain ⟨_, e, he, _, arg⟩ := h.2.2.2.2.2.2.2 "p" (.name (argName direct)) (List.mem_singleton.mpr rfl)
-  change some (RelProbe.entryOf "p" refTy (.range (pl "xs").run es)) = some e at he
+  change some (RelProbe.entryOf "p" refTy (.range base es)) = some e at he
   obtain rfl := (Option.some.inj he).symm
   rcases arg with ⟨_, eq, _⟩ | ⟨hd, y, r, hy, hr, hs, hp, _, valid⟩
   · cases eq
   · obtain rfl := (Term.name.inj hy).symm
-    have found : (callerArg direct sent (.range (pl "xs").run es) history).lookup (argName direct) =
+    have found : (callerArg direct sent (.range base es) history).lookup (argName direct) =
         some (RelProbe.entryOf (argName direct) refTy sent) := by cases direct <;> rfl
     obtain rfl := Option.some.inj (hr.symm.trans found)
     exact ⟨hs.trans hp.symm, valid⟩
@@ -5002,13 +5003,13 @@ example : EntryArrival cx lookupSig receiving := by
     exact False.elim (List.not_mem_nil hu)
 
 example (direct : Bool) :
-    ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
+    ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1 1)
       [RelProbe.entryOf "p" refTy passed] := by
   refine ⟨rfl, by change ["out", "p"].Nodup; decide, ?_⟩
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨(pl "xs").run, [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨(pl "xs").run.advance 1, [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 -- A return frame must still name the caller's exact selection. The two-slot
 -- control distinguishes order even though the base and the set are the same.
@@ -5036,7 +5037,7 @@ private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es :
     exact eq
 
 example (direct : Bool) :
-    ¬ ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
+    ¬ ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1 1)
       [RelProbe.entryOf "p" refTy (.range (pl "xs").run [slot 0])] := by
   intro h
   have bad := congrArg (fun x => sameHeld x (some passed)) (returnedCapture h)
@@ -5052,7 +5053,7 @@ example (direct : Bool) :
 #guard [false, true].all fun direct =>
   let info := lookupCall direct
   let st := sending direct
-  let v := (witnessFor [slot 1] 1).supply [("ret", some (o 0))]
+  let v := (witnessFor [slot 1] 1 1).supply [("ret", some (o 0))]
   let out := callContinuation cx st info
   let here := if direct then machine else withBinding 7
   info.formedIn st && out.WellFormed && covers out here v &&
@@ -7047,7 +7048,7 @@ open EqualExtents
 
 def temp := operands.perform (formSlice left 1)
 def original := witnessFor [slot 0] 1
-def other := witnessFor [slot 1] 1
+def other := witnessFor [slot 1] 1 1
 -- The state gives a length-one range the element its act formed it of, and
 -- no content where the values hold another, wherever the frame's reference is.
 #guard covers temp machine original && !covers temp machine other
@@ -7069,7 +7070,7 @@ def loop : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", locationsOf incoming "r")] }
 def summaryValue (i : Nat) :=
   (loop.withSummaries incoming (withBinding 7) other).supply
-    [("L r summary", some (.range (pl "xs").run [slot i]))]
+    [("L r summary", some (.range ((pl "xs").run.advance i) [slot i]))]
 
 #guard loop.summaries == [("r", [runOf "xs"])]
 #guard loop.formedIn incoming [] && covers incoming (withBinding 7) (summaryValue 0)
@@ -7098,7 +7099,7 @@ def before : Cx := ({} : Cx).applyAll
   [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
    .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
-def v := val arrival [] [("r", .range (pl "xs").run [slot 1])]
+def v := val arrival [] [("r", .range ((pl "xs").run.advance 1) [slot 1])]
 def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
 def payload := part [.index "i0", .payload "Branch" "c"]
 def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
@@ -7548,7 +7549,7 @@ def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "fromY") "next"
 def back := hdr.perform rebind
 def cap (r : String) (indices : List Nat := [1]) : Held :=
-  .range (pl r).run (indices.map fun i => (pl r).below [Layout.slots, i])
+  .range ((pl r).run.advance (indices.headD 0)) (indices.map fun i => (pl r).below [Layout.slots, i])
 def visit (held : Held) : ArrivalAt cx :=
   { arriveCx [("xs", .owned (storage 7)), ("ys", .owned (storage 8)), ("r", held)] with
     history := [rootOf "r"] }
@@ -7765,18 +7766,21 @@ def h := SlicePositions.h
 def hdr := SlicePositions.hdr
 def first := SlicePositions.first
 def emptyRange := RangeChoice.cap "xs" []
+def emptyAtOne := Held.range ((pl "xs").run.advance 1) []
 def after : ArrivalAt cx :=
-  { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", emptyRange)] }
+  { a with store := storeOf [("xs", .owned (EqualExtents.storage 7)), ("p", held), ("r", emptyAtOne)] }
 def part (hi : String) := EqualExtents.slice "i0" hi (some (h.summaryName "r"))
 def body (hi : String) : List (Act cx) :=
   [cut "nextSlice" (part hi) 0, .write "r" [] (.value "nextSlice") "rebound"]
 def edge := hdr.applyAll (body "i0")
 def supplied (w : SValuation) :=
   w.supply [("nextSlice", some emptyRange), ("nextSlice len", some (o 0))]
+def fromOne (w : SValuation) :=
+  w.supply [("nextSlice", some emptyAtOne), ("nextSlice len", some (o 0))]
 def forms (w : SValuation) (start : ArrivalAt cx) :=
-  rangeAt cx hdr (supplied w) start "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
-    covers edge after (supplied w)
-def step (w : SValuation) := h.withSummaries edge after (supplied w)
+  rangeAt cx hdr (fromOne w) start "nextSlice" "xs" [] EqualExtents.refTy (part "i0") (lit 0) &&
+    covers edge after (fromOne w)
+def step (w : SValuation) := h.withSummaries edge after (fromOne w)
 def arrives (w : SValuation) :=
   summaryHolds seed h w after && covers hdr after w && SameAddress.chosen hdr "H r" w == ["xs"]
 
@@ -7811,7 +7815,7 @@ def fourth := step third
 -- Slicing past the empty parent or returning a slot for [0..0] is still wrong.
 def sliceAt (w : SValuation) (start : ArrivalAt cx) (hi : String) (size : Int) :=
   rangeAt cx hdr w start "nextSlice" "xs" [] EqualExtents.refTy (part hi) (lit size)
-#guard !sliceAt (supplied twice) after "i1" 0
+#guard !sliceAt (fromOne twice) after "i1" 0
 #guard
   let wrong := twice.supply [("nextSlice", some held), ("nextSlice len", some (o 1))]
   !sliceAt wrong after "i0" 1 && !sliceAt wrong after "i0" 0

@@ -128,7 +128,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
       rw [out]
       exact .stops _ (K.outside _ _) (past z u b es keys rfl rfl ordered rfl over)
     · have walk : (fun k => withRun sub? (.range b es keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
-          fun run => V run k) = V (.range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys) := by
+          fun run => V run k) = V (.range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys) := by
         funext k
         exact (ite_eq_right reversed).trans (ite_eq_right over)
       rw [congrFun walk k] at row
@@ -146,7 +146,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
       exact .outside (by decide +kernel)
     | some sub =>
       let made : Int → Int → Held := fun h c =>
-        .range (Place.run q) (slotPlaces sub q h.toNat c.toNat (offsets z.toNat u.toNat)) keys
+        .range (q.run.advance z.toNat) (slotPlaces sub q h.toNat c.toNat (offsets z.toNat u.toNat)) keys
       cases reads : sub.reads with
       | false =>
         have walk : (fun k => withRun (some sub) (.ref q keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))

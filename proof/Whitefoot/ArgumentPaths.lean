@@ -214,9 +214,9 @@ still there. -/
 def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
   | .one q => (descriptor st q).bind fun (n, h, c) =>
       if !tc.segmented t && decide (n ≤ c) then
-        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
+        some (.elems (q.run.advance lo) (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
       else none
-  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
+  | .elems b es => if b.keyed then none else some (.elems (b.advance lo) ((es.drop lo).take (hi - lo)))
 
 /-- A place that ends in a range selects `x` below the present length: the
 steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`

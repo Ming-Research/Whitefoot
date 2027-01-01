@@ -260,10 +260,11 @@ theorem roots_under {x z : Sel} {ok : Root → Prop} (h : Encloses (some z) x.pl
     rw [(ov_covers_iff.mp cov).1]
     exact cell_root hz ha
   refine ⟨fun p hp => under p (h.1 p hp), fun b hb => ?_⟩
-  rcases h.2 b hb with low | ⟨es, eq⟩
+  rcases h.2 b hb with low | ⟨zbase, es, eq, hp, _⟩
   · exact under b low
   · cases eq
-    exact hz.2 b rfl
+    rw [← hp]
+    exact hz.2 zbase rfl
 
 /-- Selections under roots of two kinds are apart. -/
 theorem roots_apart {A B : Root → Prop} {x y : Sel} (no : ∀ R, A R → ¬ B R) (hx : x.RootsIn A) (hy : y.RootsIn B) :
@@ -844,7 +845,7 @@ theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' 
       · cases h
       · rename_i plain
         cases h
-        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain h).elim⟩
+        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain ((RunBase.advance_keyed b lo).symm.trans h)).elim⟩
         show (es.drop lo).take (hi - lo) <+: ((es ++ rest).drop lo).take (hi - lo)
         rw [List.drop_append, List.take_append]
         exact List.prefix_append _ _

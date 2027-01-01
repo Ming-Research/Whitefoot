@@ -21,7 +21,7 @@ namespace Kernel
 namespace ClauseReads
 
 open DescribeProof.Formed
-open DescribeProof.CallEdges (declared_of)
+open DescribeProof.CallEdges (declared_of declared_tail)
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
@@ -225,6 +225,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       | exact hCall _ _ _ _ (declared_of (by assumption))
       | exact hCall _ _ _ _ (declared_bind (by assumption))
       | exact hReturningCall _ _ _ (declared_of (by assumption))
+      | exact hReturningCall _ _ _ (declared_tail (by assumption)).1
       | exact hGiven _ _ _ _ _ (update_declared (by assumption) (declared_of (by assumption)))
       | exact hGiven _ _ _ _ _ (start_declared (by assumption))
       | (refine declares_append ?_ ?_)

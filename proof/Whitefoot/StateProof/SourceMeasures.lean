@@ -80,30 +80,34 @@ private theorem selected {st t : State σ} {act : Act σ} {u z : SValuation} {x 
     rw [called, out.2 _ source.1, ← called]
     exact hc
 
+/-- A name after `canonTerm`: a name or a constant. -/
 private theorem substituted (s : State σ) (xs : List String) (x : String) :
-    ∃ y, (Term.name x).substMany (xs.map fun z => (z, Term.name (s.canon z))) = .name y := by
+    (∃ y, (Term.name x).substMany (xs.map fun z => (z, s.termOf z)) = .name y) ∨
+      ∃ b g n, (Term.name x).substMany (xs.map fun z => (z, s.termOf z)) = .lit b g n := by
   rw [Term.substMany]
   split
   · next t h =>
     obtain ⟨z,_,eq⟩ := List.mem_map.mp (mem_of_lookup _ h)
-    exact ⟨s.canon z, (congrArg Prod.snd eq).symm⟩
-  · exact ⟨x,rfl⟩
+    have same : s.termOf z = t := congrArg Prod.snd eq
+    rw [← same]
+    unfold State.termOf
+    split
+    · exact .inr ⟨_, _, _, rfl⟩
+    · exact .inl ⟨_, rfl⟩
+  · exact .inl ⟨x,rfl⟩
 
 private theorem extent (s : State σ) (x hi lo : String) :
     (Rel.cmp .eq (.name x) (s.canonTerm (.sub (.name hi) (.name lo)))).valueMeasures = [] := by
   let xs := (Term.sub (.name hi) (.name lo)).names
-  obtain ⟨_,a⟩ := substituted s xs hi
-  obtain ⟨_,b⟩ := substituted s xs lo
   unfold State.canonTerm
-  rw [Term.substMany, a, b]
-  rfl
+  rw [Term.substMany]
+  rcases substituted s xs hi with ⟨_, a⟩ | ⟨_, _, _, a⟩ <;> rcases substituted s xs lo with ⟨_, b⟩ | ⟨_, _, _, b⟩ <;>
+    rw [a, b] <;> rfl
 
 private theorem number (s : State σ) (x y : String) :
     (Rel.cmp .eq (.name x) (s.canonTerm (.name y))).valueMeasures = [] := by
-  obtain ⟨_, a⟩ := substituted s (Term.name y).names y
   unfold State.canonTerm
-  rw [a]
-  rfl
+  rcases substituted s (Term.name y).names y with ⟨_, a⟩ | ⟨_, _, _, a⟩ <;> rw [a] <;> rfl
 
 theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
     (sel : Capture) {e : Term} (shape : sourceShape (Act.formRange (σ := σ) x len root path ty sel e) = true) :

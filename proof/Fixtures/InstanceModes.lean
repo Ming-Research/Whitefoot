@@ -35,7 +35,7 @@ private def compareMode (kind : TargetKind) (mode : PassMode) (ty : RelProbe.T)
   let h : Held := match mode with
     | .owned => .owned (.int 64 false 0)
     | .ref => .ref p
-    | .rangeRef => .range ⟨p, false⟩ [p]
+    | .rangeRef => .range p.run [p]
   let row := enterTarget (fun pt _ => pt) t [h] p (some default)
   let .finish ctl := row | none
   let called : Bool := match kind, ctl with
