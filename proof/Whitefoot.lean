@@ -2207,6 +2207,7 @@ public import Whitefoot.StateCallLengths
 public import Whitefoot.WindowRecords
 public import Whitefoot.CallPlaces
 public import Whitefoot.CallPlacesProof
+public import Whitefoot.CallArguments
 public import Whitefoot.ReadProgram.RegionProof
 public import Whitefoot.ReadProgram.WindowProof
 public import Whitefoot.ReadProgram.ComponentsProof
