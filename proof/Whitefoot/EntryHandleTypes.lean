@@ -371,8 +371,7 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
       exact Bool.or_eq_true_iff.mpr (.inl direct)
     · exact (Bool.and_eq_true_iff.mp word).2
   have held := roots _ _ (.object get)
-  have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) := by
-    start_object_root formed get
+  have old := start_object_root (constants := constants) formed get
   rw [kind] at held old
   have unchanged := (same _ _ held live.leads).trans old.symm
   refine EntriesTyped.SupportedPosition.of_addresses ?_ placed
@@ -381,7 +380,8 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   simp only [RowEdit.addressTy, atRoot, startRootTy, Option.bind_some] at address
   refine ⟨objectTy i, .inr ⟨_, atRoot, occurrence⟩, ?_⟩
   rw [atRoot]
-  exact (RowOperands.route_congr unchanged _ _ _ rfl).trans address
+  exact (RowOperands.route_congr (tc := tc) unchanged p.path
+    ⟨.frozen ([], i), []⟩ (objectTy i) rfl).trans address
 
 /-- The reference parameter and its saved copy start with the same
 physical type path. Only the original parameter supplies the caller
