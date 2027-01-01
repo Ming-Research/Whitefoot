@@ -860,23 +860,22 @@ private theorem belowSpeaker {k f h : Frame P} {fs rest : List (Frame P)}
     cases below
   | cons g gs =>
     rw [e] at top
+    change (if k.act != k.readAct && k.readAct == g.readAct then k :: gs else k :: g :: gs) =
+      h :: rest at top
     split at top
     · cases top
       exact List.mem_cons_of_mem _ below
     · cases top
       exact below
 
+omit [DecidableEq T] in
 /-- A lower speaker may itself be an ordered member. Recover its
 actual owner from the lower stack before using activation uniqueness. -/
-theorem waitingTurns {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y : Strand P}
-    {f g h : Frame P} {rest : List (Frame P)} {next : Strand P}
-    (edge : Edge run.toRealized m f u g y next) (reach : run.Reached m)
-    (stood : InOrder.Stood run.nodeOf run.prog m)
-    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
-    (top : speakers y.frames = h :: rest) (below : f ∈ rest)
-    (kind : y.pending ≠ [] ∨ (∃ ids p, y.mode = .joining ids [] p) ∨
-      ∃ o hd seen p, y.mode = .atomic o hd seen p) :
-    ∀ name, BindingTurn run name m f u := by
+theorem waitingOwner {run : SeqRun C P T} {m : Machine P} {s : StrandId} {y : Strand P}
+    {f h : Frame P} {rest : List (Frame P)}
+    (stood : InOrder.Stood run.nodeOf run.prog m) (look : m.strand? s = some y)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest) :
+    ∃ k fs owner, y.frames = k :: fs ∧ owner ∈ fs ∧ owner.act = f.readAct := by
   have stand := (stood y (List.mem_of_find?_eq_some look)).1
   cases stack : y.frames with
   | nil =>
@@ -889,16 +888,71 @@ theorem waitingTurns {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y : 
     obtain ⟨z, mem, rfl⟩ := List.mem_map.mp lower
     obtain ⟨owner, caller, _, act⟩ := stand.tail.owners run.code z mem
     have reads := act.symm.trans (InOrder.standing_original run.code stand.tail z mem).1
-    cases due : y.pending with
-    | cons head tail =>
-      obtain ⟨_, _, taken⟩ := stepBy_next step
-      exact callerCleanupTurn reach (stepStrand_next_shape taken).1 edge.reached look step due stack caller reads
-    | nil =>
-      rcases kind with pending | ⟨ids, p, mode⟩ | atomic
-      · exact (pending due).elim
-      · exact callerJoinTurn reach look due step mode stack caller reads edge.reached
-      · exact fun _ => .inr (.inr (.inr ⟨s, y, look, due, step, .inl atomic⟩))
+    exact ⟨k, fs, owner, rfl, caller, reads⟩
 
+theorem waitingTurns {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y : Strand P}
+    {f g h : Frame P} {rest : List (Frame P)} {next : Strand P}
+    (edge : Edge run.toRealized m f u g y next) (reach : run.Reached m)
+    (stood : InOrder.Stood run.nodeOf run.prog m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest)
+    (kind : y.pending ≠ [] ∨ (∃ ids p, y.mode = .joining ids [] p) ∨
+      ∃ o hd seen p, y.mode = .atomic o hd seen p) :
+    ∀ name, BindingTurn run name m f u := by
+  obtain ⟨k, fs, owner, stack, caller, reads⟩ := waitingOwner (run := run) stood look top below
+  cases due : y.pending with
+  | cons head tail =>
+    obtain ⟨_, _, taken⟩ := stepBy_next step
+    exact callerCleanupTurn reach (stepStrand_next_shape taken).1 edge.reached look step due stack caller reads
+  | nil =>
+    rcases kind with pending | ⟨ids, p, mode⟩ | atomic
+    · exact (pending due).elim
+    · exact callerJoinTurn reach look due step mode stack caller reads edge.reached
+    · exact fun _ => .inr (.inr (.inr ⟨s, y, look, due, step, .inl atomic⟩))
+
+/-- No sequential realization of the current machine is needed to
+retire an activation. A pending drop and a live frame cannot share it. -/
+theorem waitingDrop {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y next : Strand P}
+    {f g h : Frame P} {rest : List (Frame P)} {a : ActId} {ps : List Pending}
+    (edge : Edge run.toRealized m f u g y next) (stood : InOrder.Stood run.nodeOf run.prog m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest) (due : y.pending = .drop a :: ps) :
+    ∀ name, BindingTurn run name m f u := by
+  obtain ⟨k, fs, owner, stack, caller, reads⟩ := waitingOwner (run := run) stood look top below
+  have once : (y.frames.map Frame.act ++ StrandOrigins.dropsOf (.drop a :: ps)).Nodup := by
+    rw [← due]
+    exact (StrandOrigins.everyone edge.reached _ _ look).nodup
+  have active : f.readAct ∈ y.frames.map Frame.act := by
+    rw [stack]
+    exact List.mem_map.mpr ⟨owner, List.mem_cons_of_mem _ caller, reads⟩
+  intro name
+  exact .inl ⟨s, y, step, look, .inl ⟨.drop a, ps, due, fun eq =>
+    (List.nodup_append.mp once).2.2 _ active a List.mem_cons_self eq⟩⟩
+
+/-- The access condition is on the actual events and uses the owner
+of the lower speaker even when that speaker is a member. -/
+theorem waitingLaunch {run : SeqRun C P T} {m u : Machine P} {s : StrandId} {y next : Strand P}
+    {f g h k : Frame P} {rest fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (edge : Edge run.toRealized m f u g y next) (stood : InOrder.Stood run.nodeOf run.prog m)
+    (look : m.strand? s = some y) (step : stepBy run.code run.env m s = some u)
+    (top : speakers y.frames = h :: rest) (below : f ∈ rest)
+    (empty : y.pending = []) (mode : y.mode = .run) (stack : y.frames = k :: fs)
+    (row : execRow y.reach (Code.rowAt run.code k.point k.act) m.store [] = .ok store evs ctl)
+    (reads : ∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read →
+      ∀ name, access.place.root ≠ .binding f.readAct name)
+    (launch : match ctl with
+      | .call .. | .tail .. | .start .. | .overlap .. => True
+      | _ => False) : ∀ name, BindingTurn run name m f u := by
+  obtain ⟨_, _, owner, frames, caller, act⟩ := waitingOwner (run := run) stood look top below
+  have present : owner ∈ y.frames := by rw [frames]; exact List.mem_cons_of_mem _ caller
+  intro name
+  left
+  rw [← act]
+  exact RowTurn.ofLaunch edge.reached step look empty mode stack present row
+    (fun access mem write => by rw [act]; exact reads access mem write name) launch
+
+#print axioms waitingDrop
+#print axioms waitingLaunch
 #print axioms waitingTurns
 #print axioms waitLandings
 #print axioms callerJoinTurn
