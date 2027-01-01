@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.PassedLocations
 import Fixtures.SelectedAddresses
 import Whitefoot.StateProof.Header.SelectionOverlay
 import Whitefoot.StateProof.Header.KeyReach
@@ -40,6 +41,16 @@ example : (Owned.emptyMap 0).at? [Layout.slots] = wrongParent.at? [Layout.slots]
     (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))), rfl, by decide⟩, ?_⟩
   rintro ⟨_, _, eq, _⟩
   cases eq
+
+/-- The empty selection has a capture. A missing argument has neither
+kind of location, even if there would be no entries to enumerate. -/
+example {σ : StateSetting} (st : State σ) (v : SValuation) (r ver : String) (t : RefTarget)
+    (missing : contentIn (evalAll σ v st) (st.canon r) = none) :
+    ¬ DescribeProof.Returns.ArgumentLocation st v r t ver := by
+  intro location
+  cases location with
+  | ordinary _ read _ => rw [missing] at read; cases read
+  | entries read _ _ _ _ _ _ _ => rw [missing] at read; cases read
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.EntryRows
 public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.PassedLocations
 public import Whitefoot.DescribeProof.Returns.Physical
 public import Whitefoot.DescribeProof.Returns.Shown
 public import Whitefoot.DescribeProof.WaysKept.Slots
@@ -115,22 +116,6 @@ def WindowValues {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : 
     (v : SValuation) (s : Store) : Prop :=
   ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
     (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p
-
-/-- The locations of a source name what its reference holds in the content of
-the version `ver` of its root. -/
-def SourceWithin {σ : StateSetting} (st : State σ) (v : SValuation) (src : RangeSource) (ver : String) : Prop :=
-  src.within σ (v.place src.root) (src.projection.bind (contentIn (evalAll σ v st)))
-    (contentIn (evalAll σ v st) src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true
-
-/-- `SourceWithin` at the target selected for each reference the call passes. A
-reference to the length of a selection of a map's entries holds a word of the
-map's table, which no version has. -/
-def PassedWithin {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) : Prop :=
-  ∀ x r, info.refs.lookup x = some r →
-    (∀ word : EntriesWord, contentIn (evalAll σ v st) (st.canon r) ≠ some word.held) →
-    ∀ t ver, (st.targetsOf st.nodes.length (st.canon r)).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-      st.rootVer t.root = some ver →
-      SourceWithin st v (st.writeSource (st.locationsOf t) t.root (st.canon r)) ver
 
 /-- The version comparison of #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come

@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
-public import Whitefoot.StateProof.Header.TargetLocations
+public import Whitefoot.StateProof.Header.SelectionOverlay
 public import Whitefoot.StateProof.Header.ReturnedPlaces
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.VersionsKept
@@ -202,6 +202,32 @@ theorem entering_mix (laws : StateLaws σ) (wf : E.WellFormed = true)
     unfold contentValue at result ⊢
     rw [kept] at result
     exact result
+
+/-- At first entry use the version actually chosen for the root of
+the map, independently of the summary binding for the selection. -/
+theorem selection_entering (A : Arrived E E h nexts a a v v w)
+    {r ver ev : String} {ls : List HeaderLoc} {l : HeaderLoc} {t target : RefTarget}
+    {p : Place} {el : σ.Ty}
+    (first : E.rootVer t.root = some ev)
+    (n : NamesSelection E t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
+      (E.tyOf ev) p el [contentValue (evalAll σ v E) ev, ownedOf (rootContent E a t.root)])
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : E.rootVer r = some ver)
+    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
+    (ordinary : target.entriesLength = false)
+    (apart : HeaderPlaces.ApartIn (t.projection.bind (contentIn (evalAll σ v E))))
+    (keys : Prelude.KeySet) (selectors : List Place) :
+    let S := headerSummaries E h
+    let bv := ((headerBases E h).rootVer t.root).getD ""
+    ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
+      target.placed σ l (v.place t.root) (t.projection.bind (contentIn (evalAll σ v E)))
+        (S.tyOf bv) (contentValue (evalAll σ w S) bv) (some el) e = true := by
+  obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 A.wf) first
+  obtain ⟨bv, base, type, summed⟩ := A.base_version first typed
+  have mix := entering_mix A.laws A.wf A.formed A.inputs first typed base summed
+  dsimp only
+  rw [base, Option.getD_some, type, ← typed]
+  exact n.placed A.laws A.wf (headerFormed_of A.formed) A.describes hr hl hv root empty
+    projection ordinary apart mix keys selectors
 
 /-- The entry case of the comparison, for a single reference. -/
 theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}

@@ -209,6 +209,7 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     PassedWithin (st.applyAll before) info v := by
   have wf := entries.1
   have well := kept_wf laws wf ok
+  refine passedWithin_of_locations laws well ?_
   intro x r lookup noLength t ver only version
   obtain ⟨e, _, name, ty, refers, typed, read⟩ := reference_entry formed args lookup
   have atName : info.refs.lookup e.name = some r := by
@@ -241,9 +242,6 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     fun ⟨_, _, _, word, same, _⟩ => noLength word (read.trans (congrArg some same))
   have same := Option.some.inj (found.symm.trans version)
   subst ev
-  unfold SourceWithin
-  dsimp only [State.writeSource, State.rangeSource]
-  rw [canon, read]
-  exact named.within laws ((st.applyAll before).canon r) List.mem_cons_self
+  exact .ordinary canon read named
 
 end Kernel.DescribeProof.Returns
