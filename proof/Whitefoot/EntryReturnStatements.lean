@@ -207,6 +207,8 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
       atEnd a2.history where
   child : t ∈ g.children
   ends : FrameReturns R src ms.tail t under n later h rs atEnd
+  /-- The strand finished before the join did, so a machine follows its last row. -/
+  followed : later.length + 1 < ms.tail.length
   alone : under.frames = [h]
   into : under.resultTo = some dest
   atEntry : ParametersAtEntry h.act params

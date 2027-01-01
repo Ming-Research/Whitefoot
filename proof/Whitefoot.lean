@@ -2544,6 +2544,8 @@ public import Whitefoot.DescribeProof.Returns.Interval
 public import Whitefoot.DescribeProof.Returns.TransferInterval
 public import Whitefoot.DescribeProof.Returns.TransferArguments
 public import Whitefoot.DescribeProof.Returns.TransferReplay
+public import Whitefoot.DescribeProof.Returns.Serving
+public import Whitefoot.DescribeProof.Returns.Started
 public import Whitefoot.DescribeProof.Returns.Kept
 public import Whitefoot.DescribeProof.Returns.Listed
 public import Whitefoot.DescribeProof.Returns.ObservationActs
@@ -2946,6 +2948,10 @@ public import Whitefoot.DescribeProof.CalleeEnds.Expression
 public import Whitefoot.DescribeProof.CalleeEnds.Library
 public import Whitefoot.DescribeProof.CalleeEnds.LogicalEnd
 public import Whitefoot.DescribeProof.CalleeEnds.Operation
+public import Whitefoot.DescribeProof.CalleeEnds.TransferExit
+public import Whitefoot.DescribeProof.CalleeEnds.TransferResult
+public import Whitefoot.DescribeProof.CalleeEnds.LogicalChain
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEnds
 public import Whitefoot.DescribeProof.CalleeEnds.OwedUses
 public import Whitefoot.DescribeProof.CalleeEnds.Produced
 public import Whitefoot.DescribeProof.CalleeEnds.RecordedExit

@@ -19,6 +19,46 @@ namespace Kernel.DescribeProof.EntryRows
 
 open ReadyArrivalsProof
 
+/-- An activation outside the source is never replaced: a transfer runs a row of
+a body, which a supplied definition has none of. -/
+theorem library_stays {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made n : Machine SourcePt}
+    {earlier later : List (Machine SourcePt)} {y : Strand SourcePt} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (n :: later))
+    {W : CallWrites.Ongoing (w.realized src env start received).run}
+    (segment : AboveIn W.call.strand W.call.depth next made earlier (n :: later)) (first : W.At next)
+    (lastOwned : (w.realized src env start received).run.Reached n)
+    (firstRun : RunningFrame (R.started src start received) env next W.call.strand y f) (act : f.act = W.call.act)
+    (outside : ¬ R.InSource src f.point) : W.At n := by
+  letI := R.bodyTypes src
+  obtain ⟨ms, turns, at_⟩ := turns_of ex
+  obtain ⟨le, eq⟩ := at_ next _ segment.starts
+  have laid := points_laid h free
+  obtain ⟨my, mf⟩ := CallProof.running_mem firstRun
+  obtain ⟨fn, startPoint, kept⟩ := laid.one_function h.paths turns le (by rw [eq]; exact my) mf
+  have noBody : ∃ fd, (R.functions src).fn? fn = some fd ∧ fd.body = none := by
+    cases startPoint with
+    | node _ _ site _ =>
+      have site : (R.layout src).site f.point = some (fn, _) := site
+      exact (outside (h.placed.source f.point (.inl (by rw [site]; rfl)))).elim
+    | ended last =>
+      have last : w.memberEnd f.point = some fn := last
+      exact (outside (h.placed.source f.point (.inr (by rw [last]; rfl)))).elim
+    | supplied hf hb => exact ⟨_, hf, hb⟩
+  obtain ⟨_, through⟩ := kept noBody
+  exact segment.fixed ex lastOwned first (by
+    intro u l sub t st count transfer
+    obtain ⟨_, _, fr, out, evs, pt, args, rel, _, actEq, runs, ran⟩ := transfer
+    obtain ⟨upto, turn⟩ := at_ u l sub
+    obtain ⟨hs, hf⟩ := CallProof.running_mem (Realized.run_running.mp runs)
+    have placed := through _ upto st (by rw [turn]; exact hs) fr hf (actEq.trans act.symm)
+    obtain ⟨_, _, _, _, node, _⟩ := laid.transfers h.paths.selfTail placed
+      (e := pt) (args := args) (rel := rel) ⟨st.reach, u.store, out, evs, ran⟩
+    obtain ⟨_, decl, none_⟩ := noBody
+    obtain rfl := Option.some.inj (decl.symm.trans node.fn)
+    cases none_.symm.trans node.body)
+
 theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made n : Machine SourcePt}
     {prior earlier later : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k below : Frame SourcePt}
@@ -74,31 +114,8 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
   have lastRun : RunningFrame (R.started src start received) env n s under k :=
     ⟨newest_reached here.execution, alive, returns.running, noPending, mode', tailFrames⟩
   obtain ⟨ms, turns, at_⟩ := turns_of here.execution
-  obtain ⟨le, eq⟩ := at_ next _ segment.starts
-  have laid := points_laid h free
-  obtain ⟨my, mf⟩ := CallProof.running_mem firstRun
-  obtain ⟨fn, startPoint, kept⟩ := laid.one_function h.paths turns le (by rw [eq]; exact my) mf
-  have noBody : ∃ fd, (R.functions src).fn? fn = some fd ∧ fd.body = none := by
-    cases startPoint with
-    | node _ _ site _ =>
-      have site : (R.layout src).site f.point = some (fn, _) := site
-      exact (outside (h.placed.source f.point (.inl (by rw [site]; rfl)))).elim
-    | ended last =>
-      have last : w.memberEnd f.point = some fn := last
-      exact (outside (h.placed.source f.point (.inr (by rw [last]; rfl)))).elim
-    | supplied hf hb => exact ⟨_, hf, hb⟩
-  obtain ⟨_, through⟩ := kept noBody
-  have fixed := segment.fixed here.execution lastOwned begun.under (by
-    intro u l sub t st count transfer
-    obtain ⟨_, _, fr, out, evs, pt, args, rel, _, actEq, runs, ran⟩ := transfer
-    obtain ⟨upto, turn⟩ := at_ u l sub
-    obtain ⟨hs, hf⟩ := CallProof.running_mem (Realized.run_running.mp runs)
-    have placed := through _ upto st (by rw [turn]; exact hs) fr hf actEq
-    obtain ⟨_, _, _, _, node, _⟩ := laid.transfers h.paths.selfTail placed
-      (e := pt) (args := args) (rel := rel) ⟨st.reach, u.store, out, evs, ran⟩
-    obtain ⟨_, decl, none_⟩ := noBody
-    obtain rfl := Option.some.inj (decl.symm.trans node.fn)
-    cases none_.symm.trans node.body)
+  obtain ⟨_, eq⟩ := at_ next _ segment.starts
+  have fixed := library_stays h free here.execution segment begun.under lastOwned firstRun rfl outside
   obtain ⟨isLast, _⟩ := Returns.waiting_top fixed lastOwned lastRun
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
   refine ⟨next, f, segment.starts, ClauseReads.ready_of_running firstRun, rfl, isLast.symm, rfl, fresh, bound, ?_⟩

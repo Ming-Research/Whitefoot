@@ -55,7 +55,7 @@ structure Replacement (w : Witness R) (src : SourceProgram) (env : Env) (start :
   checked : Checked (CallWrites.replacing (w.realized src env start received) a W.call.strand z g W.below
     W.call.fn W.body) store args ((w.realized src env start received).run.rootTy st.frames store)
 
-private theorem only_top {C P T : Type} [Code C P] {A : Realized C P T} {W : Ongoing A.run} {m : Machine P}
+theorem only_top {C P T : Type} [Code C P] {A : Realized C P T} {W : Ongoing A.run} {m : Machine P}
     {st : Strand P} {f : Frame P} (now : W.At m) (found : m.strand? W.call.strand = some st)
     (stack : st.frames = f :: W.below) :
     f.act = W.call.act ∧ ∃ j, A.nodeOf f.point = some (W.call.fn, j) := by

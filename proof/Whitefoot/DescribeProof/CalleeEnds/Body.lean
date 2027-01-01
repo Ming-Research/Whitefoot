@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEnds
 public import Whitefoot.DescribeProof.CalleeEnds.Library
 public import Whitefoot.DescribeProof.EntryArguments
 public import Whitefoot.DescribeProof.PassedRows
@@ -56,9 +56,12 @@ theorem library_end (pr : DescribePremises w permits src env start received)
   cases Option.some.inj (point.symm.trans began.first)
   exact began.later since run same.symm marked
 
-theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedReturnsReadThere)
+theorem body_gives (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (closed : OfEntries ClosedStateHolds) (inPlace : InPlaceCallsDescribed) :
+    (closed : OfEntries ClosedStateHolds) (inPlace : InPlaceCallsDescribed)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
+    (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
+    (apartAfter : Returns.TransferWritesApartAfter) :
     OfCalls fun R src _ _ m prior => BodyGives R src m prior := by
   intro writes covered formed typed others rows ways references reads R w permits src env start received pr free m prior so
     s caller readyCaller arrives made earlier g strand store events entry passed dests resume row
@@ -69,13 +72,16 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
     row at_ given
   by_cases inside : R.InSource src entry
   · obtain ⟨fn, point, source⟩ := handed.source pr.declarations inside
-    obtain ⟨first, n, later, k, sub, bound, own, initial, end_⟩ := body_ends returned supplied inPlace writes covered
-      formed typed others rows ways references reads pr free so row at_ given kept.ends source.mem point source.callee
+    obtain ⟨first, n, later, k, sub, bound, own, initial, end_⟩ := body_ends pr rowsPassArguments covered formed typed
+      others rows ways references frames reach led entryArgumentsApart entered writes resolve lengths apartAfter free so
+      (fun n later sub => (inPlace supplied writes covered formed typed others rows ways references reads R w permits src
+        env start received pr free n later (soFar_before so sub)).1)
+      readyCaller arrives row kept.ends source.mem point
     exact body_source pr free covered so row at_ handed gives kept sub bound source.mem point source.callee own initial
       end_
-  obtain ⟨under, n, later, below, callers, ret, lt, frames, waits⟩ := kept.ends.returns
+  obtain ⟨under, n, later, below, callers, ret, lt, stacked, waits⟩ := kept.ends.returns
   obtain ⟨first, f, sub, ready, point, same, born, fresh, bound, _⟩ :=
-    returned_entry pr free inside so row ret lt frames waits
+    returned_entry pr free inside so row ret lt stacked waits
   have atFirst := soFar_before so (sub.trans ret.before)
   have atLast := soFar_before so ret.before
   subst entry

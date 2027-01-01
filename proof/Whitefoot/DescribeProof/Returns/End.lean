@@ -246,6 +246,70 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
     simp only [List.length_cons] at le
     omega
 
+/-- The machine after a frame's last row is the one its return leaves, whatever
+strands run besides, where one follows it before `m`. -/
+theorem return_step (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {n : Machine SourcePt} {later : List (Machine SourcePt)} {under : Strand SourcePt} {k : Frame SourcePt}
+    {rs : List Owned} {atEnd : Machine SourcePt} (ret : FrameReturns R src prior s under n later k rs atEnd)
+    (followed : later.length + 1 < prior.length) :
+    ∃ x, (x :: n :: later) <:+ prior ∧ x.ended = none ∧
+      stepBy (R.started src start received) env n s = some x := by
+  cases prior with
+  | nil => simp at followed
+  | cons z rest =>
+    have older := (execution_tail ex).2
+    obtain ⟨x, sub, from_, step⟩ := next_machine _ n later older ret.before followed
+    have live : x.ended = none := by
+      have size : (n :: later).length + 1 < (m :: z :: rest).length := by
+        simp only [List.length_cons] at followed ⊢
+        omega
+      obtain ⟨_, _, _, step'⟩ := next_machine _ x (n :: later) ex (sub.trans (List.suffix_cons _ _)) size
+      exact running_of_stepAt step'
+    have reach := newest_reached (execution_suffix _ n later older ret.before)
+    have mine : from_ = .strand s := by
+      apply Classical.byContradiction
+      intro other
+      have away := not_supplied (R := (w.realized src env start received).run) ret.running
+        (ready_away ret.ready ret.running) step
+      have same := record_kept (R := (w.realized src env start received).run)
+        (h.runsAt free reach).source ret.running other away step live
+      obtain ⟨_, st, found, facts⟩ := ret.ready
+      exact ret.last x (n :: later) sub (Nat.lt_succ_self _) ⟨live, st, same.trans found, facts⟩
+    subst from_
+    exact ⟨x, sub, live, step⟩
+
+/-- The return of a called frame is the last machine before its caller's
+arrival: a later one would have shown the caller ready before. -/
+theorem returned_step (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume))
+    {n : Machine SourcePt} {later : List (Machine SourcePt)} {under : Strand SourcePt} {k below : Frame SourcePt}
+    {callers : List (Frame SourcePt)} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ret : FrameReturns R src prior s under n later k rs atEnd) (after : earlier.length < later.length)
+    (frames : under.frames = k :: below :: callers) (waits : below.act = g.act) :
+    (m :: n :: later) <:+ (m :: prior) ∧ stepBy (R.started src start received) env n s = some m := by
+  obtain ⟨_, _, _, _, _, _, _, _, rfl, finish, _⟩ := callee_ends h free ex ready arrives row
+  rcases List.suffix_cons_iff.mp ret.before with eq | shorter
+  · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    exact ⟨List.suffix_refl _, finish⟩
+  exfalso
+  have size := shorter.length_le
+  simp only [List.length_cons] at size
+  obtain ⟨x, sub, live, step⟩ := return_step h free ex ret (by simp only [List.length_cons]; omega)
+  obtain ⟨_, st, found, _, pending, mode, _⟩ := ret.ready
+  obtain rfl := Option.some.inj (ret.running.symm.trans found)
+  obtain ⟨_, _, ran, _⟩ := ret.row
+  have back := (popped (R := w.realized src env start received) step live ret.running pending mode frames ran).2
+  have lands := (h.runsAt free (newest_reached (execution_suffix _ x _ (execution_tail ex).2 sub))).toLandsAt
+  have origin := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  refine row.last x _ sub (by simp only [List.length_cons]; omega) below ?_ back
+  exact (read_ready lands back).trans (waits.trans
+    ((read_ready (h.runsAt free origin).toLandsAt row.ready).symm.trans row.own))
+
 /-- Both the store read by the return clauses and the last turn used
 for the frame proof come from the same step. The step that writes back
 to the caller is outside the interval of the callee's own writes. -/
