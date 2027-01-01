@@ -460,6 +460,7 @@ private theorem step_saved (laws : StateLaws (siteStateSetting src)) {s : SiteSt
       refine .inl fun u from_ cover => ?_
       rw [is]
       have raw := covers_less (siteAct_adds s act) cover
+      have clean : (siteRowFaults (siteStateParams src) rowDerives s r [x, y]).isEmpty = true := clean
       have same := taken_clean first clean
       obtain ⟨v, batch, _, before, fresh, _, output⟩ := less u from_
       have keeps : KeepsInputs s v u := by
