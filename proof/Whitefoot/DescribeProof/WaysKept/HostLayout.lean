@@ -55,7 +55,7 @@ private theorem listed_apart {ps : List Place} {p q : Place}
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
-private theorem host_reached (h : DescribePremises w permits src env start received)
+theorem host_reached (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) (sub : prior <:+ ms)
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
