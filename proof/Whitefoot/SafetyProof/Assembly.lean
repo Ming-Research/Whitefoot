@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.ChapterSettingProof.OwnTypes
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
@@ -23,6 +25,31 @@ see a proof of race freedom over all executions. -/
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof
 
+/-- No struct of a read program declares a variant [GRAM-4]: its own are read
+from their records, and a list of results is a struct of fields alone. -/
+theorem concretePlain (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
+    let b := ReadProgram.builtOf g src
+    (ReadProgram.chapterInput b (ReadProgram.outerOf b) prm).StructsPlain := by
+  intro b id d found kind
+  change (((Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls ++
+    ReadProgram.listDecls b.parts b.callables).find? (·.1 == id)).map (·.2) = some d at found
+  rw [List.find?_append] at found
+  cases own : (Inventory.ofProgram g.modules g.types (ReadRecords.readProgram src)).decls.find?
+      (·.1 == id) with
+  | some e =>
+    rw [own] at found
+    refine ChapterInput.structsPlain_ofProgram (pr := g.modules) (l3 := g.types)
+      (ReadRecords.readProgram_format src) id d ?_ kind
+    unfold Inventory.find?
+    rw [own]
+    exact found
+  | none =>
+    rw [own, Option.none_or] at found
+    obtain ⟨e, listed, rfl⟩ := Option.map_eq_some_iff.mp found
+    obtain ⟨c, _, made⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some listed)
+    split at made <;> cases made
+    rfl
+
 /-- For the concrete reader, both window fields use the inventory already
 needed for the remaining chapter laws. -/
 theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
@@ -36,7 +63,7 @@ theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowP
     I.Lawful := by
   intro _ _ program variants fields constants
   obtain ⟨keeps, changes⟩ := ReadProgram.chapterInput_windows g src prm program
-  exact ⟨program, variants, fields, constants, keeps, changes⟩
+  exact ⟨program, concretePlain g src prm, variants, fields, constants, keeps, changes⟩
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
@@ -535,7 +562,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
         ⟨below, tail, name, stack, ends, marked⟩
     · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
       exact .inl ⟨fn, j, c, a, node, point, found,
-        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried⟩
+        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried.1⟩
     · have member := h.calls.members.1 f.point name marked
       have returned : MemberControl.resumes w.nodeOf f below = true ∧
           HandBackReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
