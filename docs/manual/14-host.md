@@ -163,6 +163,17 @@ fn wait_work(ready: Shared<Bool>, stop: Shared<Bool>) -> result: unit pure waits
 }
 ```
 
+被拒：把第二个普通对象换成只读句柄，仍有两个普通对象。
+
+```whitefoot reject SHARE-2
+fn wait_work(ready: Shared<Bool>, stop: SharedRead<Bool>) -> result: unit pure waits {
+  atomic work = &ready, state = &stop when bor(work^, state^) {
+    set work^ = False();
+  }
+  return unit;
+}
+```
+
 ## 按宿主路径开文件，要的是 `HostPaths`，不是它的 `Option`
 
 `Inputs` 的 `host_paths` 是 `Option<HostPaths>`：有文件系统的宿主给 `Some`，别的宿主给 `None`。`open_host_*` 要的是拿出来的那个 `HostPaths`，先 `match` 再传。

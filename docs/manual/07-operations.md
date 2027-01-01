@@ -113,18 +113,18 @@ fn add(a: u8, b: u8) -> result: u8 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let y = ineg.wrap(1_i8);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
 被拒：`1_u8` 是无符号的。
 
 ```whitefoot reject OP-7
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let y = ineg.wrap(1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
@@ -287,18 +287,18 @@ fn byte(v: u32) -> result: u8 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let exact = cvt::<u32, f32>(16777216_u32);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 
 被拒：
 
 ```whitefoot reject OP-17
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: u8 pure {
   let exact = cvt::<u32, f32>(16777217_u32);
-  return std::process::exit_status(code: 0_u8);
+  return 0_u8;
 }
 ```
 

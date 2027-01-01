@@ -620,6 +620,26 @@ fn get(t: Shared<ConcurrentHashMap<u64>>, b: &Array<u8, 2>) -> r: u64 reads(b) w
 }
 ```
 
+## 扫描会写收集到的键
+
+从游标零开始，下一步传回上一步的返回值。扫描时别让旧的条目引用跨过键集写入。
+
+能过：
+
+```whitefoot
+fn scan(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> r: u64 reads(m), writes(keys) {
+  return map_scan::<u8>(map: m, cursor: 0_u64, count: 4_u64, keys: keys);
+}
+```
+
+被拒：只声明读键集。
+
+```whitefoot reject EFF-2
+fn scan(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> r: u64 reads(m), reads(keys) {
+  return map_scan::<u8>(map: m, cursor: 0_u64, count: 4_u64, keys: keys);
+}
+```
+
 ## 接受了也要看
 
 - 最后一个句柄结束才回收对象。可丢弃的状态能持有自身的句柄，或与其他对象的句柄成环。环未断开，环内对象就一直占用存储。

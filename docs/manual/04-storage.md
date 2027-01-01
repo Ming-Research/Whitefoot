@@ -8,7 +8,7 @@
 - `Segments`：一整块元素按段计数，外层 `len` 是段数，每一段有自己的 `len`。
 - `Paged`：元素按页存放的窗口，度量是 `len` 和 `cap`。
 
-前三种有两种形式：容量写在类型里的内联形式（`Slots<u8, 4>`，直接放在栈帧或所有者里），和运行时才定容量的堆上形式（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
+前三种可内联（`Slots<u8, 4>`）或在堆上运行时定容量（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
 
 `Box<T>` 不是形状：它是装单个值的堆单元，没有度量，内容是字段 `inner`。运行时容量的形式、`Segments` 和 `Paged` 只能住在 `Box` 里。
 
@@ -573,9 +573,10 @@ fn need(p: &Run<Id>) -> r: unit pure {
   return unit;
 }
 
-fn send(a: &Paged<Id>) -> r: unit pure contract {
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
   requires 0_u64 < a^.len;
 } {
+  let n = a^.len;
   need(p: &a^[0_u64..1_u64]);
   return unit;
 }
@@ -593,9 +594,10 @@ fn need(p: &[Id]) -> r: unit pure {
   return unit;
 }
 
-fn send(a: &Paged<Id>) -> r: unit pure contract {
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
   requires 0_u64 < a^.len;
 } {
+  let n = a^.len;
   need(p: &a^.pages[0_u64]);
   return unit;
 }
@@ -604,7 +606,7 @@ fn send(a: &Paged<Id>) -> r: unit pure contract {
 ## 接受了也要看
 
 - 静默（占栈）：固定容量的窗口把整个容量内联在栈帧或所有者里，`Slots<u8, 65536>` 就占 64 KiB；接受不证明栈够用，用 `whitefootc --stack-ledger` 看。
-- 静默（逻辑错误）：下标在 `len` 以内只说明槽里有值，不说明还是原来那个元素。`take_back`、`remove_at`、`insert_at` 之后同一个下标可能换了元素；要认出过期的句柄，把代数（generation）和元素存在一起。
+- 下标仍在界内，元素却可能因 `take_back`、`remove_at`、`insert_at` 换过。用代际数识别过期句柄。
 - 静默（慢）：`insert_at` 和 `remove_at` 每次都搬动后面所有已填的槽，在中间反复做是平方级。
 
 ## 怎样选

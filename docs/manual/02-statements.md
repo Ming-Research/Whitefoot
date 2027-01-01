@@ -627,6 +627,62 @@ fn test(a: &Array<u8, 4>, i: u64) -> r: u8 writes(a) contract {
 }
 ```
 
+## 只要一边定了结果，就不能再分支
+
+条件可以用 `band`、`bor` 合成为数据。结果已定时，仍可直接返回它。
+
+能过：
+
+```whitefoot
+fn both(p: Bool, q: Bool) -> r: Bool pure {
+  let ok = band(p, q);
+  if band(ok, p) {
+    return True();
+  }
+  return ok;
+}
+```
+
+被拒：第二个操作数使判断必假。
+
+```whitefoot reject OP-5
+fn both(p: Bool, q: Bool) -> r: Bool pure {
+  let ok = band(p, q);
+  if band(ok, False()) {
+    return True();
+  }
+  return ok;
+}
+```
+
+## 计数范围的端点可以取自元素
+
+进入循环前要能证明端点里的下标有界。
+
+能过：
+
+```whitefoot
+fn count(d: &[u64], i: u64) -> r: unit reads(d) contract {
+  requires i < d^.len;
+} {
+  for (k in 0_u64..d^[i]) {
+    let n = k;
+  }
+  return unit;
+}
+```
+
+被拒：没有端点下标的界。
+
+```whitefoot reject OP-4
+fn count(d: &[u64], i: u64) -> r: unit reads(d) {
+  for (k in 0_u64..d^[i]) {
+    let n = k;
+  }
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（会不会停）：编译器不检查 `loop` 会停。没有 `break` 也没有 `return` 的 `loop` 照样被接受，程序会一直转。
@@ -636,4 +692,4 @@ fn test(a: &Array<u8, 4>, i: u64) -> r: u8 writes(a) contract {
 
 - 一个失败只需要往外传：用 `propagate`。要换成别的错误、重试，或者失败时还得把手上的资源收掉，就自己 `match`。
 - 按一个整数分派：用一个整数 `match`，别写一串 `if x == …`。长链里每个测试都带着前面所有“不等于”的事实，检查的工作量随长度平方增长。
-- 前面已经证明了的条件不要再测，多余的测试会被拒（见第 10 章）。
+- 前面已经证明了的条件不要再测，多余的测试会被拒（见[证明](10-proof.md)）。

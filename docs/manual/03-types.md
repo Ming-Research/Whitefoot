@@ -191,22 +191,22 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   let n = r.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：直接写 `len`。
 
 ```whitefoot reject TYPE-2
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   set r.len = 2_u64;
   let n = r.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 

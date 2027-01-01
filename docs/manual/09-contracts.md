@@ -152,7 +152,7 @@ fn keep(t: &Triple<Triple<Triple<Triple<Triple<Leaf>>>>>) -> result: unit pure {
 
 ## 发布给调用者的后置条件要能同时成立
 
-保证必须相容。
+所有可调用的实例都要检查。
 
 能过：
 
@@ -425,7 +425,7 @@ fn find(table: &Array<u64, 8>) -> result: Result<u64, unit> reads(table) contrac
 
 ## 写过的引用可以保证某个元素不变
 
-`unchanged` 比较整个选中位置在入口和出口的值。调用者据此保留对它和下层字段的认识。
+`unchanged` 比较整个选中位置在入口和出口的值。区间保证如何传给调用者见[证明](10-proof.md)。
 
 能过：
 
