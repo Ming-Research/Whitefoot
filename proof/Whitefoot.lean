@@ -2072,6 +2072,7 @@ public import Whitefoot.MarkStatements
 public import Whitefoot.MarkCover
 public import Whitefoot.CalleeNumbers
 public import Whitefoot.CopyJoin
+public import Whitefoot.JoinConflicts
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall

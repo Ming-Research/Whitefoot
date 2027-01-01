@@ -105,19 +105,20 @@ theorem OriginalAt.covered {Q T : Type} [DecidableEq T] {view : LaunchReading So
   rw [ite_eq_right (by simp [mutable])]
   exact ⟨ctx, pt, on, next, u, told, cell, covers⟩
 
-section
-variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
-
-/-- The branch of a join of cells in `CopyLocal`, for either kind of member: at the
-launch `j` of member `y`, an access of the join has the statement the record asks for. -/
-theorem copy_join (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+/-- At the launch `j` of member `y`, an access of a join of cells has the statement
+the record of a copy asks for. The write of a mark's join takes the cover of the
+earlier write that marked a copy. -/
+theorem copy_join_by (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))
     (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p)) (lt : t < p) (made : MadeAt ms t n s x a)
-    (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
     (look : (ms t).strand? s = some z) (mode : z.mode = .joining ids parts pc) (some_ : parts ≠ [])
     (L : MemberLaunch c env ms p j st g entries cells next y k) (jt : j < t) (free : ¬ Race (ms j).trace)
-    (ys : y <+: s) (arrives : JoinArrivesAt c env (ms j) (ms t) g y k z) :
+    (ys : y <+: s) (arrives : JoinArrivesAt c env (ms j) (ms t) g y k z)
+    (marks : ∀ f fs, z.frames = f :: fs → ∀ ids' cells' next' w num cl v u l e b earlier,
+      MarkedBy c env ms t y z f a ids' cells' next' w num cl v u l e b earlier →
+        StatementAccessCovered c.code (fun _ _ => launchDenotes (siteReading c env) (ms j) g) (ms u) y e.strand k
+          (earlier.next y (ms u) e.strand) b) :
     CopyStatement c env (siteReading c env) (ms j) (ms t) g y s k a := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
@@ -157,32 +158,7 @@ theorem copy_join (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.
       exact (launch_views i derived launch member L.begins.taken look live top below site on away).1 u
         (List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, position, listed⟩))
     by_cases marked : MarkWrite (ms t) z a
-    · refine mark_covered_by i derived names un unnamed run steps lt path member step look under made.listed marked ?_
-      intro f' _ _ ids' cells' next' w num cl v u l e b earlier M
-      have up := Nat.lt_trans M.earlier lt
-      obtain ⟨_, _, wrote, present, _⟩ := M.turn.made_indexed run up M.kind
-      have named : ¬ OwnRelease (ms u) e.strand b := by
-        rintro ⟨_, ⟨kind, o, whole, _⟩, _⟩
-        have root := congrArg Place.root (M.place.symm.trans whole)
-        cases kind <;> cases root
-      have low := M.inside.trans M.below
-      -- The member was launched before the write: its number was not given before.
-      have after : j < u := by
-        refine Nat.lt_of_not_ge fun no => ?_
-        have inv := FrameStep.inv_reaches (run.started (Nat.le_of_lt up)) (FrameStep.inv_start c)
-        have given := inv.ids _ (List.mem_of_find?_eq_some present)
-        rw [Lineage.foundId present] at given
-        have still : Lineage.Reserved (ms j) e.strand :=
-          (allocated_along (run.started (Nat.le_of_lt up)) (run.reaches no (Nat.le_of_lt L.begins.lt))
-            (a := (e.strand, 0)) ⟨inv.first _, given⟩).2
-        have sub := low
-        rw [L.id] at sub
-        have := still _ _ sub
-        omega
-      have record := (history u _ (.inl M.earlier) _ _ _ wrote M.writes named).2 j st g entries cells next y k L after
-        free low
-      have root : CopyRoot b.place.root := ⟨(w, 0), num, by rw [M.place]; rfl⟩
-      exact (record.original root).member.covered (by rw [M.stands]; exact M.mutable) M.path
+    · exact mark_covered_by i derived names un unnamed run steps lt path member step look under made.listed marked marks
     · refine join_covered i derived names un path member look live under join marked ?_
       intro f' fs' σ' ctx top' site' on d' cell' out
       obtain ⟨v, value⟩ := arrives f' fs' σ' ctx top' site' on d' cell' out
@@ -202,6 +178,47 @@ theorem copy_join (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.
     · intro q g' r' t atom st' f' fs' pi s' evs ctl row
       rw [no_row look mode] at row
       cases row
+
+section
+variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
+
+/-- The branch of a join of cells in `CopyLocal`, for either kind of member: the
+write that marked a copy is an earlier one, whose record the induction has. -/
+theorem copy_join (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
+    (names : ReaderNames c.code.base.params c.code.base.source)
+    (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))
+    (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p)) (lt : t < p) (made : MadeAt ms t n s x a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
+    (look : (ms t).strand? s = some z) (mode : z.mode = .joining ids parts pc) (some_ : parts ≠ [])
+    (L : MemberLaunch c env ms p j st g entries cells next y k) (jt : j < t) (free : ¬ Race (ms j).trace)
+    (ys : y <+: s) (arrives : JoinArrivesAt c env (ms j) (ms t) g y k z) :
+    CopyStatement c env (siteReading c env) (ms j) (ms t) g y s k a := by
+  refine copy_join_by i derived names un unnamed run steps lt made look mode some_ L jt free ys arrives ?_
+  intro f' _ _ ids' cells' next' w num cl v u l e b earlier M
+  have up := Nat.lt_trans M.earlier lt
+  obtain ⟨_, _, wrote, present, _⟩ := M.turn.made_indexed run up M.kind
+  have named : ¬ OwnRelease (ms u) e.strand b := by
+    rintro ⟨_, ⟨kind, o, whole, _⟩, _⟩
+    have root := congrArg Place.root (M.place.symm.trans whole)
+    cases kind <;> cases root
+  have low := M.inside.trans M.below
+  -- The member was launched before the write: its number was not given before.
+  have after : j < u := by
+    refine Nat.lt_of_not_ge fun no => ?_
+    have inv := FrameStep.inv_reaches (run.started (Nat.le_of_lt up)) (FrameStep.inv_start c)
+    have given := inv.ids _ (List.mem_of_find?_eq_some present)
+    rw [Lineage.foundId present] at given
+    have still : Lineage.Reserved (ms j) e.strand :=
+      (allocated_along (run.started (Nat.le_of_lt up)) (run.reaches no (Nat.le_of_lt L.begins.lt))
+        (a := (e.strand, 0)) ⟨inv.first _, given⟩).2
+    have sub := low
+    rw [L.id] at sub
+    have := still _ _ sub
+    omega
+  have record := (history u _ (.inl M.earlier) _ _ _ wrote M.writes named).2 j st g entries cells next y k L after
+    free low
+  have root : CopyRoot b.place.root := ⟨(w, 0), num, by rw [M.place]; rfl⟩
+  exact (record.original root).member.covered (by rw [M.stands]; exact M.mutable) M.path
 
 /-- The premise this work leaves to #2410 for the copies, a fact of each launch and
 join apart: where a strand under member `y` comes to a join of cells, the member run
