@@ -438,10 +438,15 @@ theorem Wider.boundedIn (h : Wider F s t) {p : RPlace Ty} (along : Along tc val 
   intro n _
   try dsimp only
   have len := h.lenOf (along n)
-  have sel := along n
   cases hs : p.steps[n]? with
   | none => rfl
-  | some a => cases a <;> first | rfl | simp only [Query.holds, len] | simp only [Query.holds, sel, h.pageBound]
+  | some a =>
+    cases a with
+    | page ty i =>
+      change (concretize tc val t act (p.take n)).any (Sel.pageBound tc t ty (val i)) =
+        (concretize tc val s act (p.take n)).any (Sel.pageBound tc s ty (val i))
+      rw [along n, funext (h.pageBound ty (val i))]
+    | _ => first | rfl | simp only [Query.holds, len]
 
 theorem Wider.shapedAlong (h : Wider F s t) {p : RPlace Ty} (along : Along tc val act s t p) :
     shapedAlong tc val t act p = shapedAlong tc val s act p := by
