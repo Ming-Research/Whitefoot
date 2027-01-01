@@ -280,6 +280,25 @@ theorem chainDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SP
 
 #print axioms chainDependencies
 
+private theorem localPresence {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
+    {p : SPos} (position : ∃ t, (p, t) ∈ statementsOf fn) :
+    ((siteStateParams (R.source src) (R.params src)).localInvariant fn p).isSome =
+      ((R.stateParams src).localInvariant fn p).isSome := by
+  obtain ⟨t, found⟩ := position
+  have a := sites.locals fn listed (p, t) found
+  have b := read.locals fn listed (p, t) found
+  change ((siteSourceParams (R.source src) (R.params src)).localInvariant fn p).isSome = _
+  by_cases inv : t.stmt.prod = "invariant_stmt"
+  · simp only [inv, ite_true] at a b
+    obtain ⟨_, _, ha⟩ := a
+    obtain ⟨_, _, hb⟩ := b
+    rw [ha, hb]
+    rfl
+  · simp only [inv, ite_false] at a b
+    rw [a, b]
+
 /-- Entry reads agree on the presence of each local invariant by the
 source statement, independently of the types used to measure it. -/
 theorem entryDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src)
@@ -294,18 +313,7 @@ theorem entryDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src
   unfold entryChain
   apply passDependencies
   intro p mem
-  obtain ⟨t, found⟩ := positions p mem
-  have a := sites.locals fn listed (p, t) found
-  have b := read.locals fn listed (p, t) found
-  change ((siteSourceParams (R.source src) (R.params src)).localInvariant fn p).isSome = _
-  by_cases inv : t.stmt.prod = "invariant_stmt"
-  · simp only [inv, ite_true] at a b
-    obtain ⟨_, _, ha⟩ := a
-    obtain ⟨_, _, hb⟩ := b
-    rw [ha, hb]
-    rfl
-  · simp only [inv, ite_false] at a b
-    rw [a, b]
+  exact localPresence read sites listed (positions p mem)
 
 private theorem leadingBound (ss : List Tree) (start j : Nat)
     (mem : j ∈ leadingInvariants ss start) : j < start + ss.length := by
@@ -1174,6 +1182,83 @@ theorem continuationFromRows {R : Reader} {src : SourceProgram} (read : R.Reads 
   exact ⟨b, used, same, ordinal, yes.trans called⟩
 
 #print axioms continuationFromRows
+
+/-- Compare continuation dependencies from source rows outside loop control. -/
+theorem acceptedContinuation {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let right := R.stateParams src
+    (∀ pt ∈ fnPoints fn, ∀ s, stmtAt fn.body pt.pos = some s →
+      ¬ (s.stmt.prod = "for_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 2 ∨ pt.phase = 3)) →
+      ¬ ((s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+        ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+        (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0)) →
+      ∀ ordinary ∈ symEdgesOf prm right source fn pt,
+      ∀ a ∈ symEdgesOf prm sp source fn pt, a.exit.isSome = false →
+        ∃ b ∈ symEdgesOf prm right source fn pt, b.exit.isSome = false ∧
+          b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed) →
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps := by
+  intro prm source sp right rows settled core table x mem p before info after call
+  apply continuationTable read sites listed settled core table x mem p before info after call
+  intro e live called _
+  obtain ⟨b, used, same, _, ordinal, yes, _⟩ := acceptedTransfer accepts read listed sp rows e live
+  exact ⟨b, used, same, ordinal, yes.trans called⟩
+
+#print axioms acceptedContinuation
+
+/-- Compare the invariant walk after a reached header at the actual destination phase. -/
+theorem headerDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
+    {σ : StateSetting} (sp : SourceStateParams σ) {e : SymEdge σ}
+    (live : e ∈ liveEdges (R.params src) sp (R.source src) fn) {q : SPos}
+    (head : DescribeProof.Formed.headerOf e.passed = some q) :
+    let source := R.source src
+    let H : SPt := { fn := fn.name, pos := q, tag := "header" }
+    let a := passChain (σ := siteStateSetting source) fn
+      ((siteStateParams source (R.params src)).localInvariant fn) H "header" (H, []) (headerTail e.passed) 0 []
+    let b := passChain (σ := R.setting src) fn
+      ((R.stateParams src).localInvariant fn) H "header" (H, []) (bodyStart fn.body q e.dst.phase) 0 []
+    a.1.map (fun t => (t.1, t.2.deps)) = b.1.map (fun t => (t.1, t.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
+  have good := (live_arrives _ _ _ _ _ live).1
+  have suffix : headerTail e.passed = bodyStart fn.body q e.dst.phase := good.suffix q head
+  have loop : entryLoop fn.body e.dst.pos e.dst.phase = some q := good.headed.symm.trans head
+  have kind : prodAt fn.body q = some "loop_stmt" ∨ prodAt fn.body q = some "for_stmt" := by
+    rcases entryLoop_cases loop with h | h | ⟨_, _, h, _⟩
+    · exact .inr h.1
+    · exact .inl h.1
+    · exact .inl h
+  have odd := loop_odd kind
+  rw [suffix]
+  apply passDependencies
+  intro p mem
+  apply localPresence read sites listed
+  unfold bodyStart at mem
+  split at mem
+  · cases mem
+  · obtain ⟨j, leading, eq⟩ := List.mem_map.mp mem
+    have pos : q ++ [0] ++ [j] = p := Passed.invariant.inj eq
+    subst p
+    cases block : blockAt fn.body (q ++ [0]) with
+    | none => simp [block, leadingInvariants] at leading
+    | some ss =>
+      have lt : j < ss.length := by simpa [block] using leadingBound _ 0 j leading
+      have found : stmtAt fn.body (q ++ [0] ++ [j]) = some ss[j] := by
+        rw [stmtAt_snoc _ _ _ (by simp only [List.length_append, List.length_cons, List.length_nil]; omega),
+          block, Option.bind_some, List.getElem?_eq_getElem lt]
+      exact ⟨_, List.mem_filterMap.mpr ⟨_, mem_bodyPositions found, by rw [found]; rfl⟩⟩
+
+#print axioms headerDependencies
 
 /-- Only loop records and internal dependencies are supplied. -/
 theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
