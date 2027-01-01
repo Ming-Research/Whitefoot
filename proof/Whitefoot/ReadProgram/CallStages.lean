@@ -3,6 +3,7 @@ module
 public import Whitefoot.ArgumentOffsets
 public import Whitefoot.DescribeProof.EntryCalls
 public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.Forms.TupleNames
 public import Whitefoot.DescribeProof.ListLanding
 public import Whitefoot.DescribeProof.RootTypes.Wants
 public import Whitefoot.TreeEquality
@@ -275,5 +276,76 @@ theorem live_list_written {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     generalize (rowExprs m.stmt).headD e = generated at single back ⊢
     simp [writtenCallAt, here, original, one]
     simp [evaluatesWritten, move, phase, lookup, single, back, sameTree_self]
+
+/-- The declaration depends on the marker and callee, never on the
+labels filled in by callOf or the operands discarded by its zip. -/
+private theorem declaration_back {m : PartMove} (atoms : RootTypes.HeldAtoms m.held)
+    (prm : RowParams) (src : Source) (caller : String) (ck : List Tree) :
+    operandDeclaration prm src caller (.node "expr" [.node "call" (ck.map m.written)]) =
+      operandDeclaration prm src caller (.node "expr" [.node "call" ck]) := by
+  unfold operandDeclaration
+  rw [FormsProof.instance_is, FormsProof.instance_is]
+  simp only [callOf, Tree.kids, RootTypes.leaf_back atoms, RootTypes.resolve_written atoms,
+    RootTypes.instance_written atoms]
+  cases (hasLeaf ck "musttail" || hasLeaf ck "spawn") with
+  | true => rfl
+  | false =>
+    cases resolveCall prm src (.node "call" ck) with
+    | function name => cases src.fn? name <;> rfl
+    | external _ => cases instanceAt prm caller (.node "call" ck) <;> rfl
+    | _ => rfl
+
+/-- Restore the arguments of a live unmarked call, including any erroneous
+or missing labels. The callee lookup preserves the entire child, so the
+first token used for an external instance is unchanged too. -/
+theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {bound : List (String × Owned)} {f : SourceFn} {pt : SourcePt}
+    {s : Tree} {ck es : List Tree} {i : Nat} {second : Bool} {ed : SymEdge σ}
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (live : ed ∈ liveEdges prm sp src f) (source : ed.src = pt)
+    (here : stmtAt f.body pt.pos = some s)
+    (stage : listStage? prm src f.name s.stmt pt.phase = some (es, i, second))
+    (listed : listedExpr (scopeAt f pt.pos) es i second = some (.node "expr" [.node "call" ck])) :
+    let expr := Tree.node "expr" [.node "call" ck]
+    ∃ original : List Tree, ∃ restore : Tree → Tree,
+      let written := Tree.node "expr" [.node "call" original]
+      es[i]? = some written ∧ writtenCallAt prm src f pt.pos pt.phase expr = some written ∧
+      original.find? (·.prod == "callee") = ck.find? (·.prod == "callee") ∧
+      operandDeclaration prm src f.name written = operandDeclaration prm src f.name expr ∧
+      callArgs original = (callArgs ck).map (fun p => (p.1, restore p.2)) ∧
+      (restore = id ∨ ∃ m, partMove? (scopeAt f pt.pos) (.node "return_stmt" [written]) = some m ∧
+        restore = m.written ∧ m.written expr = written) := by
+  obtain ⟨e, item, found⟩ := live_list_written reads hf live source here stage listed
+  unfold listedExpr at listed
+  rw [item, Option.bind_some] at listed
+  cases move : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) with
+  | none =>
+    rw [move] at listed
+    cases listed
+    exact ⟨ck, id, item, found, rfl, rfl, by simp, .inl rfl⟩
+  | some m =>
+    rw [move] at listed
+    cases second
+    · cases listed
+    have generated : (rowExprs m.stmt).headD e = .node "expr" [.node "call" ck] :=
+      Option.some.inj listed
+    have facts := EntryCalls.stage_facts stage
+    have written := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived reads hf here))
+      (e := e) (by rw [SourceStarts.return_rows facts.1, ← facts.2.1]; exact List.mem_of_getElem? item)
+    have back := (CallPoints.moved_returned written move).2
+    rw [generated] at back
+    have held := RootTypes.stage_held here stage
+    rw [item, Option.bind_some, move] at held
+    have atoms : RootTypes.HeldAtoms m.held := by
+      intro x hx
+      have all := RootTypes.held_reads (RootTypes.body_derived reads hf) here
+        (by rw [held]; exact List.mem_cons_self) x hx
+      exact ⟨all.1, all.2.1⟩
+    have original := back
+    rw [RootTypes.written_node (by decide) (by decide), List.map_cons, List.map_nil,
+      RootTypes.written_node (by decide) (by decide)] at original
+    rw [← original] at item found move back
+    exact ⟨ck.map m.written, m.written, item, found, RootTypes.callee_written atoms ck,
+      declaration_back atoms prm src f.name ck, args_back atoms ck, .inr ⟨m, move, rfl, back⟩⟩
 
 end Kernel
