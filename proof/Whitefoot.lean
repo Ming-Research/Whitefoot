@@ -3562,6 +3562,7 @@ public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadProgram.BindingNames
 public import Whitefoot.ReadProgram.CallableLaws
 public import Whitefoot.ReadProgram.CallBoundaries
+public import Whitefoot.ReadProgram.CallArguments
 public import Whitefoot.ReadProgram.EffectRows
 public import Whitefoot.ReadProgram.Carried
 public import Whitefoot.ReadProgram.CarrierLaws

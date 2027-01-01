@@ -25,7 +25,7 @@ open Modules (Inst)
 
 /-! ## Lists with distinct names -/
 
-private theorem find_named {α : Type} (key : α → String) : ∀ (xs : List α), (xs.map key).Nodup →
+theorem find_named {α : Type} (key : α → String) : ∀ (xs : List α), (xs.map key).Nodup →
     ∀ x ∈ xs, xs.find? (fun y => key y == key x) = some x
   | [], _, _, mem => by cases mem
   | y :: ys, nd, x, mem => by
@@ -74,7 +74,7 @@ private theorem names_kept {α β γ : Type} {F : α → Option β} {ka : α →
 
 /-! ## Lists read element by element -/
 
-private theorem read_at {α β : Type} {F : α → Option β} : ∀ (xs : List α) (ys : List β), xs.mapM F = some ys →
+theorem read_at {α β : Type} {F : α → Option β} : ∀ (xs : List α) (ys : List β), xs.mapM F = some ys →
     ∀ k : Nat, (∀ y, ys[k]? = some y → ∃ x, xs[k]? = some x ∧ F x = some y) ∧
       ∀ x, xs[k]? = some x → ∃ y, ys[k]? = some y ∧ F x = some y
   | [], ys, h => by
@@ -232,7 +232,7 @@ theorem applications (b : Built) : ((outerOf b).apps.map (·.1.id)).Nodup ∧
     cases eq
     exact named
 
-private theorem listed_name {b : Built} {bodies : String → Option (BodyView Ty)} (c : Callable) (fn : Fn Ty RelClause)
+theorem listed_name {b : Built} {bodies : String → Option (BodyView Ty)} (c : Callable) (fn : Fn Ty RelClause)
     (made : (if c.bodied then (b.boundary? c).map fun boundary =>
       ({ name := c.name, boundary, body := bodies c.name } : Fn Ty RelClause) else b.hostFn c) = some fn) :
     fn.name = c.name := by
