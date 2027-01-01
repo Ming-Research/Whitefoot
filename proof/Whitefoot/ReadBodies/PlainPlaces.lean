@@ -203,6 +203,7 @@ theorem Fields.matched [DecidableEq Ty] (h : Fields prm src at_ whole n steps es
       cases e <;> first | rfl | cases part
   have conc : concretize tc val now act ⟨.binding r, es⟩ =
       some (.one ((Place.binding act r).below path)) := h.selects tc val now (Place.binding act r)
+  have always : ∀ o : Option Sel, o.all (fun _ => true) = true := fun o => by cases o <;> rfl
   have bounded : Loc.boundedAt tc val now act (.path ⟨.binding r, es⟩) = true := by
     refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
     · refine List.all_eq_true.mpr fun i _ => ?_
@@ -218,7 +219,7 @@ theorem Fields.matched [DecidableEq Ty] (h : Fields prm src at_ whole n steps es
       | none => rfl
       | some e =>
         have part := h.parts e (List.mem_of_getElem? hit)
-        cases e <;> first | (cases part; done) | exact Option.all_eq_true.mpr fun _ _ => rfl
+        cases e <;> first | (cases part; done) | exact always _
   have stored : Loc.stored tc val now act (.path ⟨.binding r, es⟩) ((Place.binding act r).below path) = true := by
     unfold Loc.stored
     simp only [Loc.known, conc, rootSel, h.noLength, Option.map_some, Option.getD_some, Sel.places,

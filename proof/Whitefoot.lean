@@ -3637,6 +3637,7 @@ public import Whitefoot.ReadBodies.Launches
 public import Whitefoot.ReadBodies.Life
 public import Whitefoot.ReadBodies.PlainPlaces
 public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.ReadBodies.RowReads
 public import Whitefoot.ReadBodies.Stmts
 public import Whitefoot.ReadBodies.Types
 public import Whitefoot.ReadProgram.Applications
