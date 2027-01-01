@@ -1989,7 +1989,10 @@ public import Whitefoot.EntryRegions
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
+public import Whitefoot.EntryBindings
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryOccurrences
+public import Whitefoot.EntryWritePlaces
 public import Whitefoot.CreationTypes
 public import Whitefoot.RetainedHandles
 public import Whitefoot.LiveRootTypes

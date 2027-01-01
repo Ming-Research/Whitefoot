@@ -1,7 +1,9 @@
 module
 
 public import Whitefoot.SafetyProof.OwnReadStore
-public import Whitefoot.EntryHandleTypes
+public import Whitefoot.CreationTypes
+public import Whitefoot.EntryOccurrences
+public import Whitefoot.EntryWritePlaces
 public import Whitefoot.FrozenBorrow
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.SafetyProof.CallPrefix
@@ -425,6 +427,76 @@ structure Initial : Prop where
   stack : EntryStackRoots i.start
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
+
+theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy} {ct : String → R.BodyTy} {ot : Nat → R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (cells : LawfulCells (R.cells i.src))
+    (found : (R.bodies i.src)[0]? = some b) (nonempty : 0 < b.nodes.length)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (domain : ∀ x t, d.nodes.caller x = some t → ∃ v, (x, v) ∈ i.start.caller)
+    (typed : StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+      ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot)
+    (meets : StatesMeet (σ := R.setting i.src) (R.ownType i.src)
+      (R.history i.src (R.startOf i.src i.start).trace) (R.startOf i.src i.start).store i.start ot)
+    (caller : ∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x))
+    (objects : ∀ k x, i.start.objects[k]? = some x → d.nodes.object k = some (ot k)) :
+    i.Initial d := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  have member := List.mem_of_getElem? found
+  have plain : ∀ x t, (x, t, BindMode.own) ∈ b.params → machineName x = false := by
+    intro x t param
+    have mem : x ∈ (b.params ++ b.locals).map Prod.fst :=
+      List.mem_map.mpr ⟨_, List.mem_append.mpr (.inl param), rfl⟩
+    have all := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b member)).2
+    simpa using List.all_eq_true.mp all x
+      (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
+  have rows : rowsOnRefParams (R.bodies i.src) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp program).2).1
+  have first := typed
+  rw [found] at first
+  obtain ⟨_, a⟩ := EntryBindings.arguments (c := i.code) (P := SourcePt)
+    (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
+    first shape (modes sig named) received plain rows member
+  refine ⟨program, names, entry, ⟨domain, ⟨ct, ot, typed, meets, caller, objects⟩, ?_, ?_⟩,
+    ?_, cells, b, found, nonempty⟩
+  · intro other eq
+    obtain rfl := Option.some.inj (eq.symm.trans found)
+    exact .inr fun q mem => ⟨a.constants q mem, a.unfrozen q mem⟩
+  · intro other eq
+    obtain rfl := Option.some.inj (eq.symm.trans found)
+    exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩
+  · intro x h mem target
+    have no := (EntryBindings.process_support shape (modes sig named) received first mem).1
+    rw [no] at target
+    cases target
+
+theorem Initial.initialCreations {i : Input R} {d : Reading R} (initial : i.Initial d)
+    {b : Body R.BodyTy} (first : (R.bodies i.src)[0]? = some b)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params)
+    (safe : HandleOrigin.FrozenContents i.start)
+    {table : TypeTable} {number : R.BodyTy → Nat} {valid : R.BodyTy → Prop} {decision : R.BodyTy}
+    (flag : ∀ e u, (R.cells i.src).object e = some u → (R.cells i.src).handle e = true)
+    (agree : HandleTypeAgreement (R.cells i.src) table number valid decision)
+    (last : Event)
+    (rows : ActualCreationFacts i.code i.env last (R.cells i.src) d.nodes (R.bodies i.src)
+      (HandleTypes.Trail (i.real d).run) table number valid) :
+    let H := i.start.creations d.nodes.object
+    HandleTypes.Trail (i.real d).run (Machine.start i.code) H ∧
+    CreationTypesAt (Machine.start i.code : Event) H ∧
+    FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
+  rw [first] at typed
+  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
+    EntryCreationTypes.canonical objects
+  have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
+  exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
+    HandleOrigin.initial_frozen (c := i.code) agree typed types held safe,
+    (i.real d).creationLists last initial.cells agree typed types held safe rows⟩
 
 open InOrder.Numbering
 
