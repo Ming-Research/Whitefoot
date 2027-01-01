@@ -21,6 +21,16 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-31 Count the accesses of nested accumulation joins
+
+Rules: changed WAIT-2, PAR-1
+
+Summary: WAIT-2 limits operation joins on array elements to contributing
+copies and their destinations. PAR-1 includes the join in the enclosing
+member under the conditions of those writes. The owner chose this boundary
+so a conditional update permits independent outer iterations without a
+join touching another iteration's element.
+
 ## 2026-12-29 Protect settling states through every atomic binding
 
 Rules: changed SHARE-2, OWN-1, PRE-2

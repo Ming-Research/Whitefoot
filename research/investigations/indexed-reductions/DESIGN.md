@@ -719,7 +719,22 @@ keeps it: a callee given its own record alone, one that names the record by a
 reference before its loop, and one that reads the length itself and copies it
 for no leaf keep the outer loop's split.
 
-The outer loop then runs in order and the callee's loop splits.
+For either kind of word, the outer loop splits. The conflicting call enters
+the sequential clone, even inside a guard or a nested chunk. Other calls
+of the same function can still split its loop. Lowering checks that every
+required call was found in the chunk tree. The IR validator checks that
+each marked value is a call result.
+
+Run 53097300226 compared the unfixed compiler with this choice. With four
+workers ThreadSanitizer reported 14 races in `callee_records`, 13 in
+`callee_boxes`, 17 in `callee_guarded`, 3 in `callee_nested` and 48 in the
+combined program before the repair, and zero in each after it. The combined
+program gave the expected values in five runs each on one and four workers
+on both compilers. Withholding inherited marks and bypassing the check
+brought back four reports in `callee_nested`. With the check enabled,
+withholding them failed rewriting at the missing call. Compared with
+declining the outer loop, only the combined program's ledger changed among
+216 program inputs (call grain excluded).
 
 The length of a window that a written entry goes into. No outer loop was found
 that meets this one. The row names `w[i]`, so the call must show `i < w.len`.
