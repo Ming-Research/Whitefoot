@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RowEdits
 public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.ExitPending
 public import Whitefoot.ConcurrencyProof.FrameStep
@@ -1544,6 +1545,41 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
   · subst a
     exact .inr ⟨begun, args, passes, passed⟩
   · exact .inl (others a eq)
+
+/-- A control can pass references to a fresh activation. For an
+already allocated activation it suffices to inspect the row events. -/
+theorem running_last {c : C} {env : Env} {a : ActId} {name : String}
+    (record : m.record = true) (allocated : FrameStep.Allocated m a)
+    (found : m.strand? s = some st) (due : st.pending = []) (runs : st.mode = .run)
+    (step : stepStrand c env m s = .next n e)
+    (row : ∀ g rest, st.frames = g :: rest → ∀ store events ctl,
+      execRow st.reach (Code.rowAt c g.point g.act) m.store [] = .ok store events ctl →
+      (ctl.realizable || ctl.concurrent) = true ∧ HostCalls.supplied env m g.origin ctl ∧
+      ∀ ts b, RowEvent.refBind (.binding a name) ts b ∉ events) :
+    lastBind n.trace (.binding a name) = lastBind m.trace (.binding a name) := by
+  obtain ⟨live, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape step
+  obtain rfl := Option.some.inj (found.symm.trans look)
+  rw [stepStrand_row live found active room due runs] at step
+  unfold rowStep at step
+  have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  rw [hr] at step
+  cases stack : st.frames with
+  | nil => simp [stack] at step
+  | cons g rest =>
+    cases res : execRow st.reach (Code.rowAt c g.point g.act) m.store [] with
+    | stuck why => simp [stack, res] at step
+    | ok store events ctl =>
+      simp only [stack, res] at step
+      obtain ⟨ok, vals, absent⟩ := row g rest stack store events ctl res
+      have count := funext (Machine.afterRow_counts m st.id store events)
+      have kept : Quiet a (m.afterRow st.id store events).trace n.trace := by
+        rcases control_quiet (m := m.afterRow st.id store events) (f := g) ok
+            (HostCalls.supplied_counts count vals) step a with quiet | ⟨_, args, passes, _⟩
+        · exact quiet
+        rw [count] at passes
+        exact (passes.fresh allocated).elim
+      rw [kept name, RowKept.trace_after _ record]
+      exact RowEdits.last_unbound fun ⟨ts, b, mem⟩ => absent ts b mem
 
 /-- A last binding after a step of a strand is the one before it, or comes from
 the row the step runs: the trace after the row has it, or the row's control passes

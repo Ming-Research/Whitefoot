@@ -325,7 +325,7 @@ private theorem Past.rows_before {i : Input R} {d : Reading R} {read : Event →
     let A := i.real d
     ∀ u ys, u :: ys <:+ xs → RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u := by
   letI := R.bodyTypes i.src
-  intro u ys sub
+  intro A u ys sub
   apply rowEvidence_iff.mp
   by_cases active : ∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)
   · exact members u ys sub active
@@ -612,17 +612,27 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
       (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
       FrameStep.Allocated u act →
       ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
-      st.mode = .run → ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b) :
+      st.mode = .run → ∀ g rest, st.frames = g :: rest → ∀ store events ctl,
+      execRow st.reach (Code.rowAt i.code g.point g.act) u.store [] = .ok store events ctl →
+      (ctl.realizable || ctl.concurrent) = true ∧ HostCalls.supplied i.env u g.origin ctl ∧
+      ∀ ts b, RowEvent.refBind (.binding act x) ts b ∉ events) :
     FixedSteps R i.src m xs s act x := by
   letI := R.bodyTypes i.src
   apply FixedSteps.of_strands past ex places
   intro v u ys sub trace allocated t st taken found due
-  by_cases runs : st.mode = .run
-  · exact row v u ys sub trace allocated t st taken found due runs
   have prior := source_in_past sub
   have earlier := (execution_tail (execution_suffix _ v (u :: ys) ex sub)).2
   have reach := newest_reached earlier
   have step : stepAt i.code i.env u (.strand t) = some v := taken
+  obtain ⟨events, append⟩ := StateOrder.step_pre reach step
+  rw [StepCounts.stepEvents_append append.symm]
+  apply no_new_bind (t := u.trace)
+  rw [← trace_append_of_list append]
+  by_cases runs : st.mode = .run
+  · have check := row v u ys sub trace allocated t st taken found due runs
+    obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
+    exact FrameSteps.running_last (FrameReach.struct_reaches reach).inv.record allocated
+      found due runs raw check
   have localRows := places u v _ reach (past.earlier_race_free ex u ys prior) step
   have refs := FrameReach.refs_reaches
     (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) localRows) reach
@@ -631,10 +641,6 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
     (fun w zs part => past.rows_before ex plain members w zs
       (part.trans ((List.suffix_cons u ys).trans prior)))).2
   have mem : st ∈ u.strands := List.mem_of_find?_eq_some found
-  obtain ⟨events, append⟩ := StateOrder.step_pre reach step
-  rw [StepCounts.stepEvents_append append.symm]
-  apply no_new_bind (t := u.trace)
-  rw [← trace_append_of_list append]
   obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
   exact FrameSteps.waiting_silent found due runs (joins st mem) refs.result (refs.host st mem) raw _
 
