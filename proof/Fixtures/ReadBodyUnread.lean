@@ -200,3 +200,11 @@ def guardInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf guardText).
   [("f", "callee")]
 
 end Kernel.ReadBodies.Fixtures
+
+namespace Kernel.ReadBodies.Fixtures
+private def pairMoves := "struct Two { left: Box<u64>; right: Box<u8>; } "
+#eval verdictOf (pairMoves ++ "fn f(p: Two, q: Two) -> (x: Box<u64>, y: Box<u8>) pure { return move p.left, move q.right; }")
+#eval verdictOf (pairMoves ++ "fn g(a: Box<u64>) -> result: u64 pure { return 1_u64; } " ++
+  "fn h(a: Box<u8>) -> result: u64 pure { return 2_u64; } " ++
+  "fn f(p: Two, q: Two) -> (x: u64, y: u64) pure { return g(a: move p.left), h(a: move q.right); }")
+end Kernel.ReadBodies.Fixtures
