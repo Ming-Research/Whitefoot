@@ -468,26 +468,54 @@ theorem apart_below_write {w y : String × Place} {z : Place} {part : ObservedPa
   · exact (Bool.or_eq_false_iff.mp (show (w.2.covers z || z.covers w.2) = false from off)).1
   · exact off
 
-/-- A write by another root preserves admission at every lookup it covers. -/
+/-- Compare admission at the original lookups, where the calling row supplies the paths. -/
 def LookupCrossings (st : State σ) (a b : ArrivalAt σ) (ws : List (String × Place)) : Prop :=
   ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
   a.capture d = some c → st.tyOf ver = some ty →
-  ∀ part ∈ observed st d (a.inputs d) a.entry ty
-    (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
+  ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
   ∀ z, placeOf c part.path = some z → ∀ i k, part.lookup = some (i, k) →
   ∀ w ∈ ws, w.1 ≠ r → w.2.covers z = true →
     LookupAgreement a.store b.store w.2 i
 
-/-- Each nonlookup observation of a written root is covered by its own write or was already visible. -/
+/-- Recover the kind of read that matters to another writer. For a
+lookup only the index is fixed. Admission is proved separately. -/
+def EarlierRead (old part : ObservedPart) : Prop :=
+  match part.lookup with
+  | none => old.lookup = none ∧ old.prefixOnly = part.prefixOnly
+  | some (i, _) => ∃ k, old.lookup = some (i, k)
+
+/-- A partially updated capture can expose a read relevant to a
+different writer. Only reads outside the root's own writes need an
+earlier witness. -/
 def WrittenObservations (st : State σ) (a b : ArrivalAt σ) (ws : List (String × Place)) : Prop :=
   ∀ r ver d c ty, (r, ver) ∈ st.roots →
   st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
-  (∃ y ∈ ws, y.1 = r) →
+  (∃ y ∈ ws, y.1 = r) → captureContents b.store c ≠ captureContents a.store c →
   ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
-    placeOf c part.path = some z → part.lookup = none →
-    (∃ y ∈ ws, y.1 = r ∧ y.2.covers z = true) ∨
+    placeOf c part.path = some z →
+    (∀ y ∈ ws, y.1 = r → y.2.covers z ≠ true) →
+    ∀ w ∈ ws, w.1 ≠ r →
+    (if part.lookup.isSome then w.2.covers z = true else ¬ PartApart w.2 z part) →
     ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
-      placeOf c old.path = some z ∧ old.lookup = none ∧ old.prefixOnly = part.prefixOnly
+      placeOf c old.path = some z ∧ EarlierRead old part
+
+/-- In particular, replacing every selected place leaves no such
+obligation, even for a range with no elements. -/
+theorem written_of_whole
+    (whole : ∀ r ver d c, (r, ver) ∈ st.roots → st.formal? r = some d → a.capture d = some c →
+      (∃ y ∈ ws, y.1 = r) → ∀ p ∈ heldPlaces c, ∃ y ∈ ws, y.1 = r ∧ y.2.covers p = true) :
+    WrittenObservations st a b ws := by
+  intro r ver d c ty mem hd cap _ mine _ part _ z hz off
+  obtain ⟨p, hp, over⟩ := FollowsProof.physical_held (part := part) ((physical_placeOf c part).trans hz)
+  obtain ⟨y, hy, same, above⟩ := whole r ver d c mem hd cap mine p hp
+  exact (off y hy same (ov_covers_trans above over)).elim
+
+/-- A single writing root needs only the original lookup comparisons
+against other roots, regardless of how many places it writes. -/
+theorem written_of_one_root {root : String} (only : ∀ w ∈ ws, w.1 = root) :
+    WrittenObservations st a b ws := by
+  rintro r ver d c ty _ _ _ _ ⟨y, hy, eq⟩ _ part _ z _ _ w hw ne
+  exact (ne ((only w hw).trans ((only y hy).symm.trans eq))).elim
 
 /-- Check old lookups for the roots left alone and new lookups for roots
 written through. Only the latter need a separate physical comparison. -/
@@ -508,8 +536,23 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
       partAlike (captureContents a.store c) (captureContents b.store c) part = true := by
     intro r ver d c ty mem hd cap ht part hp z hz marked off
     obtain ⟨⟨i, k⟩, hl⟩ := Option.isSome_iff_exists.mp marked
-    exact lookup_at_word changed hz hl fun w hw over =>
-      crossing r ver d c ty mem hd cap ht part hp z hz i k hl w hw (fun eq => off w hw eq over) over
+    apply lookup_at_word changed hz hl
+    intro w hw over
+    have ne : w.1 ≠ r := fun eq => off w hw eq over
+    have compare := crossing r ver d c ty mem hd cap ht
+    split at hp
+    · rename_i hit
+      by_cases eq : captureContents b.store c = captureContents a.store c
+      · rw [eq] at hp
+        exact compare part hp z hz i k hl w hw ne over
+      obtain ⟨y, hy, root⟩ := List.any_eq_true.mp hit
+      obtain ⟨old, seen, loc, earlier⟩ := written r ver d c ty mem hd cap ht
+        ⟨y, hy, beq_iff_eq.mp root⟩ eq part hp z hz off w hw ne (by simp [hl, over])
+      unfold EarlierRead at earlier
+      rw [hl] at earlier
+      obtain ⟨bit, previous⟩ := earlier
+      exact compare old seen z loc i bit previous w hw ne over
+    · exact compare part hp z hz i k hl w hw ne over
   have stable (r ver d c ty) (mem : (r, ver) ∈ st.roots) (hd : st.formal? r = some d)
       (cap : a.capture d = some c) (ht : st.tyOf ver = some ty) (off : ∀ w ∈ ws, w.1 ≠ r) :=
     unwritten_observed (b := b) laws cov rooted changed first mem hd cap ht off (by
@@ -530,13 +573,24 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
       unfold ArrivalAt.inputs at hp
       rw [same.1, same.2.1] at hp
       by_cases mine : ∃ y ∈ ws, y.1 = r
-      · rcases written r ver d c ty mem hd cap ht mine part hp z hz hl with
-          ⟨y, hy, root, over⟩ | ⟨old, seen, loc, plain, prefixEq⟩
-        · exact apart_below_write separate hw hy (by rw [root]; exact ne) over
-        · have before := (first w hw).formal mem ne hd cap ht old seen z loc plain
-          unfold PartApart at before ⊢
-          rw [prefixEq] at before
-          exact before
+      · by_cases hit : ∃ y ∈ ws, y.1 = r ∧ y.2.covers z = true
+        · obtain ⟨y, hy, root, over⟩ := hit
+          exact apart_below_write separate hw hy (by rw [root]; exact ne) over
+        by_cases eq : captureContents b.store c = captureContents a.store c
+        · rw [eq] at hp
+          exact (first w hw).formal mem ne hd cap ht part hp z hz hl
+        apply Classical.byContradiction
+        intro conflict
+        obtain ⟨old, seen, loc, earlier⟩ := written r ver d c ty mem hd cap ht mine eq part hp z hz
+          (fun y hy root over => hit ⟨y, hy, root, over⟩) w hw ne (by simp [hl, conflict])
+        unfold EarlierRead at earlier
+        rw [hl] at earlier
+        obtain ⟨plain, prefixEq⟩ := earlier
+        have before := (first w hw).formal mem ne hd cap ht old seen z loc plain
+        apply conflict
+        unfold PartApart at before ⊢
+        rw [prefixEq] at before
+        exact before
       have eq := stable r ver d c ty mem hd cap ht fun y hy e => mine ⟨y, hy, e⟩
       refine (first w hw).formal mem ne hd cap ht part ?_ z hz hl
       rw [← eq]
