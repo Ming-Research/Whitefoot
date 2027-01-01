@@ -168,7 +168,6 @@ theorem provenance {τ : StateSetting} {s u : State τ} {o : Obligation}
   unfold selectedFamilies at selected
   dsimp only at selected
   obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
-  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, collect, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨_, emit, last⟩ := Option.bind_eq_some_iff.mp selected

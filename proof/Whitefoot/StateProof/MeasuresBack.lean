@@ -24,13 +24,13 @@ open Growing ValueActs
 
 variable {σ : StateSetting}
 
-theorem measureRead_kept (st : State σ) (y m : String) :
-    Kept st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m) := by
+theorem measureRead_kept (st : State σ) (y m source : String) :
+    Kept st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true source) := by
   obtain ⟨_, has, _⟩ := unused_apart st ("measure " ++ (m ++ " of " ++ y)) []
   have first : "measure ".toList = 'm' :: ['e', 'a', 's', 'u', 'r', 'e', ' '] := by decide
   exact (measureRead_spec st _ y m has (unused_ne_entry st [] (c := 'm')
     (cs := ['e', 'a', 's', 'u', 'r', 'e', ' '] ++ (m ++ " of " ++ y).toList)
-    (by rw [String.toList_append, first]; rfl) (by decide))).kept
+    (by rw [String.toList_append, first]; rfl) (by decide)) true source).kept
 
 theorem measuresRead_kept : ∀ (n : Nat) (todo : List (String × String)) (st : State σ),
     Kept st (st.measuresRead n todo)
@@ -40,7 +40,7 @@ theorem measuresRead_kept : ∀ (n : Nat) (todo : List (String × String)) (st :
     unfold State.measuresRead
     dsimp only
     split
-    · exact (measureRead_kept st y m).trans (measuresRead_kept n _ _)
+    · exact (measureRead_kept st y m _).trans (measuresRead_kept n _ _)
     · exact measuresRead_kept n _ _
 
 theorem kept_foldl {α : Type} {g : State σ → α → State σ} (each : ∀ s a, Kept s (g s a)) :

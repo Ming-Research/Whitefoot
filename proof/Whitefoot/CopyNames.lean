@@ -68,8 +68,11 @@ theorem binder_plain {x : String} (h : PlainName x) (pos : SPos) : PlainName (bi
 /-- How the names start in which the construct table keeps a value of its own
 that no reference is formed of: the value an assignment displaces, the results
 of a call, the values a return gives, and the slots of a result list. With them
-go the roots an edge's acts keep such a value in, which no row has. -/
-def temporaryStarts : List String := ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results"]
+go the roots an edge's acts keep such a value in, which no row has, and the
+private references a launch gives a member (`MemberAt.inputs`), which no row
+names. -/
+def temporaryStarts : List String :=
+  ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results", "%arg."]
 
 /-- Whether a name is of the form the symbolic code gives the state a
 statement opens: the key of a binding, which has the mark of a position,
@@ -226,14 +229,14 @@ theorem keys_plain {h : Held} (plain : h.Plain) : ∀ p ∈ h.selectors, p.Open 
   | range b es ks => exact plain p (range_places.mpr (.inr (.inr hp)))
 
 theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
-    (Held.range b ((es.drop i).take j) ks).Plain := by
+    (Held.range (b.advance i) ((es.drop i).take j) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | hp
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
   · exact h p (range_places.mpr (.inr hp))
 
 theorem slots_plain {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) (sub : Subscript) (hd cap : Nat)
-    (offs : List Nat) : (Held.range q.run (slotPlaces sub q hd cap offs) ks).Plain := by
+    (offs : List Nat) (lo : Nat) : (Held.range (q.run.advance lo) (slotPlaces sub q hd cap offs) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp

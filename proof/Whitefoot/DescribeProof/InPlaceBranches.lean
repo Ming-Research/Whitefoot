@@ -35,8 +35,8 @@ def OperationReturns (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
       ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events ctl a1 args →
       ∃ a2 params result atEnd,
         StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll before) info a1 args a2 params result
-          atEnd ∧
-        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+          atEnd a2.history ∧
+        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result a2.history
 
 open RootTypes in
 /-- The type equation for a condition and the expression map refer to
@@ -168,7 +168,7 @@ theorem test_syntax {s cond : Tree} (root : RootTypes.Root s)
 
 theorem test_returns_at {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -247,7 +247,7 @@ theorem test_returns_at {w : Witness R} {permits : HostPermits} {env : Env}
 
 theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

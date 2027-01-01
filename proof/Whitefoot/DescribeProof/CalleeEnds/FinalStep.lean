@@ -39,7 +39,7 @@ theorem exit_table (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
   obtain ⟨edge, member, made⟩ := List.mem_filterMap.1 mem
   exact ⟨edge, member, table, made⟩
 
-theorem traced_final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem traced_final_step (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     {strand : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {a : ArrivalAt (R.setting src)}
@@ -52,7 +52,7 @@ theorem traced_final_step (covered : StepStaysCovered) (accepts : R.Accepts src)
   | entry _ _ _ _ into _ _ _ => cases rule.symm.trans into
   | along ms y z a b before after prev step run _ =>
     obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
-    obtain ⟨u, v, hu, _, cov, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers P.formed run
+    obtain ⟨u, v, hu, _, cov, _⟩ := covered R src accepts reads laws sound _ _ _ run
     have same := Option.some.inj (hu.symm.trans state)
     subst u
     have recvs : Receives (fun x xs => x = p ∧ xs = acts) (SymCode.into (R.symbolic src) z) := by
@@ -64,11 +64,11 @@ theorem traced_final_step (covered : StepStaysCovered) (accepts : R.Accepts src)
     exact supply _ _ (following_trace covered accepts reads laws sound hf result prev) at_
   | returned _ _ _ _ _ _ _ _ _ _ _ back _ _ =>
     cases back with
-    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into => cases rule.symm.trans into
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into => cases rule.symm.trans into
   | later _ _ _ _ _ _ ih => exact ih rule state
   | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih rule state
 
-theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem final_step (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     {strand : StrandId} {m atEnd : Machine SourcePt} {ms : List (Machine SourcePt)}
@@ -86,7 +86,7 @@ theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads
   have run : R.Run src q a prior :=
     SymRun.step _ _ _ _ _ _ _ _ into at_ (return_run (traced_run prev) back) taken
   obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
-  obtain ⟨u, v, hu, _, cov, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers P.formed run
+  obtain ⟨u, v, hu, _, cov, _⟩ := covered R src accepts reads laws sound _ _ _ run
   have same := Option.some.inj (hu.symm.trans state)
   subst u
   have recvs : Receives (fun x xs => x = p ∧ xs = acts) (SymCode.into (R.symbolic src) q) := by
@@ -99,7 +99,7 @@ theorem final_step (covered : StepStaysCovered) (accepts : R.Accepts src) (reads
 
 /-- The declaration fixes the type, and the traced rows supply both
 the typed value and the variant recorded at this particular exit. -/
-theorem traced_exit_value (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem traced_exit_value (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     (hx : x ∈ (R.symbolic src).exits) (fn : x.point.fn = f.name)

@@ -63,10 +63,11 @@ theorem select_roots {l : Loc T} {x : Sel} (held : l.heldAt tc val st act target
     rw [covers_root cov]
     exact cell_root r hp
   refine ⟨v, hv, fun ok r => ⟨fun q hq => under ok r q (enc.1 q hq), fun b hb => ?_⟩⟩
-  rcases enc.2 b hb with low | ⟨es, eq⟩
+  rcases enc.2 b hb with low | ⟨zbase, es, eq, hp, _⟩
   · exact under ok r b low
   · cases eq
-    exact r.2 b rfl
+    rw [← hp]
+    exact r.2 zbase rfl
 
 /-- A path that reaches a storage starts at a root that selects places of the
 storage's root. -/
@@ -227,7 +228,7 @@ theorem BeganWith.how {target : P → CallSite → String} {n : Nat} {act : ActI
       BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point fn k gf gb ∧
       k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none ∧ j < n := by
   cases h with
-  | start _ => exact .inl rfl
+  | start _ _ => exact .inl rfl
   | call _ begins at₀ reached node lt => exact .inr (.inl ⟨_, _, _, _, _, _, _, _, _, begins, at₀, reached, node, lt, rfl⟩)
   | member _ begins at₀ reached node lt => exact .inr (.inr ⟨_, _, _, _, _, _, _, begins, at₀, reached, node, lt⟩)
 
@@ -242,9 +243,9 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The entry's activation is of the entry. -/
 theorem Began.entry (run : RunTo c env ms p) {n : Nat} {act : ActId} {fn : String}
     (began : Began prog r c env ms n act fn) (first : act = (startFrame (P := P) c).act) (le : n ≤ p) :
-    ∃ f b, AtNode prog r (Code.entry c : P) fn b.entry f b := by
+    ∃ f b j, AtNode prog r (Code.entry c : P) fn j f b := by
   cases began with
-  | start at₀ => exact ⟨_, _, at₀⟩
+  | start at₀ _ => exact ⟨_, _, _, at₀⟩
   | call _ begins _ _ _ lt => exact absurd first (begun_not_first run begins (Nat.lt_of_lt_of_le lt le))
   | member _ begins _ _ _ lt => exact absurd first (begun_not_first run begins (Nat.lt_of_lt_of_le lt le))
 
@@ -253,7 +254,7 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem Began.from_entry {n : Nat} {act : ActId} {fn : String} (began : Began prog r c env ms n act fn) :
     BegunFrom c env ms n (startFrame (P := P) c).act act := by
   induction began with
-  | start _ => exact .self
+  | start _ _ => exact .self
   | call _ begins _ _ _ lt ih => exact .step (ih.mono (Nat.le_of_lt lt)) begins lt
   | member _ begins _ _ _ lt ih => exact .step (ih.mono (Nat.le_of_lt lt)) begins lt
 

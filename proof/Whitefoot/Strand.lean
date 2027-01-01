@@ -153,6 +153,9 @@ structure Strand (P : Type) where
   resultRelease : Option (Owned → List ObjId) := none
   /-- The steps it has taken. -/
   steps : Nat := 0
+  /-- Outstanding changes keyed by the receiving activation. A tail
+  replacement keeps its receiver and needs no transfer of this state. -/
+  windows : List (ActId × List WindowExtent) := []
 
 /-- The origin of a strand's running activation, or the strand's own id when
 it has none. -/

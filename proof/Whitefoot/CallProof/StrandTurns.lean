@@ -40,7 +40,7 @@ inductive RowFrames (new : ActId → Prop) (f : Frame P) (fs : List (Frame P)) (
   | called (g : Frame P) (pt : P) (act : new g.act) (dests : ∀ q ∈ g.dests, q ∈ ctl.callWrites)
       (none_ : g.children = []) (is : ∃ entry args dests resume, ctl = .call entry args dests resume) : RowFrames new f fs ctl n (g :: { f with point := pt } :: fs)
   | members (gs : List (Frame P)) (pt : P) (each : ∀ g ∈ gs, new g.act ∧ g.dests = [] ∧ g.children = [])
-      (is : ∃ members cells next, ctl = .overlap members cells next) :
+      (is : ∃ members cells next, ctl = .overlap members cells next) (first : ∀ g ∈ gs, g.act.2 = 0) :
       RowFrames new f fs ctl n (gs ++ { f with point := pt } :: fs)
   | returned (none_ : ctl.ownPlaces = []) : RowFrames new f fs ctl n fs
   | replaced (g : Frame P) (act : new g.act) (dests : g.dests = f.dests) (none_ : g.children = [])
@@ -146,6 +146,18 @@ theorem inOrder_new (o : StrandId) (site : Nat) :
     · exact ⟨FrameReach.notReserved m o, rfl, rfl⟩
     · obtain ⟨fresh, d, k⟩ := inOrder_new o site rest _ _ g later
       exact ⟨fun h => fresh (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) h), d, k⟩
+
+/-- An in-order member starts at the first activation of its own origin. -/
+theorem inOrder_first (o : StrandId) (site : Nat) :
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+      ∀ g ∈ (inOrderMembers m o site i entries).2, g.act.2 = 0
+  | [], _, _ => by simp [inOrderMembers]
+  | (entry, args) :: rest, m, i => by
+    intro g hg
+    rw [inOrderMembers_cons] at hg
+    rcases List.mem_cons.mp hg with rfl | later
+    · rfl
+    · exact inOrder_first o site rest _ _ g later
 
 theorem end_owed {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endHandle m s o r = .ok (n, ps)) : ∀ p ∈ ps, p = .endOfLife o none ∨ p = .endOfLife o r := by
@@ -420,7 +432,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | overlap members cells k =>
     cases choice : env.overlap f.origin (m.counts f.origin).sites with
     | false =>
-      refine one (ReplaySteps.inOrder_strands choice ok) rfl rfl rfl (plain (.members _ k (fun g hg => ?_) ⟨_, _, _, rfl⟩) run owes)
+      refine one (ReplaySteps.inOrder_strands choice ok) rfl rfl rfl (plain (.members _ k (fun g hg => ?_) ⟨_, _, _, rfl⟩
+        (inOrder_first _ _ _ _ _)) run owes)
       obtain ⟨no, d, none_⟩ := inOrder_new _ _ _ _ _ g hg
       exact ⟨child fun h => no (site h), d, none_⟩
     | true =>
@@ -708,7 +721,7 @@ theorem RowTurn.same {took : Prop} {u : Machine P} {x X : Strand P} {f : Frame P
     cases h with
     | goes pt kids sub => exact .goes pt kids fun i mem => (sub i mem).imp id kid
     | called g pt act dests none_ is => exact .called g pt act dests none_ is
-    | members gs pt each is => exact .members gs pt each is
+    | members gs pt each is first => exact .members gs pt each is first
     | returned none_ => exact .returned none_
     | replaced g act dests none_ is => exact .replaced g act dests none_ is
   exact ⟨moved h.frames, fun ids cells k mode => ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩,
@@ -779,19 +792,18 @@ theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fr
       rename_i store evs ctl row
       have ran : StepUses.Ran c m x f fs store evs ctl := ⟨owes, mode, frames, row⟩
       dsimp only at ok
-      have counts : ∀ o, ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).counts o = m.counts o := fun o => by
-        (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
-      have strands : ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).strands = m.strands := by
-        (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
-      have same : ∀ {z : StrandId}, Lineage.Reserved ((({ m with store } : Machine P).emit x.id
-          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) z ↔ Lineage.Reserved m z :=
+      obtain ⟨stamp, windows, ok⟩ := Machine.stamped ok
+      have counts : ∀ o, (m.afterStampedRow x.id store evs stamp).counts o = m.counts o := fun o => by
+        (rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+      have strands : (m.afterStampedRow x.id store evs stamp).strands = m.strands := by
+        (rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
+      have same : ∀ {z : StrandId}, Lineage.Reserved (m.afterStampedRow x.id store evs stamp) z ↔
+          Lineage.Reserved m z :=
         ⟨fun h => FrameStep.reservedGrow h fun y => Nat.le_of_eq (by rw [counts]),
           fun h => FrameStep.reservedGrow h fun y => Nat.le_of_eq (by rw [counts])⟩
       have mem := List.mem_of_find?_eq_some here
       have base := control_turn (new := fun a => ¬ FrameStep.Allocated m a)
-        (st := { x with steps := x.steps + 1 }) frames mode owes (.inr (same.mpr (inv.ids x mem)))
+        (st := { x with steps := x.steps + 1, windows }) frames mode owes (.inr (same.mpr (inv.ids x mem)))
         (fun y hy => same.mpr (inv.ids y (strands ▸ hy))) (fun act no al => no ⟨by rw [counts]; exact al.1, same.mpr al.2⟩)
         (took := Took env m f) (fun took => show env.overlap f.origin (m.counts f.origin).sites = true by rwa [counts] at took) ok
       rcases base with keep | ⟨X, i, r, t, turn, all⟩

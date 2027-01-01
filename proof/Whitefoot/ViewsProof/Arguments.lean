@@ -39,6 +39,17 @@ theorem clauses (h : viewsAgree tc pr bodies prog states vm = true) : Clauses tc
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩, f⟩, g⟩, i⟩, j⟩ := h
   exact ⟨a, b, c, d, e, f, g, i, j⟩
 
+omit [TypeSys T] [ContractReads K] in
+theorem entry_path (agree : bodiesAgree bodies prog states vm = true) {k : Nat}
+    {b : Body T} {f : Fn T K} {v : BodyView T}
+    (hb : bodies[k]? = some b) (hf : prog.fn? (vm.name k) = some f) (hv : f.body = some v) :
+    v.numbered = true ∧ EntryPath v v.entry (vm.node k 0) := by
+  have num := functionsAll_at agree hb hf
+  try dsimp only at num
+  rw [hv] at num
+  obtain ⟨numbered, path⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp num).1
+  exact ⟨numbered, entryPath (eq_of_beq path)⟩
+
 /-- What chapter 9's view of an event's node is part of. -/
 structure NodeAt (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (prog : Prog T K)
     (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn j : Nat) (f : Fn T K) (v : BodyView T) (n : Nat)
@@ -226,7 +237,7 @@ theorem offset_of {o : OverlapAt T} {c : Ctx T} {st : AState T} {args : List (Ar
 every place that an argument's offsets read is apart from every write of another argument, a
 move included [EFF-5]. -/
 theorem offset_reads_apart {o : OverlapAt T} {c : Ctx T} {st : AState T} {args : List (Arg T)} {site : CallSite}
-    {callee : Boundary T K} (h : o.sameBorrowOffsets c st args site = true) (ok : (eff5Check o callee site).isNone = true)
+    {callee : Boundary T K} (h : o.sameBorrowOffsets c st args site = true) (ok : (callOperandCheck o callee site).isNone = true)
     {i : Nat} {p : RPlace T} (hp : args[i]? = some (.ref p)) :
     ∃ reads, c.argumentReads p = some reads ∧ ∀ q ∈ reads, ∀ l ∈ resolve st q, ∃ a, o.resolve a = some l ∧
       ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint a e.access.path = true := by

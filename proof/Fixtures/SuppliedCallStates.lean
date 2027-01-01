@@ -1,6 +1,7 @@
 import Whitefoot.Prelude.WindowEdits
 import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkedPoints
+import Whitefoot.RowPrefix
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
 import Fixtures.ChapterSetting
@@ -212,7 +213,14 @@ def Prog.atomTy (p : Prog) (a : Tree) : Option MT :=
     match literalValue t with
     | .ok v => firstCaseLitTy v
     | .error _ => none
-  | [.node "borrow_expr" [_, q]] => (p.placeTy q).bind firstCaseRefOf
+  | [.node "borrow_expr" [_, q]] =>
+    match runBorrow? q with
+    | none => (p.placeTy q).bind firstCaseRefOf
+    | some run => do
+      let some (.owned base) := p.placeTy run.base | none
+      let some .contiguous := p.input.cells.rangeKind base | none
+      let some (.owned elem) := p.input.element (.owned base) | none
+      return .ref (.run false elem)
   | [.leaf _, q] => p.placeTy q
   | [q] => p.placeTy q
   | _ => none
@@ -450,16 +458,15 @@ example {tys : List Ty} {vs : List Owned} {out : WinResult}
   clear_result admits ev
 
 -- The redirected window, rather than a possibly shadowed caller
--- binding, must contain the evaluator's output when staging finishes.
+-- binding, must contain the edit's one write when staging finishes.
 example {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {old v : Owned} {out : WinResult} {next : SourcePt}
+    {q : Place} {v result : Owned} {next : SourcePt}
     {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (one : out.windows = [v])
-    (apart : ∀ x ∈ clearedOwners out.released,
+    (apart : ∀ x ∈ clearedOwners (vs.filter Owned.releaseWork),
       ((Place.binding a x.1).redirectBy r.redirect).overlaps (q.redirectBy r.redirect) = false)
-    (ran : execRow r (windowEdits tc winClear tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
+    (ran : execRow r (windowWrites tc winClear tys a vs [(q, v)] result next) s acc = .ok t events ctl) :
     ownedAt t (q.redirectBy r.redirect) = some v :=
-  whole_window_written (by rfl) one (fun _ => apart) ran
+  single_edit_written (fun _ => apart) ran
 
 example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : SourcePt}
     {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
@@ -473,16 +480,16 @@ example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : Sour
 example {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {callee : String} {before s t : Store}
     {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {old : Owned} {out : WinResult} {next : SourcePt}
+    {q : Place} {v : Owned} {made : Owned} {next : SourcePt}
     {r : StrandReach} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (op : σ.rowOp callee = some "take_back")
-    (gives : storeGives σ "take_back" before params = some (out.windows, out.result))
+    (op : σ.rowOp callee = some "take_front")
+    (gives : storeGives σ "take_front" before params = some ([v], made))
     (places : windowPlaces (σ := σ) params = [q])
     (target : q.redirectBy r.redirect = q)
-    (held : ownedOf (some result.held) = some out.result)
-    (ran : execRow r (windowEdits tc winTakeBack tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
-    out.windows.length = 1 ∧ rowExecuted σ callee params result before t = true :=
-  whole_window_executed (row := winTakeBack) op gives places target held (by rfl)
+    (held : ownedOf (some result.held) = some made)
+    (ran : execRow r (windowWrites tc winTakeFront tys a vs [(q, v)] made next) s acc = .ok t events ctl) :
+    rowExecuted σ callee params result before t = true :=
+  whole_window_executed (row := winTakeFront) op gives places target held
     (by intro impossible; cases impossible) ran
 
 private def freeAtSource : Bool := Id.run do
@@ -514,16 +521,10 @@ example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelu
     (kept : row.consumes = false)
     {a : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (Code.rowAt c (suppliedPt i) a) s [] = .ok t events ctl) :
-    ∃ hs es u vs ws reads out,
-      ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
-      OperandReads reach u hs vs ws reads ∧
-      row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧
-      execRow reach (windowEdits (executionCells inv inputs) row
-        (sel.fn.boundary.params.map (·.type)) a vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
-          .ok t events ctl ∧
-      WindowExit (executionCells inv inputs) a
-        (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl :=
+    ∃ hs es u, ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
+      ∃ words edit vs writes result v fs gs,
+      WindowRun (executionCells inv inputs) row (sel.fn.boundary.params.map (·.type)) a hs (resumePt i)
+        reach u ([] ++ es) t events ctl words edit vs writes result v fs gs :=
   (LinkedSites.window_entry linked index chosen lookup kept ran).2
 
 #print axioms LinkedSites.rowsFromSupplyFor
@@ -758,25 +759,53 @@ def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
 def rowOf (l : Linked) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) :=
   (m.strand? s).map fun st => execRow st.reach (Code.rowAt l.code (linkedAt f.point) f.act) m.store []
 
+/-- Read the callee's reference arguments at entry, before the returning
+frame disappears. A private observation belongs to this activation even
+when an earlier trip through the same call used the same symbolic name. -/
+private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
+    (sa : StepArrival SourcePt) (edge : Arrive σ) (f : Frame SourcePt)
+    (store : Store) (history : σ.History) (result : Held) : List (String × Option Held) := Id.run do
+  let some q := edge.called | return []
+  let .continuation pt acts info _ := SymCode.into F.sym q | return []
+  let some st := Kernel.stateAt F.sym F.derives pt | return []
+  let before := st.applyAll acts
+  let m := (callReadMap σ before info).2
+  if m.inputs.isEmpty then return []
+  let a := arrivalRead σ F.hist F.referent (some k.records) sa.strand f k.prev
+  let params : List (RootEntry σ.toRelSetting) := info.refs.filterMap fun (x, ref) => do
+    let ty ← before.tyOf (before.canon ref)
+    let h ← a.entry.get? (.binding f.act x)
+    return ⟨x, .binding f.act x, h, ty⟩
+  let out : RootEntry σ.toRelSetting :=
+    ⟨info.contract.result, .binding f.act info.contract.result, result, info.resultTy⟩
+  return m.batch σ (returnFrame σ params out a.entry store history)
+
 /-- The witness of an activation that goes on after a call, with the call's
 result: what the callee's last row returns, or what the host gave. -/
-def resultWitness (l : Linked) {σ : StateSetting} (c : SrcCode σ) (k : FactsCarry) (next : Machine SourcePt)
+def resultWitness (l : Linked) {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry) (next : Machine SourcePt)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let act := sa.frame.act
   let w ← k.wits.lookup act
-  let [edge] := c.arrive w.last sa.frame.point | none
+  let [edge] := F.sym.arrive w.last sa.frame.point | none
   let name ← edge.result
   let f ← sa.stepped
-  let v : Held ← match sa.how with
+  let (v, inputs) ← match sa.how with
     | .back => match rowOf l k.prev sa.strand f with
-      | some (.ok _ _ (.ret vs)) => some (.owned (packResults vs))
+      | some (.ok store events (.ret vs)) =>
+        let v := Held.owned (packResults vs)
+        let history := F.hist (k.prev.afterRow sa.strand store events).trace
+        some (v, returnInputs F k sa edge f store history v)
       | _ => none
-    | _ => ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
+    | _ => do
+      let v ← ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
         | .hostNow _ _ _ v _ _ => some v
         | _ => none).orElse fun _ => (k.prev.strand? sa.strand).bind fun st => match st.mode with
           | .host _ _ _ _ out => out
           | _ => none
-  return (act, { w with own := (name, v) :: w.own.filter (·.1 != name) })
+      pure (v, [])
+  let own := inputs.foldl (fun acc (x, h) =>
+    h.toList.map (fun value => (x, value)) ++ acc.filter (·.1 != x)) w.own
+  return (act, { w with own := (name, v) :: own.filter (·.1 != name) })
 
 def Prog.facts (p : Prog) (l : Linked) (c : SrcCode p.setting) : FactsSpec p.setting :=
   { src := l.src, sym := c, derives := p.derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
@@ -791,7 +820,7 @@ def linkedCarries {σ : StateSetting} (l : Linked) (F : FactsSpec σ) (ms : List
       | [] => []
       | k :: _ =>
         let arrivals := stepArrivals k.prev next
-        let results := arrivals.filterMap (resultWitness l F.sym k next)
+        let results := arrivals.filterMap (resultWitness l F k next)
         let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
         factsFrom F k.records wits k.problems arrivals next :: ks).reverse
 

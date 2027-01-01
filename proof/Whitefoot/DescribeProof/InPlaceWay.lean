@@ -1,6 +1,10 @@
 module
 
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.CallWrites
 public import Whitefoot.StateProof.MeasureInputs
+public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.DescribeProof.InPlaceSteps
 public import Whitefoot.DescribeProof.ListCallsFill
@@ -86,7 +90,7 @@ theorem direct_result (h : DescribePremises w permits src env start received)
 the caller's trace and extend a valuation of its arguments using the
 actual result and return clauses. -/
 theorem continuation_admits (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
@@ -101,9 +105,8 @@ theorem continuation_admits (h : DescribePremises w permits src env start receiv
   obtain ⟨wf, _, v, hv, cov⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     formed at_.state (traced_run at_.traced) at_.taken
   obtain ⟨back, given⟩ := returned v hv cov
-  have extend := provedCallContinuationCovered
   obtain ⟨u, cover, keeps, value, supplied⟩ :=
-    extend _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
+    StateProof.callContinuationCovered _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
   exact ⟨u, ⟨⟨v, hv, cov, keeps⟩, value, supplied⟩, cover⟩
 
 /-- What remains for the statement once the operation has given its
@@ -131,7 +134,7 @@ def Receives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
 /-- Once the actual edge has been selected, every evaluation of its arguments
 uses the same operation result for the store guarantee and the subsequent acts. -/
 theorem operation_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -153,16 +156,18 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
     (given : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events ctl a1 args)
     (takes : Receives R src m prior s f made earlier g e c st a1 args) :
     ∃ a2 params result atEnd,
-      StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts) c.info a1 args a2 params result atEnd ∧
-      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result := by
+      StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts) c.info a1 args a2 params result atEnd
+        a2.history ∧
+      GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result
+        a2.history := by
   have landed := h.lands free so.execution
   have noEnd := ListCalls.not_ended h free so.execution ready arrives row
   obtain ⟨refs, own, r, targs, here, _, edge, a2, params, result, eq, kept, held, post⟩ :=
-    returned_with_edge landed covered so row noCall noJoin noHost noEnd at_ given
+    returned_with_edge landed covered so ready arrives row noCall noJoin noHost noEnd at_ given
   subst a2
   have five := (row_at_call landed covered so row noJoin ⟨_, _, _, _, at_.into⟩).1
   have acts := (continuation_given h.accepts h.reads at_.into five).1.evaluated.1
-  have returned := (return_arguments reads row at_ (fun _ => given) kept post).2.2
+  have returned := (return_arguments reads row at_ (fun _ => given) kept (fun _ _ _ _ bad => absurd bad (noCall _ _ _ _)) post).2.2
   have follow := ReturnVersions.arguments_follow h covered formed free so row at_ acts initial kept.given
     (fun v _ _ => windows_held refs _ v _) (params := params) (result := result)
     (a2 := { a1 with history := R.history src (made.afterRow s a1.store own).trace })

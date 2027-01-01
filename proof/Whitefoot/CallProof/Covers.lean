@@ -224,8 +224,8 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
       cases write
   have clear : (eff5Check st callee site).isNone = true := by rw [ok]; rfl
   rcases pair with h | h
-  · exact .inl ⟨h, ViewsProof.compared_apart clear (compared_with_reads (borrowOffsetReads site) h) write⟩
-  · exact .inr ⟨h, ViewsProof.compared_apart clear (compared_with_reads (borrowOffsetReads site) h) (by rw [Bool.or_comm]; exact write)⟩
+  · exact .inl ⟨h, ViewsProof.compared_apart clear h write⟩
+  · exact .inr ⟨h, ViewsProof.compared_apart clear h (by rw [Bool.or_comm]; exact write)⟩
 
 end
 
@@ -260,10 +260,11 @@ theorem roots_under {x z : Sel} {ok : Root → Prop} (h : Encloses (some z) x.pl
     rw [(ov_covers_iff.mp cov).1]
     exact cell_root hz ha
   refine ⟨fun p hp => under p (h.1 p hp), fun b hb => ?_⟩
-  rcases h.2 b hb with low | ⟨es, eq⟩
+  rcases h.2 b hb with low | ⟨zbase, es, eq, hp, _⟩
   · exact under b low
   · cases eq
-    exact hz.2 b rfl
+    rw [← hp]
+    exact hz.2 zbase rfl
 
 /-- Selections under roots of two kinds are apart. -/
 theorem roots_apart {A B : Root → Prop} {x y : Sel} (no : ∀ R, A R → ¬ B R) (hx : x.RootsIn A) (hy : y.RootsIn B) :
@@ -844,7 +845,7 @@ theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' 
       · cases h
       · rename_i plain
         cases h
-        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain h).elim⟩
+        refine ⟨_, ite_eq_right plain, rfl, ?_, fun h => (plain ((RunBase.advance_keyed b lo).symm.trans h)).elim⟩
         show (es.drop lo).take (hi - lo) <+: ((es ++ rest).drop lo).take (hi - lo)
         rw [List.drop_append, List.take_append]
         exact List.prefix_append _ _
@@ -1635,12 +1636,15 @@ theorem accepted_row (h : Accepted prog states) {fn : String} {f : Fn T K} {b : 
     · cases ok
     · split at ok
       · cases ok
-      · exact Option.map_eq_none_iff.mp ok
+      · split at ok
+        · cases ok
+        · exact Option.map_eq_none_iff.mp ok
 
 /-- EFF-5 of an accepted call. -/
-theorem accepted_call {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node : NodeView T} {site : CallSite}
+theorem accepted_call_checks {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node : NodeView T} {site : CallSite}
     (ok : nodeCheck prog self st i node = none) (call : node.callSite? = some site) :
-    ∃ callee, boundaryOf prog site.callee = some callee ∧ eff5Check (st.withRow self) callee site = none := by
+    ∃ callee, boundaryOf prog site.callee = some callee ∧
+      callOperandCheck (st.withRow self) callee site = none ∧ eff5Check (st.withRow self) callee site = none := by
   have here : callCheck prog self st i site = none := by
     cases node with
     | call site' _ =>
@@ -1661,7 +1665,17 @@ theorem accepted_call {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node :
   · rename_i callee resolved
     split at here
     · cases here
-    · exact ⟨callee, resolved, Option.map_eq_none_iff.mp here⟩
+    · split at here
+      · cases here
+      · rename_i operands
+        exact ⟨callee, resolved, operands, Option.map_eq_none_iff.mp here⟩
+
+/-- EFF-5 of an accepted call. -/
+theorem accepted_call {self : Boundary T K} {st : OverlapAt T} {i : Nat} {node : NodeView T} {site : CallSite}
+    (ok : nodeCheck prog self st i node = none) (call : node.callSite? = some site) :
+    ∃ callee, boundaryOf prog site.callee = some callee ∧ eff5Check (st.withRow self) callee site = none := by
+  obtain ⟨callee, resolved, _, rows⟩ := accepted_call_checks ok call
+  exact ⟨callee, resolved, rows⟩
 
 end
 

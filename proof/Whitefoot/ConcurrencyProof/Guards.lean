@@ -664,16 +664,20 @@ theorem noted : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).tr
 
 /-- The accesses of a row and the claims it counts. -/
 theorem rowLog {q : EvKind → Prop} {m : Machine P} {r : StrandReach} {row : Row P} {t : Store}
-    {evs : List RowEvent} {ctl : Control P} (y : StrandId) (run : execRow r row m.store [] = .ok t evs ctl) :
-    Log q m (ReplaySteps.rowMachine m y t evs) := by
-  unfold ReplaySteps.rowMachine
+    {evs : List RowEvent} {ctl : Control P} (y : StrandId) (stamp : WindowStamp)
+    (run : execRow r row m.store [] = .ok t evs ctl) :
+    Log q m ((({ m with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
+      (RowEvent.accesses evs)) := by
   obtain ⟨ht, hr, hst, count⟩ := noted (RowEvent.accesses evs)
-    (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
-  have dulls : ∀ k ∈ evs.map RowEvent.toEvKind, dull k = true := fun k hk => by
-    obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
-    cases e <;> rfl
-  have base : Does (evs.map RowEvent.toEvKind) m
-      (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) :=
+    (({ m with store := t } : Machine P).emit y (stamp.kinds evs))
+  have dulls : ∀ k ∈ stamp.kinds evs, dull k = true := fun k hk => by
+    rcases List.mem_append.mp hk with row | boundary
+    · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
+      cases e <;> rfl
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp boundary
+      rfl
+  have base : Does (stamp.kinds evs) m
+      (({ m with store := t } : Machine P).emit y (stamp.kinds evs)) :=
     .stores t y _ fun k hk => dull_counts (dulls k hk)
   refine Log.plain ⟨hr.trans base.record, fun f => by rw [hst]; exact base.fine f, fun rec => ?_,
     fun w ob look => ?_⟩ dulls
@@ -681,23 +685,18 @@ theorem rowLog {q : EvKind → Prop} {m : Machine P} {r : StrandReach} {row : Ro
     unfold kinds
     rw [ht]
   · obtain ⟨ob₁, look₁, _, bal⟩ := base.count w ob look
-    have look' : (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).obj? w = some ob :=
+    have look' : (({ m with store := t } : Machine P).emit y (stamp.kinds evs)).obj? w = some ob :=
       (HeldLive.obj?_emit _ y _ w).trans look
     rw [Option.some.inj (look₁.symm.trans look')] at bal
     obtain ⟨ob', found, claimed⟩ := count w ob look'
     have kept := HeldLive.handles_noteClaims (RowEvent.accesses evs)
-      (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) w
+      (({ m with store := t } : Machine P).emit y (stamp.kinds evs)) w
     rw [found, look'] at kept
     refine ⟨ob', found, ?_, by rw [show ob'.handles = ob.handles from Option.some.inj kept]; exact bal⟩
     rcases claimed with same | ⟨a, ha, cl, root⟩
     · exact .inl same
-    · refine .inr ⟨a, ?_, claim_writes run (fun _ h => by cases h) a ha cl, root⟩
-      obtain ⟨e, he, hk⟩ := List.mem_filterMap.mp ha
-      cases e with
-      | access x v =>
-        cases hk
-        exact List.mem_map.mpr ⟨_, he, rfl⟩
-      | refBind => cases hk
+    · exact .inr ⟨stamp.access a, stamp.mem.mpr ⟨a, ha, rfl⟩,
+        claim_writes run (fun _ h => by cases h) a ha cl, root⟩
 
 /-! ## A strand's step -/
 
@@ -949,7 +948,8 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
         split at h
         · cases h
         · rename_i t evs ctl run
-          refine .inl ((rowLog x.id run).trans ((controlLog (by first | exact hm | rfl)
+          let stamp := rowStamp c m t x f fs ctl
+          refine .inl ((rowLog x.id stamp run).trans ((controlLog (by first | exact hm | rfl)
             (by exact fx.held) (by exact frames) h).mono
             fun k adds => ⟨x, f, fs, t, evs, ctl, look, hp, hm, frames, run, adds⟩))
     | joining ids cells next =>

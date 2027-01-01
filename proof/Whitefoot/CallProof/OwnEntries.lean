@@ -192,12 +192,12 @@ theorem Linked.ownEntries {self : Boundary T K} {E : Store} {site : CallSite}
     rfl
   rcases own_compared (fs := footprint callee site.args) (ks := keySetReads site) hd hd'
       (.inr ⟨_, _, dd, dd', no, no'⟩) with pair | pair
-  · obtain ⟨l₁, l₂, h₁, h₂, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ (compared_with_reads (borrowOffsetReads site) pair) write)
+  · obtain ⟨l₁, l₂, h₁, h₂, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ pair write)
     exact finish h₁ h₂ (.inl (trues pair write h₁ h₂ judged))
   · have write' : (d'.access.write || d.access.write) = true := by
       rw [Bool.or_comm]
       exact write
-    obtain ⟨l₂, l₁, h₂, h₁, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ (compared_with_reads (borrowOffsetReads site) pair) write')
+    obtain ⟨l₂, l₁, h₂, h₁, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ pair write')
     exact finish h₁ h₂ (.inr (trues pair write' h₂ h₁ judged))
 
 /-- The entries' separation at one node of a function and store, from that at
@@ -254,7 +254,7 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
       RunningFrame c env (ms q) s st fr → fr.act = act → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
       OwnEntriesApart f.boundary (r.states fn i) (r.val (ms q) fr) ((ms q).store.recall (ms p).store act) act := by
   induction began with
-  | @start n fn f b at₀ =>
+  | @start n fn f b j at₀ entryReached =>
     intro path used s st fr i f' b' run same at' reached
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
@@ -271,9 +271,9 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
         ⟨yes, fun no => made.answers q (own_answer no yes)⟩, judged⟩)
       (H.paths.cells _ _ _ _) ?_ (same_referents referents)
     intro w cv x ts mem root res
-    obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached (entry_reachable b) mem root res
+    obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached entryReached mem root res
     exact ⟨us, res', shapes,
-      ((H.kept _ path).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
+      ((H.kept _ path).1 s st fr fn i f b run at').2.2 same j at₀.site w cv x ts us mem res res'⟩
   | @call j n s₀ st₀ g act gn k gf gb site _ begins at₀ reached₀ node after _ =>
     intro path used s st fr i f b run same at' reached
     subst same

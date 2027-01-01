@@ -77,7 +77,7 @@ theorem afterPoint (guards : GuardsNameNoWord c) (calm : env.inputs.termination 
     (reach : Reaches c env.unordered (Machine.start c) m) (one : stepAt c env.unordered m (.strand s) = some p)
     (waits : GuardPoints.Waits m s) (two : stepAt c env.unordered m b = some w) (live : b ≠ .terminate)
     (ne : b.concerns ≠ s) (plain : ¬ GuardPoints.Waits m b.concerns) :
-    ∃ q, Side Eq c env b m w p q := by
+    ∃ q, Side SameStrand c env b m w p q := by
   obtain ⟨x, o, hd, seen, next, look, mode⟩ := waits
   obtain ⟨reads, G⟩ := GuardPoints.point guards reach one look mode
   have active : ∀ z, m.strand? s = some z → z.completed = false := by

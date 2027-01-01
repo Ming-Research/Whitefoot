@@ -18,6 +18,6 @@ variable {g : Root → Root}
 
 def renamed (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
-  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (Place.renamed g))
+  | .elems b es => .elems ⟨b.toPlace.renamed g, b.start⟩ (es.map (Place.renamed g))
 
 end Kernel.MemberSelections

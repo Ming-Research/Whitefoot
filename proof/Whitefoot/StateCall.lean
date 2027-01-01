@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateJoin
+public import Whitefoot.ContractMeasures
 public import Whitefoot.RelStatements
 
 /-!
@@ -337,6 +337,28 @@ def State.addWritten {σ : StateSetting} (t before batch : State σ) (info : Cal
   | some d => t.publishFact (d.fact id [])
   | none => t.addMapped id body m .call (tag.map fun v => (info.result, v))
 
+namespace ContractMeasures
+
+variable {σ : StateSetting}
+
+/-- Keep the route and the capture-avoiding mapping of the original
+clause. Only its mapped numerical occurrences may change. -/
+def addPost (st : State σ) (bs : List Binding) (id : String) (s : Stated) (m : ReadMap)
+    (route : Option (String × String) := none) : State σ :=
+  match s.checkedValues σ m (route.toList.map Prod.fst) with
+  | some body => st.addRead id [] (stated bs body) .call route
+  | none => st
+
+/-- Written and carried postconditions use the same prepared observations. -/
+def posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List Binding) : State σ :=
+  let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
+    let (body, tag) := e.atResult info.contract.result
+    addPost st bs s!"{info.site} postcondition {k}" body m (tag.map fun v => (info.result, v))) st
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
+    addPost st bs s!"{info.site} invariant {k}" s m) st
+
+end ContractMeasures
+
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 a278b4f9cdff27b9
@@ -352,14 +374,15 @@ new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
 then each type invariant REL-3 gives as a postcondition, read as one over
 the result or the referent its binder names. Multiple ordinary header
-paths use a private observation of the selected argument. -/
+paths use a private observation of the selected argument. Only a measure of
+such an observation reads the measure of the version selected at its own time
+(`ContractMeasures.prepare`): an entry read the version before the writes, an
+exit read the one after them. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
-  let (batch, m) := callReadMap σ st info
-  let st := info.contract.ensures.zipIdx.foldl (fun (t : State σ) (e, k) =>
-    let (body, tag) := e.atResult info.contract.result
-    t.addWritten st batch info s!"{info.site} postcondition {k}" body m tag) batch
-  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
-    st.addMapped s!"{info.site} invariant {k}" s m .call) st
+  let read := callReadMap σ st info
+  let prepared := ContractMeasures.prepare read.1 read.2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)
+  ContractMeasures.posts prepared.1 info read.2 prepared.2
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/
@@ -688,26 +711,20 @@ def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFram
   ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result
     (returnClause σ info.contract f (e.atResult info.contract.result))
 
-/-- Check a root in its own clause or domain obligation. The entry and
-current versions use the same retained count, but their other reads
-remain separate. -/
-def ExitOccurrence.rootHeld (σ : StateSetting) (c : Contract) (g : RelFrame σ.toRelSetting)
-    (o : ExitOccurrence) (t : Term) : Bool :=
+/-- Check a root in its own obligation. The entry and current versions use the
+same retained count, but their other reads remain separate. -/
+def Obligation.rootHeld (σ : StateSetting) (c : Contract) (g : RelFrame σ.toRelSetting)
+    (o : Obligation) (t : Term) : Bool :=
   match t.throughParameter? with
   | some (x, early) =>
     if o.onlyLengths x early && (contractCount σ c g x).isSome then true
     else readHolds σ.toRelSetting g t
   | none => readHolds σ.toRelSetting g t
 
-def ExitOccurrence.readsHeld (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
-    (o : ExitOccurrence) : Bool :=
-  exitCheck σ c f o.obligation fun g => o.obligation.rootReads.all (o.rootHeld σ c g)
-
-/-- A standalone obligation can identify direct counts in its own
-terms, but cannot infer that a bare prefix belongs to another term.
-For a generated batch use the occurrences from ExitOccurrence.ofList. -/
+/-- Whether each root an obligation of an exit reads is held in the frame of the
+return: a count by its argument, and any other read by the stores. -/
 def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
-  (ExitOccurrence.mk o none).readsHeld σ c f
+  exitCheck σ c f o fun g => o.rootReads.all (o.rootHeld σ c g)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
@@ -720,45 +737,6 @@ def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : Strin
   match exitRoute sig.contract o with
   | some (i, rt) => st.onRoute r rt.variant rt.binds s!"exit route {i}"
   | none => st
-
-/-- A scoped range prefix is not a comparable value. Its domain check
-resolves the reference leg and the extent. The matching measure must
-derive under the original binders, including their endpoint obligations.
-Only a written postcondition on an ordinary REF-4 parameter can use this
-rule. The occurrence list keeps the measure's own obligation as well. -/
-def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
-    (derives : State σ → Obligation → Bool) (view : State σ) (o : ExitOccurrence) : Bool :=
-  match o.obligation, o.lengthPrefix with
-  | .scopedDefined .postcondition i bs t, some (x, early) =>
-    !bs.isEmpty && t.throughParameter? == some (x, early) &&
-      bs.all (·.var != x) && (sig.ranges.lookup x).isSome &&
-      sig.captures x &&
-      ObligationProblem.rangeReferent view t &&
-      derives view (.scopedDefined .postcondition i bs (.measure t "len"))
-  | _, _ => false
-
-def ExitOccurrence.derived {σ : StateSetting} (sig : EntrySig σ)
-    (derives : State σ → Obligation → Bool) (asked : Obligation → State σ) (o : ExitOccurrence) : Bool :=
-  let view := asked o.obligation
-  derives view o.obligation || o.countDomain sig derives view
-
-/-- The original ordered batch, including every separate prefix. -/
-def ExitDerived {σ : StateSetting} (sig : EntrySig σ) (derives : State σ → Obligation → Bool)
-    (asked : Obligation → State σ) (os : List Obligation) : Prop :=
-  ∀ o ∈ ExitOccurrence.ofList os, o.derived sig derives asked = true
-
-theorem ExitDerived.ordinary {σ : StateSetting} {sig : EntrySig σ}
-    {derives : State σ → Obligation → Bool} {asked : Obligation → State σ} {os : List Obligation}
-    (checked : ExitDerived sig derives asked os) {o : Obligation} (mem : o ∈ os)
-    (plain : ∀ purpose, (ExitOccurrence.mk o purpose).countDomain sig derives (asked o) = false) :
-    derives (asked o) o = true := by
-  rw [← ExitOccurrence.obligations os] at mem
-  obtain ⟨⟨item, purpose⟩, here, eq⟩ := List.mem_map.mp mem
-  change item = o at eq
-  subst item
-  have h := checked _ here
-  change (derives (asked o) o || (ExitOccurrence.mk o purpose).countDomain sig derives (asked o)) = true at h
-  rwa [plain, Bool.or_false] at h
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The state a route of a contract is judged in: the function's entry

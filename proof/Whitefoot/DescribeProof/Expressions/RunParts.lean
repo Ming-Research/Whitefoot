@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.RunForms
 public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.RunTaken
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)
@@ -200,6 +201,119 @@ structure RunAsks (sub? : Option Subscript) (st : State σ) (form : List (Act σ
   low : u.toNat < z.toNat → FormStops st form a held
   past : ∀ b es keys, base = .range b es keys → z.toNat ≤ u.toNat → es.length < u.toNat → FormStops st form a held
   formed : ∀ run, z.toNat ≤ u.toNat → RunMade sub? a.store z u base run → RunFormed st form name run a held
+
+section Formation
+
+variable {rd : ActReads σ} {name lo hi : String} {run : RunBorrow} {made : RunSource}
+  {ty : σ.Ty} {form : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop}
+
+/-- A temporary produced at this occurrence, before the consuming
+length read. No validity premise for a later holder is needed. -/
+theorem RunForm.counted (forms : RunForm rd name run made lo hi ty form)
+    (laws : StateLaws σ) (well : st.WellFormed = true) (formed : st.actsFormed form = true)
+    {b : ArrivalAt σ} {out : SValuation → Prop} (taken : ActsTaken σ st form a b held out)
+    {w : SValuation} (holds : out w) : CountedValue (st.applyAll form) w name := by
+  have after := acts_wellFormed laws well formed
+  cases forms with
+  | known =>
+    exact counted_output taken (fun _ step =>
+      counted_formRange laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
+  | part =>
+    exact counted_output taken (fun _ step =>
+      counted_slice laws (Bool.and_eq_true_iff.1 formed).1 step after) holds
+  | below parent baseTy _ _ _ _ =>
+    obtain ⟨_, _, _, last⟩ := taken_split
+      [.refPart (name ++ " base") parent made.below baseTy] taken
+    exact counted_output last (fun _ step =>
+      counted_slice laws (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 formed).2).1 step after) holds
+
+/-- A later read of the temporary uses the very node whose extent was
+checked at formation, even when intervening operands consumed bindings. -/
+theorem runActs_counted (laws : StateLaws σ) {fuel : Nat} {e : Tree} {acts rest : List (Act σ)}
+    (found : runActs rd name fuel run e = some (acts, made))
+    (well : st.WellFormed = true) (formed : st.actsFormed (acts ++ rest) = true)
+    {b : ArrivalAt σ} {out : SValuation → Prop} (taken : ActsTaken σ st (acts ++ rest) a b held out)
+    {w : SValuation} (holds : out w) {h : Held}
+    (value : contentIn (evalAll σ w (st.applyAll (acts ++ rest))) ((st.applyAll (acts ++ rest)).canon name) =
+      some h) : h.counted := by
+  cases fuel with
+  | zero => unfold runActs at found; cases found
+  | succ fuel =>
+    obtain ⟨bs, _, ls, _, us, _, _, forms, parts, rfl⟩ := run_cases found
+    obtain ⟨_, mid, prefixTaken, suffixTaken⟩ := taken_split (bs ++ ls ++ us ++ forms) taken
+    obtain ⟨_, _, _, madeTaken⟩ := taken_split (bs ++ ls ++ us) prefixTaken
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨before, later⟩ := formed
+    have atRun := acts_wellFormed laws well before
+    have atRead := acts_wellFormed laws atRun later
+    rw [FormsProof.actsFormed_append, Bool.and_eq_true] at before
+    have atEnd := acts_wellFormed laws well before.1
+    rw [State.applyAll_append] at value
+    have first : ∀ v, mid v → CountedValue (st.applyAll (bs ++ ls ++ us ++ forms)) v name := by
+      rw [State.applyAll_append]
+      exact fun _ hv => parts.forms.counted laws atEnd before.2 madeTaken hv
+    obtain ⟨val, result, content, count⟩ := counted_later laws atRun later suffixTaken first holds
+    rw [canon_of_has atRead (has_of_isVal val), content] at value
+    cases value
+    exact count
+
+/-- A projection and the interval that follows it introduce names only. -/
+theorem RunForm.roots (forms : RunForm rd name run made lo hi ty form) (s : State σ) :
+    (s.applyAll form).roots = s.roots := by
+  cases forms with
+  | known root path =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.formRange]
+    split
+    · rfl
+    · simp only [addFact_roots, addValue_roots]
+  | part =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.slice,
+      addFact_roots, addValue_roots]
+  | below =>
+    simp only [State.applyAll, List.foldl_cons, List.foldl_nil, State.perform, State.refPart, State.slice,
+      addFact_roots, addValue_roots]
+
+/-- Use the last act's name in the state reached after the optional projection. -/
+theorem RunForm.finish (forms : RunForm rd name run made lo hi ty form)
+    {pre : List (Act σ)} {last : Act σ} {mid : SValuation → Prop} {result : Held}
+    (split_ : form = pre ++ [last]) (taken : ActsTaken σ st pre a a held mid)
+    (named : RunNamed (st.applyAll pre) last name result a mid) :
+    RunFormed st form name result a held := by
+  obtain ⟨out, step, says⟩ := named
+  refine ⟨forms.roots st, out, ?_, ?_⟩
+  · rw [split_]
+    exact taken.append step
+  · rw [split_, State.applyAll_append]
+    exact fun w hw _ => says w hw
+
+/-- An act cannot introduce compatible outputs when no input is covered.
+The empty prefix still has its original constraint. -/
+private theorem uncovered_acts (acts : List (Act σ))
+    (empty : ¬ ∃ v, held v ∧ CoversUnder σ st a v) :
+    ∃ out, ActsTaken σ st acts a a held out ∧ ¬ ∃ w, out w ∧ CoversUnder σ (st.applyAll acts) a w := by
+  induction acts generalizing st held with
+  | nil => exact ⟨held, .nil _ _ _, empty⟩
+  | cons act rest ih =>
+    have noNext : ¬ ∃ w, FromAct st act a a held w ∧ CoversUnder σ (st.perform act) a w := by
+      rintro ⟨_, ⟨v, _, hv, cv, _⟩, _⟩
+      exact empty ⟨v, hv, cv⟩
+    obtain ⟨out, taken, none_⟩ := ih noNext
+    exact ⟨out, .cons st act rest a a a held out (fun v hv cv => (empty ⟨v, hv, cv⟩).elim) taken, none_⟩
+
+/-- At a cut without a compatible valuation the walk needs no claim
+about which parent the base holds. Every formation has a first act. -/
+theorem RunForm.uncovered (forms : RunForm rd name run made lo hi ty form)
+    (empty : ¬ ∃ v, held v ∧ CoversUnder σ st a v) (sub : Option Subscript) (base : Held) (z u : Int) :
+    RunAsks sub st form name a held base z u := by
+  have stop : FormStops st form a held := by
+    obtain ⟨head, tail, eq⟩ : ∃ head tail, form = head :: tail := by
+      cases forms <;> exact ⟨_, _, rfl⟩
+    exact ⟨[], head, tail, a, held, eq, .nil _ _ _, fun v hv cv => (empty ⟨v, hv, cv⟩).elim⟩
+  obtain ⟨out, taken, none_⟩ := uncovered_acts form empty
+  exact ⟨fun _ => stop, fun _ _ _ _ _ _ => stop, fun _ _ _ =>
+    ⟨forms.roots st, out, taken, fun w hw cw => (none_ ⟨w, hw, cw⟩).elim⟩⟩
+
+end Formation
 
 end DescribeProof
 end Kernel

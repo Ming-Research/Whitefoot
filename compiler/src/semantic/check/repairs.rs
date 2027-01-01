@@ -612,6 +612,8 @@ pub(super) fn call_separation(form: SeparationForm, one_argument: bool) -> &'sta
 /// two of one length.
 pub(super) const EXCHANGE_SEPARATION: &str = "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation";
 
+pub(super) const BIND_CALL_OFFSET: &str = "bind the conflicting subscript or range endpoint to a local before the call, and use that local in the argument";
+
 /// Where an opaque struct that a constructor `call` or a destructuring `let`
 /// names comes from, which selects the repair of its refusal [TYPE-2].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -853,6 +855,13 @@ pub(super) fn unmet_supplied_requirement(
     );
     format!(
         "add {added} to the contract of the formal `{formal}`, which each call through it then establishes; or weaken or remove {written} in the contract of the supplied `{supplied}`"
+    )
+}
+
+/// [REL-6] the binding owes the invariant carried by the type itself.
+pub(super) fn unmet_binding_invariant(formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "restate {written} over a smaller representation of the type so it can be proved when binding `{supplied}` to `{formal}`"
     )
 }
 

@@ -89,7 +89,7 @@ private theorem final_deref_scope {prm : RowParams} {src : Source} {act : ActId}
 valuation at the cut, and no expression theorem is used. -/
 theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (tries : AttemptsMatch w src env start received)
     (rows : ∀ n ∈ prior, RowsStayLocalIn (R.started src start received) env n)
     (so : DescribedSoFar (R := R) src env start received m prior) : HandlesRead R src env start m prior := by
@@ -156,14 +156,14 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   · cases bare
 
 /-- The same at every described machine of a run. -/
-theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed HandlesRead := by
+theorem handlesRead_of_waiting (covered : RunsCovered) : EveryDescribed HandlesRead := by
   intro R w permits src env start received h free m prior so
   exact handles_read_at (h.lands free so.execution) covered (h.tries free)
     (fun n _ => SiteSteps.rows_local (P := SourcePt) h.contexts.places free n) so
 
 /-- `handles_of_reads` with the reads given by its own coverage. -/
 theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :

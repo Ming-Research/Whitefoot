@@ -117,7 +117,7 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
   unfold relTr at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   have hl : C.bound.lookup x = none := by rw [hb]; rfl
-  simp only [termTr, hl] at hy
+  simp only [termTr, nameTr, hl] at hy
   cases hn : E.nameAt C x with
   | none =>
     rw [hn] at hy
@@ -139,7 +139,7 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
       obtain ⟨m, sv, hm, hmn, _, hty, _⟩ := nameAt_ok hn
       have htx : E.st.tyOf x = some ty := by rw [← hmn, tyOf_of_mem hnames hm, hty]
       obtain ⟨e, w, he, hw⟩ := R.here hl hn (Or.inr (Or.inl (hd ty htx)))
-      obtain ⟨h2, h3⟩ := (R.name hl hn).2 e he
+      obtain ⟨h2, h3⟩ := (R.name (.inl rfl) hl hn).2 e he
       have h4 := (h3 w hw).1
       obtain ⟨vs, hvs, hin⟩ := rel_bind_some hi
       unfold inTypeRange at h4
@@ -619,15 +619,82 @@ theorem Base.tag_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
       rw [h2]
       rfl
 
+theorem filter_again {α : Type} (p : α → Bool) (o : Option α) : (o.filter p).filter p = o.filter p := by
+  cases o with
+  | none => rfl
+  | some a => cases h : p a <;> simp [Option.filter, h]
+
+/-- The length read through a joined reference is its element count where the
+read holds a value. -/
+theorem Base.guarded_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
+    (hn : n ∈ E.st.nodes) {fs : List (List Lit × Lit)} (h : guardedTr E n = .ok fs) :
+    ∀ g ∈ fs, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold guardedTr at h
+  dsimp only at h
+  split at h
+  · next ts y =>
+    split at h
+    · next x r ty' hy =>
+      split at h
+      · next hc =>
+        rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+        obtain ⟨⟨hty, hd⟩, hv⟩ := hc
+        have hty := B.laws.same_ty _ _ hty
+        subst hty
+        obtain ⟨hm, hx⟩ := node?_mem hy
+        have hx : x = y := hx
+        intro g hg _
+        obtain ⟨k, hk, h1⟩ := bind_ok h
+        obtain ⟨k', hk', h1⟩ := bind_ok h1
+        obtain ⟨a, ha, h1⟩ := bind_ok h1
+        obtain ⟨b, hb, h1⟩ := bind_ok h1
+        cases pure_ok h1
+        cases List.mem_singleton.1 hg
+        have hactive : activeChoice v (evalAll σ v E.st) ts = true := by
+          have hval := B.valued_content (c := []) rfl hn rfl hv
+          rw [Growing.node_content B.wf v hn] at hval
+          cases ha : activeChoice v (evalAll σ v E.st) ts with
+          | true => rfl
+          | false => simp [evalNode, nodeContent, ha] at hval
+        have hcont : contentIn (evalAll σ v E.st) name = contentIn (evalAll σ v E.st) x := by
+          have h2 := Growing.node_content B.wf v hn
+          have h3 := Growing.node_content B.wf v hm
+          dsimp only at h2 h3
+          rw [hx] at h3 ⊢
+          simp only [evalNode, nodeContent, hactive, ↓reduceIte] at h2
+          rw [h2, h3]
+          unfold evalNode
+          exact filter_again _ _
+        refine eq_holds ?_
+        rw [Der.Affine.eval_var, Der.Affine.eval_var, B.count_read hJ hn rfl hd hk ha,
+          B.count_read hJ hm rfl hd hk' hb]
+        simp only [frameHeld, hcont]
+      · cases h
+        intro g hg
+        cases hg
+    · cases h
+      intro g hg
+      cases hg
+  · cases h
+    intro g hg
+    cases hg
+
 theorem Base.link_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     (hr : ∀ n ∈ E.reached, n ∈ E.st.nodes) : ∀ g ∈ E.links, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
   intro g hg
   obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hg
-  cases ht : tagTr E n with
-  | error m => rw [ht] at h; cases h
-  | ok l =>
-    rw [ht] at h
-    exact B.tag_facts hJ (hr n hn) ht g h
+  rcases List.mem_append.1 h with h | h
+  · cases ht : tagTr E n with
+    | error m => rw [ht] at h; cases h
+    | ok l =>
+      rw [ht] at h
+      exact B.tag_facts hJ (hr n hn) ht g h
+  · cases ht : guardedTr E n with
+    | error m => rw [ht] at h; cases h
+    | ok l =>
+      rw [ht] at h
+      exact B.guarded_facts hJ (hr n hn) ht g h
 
 /-! ## The atoms of conditions -/
 

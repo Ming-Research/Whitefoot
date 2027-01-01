@@ -1306,9 +1306,19 @@ fn range_fold_preserves_bytes_and_ordinary_runtime_reports() {
             assert_eq!(output.stdout, expected);
             if report == "2" {
                 let text = String::from_utf8_lossy(&output.stderr);
-                assert_eq!(text.lines().count(), 1, "{text}");
+                // On Linux a program that runs contexts also reports its
+                // threads' wait for a processor, on a line of its own.
+                let (waited, rest): (Vec<_>, Vec<_>) = text
+                    .lines()
+                    .partition(|line| line.starts_with("waited: us="));
+                assert_eq!(
+                    waited.len(),
+                    usize::from(cfg!(target_os = "linux")),
+                    "{text}"
+                );
+                assert_eq!(rest.len(), 1, "{text}");
                 assert!(
-                    text.starts_with(&format!("compute: threads={workers} ")),
+                    rest[0].starts_with(&format!("compute: threads={workers} ")),
                     "{text}"
                 );
                 let started = if workers == "1" { "0" } else { "3" };
@@ -1846,6 +1856,22 @@ fn nested_accumulations_of_every_operation_keep_their_values() {
     let program = build_program(&compile_program_with_overlap(
         "parallel/nested_indexed_rows.wf",
     ));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{workers}: {output:?}");
+    }
+}
+
+/// [PAR-1, PAR-2] a split reads lengths and `Box` pointers before its leaves
+/// run, which no statement of the source does there. Each shape of the program
+/// has such a read beside a write of another iteration or statement, or what
+/// looks like one. Its values come from arithmetic and its exit code names the
+/// first wrong shape. The values are right in most runs with the race too: the
+/// ThreadSanitizer run of the corpus is to report it.
+#[test]
+fn reads_a_split_adds_meet_no_write_of_another_layer() {
+    let program = build_program(&compile_program_with_overlap("parallel/added_reads.wf"));
     for workers in ["1", "4"] {
         let output = program.run_with_workers(Some(workers));
         assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");

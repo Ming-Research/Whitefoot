@@ -374,7 +374,7 @@ of another, a move included, and the site lists no other read. -/
 theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {callee : Boundary T K}
     {o : OverlapAt T} {site : CallSite} {path : OffsetTargets} {prm : RowParams} {src : Source}
     {fn : SourceFn} {pos : SPos} {phase : Nat} {expr : Tree}
-    (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
+    (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (callOperandCheck o callee site).isNone = true) :
     ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
       (∀ i p, (i, p) ∈ site.borrowOffsets →
         ∃ k t ps, ∃ j : Nat, (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧

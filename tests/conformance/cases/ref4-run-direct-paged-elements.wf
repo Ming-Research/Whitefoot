@@ -1,0 +1,44 @@
+fn through(p: &u64) -> result: u64 reads(p) {
+  return p^;
+}
+
+fn verify(length: u64, copied: u64, borrowed: u64, first: u64, second: u64) -> result: u8 pure {
+  if copied != first {
+    return 1_u8;
+  }
+  if borrowed != second {
+    return 2_u8;
+  }
+  if length != 3_u64 {
+    return 3_u8;
+  }
+  return 0_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(drivers: drivers, cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let cell = box_paged_new::<u64>(capacity: 1027_u64);
+  for (
+    i in 0_u64..1027_u64,
+    invariant length: cell.inner.len == i
+  ) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 1027_u64;
+  let start = if drivers == 1_u64 {
+    give 511_u64;
+  } else {
+    give 1023_u64;
+  }
+  let end = start + 3_u64;
+  let copied = cell.inner[start..end][1_u64];
+  let borrowed = through(p: &cell.inner[start..end][2_u64]);
+  let length = cell.inner[start..end].len;
+  let first = start + 1_u64;
+  let second = start + 2_u64;
+  let code = verify(length: length, copied: copied, borrowed: borrowed, first: first, second: second);
+  return std::process::exit_status(code: code);
+}

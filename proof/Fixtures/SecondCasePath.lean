@@ -13,8 +13,8 @@ the store of the machine it reaches; nothing here asks whether a state covers
 an arrival or whether an answer is true. `moveTrails_good` says that each trail
 is then a path of such edges.
 
-A returning row stands after the exit of its scopes, where the source has no
-point. A trail waits there at the point before the exit.
+A returning row stands after the exit of its scopes, and `secondCasePointOf`
+gives it the point before the exit. A trail waits there.
 -/
 
 namespace SecondCaseRuns.LoweredWalk
@@ -51,11 +51,20 @@ def route (from_ : SPt) : Nat → SPt → List SPt
         if (SymCode.nextInputs secondCaseSym q).any fun x => decide (x.1 = from_) then [q] else route from_ n e ++ [q]
       | _ => [q]
 
-/-- The acts of an edge leave the history the machine it reaches has. -/
-def historyAt (m : M) : StatementInstances.HistoryOf T := fun _ _ _ _ => ValidityDigest.ofTrace m.trace
+/-- What the consumption of a place leaves valid [REF-2]. -/
+def consumedAt (p : Place) (d : ValidityDigest) : ValidityDigest :=
+  d.filterMap (ValidityDigest.leave (ValidityDigest.ends (.consume p)))
+
+/-- The acts of an edge leave the history the machine it reaches has. A release
+of several roots consumes one after another, and each leaves what it does not
+end. -/
+def historyAt {P : Type} (m : Machine P) : StatementInstances.HistoryOf T := fun act p _ before =>
+  match act, p with
+  | .write _ _ .consumed _, some p => consumedAt p before
+  | _, _ => ValidityDigest.ofTrace m.trace
 
 /-- One edge, at the machine `m` it reaches, with what a call there returned. -/
-def edgeTo (later : SValuation) (body : Body String) (act : ActId) (m : M) (result : Option Owned) (z : Stand T)
+def edgeTo {P : Type} (later : SValuation) (body : Body String) (act : ActId) (m : Machine P) (result : Option Owned) (z : Stand T)
     (q : SPt) : Option (Stand T) :=
   match SymCode.into secondCaseSym q with
   | .step .. => stepTo (historyAt m) later secondCaseSym secondCaseDerives body act z q
@@ -67,14 +76,14 @@ def edgeTo (later : SValuation) (body : Body String) (act : ActId) (m : M) (resu
     returnTo (historyAt m) later secondCaseSym secondCaseDerives body act z q m.store w
   | _ => none
 
-def edgesTo (later : SValuation) (body : Body String) (act : ActId) (m : M) (result : Option Owned) :
+def edgesTo {P : Type} (later : SValuation) (body : Body String) (act : ActId) (m : Machine P) (result : Option Owned) :
     List SPt → Stand T → Option (Stand T)
   | [], z => some z
   | q :: qs, z => (edgeTo later body act m result z q).bind (edgesTo later body act m result qs)
 
 /-- The edges to each of the source's points in turn, each with the values of
 the versions it makes. -/
-def pointsTo (m : M) (a : A) (body : Body String) (act : ActId) (result : Option Owned) :
+def pointsTo {P : Type} (m : Machine P) (a : A) (body : Body String) (act : ActId) (result : Option Owned) :
     List SourcePt → Stand T × Wit → Option (Stand T × Wit)
   | [], x => some x
   | q :: qs, x =>
@@ -85,19 +94,20 @@ def pointsTo (m : M) (a : A) (body : Body String) (act : ActId) (result : Option
 /-- A function's entry in the source's symbolic code. -/
 def entryOf (fn : String) : SPt := { fn, pos := [], tag := "entry" }
 
-/-- The trail of an activation that has just been entered. -/
-def newTrail (m : M) (a : A) (f : F) (pt : SourcePt) : Option Trail :=
-  let later := witnessValuation secondCaseSource a f.act pt { last := pt }
+/-- The trail of an activation `act` of the body `fn` that has just been entered. -/
+def newTrail {P : Type} (m : Machine P) (a : A) (act : ActId) (fn : Nat) (pt : SourcePt) : Option Trail :=
+  let later := witnessValuation secondCaseSource a act pt { last := pt }
   let history := ValidityDigest.ofTrace m.trace
-  (secondCaseProg[f.point.1]?).bind fun body =>
-    (entryTo later secondCaseSym secondCaseDerives f.act (entryOf pt.fn) m.store history).bind fun z =>
-      (edgesTo later body f.act m none (route z.point 8 (SPt.of pt)) z).bind fun z =>
+  (secondCaseProg[fn]?).bind fun body =>
+    (entryTo later secondCaseSym secondCaseDerives act (entryOf pt.fn) m.store history).bind fun z =>
+      (edgesTo later body act m none (route z.point 8 (SPt.of pt)) z).bind fun z =>
         (readsTo secondCaseSym secondCaseDerives z m.store history).map fun z =>
-          { fn := f.point.1, body, act := f.act, store := m.store, history, stand := z, wit := { last := pt } }
+          { fn, body, act, store := m.store, history, stand := z, wit := { last := pt } }
 
-/-- The trail of an activation at the next machine it runs in. -/
-def moveTrail (prev m : M) (a : A) (id : StrandId) (pt : SourcePt) (t : Trail) : Option Trail :=
-  (pointsTo m a t.body t.act (resultAt prev id) (if t.wit.last == pt then [] else sourcePath t.wit.last pt)
+/-- The trail of an activation at the next machine it runs in, with what a call
+on the way there returned. -/
+def moveTrail {P : Type} (m : Machine P) (a : A) (result : Option Owned) (pt : SourcePt) (t : Trail) : Option Trail :=
+  (pointsTo m a t.body t.act result (if t.wit.last == pt then [] else sourcePath t.wit.last pt)
     (t.stand, t.wit)).bind fun x =>
       (readsTo secondCaseSym secondCaseDerives x.1 m.store (ValidityDigest.ofTrace m.trace)).map fun z =>
         { t with stand := z, wit := x.2 }
@@ -113,8 +123,8 @@ def returns (p : Pt) : Bool :=
 def trailOf (prev m : M) (records : ArrivalState Pt) (old : List Trail) (id : StrandId) (f : F) : Option Trail :=
   (reading.readAt records id f m).bind fun a => (secondCasePointOf f.point).bind fun pt =>
     match old.find? fun t => decide (t.act = f.act) with
-    | none => newTrail m a f (sourcePoint pt)
-    | some t => moveTrail prev m a id (sourcePoint pt) t
+    | none => newTrail m a f.act f.point.1 (sourcePoint pt)
+    | some t => moveTrail m a (resultAt prev id) (sourcePoint pt) t
 
 /-- The trails at `m`, from those at the machine before it. -/
 def moveTrails (prev m : M) (records : ArrivalState Pt) :
@@ -128,7 +138,7 @@ def moveTrails (prev m : M) (records : ArrivalState Pt) :
 /-! ## The trails are paths of edges -/
 
 section Sound
-variable {later : SValuation} {body : Body String} {act : ActId} {m prev : M} {result : Option Owned}
+variable {P : Type} {later : SValuation} {body : Body String} {act : ActId} {m : Machine P} {result : Option Owned}
   {base : ArrivalAt T}
 
 theorem edgeTo_sound {z y : Stand T} {q : SPt} (at_ : Stands secondCaseSym secondCaseDerives body.row act base z)
@@ -165,7 +175,7 @@ theorem pointsTo_sound {a : A} : ∀ {qs : List SourcePt} {x y : Stand T × Wit}
     obtain ⟨_, one, rest⟩ := Option.bind_eq_some_iff.1 h
     exact pointsTo_sound (edgesTo_sound at_ one) rest
 
-theorem newTrail_good {a : A} {f : F} {pt : SourcePt} {t : Trail} (h : newTrail m a f pt = some t) : t.Good := by
+theorem newTrail_good {a : A} {fn : Nat} {pt : SourcePt} {t : Trail} (h : newTrail m a act fn pt = some t) : t.Good := by
   unfold newTrail at h
   dsimp only at h
   obtain ⟨body, found, h⟩ := Option.bind_eq_some_iff.1 h
@@ -176,15 +186,15 @@ theorem newTrail_good {a : A} {f : F} {pt : SourcePt} {t : Trail} (h : newTrail 
   exact ⟨found, readsTo_sound (fun _ => rfl) secondCaseRules
     (edgesTo_sound (entryTo_sound (fun _ => rfl) secondCaseRules entered) edges) read⟩
 
-theorem moveTrail_good {a : A} {id : StrandId} {pt : SourcePt} {t u : Trail} (good : t.Good)
-    (h : moveTrail prev m a id pt t = some u) : u.Good := by
+theorem moveTrail_good {a : A} {pt : SourcePt} {t u : Trail} (good : t.Good)
+    (h : moveTrail m a result pt t = some u) : u.Good := by
   obtain ⟨x, points, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨y, read, h⟩ := Option.map_eq_some_iff.1 h
   cases h
   exact ⟨good.body, readsTo_sound (fun _ => rfl) secondCaseRules
     (pointsTo_sound good.stands points) read⟩
 
-theorem trailOf_good {records : ArrivalState Pt} {old : List Trail} {id : StrandId} {f : F} {t : Trail}
+theorem trailOf_good {prev m : M} {records : ArrivalState Pt} {old : List Trail} {id : StrandId} {f : F} {t : Trail}
     (good : ∀ t ∈ old, t.Good) (h : trailOf prev m records old id f = some t) : t.Good := by
   obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨pt, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -193,7 +203,7 @@ theorem trailOf_good {records : ArrivalState Pt} {old : List Trail} {id : Strand
   · rename_i t' found
     exact moveTrail_good (good t' (List.mem_of_find?_eq_some found)) h
 
-theorem moveTrails_good {records : ArrivalState Pt} : ∀ {fs : List (StrandId × F)} {old new : List Trail},
+theorem moveTrails_good {prev m : M} {records : ArrivalState Pt} : ∀ {fs : List (StrandId × F)} {old new : List Trail},
     (∀ t ∈ old, t.Good) → moveTrails prev m records fs old = some new → ∀ t ∈ new, t.Good
   | [], _, _, good, h => by
     cases h

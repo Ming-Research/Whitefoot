@@ -19,6 +19,55 @@ namespace Kernel.ArrivalValues
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
   {T : Type} {b : Body T} {j : Nat} {act : ActId} {val v : Valuation} {tc : TypeCells T}
 
+/-- What makes a translated question say what its answer means: the value of
+each offset the question compares, and the storage its bound measures. It
+names the term the translation chose, so finding a term is no evidence. -/
+def Evidence (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) (a : ArrivalAt σ) (act : ActId)
+    (val v : Valuation) (term : Sym → Option Term) : Query T → Prop
+  | .ne x y | .lt x y | .le x y => OffsetValue st a (term x) (v x) ∧ OffsetValue st a (term y) (v y)
+  | .ltLen i p | .leLen i p => OffsetValue st a (term i) (v i) ∧
+      ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (sel : Sel),
+        Visit base a act val sel ∧ LengthCell σ ty ∧ Extent σ ty a.store sel
+  | .ltPageCount tag i p => OffsetValue st a (term i) (v i) ∧
+      ∃ (ty : σ.Ty) (base : Base tc b j st p ty) (q : Place) (w : Owned) (n : Nat),
+        Visit base a act val (.one q) ∧ PageCell σ ty tc tag ∧ StorageWord σ ty a.store q w n
+  | _ => True
+
+/-- One analysis of the questions serves every choice of terms. -/
+theorem checkedBy (pt : AtPoint st a u) (formation : Formation b j st a act val) (keys : KeyVals val v)
+    {term : Sym → Option Term} {q : Query T} (evidence : Evidence tc b j st a act val v term q)
+    {o : Obligation} (tr : q.translate term b j st = some o) :
+    Checked st a u o (q.holds tc v a.store act = true) := by
+  cases q with
+  | ne x y =>
+    refine twoOffsets pt (op := .ne) evidence.1 evidence.2 tr ?_
+    intro h
+    simp only [Query.holds, bne_iff_ne]
+    intro eq
+    exact (of_decide_eq_true h) (by rw [eq])
+  | lt x y =>
+    refine twoOffsets pt (op := .lt) evidence.1 evidence.2 tr ?_
+    intro h
+    simpa [Query.holds, Cmp.eval] using h
+  | le x y =>
+    refine twoOffsets pt (op := .le) evidence.1 evidence.2 tr ?_
+    intro h
+    simpa [Query.holds, Cmp.eval] using h
+  | ltLen i p =>
+    obtain ⟨offset, _, _, _, visit, cell, extent⟩ := evidence
+    refine lengthComparison pt formation keys (op := .lt) offset visit cell extent tr ?_
+    intro n read h
+    simpa [Query.holds, read, Cmp.eval] using h
+  | leLen i p =>
+    obtain ⟨offset, _, _, _, visit, cell, extent⟩ := evidence
+    refine lengthComparison pt formation keys (op := .le) offset visit cell extent tr ?_
+    intro n read h
+    simpa [Query.holds, read, Cmp.eval] using h
+  | ltPageCount tag i p =>
+    obtain ⟨offset, _, _, _, _, _, visit, cell, word⟩ := evidence
+    exact pageComparison pt formation keys offset visit cell word tr
+  | _ => cases tr
+
 /-- As in Ev.capturesSymbol, a substituted effect is not an operand. -/
 def writtenOperands (e : Ev T) : List (RPlace T) :=
   e.writtenEvent.places
@@ -147,40 +196,30 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st answers} (row :
     {q : Query T} (listed : sites.listed q) {o : Obligation} (tr : q.toObligation b j st = some o)
     (keys : KeyVals val v) : Checked st a u o (q.holds tc v a.store act = true) := by
   obtain ⟨_, pos, offsets⟩ := listed
+  have offset (i : Sym) (h : sites.offset i) : OffsetValue st a (symTerm b j st i) (v i) :=
+    offsetValue pt.cover row.formation (sites.typed i h) keys
   cases q with
   | ne x y =>
-    refine twoOffsets pt row.formation keys (op := .ne) (sites.typed x offsets.1)
-      (sites.typed y offsets.2) tr ?_
-    intro h
-    simp only [Query.holds, bne_iff_ne]
-    intro eq
-    exact (of_decide_eq_true h) (by rw [eq])
+    refine checkedBy pt row.formation keys ?_ tr
+    exact ⟨offset x offsets.1, offset y offsets.2⟩
   | lt x y =>
-    refine twoOffsets pt row.formation keys (op := .lt) (sites.typed x offsets.1)
-      (sites.typed y offsets.2) tr ?_
-    intro h
-    simpa [Query.holds, Cmp.eval] using h
+    refine checkedBy pt row.formation keys ?_ tr
+    exact ⟨offset x offsets.1, offset y offsets.2⟩
   | le x y =>
-    refine twoOffsets pt row.formation keys (op := .le) (sites.typed x offsets.1)
-      (sites.typed y offsets.2) tr ?_
-    intro h
-    simpa [Query.holds, Cmp.eval] using h
+    refine checkedBy pt row.formation keys ?_ tr
+    exact ⟨offset x offsets.1, offset y offsets.2⟩
   | ltLen i p =>
+    refine checkedBy pt row.formation keys ?_ tr
     obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition i p true pos)
-    refine lengthComparison pt row.formation keys (op := .lt) (sites.typed i offsets)
-      visit (sites.lengthCell i p true pos) extent tr ?_
-    intro n read h
-    simpa [Query.holds, read, Cmp.eval] using h
+    exact ⟨offset i offsets, _, _, sel, visit, sites.lengthCell i p true pos, extent⟩
   | leLen i p =>
+    refine checkedBy pt row.formation keys ?_ tr
     obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition i p false pos)
-    refine lengthComparison pt row.formation keys (op := .le) (sites.typed i offsets)
-      visit (sites.lengthCell i p false pos) extent tr ?_
-    intro n read h
-    simpa [Query.holds, read, Cmp.eval] using h
+    exact ⟨offset i offsets, _, _, sel, visit, sites.lengthCell i p false pos, extent⟩
   | ltPageCount tag i p =>
+    refine checkedBy pt row.formation keys ?_ tr
     obtain ⟨q, w, n, visit, word⟩ := row.pages _ _ _ (sites.pagePosition tag i p pos)
-    exact pageComparison pt row.formation keys (sites.typed i offsets)
-      visit (sites.pageCell tag i p pos) word tr
+    exact ⟨offset i offsets, _, _, q, w, n, visit, sites.pageCell tag i p pos, word⟩
   | variant p k =>
     obtain ⟨_, _, visit, get⟩ := row.variants p k pos
     exact variantComparison pt row.formation keys visit get tr

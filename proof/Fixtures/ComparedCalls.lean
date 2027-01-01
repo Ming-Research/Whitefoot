@@ -50,6 +50,7 @@ def slotOf (a : Owned) (z : Int) : Option Nat := do
 /-- A setting whose windows are the machine's, with these rows. -/
 def windows (reads : List RowRegion) (writes : List (String × RowRegion)) : StateSetting :=
   { StateCounter.IndexSupport.layout with
+    listedLayout := fun _ => none
     toRelSetting := { StateCounter.IndexSupport.layout.toRelSetting with
       slotsPath := fun _ => [Layout.slots]
       slot := fun _ a z => slotOf a z }
@@ -387,6 +388,54 @@ def row : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.part .next],
 /-- One element of three, at a head that is not the first slot. -/
 def filled : Held := held 1 1 [none, some 7, none]
 
+-- Remove the indexed read from the call below. The only comparison
+-- parts covering the old element are traversal prefixes. They are
+-- needed for separation but cannot authorize the read [WIN-2].
+private def nextOnly : Option (Bool × Bool × Bool) := do
+  let parts ← comparisonParts (windows [] writes) (sig [] writes) (store filled) (params [] writes 0 1)
+  let covers := fun (k : Nat) => parts.filter fun p =>
+    p.place.covers ((pl "w").below (Layout.slotPath k))
+  return (!(covers 1).isEmpty, (covers 1).all (·.support), (covers 2).any (·.writes))
+
+#guard nextOnly == some (true, true, true)
+
+private def nextAccess (write : Bool) (path : Path) : Option Bool := do
+  let parts ← comparisonParts (windows [] writes) (sig [] writes) (store filled) (params [] writes 0 1)
+  return parts.any fun p => p.permitsAccess write ((pl "w").below path)
+
+#guard nextAccess false (Layout.slotPath 1) == some false
+#guard nextAccess false [] == some false
+#guard nextAccess true (Layout.slotPath 2) == some true
+#guard nextAccess true [Layout.len] == some true
+-- `writes(b.next)` names the slot past the last element. A write of another
+-- slot, of another word or of the whole window is outside the declared part.
+#guard nextAccess true (Layout.slotPath 0) == some false
+#guard nextAccess true (Layout.slotPath 1) == some false
+#guard nextAccess true [Layout.head] == some false
+#guard nextAccess true [Layout.cap] == some false
+#guard nextAccess true [] == some false
+
+-- The final selection is whole. The index itself needs the ring words.
+private def indexedAccess (ring write : Bool) (word : Nat) : Option Bool := do
+  let setting := { windows reads [] with
+    layoutSupport := fun _ _ q => match q with
+      | .slot _ => if ring then [[Layout.head], [Layout.cap], [Layout.bounds]] else []
+      | _ => [] }
+  let original := sig reads []
+  let entry : EntrySig setting := {
+    fn := original.fn, params := original.params
+    contract := original.contract, ctx := original.ctx }
+  let parts ← comparisonParts setting entry (store filled) (params reads [] 0 1)
+  return parts.any fun p => p.permitsAccess write ((pl "w").below [word])
+
+#guard indexedAccess true false Layout.head == some true
+#guard indexedAccess true false Layout.cap == some true
+#guard indexedAccess true true Layout.head == some false
+#guard indexedAccess true false Layout.bounds == some false
+#guard indexedAccess false false Layout.head == some false
+#guard !({ argument := "b", place := pl "w", writes := false, contractRead := true } :
+  ComparedPart).permitsAccess false (pl "w")
+
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 1) (machine filled) (site "w" "w") (callee row)
 
@@ -472,6 +521,7 @@ def slots (w : Owned) (sel : SRowSelection) : Option (List Nat) := do
 
 def setting (rs : List RowRegion) : StateSetting :=
   { windows rs writes with
+    listedLayout := fun _ => none
     toRelSetting := { (windows rs writes).toRelSetting with
       slot := fun _ w z => do
         let n ← wordIn w Layout.len

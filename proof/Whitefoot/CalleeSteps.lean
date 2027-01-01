@@ -20,13 +20,15 @@ theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
     (frames : t.frames = x.frames) (run : t.mode = .run) : Aligned ms c (n.setStrand (t.goto q)) := by
   have mode : ∀ xs, t.mode.Onward (Onward c xs) := fun xs => by rw [run]; trivial
   have stack := mv.fits.1
+  have par := mv.fits.2.2
   unfold Strand.goto
   split
   · rename_i f rest eq
     have head := frames.symm.trans eq
-    rw [head] at stack
-    exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _⟩
-  · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _⟩
+    rw [head] at stack par
+    exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _,
+      par.onward rfl rfl (back.2 _ _ head)⟩
+  · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _, frames.symm ▸ par⟩
 
 theorem Moving.pending (mv : Moving ms c m x p) {a : Pending} {rest : List Pending}
     (h : pendingStep m { x with steps := x.steps + 1, pending := rest } a = .next n e) :
@@ -46,7 +48,7 @@ theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
   obtain ⟨parent, wait, fit⟩ := ok s st hs
   have move : Free m st → Moving ms c m st parent :=
     fun free => ⟨ok, by rw [found_id hs]; exact hs, free, active, wait, fit⟩
-  have onward := fit.2
+  have onward := fit.2.1
   simp only [stepStrand, live, hs] at h
   rw [ite_eq_right (by simp [active]), ite_eq_right (by simp [room])] at h
   split at h
@@ -68,10 +70,11 @@ theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
         · cases h
         · rename_i store events ctl row
           obtain ⟨settled, roles⟩ := i.rows (f := f) stack.1 row
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
           refine (move (free_run m run)).control ?_ run owes frames h known future grow
-            (FrameSample.afterRow_counts m st.id store events f.origin)
-            (FrameSample.afterRow_members m st.id store events) settled roles
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+            (Machine.afterStampedRow_counts m st.id store events stamp f.origin)
+            (FrameSample.afterStampedRow_members m st.id store events stamp) settled roles
+          exact Machine.afterStampedRow_strands _ _ _ _ _
     · rename_i ids cells next eq
       have mode : st.mode = .joining ids cells next := eq
       rw [mode] at onward
@@ -111,9 +114,9 @@ theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
       repeat' split at h
       all_goals first
         | (cases h; done)
-        | (cases h; exact mv.set (Machine.emit_strands _ _ _) rfl rfl rfl ⟨fit.1, onward⟩)
+        | (cases h; exact mv.set (Machine.emit_strands _ _ _) rfl rfl rfl ⟨fit.1, onward, fit.2.2⟩)
         | (cases h; exact mv.resume (Machine.emit_strands _ _ _) onward rfl rfl rfl rfl rfl)
-        | (cases h; exact mv.set rfl rfl rfl rfl ⟨fit.1, onward⟩)
+        | (cases h; exact mv.set rfl rfl rfl rfl ⟨fit.1, onward, fit.2.2⟩)
 
 theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n) :
     Aligned ms c n := by
@@ -124,7 +127,7 @@ theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n
     obtain ⟨parent, wait, fit⟩ := ok s st hs
     split at h
     · rename_i k dest writes next eq
-      have mode := fit.2
+      have mode := fit.2.1
       rw [eq] at mode
       have free : Free m st := by intro _ _ _ _ joins; rw [eq] at joins; cases joins
       split at h
@@ -136,7 +139,7 @@ theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n
           refine Aligned.keep (m := (u.markHost m.trace.size).setStrand
             { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) }) ?_ rfl
           refine ok.install (more := []) (by rw [found_id hs]; exact hs) free id wait ?_
-            rfl rfl rfl ⟨fit.1, mode⟩ (by simp)
+            rfl rfl rfl ⟨fit.1, mode, fit.2.2⟩ (by simp)
           rw [List.append_nil]
           exact (writePairs_strands wrote).trans (Machine.emit_strands _ _ _)
         · cases h
@@ -174,7 +177,7 @@ theorem Inputs.start (i : Inputs c ty) (future : Future ms (Machine.start c)) : 
   intro s st hs
   have mem : st ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some hs
   rw [List.mem_singleton.mp mem]
-  refine ⟨none, ?_, ?_, True.intro⟩
+  refine ⟨none, ?_, ?_, True.intro, Parents.free True.intro (memberOf_plain c.code.entry_caller)⟩
   · refine ⟨fun _ => rfl, ?_⟩
     intro impossible
     cases impossible

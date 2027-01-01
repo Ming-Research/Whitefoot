@@ -320,8 +320,11 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
     rcases (call_versions formed).roots (r, x) mem with prior | ⟨pref, _⟩
     · rw [node?_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ prior)))] at node
       exact al.plain r x n old y prior node kind
+    -- The root already names this node before any private field snapshots.
+    have valued := (callValued_inv laws (wellFormed_iff.1 wf) f).wf.wellFormed
+    rw [node?_cases valued well q.adds.nodes (.inl (has_of_isVer (wf_rootVer valued (r, x) mem)))] at node
     obtain ⟨hn, name⟩ := node?_mem node
-    have nothing := (call_versions formed).nodes n (q.versions n hn _ kind) (by rw [name]; exact pref)
+    have nothing := (call_versions formed).nodes n hn (by rw [name]; exact pref)
     rw [kind] at nothing
     exact nothing ⟨rfl, y, rfl⟩
   · intro r d hd
@@ -535,8 +538,8 @@ def ReturnsKeepWith (R : Reader) (src : SourceProgram) (tr : Tracking (R.setting
     ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) S pre a a1 inputs args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
-      CallReturned (R.setting src) (S.applyAll pre) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
+      CallReturned (R.setting src) (S.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (S.applyAll pre) info v params) →
     ∀ v A, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
     AliveWith (R.setting src) (S.applyAll pre) v a1 A (tr (S.applyAll pre) v a1.store A) →
@@ -561,10 +564,10 @@ abbrev ReturnsKeep (R : Reader) (src : SourceProgram) := ReturnsKeepWith R src (
 abbrev NumberReturns (R : Reader) (src : SourceProgram) := ReturnsKeepWith R src TracksEither
 
 theorem ReturnsKeepWith.of_ways {tr : Tracking (R.setting src)} (ways : KeepsWays R src env start m prior) : ReturnsKeepWith R src tr (m :: prior) := by
-  intro s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result back v _ hv cover _ _
+  intro s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result view back v _ hv cover _ _
     r ver h mem place holds before still content
   obtain ⟨target, there, heads⟩ := ways.returns s act p q a a1 a2 inputs args trace ended pre info post S into state
-    taken params result back v hv cover r ver h mem place holds before still content
+    taken params result view back v hv cover r ver h mem place holds before still content
   exact ⟨fun t ty known typed refers => ⟨fun tg listed chosen => target known tg listed chosen ty,
     there known t ty typed refers⟩, fun x hx d over ne => tagAt_of_heads (heads x hx d over ne)⟩
 
@@ -582,8 +585,9 @@ theorem numbers_survive {ms : List (Machine SourcePt)} (keep : NumberReturns R s
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
     (taken : ActsTaken (R.setting src) S pre a a1 inputs args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (returned : ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
-      CallReturned (R.setting src) (S.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (S.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (S.applyAll pre) info v params)
     {v : SValuation} (hv : args v) (cv : CoversUnder (R.setting src) (S.applyAll pre) a1 v)
     (binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r))
@@ -609,7 +613,7 @@ theorem numbers_survive {ms : List (Machine SourcePt)} (keep : NumberReturns R s
   obtain rfl := Option.some.inj (place.symm.trans (binding r own))
   have holds := (ordinary_held cv root formal place).1.trans content
   obtain ⟨kept, tags⟩ := keep s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result
-    returned v A hv cv al written r ver g root place holds valid still content
+    view returned v A hv cv al written r ver g root place holds valid still content
   obtain ⟨target, there⟩ := kept t ty known type ref
   refine ⟨?_, fun hp => there (typed hp r ver _ g t ty root place valid content type ref known), tags⟩
   intro tg one hit
@@ -625,8 +629,9 @@ theorem survives_call {ms : List (Machine SourcePt)} (keep : ReturnsKeep R src m
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
     (taken : ActsTaken (R.setting src) S pre a a1 inputs args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (returned : ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
-      CallReturned (R.setting src) (S.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (S.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (S.applyAll pre) info v params)
     {v : SValuation} (hv : args v) (cv : CoversUnder (R.setting src) (S.applyAll pre) a1 v)
     (binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r))
@@ -653,7 +658,7 @@ theorem survives_call {ms : List (Machine SourcePt)} (keep : ReturnsKeep R src m
   obtain rfl := Option.some.inj (place.symm.trans (binding r own))
   have holds := (ordinary_held cv root formal place).1.trans content
   obtain ⟨kept, tags⟩ := keep s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result
-    returned v A hv cv al written r ver g root place holds valid still content
+    view returned v A hv cv al written r ver g root place holds valid still content
   obtain ⟨target, there⟩ := kept t ty known type ref
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
@@ -689,7 +694,8 @@ def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine So
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) S pre a a1 inputs args →
     let T := S.applyAll pre
-    ∀ params result v w A {track : String → Prop}, args v → CallReturned (R.setting src) T info v a1 a2 params result →
+    ∀ params result view v w A {track : String → Prop}, args v →
+      CallReturned (R.setting src) T info v a1 { a2 with history := view } params result →
     ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
     CoversUnder (R.setting src) T a1 v → AliveWith (R.setting src) T v a1 A track →
     KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
@@ -712,13 +718,13 @@ theorem call_binding (reads : R.Reads src) {ms : List (Machine SourcePt)} {s : S
 elements. Use the caller's binding to compare the two machine stores. -/
 theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
-  intro params result v u A track hv back _ _ cover al _ _ _
+  intro params result view v u A track hv back _ _ cover al _ _ _
   intro r ver x base ks t ty mem own at_ valid still content typed ref known d above _
   have binding := call_binding h.reads ended into taken ⟨v, hv, cover⟩ own
   obtain rfl := Option.some.inj (at_.symm.trans binding)
@@ -732,9 +738,57 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
+/-- What holds before any post-call act. -/
+theorem Ordinary.continuation_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : P → TypesStep R src)
+    (keep : ReturnsKeep R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))
+    (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop} (trace : R.Traced src s act (m :: prior) p a inputs)
+    (ended : R.CallEnded src s act (m :: prior) p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (at_ : R.stateAt src p = some S)
+    (taken : ActsTaken (R.setting src) S pre a a1 inputs args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
+    (returned : ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
+      CallReturned (R.setting src) (S.applyAll pre) info v a1 { a2 with history := view } params result ∧
+      ReturnArgs (R.setting src) (S.applyAll pre) info v params)
+    (entry : ResultEntry (R.setting src) info result)
+    (ih : HoldsInState R src (AtPoint P) p a inputs) :
+    ∀ u, FromCall (S.applyAll pre) info a1 a2 result.held args u →
+      CoversUnder (R.setting src) (callContinuation (R.setting src) (S.applyAll pre) info) a2 u →
+      AtPoint P (callContinuation (R.setting src) (S.applyAll pre) info) u a2 := by
+  have laws := know.laws
+  have wf := know.states p S at_
+  obtain ⟨_, ok, call⟩ := call_transfer accepts know.reads into at_
+  have grown := (Identities.acts_ok laws pre S wf ok).2
+  intro u hu cu
+  obtain ⟨v, hv, cv, keeps⟩ := hu.1
+  have startAt := Ordinary.transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
+    (ih S at_) v hv cv
+  have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
+    fun _ own => call_binding know.reads ended into taken ⟨v, hv, cv⟩ own
+  obtain ⟨callBack, given⟩ := returned v hv cv
+  obtain ⟨A, al, written⟩ := Ordinary.call_written know accepts plain into at_ taken (fun u hu cu => (ih S at_ u hu cu).1) hv cv
+    callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
+  have kept := survives_call keep trace ended into at_ taken returned hv cv binding al written startAt.2
+  have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
+  refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
+  have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
+    params result view v u A hv callBack given entry cv al keeps hu cu
+  have restored := restore_places (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+    (fun r x z g root formal own place before still content => by
+      obtain rfl := Option.some.inj (place.symm.trans (binding r own))
+      exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result view returned
+        v A hv cv al written r x g root place ((ordinary_held cv root formal place).1.trans content)
+        before still content).2)
+  exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
+    (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
+
 theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (keep : ReturnsKeep R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))
@@ -749,7 +803,7 @@ theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned entry _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -763,27 +817,7 @@ theorem Ordinary.return_points {w : Witness R} {permits : HostPermits} {received
     have before := FormsProof.covers_down laws well cw
     refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
       (Ordinary.transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
-    intro u hu cu
-    obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := Ordinary.transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
-      (ih S at_) v hv cv
-    have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
-      fun _ own => call_binding h.reads ended into taken ⟨v, hv, cv⟩ own
-    obtain ⟨callBack, given⟩ := returned v hv cv
-    obtain ⟨A, al, written⟩ := Ordinary.call_written know accepts plain into at_ taken (fun u hu cu => (ih S at_ u hu cu).1) hv cv
-      callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
-    have kept := survives_call keep trace ended into at_ taken returned hv cv binding al written startAt.2
-    have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
-    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
-    have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-      params result v u A hv callBack given entry cv al keeps hu cu
-    have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
-      (fun r x z g root formal own place before still content => by
-        obtain rfl := Option.some.inj (place.symm.trans (binding r own))
-        exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result returned
-          v A hv cv al written r x g root place ((ordinary_held cv root formal place).1.trans content)
-          before still content).2)
-    exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
-      (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
+    exact Ordinary.continuation_points know accepts plain types keep sources validity resume trace ended into at_ taken
+      returned entry ih
 
 end Kernel.DescribeProof.HeldReferences

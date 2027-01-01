@@ -88,11 +88,11 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
       callCompared (R.setting src) st info v a.store params = true)
     (result : RootEntry (R.setting src).toRelSetting) :
     StoreKept R src ms s made earlier g store events (.host host owned waits dest writes next)
-      st info a args { a with history := R.history src atEnd.trace } params result atEnd := by
+      st info a args { a with history := R.history src atEnd.trace } params result atEnd (R.history src atEnd.trace) := by
   have noRow : (R.setting src).rowOp info.callee = none := by
     rw [callee, agree.hostNoRow host names false kind]
   have empty : callWrites (R.setting src) info st.canon = [] := by simp [callWrites, noneWritten]
-  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_, fun _ _ => rfl⟩
   · intro v hv cov available
     have compared := checked v hv cov
     refine InPlaceCalls.returned_unchanged typed folds empty compared
@@ -217,7 +217,7 @@ theorem replay_writes (h : DescribePremises w permits src env start received)
     (puts_readback writes values replay apart).2, fun _ => puts_apart writes values replay⟩
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -260,15 +260,16 @@ theorem host_goes_on (h : DescribePremises w permits src env start received)
 
     StoreKept R src (m :: prior) s made earlier g store events
       (.host host owned waits dest writes next) (st.applyAll e.acts)
-      c.info a1 args a2 params result atEnd →
+      c.info a1 args a2 params result atEnd a2.history →
     (ResultGiven R src c.info a1 a2 params result →
       ReceivesDelivery R src m prior s f e c st a1 args a2 result) →
-    GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result := by
+    GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result
+      a2.history := by
   intro result kept takes
   have post : ResultGiven R src c.info a1 a2 params result :=
     delivered_result argued fixed wrote kept.same kind meets agree ordinary supplied contract ctx type
   refine ⟨post, delivered_way h covered formed free known parts so reads ready arrives row closed moment
-    hf live source dst called at_ acts initial argued kept post ?_ (takes post)⟩
+    hf live source dst called at_ acts initial argued kept (fun _ _ _ _ bad => by cases bad) post ?_ (takes post)⟩
   intro v _ _ op rowOp
   rw [callee, agree.hostNoRow host names false kind] at rowOp
   cases rowOp

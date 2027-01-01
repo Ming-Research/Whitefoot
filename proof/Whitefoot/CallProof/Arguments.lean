@@ -71,10 +71,10 @@ theorem compared_locations {T K : Type} [DecidableEq T] [TypeSys T] [ContractRea
     ∃ lx ly, o.resolve x.access.path = some lx ∧ o.resolve y.access.path = some ly ∧
       (judgeLoc o.tc (o.withRow self).pr lx ly = .disjoint ∨ judgeLoc o.tc (o.withRow self).pr ly lx = .disjoint) := by
   rcases pair with h | h
-  · obtain ⟨l, l', hl, hl', j⟩ := disjoint_locations (ViewsProof.compared_apart none_ (compared_with_reads (borrowOffsetReads site) h) writes)
+  · obtain ⟨l, l', hl, hl', j⟩ := disjoint_locations (ViewsProof.compared_apart none_ h writes)
     exact ⟨l, l', hl, hl', .inl j⟩
   · obtain ⟨l', l, hl', hl, j⟩ :=
-      disjoint_locations (ViewsProof.compared_apart none_ (compared_with_reads (borrowOffsetReads site) h) (by rw [Bool.or_comm]; exact writes))
+      disjoint_locations (ViewsProof.compared_apart none_ h (by rw [Bool.or_comm]; exact writes))
     exact ⟨l, l', hl, hl', .inr j⟩
 
 /-- What a range one compared effect names holds below the present length is

@@ -54,7 +54,7 @@ theorem Naming.sel (N : Naming g back) (u : Sel) :
   cases u with
   | one p => exact congrArg Sel.one (N.place p)
   | elems b es =>
-    change Sel.elems ⟨(b.toPlace.renamed g).renamed back, b.keyed⟩
+    change Sel.elems ⟨(b.toPlace.renamed g).renamed back, b.start⟩
       ((es.map (Place.renamed g)).map (Place.renamed back)) = _
     have both : Place.renamed back ∘ Place.renamed g = id := funext N.place
     rw [N.place, List.map_map, both, List.map_id]
@@ -298,10 +298,10 @@ theorem Naming.below (z : Sel) (t : T) (lo hi : Nat) :
       simp only [Option.bind_some, RowsAlong.slotPlaces_renamed]
       split <;> rfl
   | elems c es =>
-    simp only [MemberSelections.renamed, Sel.rangeBelow]
-    split
+    obtain ⟨q, _ | n⟩ := c
     · rfl
-    · rw [Option.map_some, MemberSelections.renamed, List.map_take, List.map_drop]
+    · refine congrArg (fun l => some (Sel.elems ⟨q.renamed g, some (n + lo)⟩ l)) ?_
+      rw [List.map_take, List.map_drop]
 
 theorem Naming.present {steps : List (StepR T)} {y : Sel}
     (root : rootSel (s.renamed g) b r = (rootSel s a r).map (MemberSelections.renamed g))
@@ -458,13 +458,11 @@ theorem Naming.locTarget (root : rootSel (s.renamed g) b l.known.root =
           cases z with
           | one => rfl
           | elems d _ =>
-            apply Bool.eq_iff_iff.mpr
-            refine beq_iff_eq.trans (Iff.trans ⟨fun eq => ?_, fun eq => ?_⟩ beq_iff_eq.symm)
-            · obtain ⟨q, k⟩ := c
-              obtain ⟨q', k'⟩ := d
-              simp only [RunBase.mk.injEq] at eq ⊢
-              exact ⟨MemberSelections.place_inj N.inj eq.1, eq.2⟩
-            · rw [eq]
+            change (d.toPlace.renamed g == c.toPlace.renamed g && d.keyed == c.keyed) =
+              (d.toPlace == c.toPlace && d.keyed == c.keyed)
+            refine congrArg (· && (d.keyed == c.keyed)) (Bool.eq_iff_iff.mpr ⟨fun eq => ?_, fun eq => ?_⟩)
+            · exact beq_iff_eq.mpr (MemberSelections.place_inj N.inj (beq_iff_eq.mp eq))
+            · exact beq_iff_eq.mpr (congrArg (Place.renamed g) (beq_iff_eq.mp eq))
 
 end
 

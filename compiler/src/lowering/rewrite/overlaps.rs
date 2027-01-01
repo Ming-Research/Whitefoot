@@ -81,7 +81,10 @@ impl<'a> Groups<'a> {
     ///   answers come from the checker; a conflict ends the group before the
     ///   new site's argument formation, after earlier members have joined.
     ///   The new member can start another group, and disjoint written Box
-    ///   references remain eligible together.
+    ///   references remain eligible together; and
+    /// - no split in a callee of a call member or of a later site first reads
+    ///   a length the other writes (`overlap::added`). The split keeps its
+    ///   layer and the group ends there, as at a storage conflict.
     ///
     /// Each contiguous part retains the chain's every-ordered-pair proof.
     /// Finally, already-proved adjacent pairs recover opportunities across a
@@ -168,7 +171,13 @@ impl<'a> Groups<'a> {
                         pair.first == previous.statement && pair.second == site.statement
                     });
                     match pair {
-                        Some(pair) if pair.conflict.is_none() => None,
+                        Some(pair) if pair.conflict.is_none() => permissions
+                            .added
+                            .iter()
+                            .find(|pair| {
+                                pair.first == previous.statement && pair.second == site.statement
+                            })
+                            .map(|pair| pair.refusal.ledger.clone()),
                         Some(pair) => Some(pair.ledger.clone()),
                         // Every call/later-site pair is recorded. If a
                         // new producer omits one, it cannot authorize overlap.

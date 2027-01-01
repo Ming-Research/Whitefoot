@@ -379,7 +379,7 @@ theorem localInvariantAt (hT : TransfersExtend) (hV : ValuesForCovered) (hR : Re
     have hiff := hR σ ctx k m (Stated.rel inv.rel) body _ (pointFrame σ st w a)
       (frameOf σ t (evalAll σ w t) a.entry a.store a.history) laws (Or.inl hsf) hbody hag
     apply hiff.1
-    have ho : Obligation.holds .localInvariant 0 (Stated.rel inv.rel) inv.certificate ∈
+    have ho : Obligation.holds .localInvariant inv.proofOffset (Stated.rel inv.rel) inv.certificate ∈
         owedAtInvariant inv := by
       simp [owedAtInvariant]
     have hdo := List.all_eq_true.1 hder _ ho

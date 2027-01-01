@@ -71,7 +71,7 @@ theorem site_paths {b : BodyView T} {i : Nat} {site : CallSite} (h : (b.node i).
 appended, none an unknown descendant. -/
 theorem compared_path [TypeSys T] [ContractReads K] {b : BodyView T} {i : Nat} {site : CallSite} {callee : Boundary T K}
     (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
-    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetReads site) :
+    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetEffects site.borrowOffsets) :
     ∃ a ∈ b.pathsAt i, ∃ ss : List RStep, ss.any RStep.isBelow = false ∧
       x.access.path = { a with steps := a.steps ++ ss } := by
   obtain ⟨refs, values, selectors, reads⟩ := site_paths h
@@ -79,7 +79,7 @@ theorem compared_path [TypeSys T] [ContractReads K] {b : BodyView T} {i : Nat} {
       p = { a with steps := a.steps ++ ss } := fun p hp => ⟨p, hp, [], rfl, by rw [List.append_nil]⟩
   rcases List.mem_append.mp hx with hx | hx
   rotate_left
-  · unfold borrowOffsetReads at hx
+  · unfold borrowOffsetEffects at hx
     obtain ⟨⟨j, p⟩, hq, rfl⟩ := List.mem_map.mp hx
     exact whole p (reads (j, p) hq)
   rcases List.mem_append.mp hx with hx | hx
@@ -139,7 +139,7 @@ theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P
     {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
     (run : RunningFrame c env m s st fr) (at' : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
     (hb : f.body = some b) (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
-    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetReads site) {l : Loc T}
+    (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site ++ borrowOffsetEffects site.borrowOffsets) {l : Loc T}
     (hl : (r.states fn i).resolve x.access.path = some l) :
     l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true := by
   obtain ⟨a, ha, ss, known, eq⟩ := compared_path h written hx

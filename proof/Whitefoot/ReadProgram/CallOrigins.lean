@@ -30,7 +30,7 @@ def StatementReader.inserted (s : StatementReader) (p : Nat × Nat) (c : Modules
     s.reader.r.callNode s.reader.ps s.reader.o s.reader.prog s.reader.input s.reader.points.flow
       (s.point p.1) s.i s.stmt s.tree c use = some node
 
-theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCursor}
+theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCursor s.reader}
     {p : Nat × Nat} (run : s.visit cur p = some next) :
     next.remaining = cur.remaining.drop (if s.consumes p then 1 else 0) ∧
     ∀ (j : Nat) node, next.out.nodes[j]? = some node →
@@ -61,7 +61,7 @@ theorem StatementReader.visit_origin {s : StatementReader} {cur next : CallCurso
 
 /-- The call comes from the ordinal counted on this very prefix. In
 particular, earlier plain return expressions contribute no call. -/
-theorem StatementReader.visits_origin {s : StatementReader} {cur out : CallCursor}
+theorem StatementReader.visits_origin {s : StatementReader} {cur out : CallCursor s.reader}
     {js : List (Nat × Nat)} {j : Nat} {node : NodeView Ty}
     (run : js.foldlM s.visit cur = some out) (hit : out.out.nodes[j]? = some node) :
     cur.out.nodes[j]? = some node ∨
@@ -117,7 +117,7 @@ private theorem finish_no_call {r : RecordBody} {pos : SPos} {tree : Tree} {i : 
   · cases made
     rfl
 
-private theorem before_finish {out final : NodeReading} {k j : Nat} {last node : NodeView Ty}
+private theorem before_finish {d : FunctionReader} {out final : NodeReading d} {k j : Nat} {last node : NodeView Ty}
     {site : CallSite} (made : out.finish k last = some final) (noCall : last.callSite? = none)
     (hit : final.nodes[j]? = some node) (call : node.callSite? = some site) :
     out.nodes[j]? = some node := by
@@ -138,7 +138,7 @@ def FunctionReader.Origin (d : FunctionReader) (pos : SPos) (j : Nat) (node : No
     d.subnodes pos = some (before ++ (ph, j) :: after) ∧
     calls[(before.filter s.consumes).length]? = some c ∧ s.inserted (ph, j) c node
 
-theorem FunctionReader.statement_origin {d : FunctionReader} {pos : SPos} {out final : NodeReading}
+theorem FunctionReader.statement_origin {d : FunctionReader} {pos : SPos} {out final : NodeReading d}
     {j : Nat} {node : NodeView Ty} {site : CallSite}
     (made : d.statement out pos = some final) (hit : final.nodes[j]? = some node)
     (call : node.callSite? = some site) :
@@ -161,7 +161,7 @@ theorem FunctionReader.statement_origin {d : FunctionReader} {pos : SPos} {out f
       nodes, atCall, inserted⟩
 
 theorem FunctionReader.statements_origin {d : FunctionReader} {positions : List SPos}
-    {out final : NodeReading} {j : Nat} {node : NodeView Ty} {site : CallSite}
+    {out final : NodeReading d} {j : Nat} {node : NodeView Ty} {site : CallSite}
     (made : positions.foldlM d.statement out = some final) (hit : final.nodes[j]? = some node)
     (call : node.callSite? = some site) :
     out.nodes[j]? = some node ∨ ∃ pos ∈ positions, d.Origin pos j node := by

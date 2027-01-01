@@ -12,16 +12,15 @@ them. No fact about the symbolic result of this call is needed.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.ObservationCall
+namespace Kernel.DescribeProof.Returns.ArgumentsMade
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
+  {env : Env} {start : EntryStart} {received : start.Formed} (b : ArgumentsMade R src)
   (h : DescribePremises w permits src env start received)
-  (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-  (so : DescribedSoFar (R := R) src env start received m prior)
+  (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+  (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
   {g : SourceFn} {body : Body R.BodyTy} {v : SValuation}
 
 include h covered free so in
@@ -30,15 +29,14 @@ theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b
     (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v) :
     EntryTypes (R.cells src) b.a1.entry body b.g.readAct ∧ Physical R src g body b.g.readAct b.a1 ∧
       AtFormals b.state v (Auxiliary R src body b.g.readAct b.a1.entry b.a1) := by
-  have earlier := soFar_before so b.row.before
-  obtain ⟨other, otherRow, begins⟩ := traced_start h covered free earlier b.at_.traced (List.suffix_refl _) hg name
+  obtain ⟨other, otherRow, begins⟩ := traced_start h covered free so b.at_.traced (List.suffix_refl _) hg name
   have eq := row.unique otherRow
   subst other
   have S := begins _ b.at_.state
   have full : (SPt.of b.g.point, some b.st, b.before ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     simpa using (call_formed h.accepts h.reads b.at_.into b.at_.state).2
-  have types := traced_entry_types h covered free earlier b.at_.traced (List.suffix_refl _) hg name row
-  have past := traced_auxiliary h covered free earlier row hg targets b.at_.traced (List.suffix_refl _) name _ b.at_.state
+  have types := traced_entry_types h covered free so b.at_.traced (List.suffix_refl _) hg name row
+  have past := traced_auxiliary h covered free so row hg targets b.at_.traced (List.suffix_refl _) name _ b.at_.state
   have old := fun x hx raw => (past x hx raw).1
   have entry := (unplaced_kept b.at_.taken ⟨v, given⟩).2.1
   rw [entry]
@@ -47,10 +45,8 @@ theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b
 
 include h covered free so in
 theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
-    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    {atEnd : Machine SourcePt}
-    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
-      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish)
     (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
     (selected : RowsSelected (R.setting src) b.state body.row)
@@ -83,4 +79,4 @@ theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
     exact eq.symm.trans ((ov_covers_iff.mp hit).1.symm.trans
       ((ov_covers_iff.mp below).1.trans (root.symm.trans same)))
 
-end Kernel.DescribeProof.Returns.ObservationCall
+end Kernel.DescribeProof.Returns.ArgumentsMade

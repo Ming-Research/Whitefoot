@@ -170,7 +170,10 @@ theorem MadeAt.of_row (made : MadeAt ms u m z a b) (reach : Reaches c env (Machi
     MadeOwn c ms g fn pos u m z b := by
   obtain ⟨store, ran⟩ := issued.ran
   have here := row_listed reach step issued.look ran (List.getElem?_eq_getElem lt)
-  have same : (RowEvent.accesses evs)[m] = b := congrArg Prod.snd (Option.some.inj (here.symm.trans made.listed))
+  have bare := reached_bare reach
+  rw [rowStamp_bare c (Machine.bare_members bare) store (Machine.bare_strand bare issued.look) f rest ctl] at here
+  have same : (RowEvent.accesses evs)[m] = b := by
+    simpa [WindowStamp.access] using congrArg Prod.snd (Option.some.inj (here.symm.trans made.listed))
   exact .row issued (by rw [List.getElem?_eq_getElem lt, same])
 
 /-- A returned result is written at the destination that stands at its place
@@ -186,16 +189,15 @@ theorem MadeAt.of_return (made : MadeAt ms u m z a b) (reach : Reaches c env (Ma
     (kept : h.dests = dests) (late : (RowEvent.accesses evs').length ≤ m) :
     MadeOwn c ms g fn pos u m z b := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
-  obtain ⟨n, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨stamp, windows, n, es, control, done⟩ := ReplaySteps.rowNextOfWith step look ran.owes ran.mode ran.frames ran.row
   have listed := made.listed
   rw [done] at listed
-  have lists := StepUses.row_lists recs X.id store evs' (RowEvent.accesses evs')
-  have record : (ReplaySteps.rowMachine (ms u) X.id store evs').record = true := by
-    unfold ReplaySteps.rowMachine
-    rw [Machine.noteClaims_record, Machine.emit_record]
+  have lists := StepUses.stamped_lists recs X.id store evs' stamp
+  have record : ((ms u).afterStampedRow X.id store evs' stamp).record = true := by
+    rw [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
     exact recs
   obtain ⟨q, _, dest, _, rfl⟩ := return_destination_at (m := ms u)
-    (u := ReplaySteps.rowMachine (ms u) X.id store evs') (n := n) lists record control late listed
+    (u := (ms u).afterStampedRow X.id store evs' stamp) (n := n) lists record control late listed
   rw [kept] at dest
   exact .returned after issued open_ look ran late dest rfl
 

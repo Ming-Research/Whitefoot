@@ -11,7 +11,7 @@ and the named constants stay (`since_stays`), and so does the place of a root
 that no atomic statement of the stretch opens (`since_place`): a declaration
 leaves a binding where it is. Each edge is read by its acts
 (`step_acts`, `return_stays`): what they do is known where the run admits a
-valuation, as it does at every arrival of the stretch (`StepStaysCovered`).
+valuation, as it does at every arrival of the stretch (`RunsCovered`).
 -/
 
 @[expose] public section
@@ -184,7 +184,7 @@ theorem return_stays (h : StaticPremises w permits src env start received) {p r 
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have wf := accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     have grown := (Identities.acts_ok h.laws pre _ wf okPre).2
@@ -198,7 +198,7 @@ theorem return_stays (h : StaticPremises w permits src env start received) {p r 
         ((callContinuation (R.setting src) (st.applyAll pre) info).applyAll post) b v :=
       ⟨v, holds, covers_down h.laws whole (eq ▸ covers)⟩
     obtain ⟨⟨u, ⟨⟨y, hy, coversY, _⟩, _⟩, _⟩, entry2, _, _⟩ := acts_back rest last
-    have same := (returned y hy coversY).1.1
+    have same : a1.sameBut a2 := (returned y hy coversY).1.1
     obtain ⟨_, entry1, _, _⟩ := acts_back taken ⟨y, hy, coversY⟩
     refine ⟨entry2.trans (same.1.trans entry1),
       constantsKept_trans (acts_constants taken ⟨y, hy, coversY⟩)
@@ -214,14 +214,13 @@ variable {s : StrandId} {act : ActId} {passes : SPt → Prop} {q p : SPt} {visit
   {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
 
 /-- A run admits a valuation wherever it stands. -/
-theorem run_valued (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem run_valued (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (run : R.Run src p a inputs) : Valued R src p a inputs := by
-  obtain ⟨T, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ a inputs
-    h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
+  obtain ⟨T, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ a inputs run
   exact ⟨T, v, state, holds, covers⟩
 
 /-- A stretch keeps the entry store and the named constants. -/
-theorem since_stays (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem since_stays (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
     a.entry = previous.entry ∧ ConstantsKept (R.setting src).toRelSetting previous.store a.store := by
   induction since with
@@ -239,7 +238,7 @@ theorem since_stays (covered : StepStaysCovered) (h : StaticPremises w permits s
     exact ⟨settled.1.trans ih.1, constantsKept_trans ih.2 (settled.2.2 T state v holds covers).2⟩
 
 /-- A stretch keeps the place of a root that no edge to a point of it opens. -/
-theorem since_place (covered : StepStaysCovered) (h : StaticPremises w permits src env start received) {x : String}
+theorem since_place (covered : RunsCovered) (h : StaticPremises w permits src env start received) {x : String}
     (off : ∀ p r acts, passes r → EdgeActs R src p acts r ∨ CallActs R src p acts r → Shuts acts x)
     (since : R.Since src s act passes q visited previous earlier ms p a inputs) {z : Place}
     (at_ : previous.place x = some z) : a.place x = some z := by

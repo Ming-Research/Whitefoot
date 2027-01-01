@@ -79,13 +79,12 @@ theorem sym_sources (reads : StateReading src prm sp consts) (laws : StateLaws �
             have w := statement_sources (pt := { pt with phase := 0 }) reads laws hf hs source inputs
               (fun _ => ⟨nameTy sp f pt.pos m rootTy, types_second reads laws hf map here hs
                 ⟨fun _ => rfl, H.atoms, fun _ => second_walks H⟩ moves⟩) _ edge member
-            have done := leaves_sources (σ := σ) (f := f) (m.names pt.pos) Prod.snd
             cases called : edge.call with
-            | none => exact ⟨w.acts.append done, (fun _ h => nomatch h), w.start⟩
+            | none => exact ⟨w.acts.append (leaves_sources _ Prod.snd), (fun _ h => nomatch h), w.start⟩
             | some c =>
               refine ⟨w.acts, fun call h => ?_, w.start⟩
               cases h
-              exact (w.after c called).append done
+              exact (w.after c called).append (leaves_sources _ Prod.snd)
           · exact statement_sources (pt := pt) reads laws hf hs source inputs
               (fun zero => False.elim (other (by rw [zero]; rfl))) _
 

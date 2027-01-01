@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.StateProof.CallReads
-public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.CallReadInputs
+public import Whitefoot.StateProof.Extend.Checked
 
 /-!
 # A call's continuation keeps a state well formed: `CallExtends`
@@ -17,8 +17,9 @@ join and carried form and leaves the state well formed:
 - the result and the reads of the referents the clauses ask for
   (`callReadMap_inv`), each read through the value a passed reference stands
   for;
-- the postconditions and the type invariants, each added only where the state
-  can read it (`addMapped_wf`).
+- the private operands of the measures the clauses read (`prepare_quiet`), then
+  the postconditions and the type invariants, each added only where the state
+  can read it (`posts_wf`).
 -/
 
 @[expose] public section
@@ -364,28 +365,45 @@ theorem addWritten_wf {t : State σ} (w : WF t) (st batch : State σ) (info : Ca
     exact publishFact_wf w ⟨reads, bound, rfl, stable, source⟩
   · exact addMapped_wf w _ _ _ _ _ (Or.inr rfl)
 
-/-- The promises of the callee only add facts to the state that has the
-result. -/
-theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
-    (hf : info.formedIn st = true) : QuietWF (callReadMap σ st info).1 (callContinuation σ st info) := by
-  have h := callReadMap_inv hl w (callFormed_of hf)
-  unfold callContinuation
-  generalize callReadMap σ st info = r at h ⊢
-  obtain ⟨T, m⟩ := r
-  dsimp only at h ⊢
-  have h1 := factsWF_foldl h.2 info.contract.ensures.zipIdx
-    (g := fun (t : State σ) ((e, k) : Ensures × Nat) =>
+private theorem addPost_wf {st : State σ} (w : WF st) (bs : List ContractMeasures.Binding)
+    (id : String) (body : Stated) (m : ReadMap) (route : Option (String × String)) :
+    FactsWF st (ContractMeasures.addPost st bs id body m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact addRead_wf w id [] _ .call route (.inr rfl)
+  · exact ⟨Facts.refl st, w⟩
+
+/-- After private operands have been prepared, installing the checked
+clauses changes only facts, including under result tags. -/
+theorem posts_wf {st : State σ} (w : WF st) (info : CallInfo σ) (m : ReadMap)
+    (bs : List ContractMeasures.Binding) : FactsWF st (ContractMeasures.posts st info m bs) := by
+  unfold ContractMeasures.posts
+  have written := factsWF_foldl w info.contract.ensures.zipIdx
+    (g := fun (s : State σ) ((e, k) : Ensures × Nat) =>
       let (body, tag) := e.atResult info.contract.result
-      t.addWritten st T info s!"{info.site} postcondition {k}" body m tag)
+      ContractMeasures.addPost s bs s!"{info.site} postcondition {k}" body m
+        (tag.map fun v => (info.result, v)))
     fun s _ ws a _ => by
       obtain ⟨e, k⟩ := a
       dsimp only
       generalize e.atResult info.contract.result = q
       obtain ⟨body, tag⟩ := q
-      exact addWritten_wf ws _ _ _ _ _ _ _
-  exact h1.quiet.trans (factsWF_foldl h1.2 _ fun s _ ws a _ => by
-    obtain ⟨c, k⟩ := a
-    exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet
+      exact addPost_wf ws _ _ _ _ _
+  have carried := factsWF_foldl written.2 info.carriedPosts.zipIdx
+    (g := fun (s : State σ) ((c, k) : Stated × Nat) =>
+      ContractMeasures.addPost s bs s!"{info.site} invariant {k}" c m)
+    fun s _ ws a _ => by
+      obtain ⟨c, k⟩ := a
+      exact addPost_wf ws _ _ _ _ none
+  exact ⟨written.1.trans carried.1, carried.2⟩
+
+/-- The promises of the callee add their private operands and facts to the
+state that has the result. -/
+theorem callFacts_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ}
+    (hf : info.formedIn st = true) : QuietWF (callReadMap σ st info).1 (callContinuation σ st info) := by
+  have made := prepare_quiet hl (callReadMap_inv hl w (callFormed_of hf)).2 (callReadMap σ st info).2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)
+  exact made.trans (posts_wf made.2 info (callReadMap σ st info).2 _).quiet
 
 /-- A call's continuation only adds values and facts to the state after the
 call's writes. -/

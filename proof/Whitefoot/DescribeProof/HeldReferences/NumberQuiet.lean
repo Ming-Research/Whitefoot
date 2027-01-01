@@ -181,7 +181,7 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩
   · exact ordinary
   obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _⟩ := rangeAt_parts taken.2.2.1
-  obtain ⟨_, _, _, _, _, _, _, _, content, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, content, _⟩ :=
     selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
   cases Option.some.inj (value.symm.trans content)
 

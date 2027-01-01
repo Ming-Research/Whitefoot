@@ -89,7 +89,8 @@ theorem own_unread {home : StrandId → StrandId} {s t : StrandId} {holding : Li
 theorem evApart_of_harmless {Z : Root → Prop} {d : Root} {e : Event} (h : ConsumeKeeps.Harmless d e)
     (hd : ¬ Z d) : EvApart Z e := by
   have h' : ConsumeKeeps.InertKind e.kind ∨ ConsumeKeeps.ConsumeKind d e.kind := h
-  refine ⟨fun q ts b hk => ?_, fun a hk _ hz => ?_, fun rs hk => ?_, fun o hk => ?_⟩
+  refine ⟨fun q ts b hk => ?_, fun a hk _ hz => ?_, fun rs hk => ?_, fun o hk => ?_,
+    fun w hk => by rw [hk] at h'; exact (h'.elim id id : False).elim⟩
   · rw [hk] at h'
     exact (h'.elim id id : False).elim
   · rw [hk] at h'

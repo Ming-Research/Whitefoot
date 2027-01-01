@@ -72,7 +72,7 @@ private def slotAt (i : Nat) : Place := { root := .binding ([], 0) "a", path := 
 
 /-- What a contract reads for the length of `r`, which holds `n` places. -/
 private def countOf (ty : MT) (n : Nat) (keyed : Bool := false) (param : String := "r") : Option Int :=
-  let held : Held := .range ⟨{ root := .binding ([], 0) "a", path := [] }, keyed⟩ ((List.range n).map slotAt) []
+  let held : Held := .range ⟨{ root := .binding ([], 0) "a", path := [] }, if keyed then none else some 0⟩ ((List.range n).map slotAt) []
   let frame : RelFrame setting.toRelSetting :=
     { entry := {}, now := {}, history := ([] : ValidityDigest)
       roots := [{ name := param, root := .binding ([], 1) param, held, ty }] }

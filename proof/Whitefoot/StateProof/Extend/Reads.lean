@@ -314,21 +314,21 @@ theorem rel_factOk {st : State σ} (id : String) {r : Rel} (src : FactSource) (h
   rw [hn y hy]
   rfl
 
-theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : String} (m : String)
-    (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
+theorem measureReadFrom_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x base : String} (m : String)
+    (hbase : st.isVal base = true) (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
     (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) (linked := true) :
-    Reads st (st.measureRead name x m linked) name True := by
+    Reads st (st.measureRead name x m linked base) name True := by
   unfold State.measureRead
   dsimp only
   obtain ⟨n, sv, hnode, _⟩ := isVal_iff.1 hx
   rw [tyOf_of_node? hnode]
   dsimp only
-  have h1 : Reads st (st.addValue name (.measure (st.canon x) m) (σ.int 64 false)) name True := by
+  have h1 : Reads st (st.addValue name (.measure base m) (σ.int 64 false)) name True := by
     refine addValue_reads w _ hv fun _ => ⟨hf, hc, fun y hy => ?_, rfl, readNamed_of_not_v hnv⟩
-    have hy' : y ∈ [st.canon x] := hy
+    have hy' : y ∈ [base] := hy
     rw [List.mem_singleton.1 hy']
-    exact has_of_isVal hx
-  have hname : (st.addValue name (.measure (st.canon x) m) (σ.int 64 false)).isVal name = true := addValue_isVal hv
+    exact has_of_isVal hbase
+  have hname : (st.addValue name (.measure base m) (σ.int 64 false)).isVal name = true := addValue_isVal hv
   have hx1 := h1.quiet.adds.kept.isVal hx
   have h2 := factsWF_foldl h1.wf
     (σ.readFacts linked n.ty m (.name (st.canon x))
@@ -353,6 +353,12 @@ theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x :
   have hhas := h2.1.kept.isVal hname
   rw [h2.2.canon (has_of_isVal hhas)]
   exact hhas
+
+theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : String} (m : String)
+    (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
+    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) (linked := true) :
+    Reads st (st.measureRead name x m linked) name True :=
+  measureReadFrom_wf hl w m hx hx hf hc hnv hv linked
 
 /-! ## The paths of a reference value -/
 

@@ -461,9 +461,8 @@ theorem own {s : StrandId} {e : List Effect}
           · show Free V _
             rw [Machine.noteClaims_store, Machine.emit_store]
             exact free
-          · have count := FrameSample.afterRow_counts m st.id store evs f.origin
-            unfold FrameSample.afterRow at count
-            exact (receives_counts count ctl).trans received
+          · refine (receives_counts ?_ ctl).trans received
+            (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
     · split at h
       · cases h
       · split at h
@@ -575,21 +574,22 @@ theorem fed {z : Machine P} {src : StepSource} (stays : RowsStayLocalIn c env z)
           have w := struct_reaches reach
           have id : st.id = s := Lineage.foundId look
           subst id
-          have ready : FrameReach.Ready m (ReplaySteps.rowMachine m st.id u evs) st f fs :=
+          obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
+          have ready : FrameReach.Ready m (m.afterStampedRow st.id u evs stamp) st f fs :=
             { inv := w.inv, nd := w.nd, mem, live, pending := owes, mode, frames := frames'
               org := w.org st mem f (by rw [frames']; exact List.mem_cons_self)
-              strands := ReplaySteps.rowMachine_strands _ _ _ _
-              counts := ReplaySteps.rowMachine_counts _ _ _ _
+              strands := ReplaySteps.stamped_strands _ _ _ _ _
+              counts := ReplaySteps.stamped_counts _ _ _ _ _
               acts := by
-                rw [ReplaySteps.rowMachine_store]
+                rw [ReplaySteps.stamped_store]
                 exact (FrameStep.execRow_frame _ _ _ _ _ _ ran w.inv.bound).2.1 }
           obtain ⟨_, _, _, _, _, _, from_⟩ := ready.control raw
           obtain ⟨value, valid, _⟩ := stays.1 m st f fs u evs ctl ⟨reach, n, step, rest⟩ mem mode owes frames' ran
           have found' : n'.store.root? R = some h := by
             rw [eq] at found
             exact found
-          have how := from_ ((receives_counts (ReplaySteps.rowMachine_counts _ _ _ _ _) ctl).trans value) R h found' ne
-          rw [ReplaySteps.rowMachine_store] at how
+          have how := from_ ((receives_counts (ReplaySteps.stamped_counts _ _ _ _ _ _) ctl).trans value) R h found' ne
+          rw [ReplaySteps.stamped_store] at how
           rcases how with old | ⟨b, i, root, fresh, passed⟩
           · exact ((row_recorded valid ran).2 R h old ne).imp id fun bound =>
               ⟨st.id, st, f, fs, u, evs, ctl, rfl, look, mode, owes, frames', ran, .inl bound⟩

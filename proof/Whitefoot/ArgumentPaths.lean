@@ -214,9 +214,9 @@ still there. -/
 def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
   | .one q => (descriptor st q).bind fun (n, h, c) =>
       if !tc.segmented t && decide (n ≤ c) then
-        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
+        some (.elems (q.run.advance lo) (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
       else none
-  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
+  | .elems b es => if b.keyed then none else some (.elems (b.advance lo) ((es.drop lo).take (hi - lo)))
 
 /-- A place that ends in a range selects `x` below the present length: the
 steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`
@@ -666,9 +666,9 @@ def CoverPositionsBy [FrameNaming P] [DecidableEq T] [TypeSys T] [ContractReads 
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn k).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
-    (fr.act = (startFrame (P := P) c).act → ∀ w cv x ts us, (w, cv) ∈ comparedCovers f.boundary →
+    (fr.act = (startFrame (P := P) c).act → ∀ j, r.site (Code.entry c) = some (fn, j) → ∀ w cv x ts us, (w, cv) ∈ comparedCovers f.boundary →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
-      (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
+      (r.states fn j).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
 
 def CoverPositionsFrom [FrameNaming P] [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -850,8 +850,8 @@ is the ordinary call `e` of the entry (`EntryCall.Made`). It speaks of the
 start alone. -/
 def EntryCallMade [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
     (e : EntryCall T) : Prop :=
-  ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
-    e.Made f.boundary (r.states fn b.entry) (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T) {j : Nat}, AtNode prog r (Code.entry c : P) fn j f b →
+    e.Made f.boundary (r.states fn j) (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
       (startFrame (P := P) c).act
 
 /-- What the entry was passed is still what the paths of the call `e` select in
@@ -863,7 +863,7 @@ arguments: the call judged the entry's row against them. -/
 def EntryCallKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
   InUse c env ms p (startFrame (P := P) c).act →
-    ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    ∀ (fn : String) (f : Fn T K) (b : BodyView T) {j : Nat}, AtNode prog r (Code.entry c : P) fn j f b →
       e.Selects (ParamKept (ms p) f.boundary) f.boundary (Machine.start c : Machine P).store (startFrame (P := P) c).act
         (ms p).store
 

@@ -11,23 +11,20 @@ namespace Kernel.Modules.Fixtures.Views.Concrete
 open Kernel.L3
 open Chapter6Testing
 
-/-! `cbv` needs an equation of the argument readers without a side condition,
-and their last cases have one: that no earlier case applies. These are those
-equations at the two forms the program reaches. -/
+/-! Give `cbv` the two argument reader equations at the forms this
+program reaches, without side conditions about earlier patterns. -/
 
 @[cbv_eval]
 theorem expandItemAt_prim (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (k : String)
     (rest : TyW) : expandItemAt depth sc pt site (.prim k :: rest) =
-      pure ((elabTy sc pt site (.prim k :: rest)).map fun a => [XArg.ty a]) := by
-  simp only [expandItemAt]
+      pure ((elabTy sc pt site (.prim k :: rest)).map fun a => [XArg.ty a]) := rfl
 
 @[cbv_eval]
 theorem resolveFnsAt_ty (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (fuel : Nat) (t : Ty)
     (rest : List XArg) : resolveFnsAt depth sc pt site fuel (.ty t :: rest) =
       (do
         let more ← resolveFnsAt depth sc pt site fuel rest
-        return more.map (.ty t :: ·)) := by
-  simp only [resolveFnsAt]
+        return more.map (.ty t :: ·)) := rfl
 
 private def items : List ItemView :=
   [unitGeneric "g" [{ name := "T" }] 60, unitGeneric "main" [] 150 [callStmt "g" [tyP "u8"] 152]]

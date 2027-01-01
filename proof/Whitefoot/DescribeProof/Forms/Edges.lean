@@ -43,6 +43,21 @@ theorem taken_leaves {σ : StateSetting} {hist : Array Event → σ.History} (re
       (FromAct st (.leave r) a { a with history := h } prior)
     exact ⟨h', out, one.append rest⟩
 
+/-- The roots that leave scope leave the state one by one, and the validity at
+roots the state does not place stays. -/
+theorem taken_leaves_keeping {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+    (E : List Root) : ∀ (roots : List String) (a : ArrivalAt σ) (st : State σ) (prior : SValuation → Prop),
+      (∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ∉ E) →
+      ∃ h out, ActsTaken σ st (roots.map Act.leave) a { a with history := h } prior out ∧
+        ∀ r ∈ E, σ.refValid h r = σ.refValid a.history r
+  | [], a, st, prior, _ => ⟨a.history, prior, .nil st a prior, fun _ _ => rfl⟩
+  | r :: roots, a, st, prior, apart => by
+    obtain ⟨h, one, keeps⟩ := taken_leave_keeping reads st r a prior E apart
+    obtain ⟨h', out, rest, keeps'⟩ := taken_leaves_keeping reads E roots { a with history := h }
+      (st.applyAll [.leave r]) (FromAct st (.leave r) a { a with history := h } prior)
+      fun x mem p at_ => apart x (List.mem_filter.1 (show x ∈ st.roots.filter (·.1 != r) from mem)).1 p at_
+    exact ⟨h', out, one.append rest, fun x mem => (keeps' x mem).trans (keeps x mem)⟩
+
 theorem normalExit_apart : stuckOwner whyNormalExit ≠ some .operations := by decide +kernel
 
 /-- One release a row leaves of a place that is not redirected. -/

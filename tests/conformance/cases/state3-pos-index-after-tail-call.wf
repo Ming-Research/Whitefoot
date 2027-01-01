@@ -1,0 +1,30 @@
+struct Row {
+  a: Array<u64, 2>;
+  b: Array<u64, 2>;
+}
+
+fn put(v: &Array<u64, 2>, i: u64) -> r: unit writes(v[i]) contract {
+  requires i < 2_u64;
+} {
+  set v^[i] = 5_u64;
+  return unit;
+}
+
+fn edit(r: &Row, n: u64, i: u64, j: u64) -> done: unit writes(r) contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+  requires i != j;
+  requires r^.a[j] == 7_u64;
+} {
+  let x = &r^.a;
+  for (k in 0_u64..n) {
+    set x = &r^.b;
+  }
+  put(v: x, i: i);
+  invariant kept: r^.a[j] == 7_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

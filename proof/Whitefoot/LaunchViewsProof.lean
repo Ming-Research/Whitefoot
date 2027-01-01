@@ -7,6 +7,7 @@ public import Whitefoot.RaceByEvents
 public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 public import Whitefoot.ConcurrencyProof.StrandOrigins
 public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
@@ -99,7 +100,7 @@ theorem launch_recorded {m m' : Machine P} {st : Strand P} {f : Frame P}
           obtain ⟨_, new, more, begun⟩ := overlap_kept hs
           exact Records.from ⟨new, more, begun⟩
             ((Machine.launches_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl)
-            (fun y => FrameSample.afterRow_counts m st.id store evs y)
+            (fun y => by rw [← Machine.afterStampedRow_eq]; exact ReplaySteps.stamped_counts m st.id store evs _ y)
             ((Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl)
     all_goals
       rename_i hmode'

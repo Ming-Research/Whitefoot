@@ -70,7 +70,7 @@ theorem Turn.progress (d : Turn c env last m n st) (upd : Update m n t extra)
 
 theorem Sound.moveStack (h : Sound m st) (g : Growth m n)
     (stack : Stack n st.id st.frames) : Sound n st := by
-  refine ⟨g.reserved h.used, h.result, h.redirects, h.within, h.empty, stack, h.draining,
+  refine ⟨g.reserved h.used, fun e he => g.owner (h.windowOwners e he), h.result, h.redirects, h.within, h.empty, stack, h.draining,
     h.finished, h.pending, h.host, h.atomic, ?_⟩
   intro js cells next mode
   obtain ⟨kids, targets⟩ := h.joining _ _ _ mode

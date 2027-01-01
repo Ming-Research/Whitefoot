@@ -55,12 +55,37 @@ theorem compared_apart {o : OverlapAt T} {pairs : List (CallEffect × CallEffect
 /-- Acceptance separates every attributed offset read from every
 write of a different argument, including a by-value move. -/
 theorem borrow_offset_apart {callee : Boundary T K} {o : OverlapAt T} {site : CallSite}
-    {i : Nat} {p : CodePath} {e : CallEffect} (ok : (eff5Check o callee site).isNone = true)
+    {i : Nat} {p : CodePath} {e : CallEffect} (ok : (callOperandCheck o callee site).isNone = true)
     (read : (i, p) ∈ site.borrowOffsets) (effect : e ∈ callAccesses callee site.args)
     (other : e.arg ≠ i) (write : e.access.write = true) :
     o.disjoint p e.access.path = true := by
-  unfold eff5Check at ok
-  exact compared_apart ok (borrow_offset_pair read effect other) write
+  unfold callOperandCheck at ok
+  let a : CallEffect := { arg := i, declared := none, access := { write := false, path := p } }
+  have listed : a ∈ borrowOffsetEffects site.borrowOffsets :=
+    List.mem_map.mpr ⟨(i, p), read, rfl⟩
+  refine compared_apart (a := a) (b := e) ok (List.mem_append_left _ ?_) write
+  exact List.mem_flatMap.mpr ⟨a, listed, List.mem_map.mpr ⟨e,
+    List.mem_filter.mpr ⟨effect, by simp [a, other, write]⟩, rfl⟩⟩
+
+/-- The owner write is compared in the opposite order. Argument zero of
+an update keeps its owner and therefore supplies no such pair. -/
+theorem borrow_owner_apart {callee : Boundary T K} {o : OverlapAt T} {site : CallSite}
+    {i : Nat} {p : CodePath} {e : CallEffect} (ok : (callOperandCheck o callee site).isNone = true)
+    (read : (i, p) ∈ site.borrowOffsets) (effect : e ∈ byValueEffects site.args)
+    (other : e.arg ≠ i) (write : e.access.write = true) (field : e.access.path.steps.isEmpty = false)
+    (move : (site.updates && e.arg == 0) = false) :
+    o.disjoint { e.access.path with steps := [] } p = true := by
+  let owner := { e with access := { e.access with path := { e.access.path with steps := [] } } }
+  let a : CallEffect := { arg := i, declared := none, access := { write := false, path := p } }
+  have listed : a ∈ borrowOffsetEffects site.borrowOffsets :=
+    List.mem_map.mpr ⟨(i, p), read, rfl⟩
+  unfold callOperandCheck at ok
+  refine compared_apart (a := owner) (b := a) ok (List.mem_append_right _ ?_) (by simp [owner, write])
+  refine List.mem_flatMap.mpr ⟨owner, List.mem_filterMap.mpr ⟨e, effect, ?_⟩,
+    List.mem_map.mpr ⟨a, List.mem_append_left _ (List.mem_filter.mpr ⟨?_, ?_⟩), rfl⟩⟩
+  · simp [write, field, move, owner]
+  · exact List.mem_append_left _ (List.mem_append_right _ listed)
+  · simpa [owner, a] using Ne.symm other
 
 /-- Two effects of different arguments, one a write, are disjoint in the
 order asked. -/

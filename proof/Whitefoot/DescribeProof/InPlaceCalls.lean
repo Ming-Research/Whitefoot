@@ -553,8 +553,10 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
+  rcases CallEdges.symEdges_sited stands here (.inl call) with
+      ⟨_, _, _, _, _, _, _, measure, _, _, _, _, _, _, _, _, _, _, _, _, _, made, _, read⟩ | ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
+  · exact (CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1).rootless
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
@@ -581,7 +583,16 @@ theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : Li
   have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, scope, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨_, _, _, _, _, _, place, measure, scope, _, _, _, _, _, _, _, _, _, _, _, _, made, called', read⟩ | ⟨joins, _⟩ |
+      ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, scope, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+  · rw [called] at called'
+    cases called'
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
+    rw [place] at one
+    rw [acts, given]
+    refine ⟨_, _, ?_, one⟩
+    rw [scope.names]
+    exact EntryCalls.rowNames_own own _ s0
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -656,7 +667,7 @@ section Return
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : StaticPremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {ms prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -684,7 +695,7 @@ theorem kept_with_refs :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     info.refs = [] ∧ ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   intro a2
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans within))
@@ -737,7 +748,8 @@ theorem kept_with_refs :
       cases hp
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
-      cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
+      cases hx
+    tabled := fun _ _ => rfl }, rfl, ⟨entry, posts, invariants⟩⟩
 
 /-- A call that a row makes in place leaves its caller the arrival its
 arguments are evaluated at, with the history of the machine in which the call's
@@ -748,7 +760,7 @@ theorem kept :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result :=
   (kept_with_refs h covered ex within row noCall noJoin at_ given owed here ran each).2
 

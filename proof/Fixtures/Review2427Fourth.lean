@@ -190,8 +190,18 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
     rfl
   exact facts .ixor _ rfl rowIxor rfl pair
 
-#guard flat.map check == [[],[],[],[],[],["state"],["state"],["flow"],[],["partial"],[],[]]
-#guard (flat.map fun u => if (check u).isEmpty then Review2427Third.runSource u else none) ==
+-- The writes of separate elements overlap, once the declaration of
+-- array_filled types the array.
+#guard flat.map check == [["sites"],["sites"],["sites"],["sites"],["sites"],["sites","state"],["sites","state"],
+  ["sites","flow"],["sites"],["partial"],["sites"],["sites"]]
+-- In case 4 (zero based), forming &xs reads no element [REF-1].
+-- The later read through x remains outside the run.
+#guard flat.map (fun p => ((readParallel given p).toOption.map fun r =>
+    r.code.sites.map fun s => (s.fn,s.first,s.count))) ==
+  let pair := List.replicate 4 (some [("main",[1],2)])
+  let triple := some [("main",[1],3)]
+  pair ++ [triple] ++ pair ++ [none, triple, triple]
+#guard (flat.map fun u => if check u == ["sites"] then Review2427Third.runSource u else none) ==
   [some 11,some 19,some 19,some 19,some 19,none,none,none,some 19,none,some 19,some 3]
 #guard [0,1,2,4,5,6,7,8,10,11].all fun i => (flat[i]?).any fun p =>
   (prefixProbe p).isSome && (suffixes p).any fun l => !l.isEmpty && l.all id

@@ -205,6 +205,27 @@ theorem declared_args (ok : Args A e) {caller : String}
           · cases decl
       · cases decl
 
+/-- The operands of a transfer are operands of the expression returned. -/
+theorem tail_args (ok : Args A e) {fn : SourceFn}
+    (decl : declaredTail? prm sp src fn e = some dc) : Arguments A dc.args := by
+  obtain ⟨_, _, _, passed⟩ := CallEdges.declared_tail decl
+  unfold tailArgs at passed
+  split at passed
+  · next ck hk =>
+    have same : (callArgs ck).map (·.2) = dc.args.map (·.2) := by
+      split at passed
+      · split at passed
+        · split at passed
+          · exact Option.some.inj passed
+          · cases passed
+        · cases passed
+      · cases passed
+    intro x mem
+    refine args_call ok hk _ ?_
+    rw [same]
+    exact List.mem_map_of_mem mem
+  · cases passed
+
 theorem info_walks {value : String → Tree → Option (List (Act σ) × String)}
     (each : ∀ name a, A a → Gives (value name a) fun x => Walks F x.1) (args : Arguments A dc.args)
     (h : callInfoBy value dc nm result site = some (as, info)) : Walks F as := by

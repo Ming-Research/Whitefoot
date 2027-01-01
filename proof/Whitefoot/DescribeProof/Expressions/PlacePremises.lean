@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
@@ -79,7 +80,11 @@ structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List 
 structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out
-  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref
+  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
+    mainName act = some ref ∧ ∃ st0 b held,
+      OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
+      NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 (init ++ [act]) b c held out ∧ st = st0.applyAll (init ++ [act])
 
 /-- What a reference holds is the readonly number `w` of a map's selected entries, which has
 its place in the map's own table [PRE-1, MSR-1]. -/
@@ -216,19 +221,18 @@ def TargetsNumbers : Prop :=
               (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
                 ∃ ver, NumberAt st v c.store ref t [] ver w)
 
-/-- What the acts know of a reference that refers to the elements of a run: a target it can
-have is a run (`run`, #2161); the root the acts know it to refer to the whole of is one of
-the same elements (`known`), and a place they know it to be within a root is of a run
-(`place`), as the statement that made the reference says (#2272). -/
-structure RunsHeld : Prop where
-  run : ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
+/-- The target of an actual range at the producing cut (#2161). -/
+def RunTargets : Prop :=
+  ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
-  known : ∀ {p at_ ref after later st c out r}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    at_.root = some r → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
-      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
-        st.startsInRun (.root r) = true ∧ runElements st (evalAll (R.setting src) v st) (.root r) = some es
+
+/-- What the acts know of a reference that refers to the elements of a run: a target it can
+have is a run (`run`, #2161), and a place they know it to be within a root is of a run
+(`place`), as the statement that made the reference says (#2272). -/
+structure RunsHeld : Prop where
+  run : RunTargets R src m prior s f fn rd q written
   place : ∀ {p at_ ref after later st c out rp}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.root = none → at_.referent = some rp → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → rp.run = true
@@ -269,23 +273,119 @@ map stores the number of those entries (#2259). -/
 def EntriesCounted : Prop :=
   ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ p es ks,
-      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, true⟩ es ks) →
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, none⟩ es ks) →
         ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u → u = .owned (.int 64 false (Int.ofNat es.length))
 
-/-- A binding of its own whose constant measure is read has not been moved from [OWN-17].
-The row reads no place for such a measure, so no access of the row says it. -/
-def MeasuredRootsHeld : Prop :=
-  ∀ {p b z at_ later st c out r}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
-    (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
-    at_.through = none → at_.root = some r → at_.InUse st later →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
+/-- Only the unique target at this valuation needs the property. -/
+def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String)
+    (P : RefTarget → Prop) : Prop :=
+  ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] → P t
+
+/-- For a run the part check types the offset and suffix directly.
+A plain or element target extends an existing path. Its projection must
+agree with the root and the suffix must start at the source type. -/
+def PartSourceFits {σ : StateSetting} (S : State σ) (source : String) (path : SPath)
+    (result : σ.Ty) (t : RefTarget) : Prop :=
+  t.capture.isRun = true ∨
+    t.projection = S.projectionOf t.root ∧
+    ∀ base ty, (S.tyOf (S.canon source)).bind σ.referent = some base →
+      σ.referent result = some ty → pathTy σ base path = some ty
+
+/-- Classify the producer independently of whether its own parent
+has a holder. Each divided operand is checked at the shorter prefix. -/
+def RunPartSource {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
+  ∃ name parent path result, act = .refPart name parent path result ∧
+    HeldReferences.PartOrdinary S parent path ∧
+    SelectedAt (S.perform act) w parent (PartSourceFits S parent path result)
+
+def IntervalSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
+  ∃ len root path result mode lo hi parent e,
+    act = .formRange name len root path result (.interval mode lo hi parent) e
+
+def SliceSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
+  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e
+
+/-- The range case of a slice needs a target witnessing its type.
+This fact follows from the base cut independently of any holder. -/
+def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) (ref : String) : Prop :=
+  ∀ v, inputs v → CoversUnder σ st a v → ∀ b es ks,
+    contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+
+/-- Match the canonical operand to an actual covered producer, retaining
+the arrival at its input for the next step back. -/
+def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String)
+    (pre : List (Act σ)) (producer : Act σ) (name : String) (b : ArrivalAt σ) (v : SValuation) : Prop :=
+  ∃ since mid, init = pre ++ producer :: since ∧ mainName producer = some name ∧
+    ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
+    ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
+    CoversUnder σ ((S.applyAll pre).perform producer) c v
+
+/-- Only an unsupported producer, a missing source name, or a pending
+source of an earlier division needs an external path argument. -/
+inductive PendingParent {σ : StateSetting} (S : State σ) :
+    List (Act σ) → ArrivalAt σ → ArrivalAt σ → (SValuation → Prop) → String → Prop where
+  | unsupported {init a c inputs ref pre act name b v}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (interval : ¬ IntervalSourceAct act name) (slice : ¬ SliceSourceAct act name)
+      (part : ¬ RunPartSource (S.applyAll pre) act v) : PendingParent S init a c inputs ref
+  | missing {init a c inputs ref pre act name b v source}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
+      (absent : ¬ ActsMake pre source) : PendingParent S init a c inputs ref
+  | earlier {init a c inputs ref pre act name b v source}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
+      (pending : PendingParent S pre a b inputs source) : PendingParent S init a c inputs ref
+
+/-- A parent without a holder is handled locally whenever the prefix
+walk can only reach producers with established origins. -/
+def BoundInterval {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
+  ∃ name len root path tr mode lo hi parent e,
+    act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
+    ∀ ref, parent = some ref → (S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref
+
+/-- As for a root interval, a temporary source can be traced locally
+when every matching producer has a path proof. -/
+def BoundSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
+  ∃ name len ref mode lo hi tr e,
+    act = .slice name len ref mode lo hi tr e ∧
+    ((S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref)
+
+/-- The last act before division projected the storage from a reference.
+A temporary source is traced in the strictly shorter prefix before
+the projection. This quiet act leaves the arrival unchanged. -/
+def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) (w : SValuation) : Prop :=
+  ∃ pre parent source path partTy len result mode lo hi resultTy e,
+    init = pre ++ [Act.refPart parent source path partTy] ∧
+    act = .slice result len parent mode lo hi resultTy e ∧
+    ((S.applyAll pre).holdersOf source ≠ [] ∨
+      (ActsMake pre source ∧ ¬ PendingParent S pre a c inputs source)) ∧
+    HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
+    SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
-#2272 supplies run sources and #2259 the other sources. -/
+Bound intervals and slices are proved in the caller. #2272 supplies the remaining
+run sources and #2259 the other sources. -/
 def SpotStarts : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h tr ty,
+    ∀ v, out v → CoversUnder (R.setting src) st c v →
+    (∃ name fuel init act st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
+      mainName act = some ref ∧ ¬ BoundInterval st0 init b a held act ∧
+      ¬ BoundSlice st0 init b a held act ∧
+      ¬ ProjectedSlice st0 init b a held act v ∧
+      ActsTaken (R.setting src) st0 init b a held inputs ∧
+      OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
+      ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
+      st = (st0.applyAll init).perform act) →
+    ∀ h tr ty,
     contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some tr → (R.setting src).referent tr = some ty →
     (at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) →
@@ -337,9 +437,7 @@ structure PlacesPremises : Prop where
     ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
-  counted : LengthsCounted R src m prior s f
   entries : EntriesCounted R src m prior s f
-  there : MeasuredRootsHeld R src m prior s f fn rd q written
 
 end Premises
 
@@ -350,6 +448,47 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree} {p : Tree} {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))}
   {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+
+/-- The operand may no longer have a live holder. Its canonical node
+and the complete list of alternatives still come from the producing cut. -/
+theorem RunTargets.carried (targets : RunTargets R src m prior s f fn rd q written)
+    (cut : MadeCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    {T : State (R.setting src)} {v w : SValuation} (holds : out v)
+    (covers : CoversUnder (R.setting src) st c v) (kept : Carried st T v w)
+    (known : Known st ref) (has_ : st.has (st.canon ref) = true)
+    {rb : RunBase} {es ks : List Place}
+    (value : contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.range rb es ks)) :
+    ∃ t ∈ T.targetsOf T.nodes.length ref, t.capture.isRun = true := by
+  rw [kept.names ref known, kept.content has_] at value
+  rw [targets_carried kept known has_]
+  exact targets cut v holds covers rb es ks value
+
+/-- Apply #2161 before the endpoint operands, even when only the
+content at the slice is available. The cut supplies the name's type
+independently of the later valuation. -/
+theorem RunTargets.after_operands (targets : RunTargets R src m prior s f fn rd q written)
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    (cut : MadeCut R src m prior s f fn rd q written p at_ ref [] (after ++ later) st c out)
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st after c a out inputs) (empty : EmptiesAll rd.names after) :
+    ∀ v, inputs v → CoversUnder (R.setting src) (st.applyAll after) a v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v (st.applyAll after)) ((st.applyAll after).canon ref) =
+        some (.range rb es ks) →
+      ∃ t ∈ (st.applyAll after).targetsOf (st.applyAll after).nodes.length ref, t.capture.isRun = true := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨name, fuel, done, S, b, held, found, makes, edge, placed, first, rfl⟩ := cut.acts
+  have quiet : Formed.Rootless done := fun x mem =>
+    Formed.place_rootless found x (List.mem_append_left _ mem)
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨_, typed⟩ := made_typed prem.laws wf formed.1 quiet makes
+  have here : OnEdge R src m prior s f (after ++ later) (S.applyAll done) c out :=
+    onEdge_after edge first
+  have final := (placed.after first quiet).after taken (fun x mem => (empty x mem).1)
+  intro v holds covers rb es ks value
+  obtain ⟨_, _, _, _, _, u, hu, cu, _, kept⟩ := operands_after given here taken empty final holds covers
+  exact targets.carried cut hu cu kept.carried (ActsMake.known prem.laws wf formed.1 makes)
+    (has_of_tyOf typed) value
 
 /-- The names in scope are placed at each cut of a place's acts. -/
 theorem ThroughCut.placed (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
@@ -388,7 +527,8 @@ theorem ThroughCut.given (cut : ThroughCut R src m prior s f fn rd q written p a
   refine ⟨between, st0.applyAll (init ++ [act]), c1, mid, ⟨⟨cut.is, cut.walked, cut.through, ⟨name, fuel, init ++ [act],
     st0, b, held, found', ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩, edge', placed, first, rfl⟩, ?_,
     ⟨onEdge_after edge' first, fun x inside => (operands_empty rd fuel).place _ _ _ found' x
-      (List.mem_append_right _ inside), ?_⟩⟩, ⟨name, fuel, init, act, found', main⟩⟩, ?_, second⟩
+      (List.mem_append_right _ inside), ?_⟩⟩,
+      ⟨name, fuel, init, act, found', main, st0, b, held, edge', placed, first, rfl⟩⟩, ?_, second⟩
   · rw [leads]
     exact cut.use
   · obtain ⟨c', out', recorded, more, row⟩ := cut.stands.row
@@ -402,10 +542,39 @@ after the act that gives it. -/
 theorem ThroughCut.whole (cut : ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out)
     (empty : at_.path = []) : GivenCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
   refine ⟨cut, ?_⟩
-  obtain ⟨name, fuel, done, _, _, _, found, _⟩ := cut.acts
+  obtain ⟨name, fuel, done, st0, b, held, found, _, edge, placed, taken, same⟩ := cut.acts
   rw [List.append_nil] at found
   obtain ⟨init, last, rfl, main⟩ := place_last found empty cut.through
-  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main⟩
+  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main,
+    st0, b, held, edge, placed, taken, same⟩
+
+/-- Split the actual generating prefix at its final act. The batch and
+the output agreement come from the same execution, including when the
+row records extra knowledge of the result. -/
+theorem GivenCut.producer (given : OperandPremises env start received m prior s f K fn rd q written)
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
+    {w : SValuation} (holds : out w) :
+    ∃ name fuel init act st0 b held a inputs,
+      placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref ∧
+      OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
+      NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 init b a held inputs ∧
+      OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
+      (st0.applyAll init).WellFormed = true ∧ act.formedIn (st0.applyAll init) = true ∧
+      ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
+      FromAct (st0.applyAll init) act a c inputs w ∧ st = (st0.applyAll init).perform act := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨name, fuel, init, act, found, main, st0, b, held, edge, placed, taken, same⟩ := cut.last
+  obtain ⟨a, inputs, before, last⟩ := taken_split init taken
+  have full := edge
+  rw [List.append_assoc] at edge
+  have here := onEdge_after edge before
+  obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
+  change (st0.applyAll init).actsFormed (act :: (after ++ later)) = true at formed
+  rw [State.actsFormed, Bool.and_eq_true] at formed
+  rw [State.applyAll_append] at same
+  exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, before, here,
+    wf, formed.1, last, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
 theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)

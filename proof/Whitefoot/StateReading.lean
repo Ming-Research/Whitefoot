@@ -9,6 +9,7 @@ public import Whitefoot.DeclaredInvariants
 public import Whitefoot.Front
 public import Whitefoot.StuckOwners
 public import Whitefoot.ReadTrees
+public import Whitefoot.ObligationProblem.Theory
 
 /-!
 # A reading of the records that is true of them
@@ -409,6 +410,12 @@ route binds every field it lists, even one the clause never reads. -/
 def RouteNamesApart (σ : StateSetting) (c : Contract) : Prop :=
   ∀ e ∈ c.ensures, ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, (σ.constant b.bound).isNone = true
 
+/-- What the facts a setting publishes of a row and of a measure's result
+measure: a row's are the table's, and a measure's measures nothing. -/
+structure StateProof.SourceCells (σ : StateSetting) : Prop where
+  rows : σ.rowFacts = exactRowFacts
+  measures : ∀ ty m t x, ∀ r ∈ σ.measureFacts ty m t (.name x), r.valueMeasures = []
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
@@ -499,7 +506,11 @@ named constants hold at the start of an execution.
 - `parameters`: a parameter's name is an IDENT, so it is no referent's name and
   none a statement declares (`referentBinding`, `declaredInBody`) [FORM-3].
 - `required`: each type invariant that a function's entry takes as a
-  requirement is one that a call of the function owes [REL-3]. -/
+  requirement is one that a call of the function owes [REL-3].
+- `cells`, `least`: the facts a state has of a row and of a measure, and the
+  least bound of a form, are those the derivation reads (`SourceCells`,
+  `ObligationProblem.sup`), so a fact's relation measures the source it is
+  stated of and no other value [DER-1]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -576,6 +587,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   required : ∀ f ∈ src.fns, ∀ sig d, sp.entry f = some sig → sp.declared f.name = some d → ∀ x c,
     (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
       (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting d.ctx
+  cells : StateProof.SourceCells σ
+  least : σ.theorySup = ObligationProblem.sup σ.toRelSetting
 
 end Types
 

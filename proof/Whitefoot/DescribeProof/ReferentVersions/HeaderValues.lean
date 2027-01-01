@@ -64,6 +64,7 @@ theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c 
     (there : Tracked row alive r d → ReferentThere σ a.store ty c) :
     ValueAt σ row alive a.store r d ty c (captureContents a.store c) :=
   ⟨fun tracked => there_typed held (there tracked), fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
+    fun mode => by obtain ⟨_, _, _, rfl⟩ := range_of_capture held mode; rfl,
     fun tracked => filled_there (there tracked), fun e _ _ _ => ComparedAt.entry _ e _⟩
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
@@ -73,7 +74,25 @@ private theorem not_binder (formed : h.formedIn entering nexts = true)
     ∀ b, h.counted = some b → r ≠ b.root :=
   fun b hb => (Extend.headerOk_of formed).binder b hb (r, d) (known_of_formal formal)
 
-private theorem no_write_lookup (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+/-- A header summarizes bindings, never the referent of a parameter. -/
+theorem formal_unsummarized (formed : h.formedIn entering nexts = true) (formal : entering.formal? r = some d) :
+    h.summaries.any (·.1 == r) = false := by
+  cases found : h.summaries.any (·.1 == r) with
+  | false => rfl
+  | true =>
+    obtain ⟨⟨r', ls⟩, hm, eq⟩ := List.any_eq_true.1 found
+    have eq : r' = r := beq_iff_eq.1 eq
+    subst eq
+    unfold HeaderInfo.formedIn at formed
+    simp only [Bool.and_eq_true] at formed
+    obtain ⟨⟨⟨⟨⟨⟨⟨_, c8⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+    have one := List.all_eq_true.1 c8 (r', ls) hm
+    simp only [Bool.and_eq_true] at one
+    rw [formal] at one
+    cases one.1.1.2
+
+/-- A referent the header lists no place of keeps the version it entered with. -/
+theorem no_write_lookup (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (formal : entering.formal? r = some d) (unsummed : h.summaries.any (·.1 == r) = false)
     (empty : patterns h r = []) :
@@ -139,10 +158,8 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
       Tracked row alive r d → ReferentThere σ a.store ty c)
-    (partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (patterns h r).any (·.whole) = false → Tracked row alive r d)
     (overlay : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (patterns h r).any (·.whole) = false → ∀ ev ty c prev,
+      (patterns h r).any (·.whole) = false → Tracked row alive r d → ∀ ev ty c prev,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
       input.rootVer r = some prev → input.tyOf (entryVerName r) = some ty →
       contentIn (evalAll σ v input) d.capture = some c →
@@ -177,21 +194,16 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
   refine ⟨ver, ty, c, found, (tyOf_cases hE made.wf made.enters (.inl ent)).trans
     ((tyOf_cases hE shares.wf values (.inl ent)).symm.trans entryTy),
     (carries.capture r d formal).trans cap, ?_⟩
+  have range : d.mode.isSome = true → ∃ base es ks, c = .range base es ks := by
+    obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, prev) (mem_of_lookup _ prevRoot)
+    unfold RootAgreement at agree
+    dsimp only at agree
+    rw [formal] at agree
+    obtain ⟨_, _, F⟩ := formalParts_of laws agree
+    cases Option.some.inj (F.capture.symm.trans cap)
+    exact range_of_capture (d := d) F.held
   have summed := (made.roots r d formalE ver).1 (mem_of_lookup _ found)
-  have unsummarized : h.summaries.any (·.1 == r) = false := by
-    cases found : h.summaries.any (·.1 == r) with
-    | false => rfl
-    | true =>
-      obtain ⟨⟨r', ls⟩, hm, eq⟩ := List.any_eq_true.1 found
-      have eq : r' = r := beq_iff_eq.1 eq
-      subst eq
-      unfold HeaderInfo.formedIn at formed
-      simp only [Bool.and_eq_true] at formed
-      obtain ⟨⟨⟨⟨⟨⟨⟨_, c8⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-      have one := List.all_eq_true.1 c8 (r', ls) hm
-      simp only [Bool.and_eq_true] at one
-      rw [formalE] at one
-      cases one.1.1.2
+  have unsummarized := formal_unsummarized formed formalE
   rcases root_cases hE parts summed unsummarized with
     ⟨root, unchanged⟩ | ⟨written, ev, partTy, root, typed, named, node⟩
   · -- The loop does not write the referent.
@@ -212,7 +224,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     · rw [no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
         first prevRoot (old_.present tracked) (before.present tracked)]
       exact before
-    · exact .untracked tracked
+    · exact .untracked tracked old_.counted
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
       refine own (versionName h r, _) (List.mem_filterMap.2 ⟨r, written, ?_⟩)
@@ -241,20 +253,33 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
       rw [actual]
       exact ValueAt.whole (a := a) F.held thereIf
     | false =>
-      have there := thereIf (partly r d formalE written whole)
-      have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot entryTy cap before
-        there (range_of_capture (d := d) F.held)
+      have over : ∀ o x, contentValue (evalAll σ v entering) ev = some o → captureContents a.store c' = some x →
+          contentIn (evalAll σ w T) (versionName h r) =
+            some (.owned (headerOverlay σ d.mode.isSome o x t (patterns h r))) := by
+        intro o x old now
+        have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))
+        have old' : contentValue (evalAll σ w T) ev = some o := by
+          unfold contentValue
+          rw [content_carried hE made.wf made.enters keeps hasEv]
+          exact old
+        rw [now, Option.map_some] at read
+        rw [header_over made.wf w node' (by simp [whole]) old'
+          ((tyOf_cases hE made.wf made.enters (.inl hasEv)).trans typed) read, projection_mode formalE]
+      by_cases tracked : Tracked row alive r d
+      case neg =>
+        refine .untracked tracked fun mode => ?_
+        obtain ⟨base, es, ks, rfl⟩ := range mode
+        obtain ⟨_, _, _, oldRoot, _, _, old_⟩ := start r d formalE
+        cases Option.some.inj (oldRoot.symm.trans root)
+        obtain ⟨o, old⟩ := Option.isSome_iff_exists.mp (old_.counted mode)
+        exact (congrArg Option.isSome (contentValue_map (o := some _) (over o _ old rfl))).trans rfl
+      have there := thereIf tracked
+      have applyOverlay := overlay r d formalE written whole tracked ev t c' prev root typed prevRoot entryTy cap before
+        there range
       obtain ⟨x, now, _⟩ := there
       obtain ⟨o, old, done_⟩ := applyOverlay x now
-      have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))
-      have typed' := (tyOf_cases hE made.wf made.enters (.inl hasEv)).trans typed
-      have old' : contentValue (evalAll σ w T) ev = some o := by
-        unfold contentValue
-        rw [content_carried hE made.wf made.enters keeps hasEv]
-        exact old
-      rw [now, Option.map_some] at read
       unfold contentValue
-      rw [header_over made.wf w node' (by simp [whole]) old' typed' read, projection_mode formalE]
+      rw [over o x old now]
       exact done_
 
 end Kernel.ReferentVersions

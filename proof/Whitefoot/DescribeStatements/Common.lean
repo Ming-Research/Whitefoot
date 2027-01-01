@@ -12,6 +12,7 @@ public import Whitefoot.MemberView
 public import Whitefoot.EntryRegions
 public import Whitefoot.WriteActs
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.StateProof.MeasuredState
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -68,27 +69,6 @@ inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
       ActsTaken σ st acts a a' prior out →
       SymStep c derives p a prior q a' (FromInput (st.applyAll acts) a' out)
-
-/-- A call's return, from the point that makes the call to its continuation:
-what `SymRun.continuation` asks beside the run at the call. The arguments are
-evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
-leaves, before the acts that take its result. -/
-inductive SymReturn (c : C) (derives : State σ → Obligation → Bool) :
-    P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
-      P → ArrivalAt σ → (SValuation → Prop) → Prop
-  | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
-      (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
-      (result : RootEntry σ.toRelSetting) :
-      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      ActsTaken σ st before a a1 prior args →
-      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
-        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
-        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
-      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out →
-      SymReturn c derives p a prior a1 args a2 q a' out
 
 /-- The transfers from one point to another, none or several, `passes` holding
 of each point after the first and the arrival there. -/
@@ -392,9 +372,18 @@ variable (R : Reader)
 def Reads (src : SourceProgram) : Prop :=
   StateReading (R.source src) (R.params src) (R.stateParams src) (Code.consts (P := SourcePt) (R.code src))
 
-/-- A symbolic run of the program's symbolic code. -/
+/-- The point `p` has a state, and one valuation among `inputs` under which it
+covers the arrival `a` also types what the state measures (`Measured`). -/
+def Seen (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
+  ∃ st v, R.stateAt src p = some st ∧ StateProof.Measured st a inputs v
+
+/-- A symbolic run of the program's symbolic code, which keeps of each arrival
+at a loop's header and at a local invariant that the state there covers it
+(`Seen`). A run whose transfers alone are allowed can reach an arrival there
+that no valuation covers, so whoever takes such an edge gives this of it. The
+run's other arrivals are then covered too (`RunsCovered`). -/
 abbrev Run (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
-  SymRun (R.setting src) (R.symbolic src) (R.derives src) p a inputs
+  SymRun (R.setting src) (R.symbolic src) (R.derives src) (R.Seen src) p a inputs
 
 /-- The transfers one step of the machine passes, one or more but at a member's
 return (`here`): each point
@@ -499,6 +488,17 @@ def BeginsAt (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Mach
     R.StepWay src (fun _ _ => True) p a (fun _ => True) (SPt.of f.point) last to_
 
 end Reader
+
+/-- Every arrival a recorded run of an accepted program reaches is covered under
+a valuation of the run, in the state at its point, and the state's carried
+forms hold there. An arrival on the way ends a run of its own. Proved in
+`SafetyProof/RunCovered.lean`. -/
+def RunsCovered : Prop :=
+  ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src → StateLaws (R.setting src) →
+    DerivesSound (R.setting src) (R.derives src) →
+      ∀ (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop), R.Run src p a inputs →
+        ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ inputs v ∧ CoversUnder (R.setting src) st a v ∧
+          CarriedHold (R.setting src) st v a.entry a.store a.history
 
 /-! ### What a strand owes after its row -/
 
@@ -635,9 +635,10 @@ def HostWrote (ms : List (Machine SourcePt)) (s : StrandId) (made : Machine Sour
 
 /-- `atEnd` is the machine in which the call that a row ended with control `c`
 made has ended, whose store the return's clauses read through the parameters
-`params`. The history the return has is that of `Control.goesOnFrom`.
+`params`. The caller resumes with the history of `Control.goesOnFrom`.
 
-- `body`: the callee ran in the caller's strand, and its last row was executed.
+- `body`: the callee ran in the caller's strand. Its original entry supplies
+  the parameter bindings even when another activation executed its last row.
 - `joined`: the call was started [WAIT-3], and the row joins it by its
   destination: the last row of the strand it ran in was executed.
 - `host`: the row called the host, and the host gave `v` and wrote `values`
@@ -660,7 +661,8 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     Control SourcePt → Prop
   | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
       (h : Frame SourcePt) (rs : List Owned) :
-      CalleeEnds R src ms.tail s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CalleeEnds R src ms.tail s g.act earlier h rs atEnd →
+      ParametersAtEntry (g.origin, (made.counts g.origin).acts) params →
       CallEnds R src ms s made earlier g store events params atEnd (.call entry passed dests resume)
   | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
       (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
@@ -1369,23 +1371,29 @@ def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mach
 
 /-- What a function's end reads of its parameters is there as the machine has
 it. `last` is the arrival at the end, `a` the one at the row that returns, and
-`atEnd` the machine after the row's own events. The two arrivals have one entry
-store and one place of each parameter. Where a parameter was given a reference,
-the store of `last` holds at each place of it what `atEnd` holds, and its
-history counts the reference valid as the trace of `atEnd` does: at the binding
+`finish` and `view` the store after the row's own events and the history its
+postconditions read. The two arrivals have one entry store and one place of
+each parameter. Where a parameter was given a reference, the store of `last`
+holds at each place of it what `finish` holds, and its history counts the
+reference valid as `view` does: at the binding
 that keeps what the function was given (`entryName`), where a postcondition
 reads it [MSR-3]. Of another root or another place nothing is said. The two
 histories need not be equal: `last` reads the row's events by the acts of an
 edge. -/
-def EndReads (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
-    (atEnd : Machine SourcePt) : Prop :=
+def EndReadsIn (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
+    (finish : Store) (view : (R.setting src).History) : Prop :=
   last.entry = a.entry ∧
     ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = fn → ∀ x ∈ sig.params.map (·.1),
       last.place x = a.place x ∧
         ∀ p h, last.place x = some p → last.entry.get? p = some h → (∀ w, h ≠ .owned w) →
-          (∀ q ∈ heldPlaces h, last.store.get? q = atEnd.store.get? q) ∧
+          (∀ q ∈ heldPlaces h, last.store.get? q = finish.get? q) ∧
             (R.setting src).refValid last.history (.binding act (entryName x)) =
-              (R.setting src).refValid (R.history src atEnd.trace) (.binding act (entryName x))
+              (R.setting src).refValid view (.binding act (entryName x))
+
+/-- `EndReadsIn` of the machine `atEnd` after the function's own return row. -/
+def EndReads (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
+    (atEnd : Machine SourcePt) : Prop :=
+  R.EndReadsIn src act fn last a atEnd.store (R.history src atEnd.trace)
 
 /-- An activation can call and return in its last row. There is no
 later machine in the history at which to record a return to this frame.

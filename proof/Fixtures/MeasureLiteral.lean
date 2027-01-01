@@ -8,7 +8,10 @@ import Whitefoot.StateProof.Measures
 /-! # A measure demanded only after taking the other arm of a join
 
 The symbolic code can observe an untyped literal from the untaken arm.
-The capacity link holds on every typed value. -/
+The capacity link holds on every typed value. So the state at the point a
+symbolic run reaches need not cover the arrival, where the run keeps nothing of
+its edges (`EveryRunCovered`). A run that keeps what a source program's edges give
+does (`runsCovered`), and no source program has this code's edge (`outside_source`). -/
 
 namespace MeasureLiteral
 open Kernel Kernel.StateProof Kernel.StateProof.Extend
@@ -364,7 +367,7 @@ theorem entered (b : Bool) : EntryArrival (setting b) (sig b) (initial b) := by
   · intro _ h; cases h
 
 theorem merged_run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .merge (arrived b) (prior b) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .merge (arrived b) (prior b) :=
   .join .merge "j" .start (arms b) 0 .start [] (empty b) (initial b) (initial b)
     (fun _ => True) (fun _ => True) rfl rfl rfl
     (.entry Point.start (sig b) (initial b) rfl (entered b)) (.nil _ _ _)
@@ -382,7 +385,7 @@ theorem taken (b d : Bool) (v : SValuation) :
   cases d <;> kernel_rfl
 
 theorem run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .test (arrived b) (out b d) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .test (arrived b) (out b d) :=
   .step Point.merge Point.test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
     rfl (merge_lookup b d) (merged_run b d)
     (.cons _ _ [] _ (arrived b) _ _ _ (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)
@@ -457,7 +460,17 @@ theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false
   replace bad := failed.symm.trans bad
   cases bad
 
-theorem refuted : ¬ StepStaysCovered := by
+/-- Every arrival a symbolic run reaches is covered by the state its point
+holds, for every formed code and sound derivation, whatever the run keeps. -/
+def EveryRunCovered : Prop :=
+  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
+    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
+    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
+    CodeFormed σ c derives → SymRun σ c derives (fun _ _ _ => True) p a inputs →
+    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
+      CarriedHold σ st v a.entry a.store a.history
+
+theorem refuted : ¬ EveryRunCovered := by
   intro step
   have sound : DerivesSound (setting false) (derive false) := by intro _ _ _ _ h; cases h
   obtain ⟨st, v, found, _, cov, _⟩ := step (setting false) (code false true) (derive false) .test

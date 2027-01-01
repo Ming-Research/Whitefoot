@@ -4,7 +4,7 @@ public import Whitefoot.Judge
 public import Whitefoot.Release
 public import Whitefoot.StateAnswers
 public import Whitefoot.ObligationProblem.Derives
-public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadRecords.Values
 
 /-!
@@ -114,9 +114,8 @@ def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option S
     guard (b.callable? name).isSome
     return name
 
-/-- The paths a place selects, the reads of the offsets written in it and the
-key sets on which the selection depends [REF-1, PRE-1]. The offsets of a
-reference formed earlier were read when it was formed and are not among them. -/
+/-- The paths a place selects, the reads of its offsets and the key sets
+on which the selection depends [REF-1, PRE-1]. -/
 structure ActualPlaces where
   paths : List CodePath
   offsets : List CodePath := []
@@ -244,7 +243,7 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | _, _ => some base.selectors
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
-      offsets
+      offsets := base.offsets ++ offsets
       selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
@@ -263,30 +262,21 @@ def PlaceScope.offsetReads (sc : PlaceScope) : AtomW → Option (List CodePath)
     return q.offsets ++ q.paths
 end
 
-/-- One argument of a call, the key sets its selection depends on and the
-reads of the offsets and endpoints its borrow writes. -/
-structure ActualArg where
-  arg : CallArg
-  selectors : List CodePath := []
-  borrowOffsets : List CodePath := []
-
 /-- One argument at the point where its value has been captured. A copied
 place can have several targets. All are reads, whereas a move consumes the
-one place it names. A constant folded to a literal has no storage path. The
-offsets of a value's place are among the argument's own reads, and those of a
-borrow, which the callee never sees, are listed beside it [EFF-5]. -/
+one place it names. A constant folded to a literal has no storage path. -/
 def argumentAt (tc : TypeCells Ty) (concrete : Bool)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String)
-    (formal : BoundaryParam Ty) (a : AtomW) : Option ActualArg := do
+    (formal : BoundaryParam Ty) (a : AtomW) : Option (CallArg × List CodePath) := do
   if formal.mode != .owned then
     let p ← match a with
       | .read p | .borrow p => read p
       | _ => none
     guard (!p.paths.isEmpty)
-    return { arg := .ref p.paths, selectors := p.selectors, borrowOffsets := p.offsets }
+    return (.ref p.paths, p.selectors)
   let v ← value a
   match a with
-  | .lit .. => return { arg := .byValue false none [] v }
+  | .lit .. => return (.byValue false none [] v, [])
   | .borrow _ => none
   | .read p | .move p =>
     let actual ← read p
@@ -294,18 +284,20 @@ def argumentAt (tc : TypeCells Ty) (concrete : Bool)
     -- parameter. At a copy type a template's move denotes a read [FN-2].
     let consumes := a.isMove && !(concrete && tc.copy formal.type)
     guard (!consumes || actual.paths.length == 1)
-    return { arg := .byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v }
+    return (.byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
 
-/-- Arguments are already in parameter order [GRAM-8]. Each key-set read and
-each read of a borrow's offset keeps its argument's ordinal, including where
-two arguments use one set. -/
+/-- Arguments are already in parameter order [GRAM-8]. Each key-set read
+keeps its argument's ordinal, including where two arguments use one set. -/
 def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Boundary Ty RelClause) (c : CallW)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String) : Option CallSite := do
   guard (c.args.length == callee.params.length)
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
-  return { callee := target, args := args.map (·.arg)
-           selectors := (Modules.indexed args).flatMap fun (i, a) => a.selectors.map (i, ·)
-           borrowOffsets := (Modules.indexed args).flatMap fun (i, a) => a.borrowOffsets.map (i, ·) }
+  return { callee := target, args := args.map (·.1)
+           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·)
+           borrowOffsets := (Modules.indexed c.args).flatMap fun (i, _, a) =>
+             match a with
+             | .borrow p => ((read p).toList.flatMap (·.offsets)).map (i, ·)
+             | _ => [] }
 
 inductive CallKind where
   | boundary
@@ -696,7 +688,12 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
     for a in e.atoms do
       match a with
       | .lit .. => pure ()
-      | .borrow p => out := out ++ (← sc.borrowReads p)
+      | .borrow p =>
+        out := out ++ (← sc.borrowReads p)
+        -- Dispatch reads the tag even when the scrutinee is borrowed.
+        -- An ordinary borrow still contributes only formation reads.
+        if s.kind matches .matchS (.atom (.borrow _)) _ then
+          out := out ++ readsOf (← sc.read p).paths
       | .read p | .move p =>
         if kind == .operation then
           let (_, m, _) ← sc.binding p.base

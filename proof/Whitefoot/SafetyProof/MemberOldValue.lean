@@ -21,8 +21,8 @@ private theorem noMisuse (x : MemberCtx) (bindings : x.through = false)
   have mem : x.otherRead x.cells[i] ∈ x.view.accesses := by
     refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, here, ?_⟩))
     rw [MemberCtx.statementAccesses, stmt]
-    exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨(x.cells[i], i),
-      List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed), bad⟩, rfl⟩))
+    exact List.mem_append.mpr (.inr (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨(x.cells[i], i),
+      List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed), bad⟩, rfl⟩))))
   have least : x.cells.findIdx? (· == x.cells[i]) = some i := by
     refine List.findIdx?_eq_some_iff_getElem.mpr ⟨listed, beq_self_eq_true _, fun j lt => ?_⟩
     intro same
@@ -91,7 +91,7 @@ theorem firstOld {code : Started SiteCode} {env : Env} {ms : Nat → Machine Sou
   have below : (dest : CellPlaces).below dest = some [] := by
     simp [CellPlaces.below, ov_covers_refl]
   rw [below] at get
-  refine ⟨get, firstAdmission L lookup ⟨.read,dest,false,false⟩ ?_, ?_⟩
+  refine ⟨get, firstAdmission L lookup ⟨.read,dest,false,false,[]⟩ ?_, ?_⟩
   · intro miss
     exact absurd (miss.symm.trans hit) (by simp)
   · obtain ⟨actual,here,_,cells,_⟩ := batch.source

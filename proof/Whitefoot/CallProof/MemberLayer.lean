@@ -22,7 +22,7 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 omit [TypeSys T] [ContractReads K] in
 /-- Recover the original even when the physical root is private. -/
-theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.copy_origin (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
     (copy : CopyRoot a.place.root) : CopyOrigin (ms t) y s a := by
@@ -33,7 +33,7 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
   have rest := run.reaches le (Nat.le_refl _)
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt le
   obtain ⟨sites, names, permitted⟩ := end_
-  have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path rest
+  have kept := LaunchAccesses.keptThroughRows sites permitted names occurs starts path rest
   obtain ⟨src, step⟩ := run.2 t lt
   obtain ⟨same, live, z, look, why⟩ := cause reach step made.listed
   have record := kept.records s z look ys
@@ -49,7 +49,7 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
     cases pending : z.pending with
     | nil =>
       obtain ⟨e, mem, kind, _⟩ := made_event made
-      exact ((LaunchAccesses.rowNews sites permitted names occurs starts reach step'
+      exact ((LaunchAccesses.rowNewsOfRows sites permitted names occurs starts reach step'
         (run.reaches lt (Nat.le_refl _)) kept look ys pending).2 e mem a kind).2
     | cons due tail =>
       have news := LaunchAccesses.owedNews (Ordinary.originalCell names occurs) reach step' look pending record
@@ -129,10 +129,17 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
   · exact never.elim
 
 omit [TypeSys T] [ContractReads K] in
+theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
+    (copy : CopyRoot a.place.root) : CopyOrigin (ms t) y s a :=
+  end_.rows.copy_origin run L jt lt ys made copy
+
+omit [TypeSys T] [ContractReads K] in
 /-- An external machine copy must have been reached through a named
 place and the first matching cell of this strand. This also applies
 to a pending consumption, which has no current source operand. -/
-theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.copy_source (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
     (outside : ¬ OwnRoot y a.place.root) (copy : CopyRoot a.place.root) :
@@ -182,7 +189,8 @@ def ReservedCells (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sourc
     ¬ Race (ms j).trace → ∀ entry ∈ st.redirect, ∃ act name,
       entry.1.root = .binding act name ∧ Lineage.Reserved (ms j) act.1
 
-private theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
+/-- Each execution says what each strand executes of member `y`. -/
+theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
     ∃ current, ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none)
       (ms t) current := by
   induction t with
@@ -197,24 +205,20 @@ private theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
     | host s => exact ⟨_, .host (.host s) tracked (by simp) step⟩
     | terminate => exact ⟨_, .host .terminate tracked (by simp) step⟩
 
-theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
-    (R : RowPremises prog c r env ms p) (end_ : MemberEndpoint c env J view (ms p))
-    (reserved : ReservedCells c env ms p)
-    (calls : CopyLocal true prog c env r view ms p)
-    (others : CopyLocal false prog c env r view ms p) :
-    CopyStep prog c env r view ms p := by
-  intro t n s x a lt made named history copy reading j st g xs cs next y k L early free under outer
-  obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
-  have source : CopyStatement c env view (ms j) (ms t) g y s k a := by
-    cases flag with
-    | false => exact others t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
-    | true => exact calls t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
+omit [TypeSys T] [ContractReads K] in
+/-- The record of one access to a copy, from the statement of its original. -/
+theorem MemberInputs.copy_record (I : MemberInputs c env r J view ms p) (run : RunTo c env ms p)
+    (end_ : MemberRows c env J view (ms p)) (reserved : ReservedCells c env ms p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (copy : CopyRoot a.place.root)
+    (L : MemberLaunch c env ms p j st g members cells next y k) (early : j < t) (free : ¬ Race (ms j).trace)
+    (under : y <+: s) (source : CopyStatement c env view (ms j) (ms t) g y s k a) :
+    LayerRecord c env view (ms p) (ms j) (ms t) g y s k a := by
   refine ⟨?_, fun plain => (plain copy).elim,
-    fun h => end_.copy_origin R.run L early lt under made h, fun _ => source⟩
+    fun h => end_.copy_origin run L early lt under made h, fun _ => source⟩
   by_cases own : OwnRoot y a.place.root
   · exact .inl own
   obtain ⟨z, q, cl, dest, _, plain, _, _, hit, root, inherited, stands, redirected, misses⟩ :=
-    end_.copy_source R.run L early lt under made own copy
+    end_.copy_source run L early lt under made own copy
   have old : ¬ OwnRoot y ((ms t).standsFor a.place).root := by
     rw [stands]
     obtain ⟨d, sub, part, above⟩ := (CellPlaces.covers_iff _ _).mp hit
@@ -227,12 +231,12 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     have pre : y <+: act.1 := List.isPrefixOf_iff_prefix.mp mine
     rw [L.id] at pre
     exact Nat.not_lt_of_ge (Nat.le_add_right _ k.index) (used _ _ pre)
-  obtain ⟨current, tracked⟩ := trackStatements (R.run.before (Nat.le_of_lt lt)) y
+  obtain ⟨current, tracked⟩ := trackStatements (run.before (Nat.le_of_lt lt)) y
   obtain ⟨_, _, _, _, _, _, _, _, u, mem, _, cover⟩ :=
     (source.member.resolve_left old).2 current tracked
   refine .inr ⟨?_, ?_⟩
   · rw [root]
-    exact L.inherited_external R.run inherited
+    exact L.inherited_external run inherited
   · have mutable : a.place.root.immutableB = false := by
       obtain ⟨_, _, eq⟩ := copy
       rw [eq]
@@ -256,6 +260,20 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
       rw [stands] at above
       exact L.missed_key I.redirects.cells free misses sel above
 
+theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) (end_ : MemberRows c env J view (ms p))
+    (reserved : ReservedCells c env ms p)
+    (calls : CopyLocal true prog c env r view ms p)
+    (others : CopyLocal false prog c env r view ms p) :
+    CopyStep prog c env r view ms p := by
+  intro t n s x a lt made named history copy reading j st g xs cs next y k L early free under outer
+  obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
+  have source : CopyStatement c env view (ms j) (ms t) g y s k a := by
+    cases flag with
+    | false => exact others t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
+    | true => exact calls t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
+  exact I.copy_record R.run end_ reserved lt made copy L early free under source
+
 /-- The wait flag is read only for calls by this member's first frame.
 The member need not be the only kind of statement at its launch. -/
 def CallWaits (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
@@ -276,13 +294,13 @@ theorem MemberInputs.child_calm (I : MemberInputs c env r J view ms p)
     (own : fr.act = (y, 0)) : DoesNotWait prog r c env ms p child := by
   have step : stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) := L.begins.begins.step
   have reach := L.begins.begins.running.1
-  have sites : SitesFaithfulIn c J (viewsAt c view.views (ms (j + 1)))
+  have sites : LaunchesFitIn c J (viewsAt c view.views (ms (j + 1)))
       (denotesAt c env (launchDenotes view) (ms (j + 1))) env (ms (j + 1)) :=
-    ⟨I.redirects.fits _ _ _ reach free step, I.redirects.waits _ _ _ reach free step⟩
+    I.redirects.fits _ _ _ reach free step
   have permitted := LaunchViews.permittedChoice_viewsAt I.redirects.permitted (reach.tail step)
   obtain ⟨site, occurs, starts, _, _, entries, _⟩ :=
     L.occurs R.run (n := j + 1) (Nat.lt_succ_self j) L.begins.lt
-  obtain ⟨fits, ok, _⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
+  obtain ⟨fits, ok, _⟩ := JoinSiblingsApart.siteFactsOfFit sites permitted occurs starts
   have atView := launch_view (views := view.views) (R.run.before (show j + 1 ≤ p from L.begins.lt))
     L.site step (Nat.lt_succ_self j)
   rw [L.origin, L.count, atView] at fits ok
@@ -461,17 +479,26 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
         (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
         CallFrameFacts prog c env r view ms p j t n g y k.index s x a)
 
+/-- Only the object accessed here must originate below the launch.
+There is no condition on handles in later machines. -/
+def WordOriginAt (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (p t : Nat) (s : StrandId) (a : Access) : Prop :=
+  ∀ j st g xs cs pc y k, MemberLaunch c env ms p j st g xs cs pc y k →
+    j < t → ¬ Race (ms j).trace → y <+: s →
+    ∀ o, a.place.root = .word o → a.shared = true → OwnRoot y a.place.root
+
 /-- A mutable holder read can be reconstructed without tracing any
 frozen handle. A reference to a state that the starter opened must
 still be passed, as distinct from a state opened below this member. -/
-theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
+theorem MemberInputs.mutable_of_origin (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (end_ : MemberEndpoint c env J view (ms p))
+    (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (mutable : a.place.root.immutableB = false)
+    (origin : WordOriginAt c env ms p t s a)
     (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     CallStepAt prog c env r view ms p t n s x a := by
   intro j st g members cells next y k L jt free ys form plain fresh outer
@@ -482,7 +509,8 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
       ⟨passed, _, route⟩ | ⟨functionRow, closed, frame⟩
   · have listed := L.wrapper_listed R.run mutable passed route
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
-  rcases end_.classify R L jt lt made named ys with listed | passed | copy | ⟨o, root, opened⟩ |
+  rcases end_.classify R L jt lt made named ys (origin _ _ _ _ _ _ _ _ L jt free ys) with
+      listed | passed | copy | ⟨o, root, opened⟩ |
       ⟨o, root, _⟩
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · have inside := returns _ _ _ _ _ _ _ _ L form frame.calls t n s x a lt (end_.actor R.run L jt lt ys made)
@@ -497,7 +525,58 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · rw [root] at mutable
     cases mutable
 
-#print axioms MemberEndpoint.copy_source
+theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (mutable : a.place.root.immutableB = false)
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
+    CallStepAt prog c env r view ms p t n s x a := by
+  refine I.mutable_of_origin R cut end_.rows tails kept lt made named history mutable ?_ inputs returns
+  intro j st g xs cs pc y k L _ _ ys o root shared
+  exact end_.word_owned R.run L lt made ys root shared
+
+/-- Write coverage, including inherited copies, without tracing frozen
+reads or assuming that every prefix confines decision-cell handles. -/
+theorem MemberInputs.writeLayers (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberRows c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
+    (copies : CopyStep prog c env r view ms p)
+    (other : LayerStep false prog c env r view ms p)
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p)
+    (words : ∀ t n s x a, t < p → MadeAt ms t n s x a → a.writes = true →
+      ¬ OwnRelease (ms t) s a → WordOriginAt c env ms p t s a) :
+    ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → a.writes = true → ¬ OwnRelease (ms t) s a →
+      Reading prog c r env ms p t n s x a ∧ Layers c env view ms p t n s x a := by
+  apply R.inductWrites (Layers c env view ms p)
+  intro t n s x a lt made write named history
+  have origin := words t n s x a lt made write named
+  have call : CallStepAt prog c env r view ms p t n s x a := by
+    cases frozen : a.place.root.immutableB with
+    | false => exact I.mutable_of_origin R cut end_ tails kept lt made named history frozen origin inputs returns
+    | true =>
+      intro j st g xs cs pc y k L jt free ys _ _ _ _
+      by_cases own : OwnRoot y a.place.root
+      · exact ⟨⟨a, ov_covers_refl _, .inl own⟩, fun _ => .inl own⟩
+      have from_ := end_.actor R.run L jt lt ys made
+      rcases external_kind_of_origin R lt made named from_ own (origin _ _ _ _ _ _ _ _ L jt free ys)
+        with ⟨_, read⟩ | ⟨d, name, eq, _⟩ | ⟨o, eq⟩
+      · cases write.symm.trans read
+      · rw [eq] at frozen
+        cases frozen
+      · rw [eq] at frozen
+        cases frozen
+  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call (copies t n s x a lt made named history)
+    (other t n s x a lt made named history) lt made named history
+  exact ⟨fun j s st g A begins _ _ => outside j s st g A begins, finish⟩
+
+#print axioms MemberInputs.writeLayers
+#print axioms MemberRows.copy_source
 #print axioms MemberInputs.read_before
 #print axioms MemberInputs.mutable_step
 

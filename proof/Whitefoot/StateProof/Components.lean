@@ -38,6 +38,8 @@ theorem provedHeaderCoversEveryIteration : HeaderCoversEveryIteration :=
 
 theorem provedCallReadMapAgrees : CallReadMapAgrees := callReadMapAgrees_of transfersExtend tableReads
 
+theorem provedCallContinuationCovered : CallContinuationCovered := callContinuationCovered
+
 theorem provedLocalInvariantHolds : LocalInvariantHolds := localInvariantHolds_of transfersExtend valuesForCovered readMapMeans
 
 theorem provedUninhabitedBodyDerivesAll : UninhabitedBodyDerivesAll := uninhabitedBodyDerivesAll_of transfersExtend

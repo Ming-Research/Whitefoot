@@ -222,6 +222,18 @@ def variantObligation (σ : StateSetting) (k : Nat) : Option (Term × σ.Ty) →
       | none => none
     | none => none
   | none => none
+/-- The obligation a question is at a node, with `term` giving the term of a
+captured symbol. The base of a bound is read in the node's own state. -/
+def Query.translate (term : Sym → Option Term) (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
+  | .ne x y => cmpObligation .ne (term x) (term y)
+  | .lt x y => cmpObligation .lt (term x) (term y)
+  | .le x y => cmpObligation .le (term x) (term y)
+  | .ltLen i p => lenObligation σ .lt (term i) (placeTerm b j st p)
+  | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p)
+  | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p)
+  | .pageFilled .. => none
+  | .variant .. => none
+  | .apart .. => none
 
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 1c0cac0e07344a56
@@ -238,16 +250,10 @@ remove elements: the state has no term for a symbol or an extent captured
 before the node (`symTerm`), and #762 supplies them. A variant question
 tests the named variant of the translated place. Part L6's `rowApart`
 answers `apart`. -/
-def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Option Obligation
-  | .ne x y => cmpObligation .ne (symTerm b j st x) (symTerm b j st y)
-  | .lt x y => cmpObligation .lt (symTerm b j st x) (symTerm b j st y)
-  | .le x y => cmpObligation .le (symTerm b j st x) (symTerm b j st y)
-  | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
-  | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
-  | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
-  | .pageFilled .. => none
+def Query.toObligation (b : Body T) (j : Nat) (st : State σ) (q : Query T) : Option Obligation :=
+  match q with
   | .variant p k => variantObligation σ k (placeTerm b j st p)
-  | .apart .. => none
+  | _ => q.translate (symTerm b j st) b j st
 
 /-- The value of a state a captured symbol is: a loop head's identity as its
 summary holds it, and a symbol formed at the node as the value its binding

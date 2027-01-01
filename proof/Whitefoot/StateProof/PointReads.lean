@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.CheckedReads
 public import Whitefoot.StateProof.ReadKey
 public import Whitefoot.StateProof.Extend.ValuesFor
 
@@ -679,13 +680,41 @@ theorem name_grow (ev : String → Option String) {t : State σ} (hw : t.WellFor
     exact ⟨Grow.refl t, rfl, rfl, ⟨[], rfl⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
       fun _ _ h => h⟩
 
+/-- Reading other names or allocating private observations preserves
+the target list of a value node already present. -/
+theorem named_targets {t s : State σ} (well : t.WellFormed = true)
+    (later : s.WellFormed = true) (grow : Grow t s) {x : String} (has : t.has x = true) :
+    s.targetsOf s.nodes.length x = t.targetsOf t.nodes.length x := by
+  refine targets_grow well (fun _ h => grow.node? later h)
+    (fun _ h => canon_of_has later (grow.has h)) ?_ ?_ (grow.canon (.inl has))
+  · obtain ⟨new, eq⟩ := grow.nodes
+    rw [eq, List.length_append]
+    exact Nat.le_add_left _ _
+  · rw [canon_of_has well has]
+    exact has
+
+/-- A name with no recorded single target or guarded alternatives
+cannot have acquired an observation on either leg. -/
+theorem tail_no_target {t : State σ} {ref : String} (ev : String → Option String)
+    (m : ReadMap) (x : String) (absent : t.readsTarget ref = false) :
+    tailStep ev t m x ref = (t, m) := by
+  unfold State.readsTarget at absent
+  cases one : t.singleTarget ref with
+  | some tg => rw [one] at absent; cases absent
+  | none =>
+    rw [one] at absent
+    have no : t.hasAlternatives ref = false := by simpa using absent
+    simp only [tailStep, one, State.mapAlternatives, no, Bool.not_false, ↓reduceIte]
+
 /-- What the map gives a name that has a version: a value of the version's
 type and content, and what its referent's requested reads need. -/
 def NameMapped (st s : State σ) (v : SValuation) (a : ArrivalAt σ)
     (rs : List (RootEntry σ.toRelSetting)) (R : List ReadUse)
     (P : String → Held → σ.Ty → Owned → Prop) (m : ReadMap) (x ver : String) (h : Held) (ty : σ.Ty) : Prop :=
   (∃ n ∈ s.nodes, m.name x = some n.name ∧ n.ty = ty ∧ (∃ sv, n.kind = .val sv) ∧
-    contentIn (evalAll σ v s) n.name = some h) ∧
+    contentIn (evalAll σ v s) n.name = some h ∧
+    s.targetsOf s.nodes.length n.name = st.targetsOf st.nodes.length ver ∧
+    (st.readsTarget ver = false → m.deref x = none ∧ m.entryDeref x = none)) ∧
   ((∀ b, reqs R x b = []) ∨ ∃ target, σ.referent ty = some target ∧
     SelFacts st v (overRoots a rs) (legStore a) R x ver h target ∧
     Mapped s v (legStore a) m x h target (fun b W' => b = false ∧ P x h target W'))
@@ -761,11 +790,23 @@ theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
   have hname : headName t r ver = n.name := hnn.symm
   rw [hname] at hg hown gm ⊢
   have hvalue : ∃ n' ∈ s.nodes, (tailStep ev (headState t r ver) (headMap m x n.name) x n.name).2.name x = some n'.name ∧
-      n'.ty = ty ∧ (∃ sv, n'.kind = .val sv) ∧ contentIn (evalAll σ v s) n'.name = some h := by
-    refine ⟨n, h1s.mem n hn, ?_, hnt, hk, hcn⟩
-    rw [gm.name]
-    show (if (x == x) = true then some n.name else m.name x) = some n.name
-    rw [beq_self_eq_true, ite_eq_left rfl]
+      n'.ty = ty ∧ (∃ sv, n'.kind = .val sv) ∧ contentIn (evalAll σ v s) n'.name = some h ∧
+      s.targetsOf s.nodes.length n'.name = st.targetsOf st.nodes.length ver ∧
+      (st.readsTarget ver = false →
+        (tailStep ev (headState t r ver) (headMap m x n.name) x n.name).2.deref x = none ∧
+        (tailStep ev (headState t r ver) (headMap m x n.name) x n.name).2.entryDeref x = none) := by
+    refine ⟨n, h1s.mem n hn, ?_, hnt, hk, hcn,
+      (named_targets hw1 C.wf' h1s (has_of_mem hn)).trans htargets, ?_⟩
+    · rw [gm.name]
+      show (if (x == x) = true then some n.name else m.name x) = some n.name
+      rw [beq_self_eq_true, ite_eq_left rfl]
+    · intro absent
+      have no : (headState t r ver).readsTarget n.name = false := by
+        unfold State.readsTarget State.singleTarget State.hasAlternatives at absent ⊢
+        rw [htargets]
+        exact absent
+      rw [tail_no_target ev _ _ no]
+      exact ⟨hnone.1, hnone.2.1⟩
   rcases hreqs with hidle | ⟨target, htarget, F, O⟩
   · refine ⟨fun fact hf => ?_, hvalue, Or.inl hidle⟩
     rw [tail_idle (m := headMap m x n.name) hreq hidle] at hf
@@ -814,8 +855,9 @@ theorem NameMapped.later {m m' : ReadMap} {x ver : String} {h : Held} {ty : σ.T
     (H : NameMapped st s v a rs R P m x ver h ty) (h0 : m'.name x = m.name x) (h1 : m'.requests = m.requests)
     (h2 : m'.deref x = m.deref x) (h3 : m'.entryDeref x = m.entryDeref x) (h4 : m'.length x = m.length x) :
     NameMapped st s v a rs R P m' x ver h ty := by
-  obtain ⟨⟨n, q1, q2, q3⟩, q4⟩ := H
-  refine ⟨⟨n, q1, h0.trans q2, q3⟩, ?_⟩
+  obtain ⟨⟨n, q1, q2, tyEq, kind, value, targets, absent⟩, q4⟩ := H
+  refine ⟨⟨n, q1, h0.trans q2, tyEq, kind, value, targets, fun no =>
+    ⟨h2.trans (absent no).1, h3.trans (absent no).2⟩⟩, ?_⟩
   rcases q4 with q4 | ⟨target, q5, q6, q7⟩
   · exact Or.inl q4
   · exact Or.inr ⟨target, q5, q6, q7.later h1 h2 h3 h4⟩

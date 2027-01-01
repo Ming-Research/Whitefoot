@@ -1,0 +1,12 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_paged_new::<u64>(capacity: 515_u64);
+  for (
+    i in 0_u64..515_u64,
+    invariant length: cell.inner.len == i
+  ) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 515_u64;
+  let value = cell.inner[511_u64..514_u64][3_u64];
+  return std::process::exit_status(code: 0_u8);
+}

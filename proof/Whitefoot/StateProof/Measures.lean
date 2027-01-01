@@ -259,7 +259,7 @@ theorem measure_plain (m y : String) : Plain ("measure " ++ (m ++ " of " ++ y)).
 
 theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : String} (hr : PlainlyRead st (y, m))
     (hm : st.measured y m = true) :
-    ReadMore st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m) := by
+    ReadMore st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true (st.scalarBase y m)) := by
   obtain ⟨n, sv, hn, hnode, hname, hk, hhas, hd⟩ := measured_node hm
   have hv : st.isVal y = true := isVal_iff.2 ⟨n, sv, hnode, hk⟩
   have hcy : st.canon y = y := w.canon (has_of_isVal hv)
@@ -269,12 +269,16 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
     have hs : "measure ".toList = 'm' :: ['e', 'a', 's', 'u', 'r', 'e', ' '] := by decide
     exact unused_ne_entry st [] (c := 'm') (cs := ['e', 'a', 's', 'u', 'r', 'e', ' '] ++ (m ++ " of " ++ y).toList)
       (by rw [String.toList_append, hs]; rfl) (by decide)
-  have rd := measureRead_wf hl w (name := st.unused ("measure " ++ (m ++ " of " ++ y))) (x := y) m
+  have hbase : st.isVal (st.scalarBase y m) = true := by
+    rcases scalarBase_cases st y m with he | ⟨_, _, _, _, hv'⟩
+    · rwa [he]
+    · exact hv'
+  have rd := measureReadFrom_wf hl w (name := st.unused ("measure " ++ (m ++ " of " ++ y))) (x := y) m hbase
     (by rw [hcy]; exact hv) h2 (noConst_of_space hl hp.1) (not_v_of_plain hp)
     (fun h => by rw [h1] at h; cases h)
-  have sp := measureRead_spec st (st.unused ("measure " ++ (m ++ " of " ++ y))) y m h1 hne
+  have sp := measureRead_spec st (st.unused ("measure " ++ (m ++ " of " ++ y))) y m h1 hne true (st.scalarBase y m)
   generalize st.unused ("measure " ++ (m ++ " of " ++ y)) = k at rd sp ⊢
-  generalize st.measureRead k y m = T at rd sp ⊢
+  generalize st.measureRead k y m true (st.scalarBase y m) = T at rd sp ⊢
   refine ⟨rd.wf, rd.quiet, ?_, fun {a v} hc ht => ?_⟩
   · intro src v ht p hp a ha name c hc
     obtain ⟨x, u⟩ := p
@@ -313,17 +317,28 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
   rw [htyn] at hty
   cases hty
   have hmade := sp.made n.ty (by rw [hcy]; exact htyn)
-  rw [hcy, ← hname] at hmade
   rw [← hname] at h
-  have hck := measureNode_content rd.wf hmade htyT hcT hz hrange
-  have present : (contentIn (evalAll σ v T) k).isSome = true := by rw [hck]; rfl
+  have hck : contentIn (evalAll σ v T) k = some (.owned (.int 64 false z)) := by
+    rcases scalarBase_cases st y m with he | ⟨x, ty, mem, _, _⟩
+    · rw [he, ← hname] at hmade
+      exact measureNode_content rd.wf hmade htyT hcT hz hrange
+    · have mem' := rd.quiet.adds.nodes _ mem
+      have cy : contentIn (evalAll σ v T) y = some (.owned c) := hname ▸ hcT
+      obtain ⟨_, _, _, _, eq, _, hu, ht', hz', hb⟩ :=
+        checkedMeasure_agrees rd.wf.wellFormed (v := v) mem' cy
+      cases eq
+      rw [hname] at htyT
+      have same : n.ty = ty := Option.some.inj (htyT.symm.trans (tyOf_of_mem rd.wf.nodup mem'))
+      subst ty
+      rw [hz] at hz'
+      cases hz'
+      exact measureNode_content rd.wf hmade ht' (contentValue_some hu) hb hrange
   rcases h with type | ⟨rel, mem, stated, source⟩
-  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl present type
-  refine linked_facts_true hl rd.wf.wellFormed a hnT hk htyT hmade present ?_ mem stated source
-  intro other content
-  rw [hcT] at content
-  cases content
-  exact htc
+  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl (by rw [hck]; rfl) type
+  exact relFact_true stated (by rw [source]; decide)
+    (hl.measures _ m _ (.name k) _ c z (evalVal_node rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) hz
+      (evalVal_node rd.wf.wellFormed hmade rfl hck a.entry a.store a.history) htc
+      (evalVal_node_measure rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) rel mem)
 
 theorem measuresRead_more (hl : StateLaws σ) : ∀ (n : Nat) (todo : List (String × String)) (st : State σ), WF st →
     (∀ p ∈ todo, PlainlyRead st p) → ReadMore st (st.measuresRead n todo)
@@ -666,11 +681,43 @@ theorem measureValue_names (hl : StateLaws σ) {st s : State σ} (w : WF st) (h 
   cases hu
   exact hval
 
+theorem closureValue_names (hl : StateLaws σ) {st s : State σ} (w : WF st) (h : ReadMore st s) {a : ArrivalAt σ} {v : SValuation}
+    (hc : CoversUnder σ st a v) :
+    Names (frameOf σ s (evalAll σ v s) a.entry a.store a.history) st.closureValue? := by
+  intro y m k u hk hu
+  unfold State.closureValue? at hk
+  rcases scalarBase_cases st y m with he | ⟨x, t, mem, hd, _⟩
+  · rw [he] at hk
+    exact measureValue_names hl w h hc y m k u hk hu
+  have mem' := h.quiet.adds.nodes _ mem
+  obtain ⟨actual, number, cy, ha, rfl⟩ := measure_owned h.wf (node?_of_mem h.wf.nodup mem') rfl hd hu
+  obtain ⟨_, _, _, _, eq, _, hv, ht, ha', hb⟩ :=
+    checkedMeasure_agrees h.wf.wellFormed (v := v) mem' cy
+  cases eq
+  change σ.measure t m actual = some number at ha
+  rw [ha] at ha'
+  cases ha'
+  obtain ⟨hm, hp⟩ := measureValue_node hl hk
+  have hms := h.quiet.adds.nodes _ hm
+  have hsome := content_of_readPlain hc hp (isVal_iff.2 ⟨_, _, node?_of_mem w.nodup hm, rfl⟩)
+  have hsome' : (contentIn (evalAll σ v s) k).isSome = true := by
+    rw [content_sub v w.wellFormed h.wf.wellFormed h.quiet.adds.nodes _ hm]
+    exact hsome
+  obtain ⟨c, ty, z, hcy, hty, hz, hck⟩ := measure_content h.wf.wellFormed hms hsome'
+  have hval := evalVal_node h.wf.wellFormed hms rfl hck a.entry a.store a.history
+  rw [contentValue_some hv] at hcy
+  cases hcy
+  rw [ht] at hty
+  cases hty
+  rw [hb] at hz
+  cases hz
+  exact hval
+
 theorem measuresRestated_more (hl : StateLaws σ) {st : State σ} (w : WF st) : ReadMore st st.measuresRestated := by
   have key : ∀ (l : List Fact), (∀ f ∈ l, f ∈ st.facts) → ∀ s, ReadMore st s → ReadMore st (l.foldl (fun acc f =>
       match f.stated with
       | .rel r =>
-        let r' := r.nameMeasures st.measureValue?
+        let r' := r.nameMeasures st.closureValue?
         if f.plain && f.source != FactSource.join && decide (r'.valueMeasures.length < r.valueMeasures.length) then
           acc.addFact (f.id ++ ":measured") [] (.rel r') .measure
         else acc
@@ -695,12 +742,12 @@ theorem measuresRestated_more (hl : StateLaws σ) {st : State σ} (w : WF st) : 
           have hstable := hok.stable
           have hreads := hok.reads
           rw [hr] at hstable hreads
-          have hadd := addFact_wf h.wf (f.id ++ ":measured") [] (.rel (r.nameMeasures st.measureValue?)) .measure none
+          have hadd := addFact_wf h.wf (f.id ++ ":measured") [] (.rel (r.nameMeasures st.closureValue?)) .measure none
             ⟨by
               unfold State.readsValues at hreads ⊢
               rw [List.all_eq_true] at hreads ⊢
               intro x hx
-              rcases nameMeasures_names (show x ∈ (r.nameMeasures st.measureValue?).names from hx) with hx | ⟨y, m, hk⟩
+              rcases nameMeasures_names (show x ∈ (r.nameMeasures st.closureValue?).names from hx) with hx | ⟨y, m, hk⟩
               · exact hreads x hx
               · have hm := h.quiet.adds.nodes _ (measureValue_node hl hk).1
                 have hv : s.isVal x = true := isVal_iff.2 ⟨_, _, node?_of_mem h.wf.nodup hm, rfl⟩
@@ -714,13 +761,13 @@ theorem measuresRestated_more (hl : StateLaws σ) {st : State σ} (w : WF st) : 
             obtain ⟨g, hg, gp, t, gt, read⟩ := hp
             rcases addFact_mem _ _ _ _ _ _ hg with old | rfl
             · exact ⟨g, old, gp, t, gt, read⟩
-            change Stated.rel (r.nameMeasures st.measureValue?) = .rel t at gt
+            change Stated.rel (r.nameMeasures st.closureValue?) = .rel t at gt
             cases gt
             rcases nameMeasures_reads r _ (valueMeasures_mem read) with orig | ⟨_, _, _, _, bad⟩
             · exact ⟨f, hfs, hplain, r, hr, List.mem_filterMap.2 ⟨_, orig, rfl⟩⟩
             · cases bad
           have hcs := h.covers hc (ht.down h.wf hadd.2 hadd.1.quiet)
-          have htrue := nameMeasures_rel (measureValue_names hl w h hc) r true (plain_true hcs hfs hplain hr)
+          have htrue := nameMeasures_rel (closureValue_names hl w h hc) r true (plain_true hcs hfs hplain hr)
           exact coversUnder_addFact hcs fun _ => ⟨fun _ => htrue, (fun he => by cases he), rfl⟩
         · exact h
       · exact h
