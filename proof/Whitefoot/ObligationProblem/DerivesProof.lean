@@ -650,7 +650,7 @@ theorem eachTuple_forall {τ : RelSetting} {α : Type} {P : α → RelFrame τ �
         (eachTuple_forall (y :: ys) (fun h => by cases h) fun z hz => h z (List.mem_cons_of_mem _ hz)))
 
 /-- What a range clause whose reads have sources reads is kept. -/
-theorem range_kept {st : State σ} {c : RangeClause} {f : RelFrame σ.toRelSetting} {v : SValuation} {us : List ReadUse}
+theorem clause_kept {st : State σ} {c : RangeClause} {f : RelFrame σ.toRelSetting} {v : SValuation} {us : List ReadUse}
     (hsrc : CountedSources σ st v f us) (sub : ∀ u ∈ (Stated.range c).readUses, u ∈ us) :
     ScopeKept (Backed f us) c.binders c.guards ∧ ∀ r ∈ c.concl, RelKept (Backed f us) r :=
   StatedKept.scope fun u hu => sources_kept hsrc u (sub u hu)
@@ -672,7 +672,7 @@ theorem derivesWhereRead_sound (laws : StateLaws σ) {st : State σ} {ps : List 
     rw [← hus, List.flatMap_append]
     exact List.mem_append_left _ hu
   have hask := asks_sound laws hm hsrc hfold hpu hps
-  obtain ⟨⟨binders, guards⟩, concl⟩ := range_kept (c := c) hsrc fun u hu => by
+  obtain ⟨⟨binders, guards⟩, concl⟩ := clause_kept (c := c) hsrc fun u hu => by
     rw [← hus]
     exact List.mem_flatMap.2 ⟨_, List.mem_append_right _ (List.mem_singleton.2 rfl), hu⟩
   refine (holdsFrom_each c.binders f).2 (eachTuple_forall c.concl hne fun r hr => ?_)
@@ -813,7 +813,7 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
     · have hs := sources uses
       have hask := asks_sound laws hm hs hfold (ps := []) (fun u hu => by cases hu) fun p hp => by cases hp
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
-      obtain ⟨scope, concl⟩ := range_kept hs fun _ h => h
+      obtain ⟨scope, concl⟩ := clause_kept hs fun _ h => h
       have value := termKept_of (t := t) (bs := bs) fun u hu =>
         concl (.paired t t) (List.mem_singleton.2 rfl) bs u (List.mem_append_left _ hu)
       refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f

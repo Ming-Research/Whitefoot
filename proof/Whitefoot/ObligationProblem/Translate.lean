@@ -283,20 +283,27 @@ def runRead (n : SNode σ) : Option (String × RangeSource × Option SPath) :=
 
 /-- Read identical range observations at one version, keeping private
 observations and reads of a changed version distinct [STATE-3, STATE-6]. -/
-def Env.runName (E : Env σ) (x : String) : String :=
+def Env.runTwin (E : Env σ) (x : String) : Option String :=
   match E.st.node? x with
   | some n =>
     match runRead n with
-    | some key =>
-      match E.st.nodes.find? (fun m => runRead m == some key && σ.sameTy n.ty m.ty) with
-      | some m => m.name
-      | none => x
-    | none => x
-  | none => x
+    | some key => (E.st.nodes.find? fun m => runRead m == some key && σ.sameTy n.ty m.ty).map (·.name)
+    | none => none
+  | none => none
+
+def Env.runName (E : Env σ) (x : String) : String := (E.runTwin x).getD x
 
 def Env.nameVer (E : Env σ) : VerKey → Tr σ (Nat × List Der.Step)
-  | .node x => E.origin E.st.nodes.length (E.runName x)
-  | .raw x => (E.ver (.raw (E.runName x))).map (·, [])
+  -- A name that stays is passed on as it is. As the result of a lookup it would
+  -- keep the whole environment in the key, which the kernel then walks.
+  | .node x =>
+    match E.runTwin x with
+    | some y => E.origin E.st.nodes.length y
+    | none => E.origin E.st.nodes.length x
+  | .raw x =>
+    match E.runTwin x with
+    | some y => (E.ver (.raw y)).map (·, [])
+    | none => (E.ver (.raw x)).map (·, [])
   | k => (E.ver k).map (·, [])
 
 def isOne (a : Der.Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)

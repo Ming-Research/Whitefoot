@@ -196,25 +196,21 @@ theorem steady_cons {ty el : σ.Ty} {s : SStep} {rest : SPath} (h : steady σ ty
   · simp only [steady, he, Bool.and_eq_true] at h
     exact h.2
 
+theorem steady_fields : ∀ (S : SPath) (ty : σ.Ty), S.all isField = true → steady σ ty S = true
+  | [], _, _ => rfl
+  | .field f :: S, ty, h => by
+    cases hf : σ.field ty f with
+    | none => simp only [steady, hf]
+    | some e =>
+      simp only [steady, hf]
+      exact steady_fields S _ (Bool.and_eq_true_iff.1 h).2
+  | .payload _ _ :: _, _, h => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, _, h => Bool.noConfusion (show false = true from h)
+
 /-- Fields after a path that leads to one place leave it so. -/
 theorem steady_append {S : SPath} (hS : S.all isField = true) : ∀ (path : SPath) (ty : σ.Ty),
     steady σ ty path = true → steady σ ty (path ++ S) = true
-  | [], ty, _ => by
-    rw [List.nil_append]
-    clear * - hS
-    induction S generalizing ty with
-    | nil => rfl
-    | cons s S ih =>
-      rw [List.all_cons, Bool.and_eq_true] at hS
-      cases s with
-      | field f =>
-        cases hf : σ.field ty f with
-        | none => simp only [steady, hf]
-        | some e =>
-          simp only [steady, hf]
-          exact ih hS.2 _
-      | payload u f => cases hS.1
-      | index x => cases hS.1
+  | [], ty, _ => steady_fields S ty hS
   | .field f :: rest, ty, h => by
     rw [List.cons_append]
     cases hf : σ.field ty f with

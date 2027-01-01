@@ -159,10 +159,12 @@ def through : Runs := xs.applyAll [.form "p" "xs" [] (.ref (.arr u64)) none, sli
 /-- `let p = &rows[i]; let s = &p^[2..5];`, where `rows[j]` is another row. -/
 def throughRow : Runs := fill ((entered [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
     [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))), .rel (.cmp .ne (n "i") (n "j")),
-     is (.index (at_ "rows" "i") (lit 1)) 5, is (.index (at_ "rows" "i") (lit 3)) 5,
+     is (len (at_ "rows" "i")) 9, is (len (at_ "rows" "j")) 9, is (.index (at_ "rows" "i") (lit 1)) 5,
+     is (.index (at_ "rows" "i") (lit 3)) 5,
      is (.index (at_ "rows" "j") (lit 3)) 5]).applyAll
   (consts ++ [.read "vi" "i" [], .form "p" "rows" [.index "vi"] (.ref (.arr u64)) none, slice "rs" "p" "c2" "c5" 3])) "rs"
-#guard derived throughRow (is (.index (at_ "rows" "i") (lit 1)) 5) && derived throughRow (is (.index (at_ "rows" "j") (lit 3)) 5)
+#guard derived throughRow (is (.index (at_ "rows" "i") (lit 1)) 5)
+#guard derived throughRow (is (.index (at_ "rows" "j") (lit 3)) 5)
 #guard !derived throughRow (is (.index (at_ "rows" "i") (lit 3)) 5)
 
 /-! ## Elements with fields: `let s = &ws[2..5];`

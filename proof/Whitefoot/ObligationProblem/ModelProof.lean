@@ -422,12 +422,21 @@ theorem Base.origin_mem (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       rw [ver_mem hJ hk]
       rfl
 
+theorem nameVer_node (E : Env σ) (x : String) :
+    E.nameVer (.node x) = E.origin E.st.nodes.length (E.runName x) := by
+  simp only [Env.nameVer, Env.runName]
+  cases E.runTwin x <;> rfl
+
+theorem nameVer_raw (E : Env σ) (x : String) : E.nameVer (.raw x) = (E.ver (.raw (E.runName x))).map (·, []) := by
+  simp only [Env.nameVer, Env.runName]
+  cases E.runTwin x <;> rfl
+
 /-- Equal range observations consult the same captured source in the
 same store version, including when that source has no content. -/
 theorem Base.runName (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) :
     ∃ m ∈ E.st.nodes, E.runName n.name = m.name ∧ m.ty = n.ty ∧
       contentIn (evalAll σ v E.st) m.name = contentIn (evalAll σ v E.st) n.name := by
-  unfold Env.runName
+  unfold Env.runName Env.runTwin
   simp only [node?_of_mem B.names hn]
   cases hr : runRead n with
   | none => exact ⟨n, hn, rfl, rfl, rfl⟩
@@ -461,7 +470,7 @@ theorem Base.named_sub (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
     (ho : E.nameVer (.node n.name) = .ok o) :
     Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w n.ty := by
   obtain ⟨m, hm, he, ht, hc⟩ := B.runName hn
-  change E.origin E.st.nodes.length (E.runName n.name) = .ok o at ho
+  rw [nameVer_node] at ho
   rw [he] at ho
   intro q
   rw [← B.origin_mem hJ _ _ o ho q, B.mem_content hm (Growing.contentValue_of (hc.trans hw)), ht]
@@ -713,7 +722,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
         exact B.named_sub U.toBelow hn hc ho q
       · subst hver
         obtain ⟨m, hm, he, ht, hc⟩ := B.runName hn
-        change (E.ver (.raw (E.runName n.name))).map (·, []) = .ok o at ho
+        rw [nameVer_raw] at ho
         rw [he] at ho
         obtain ⟨k, hk, rfl⟩ := map_ok ho
         have hh' : frameHeld σ (evalAll σ v E.st) m = some (.owned w) := by
@@ -4823,6 +4832,7 @@ theorem Base.elements_held (B : Base E v entry now hist) {c : Cond} (hc : v.hold
             cases hr : contentIn (evalAll σ v E.st) r with
             | none =>
               rw [hr] at ha
+              simp only [RangeSource.address] at ha
               exact (element_none ha).elim
             | some g =>
               obtain ⟨b, es, ks, rfl, u, hu, hheld⟩ := B.runs_held hc n r hrs hr
@@ -4887,7 +4897,7 @@ theorem element_fields (laws : StateLaws σ) {idx : String → Option Int} {e : 
     rw [fields_all hall, lead_fields] at h1
     rw [fieldSteps_fields hall, fields_append h1 hu2] at hu
     cases hu
-    obtain ⟨d, rfl⟩ := hs x hx u2 e2 hu2
+    obtain ⟨d, rfl⟩ := hs x hx u2 _ hu2
     exact ⟨d, by rw [List.append_assoc]⟩
   · rw [List.append_nil] at hu
     exact (walk_fields hwalk hu).trans (List.prefix_append _ _)
