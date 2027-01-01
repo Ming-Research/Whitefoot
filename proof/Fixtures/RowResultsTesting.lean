@@ -245,3 +245,62 @@ def bounded : Stated := .rel (.cmp .le tail (number 5))
 end Again
 
 end RowResultsTesting
+
+namespace RowResultsTesting
+open Kernel ChapterSettingCases
+
+/-! OP-17 uses the operand's type as well as its value. In particular the
+bits of 0.5 do not denote an integer that can be converted exactly. -/
+def converts (x : Term) : Rel := .bare (.row "cvt.defined" ["f64", "i32"] (.cons x .nil))
+def half : Term := .flt 64 0x3fe0000000000000
+def bound : Rel := .cmp .le (elem "a" (number 0)) (number 4)
+def givenConversion (x : Term) : State σ :=
+  entry [.rel (.truth2 .bor (.truth1 .bnot (converts x)) bound)]
+
+#guard derived (entry []) (converts zero)
+#guard derived (entry []) (.truth1 .bnot (converts half))
+#guard derived (givenConversion zero) bound
+#guard !derived (givenConversion half) bound
+#guard !derived (entry []) (converts (elem "v" (number 0)))
+#guard !derived (entry []) (.truth1 .bnot (converts (elem "v" (number 0))))
+#guard derived (entry [all 0 1 (converts (elem "v" (n "k")))]) (converts (elem "v" (number 0)))
+
+/-! DER-1 reaches the read behind an integer application in a comparison. -/
+def swapped (lo : Int) : State σ :=
+  (entry [all lo 4 (.cmp .le (rowOf "ibswap" [elem "a" (n "k")]) (number 4))]).applyAll
+    [.lit "idx" (.int 64 false 1) (.owned Ty.u64), .read "word" "a" [.index "idx"],
+     .row "swapped" "ibswap" ["word"] (.owned Ty.u64), localValue "swapped"]
+
+#guard (swapped 1).WellFormed
+#guard derived (swapped 1) (.cmp .le (n "swapped") (number 4))
+#guard !derived (swapped 1) (.cmp .le (n "swapped") (number 3))
+#guard !derived (swapped 2) (.cmp .le (n "swapped") (number 4))
+
+/-! STATE-3. Both effect entries select in the incoming Pair. Its head is
+an array of two bytes. A later entry must not discard the first one's path. -/
+namespace FieldEffect
+
+def cell (i : Int) : Term := .index (.field (n "p") "head") (number i)
+def kept : Rel := .cmp .eq (cell 1) (.lit 8 false 5)
+def before : State σ := (stateAtEntry σ
+    { fn := "shown", ctx := {}, params := [("p", .owned pairT, false)],
+      contract := { params := ["p"], result := "result", requires := [.rel kept], ensures := [] } }).applyAll
+  [.lit "i" (.int 64 false 0) (.owned Ty.u64), .lit "j" (.int 64 false 1) (.owned Ty.u64),
+   .form "rp" "p" [] (.ref (.one pairT)) none]
+
+def writeAt (st : State σ) (name idx : String) : State σ :=
+  let old := (st.rootVer "p").getD ""
+  let base := (before.rootVer "p").getD ""
+  (st.addNode name (.ver (.region old base ⟨"p", "rp", none, []⟩
+    { path := [.field "head", .index idx] })) (.owned pairT)).setRoot "p" name
+
+def once := writeAt before "p1" "i"
+#guard derived before kept
+#guard once.WellFormed
+#guard derived once kept
+#guard derived (writeAt once "p2" "i") kept
+#guard !derived (writeAt once "p2" "j") kept
+#guard !derived (writeAt (writeAt before "p1" "j") "p2" "i") kept
+
+end FieldEffect
+end RowResultsTesting
