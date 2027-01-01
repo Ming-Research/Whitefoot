@@ -62,7 +62,7 @@ theorem ExchangePrefix.spare (c : ExchangePrefix u) (h : DescribePremises w perm
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) {g : Held}
     (content : contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g)
-    (keys : ∀ key ∈ g.selectors, ∀ x, key.root ≠ .binding u.f.readAct x) :
+    (keys : ∀ key ∈ g.selectors, ∀ x k, Act.write x [] .consumed k ∈ u.bs → key.root ≠ .binding u.f.readAct x) :
     PassedLive.Spared g u.endWalk u.bs := by
   obtain ⟨⟨_, _, place⟩, _⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨g', _, _, content', _, _, sel⟩ := HeldReferences.through_parts place
@@ -88,7 +88,7 @@ theorem ExchangePrefix.spare (c : ExchangePrefix u) (h : DescribePremises w perm
   cases Option.some.inj (at_.symm.trans binding)
   obtain ⟨e, shape, above⟩ := FormsProof.selected_below sel
   refine exchange_consume_protected (e := e) ?_ ?_ (fun eq => away ((covers_iff.1 above).1.trans eq))
-    fun key mem => keys key mem x
+    fun key mem => keys key mem x k used
   · rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, inside⟩
     · exact List.mem_singleton_self _
     exact inside
@@ -184,26 +184,37 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
   · rw [same]
     exact (carry.content has_).trans content
 
-/-- The facts the second write needs of its prefix, from two about key sets: those the
-operand's reference depends on are the call's, and so are those of a binding that a path to
-the operand may start at, where the first write is at one. -/
+/-- A held operand needs the origin of selectors covered by the first write.
+For a temporary, check the bindings actually consumed by the second walk
+and the selectors of the starts used for its paths. -/
 theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     (keys : ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
-      key ∈ g.selectors → u.KeyOfEntry w key)
+      key ∈ g.selectors →
+      ((c.T.holdersOf c.ref ≠ [] ∧ u.p.covers key = true) ∨
+        (c.T.holdersOf c.ref = [] ∧ ∃ x k, Act.write x [] .consumed k ∈ u.bs ∧ key.root = .binding u.f.readAct x)) →
+      u.KeyOfEntry w key)
     (starts : ∀ root r held x, HeldStart c.T c.v u.endWalk root r held x →
       ∀ key ∈ held.selectors, u.p.covers key = true → u.KeyOfEntry w key) :
     ∃ A, ExchangeSources w c A := by
-  have spare : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
-      PassedLive.Spared g u.endWalk u.bs := fun g value =>
-    c.spare h free so value fun key mem => u.entry_outside h free so (keys g key value mem)
-  obtain ⟨A, live, tracked⟩ := c.tracked_points covered formed ways h free so waits spare
-  refine ⟨A, live, fun _ g key value mem _ => keys g key value mem, fun _ => tracked, ?_,
-    fun t one _ _ _ _ => c.within_points covered formed h free so ways waits plain live tracked
-      (fun _ => spare) one⟩
+  have spare : c.T.holdersOf c.ref = [] → ∀ g,
+      contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
+      PassedLive.Spared g u.endWalk u.bs := by
+    intro empty g value
+    apply c.spare h free so value
+    intro key mem x k used same
+    exact u.entry_outside h free so (keys g key value mem (.inr ⟨empty, x, k, used, same⟩)) x same
+  have points : ∃ A, AliveNumbers c.T c.v u.endWalk A ∧ TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
+    by_cases empty : c.T.holdersOf c.ref = []
+    · exact c.tracked_points covered formed ways h free so waits (spare empty)
+    obtain ⟨⟨A, live⟩, _⟩ := c.live_points covered formed ways h free so waits
+    exact ⟨A, live, c.tracks h live fun missing => (empty missing).elim⟩
+  obtain ⟨A, live, tracked⟩ := points
+  refine ⟨A, live, fun held g key value mem hit => keys g key value mem (.inl ⟨held, hit⟩), fun _ => tracked, ?_,
+    fun t one _ _ _ _ => c.within_points covered formed h free so ways waits plain live tracked spare one⟩
   intro empty t one formal g tr ty content typed refer slot mem
   obtain ⟨t', only, _, _, led⟩ :=
     ((c.named c.v c.before c.cv).2.2 c.ref c.via).2.2 empty g tr ty content typed refer

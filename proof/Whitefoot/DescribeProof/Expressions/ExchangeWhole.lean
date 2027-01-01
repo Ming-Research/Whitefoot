@@ -247,7 +247,7 @@ theorem second_known (u : ExchangeSite R src m prior) (h : DescribePremises w pe
   rw [target] at found
   have ok := targetsOf_ok w1 _ _ t (List.mem_filter.1 (only.symm ▸ List.mem_singleton_self t)).1
   refine (versionRead_carried carry ok.path).trans ?_
-  unfold State.refReadAt at found
+  unfold State.refReadAt State.refReadVersion at found
   obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
   split at found
   · next plain => exact (other (eq_of_beq plain)).elim
