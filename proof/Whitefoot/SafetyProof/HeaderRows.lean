@@ -242,4 +242,89 @@ theorem headerWithCopies (d : RowPart C P T) {K : Type} {x : SourceTypes T}
 
 #print axioms headerWithCopies
 
+/-- The projected edge starts with the two reads. Only these indices
+can occur in the node, so the continuation need not be inspected for
+claims in order to apply attempts_of_realized. -/
+private theorem headerAttemptsOnEdge {S : SeqRun C P T}
+    {q : Machine P} {s : StrandId} {z : Strand P} {g : Frame P}
+    {out : Store} {es : List RowEvent} {ctl : Control P}
+    {p u : Place} {rest : Held → Held → Row P} {i top : String}
+    (reached : S.Reached q) (running : S.Running q s z g)
+    (ran : execRow z.reach (Code.rowAt S.code g.point g.act) q.store [] = .ok out es ctl)
+    (shape : Code.rowAt S.code g.point g.act = .read p fun v => .read u (rest v))
+    (events : ∀ n j c a node, S.nodeOf g.point = some (n, j) →
+      nodeAt? S.tc S.prog S.pr n j = some (c, a, node) →
+      node.evs = [.read (wholeOf i), .branch (wholeOf top)]) :
+    RowPart.FrameAttempts S q z g := by
+  intro n j c a node point found
+  apply attempts_of_realized S reached running point found ran
+  intro index access sa atAccess atNode claim
+  obtain ⟨limit, _⟩ := List.getElem?_eq_some_iff.mp atNode
+  rw [headerAccessCount c a (S.val q g) (events n j c a node point found)] at limit
+  rw [shape, execRow] at ran
+  split at ran
+  · rw [execRow] at ran
+    split at ran
+    · obtain ⟨tail, rfl⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
+      have two : index = 0 ∨ index = 1 := by omega
+      rcases two with rfl | rfl <;>
+        simp [RowEvent.accesses] at atAccess <;> subst access <;> cases claim
+    · cases ran
+  · cases ran
+
+/-- Recover the node and its original tape at an earlier header edge.
+Only the projected header has taken a step. The subsequent launch may
+still be pending on the physical strand. -/
+theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {started : Started SiteCode}
+    {env : Env} {s : StrandId}
+    {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K}
+    {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
+    {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
+    {k : InOrder.Kept} {rest : Held → Held → Row P} (physical : Valuation)
+    {q : Machine P} {z : Strand P} {g : Frame P} {out : Store}
+    {es : List RowEvent} {ctl : Control P}
+    (reached : S.Reached q) (running : S.Running q s z g)
+    (ran : execRow z.reach (Code.rowAt S.code g.point g.act) q.store [] = .ok out es ctl)
+    (typed : SourceTyped x started.code S.tc S.pr S.prog nodes fns site)
+    (same : S.nodeOf g.point = nodes f.point)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ started.code.hasMember w = true)
+    (body : started.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (loop : started.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (shape : Code.rowAt S.code g.point g.act =
+      .read (Place.binding g.act (loopBinder pi.stmt f.point.pos)) fun v =>
+        .read (Place.binding g.act (hiddenName "upper" f.point.pos)) (rest v))
+    (events : ∀ n j c a node, nodes f.point = some (n, j) →
+      nodeAt? S.tc S.prog S.pr n j = some (c, a, node) →
+      node.evs = [.read (wholeOf (loopBinder pi.stmt f.point.pos)),
+      .branch (wholeOf (hiddenName "upper" f.point.pos))])
+    (named : programPlacesNamed S.tc S.pr S.prog = true)
+    (formed : referencesFormed S.prog x.runs (Code.entryStart (P := P) S.code).args = true)
+    (prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted)
+    (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
+    (kept : ∀ entry ∈ k.roots, entry.2.counted)
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    {ty : SourceTyping}
+    (accepts : sourceRejections started.code.base.params started.code.base.source ty = [])
+    (sitesFormed : SitesFormed started.code)
+    (texts : ReaderTexts started.code.base.params started.code.base.source)
+    (once : ty.SettlesAsRows started.code.base.params started.code.base.source)
+    (run : OrderedFrame started env m s st f)
+    (act : (m.statementFrame f).act = g.act) :
+    ∃ n j c a node, nodes f.point = some (n, j) ∧
+      nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
+      RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
+      (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
+  have attempts := headerAttemptsOnEdge (i := loopBinder pi.stmt f.point.pos)
+    (top := hiddenName "upper" f.point.pos) reached running ran shape
+    (fun n j c a node pt => events n j c a node (same.symm.trans pt))
+  obtain ⟨n, j, fnBody, node, input, point, lookup, atNode, state⟩ := RowPart.node_of reached running
+  let d := RowPart.ofFramePrefix reached attempts running point lookup atNode state .entry
+  have physicalPoint := same.symm.trans point
+  have pair := events n j d.context input node physicalPoint d.nodeAtRow
+  exact ⟨n, j, d.context, input, node, physicalPoint, d.nodeAtRow,
+    headerTurn d physical typed physicalPoint role body phase loop info shape pair named formed
+      prior physicalCounts kept view carry accepts sitesFormed texts once run act⟩
+
+#print axioms savedHeaderTurn
+
 end Kernel.MemberEntry
