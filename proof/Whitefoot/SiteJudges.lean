@@ -145,15 +145,6 @@ def Merged.ordered {σ : StateSetting} (m : Merged σ) (lower : Bool) : State σ
 
 end SitePair
 
-/-- All members of a site use the same ordered list of accumulated roots. -/
-def membersOfShared (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
-    (ms : List SoloMember) (within : List InnerSite) : Option (List (Member SitePlace × Bool)) :=
-  let roots := (cellsOf prm src f outer serves ms).map (·.root)
-  ms.mapM fun m => memberOf prm src f outer m roots within
-
-@[csimp] theorem membersOf_eq_shared : @membersOf = @membersOfShared := by
-  rfl
-
 /-! ## What a certificate names -/
 
 /-- A counted loop with a separation certificate: its function, its position,
@@ -889,6 +880,15 @@ view. -/
 def membersOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) (within : List InnerSite := []) : Option (List (Member SitePlace × Bool)) :=
   ms.mapM fun m => memberOf prm src f outer m ((cellsOf prm src f outer serves ms).map (·.root)) within
+
+/-- All members of a site use the same ordered list of accumulated roots. -/
+def membersOfShared (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) (within : List InnerSite) : Option (List (Member SitePlace × Bool)) :=
+  let roots := (cellsOf prm src f outer serves ms).map (·.root)
+  ms.mapM fun m => memberOf prm src f outer m roots within
+
+@[csimp] theorem membersOf_eq_shared : @membersOf = @membersOfShared := by
+  rfl
 
 /-! ## What a certificate's reading leaves out -/
 
