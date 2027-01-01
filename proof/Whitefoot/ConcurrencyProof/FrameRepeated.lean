@@ -126,9 +126,9 @@ theorem agree {env : Env} {s : StrandId} (ag : ReadsAgree env m n m' s)
   places := by
     intro e he a kind
     rw [events] at he
-    obtain ⟨e, he, rfl⟩ := mem_unrecorded he
+    obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
     obtain ⟨b, kind, rfl⟩ := access_unrecorded kind
-    exact ag.places e he b kind
+    exact ag.places d inside b kind
   activations := by
     intro act mem
     rw [acts_unrecorded] at mem
@@ -136,19 +136,19 @@ theorem agree {env : Env} {s : StrandId} (ag : ReadsAgree env m n m' s)
   claims := by
     intro e he a w kind root
     rw [events] at he
-    obtain ⟨e, he, rfl⟩ := mem_unrecorded he
+    obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
     obtain ⟨b, kind, rfl⟩ := access_unrecorded kind
-    exact ag.claims e he b w kind root
+    exact ag.claims d inside b w kind root
   added := by
     intro e he o use
     rw [events] at he
-    obtain ⟨e, he, rfl⟩ := mem_unrecorded he
-    exact ag.added e he o ((EvKind.objectUse_clear e.kind).symm.trans use)
+    obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
+    exact ag.added d inside o ((EvKind.objectUse_clear d.kind).symm.trans use)
   used := by
     intro e he o use
     rw [events] at he
-    obtain ⟨e, he, rfl⟩ := mem_unrecorded he
-    exact ag.used e he o ((EvKind.objectUse_clear e.kind).symm.trans use)
+    obtain ⟨d, inside, rfl⟩ := mem_unrecorded he
+    exact ag.used d inside o ((EvKind.objectUse_clear d.kind).symm.trans use)
   guard := by
     intro g found
     rw [guard_unrecorded] at found

@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.OwnStep
-public import Whitefoot.OwnProofs.RecordlessRuns
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)

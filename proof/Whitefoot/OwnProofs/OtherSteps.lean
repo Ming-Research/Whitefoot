@@ -62,23 +62,6 @@ theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbin
     rw [ConsumeKeeps.append_cons_toArray, last_quiet new _ fun x hx => quiet x (List.mem_cons_of_mem _ hx),
       last_unbinding (quiet e List.mem_cons_self)]
 
-/-- Appending an event that leaves the last binding unchanged can only
-end it. This equation also handles a binding at a different root. -/
-theorem valid_push_same {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
-    (last : lastBind t r = some (i, ts, base)) (same : lastBind (t.push e) r = lastBind t r) :
-    refValid (t.push e) r = (refValid t r && survivesWith (fun _ => none) r ts base e) := by
-  have lt : i < t.size := OtherSteps.last_below last
-  have there : (t.push e)[t.size]? = some e := by simp
-  simp only [refValid, refValidWith, same, last, Array.size_push, List.range_succ, List.filter_append,
-    List.all_append]
-  congr 1
-  · rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-    refine forall_congr' fun k => ?_
-    refine imp_congr_right fun hk => ?_
-    rw [Creation.get_old t e (List.mem_range.mp (List.mem_filter.mp hk).1)]
-  · simp only [List.filter_cons, lt, decide_true, ite_true, List.filter_nil, List.all_cons, List.all_nil,
-      Bool.and_true, there]
-
 theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some (i, ts, base) →
     (∀ e ∈ new, Unbinding e) →
       (refValid (t ++ new.toArray) r = true ↔

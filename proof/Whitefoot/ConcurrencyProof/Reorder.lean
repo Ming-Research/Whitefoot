@@ -175,7 +175,7 @@ theorem rearrangedOf {w w₁ w₂ : List Item} {late : List Event} (hp : Cleanup
       exact List.mem_flatMap.mpr ⟨i, swaps₂.mem i hi, hei⟩
     obtain ⟨e', he', _, same⟩ := mem_orderedIn mem'
     exact ⟨e', he', EvKind.of_clear (k := e'.kind) (k' := e.kind) (congrArg Event.kind same) (by simp [kind]),
-      congrArg (fun e : Event => e.origin) same⟩
+      show e'.clear.origin = e.origin from congrArg (fun e : Event => e.origin) same⟩
   · have rel := plain .host (by simp) (by simp)
     show Swaps _ (m.trace.toList.filter Event.host) (m₂.trace.toList.filter Event.host)
     rw [← orderedIn_host, ← orderedIn_host, is _ rel, is₂ _ rel]

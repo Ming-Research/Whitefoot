@@ -543,7 +543,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
       intro t' ht'
       rw [show (x.afterStampedRow t.id store evs stamp).strand? t.id = x.strand? t.id from by
         unfold Machine.strand?
-        rw [ReplaySteps.stamped_strands], found] at ht'
+        rw [ReplaySteps.stamped_strands], tid, found] at ht'
       cases ht'
       exact hp
     have plain := controlQueue calm notEnd

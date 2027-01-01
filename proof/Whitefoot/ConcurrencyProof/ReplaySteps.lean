@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StampedRow
+public import Whitefoot.Unrecorded
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.OwnStep
 public import Whitefoot.ConcurrencyProof.StepWalk

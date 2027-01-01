@@ -1624,10 +1624,10 @@ theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : Re
       have taken : some (if (a.updateTarget || a.deferred.contains r) = true then InvEv.write a.place
           else InvEv.consume a.place) = some ev := hev
       by_cases mark : (a.updateTarget || a.deferred.contains r) = true
-      · rw [if_pos mark] at taken
+      · rw [ite_eq_left mark] at taken
         cases taken
         exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support, rfl⟩
-      · rw [if_neg mark] at taken
+      · rw [ite_eq_right mark] at taken
         cases taken
         exact ⟨StrandLocal.any_eq_false_of (h.taken a kind takes
             (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr mark)).1), StrandLocal.any_eq_false_of support, rfl⟩

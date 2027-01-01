@@ -22,6 +22,7 @@ namespace Kernel.SeqRun
 
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
 
+omit [Code C P] in
 theorem Shift.unrecorded (sh : R.Shift m s m') (bare : m.unrecorded = m) : m'.unrecorded = m' := by
   have base : sh.base.unrecorded = sh.base := by
     have shifts := sh.shifts

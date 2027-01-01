@@ -688,10 +688,16 @@ theorem row_events (w : WindowStamp) {f : Frame P} {callers : List (Frame P)} {s
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .idle (.plain fun _ => rfl)
   rcases List.append_eq_append_iff.mp split with ⟨mid, _, right⟩ | ⟨mid, left, right⟩
-  · exact window (by rw [right]; exact List.mem_append_right _ List.mem_cons_self)
+  · refine window ?_
+    have mem : k ∈ mid ++ k :: post := List.mem_append_right _ List.mem_cons_self
+    rw [← right] at mem
+    exact mem
   cases mid with
-  | nil => exact window
-    (show k ∈ [] ++ w.boundary.toList.map EvKind.window from by rw [← right]; exact List.mem_cons_self)
+  | nil =>
+    refine window ?_
+    have mem : k ∈ k :: post := List.mem_cons_self
+    rw [right] at mem
+    exact mem
   | cons d mid =>
     obtain ⟨rfl, _⟩ := List.cons.inj right
     obtain ⟨l₁, l₂, parts, rfl, tail⟩ := List.map_eq_append_iff.mp left

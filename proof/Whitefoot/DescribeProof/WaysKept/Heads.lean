@@ -126,7 +126,10 @@ theorem reaches_path {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 theorem Path.row (h : Inv m) (p : Path m n) (now : Inv n) {r : StrandReach} {code : Row P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (ok : execRow r code n.store [] = .ok t evs ctl) (y : StrandId) :
     Path m (n.afterRow y t evs) :=
-  p.trans h (Path.of_rel ((FrameStep.Rel.refl (s := y) now).plainRow (y := y) ok))
+  p.trans h (Path.of_rel (by
+    have rel := (FrameStep.Rel.refl (s := y) now).row (y := y) (stamp := ⟨none, [], none⟩) ok
+    rw [WindowStamp.kinds_none] at rel
+    exact rel))
 
 /-- `n` keeps the head of every place of `m` that no event since covers. -/
 theorem Path.heads (p : Path m n) (q : Place) (live : Alive m n q) :

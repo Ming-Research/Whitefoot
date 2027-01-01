@@ -654,9 +654,11 @@ theorem stepBy_holds_none [Code C P] {c : C} {env : Env} {m m' : Machine P} {s :
             | nil =>
               cases mode : st.mode with
               | run =>
-                exact rowStep_recordless c env (Machine.bare_members bare)
+                have same := rowStep_recordless c env (Machine.bare_members bare)
                   (st := { st with steps := st.steps + 1 }) (Machine.bare_strand (st := st) bare found)
                   (named st live found pending mode)
+                rw [pending, mode] at same
+                exact same
               | _ => rfl
   have same : stepBy (Recordless.mk c) env m s = some m' := by
     rw [← step]

@@ -5,6 +5,7 @@ public import Whitefoot.CopyNames
 public import Whitefoot.MemberRows
 public import Whitefoot.Concurrency
 public import Whitefoot.SiteJudges
+public import Whitefoot.Unrecorded
 
 /-!
 # Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
