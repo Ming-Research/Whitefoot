@@ -35,7 +35,7 @@ private theorem measures_of_reading (given : OperandPremises env start received 
 theorem cut_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) : CutFacts R src m prior s f fn rd q written where
   own := fun cut direct r root use v holds covers kp reached w here =>
-    own_base given (measures_of_reading given) P.settles cut direct r root use v holds covers kp reached w here
+    own_base given.cut P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
     ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
@@ -116,7 +116,7 @@ theorem constant_present (given : OperandPremises env start received m prior s f
       exact (base.found prem.laws says).2
     rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩
     · obtain ⟨w, here⟩ := P.there measure mem cut none_ root use v holds covers
-      obtain ⟨_, _, own⟩ := own_base given (measures_of_reading given) P.settles cut none_ r root use v holds covers kp
+      obtain ⟨_, _, own⟩ := own_base given.cut P.settles cut none_ r root use v holds covers kp
         (.inl ⟨r, none_, root, says⟩) w here
       exact (steps_select prem.laws (ks := []) says own.here own.typed own.selects own.leads own.holds).2
     · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)

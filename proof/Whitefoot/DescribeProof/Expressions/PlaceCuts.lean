@@ -715,32 +715,31 @@ def MeasuredSteps (prm : RowParams) (source : Source) : Prop :=
   ∀ s how, prm.measure source s = some how → prm.step source s = none
 
 /-- What the cut where a place was found has of an ordinary root that holds a value of its
-own, where a later act uses the place. -/
-theorem own_base (given : OperandPremises env start received m prior s f K fn rd q written)
-    (measured : MeasuredSteps (R.params src) (R.source src))
-    (settles : PayloadsSettled R src f rd)
+own, where a later act uses the place. It holds of the edges a site judges as of the program's. -/
+theorem own_base (given : EdgePremises W K fn rd q written) (settles : PayloadsSettledOn rd W)
     {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) (direct : at_.through = none) (r : String)
+    (cut : EdgeFound W f fn rd q written p at_ later st c out) (direct : at_.through = none) (r : String)
     (root : at_.root = some r) (use : at_.InUse st later) (v : SValuation) (holds : out v)
     (covers : CoversUnder (R.setting src) st c v) (kp : KeyedPlace)
     (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp) (w : Owned)
     (here : ownedAt c.store (Place.binding f.readAct r) = some w) :
     ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
       at_.path st c v ver base w := by
-  obtain ⟨wit, permits, h⟩ := given.premises
+  have h := given.facts
+  have measured : MeasuredSteps (R.params src) (R.source src) := h.reads.places.measures
   obtain ⟨tree, top, listed⟩ := given.reads
   obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, is⟩ := cut.acts
-  have edge1 : OnEdge R src m prior s f later st c out := by
+  have edge1 : W.At later st c out := by
     rw [is]
-    exact onEdge_after edge.onEdge taken
+    exact edge.after h.toEdgeTyping (place_rowFree found) taken
   have placed1 : NamesPlaced rd.names f.readAct st c out := by
     rw [is]
     exact placed.after taken ((Formed.walks_rootless rd fuel).place _ _ _ found)
   obtain ⟨x, scope⟩ := direct_root found direct root
-  have own := edge1.named h.accepts h.reads h.laws given.fn_ listed scope
+  have own := edge1.named h.toEdgeTyping listed scope
   obtain ⟨ver, at_ver⟩ := Option.isSome_iff_exists.1 (use.1 direct r root)
-  obtain ⟨base, type⟩ := Writes.version_typed (wellFormed_iff.1 (edge1.formed h.accepts h.reads h.laws).1) at_ver
+  obtain ⟨base, type⟩ := Writes.version_typed (wellFormed_iff.1 (edge1.formed h.toEdgeTyping).1) at_ver
   have place := placed1 v holds covers x r scope
   have typed := (own_version_typed covers own.1 at_ver place (ownedAt_get here)).2 base type
   have used := use.direct direct root
@@ -754,9 +753,9 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
     · rw [direct] at goes
       cases goes
   obtain ⟨_, walked⟩ := cut.walked.1
-  obtain ⟨_, _, selects⟩ := edge1.whole.own_selects given.cut.facts.toEdgeTyping listed walked cut.walked.2 found direct root at_ver type
+  obtain ⟨_, _, selects⟩ := edge1.own_selects h.toEdgeTyping listed walked cut.walked.2 found direct root at_ver type
   have selects : StepsSelected _ _ _ _ _ := ⟨_, selects⟩
-  have settled := own_holds given.cut settles found root edge is taken placed1 used own.1 holds covers offsets
+  have settled := own_holds given settles found root edge is taken placed1 used own.1 holds covers offsets
     (by rw [covers.2.1]; exact place) here at_ver type typed
   exact ⟨ver, base, {
     own := own.1
