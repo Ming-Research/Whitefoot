@@ -259,7 +259,7 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   holds { l with store := l.store.setRoot (.binding l.act r) (some h) } r qs
 
 #guard (asked partCase.found fun l r qs =>
-  let base : RunBase := ⟨Place.binding l.act (binderName "a" [0]), false⟩
+  let base : RunBase := (Place.binding l.act (binderName "a" [0])).run
   holdsInstead l r qs (.range base (partCase.places [3, 4])) &&
     !holdsInstead l r qs (.range base (partCase.places [2, 3]))) == some true
 

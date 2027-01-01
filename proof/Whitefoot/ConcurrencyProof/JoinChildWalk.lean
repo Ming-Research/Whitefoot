@@ -472,34 +472,33 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
-    have first : Adds (Src t.id r b0) x (x.afterRow t.id store evs) := by
-      unfold Machine.afterRow
+    generalize rowStamp c _ _ _ _ _ _ = stamp at stepped
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at stepped
+    have first : Adds (Src t.id r b0) x (x.afterStampedRow t.id store evs stamp) := by
+      rw [Machine.afterStampedRow_eq]
       refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
       intro k hk
-      obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-      cases re with
-      | access a w =>
-        have mem : a ∈ RowEvent.accesses evs := List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-        have good := rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a mem
-        rw [record.reach] at good
-        exact src_good good
-      | refBind r' ts base' =>
-        intro a h
-        cases h
+      intro a' e
+      subst e
+      obtain ⟨a, mem, rfl⟩ := stamp.mem.mp hk
+      have good := rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a mem
+      rw [record.reach] at good
+      exact .inl good
     have fOrigin : t.id <+: f.origin := by
       have h := origin
       simp only [Machine.originOf, found, Strand.origin, frames] at h
       exact h
-    have idle : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → Kept r t' := by
+    have idle : ∀ t', (x.afterStampedRow t.id store evs stamp).strand? t.id = some t' → Kept r t' := by
       intro t' found'
-      rw [ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _), found] at found'
+      rw [ChildWrites.strand?_of (ReplaySteps.stamped_strands _ _ _ _ _), found] at found'
       cases found'
       exact ⟨record.reach, record.member, fun q hq => by rw [hp] at hq; cases hq⟩
-    have freshRow : ∀ s, b0.obj? (s, ((x.afterRow t.id store evs).counts s).creations) = none := by
+    have freshRow : ∀ s, b0.obj? (s, ((x.afterStampedRow t.id store evs stamp).counts s).creations) = none := by
       intro s
-      rw [Machine.afterRow_counts]
+      rw [ReplaySteps.stamped_counts]
       exact fresh s
-    obtain ⟨control, kept⟩ := controlSourced (st := { t with steps := t.steps + 1 }) calm notEnd
+    obtain ⟨control, kept⟩ := controlSourced
+      (st := windowStrand { t with steps := t.steps + 1 } fs ctl boundary) calm notEnd
       fOrigin record.reach record.member hp freshRow idle stepped
     obtain ⟨es, tr, each⟩ := first.trans control
     have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr

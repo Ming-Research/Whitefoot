@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ArgumentWords
 public import Whitefoot.OwnProofs.CallCover
 public import Whitefoot.OwnProofs.ExitExclusive
@@ -853,6 +854,7 @@ private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Withi
           have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           have post := old.row h run res
           simp only [hfr, res] at hu
+          replace hu := h.plain run hfr hu
           obtain ⟨M, accs, eff, hMs, hMc, hMt, applyCtl⟩ : ∃ (M : Machine P)
               (accs : List Access) (eff : List Effect), M.strands = m.strands ∧
               (∀ o, M.counts o = m.counts o) ∧ M.store = t ∧

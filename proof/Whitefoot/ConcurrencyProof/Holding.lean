@@ -143,6 +143,16 @@ theorem rowWritesTo {r : StrandReach} {row : Row P} {a b : Store} {evs : List Ro
     exact fits _ (rowWrites h _ (List.mem_filterMap.mpr ⟨_, he, rfl⟩) w)
   | refBind => simp [RowEvent.toEvKind] at kx
 
+theorem stampedWritesTo {es : List RowEvent} {w : WindowStamp}
+    (h : ∀ k ∈ es.map RowEvent.toEvKind, WritesTo W k) :
+    ∀ k ∈ w.kinds es, WritesTo W k := by
+  intro k hk a eq writes
+  subst k
+  obtain ⟨x, mem, rfl⟩ := w.mem.mp hk
+  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp mem
+  cases e <;> cases eq
+  exact h _ (List.mem_map_of_mem he) x rfl writes
+
 theorem stillWritesTo {ks : List EvKind} (h : ∀ k ∈ ks, k.writes = false) :
     ∀ k ∈ ks, WritesTo W k := by
   intro k hk a ka w
@@ -390,11 +400,11 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
           fun good o d hq => rest good o d hq
         exact Log.drop (Log.emit (by rfl) _ _ (quiet (endQuiet _ _))) _
   row := by
-    intro a r code t evs ctl y h run own
+    intro a r code t evs ctl y stamp h run own
     obtain ⟨x, hs, rfl⟩ := own
     refine h.wrote (by rw [Machine.noteClaims_strands, Machine.emit_strands]) ?_
     rw [PlaceFrame.trace_note]
-    exact Wrote.emit { a with store := t } y _ (rowWritesTo run fun p al => .held hs al)
+    exact Wrote.emit { a with store := t } y _ (stampedWritesTo (rowWritesTo run fun p al => .held hs al))
   set := fun h _ _ owes _ _ _ _ _ => h.set fun _ o d hq => (owes o _ hq).elim
   emit := fun h _ still => h.wrote (Machine.emit_strands _ _ _)
     (Wrote.emit _ _ _ (stillWritesTo still))

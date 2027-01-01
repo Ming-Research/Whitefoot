@@ -53,8 +53,9 @@ theorem selected (r : Rules tc R) {A B : Type} {rel : A → B → Prop}
     | owned | ref => cases fit
     | range b es deps =>
       obtain ⟨m,flag⟩ := b
-      obtain ⟨rfl, _⟩ := fit
-      exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
+      cases flag with
+      | some => cases fit.1
+      | none => exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1
 
 theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :

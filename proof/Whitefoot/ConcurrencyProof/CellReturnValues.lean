@@ -63,14 +63,14 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
     (live : ∀ a name, q.root = .binding a name → a ∈ n.store.acts) :
     ReturnOrder st f results store ((f.dests.map st.reached).zip (results.map Held.owned)) n.store ∧
     Edits (Returned st f results) q.root store n.store := by
-  obtain ⟨next, effects, act, rfl⟩ := rowNextOf step look idle mode frames row
+  obtain ⟨stamp, windows, next, effects, act, rfl⟩ := rowNextOfWith step look idle mode frames row
   have apart : ∀ name, q.root ≠ .binding f.act name := by
     intro name eq
     exact ((ReplayEffects.ret_cons act rfl).2.2.2 f.act |>.mp (live _ _ eq)).2 rfl
-  let base := rowMachine m st.id store events
+  let base := m.afterStampedRow st.id store events stamp
   have drop : Edits (Returned st f results) q.root store
       ((base.emit st.id (activationEnd base f.act)).dropActivation f.act).store := by
-    rw [Machine.dropActivation_store, Machine.emit_store, show base.store = store from rowMachine_store _ _ _ _]
+    rw [Machine.dropActivation_store, Machine.emit_store, show base.store = store from stamped_store _ _ _ _ _]
     exact .same .refl (root?_drop_other _ _ apart)
   simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at act
   split at act <;> try contradiction
@@ -88,7 +88,7 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
   constructor
   · refine ⟨rfl, arity, ?_⟩
     have ordered := SerialMemberCalls.puts_writes _ done
-    rw [Machine.dropActivation_store, Machine.emit_store, rowMachine_store] at ordered
+    rw [Machine.dropActivation_store, Machine.emit_store, stamped_store] at ordered
     cases hd : f.dests with
     | nil => simp [hd] at ordered; exact ordered
     | cons => simp only [hd, List.isEmpty_cons, Bool.not_false, ↓reduceIte] at ordered; exact ordered

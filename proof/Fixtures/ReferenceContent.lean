@@ -15,7 +15,8 @@ namespace StateCounter.ReferenceContent
 open Kernel RelProbe StateProbe
 
 def slot (root : String) (i : Nat) : Place := (pl root).below [Layout.slots, i]
-def run (root : String) (is : List Nat) : Held := .range (pl root).run (is.map (slot root))
+def run (root : String) (is : List Nat) : Held :=
+  .range ((pl root).run.advance (is.headD 0)) (is.map (slot root))
 def runTy : T := T.ref (T.arr u64)
 def words : Owned := arrV [10, 11, 12, 13, 14, 15]
 def base : Cx := ({} : Cx).applyAll
@@ -52,6 +53,7 @@ def sliced : Cx := formed.perform (.slice "s" "s size" "r" .contiguous "one" "th
 def parent : List (String × Held) := [("r", run "xs" [2, 3, 4])]
 
 #guard holds sliced "s" (run "xs" [3, 4]) parent
+#guard refused sliced "s" (.range ((pl "xs").run.advance 1) [slot "xs" 3, slot "xs" 4]) parent
 -- The first elements of the parent, elements outside it, and a part of a
 -- parent that has no content itself.
 #guard refused sliced "s" (run "xs" [2, 3]) parent

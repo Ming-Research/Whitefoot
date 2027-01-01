@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.FrameMoves
 public import Whitefoot.OwnProofs.ExitTrace
 public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # The activations a step begins
@@ -196,6 +197,7 @@ theorem step_frames (reach : R.ReachedWith K m)
         have run : R.Running m s x f :=
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm room⟩, hend, found, owes, mode, callers, stack⟩
         simp only [stack, res] at raw
+        replace raw := reach.plain run stack raw
         have admitted := admitted_control reach.1 run res
         have within : ∀ {gs : List (Frame P)}, Within gs (f :: callers) → ∀ g ∈ gs, Had m g.act :=
           fun inside => Within.had (st := x) (by rw [stack]; exact inside) hx

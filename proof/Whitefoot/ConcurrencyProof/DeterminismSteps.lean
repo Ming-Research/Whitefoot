@@ -113,7 +113,8 @@ theorem Grown.push (h : Grown s byHost a m) (st : Strand P) :
 
 /-- The walk over a step with a machine compared to itself. -/
 theorem selfCongr (s : StrandId) (a : Machine P) :
-    Congr (P := P) s (fun m n => m = n ∧ Grown s false a n) (fun t u => t = u) (fun j k => j = k) where
+    Congr (P := P) s (fun m n => m = n ∧ Grown s false a n) (fun t u => t = u) (fun j k => j = k)
+      (fun ws vs => ws = vs) where
   stores := equalStores
   next h := congrArg (· + 1) h
   store h := congrArg Machine.store h.1
@@ -124,7 +125,7 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
     rw [h.1]
     cases n.strand? x with
     | none => exact .absent
-    | some st => exact .found st st.steps rfl
+    | some st => exact .found st st.steps st.windows rfl rfl
   busy h x o := congrArg (fun m : Machine P => m.strands.any fun y => y.id != x && y.holding.contains o) h.1
   ended h := congrArg Machine.ended h.1
   shared h := congrArg Machine.shared h.1
@@ -149,7 +150,7 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
   note {m n} h _ _ _ := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, { g with }⟩
-  push {m n} h st := by
+  push {m n} h st _ := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, g.push st⟩
   key {m n} h x := by
@@ -157,9 +158,9 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
     exact ⟨rfl, { g with }⟩
   set {m n} h {x y} hs hid := by
     obtain ⟨rfl, g⟩ := h
-    obtain ⟨k, rfl, rfl⟩ := hs
+    obtain ⟨_, _, rfl, rfl, rfl⟩ := hs
     exact ⟨rfl, g.set hid⟩
-  emit {m n} h ks := by
+  emit {m n} h ks _ := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, g.emit ks⟩
   emitEnds {m n} h acts := by
@@ -172,17 +173,23 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, g.commits es⟩
 
+theorem selfRows [Code C P] (s : StrandId) (a : Machine P) (c : C) :
+    Rows (P := P) s (fun m n => m = n ∧ Grown s false a n) (fun t u => t = u) (fun j k => j = k)
+      (fun ws vs => ws = vs) c c :=
+  exactRows (selfCongr s a) (fun h ks => ⟨congrArg (fun m : Machine P => m.emit s ks) h.1, h.2.emit ks⟩)
+    (fun h => congrArg Machine.windowMember h.1) (fun h => congrArg Machine.memberWindows h.1) c
+
 /-! ## A step of each source -/
 
 theorem grown_strandStep [Code C P] {c : C} {env : Env} {es : List Effect}
     (step : stepStrand c env m s = .next n es) : Grown s false m n := by
-  have h := (selfCongr s m).step ⟨rfl, .refl s false m⟩ c env rfl
+  have h := (selfCongr s m).step (selfRows s m c) ⟨rfl, .refl s false m⟩ env rfl
   rw [step] at h
   cases h with
   | next h => exact h.2
 
 theorem grown_by [Code C P] {c : C} {env : Env} (step : stepBy c env m s = some n) : Grown s false m n := by
-  rcases (selfCongr s m).by ⟨rfl, .refl s false m⟩ c env rfl with ⟨none, _⟩ | ⟨_, k, h, _, ok⟩
+  rcases (selfCongr s m).by (selfRows s m c) ⟨rfl, .refl s false m⟩ env rfl with ⟨none, _⟩ | ⟨_, k, h, _, ok⟩
   · rw [none] at step
     cases step
   · rw [ok] at step
@@ -198,7 +205,7 @@ theorem Grown.mark (h : Grown s false a m) : Grown s true a (m.markHost a.trace.
 
 theorem grown_produce {env : Env} (step : produceStep env m s = some n) : Grown s true m n := by
   rcases (selfCongr s m).production ⟨rfl, .refl s false m⟩ env with
-    ⟨none, _⟩ | ⟨_, k, st, _, md, h, _, found, _, ok⟩
+    ⟨none, _⟩ | ⟨_, k, st, _, _, md, h, _, found, _, ok⟩
   · rw [none] at step
     cases step
   · rw [ok] at step
@@ -290,10 +297,9 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
     have row : rowStep c env m { st with steps := st.steps + 1 } = .next n' es := by
       rw [← raw]
       simp only [stepStrand, live, found, active, room, owes, mode, Bool.false_eq_true, ↓reduceIte]
-    have row : applyControl env
-        ((({ m with store := store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs))
-        { st with steps := st.steps + 1 } f callers ctl (RowEvent.accesses evs)
+    have row : ∃ (stamp : WindowStamp) (windows : List (ActId × List WindowExtent)), applyControl env
+        (m.afterStampedRow st.id store evs stamp)
+        { st with steps := st.steps + 1, windows } f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n' es := by
       unfold rowStep at row
       split at row
@@ -306,7 +312,8 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
           cases exec.symm.trans e
         · rename_i e
           cases exec.symm.trans e
-          exact row
+          exact Machine.stamped row
+    obtain ⟨stamp, windows, row⟩ := row
     have more : ∀ eff rest : List Effect, es = eff ++ .host :: rest → m.hostDone < (commit n' es).hostDone := by
       intro eff rest e
       show m.hostDone < n'.hostDone + es.count .host
@@ -322,8 +329,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
           refine ⟨?_, st, f, [], _, [.ending], found, frames, none _, turn, more _ _ rfl⟩
           show (Machine.emit _ _ _).strands = _
           rw [Machine.emit_strands]
-          show (Machine.noteClaims _ _).strands = _
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+          exact ReplaySteps.stamped_strands _ _ _ _ _
         · rename_i no
           exact absurd (show (st.id.isEmpty && ([] : List (Frame P)).isEmpty) = true by rw [hid, hs]; rfl) no
     · simp only [applyControl] at row
@@ -333,8 +339,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
         refine ⟨?_, st, f, callers, _, [.host, .ending], found, frames, none _, turn, more _ _ rfl⟩
         show (Machine.emit _ _ _).strands = _
         rw [Machine.emit_strands]
-        show (Machine.noteClaims _ _).strands = _
-        rw [Machine.noteClaims_strands, Machine.emit_strands]
+        exact ReplaySteps.stamped_strands _ _ _ _ _
   · cases step
 
 /-- The place of the order of host effects that a step which ends the

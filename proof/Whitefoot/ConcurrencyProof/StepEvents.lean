@@ -49,6 +49,14 @@ theorem rows (evs : List RowEvent) : ∀ k ∈ evs.map RowEvent.toEvKind, Fits s
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
   cases e <;> trivial
 
+theorem stamped (w : WindowStamp) (evs : List RowEvent) : ∀ k ∈ w.kinds evs, Fits s x k := by
+  intro k hk
+  rcases List.mem_append.mp hk with row | last
+  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
+    cases e <;> trivial
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp last
+    trivial
+
 theorem binds (act : ActId) (args : List (String × Held)) : ∀ k ∈ bindEvents act args, Fits s x k := by
   intro k hk
   obtain ⟨_, _, h⟩ := List.mem_filterMap.mp hk
@@ -581,7 +589,8 @@ theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect}
       · split at ok
         · contradiction
         · next store evs ctl _ =>
-          exact controls (st := { x with steps := x.steps + 1 }) (((h.store store).emit _).claims _) rfl rfl ok
+          exact controls (st := windowStrand { x with steps := x.steps + 1 } _ ctl _)
+            (((h.store store).emit _ (Fits.stamped _ _)).claims _) rfl rfl ok
     · split at ok
       · contradiction
       · split at ok

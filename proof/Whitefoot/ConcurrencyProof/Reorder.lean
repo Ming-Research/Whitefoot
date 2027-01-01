@@ -62,6 +62,7 @@ theorem cleanupPremises_of (hRace : ChapterTwelveRaceFree) {Q : Type} {J : Judge
 namespace Reorder
 
 open ReorderItems ReorderTree ReorderPairs ReorderRuns ReorderOrders SerialOrder StrandTrace LateSteps StepCounts
+open ReorderEvents
 
 variable {Q : Type} {J : Judges Q} {T : CellDomain} {b m n u v m₁ m₂ : Machine P} {s : StrandId}
   {r : Strand P} {src : StepSource}
@@ -127,9 +128,9 @@ of the execution, `w₁` in the places of the orders and `w₂` as `m₂` has th
 theorem rearrangedOf {w w₁ w₂ : List Item} {late : List Event} (hp : CleanupPremises c env)
     (quiet : NoExhaustion env) (reach : Reaches c env (Machine.start c) m) (going : ¬ HostTerminated m)
     (cover : OrdersCover env m) (reach₂ : Reaches c env.unordered (Machine.start c) m₂) (like : Bare m₂ m)
-    (fits : ∀ i ∈ w, Fit i) (is : ∀ x, Relevant m x → m.trace.toList.filter (ordered x) = effects x w)
-    (is₁ : ∀ x, Relevant m x → (m₁.trace.toList ++ late).filter (ordered x) = effects x w₁)
-    (is₂ : ∀ x, Relevant m x → m₂.trace.toList.filter (ordered x) = effects x w₂)
+    (fits : ∀ i ∈ w, Fit i) (is : ∀ x, Relevant m x → orderedIn x m.trace.toList = effects x w)
+    (is₁ : ∀ x, Relevant m x → orderedIn x (m₁.trace.toList ++ late) = effects x w₁)
+    (is₂ : ∀ x, Relevant m x → orderedIn x m₂.trace.toList = effects x w₂)
     (swaps₁ : Swaps (fun i j : Item => Exchangeable m i.origin j.origin) w w₁)
     (swaps₂ : Swaps (fun i j : Item => i.label.MayExchange j.label ∧ Exchangeable m i.origin j.origin) w w₂)
     (serial : SerialReaches c env.unordered (Machine.start c) m₁)
@@ -142,7 +143,7 @@ theorem rearrangedOf {w w₁ w₂ : List Item} {late : List Event} (hp : Cleanup
     rw [ReorderOrders.splits hp reach going cover rel.1, reordered, order_readBack rel.1]
     refine Swaps.append ?_ _
     unfold origins
-    rw [is x rel, is₁ x rel]
+    rw [← orderedIn_origins, ← orderedIn_origins, is x rel, is₁ x rel]
     exact originsSwap swaps₁ fits rel.1
   have plain : ∀ x, x ≠ .inner → (∀ o, x ≠ .handleEnd o) → Relevant m x :=
     fun x hx no => ⟨hx, fun o eq => absurd eq (no o)⟩
@@ -165,17 +166,19 @@ theorem rearrangedOf {w w₁ w₂ : List Item} {late : List Event} (hp : Cleanup
       rw [(like.objects o ob shared).mp found] at found'
       cases found'
       exact shared
-    have mem : e ∈ m₂.trace.toList.filter (ordered (.handleEnd o)) :=
-      List.mem_filter.mpr ⟨he, by simp [ordered, kind]⟩
+    have mem : e ∈ orderedIn (.handleEnd o) m₂.trace.toList :=
+      List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, by simp [ordered, kind]⟩, clear_of_handleEnd kind⟩
     rw [is₂ _ rel] at mem
     obtain ⟨i, hi, hei⟩ := List.mem_flatMap.mp mem
-    have mem' : e ∈ m.trace.toList.filter (ordered (.handleEnd o)) := by
+    have mem' : e ∈ orderedIn (.handleEnd o) m.trace.toList := by
       rw [is _ rel]
       exact List.mem_flatMap.mpr ⟨i, swaps₂.mem i hi, hei⟩
-    exact ⟨e, (List.mem_filter.mp mem').1, rfl, rfl⟩
+    obtain ⟨e', he', _, same⟩ := mem_orderedIn mem'
+    exact ⟨e', he', EvKind.of_clear (k := e'.kind) (k' := e.kind) (congrArg Event.kind same) (by simp [kind]),
+      show e'.clear.origin = e.origin from congrArg (fun e : Event => e.origin) same⟩
   · have rel := plain .host (by simp) (by simp)
-    show Swaps _ (m.trace.toList.filter (ordered .host)) (m₂.trace.toList.filter (ordered .host))
-    rw [is _ rel, is₂ _ rel]
+    show Swaps _ (m.trace.toList.filter Event.host) (m₂.trace.toList.filter Event.host)
+    rw [← orderedIn_host, ← orderedIn_host, is _ rel, is₂ _ rel]
     exact hostsSwap swaps₂ fits
 
 /-- The items of an execution that has not ended, in the serial order: those
@@ -185,7 +188,7 @@ structure Arranged (c : C) (env : Env) (b : Machine P) (w sl tl : List Item) (k 
   second : Confluence.Path (itemStep c env) k tl n
   last : Machine.AlikeButCleanup b.drain n
   fits : ∀ i ∈ w, Fit i
-  follows : ∀ x, Relevant b x → b.trace.toList.filter (ordered x) = effects x w
+  follows : ∀ x, Relevant b x → orderedIn x b.trace.toList = effects x w
   swaps : Swaps (fun i j : Item => i.label.MayExchange j.label ∧ Exchangeable b i.origin j.origin) w (sl ++ tl)
   late : ∀ i ∈ tl, ReorderTree.Late b i.origin
   serial : Serial c env b sl tl k u
@@ -329,9 +332,9 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
       have hostsJ : hosts j.label = (stepEvents u f).countP (ordered .host) := by
         rw [labelJ, List.countP_eq_length_filter]
         rfl
-      have lateItems : late.filter (ordered .host) = effects .host tl := by
+      have lateItems : orderedIn .host late = effects .host tl := by
         have h := A.follows .host ⟨by simp, fun o eq => by cases eq⟩
-        rw [eq, List.filter_append] at h
+        rw [eq, orderedIn_append] at h
         exact List.append_cancel_left h
       have alone : ∀ i ∈ tl, hosts i.label = 0 ∨ hosts j.label = 0 := by
         intro i hi
@@ -339,9 +342,11 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
         · exact .inr zero
         · left
           have empty := (named .host (by simp) (by omega)).1
+          have empty : orderedIn .host late = [] := by rw [orderedIn, empty, List.map_nil]
           rw [lateItems] at empty
           have none := List.flatMap_eq_nil_iff.mp empty i hi
           show (i.label.events.filter Event.host).length = 0
+          rw [← orderedIn_host]
           exact congrArg List.length none
       obtain ⟨f₂, stepN⟩ := G.goOn R.second S.reach S.distinct S.alike R.last R.late
         (by rw [originJ]; exact notLate) alone stepK
@@ -357,7 +362,7 @@ theorem noStep {w sl tl : List Item} {k : Machine P} {late : List Event} (G : Gi
       have counts : ∀ x, (stepEvents m g).countP (ordered x) = (stepEvents u f).countP (ordered x) := by
         intro x
         have same : EventsAlike (stepEvents m g) (stepEvents u f) := label.1.2.1
-        rw [List.countP_eq_length_filter, List.countP_eq_length_filter, same.ordered x]
+        rw [← orderedIn_length, ← orderedIn_length, same.ordered x]
       have again := stepAt_named G.quiet countM stepG no fun x i hx less => by
         rw [counts x] at less
         obtain ⟨empty, names⟩ := named x hx (by omega)
@@ -381,7 +386,7 @@ theorem running (G : Given c env J T m) (reach : Reaches c env (Machine.start c)
   obtain ⟨v, A⟩ := Given.latePart G S.reach S.alike S.distinct R.second R.last R.late
     fun calm t owes => absurd owes (stillCalm S.reach (S.calm calm) t)
   obtain ⟨late, eq, origins'⟩ := lateEvents A.late S.reach (A.like.ended.symm.trans G.live)
-  have is : ∀ x, Relevant m x → v.trace.toList.filter (ordered x) = effects x (sl ++ tl) := by
+  have is : ∀ x, Relevant m x → orderedIn x v.trace.toList = effects x (sl ++ tl) := by
     intro x rel
     rw [A.follows x rel, S.follows x rel]
     exact List.flatMap_append.symm
@@ -522,20 +527,20 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
     cases h : m₁.ended with
     | none => exact absurd (end₁.symm.trans h) ended
     | some _ => rfl
-  have tail : ∀ x, effects x [y] = (stepEvents u m).filter (ordered x) := by
+  have tail : ∀ x, effects x [y] = orderedIn x (stepEvents u m) := by
     intro x
     simp only [effects, List.flatMap_cons, List.flatMap_nil, List.append_nil, labelY]
     rfl
   have relU : ∀ {x}, Relevant m x → Relevant u x := fun rel => rel.back G.reach (.step _ _ _ _ step (.refl _))
-  have isA : ∀ x, Relevant m x → a.trace.toList.filter (ordered x) = effects x sl := by
+  have isA : ∀ x, Relevant m x → orderedIn x a.trace.toList = effects x sl := by
     intro x rel
     rw [cleanupQuiet hp ex.clean S.reach live₀ (((relU rel).bare A.like).back ex.reach₁ pathV)]
     exact S.follows x (relU rel)
-  have same₁ : ∀ x, (stepEvents a m₁).filter (ordered x) = effects x [y] := by
+  have same₁ : ∀ x, orderedIn x (stepEvents a m₁) = effects x [y] := by
     intro x
     rw [← ex.events, ex.label.1.2.1.ordered x]
     simp only [effects, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  have same₂ : ∀ x, (stepEvents v m₂).filter (ordered x) = effects x [y] := by
+  have same₂ : ∀ x, orderedIn x (stepEvents v m₂) = effects x [y] := by
     intro x
     rw [← events₂, label₂.1.2.1.ordered x]
     simp only [effects, List.flatMap_cons, List.flatMap_nil, List.append_nil]
@@ -577,16 +582,16 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
       · rw [labelY]
         exact fit.hosts
   · intro x rel
-    rw [trace_step G.reach step, List.filter_append, R.follows x (relU rel), ← tail x]
+    rw [trace_step G.reach step, orderedIn_append, R.follows x (relU rel), ← tail x]
     exact List.flatMap_append.symm
   · intro x rel
     have after := A.follows x (relU rel)
-    rw [eq, List.filter_append] at after
-    rw [trace_step ex.reach₁ step₁, List.filter_append, List.filter_append, isA x rel, same₁ x,
+    rw [eq, orderedIn_append] at after
+    rw [trace_step ex.reach₁ step₁, orderedIn_append, orderedIn_append, isA x rel, same₁ x,
       List.append_cancel_left after]
     simp only [effects, List.flatMap_append, List.append_assoc]
   · intro x rel
-    rw [trace_step A.reach step₂, List.filter_append, A.follows x (relU rel), isA x rel, same₂ x]
+    rw [trace_step A.reach step₂, orderedIn_append, A.follows x (relU rel), isA x rel, same₂ x]
     simp only [effects, List.flatMap_append]
   · intro calm
     have calmV := A.calm fun st h => calm st (by rw [strands]; exact h)

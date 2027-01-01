@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.StampedRow
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitFacts
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.NodeAcceptance
@@ -74,6 +76,24 @@ theorem Machine.noteClaims_origins : ∀ (accs : List Access) (m : Machine P),
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
+
+theorem Machine.afterStampedRow_counts (m : Machine P) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (w : WindowStamp) (o : StrandId) :
+    (m.afterStampedRow s store evs w).counts o = m.counts o := by
+  rw [Machine.afterStampedRow_eq]
+  simp only [Machine.counts, Machine.noteClaims_origins, Machine.emit_origins]
+
+theorem Machine.afterStampedRow_store (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (w : WindowStamp) : (m.afterStampedRow s store evs w).store = store := by
+  simp only [Machine.afterStampedRow_eq, Machine.noteClaims_store, Machine.emit_store]
+
+theorem Machine.afterStampedRow_strands (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (w : WindowStamp) : (m.afterStampedRow s store evs w).strands = m.strands := by
+  simp only [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
+
+theorem Machine.afterStampedRow_record (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (w : WindowStamp) : (m.afterStampedRow s store evs w).record = m.record := by
+  simp only [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
 
 /-- The machine just after a row keeps what each origin has used. -/
 theorem Machine.afterRow_counts (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
@@ -248,28 +268,13 @@ theorem rowStep_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId
         f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m'' e ∧ m' = commit m'' e := by
-  have hid : st.id = s := strand?_id hfrom.2.2.1
-  unfold SeqRun.StepFrom at hfrom
-  obtain ⟨_, _, hs, hstep, _⟩ := hfrom
-  obtain ⟨m'', e, hss⟩ := stepBy_next hstep
-  have hm' : m' = commit m'' e := by
-    unfold stepBy at hstep
-    simp only [hss] at hstep
-    split at hstep
-    · exact (Option.some.inj hstep).symm
-    · cases hstep
-  obtain ⟨hend, ⟨st₀, hs₀, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-  have hst₀ : st₀ = st := Option.some.inj (hs₀.symm.trans hs)
-  rw [hst₀] at hcomp
-  rw [stepStrand_row hend hs hcomp hexh hp hm] at hss
-  unfold rowStep at hss
-  have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [hreach] at hss
-  unfold Realized.result at hres
-  simp only [hfr, hres] at hss
-  refine ⟨m'', e, ?_, hm'⟩
-  rw [← hid]
-  exact hss
+  obtain ⟨m'', e, applied, eq⟩ := hfrom.control hp hm hfr hres
+  have id : st.id = s := strand?_id hfrom.2.2.1
+  have same : ({ st with steps := st.steps + 1, frames := f :: callers } : Strand P) =
+      { st with steps := st.steps + 1 } := by rw [← hfr]
+  refine ⟨m'', e, ?_, eq⟩
+  rw [same, ← id]
+  exact applied
 
 /-- A strand that runs rows and owes no step has a frame, whose row is
 defined, wherever it steps. -/

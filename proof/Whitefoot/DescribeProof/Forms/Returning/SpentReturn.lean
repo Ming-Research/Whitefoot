@@ -145,7 +145,7 @@ theorem Here.spent_value (h : Here R src m prior s f strand fn s0 st0 inputs)
     have ran' := ran
     rw [holds] at ran'
     obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
-    exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl rfl silent
   · exact spent_expression premises free reach h.ready h.at_ h.reach_plain named (used z there) noExchange quiet
       closes holds ran
 

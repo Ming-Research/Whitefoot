@@ -51,6 +51,15 @@ theorem valid_in_place {callee : String} {targs : List String} {store : Store}
     refValid (m.emit s (own.map RowEvent.toEvKind)).trace r = true ↔
       refValid m.trace r = true ∧ (m.record = true → MovesSpare m.trace r own) := by
   have takes := HeldReferences.in_place_takes row
+  have immediate : ∀ a v, RowEvent.access a v ∈ own → a.deferred = [] := by
+    intro a v mem
+    obtain ⟨strand, _, _, _, _, _, _, _, _, _, _, _, _, walk⟩ := row
+    have ends : execRow strand.reach (.finish (.call f.point [] [] f.point) : Row SourcePt) store ([] ++ own) =
+        .ok store own (.call f.point [] [] f.point) := by
+      simp only [execRow, List.nil_append]
+    exact List.isEmpty_iff.mp (execRow_plain _
+      ((walk (fun _ => .finish (.call f.point [] [] f.point)) []).trans ends)
+      (fun _ no => by cases no) _ mem)
   unfold Machine.emit
   split
   · next record =>
@@ -79,7 +88,7 @@ theorem valid_in_place {callee : String} {targs : List String} {store : Store}
       have member : event (.access a) ∈ added :=
         List.mem_map.mpr ⟨.access a, List.mem_map.mpr ⟨_, mem, rfl⟩, rfl⟩
       have keep := (all _ member).1 (if a.updateTarget then .write a.place else .consume a.place)
-        (by simp [event, invEvOf, kind])
+        (by simp [event, invEvOf, kind, immediate a v mem])
       exact ⟨keep.1, keep.2.1⟩
     · rintro ⟨old, safe⟩
       obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
@@ -93,7 +102,7 @@ theorem valid_in_place {callee : String} {targs : List String} {store : Store}
       | write => exact absurd kind noWrite
       | consume =>
         have keep := safe record i ts base last a v mem kind
-        simp only [event, invEvOf, kind, Option.some.injEq] at hit
+        simp [event, invEvOf, kind, immediate a v mem] at hit
         subst ev
         refine ⟨keep.1, keep.2, ?_⟩
         cases flag : a.updateTarget <;> rfl

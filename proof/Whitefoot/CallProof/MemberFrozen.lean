@@ -109,7 +109,7 @@ theorem MemberEndpoint.frozen_source (end_ : MemberEndpoint c env J view (ms p))
   | idle h => rw [h o] at uses; cases uses
   | made | release | emptied => cases read
   | word _ mode _ _ | test _ mode _ _ _ _ => exact (quiet _ _ _ _ look mode).elim
-  | @row f _ _ _ _ acc _ _ ran split seen =>
+  | @row f _ _ _ _ acc _ _ _ ran split seen =>
     have sources := (rows.1 _ _ _ _ _ _ _ taken (List.mem_of_find?_eq_some look)
       ran.mode ran.owes ran.frames ran.row).2.2.1
     have both := sources.1 _ _ _ split

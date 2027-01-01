@@ -297,21 +297,9 @@ theorem row_event {x : Strand P} {f : Frame P} {fs : List (Frame P)} {store : St
     (pending : x.pending = []) (frames : x.frames = f :: fs)
     (row : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (i : Nat) (e : Event),
-      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access a := by
-  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  obtain ⟨m₂, eff, run, eq⟩ := ReplaySteps.rowNextOf step look pending mode frames row
-  have rel : FrameStep.Rel x.id u (ReplaySteps.rowMachine u x.id store evs) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl inv) row
-  have lookM : (ReplaySteps.rowMachine u x.id store evs).strand? x.id = some x :=
-    (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u x.id store evs) x.id).trans look
-  have originM : (ReplaySteps.rowMachine u x.id store evs).originOf x.id = f.origin := by
-    rw [ChildWrites.found_origin lookM]
-    unfold Strand.origin
-    rw [frames]
-  have grown := (FrameStep.frameWalk c env x.id).controls (FrameStep.Rel.refl rel.now) lookM frames run rfl
-    pending rfl originM rfl mode rfl (fun _ hall => own_execRow_finishes _ hall row) active rfl rfl
-    (fun _ => rfl) pending mode rfl
-  exact ReplayAccess.rowSeen inv.record (by rw [eq]; exact grown.trace)
+      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access ((rowStamp c u store x f fs ctl).access a) := by
+  exact ReplayAccess.rowSeen (FrameStep.inv_reaches reach (FrameStep.inv_start c))
+    step look active pending mode frames row
 
 end StarterPlaces
 end Kernel

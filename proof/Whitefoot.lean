@@ -55,6 +55,7 @@ public import Whitefoot.Execution
 public import Whitefoot.Heap
 public import Whitefoot.Objects
 public import Whitefoot.RowPrefix
+public import Whitefoot.StampedRow
 public import Whitefoot.Interpreter
 public import Whitefoot.Statements
 public import Whitefoot.HappensBefore
@@ -353,6 +354,7 @@ public import Whitefoot.Confluence
 public import Whitefoot.Rearrange
 public import Whitefoot.Alike
 public import Whitefoot.StepCongr
+public import Whitefoot.Unrecorded
 public import Whitefoot.Determinism
 public import Whitefoot.FairEnd
 public import Whitefoot.Walk
@@ -656,6 +658,7 @@ public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.ReplayEffects
 public import Whitefoot.ConcurrencyProof.ReplayControl
 public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayWindows
 public import Whitefoot.ConcurrencyProof.ReplayRows
 public import Whitefoot.ConcurrencyProof.ReplayKeep
 public import Whitefoot.ConcurrencyProof.ReplayTurn
@@ -1291,6 +1294,8 @@ public import Whitefoot.OwnProofs.SavedKeys
 public import Whitefoot.OwnProofs.CallSpares
 public import Whitefoot.OwnProofs.StepSharesReturns
 public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.RecordlessRows
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ReturnStep
 public import Whitefoot.OwnProofs.ReturnWrites
 public import Whitefoot.OwnProofs.WritesUnder
@@ -1312,6 +1317,7 @@ public import Whitefoot.OpLayout
 public import Whitefoot.OpFacts
 public import Whitefoot.OpRows
 public import Whitefoot.OpRowsFloat
+public import Whitefoot.WindowEvents
 public import Whitefoot.OpWindows
 public import Whitefoot.OpTable
 public import Whitefoot.OpMeaning
@@ -1425,6 +1431,7 @@ public import Whitefoot.CallProof.PermittedHandBack
 public import Whitefoot.CallProof.GivenNames
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallProof.WindowOrigins
 public import Whitefoot.CallProof.RowCovered
 public import Whitefoot.CallProof.MemberTrace
 public import Whitefoot.CallProof.WriteOccurrences

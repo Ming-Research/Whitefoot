@@ -64,7 +64,7 @@ theorem selected_count {memo : List (String × Option Held)} {b : Place} {ty : �
     show ((u.toNat - l.toNat : Nat) : Int) = u - l
     omega
   | some x =>
-    obtain ⟨es', _, l, u, _, lower, upper, least, order, most, rfl⟩ := run
+    obtain ⟨_, es', _, l, u, _, _, lower, upper, least, order, most, rfl⟩ := run
     refine ⟨l, u, lower, upper, ?_⟩
     have most : u ≤ (es'.length : Int) := most
     rw [List.length_take, List.length_drop]
@@ -305,8 +305,8 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   rotate_right
   · cases parent with
     | some x =>
-      obtain ⟨es', ks', _, _, held, _⟩ := run
-      exact (noRun (st.canon x) r es' ks' rfl held).elim
+      obtain ⟨parentBase, es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) parentBase es' ks' rfl held).elim
     | none =>
       rw [own]
       exact within rfl
@@ -314,8 +314,8 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     exact elements
   · cases parent with
     | some x =>
-      obtain ⟨es', ks', _, _, held, _⟩ := run
-      exact (noRun (st.canon x) r es' ks' rfl held).elim
+      obtain ⟨parentBase, es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) parentBase es' ks' rfl held).elim
     | none =>
       intro e inside
       obtain ⟨b', es', select, rfl, rfl⟩ : ∃ b' es', selectorPlaces tc a.store b base (contentIn (evalAll σ v st))
@@ -327,7 +327,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
           cases selects'
           exact ⟨_, _, picks, rfl, rfl⟩
         · cases selects'
-      obtain ⟨rfl, kind, _, _, _, _, _, _, rfl⟩ := interval_run laws cells select
+      obtain ⟨_, kind, _, _, _, _, _, _, rfl, rfl⟩ := interval_run laws cells select
       obtain ⟨j, _, rfl⟩ := List.mem_map.1 inside
       refine ⟨j, ?_⟩
       unfold RelSetting.slotPath
@@ -370,7 +370,7 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   obtain ⟨_, _, _, l, u, same, lower, upper, least, order, parts⟩ := runPartOf_parts laws cells selects
   cases same
   have count : Int.ofNat es.length = u - l := by
-    rcases parts with ⟨es', _, most, rfl⟩ | ⟨_, rfl⟩
+    rcases parts with ⟨_, es', _, _, most, rfl⟩ | ⟨_, _, rfl⟩
     · have most : u ≤ (es'.length : Int) := most
       rw [List.length_take, List.length_drop]
       show ((min (u.toNat - l.toNat) (es'.length - l.toNat) : Nat) : Int) = u - l
@@ -400,7 +400,7 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       unfold State.sliceTarget
       rw [atVer, Option.map_some]) _ one) rfl own (fits _ mode rfl) counted
   refine ⟨⟨rfl, nodes, sliced, fun single => ?_⟩, content, isVal⟩
-  rcases parts with ⟨es', whole, _⟩ | ⟨whole, spread⟩
+  rcases parts with ⟨_, es', whole, _⟩ | ⟨whole, _, spread⟩
   · exact absurd whole (single _ _ _)
   · obtain ⟨base, el, based, element, elements, holds⟩ := place _ _ whole
     refine ⟨⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩, fun t' one' => ?_⟩

@@ -346,7 +346,10 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
         have stack : t.frames = f :: fs := frames
         split at raw
         · cases raw
-        · rcases controlRecord (env := env.solo) (st := { t with steps := t.steps + 1 })
+        · rename_i store evs ctl row
+          let running := windowStrand { t with steps := t.steps + 1 } fs ctl
+            (windowBoundary c x.store store t f fs ctl)
+          rcases controlRecord (env := env.solo) (st := running)
             (fun _ _ => rfl) (ok.keep rfl rfl rfl rfl) stack raw with
             same | ⟨X, eq, id, rec⟩ | ⟨S, X, eq, id, rec⟩
           · rw [Machine.noteClaims_strands, Machine.emit_strands] at same

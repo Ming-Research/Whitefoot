@@ -443,7 +443,7 @@ theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises
       (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state).acts h.laws
         (Extend.wellFormed_iff.1 H.wellFormed) formed).own (spent.own x mem)
   · obtain ⟨pre, v, more, rfl, quiet⟩ := spent.spends x mem _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (h.runsAt free reach).source) rfl rfl rfl quiet
+    exact unselected_emit (ExitHistory.recording (h.runsAt free reach).source) rfl rfl rfl rfl quiet
 
 /-! ## The arguments -/
 

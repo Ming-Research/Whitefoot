@@ -268,7 +268,10 @@ theorem ending_split (step : stepAt c env m (.strand s) = some n) (look : m.stra
     have same := ran.row.symm.trans row
     injection same with _ _ same
     subst same
+    have plain : ctl.endsWindow = false := by cases ctl <;> first | rfl | cases ends
     dsimp only at raw
+    rw [rowStamp_plain c m store' _ f callers plain, windowStrand_plain _ callers _ plain,
+      WindowStamp.kinds_none] at raw
     have base := row_calm (m := m) (y := x.id) store' evs' (RowEvent.accesses evs')
     cases ctl with
     | close h d next =>

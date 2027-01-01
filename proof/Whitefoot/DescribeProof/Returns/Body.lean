@@ -250,7 +250,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               ((R.setting src).element storage).isSome = true → (R.setting src).slot storage c z = some n →
               (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
-              WaysKept.LengthChange (R.setting src) atEnd.trace i
+              WaysKept.LengthChange (R.setting src) atEnd.trace i (.binding k.act (entryName e.name)) e.held
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
     (within : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       PassedWithin (st.applyAll before) info v) :

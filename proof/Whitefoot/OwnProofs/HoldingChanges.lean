@@ -276,11 +276,11 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have admitted := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
                 ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
