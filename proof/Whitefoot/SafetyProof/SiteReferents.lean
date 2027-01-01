@@ -56,14 +56,14 @@ theorem site_good (reads : SiteReads src prm bound) (laws : StateLaws (siteState
 theorem edge_walks {T : List (SPt × Into (siteStateSetting src) SPt)}
     {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
     {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
-    (E : EnteredCode T N A f.name (soloCode prm src f ms)) (ordered : SymCode.Ordered (soloCode prm src f ms))
+    (E : EnteredCode T N A f.name (soloCode prm src f ms)) (listed : SoloTable.Listed (soloCode prm src f ms))
     {G : KnownReferents.Fixes} (inTable : ∀ t ∈ T, KnownReferents.IntoWalks G f.name t.2)
     (inNexts : ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ KnownReferents.Walks G x.2) {p q : SPt}
     {acts : List (Act (siteStateSetting src))} (inside : q ∈ (soloCode prm src f ms).order)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
       SymCode.nextInputs (soloCode prm src f ms) q) : p.fn = f.name ∧ KnownReferents.Walks G acts := by
   rcases List.mem_append.1 edge with edge | edge
-  · have kind := E.into ordered inside
+  · have kind := E.into (listed.known q inside)
     generalize SymCode.into (soloCode prm src f ms) q = i at edge kind
     cases kind with
     | same in_ =>
@@ -119,7 +119,7 @@ theorem edge_good (reads : SiteReads src prm bound) (laws : StateLaws (siteState
     (formed : st.actsFormed acts = true) {pre post : List (Act (siteStateSetting src))} (split_ : acts = pre ++ post) :
     WF (st.applyAll pre) ∧ KnownReferents.Good (siteFixes src prm f) (st.applyAll pre) := by
   obtain ⟨S, states, _, _, _, E, inTable, inNexts⟩ := site_good reads laws hf starts F
-  obtain ⟨fn, walks⟩ := edge_walks E F.ordered inTable inNexts inside edge
+  obtain ⟨fn, walks⟩ := edge_walks E F.listed inTable inNexts inside edge
   obtain ⟨wf, good⟩ := states p st (siteTable_some.2 ⟨judged, look⟩) fn
   exact walks.good laws S wf good formed pre post split_
 
@@ -136,7 +136,7 @@ theorem after_good (reads : SiteReads src prm bound) (laws : StateLaws (siteStat
   obtain ⟨S, states, _, _, _, E, inTable, _⟩ := site_good reads laws hf starts F
   have formed := F.each q inside judged
   have shaped := ((solo_named prm src f ms).into q).1
-  have kind := E.into F.ordered inside
+  have kind := E.into (F.listed.known q inside)
   rw [into] at formed shaped kind
   cases kind with
   | same in_ =>

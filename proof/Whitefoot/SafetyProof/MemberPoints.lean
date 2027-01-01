@@ -176,9 +176,9 @@ theorem PointFormed.mono {look : SPt → Option (SiteState src)} {D E : SPt → 
 
 /-- **Every point of an accepted member is judged**, with the points before it. -/
 theorem member_points {B : SPt → Prop} (ok : m.owesNothing prm src f (soloCode prm src f ms) = true)
-    (ordered : SymCode.Ordered (soloCode prm src f ms)) (launch : LaunchFormed prm src f ms m B) :
+    (launch : LaunchFormed prm src f ms m B) :
     PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) (fun p => B p ∨ m.holds f.name p = true) where
-  ordered := ordered
+  listed := solo_listed prm src f ms
   each := fun q inside judged => by
     rcases judged with old | mine
     · exact (launch.before q inside old).mono fun _ => .inl

@@ -219,19 +219,12 @@ private theorem into_some {p : SPt} {x : SPt × Into σ SPt} (found : c.table.fi
   rfl
 
 /-- What a point of the code takes is such an entry. -/
-theorem EnteredCode.into (h : EnteredCode T N A fn c) (ordered : SymCode.Ordered c) {p : SPt} (mem : p ∈ c.order) :
+theorem EnteredCode.into (h : EnteredCode T N A fn c) {p : SPt} (known : p ∈ c.table.map (·.1)) :
     Entered T fn (p, SymCode.into c p) := by
   cases found : c.table.find? (·.1 == p) with
   | none =>
-    have into : SymCode.into c p = .step p [] := by
-      change ((c.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _
-      rw [found]
-      rfl
-    obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
-    have before : p ∈ pre := ordered.2.1 pre p post eq p (by rw [into]; exact List.mem_singleton.2 rfl)
-    have unique : c.order.Nodup := ordered.1
-    rw [eq, List.nodup_append] at unique
-    exact absurd rfl (unique.2.2 p before p List.mem_cons_self)
+    obtain ⟨x, inside, same⟩ := List.mem_map.1 known
+    exact absurd (beq_iff_eq.2 same) (List.find?_eq_none.1 found x inside)
   | some x =>
     have at_ : x.1 = p := by simpa using List.find?_some found
     have each := h.each x (List.mem_of_find?_eq_some found)

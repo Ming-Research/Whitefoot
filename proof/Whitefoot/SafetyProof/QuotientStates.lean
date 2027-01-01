@@ -65,10 +65,11 @@ theorem call_published (laws : StateLaws (siteStateSetting src)) {before : List 
 /-- **The families of a site's states are as their rows publish them**, at every point judged. -/
 theorem states_published (laws : StateLaws (siteStateSetting src)) (named : NamedCode c) (F : PointsFormed c derive D)
     {p : SPt} {st : SiteState src} (h : siteTable c derive D p = some st) : Published st.facts := by
-  have all := order_induct F.ordered (P := fun p => ∀ st, siteTable c derive D p = some st → Published st.facts)
-    fun p mem ih st h => by
-      obtain ⟨d, look⟩ := siteTable_some.1 h
-      rw [SoloTable.at_point c derive F.ordered mem] at look
+  have all := stated_induct (c := c) (derive := derive) F.listed.once (P := fun p st => D p → Published st.facts)
+    fun p st look pre closed old d => by
+      have ih : ∀ q ∈ (SymCode.into c p).deps, ∀ s, siteTable c derive D q = some s → Published s.facts :=
+        fun q dep s hs => old q (closed p (.inl rfl) q dep) s (siteTable_some.1 hs).2 (siteTable_some.1 hs).1
+      obtain ⟨mem, look, _⟩ := SoloTable.stated_at c derive F.listed.once look
       have formed := F.each p mem d
       obtain ⟨shaped, makes⟩ := named.into p
       have given : ∀ q s, q ∈ (SymCode.into c p).deps → D q → (siteStatesOf c derive).lookup q = some s →
@@ -78,7 +79,7 @@ theorem states_published (laws : StateLaws (siteStateSetting src)) (named : Name
       generalize SymCode.into c p = into at formed shaped makes given look
       unfold siteTransfer at look
       obtain ⟨t, ruled, rfl⟩ := Option.map_eq_some_iff.1 look
-      clear look h
+      clear look
       refine published_measures ?_
       unfold siteTransferRule at ruled
       dsimp only at ruled
@@ -126,7 +127,7 @@ theorem states_published (laws : StateLaws (siteStateSetting src)) (named : Name
         have asked := (formed.2 fs sts at_ arms).1
         rw [empty] at asked
         simp [joinFormed] at asked
-  exact all p (stated_ordered (siteTable_some.1 h).2) st h
+  exact all p st (siteTable_some.1 h).2 (siteTable_some.1 h).1
 
 #print axioms edge_published
 #print axioms states_published
