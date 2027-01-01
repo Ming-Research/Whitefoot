@@ -42,7 +42,9 @@ theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : E
       accepts.contexts formed (sitesFollow_of_formed formed) texts once
     have good : (R.code src).Good f.point :=
       (SourceStops.settled settle reach strand mem).1 f head
-    rcases MemberStacks.call_row accepts.contexts texts once good role row.row with
+    rcases MemberStacks.call_row (c := R.code src) (ty := R.typing src)
+        (pt := f.point) (act := f.act) (ctl := .scopeExit names rel next)
+        accepts.contexts texts once good role row.row with
       ret | ⟨_, _, _, call, _⟩
     · cases ret
     · cases call
