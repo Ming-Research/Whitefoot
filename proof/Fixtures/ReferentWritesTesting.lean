@@ -11,7 +11,7 @@ example : EndedStayEnded := endedStayEnded
 -- The conditional provider cannot discharge the open universal claim.
 example : RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
     ReferencesSelect → ReferentsTyped → EveryDescribed fun R src env start m prior =>
-      R.NoLengthReferences src → R.NoEntrySelections src → ThroughWritesFilled R src env start m prior :=
+      R.NoLengthReferences src → ThroughWritesFilled R src env start m prior :=
   writtenReferentsThere_of
 
 example (provider : WrittenReferentsThere) : WrittenReferentsThere := by

@@ -15,7 +15,7 @@ namespace LoopEntryCuts
 open Kernel Kernel.ReferentVersions
 
 example : EveryRun fun R src s id fn _ known used history =>
-    R.NoLengthReferences src → R.NoEntrySelections src →
+    R.NoLengthReferences src →
     LoopEntryPassed R src s id fn known used history :=
   loopsPassTheirEntry_of
 

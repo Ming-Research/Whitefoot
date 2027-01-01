@@ -18,12 +18,12 @@ example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgra
     (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
     (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (lengths : R.NoLengthReferences src) (entries : R.NoEntrySelections src)
+    (lengths : R.NoLengthReferences src)
     (so : DescribedSoFar (R := R) src env start received m prior) :
     ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior ∧
       TargetVersionsThere R src env start m prior :=
-  have both := source_versions covered roots ways selects refs h free lengths entries so
-  ⟨both.1, both.2.1, source_targets covered roots ways selects refs h free lengths entries so⟩
+  have both := source_versions covered roots ways selects refs h free lengths so
+  ⟨both.1, both.2.1, source_targets covered roots ways selects refs h free lengths so⟩
 
 #print axioms source_cuts
 #print axioms source_versions

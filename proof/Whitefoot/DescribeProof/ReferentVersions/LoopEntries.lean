@@ -15,13 +15,13 @@ open DescribeProof DescribeProof.FormalsApart
 
 theorem loopsPassTheirEntry_of :
     EveryRun fun R src s id fn _ known used history =>
-      R.NoLengthReferences src → R.NoEntrySelections src →
+      R.NoLengthReferences src →
       LoopEntryPassed R src s id fn known used history := by
   intro covered formed roots ways selects refs R w permits src env start received h free m prior so
-    s id g hg body row lengths entries
+    s id g hg body row lengths
   have filled := fun n later proof =>
     writtenReferentsThere_of covered formed roots ways selects refs R w permits src env start received
-      h free n later proof lengths entries
+      h free n later proof lengths
   have kept := endedStayEnded covered formed roots ways selects refs R w permits src env start received
     h free m prior so s id g hg body row
   refine LoopBack.passed ?_ h.accepts h.reads h.laws

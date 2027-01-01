@@ -56,7 +56,7 @@ theorem through_filled {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
 /-- Fresh keys supplied to the write cannot change the contents already
 read by the prefix. Recover coverage before applying the prefix theorem. -/
 theorem prefix_filled {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
-    (accepts : R.Accepts src) (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (accepts : R.Accepts src) (plain : R.NoLengthReferences src)
     {p : SPt} {S : State (R.setting src)} {a b : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop} {pre post : List (Act (R.setting src))}
     {ref ver : String} {path : SPath} {wk : WriteKind}
@@ -97,15 +97,13 @@ open StateProof DescribeProof DescribeProof.HeldReferences
 
 /-- Every prefix starts with live, typed references. A returned start
 has a witness for the continuation, independent of the prefix and its
-output valuation. Excluding length borrows and entry selections is required by the point and
-prefix theorems of #2161. -/
+output valuation. The ordinary point and prefix proofs exclude length borrows. -/
 theorem writtenReferentsThere_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect)
     (refs : ReferentsTyped) :
     EveryDescribed fun R src env start m prior =>
-      R.NoLengthReferences src → R.NoEntrySelections src → ThroughWritesFilled R src env start m prior := by
-  intro R w permits src env start received h free m prior so lengths entries
-  have plain := And.intro lengths entries
+      R.NoLengthReferences src → ThroughWritesFilled R src env start m prior := by
+  intro R w permits src env start received h free m prior so plain
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts

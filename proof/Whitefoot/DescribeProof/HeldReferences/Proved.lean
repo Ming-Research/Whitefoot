@@ -12,7 +12,7 @@ public import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
 One induction over a run gives what holds at a point (`WithNumbers.standing_points`), and the
 acts of an edge keep it up to any of them (`WithNumbers.prefix_points`). `ReferencesSelectSources`
 takes it without the types of the values. `ReferentsTyped` takes it with them. Each is
-proved for transfers without entry selection, given the table comparison at waits.
+proved given the table comparison at waits.
 -/
 
 @[expose] public section
