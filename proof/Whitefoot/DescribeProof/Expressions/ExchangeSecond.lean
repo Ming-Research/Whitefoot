@@ -291,7 +291,7 @@ theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (h : DescribePremises
     address
   change ((c.T.rootVer t.root).bind (contentValue (evalAll (R.setting src) c.v c.T))).any (·.partAt []) = true at part
   rw [version] at part
-  obtain rfl : V = u.y := Option.some.inj ((show V.at? [] = some V by cases V <;> rfl).symm.trans at_)
+  obtain rfl : V = u.y := Option.some.inj ((show V.at? [] = some V by simp [Owned.at?]).symm.trans at_)
   exact part
 
 theorem ExchangePrefix.address (c : ExchangePrefix u)
