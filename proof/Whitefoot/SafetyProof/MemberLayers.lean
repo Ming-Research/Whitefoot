@@ -341,21 +341,15 @@ theorem entryPosition (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (
     rw [stmtAt, List.getElem?_eq_getElem lt]
   exact ⟨_, List.mem_filterMap.mpr ⟨[j], mem_bodyPositions found, by rw [found]; rfl⟩⟩
 
-private theorem entryPart {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
-    (src : Source) (fn : SourceFn) (settled : List (SPt × HeaderInfo))
-    {sig : EntrySig σ} (entry : sp.entry fn = some sig) :
-    let rows := (buildFn prm sp src fn settled).table
+private theorem entryInside {σ : StateSetting} (sp : SourceStateParams σ)
+    (fn : SourceFn) (sig : EntrySig σ) (rows : List (SPt × Into σ SPt)) :
+    let first : SPt := { fn := fn.name, pos := [], tag := "entry" }
     let a := entryChain (σ := σ) (sp.localInvariant fn) fn
+    (∀ x ∈ ((first, Into.entry sig) :: a.1) ++
+      [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)], x ∈ rows) →
     ∀ x ∈ a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)],
       x ∈ rows ∧ ∀ d ∈ x.2.deps, d ∈ rows.map (·.1) := by
-  intro rows a
-  let first : SPt := { fn := fn.name, pos := [], tag := "entry" }
-  have part : ∀ x ∈ ((first, Into.entry sig) :: a.1) ++
-      [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)], x ∈ rows := by
-    intro x mem
-    unfold rows
-    rw [buildFn_table prm sp src fn settled entry]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ mem)))
+  intro first a part
   have initial : first ∈ rows.map (·.1) := List.mem_map.mpr
     ⟨(first, .entry sig), part _ (List.mem_append_left _ List.mem_cons_self), rfl⟩
   obtain ⟨new, eq, _, _, _, fed⟩ :=
@@ -374,6 +368,23 @@ private theorem entryPart {σ : StateSetting} (prm : RowParams) (sp : SourceStat
     have key : d = a.2.1.1 := List.mem_singleton.mp dep
     rw [key]
     exact last
+
+private theorem entryPart {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (fn : SourceFn) (settled : List (SPt × HeaderInfo))
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) :
+    let rows := (buildFn prm sp src fn settled).table
+    let a := entryChain (σ := σ) (sp.localInvariant fn) fn
+    ∀ x ∈ a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)],
+      x ∈ rows ∧ ∀ d ∈ x.2.deps, d ∈ rows.map (·.1) := by
+  intro rows a
+  let first : SPt := { fn := fn.name, pos := [], tag := "entry" }
+  have part : ∀ x ∈ ((first, Into.entry sig) :: a.1) ++
+      [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)], x ∈ rows := by
+    intro x mem
+    unfold rows
+    rw [buildFn_table prm sp src fn settled entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ mem)))
+  exact entryInside sp fn sig rows part
 
 /-- Discharge the dependency test for every passed entry invariant and
 the step into the first machine point in the actual two tables. -/
@@ -416,6 +427,75 @@ theorem entryTable {R : Reader} {src : SourceProgram} (read : R.Reads src)
   refine List.mem_flatMap.mpr ⟨fn, listed, ?_⟩
   rw [built, ← pair.1]
   exact (entryPart (R.params src) (R.stateParams src) (R.source src) fn other entry (q, i) row).1
+
+/-- Only the live edge, loop and join rows remain to compare. -/
+theorem bodyOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let c := siteSym prm source fn
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
+      c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      (∀ e ∈ liveEdges prm sp source fn, SPt.of e.dst ∈ core.map (·.1)) ∧
+      ∀ x ∈ fnPointsOnEdges prm sp source fn ++
+        ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp source fn).map (·.1),
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c := by
+  intro prm source sp c compareRows
+  obtain ⟨sig, entry, _⟩ := sites.entry fn listed
+  have found : sp.entry fn = some sig := entry
+  obtain ⟨settled, built, _⟩ := settledFn_built prm sp source (stepBound fn) fn
+  change c.table = (buildFn prm sp source fn settled).table at built
+  have keys : (c.table.map (·.1)).Nodup := by
+    rw [built]
+    exact (fn_nodup prm sp source fn settled found).1
+  let a := entryChain (σ := siteStateSetting source) (sp.localInvariant fn) fn
+  let first : SPt := { fn := fn.name, pos := [], tag := "entry" }
+  let starts := ((first, Into.entry sig) :: a.1) ++
+    [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)]
+  let body := fnPointsOnEdges prm sp source fn ++
+    ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+    (fnJoined prm sp source fn).map (·.1)
+  let core := starts ++ body
+  have table : c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) := by
+    rw [built, buildFn_table prm sp source fn settled found]
+    unfold core starts body a first
+    simp only [List.append_assoc]
+  obtain ⟨destinations, deps⟩ := compareRows settled core built table
+  have included : ∀ x ∈ starts, x ∈ core := fun _ mem => List.mem_append_left _ mem
+  have initial : SPt.of (entryOf fn) ∈ core.map (·.1) :=
+    List.mem_map.mpr ⟨(_, Into.step a.2.1.1 a.2.1.2),
+      included _ (List.mem_append_right _ List.mem_cons_self), rfl⟩
+  apply orderWithExits accepts read c core (exitEdges prm sp source fn) table keys rfl
+  · intro e he
+    have reached : e.src ∈ reachable (entryOf fn) (fnEdges prm sp source fn).2 :=
+      List.contains_iff_mem.mp (List.mem_filter.mp he).2
+    rcases reachable_from _ _ _ e.src reached with atEntry | ⟨y, hy, mem⟩
+    · rw [List.mem_singleton.mp atEntry]
+      exact initial
+    · obtain ⟨edge, used, same⟩ := List.mem_map.mp mem
+      have live : edge ∈ liveEdges prm sp source fn :=
+        List.mem_filter.mpr ⟨used, List.contains_iff_mem.mpr (by
+          have eq : edge.src = y := congrArg Prod.fst same
+          exact eq.symm ▸ hy)⟩
+      have dst : edge.dst = e.src := congrArg Prod.snd same
+      rw [← dst]
+      exact destinations edge live
+  · intro x mem
+    rcases List.mem_append.mp mem with head | later
+    · rcases List.mem_cons.mp head with rfl | rest
+      · simp [Into.deps]
+      · intro d dep
+        exact ⟨(entryInside sp fn sig core included x rest).2 d dep,
+          ((entryTable read sites listed x rest).2 d dep).2⟩
+    · exact deps x later
+
+#print axioms bodyOrder
 
 #print axioms entryTable
 
