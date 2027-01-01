@@ -445,7 +445,7 @@ private def partStatements : List (String × String) :=
       "if open(k: move q.left) { let y = 1_u64; } } else { let r = move p; } return unit; }"),
    ("a propagation in a branch", "struct Mix { left: Result<Shared<u64>, u64>; right: Shared<u64>; } " ++
       "fn f(p: Mix, a: u64) -> result: Result<u64, u64> pure { if a < 1_u64 { let q = move p; " ++
-      "let w = propagate move q.left; } else { let r = move p; } return Result::Ok(value: a); }"),
+      "let w = propagate move q.left; } else { let r = move p; } return Ok<u64, u64>(value: a); }"),
    ("a match", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
       "fn f(p: Mix) -> result: unit pure { match move p.left { None() => { } Some(v: w) => { let y = 1_u64; } } return unit; }"),
    ("a match in a branch", "enum Opt { None(); Some(v: Shared<u64>); } struct Mix { left: Opt; right: Shared<u64>; } " ++
