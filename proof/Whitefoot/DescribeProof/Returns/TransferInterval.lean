@@ -295,14 +295,6 @@ private theorem prefix_keeps_head {P : Type} {r : StrandReach} {initial now : St
       exact prev
     exact prev.trans (RowKept.Edit.head (.inr ⟨_, put⟩) (quiet a (by simp) (by simp [Access.writes, writes])))
 
-private theorem same_word {s now : Store} {q : Place} {k : Nat}
-    (h : RowKept.SameHead (s.get? (q.below [k])) (now.get? (q.below [k]))) :
-    wordAt s q k = wordAt now q k := by
-  unfold wordAt
-  generalize s.get? (q.below [k]) = a at h ⊢
-  generalize now.get? (q.below [k]) = b at h ⊢
-  cases h <;> rfl
-
 /-- At a first write on a path the ancestors retain their heads,
 even when a sibling has already changed. -/
 private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row : Row P}
@@ -353,6 +345,28 @@ structure PrefixLayout {T : Type} (tc : TypeCells T) (s now : Store) (evs : List
       CrossedSlots (tc.subscript t) evs i q s now
   segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
     ∃ u, s.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n
+
+/-- At a selected storage the type determines the physical subscript.
+The first-write condition rules out replacement of that storage in the
+prefix, including by a write above it. -/
+theorem PrefixLayout.of_row {C P Ty T : Type} [Code C P] [DecidableEq Ty]
+    {tc : TypeCells T} {q target : Place} {step : StepR T} {now : Store}
+    {idx start finish : Nat} {ms : Nat → Machine P} (d : RowInput C P Ty)
+    (first : FirstRowWrite ms start finish d.events idx target) (above : q.covers target = true)
+    (bound : idx ≤ (RowEvent.accesses d.events).length) (atEnd : d.snapshot idx = some now)
+    (typed : ∀ t, step.baseTy? = some t →
+      ∃ u, RowEdit.storageAt d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) q = some u ∧
+        d.R.tc.subscript u = tc.subscript t)
+    (segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
+      ∃ u, d.m.store.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n) :
+    PrefixLayout tc d.m.store now d.events idx q step := by
+  refine ⟨?_, segments⟩
+  intro t base n _ _ written
+  obtain ⟨u, storage, same⟩ := typed t base
+  rw [← same]
+  refine CrossedSlots.prefix d (EarlierWrite.no_begin d written) storage ?_ bound atEnd
+  rintro p ⟨k, lt, a, at_, wr, rfl⟩ over
+  exact first.2 ⟨k, lt, a, at_, wr, ov_covers_trans over above⟩
 
 private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     {prog : Prog T K} {r : Realization T P} {M : Machine P} {fr : Frame P} {now : Store}

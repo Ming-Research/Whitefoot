@@ -17,6 +17,24 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
+/-- The consumed slot identifies the exact storage type at the take boundary. -/
+theorem take_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
+    RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window = some k.windowTy := by
+  obtain ⟨_, _, _, slot, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
+  rw [k.takeStore, k.takeRefs] at slot
+  unfold RowEdit.fresh at slot
+  rw [resolve_final_step _ _ _ _ _ p (.part k.windowTy .last) (by simp)] at slot
+  obtain ⟨z, hz', slot⟩ := Option.bind_eq_some_iff.mp slot
+  have fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some z := hz'
+  have same := Option.some.inj ((RowEdit.fresh_resolves fresh).symm.trans k.resolves)
+  subst z
+  simp only [RowEdit.freshStep] at slot
+  split at slot
+  · rename_i fits
+    exact beq_iff_eq.mp fits
+  · contradiction
+
 /-- The length read of an end take resolves the operand to the window, which
 is a storage at the event's boundary, as the consumption of its last slot
 asks. -/
@@ -34,19 +52,7 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
       (boundSoFar d.f.act prior) p = some z := hz
   have same := Option.some.inj ((RowEdit.fresh_resolves first).symm.trans k.resolves)
   subst z
-  refine ⟨first, k.windowTy, ?_⟩
-  obtain ⟨_, _, _, slot, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
-  rw [k.takeStore, k.takeRefs] at slot
-  unfold RowEdit.fresh at slot
-  rw [resolve_final_step _ _ _ _ _ p (.part k.windowTy .last) (by simp)] at slot
-  obtain ⟨z, hz', slot⟩ := Option.bind_eq_some_iff.mp slot
-  have same : Sel.one k.window = z := Option.some.inj (hz.symm.trans hz')
-  subst z
-  simp only [RowEdit.freshStep] at slot
-  split at slot
-  · rename_i fits
-    exact beq_iff_eq.mp fits
-  · contradiction
+  exact ⟨first, k.windowTy, take_storage k⟩
 
 private theorem entry_witness
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G

@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.DescribeProof.WaysKept.Words
 public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.WordPlaces
 
 /-! # Slots crossed before an access of the returning row -/
 
@@ -156,27 +157,109 @@ private theorem pop_descriptor {d : RowRun C P Ty} {pre : List (Ev Ty)} {op : RP
       cases hh : wordAt s k.window Layout.head <;> cases hc : wordAt s k.window Layout.cap <;>
         rw [hh, hc] at h <;> cases h <;> rfl
 
-/-- Recover the indexed end take from the write itself. The typing
-witness belongs to the store immediately before that access. -/
-theorem EarlierWrite.take (d : RowInput C P Ty) {n : Nat}
-    (write : EarlierWrite d.events i (q.below [n])) (word : n ≠ Layout.slots)
-    (typed : ∀ x : RowAccess d.toRowRun, (RowEvent.accesses x.prior).length < i →
-      x.access.kind ≠ .read → x.access.place = q.below [n] →
-      ∃ t, RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t) :
-    n = Layout.len ∧ ∃ pre op dest before prior, ∃ k : d.toRowRun.TakeAccesses pre op dest before prior,
-      q = k.window ∧ k.start + 4 < i ∧
-      CrossedSlots (d.R.tc.subscript k.windowTy) d.events i k.window before k.shorten.after := by
-  obtain ⟨j, earlier, a, at_, writes, place⟩ := write
+theorem same_word {s now : Store} {q : Place} {k : Nat}
+    (h : RowKept.SameHead (s.get? (q.below [k])) (now.get? (q.below [k]))) :
+    wordAt s q k = wordAt now q k := by
+  unfold wordAt
+  generalize s.get? (q.below [k]) = a at h ⊢
+  generalize now.get? (q.below [k]) = b at h ⊢
+  cases h <;> rfl
+
+/-- An edit that changes the descriptor without replacing the storage
+must be a write to one of the three words. -/
+private theorem changed_word {d : RowRun C P Ty} (x : RowAccess d)
+    (off : x.access.writes = true → x.access.place.covers q ≠ true)
+    (changed : descriptor x.before q ≠ descriptor x.after q) :
+    x.access.kind ≠ .read ∧ ∃ n, n ≠ Layout.slots ∧ x.access.place = q.below [n] := by
+  rcases x.advance.storeEffect with ⟨same, _⟩ | ⟨_, put, nr, _⟩
+  · exact (changed (by rw [same])).elim
+  refine ⟨nr, ?_⟩
+  apply Classical.byContradiction
+  intro miss
+  have word (n : Nat) (ne : n ≠ Layout.slots) : wordAt x.before q n = wordAt x.after q n := by
+    refine same_word (RowKept.Edit.head (.inr ⟨_, put⟩) ?_)
+    intro h
+    rcases cover_one h with above | eq
+    · exact off (by simp [Access.writes, nr]) above
+    · exact miss ⟨n, ne, eq⟩
+  apply changed
+  unfold descriptor
+  rw [word Layout.len (by decide), word Layout.head (by decide), word Layout.cap (by decide)]
+
+/-- An atomic begin only writes whole bindings. A descriptor write
+therefore lets us use the ordinary root-type preservation proof. -/
+theorem EarlierWrite.no_begin (d : RowInput C P Ty) {n : Nat}
+    (written : EarlierWrite d.events i (q.below [n])) : d.node.beginsAtomic = false := by
+  apply Bool.eq_false_iff.mpr
+  intro begins
+  obtain ⟨j, _, a, at_, writes, place⟩ := written
   obtain ⟨x, idx⟩ := d.toRowRun.access_at j (List.getElem?_eq_some_iff.mp at_).1
   have listed := x.traceAccess
   rw [idx] at listed
   obtain rfl := Option.some.inj (at_.symm.trans listed)
   have nr : x.access.kind ≠ .read := by simpa [Access.writes] using writes
-  obtain ⟨_, storage⟩ := typed x (by rw [idx]; exact earlier) nr place
-  obtain ⟨len, pre, op, dest, before, prior, k, eq, pos, ⟨post, events⟩, start, atLen⟩ :=
-    WaysKept.word_take d x nr storage word place
-  have lt : k.start + 4 < i := by omega
-  obtain ⟨_, _, _, input, output⟩ := pop_descriptor k (pop_length k events start atLen)
-  exact ⟨len, pre, op, dest, before, prior, k, eq, lt, CrossedSlots.take k lt input output⟩
+  obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
+  cases e with
+  | atomicBegin name p guard =>
+    obtain ⟨_, _, whole, _⟩ := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x nr).1
+    have path := congrArg Place.path (place.symm.trans whole)
+    simp [Place.below, Place.binding] at path
+  | _ => simp at isBegin
+
+/-- Follow every descriptor edit through the prefix. A changed length
+goes back to the take's first read, so the old descriptor and subscript
+are those of the same operation as the indexed slot consumption. -/
+theorem CrossedSlots.prefix (d : RowInput C P Ty) {t : Ty}
+    (noBegin : d.node.beginsAtomic = false)
+    (typed : RowEdit.storageAt d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) q = some t)
+    (quiet : ∀ p, EarlierWrite d.events i p → p.covers q ≠ true)
+    (bound : i ≤ (RowEvent.accesses d.events).length) (atEnd : d.snapshot i = some now) :
+    CrossedSlots (d.R.tc.subscript t) d.events i q d.m.store now := by
+  have upto : ∀ j ≤ i, ∀ u, d.snapshot j = some u →
+      RowEdit.storageAt d.R.tc u (d.R.rootTy d.st.frames u) q = some t ∧
+      CrossedSlots (d.R.tc.subscript t) d.events i q d.m.store u := by
+    intro j
+    induction j using Nat.strongRecOn with
+    | _ j ih =>
+      intro le u here
+      cases j with
+      | zero =>
+        have entry : d.snapshot 0 = some d.m.store := rfl
+        obtain rfl := Option.some.inj (here.symm.trans entry)
+        exact ⟨typed, .same rfl⟩
+      | succ j =>
+        obtain ⟨x, idx⟩ := d.toRowRun.access_at j (Nat.le_trans le bound)
+        have before : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
+        have after := x.snapshot_after
+        rw [idx] at before after
+        obtain rfl := Option.some.inj (here.symm.trans after)
+        have off : x.access.writes = true → x.access.place.covers q ≠ true := fun wr =>
+          quiet _ ⟨(RowEvent.accesses x.prior).length, by omega, x.access, x.traceAccess, wr, rfl⟩
+        obtain ⟨storage, prev⟩ := ih j (Nat.lt_succ_self _) (by omega) x.before before
+        constructor
+        · rw [RowShares.access_types d noBegin x]
+          rcases x.advance.storeEffect with ⟨same, _⟩ | ⟨_, put, nr, _⟩
+          · rwa [same]
+          rw [RowEdit.storageAt_put (q := q) put (fun h => (off (by simp [Access.writes, nr]) h).elim)]
+          exact storage
+        by_cases same : descriptor x.before q = descriptor x.after q
+        · exact prev.trans (.same same)
+        obtain ⟨nr, n, word, place⟩ := changed_word x off same
+        obtain ⟨_, pre, op, dest, s, prior, k, eq, pos, ⟨post, events⟩, start, atLen⟩ :=
+          WaysKept.word_take d x nr storage word place
+        have atStart : d.snapshot (RowEvent.accesses k.len.prior).length = some k.len.before := k.len.path.storeBefore
+        rw [k.lenIndex, k.lenStore] at atStart
+        obtain ⟨base, earlier⟩ := ih k.start (by omega) (by omega) s atStart
+        have actual := RowPop.take_storage (d := d) k
+        rw [← eq] at actual
+        have ty := Option.some.inj (base.symm.trans actual)
+        have last := k.shorten.snapshot_after
+        rw [k.shortenIndex, ← pos, idx] at last
+        have ends := Option.some.inj (after.symm.trans last)
+        obtain ⟨_, _, _, input, output⟩ := pop_descriptor k (pop_length k events start atLen)
+        apply earlier.trans
+        rw [eq, ty, ends]
+        exact CrossedSlots.take k (by omega) input output
+  exact (upto i (Nat.le_refl _) now atEnd).2
 
 end Kernel.DescribeProof.Returns
