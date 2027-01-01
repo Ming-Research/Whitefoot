@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.MemberRowReading
 public import Whitefoot.ReadProgram.BinaryResult
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.ForwardReading
@@ -52,6 +53,16 @@ theorem releases (read : readParallel g program = .ok r) :
     rw [result] at read
     cases read
     exact callReleases result
+
+/-- The releases and assignment targets installed by the program reader
+follow a change of activation, including in a member's source view. -/
+theorem readerFollows (read : readParallel g program = .ok r) :
+    RowsAlong.ReaderFollows prm := by
+  obtain ⟨tc, installed⟩ := releases read
+  rw [installed]
+  exact RowsAlong.bodyReader_follows _ tc _
+
+#print axioms readerFollows
 
 theorem inventory (read : readParallel g program = .ok r) : L3.ProgramInventory r.input.inv := by
   change L3.ProgramInventory r.built.inv
