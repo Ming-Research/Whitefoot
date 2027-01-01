@@ -546,6 +546,29 @@ def captured (sel : Capture) (count : Int) : State (within { cells with pageSize
     !derived st (.rel (le (element 4) (lit 5)))
 #guard !derived (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
 
+/-- `let s = &xs.page(0); let t = &xs.page(1); set s^[0] = 3;` and, where
+`again`, `set t^[0] = 9;`, for the runs `first` and `second` of `xs`. Two pages,
+and two segments, have no element in common [OWN-7, REF-4]. -/
+def paired (first second : Capture × Int) (again : Bool) : State (within { cells with pageSize := fun _ => 4 }) :=
+  ((entered [("xs", .arr u64, false)] [.rel (eq (len (n "xs")) (lit 9))] { cells with pageSize := fun _ => 4 }).applyAll
+    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
+     .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",
+     .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
+     .through "rs" [.index "zero"] (.value "three") "xs1"]).applyAll
+    (if again then [.through "rt" [.index "zero"] (.value "nine") "xs2"] else [])
+def stays (first second : Capture × Int) : Bool :=
+  let held : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
+  derived (paired first second false) held && derived (paired first second true) held
+def turns (first second : Capture × Int) : Bool :=
+  let held : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
+  derived (paired first second false) held && (paired first second true).WellFormed && !derived (paired first second true) held
+#guard stays (.page "zero", 4) (.page "one", 4)
+#guard stays (.segment "zero", 4) (.segment "one", 4)
+#guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)
+#guard turns (.page "zero", 4) (.page "zero", 4)
+#guard turns (.all, 9) (.all, 9)
+#guard turns (.page "zero", 4) (.interval .contiguous "one" "three" none, 2)
+
 /-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
 head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/
 def rebound : State runs := (header runs (fun _ _ => true) ((entered [("xs", .arr u64, false), ("ys", .arr u64, false)]
@@ -736,19 +759,40 @@ def appended (ring : Bool) : State (twoWindows ring) := callContinuation (twoWin
 #guard [false, true].all fun ring => !derived (appended ring) (filled inner (len inner) 5)
 #guard [false, true].all fun ring => (appended ring).WellFormed && !derived (appended ring) (filled log (n "m") 7 [lt (n "a") (len log)])
 
-/-- `grow(w: &s, c: 40);`, which gives `s` storage of its own. Its row writes
-the whole of `s`, and says of the elements only that they are the same ones, of
-which the translation has nothing. -/
-def regrown : State (twoWindows false) := callContinuation (twoWindows false) (both false)
-  { callee := "grow", values := [("c", "forty")], refs := [("w", "rs")], result := "got", resultTy := u64, site := "call"
+/-- `grow(w: &s, c: 40);` or `grow_paged`, which gives `s.inner` more room. The
+effect row writes the whole of `s`, and OP-17's row for the operation says that
+each element and the length are the same. -/
+def regrow (callee : String) (st : State (twoWindows false)) : State (twoWindows false) := callContinuation (twoWindows false) st
+  { callee, values := [("c", "forty")], refs := [("w", "rs")], result := "got", resultTy := u64, site := "call"
     ctx := { params := [("w", T.ref T.pair), ("c", u64)], written := ["w"] }
     contract := { params := ["w", "c"], result := "result", requires := []
                   ensures := [{ route := none, body := .rel (eq (len (.field (deref "w") "inner"))
                     (.entry (len (.field (deref "w") "inner")))) }] } }
 #guard derived (both false) (filled inner (n "n") 5)
-#guard derived regrown (.rel (eq (len inner) (n "n")))
-#guard limit regrown (filled inner (n "n") 5)
-#guard !derived regrown (filled inner (n "n") 4)
+def growths : List String := ["grow", "grow_paged"]
+#guard growths.all fun f => derived (regrow f (both false)) (.rel (eq (len inner) (n "n")))
+#guard growths.all fun f => derived (regrow f (both false)) (filled inner (n "n") 5)
+#guard growths.all fun f => derived (regrow f (both false)) (filled log (n "m") 7)
+#guard growths.all fun f => !derived (regrow f (both false)) (filled inner (n "n") 4)
+/-- `s.inner` has room for `m`. -/
+def room : Stated := .rel (eq (.measure inner "cap") (n "m"))
+def roomy : State (twoWindows false) := (stateAtEntry (twoWindows false)
+    { fn := "f", ctx := {}, params := [("s", T.pair, false), ("n", u64, false), ("m", u64, false)]
+      contract := { params := ["s", "n", "m"], result := "result", ensures := [],
+                    requires := [.rel (eq (n "n") (len inner)), room, filled inner (len inner) 5] } }).applyAll
+  [.form "rs" "s" [] (T.ref T.pair) none, .lit "forty" (u 40) u64]
+-- The room of before is no fact of after, where the elements' values are.
+#guard derived roomy room
+#guard growths.all fun f => (regrow f roomy).WellFormed && !derived (regrow f roomy) room
+#guard growths.all fun f => derived (regrow f roomy) (filled inner (n "n") 5)
+-- A call with the same effect row that is no row of the operation table says
+-- nothing of the elements.
+#guard !derived (regrow "replace" (both false)) (filled inner (n "n") 5)
+/-- `set s.inner[m] = 40;` after the growth, which changes the element at `m` alone. -/
+def reset (f : String) : State (twoWindows false) := (regrow f (both false)).applyAll
+  [.read "vm" "m" [], .form "re" "s" [.field "inner", .index "vm"] (T.ref u64) none, .through "re" [] (.value "forty") "s9"]
+#guard growths.all fun f => derived (reset f) (filled inner (n "n") 5 [.cmp .ne (n "a") (n "m")])
+#guard growths.all fun f => (reset f).WellFormed && !derived (reset f) (filled inner (n "n") 5)
 
 end Grown
 

@@ -179,9 +179,15 @@ def pushed : State (windows false) := push "rr" before
 #guard derived pushed (is (len (n "rows")) 9)
 #guard derived pushed (is (len (row "j")) 4)
 #guard derived pushed (filled (row "j") (len (row "j")) 7)
--- The window's own elements are not kept (LEAN-L9/1205.md).
-#guard derived before (filled (row "i") (n "n") 5) && limit pushed (filled (row "i") (n "n") 5)
+-- The window's own elements stay, and nothing is said of the one placed last.
+#guard derived before (filled (row "i") (n "n") 5) && derived pushed (filled (row "i") (n "n") 5)
 #guard !derived pushed (filled (row "i") (len (row "i")) 5)
+#guard !derived pushed (filled (row "i") (n "n") 7)
+-- `take_back` removes the last element, so the others alone stay.
+def popped : State (windows false) := step before "take_back" "pop" [("w", "rr")] []
+  [eq (.add (len (deref "w")) (lit 1)) (.entry (len (deref "w")))]
+#guard popped.WellFormed && derived popped (filled (row "i") (len (row "i")) 5) && derived popped (filled (row "j") (len (row "j")) 7)
+#guard !derived popped (filled (row "i") (n "n") 5)
 
 end Element
 

@@ -386,6 +386,46 @@ theorem Base.row_applied (B : Base E v entry now hist) {name r : String} {args :
   cases h6
   exact rel_bind_some h5
 
+/-- The same of its operands in the order they are compared in. -/
+theorem Base.row_ordered (B : Base E v entry now hist) {name r : String} {args : List String} {ty : σ.Ty}
+    (hn : (⟨name, .val (.row r args), ty⟩ : SNode σ) ∈ E.st.nodes) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) name = some w) :
+    ∃ ws, (E.rowArgs name r args).mapM (operandValue σ (evalAll σ v E.st) E.st.tyOf) = some ws ∧
+      σ.apply r ws = some w := by
+  obtain ⟨ws, h1, h2⟩ := B.row_applied hn hw
+  unfold Env.rowArgs
+  split
+  · next a b =>
+    split
+    · next hc =>
+      have hc := (Bool.and_eq_true_iff.1 hc).1
+      cases ha : operandValue σ (evalAll σ v E.st) E.st.tyOf a with
+      | none => simp [ha] at h1
+      | some x =>
+        cases hb : operandValue σ (evalAll σ v E.st) E.st.tyOf b with
+        | none => simp [ha, hb] at h1
+        | some y =>
+          have h3 : ws = [x, y] := by
+            have h4 : some [x, y] = some ws := by
+              rw [← h1]
+              simp [ha, hb]
+            exact (Option.some.inj h4).symm
+          subst h3
+          exact ⟨[y, x], by simp [ha, hb], (B.laws.row_commutes r x y hc).trans h2⟩
+    · exact ⟨ws, h1, h2⟩
+  · exact ⟨ws, h1, h2⟩
+
+theorem rowArgs_mem {name r : String} {args : List String} {x : String} (h : x ∈ E.rowArgs name r args) : x ∈ args := by
+  unfold Env.rowArgs at h
+  split at h
+  · split at h
+    · rcases List.mem_cons.1 h with rfl | h
+      · exact List.mem_cons_of_mem _ List.mem_cons_self
+      · rw [List.mem_singleton.1 h]
+        exact List.mem_cons_self
+    · exact h
+  · exact h
+
 /-- A term has an owned value, and reads it at its type. -/
 def ReadsAs (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w : Owned) : Prop :=
   evalVal σ.toRelSetting f t = some (Val.ofOwned w) ∧ ReadTyped σ f t w
@@ -543,11 +583,11 @@ theorem Base.row_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
       | some w => exact ⟨w, rfl⟩
       | none => simp [hc] at h1
   obtain ⟨w, hw⟩ := hcontent
-  obtain ⟨ws, h1, h2⟩ := B.row_applied hn hw
-  obtain ⟨h3, h4⟩ := operandValues_some args ws h1
-  have hvals := B.row_vals hn
+  obtain ⟨ws, h1, h2⟩ := B.row_ordered hn hw
+  obtain ⟨h3, h4⟩ := operandValues_some (E.rowArgs name r args) ws h1
+  have hvals := fun a (ha : a ∈ E.rowArgs name r args) => B.row_vals hn a (rowArgs_mem ha)
   obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
-    (E.operandTerm (E.rowDepth - 1)) args ws (mapM_length h3) fun p hp =>
+    (E.operandTerm (E.rowDepth - 1)) (E.rowArgs name r args) ws (mapM_length h3) fun p hp =>
       B.operandTerm_value R.agree _ p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
   have hu := B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
   have D := rowResult_den R ha (rowOperands_den B.laws R _ x hx fun l hl => hh l (List.mem_append_right _ hl))

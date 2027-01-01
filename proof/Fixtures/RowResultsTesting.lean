@@ -114,4 +114,68 @@ def between : Stated := all 0 1 (atLeast (elem "v" (n "k"))) [atLeast (elem "w" 
 #guard derived (first [between, all 0 1 (atLeast (elem "w" (n "k")))] [.read "y" "v" [.index "i"]])
   (.truth2 .band goal (atLeast (n "y")))
 
+/-! ## A result of an operand read again
+
+Reads of one field on both sides of a step that leaves it are one value, and so
+are the results of one row at the two [STATE-3]. The state keeps both names,
+since a join finds a part by its version [STATE-4], and the problem compares the
+results at their operands. What `ixor` gives has no other fact. -/
+
+namespace Again
+
+def u16 : Ty := .int 16 false
+/-- The type of `p.head`. -/
+def headT : Ty := Ty.prelude "Array" [Ty.u8] [.lit 2]
+/-- `let x = p.tail; let first = ixor(x, k); ...; let y = p.tail; let last = ...`, with the step `between`. -/
+def start : State σ := (stateAtEntry σ
+    { fn := "shown", ctx := {}, params := [("p", .owned pairT, false), ("h", .owned headT, false), ("z", .owned u16, false)],
+      contract := { params := ["p", "h", "z"], result := "result", requires := [], ensures := [] } }).applyAll
+  [.lit "k" (.int 16 false 7) (.owned u16), .read "vh" "h" [], .read "vz" "z" [], .form "rp" "p" [] (.ref (.one pairT)) none,
+   .read "x" "p" [.field "tail"]]
+def twice (r : String) (first last : List String) (between : State σ → State σ) : State σ :=
+  (between (start.applyAll [.row "first" r first (.owned u16)])).applyAll
+    [.read "y" "p" [.field "tail"], .row "last" r last (.owned u16)]
+def put (field v : String) (st : State σ) : State σ := st.applyAll [.write "p" [.field field] (.value v) "p1"]
+/-- A call that writes the field of `p`, through a reference to `p`. -/
+def called (field : String) (st : State σ) : State σ :=
+  let p0 := (st.rootVer "p").getD ""
+  (st.addNode "p1" (.ver (.region p0 p0 ⟨"p", "rp", none, []⟩ { path := [.field field] })) (.owned pairT)).setRoot "p" "p1"
+def same : Rel := .cmp .eq (n "first") (n "last")
+
+#guard [put "head" "vh", called "head"].all fun step =>
+  let st := twice "ixor" ["x", "k"] ["y", "k"] step
+  st.canon "x" != st.canon "y" && derived st same
+-- A step that may change the field, another row's operand and another order.
+#guard [put "tail" "vz", called "tail"].all fun step =>
+  let st := twice "ixor" ["x", "k"] ["y", "k"] step
+  st.WellFormed && !st.oneValue 9 "x" "y" && !derived st same
+#guard !derived (twice "ixor" ["x", "k"] ["y", "vz"] (put "head" "vh")) same
+#guard !derived (twice "ixor" ["x", "k"] ["k", "y"] (put "head" "vh")) same
+-- The exact product's operands stand in either order.
+#guard derived (twice "*" ["x", "vz"] ["y", "vz"] (put "head" "vh")) same
+#guard derived (twice "*" ["x", "vz"] ["vz", "y"] (put "head" "vh")) same
+#guard !derived (twice "*" ["x", "vz"] ["vz", "y"] (put "tail" "vz")) same
+
+/-! A join finds the bound of a field and the length of a window under the
+version each input leaves, where an arm writes beside them [STATE-4]. -/
+
+/-- `if z < 9 { set p.f = v; }`, or a write of an element of `h`. -/
+def forked (reqs : List Stated) (arm : Act σ) : State σ :=
+  let st := (stateAtEntry σ
+    { fn := "shown", ctx := {}, params := [("p", .owned pairT, false), ("h", .owned headT, false), ("z", .owned u16, false),
+        ("a", .owned (Ty.prelude "Slots" [Ty.u64]), false)],
+      contract := { params := ["p", "h", "z", "a"], result := "result", requires := reqs, ensures := [] } }).applyAll
+    [.lit "nine" (.int 16 false 9) (.owned u16), .read "vh" "h" [], .read "vz" "z" [], .read "x" "p" [.field "tail"],
+     .lit "i" (.int 64 false 1) (.owned Ty.u64), .lit "six" (.int 64 false 6) (.owned Ty.u64),
+     .row "small" "<" ["vz", "nine"] (.owned Ty.bool)]
+  join σ "if" st [st.applyAll [.branch "small" true "if", arm], st.applyAll [.branch "small" false "if"]]
+def tail : Term := .field (n "p") "tail"
+def bounded : Stated := .rel (.cmp .le tail (number 5))
+#guard derived (forked [bounded] (.write "p" [.field "head"] (.value "vh") "p1")) (.cmp .le tail (number 5))
+#guard !derived (forked [bounded] (.write "p" [.field "tail"] (.value "vz") "p1")) (.cmp .le tail (number 5))
+#guard derived (forked [four "a"] (.write "a" [.index "i"] (.value "six") "a1")) (.cmp .eq (.measure (n "a") "len") (number 4))
+#guard !derived (forked [four "a"] (.write "a" [.index "i"] (.value "six") "a1")) (.cmp .eq (.measure (n "a") "len") (number 5))
+
+end Again
+
 end RowResultsTesting

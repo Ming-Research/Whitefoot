@@ -1693,6 +1693,39 @@ def steady (σ : StateSetting) : σ.Ty → SPath → Bool
     | some el => steady σ el rest
     | none => true
 
+/-- The entries that make the version `x` of a root from the version `before`
+the call, where each goes through the reference `src`. -/
+def Env.entriesOf (E : Env σ) (ty : σ.Ty) (src : RangeSource) (before : String) : Nat → String → Option (List RowRegion)
+  | 0, _ => none
+  | n + 1, x =>
+    if x == before then some [] else
+    match E.st.node? x with
+    | some ⟨_, .ver (.region old b s row), ty'⟩ =>
+      if b == before && s == src && σ.sameTy ty' ty && row.positions.isEmpty then
+        (E.entriesOf ty src before n old).map (row :: ·)
+      else none
+    | some ⟨_, .ver (.cond [] none chosen _), ty'⟩ =>
+      if σ.sameTy ty' ty && (E.st.tyOf chosen).any (σ.sameTy ty) then E.entriesOf ty src before n chosen else none
+    | _ => none
+
+/-- The version before a call of an operation table row that changes less than
+its record's effect row writes, the path of the one window the call changes, and
+what it changes there [STATE-3, OP-17]. Growth is such a row: its effect row
+writes the cell whole, and the row's facts say that each element is the same.
+The path has one place in every version, through fields and elements. -/
+def Env.growth (E : Env σ) (n : SNode σ) : Option (String × SPath × List ChangedPlace) :=
+  match n.kind with
+  | .ver (.stored old call k t) =>
+    ((σ.rowRefs call.callee)[k]?).bind fun r => (E.placeOf [] t.src n.ty).bind fun P =>
+    (E.entriesOf n.ty t.src t.before E.st.nodes.length old).bind fun rows =>
+      if steady σ n.ty P && slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) && !rows.isEmpty &&
+          σ.changesLess call.callee && !t.src.locs.isEmpty && t.target.cond.isEmpty && t.target.choice.isNone &&
+          (windowWrites σ call k t).any (·.any fun row => !writesPart row) &&
+          (σ.changesOf call.callee r.1).all fun c => c.above.isNone && c.path.all isField then
+        some (t.before, P, σ.changesOf call.callee r.1)
+      else none
+  | _ => none
+
 /-- The version a version a call leaves has the content of but at and below a
 place, and the place: the one the call changes where the reference's path leads
 there in that version, and the fields the path starts with elsewhere. -/
@@ -1702,7 +1735,7 @@ def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPat
    | none => (E.rowAt c n).map fun (k : String × RefTarget × SPath) =>
      (k.1, if steady σ n.ty k.2.1.path || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
        else (fieldSteps k.2.1.path).map .field)).filter fun k =>
-    (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && slotsBeside σ n.ty
+    (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && (E.growth n).isNone && slotsBeside σ n.ty
 
 /-- The place a call through a reference of several targets changes in the
 version `other`, where it selects the target whose new version is `chosen`. -/
@@ -1799,11 +1832,11 @@ def Env.headerKept (E : Env σ) (n : SNode σ) : Option (String × List Der.Chan
 /-! ### The places a write or a call through a range changes -/
 
 /-- An offset of an element: a constant, the integers some values are, and the
-length of the window some fields of a version lead to. -/
+length of the window a path of a version leads to. -/
 structure ZBound where
   names : List String := []
   off : Int := 0
-  len : Option (String × List String) := none
+  len : Option (String × SPath) := none
   deriving DecidableEq
 
 def ZBound.plus (b : ZBound) (x : String) : ZBound := { b with names := x :: b.names }
@@ -1983,8 +2016,11 @@ def Env.runZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × List
 
 /-! ### The parts of a window a call changes -/
 
+/-- The length a node holds at the container a path leads to. -/
+def lenAlong (x : String) (P : SPath) : ZBound := { len := some (x, P) }
+
 /-- The length a node holds at the container some fields lead to. -/
-def lenAt (x : String) (P : List String) : ZBound := { len := some (x, P) }
+def lenAt (x : String) (P : List String) : ZBound := lenAlong x (P.map .field)
 
 /-- The part of a container of type `ty` that an entry of an effect row writes,
 as the steps from the container and the word it is. `len` is the length the
@@ -2015,6 +2051,51 @@ def fieldsApart : List String → List String → Bool
   | f :: P, g :: Q => f != g || fieldsApart P Q
   | _, _ => false
 
+/-- The steps of a path that leads to one place whatever a version holds. -/
+def prefixSteps (P : SPath) : List ZoneStep :=
+  P.map fun s => match s with
+    | .field f => .field f
+    | .index x => .exactly { names := [x] }
+    | .payload _ _ => .any
+
+/-- A changed place below such a path. -/
+def Zone.below (P : SPath) (z : Zone) : Zone := { z with steps := prefixSteps P ++ z.steps }
+
+/-- A changed place whose path is fields, as the steps from the value it is of
+and the word it is. -/
+def placeZone (c : ChangedPlace) : Zone :=
+  { steps := c.path.map (fun s => match s with
+      | .field f => .field f
+      | _ => .any)
+    word := c.word.map (·, none) }
+
+/-- The version before a call of an operation table row that changes one window
+of a root, and the parts of the window the entries of the call write. The window
+is where a path leads that has one place in every version, through fields and
+elements. -/
+def Env.windowZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
+  match n.kind with
+  | .ver (.stored old call k t) =>
+    (E.placeOf [] t.src n.ty).bind fun P => ((E.st.tyOf t.src.ref).bind σ.referent).bind fun el =>
+    (E.entriesOf n.ty t.src t.before E.st.nodes.length old).bind fun rows =>
+      if steady σ n.ty P && slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) && !rows.isEmpty &&
+          rows.all writesPart && (windowWrites σ call k t).any (·.all fun row => rows.any (· == row)) then
+        some (t.before, rows.map fun row =>
+          (rowPart σ el (some (lenAlong t.before P)) [lenAlong t.before P, lenAlong n.name P] row).below P)
+      else none
+  | _ => none
+
+/-- The version before a call of an operation table row whose windows fields
+lead to, and the parts of the windows the entries of the whole call write. -/
+def Env.fieldZones (E : Env σ) (n : SNode σ) (t : TableTarget) : Option (String × List Zone) :=
+  (E.callLinks n.ty t.before E.st.nodes.length n.name).bind fun ls =>
+    if slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) &&
+        ls.all fun l => ls.all fun l' => l.place == l'.place || fieldsApart l.place l'.place then
+      (ls.mapM fun l => (fieldsAt σ n.ty l.place).map fun e =>
+        (rowPart σ e.2 (some (lenAt t.before l.place)) [lenAt t.before l.place, lenAt n.name l.place] l.row).under
+          l.place).map (t.before, ·)
+    else none
+
 /-- The version a version a call leaves keeps the content of, and the parts of
 the windows it changes. An entry of the effect row changes its part of the
 version before it; what an operation table row leaves in its windows is read
@@ -2036,13 +2117,12 @@ def Env.partZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
             [lenAt old fs, lenAt n.name fs] row).under fs])
         else none
   | .ver (.stored _ _ _ t) =>
-    (E.callLinks n.ty t.before E.st.nodes.length n.name).bind fun ls =>
-      if slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) &&
-          ls.all fun l => ls.all fun l' => l.place == l'.place || fieldsApart l.place l'.place then
-        (ls.mapM fun l => (fieldsAt σ n.ty l.place).map fun e =>
-          (rowPart σ e.2 (some (lenAt t.before l.place)) [lenAt t.before l.place, lenAt n.name l.place] l.row).under
-            l.place).map (t.before, ·)
-      else none
+    match E.growth n with
+    | some g => some (g.1, g.2.2.map fun c => (placeZone c).below g.2.1)
+    | none =>
+      match E.fieldZones n t with
+      | some k => some k
+      | none => E.windowZones n
   | _ => none
 
 /-- The target the choice `ch` of a loop's head gives a reference the loop binds
@@ -2152,11 +2232,11 @@ def putTr (E : Env σ) : Option (String × Nat) → Tr σ (Option Der.PutValue)
     let v ← E.ver (.node w.1)
     return some { ver := v, path := [], depth := w.2 }
 
-def lenTr (E : Env σ) : Option (String × List String) → Tr σ Affine
+def lenTr (E : Env σ) : Option (String × SPath) → Tr σ Affine
   | none => .ok (Affine.ofConst 0)
   | some e => do
     let v ← E.ver (.node e.1)
-    let p ← pathTr E (e.2.map .field)
+    let p ← pathTr E e.2
     let n ← E.label (.measure "len")
     let a ← E.key (.read v (p ++ [.sel n]))
     return Affine.var a
@@ -2413,17 +2493,55 @@ def Env.readsRow (E : Env σ) (q : String) : Bool :=
     | .app i => (E.doms[i]?).any (·.row == q)
     | _ => false
 
+/-- Whether two values may be one by what computed them: reads along one path of
+versions of a root, measures of such reads, or results of one row at such
+operands [STATE-3]. The definitions of the versions say where they are. -/
+def Env.mayBeOne (E : Env σ) : Nat → String → String → Bool
+  | 0, a, b => a == b
+  | n + 1, a, b => a == b ||
+    match E.st.node? a, E.st.node? b with
+    | some ⟨_, .val (.read _ p), _⟩, some ⟨_, .val (.read _ q), _⟩ => p == q
+    | some ⟨_, .val (.measure x m), _⟩, some ⟨_, .val (.measure y m'), _⟩ => m == m' && E.mayBeOne n x y
+    | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
+      r == s && σ.sameOperands (fun x y => E.mayBeOne n x y) r xs ys
+    | _, _ => false
+
+def Env.alike (E : Env σ) (a b : String) : Bool := E.mayBeOne E.st.nodes.length a b
+
+/-- Whether the problem has another value that the row `r` computed of operands
+that may be those of the value `name`. A row whose result its operands define,
+by a fact or as the truth of a relation, needs no such comparison. -/
+def Env.repeats (E : Env σ) (name r : String) (args : List String) : Bool :=
+  (σ.rowFacts r (args.map E.st.termOf) (.name name)).isEmpty && (σ.rowCmp r).isNone && (σ.rowTruth r).isNone &&
+    !σ.rowQuery r && E.st.nodes.any fun m => m.name != name && E.vers.contains (.node m.name) &&
+      match m.kind with
+      | .val (.row s ys) => r == s && σ.sameOperands E.alike r args ys
+      | _ => false
+
+/-- The operands of the value `name` in the order they are compared in: of a row
+whose two operands may stand in either, that of an older result where it alone
+has the other order [STATE-3]. -/
+def Env.rowArgs (E : Env σ) (name r : String) (args : List String) : List String :=
+  match args with
+  | [a, b] =>
+    if σ.commutes r && ((E.st.nodes.dropWhile (·.name != name)).drop 1).any fun m =>
+        match m.kind with
+        | .val (.row s [c, d]) => r == s && E.alike a d && E.alike b c && !(E.alike a c && E.alike b d)
+        | _ => false then [b, a]
+    else [a, b]
+  | _ => args
+
 /-- A value a row computed is the row's result at its operands [STATE-3], where
-the problem reads results of that row: the two have one integer and one tag, and
-a value of its type says that the row gives one. -/
+the problem reads results of that row or has two that may be one: the two have
+one integer and one tag, and a value of its type says that the row gives one. -/
 def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
   match n.kind with
   | .val (.row r args) =>
     match σ.rowKey r with
     | some (q, tys) =>
-      if E.readsRow q then do
+      if E.readsRow q || E.repeats n.name r args then do
         let C : Ctx := { needs := true }
-        let ts := args.foldr (fun a acc => Terms.cons (E.operandTerm (E.rowDepth - 1) a) acc) .nil
+        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm (E.rowDepth - 1) a) acc) .nil
         let x ← rowOperands E C ts
         let a ← rowResult E C q tys ts x
         let typed := E.typed.contains n.name
