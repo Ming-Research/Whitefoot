@@ -4,10 +4,10 @@
 //! here each shape is asked how many of its loops split and what its groups
 //! hold.
 
-use super::{assert_rewritten, rewritten};
+use super::assert_rewritten;
 use crate::lowering::rewrite::complete::{all_reached, mark_calls};
 use crate::lowering::rewrite::{RewriteFailure, RewriteStop, validated_uses};
-use crate::{IrFunction, IrInstruction, IrOperation, IrProgram, IrSynthesis, OverlapLowering};
+use crate::{IrFunction, IrInstruction, IrOperation, IrProgram, IrSynthesis};
 
 const PROGRAM: &str = include_str!("../../../../../tests/programs/parallel/added_reads.wf");
 
@@ -94,8 +94,18 @@ fn changed(changes: &[(&str, &str)]) -> IrProgram {
 }
 
 #[test]
-fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
+fn splits_groups_and_calls_respect_added_reads() {
     let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+    split_layers_and_reasons(&program);
+    outer_loop_kept(&program);
+    adjacent_groups(&program);
+    copies_in_callees(&program);
+    guarded_call(&program);
+    nested_call(&program);
+    missing_or_misplaced_mark(&program);
+}
+
+fn split_layers_and_reasons(program: &IrProgram) {
     for (name, layers) in [
         ("records", 2),
         ("records_certified", 2),
@@ -117,12 +127,14 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ("callee_nested", 2),
     ] {
         assert_eq!(
-            splits(&program, name),
+            splits(program, name),
             layers,
             "{name}: {:?}",
             program.actualization
         );
     }
+    let calls = marked(program, "own_windows");
+    assert!(calls.is_empty(), "own_windows serialized {calls:?}");
     for (name, read, write) in [
         (
             "replaced_box",
@@ -141,7 +153,7 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ),
     ] {
         let line = line(
-            &program,
+            program,
             &[&format!("PAR split       {name}  "), "  declined: "],
         );
         for part in [
@@ -155,7 +167,7 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         }
     }
     let line = line(
-        &program,
+        program,
         &["PAR split       early_reference  ", "  declined: "],
     );
     for part in [
@@ -169,16 +181,14 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
 
 /// The outer loop is the one whose own iterations differ, so it is the layer
 /// that stays: its chunk holds the inner loop as it was written.
-#[test]
-fn the_outer_loop_is_the_one_kept() {
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+fn outer_loop_kept(program: &IrProgram) {
     for name in ["replaced_box", "conditional_helper"] {
         let split = line(
-            &program,
+            program,
             &[&format!("PAR split       {name}  "), "  split "],
         );
         let declined = line(
-            &program,
+            program,
             &[&format!("PAR split       {name}  "), "  declined: "],
         );
         let at = |line: &str| {
@@ -220,17 +230,15 @@ fn nested_loops_both_split_where_nothing_writes_what_a_split_reads() {
 /// call's row does not name: a statement beside the call that appends to that
 /// window ends the group. One that appends to another window, and one that
 /// writes an element, do not.
-#[test]
-fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() {
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    assert_eq!(groups(&program, "append_beside_split"), [0_usize; 0]);
+fn adjacent_groups(program: &IrProgram) {
+    assert_eq!(groups(program, "append_beside_split"), [0_usize; 0]);
     // Its first group makes the two containers.
-    assert_eq!(groups(&program, "sibling_window"), [2, 3]);
+    assert_eq!(groups(program, "sibling_window"), [2, 3]);
     for call in [
         "`window_row(w: &w, i: 0_u64)`",
         "`window_row(w: &w, i: 1_u64)`",
     ] {
-        let line = line(&program, &["  narrowed: ", call]);
+        let line = line(program, &["  narrowed: ", call]);
         for part in [
             "reached by",
             "first reads the length of what it updates",
@@ -239,6 +247,11 @@ fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() 
             assert!(line.contains(part), "{part:?}: {line}");
         }
     }
+}
+
+/// Vary the call depth, the callee's loop and the adjacent write separately.
+#[test]
+fn adjacent_groups_follow_the_split_and_the_write() {
     // The same where the loop that splits is a call further down.
     let deeper = changed(&[
         (
@@ -282,16 +295,14 @@ fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() 
 /// another element, the loop around the call splits and the call enters the
 /// callee's sequential clone; a statement beside the call that writes it does
 /// not overlap the call.
-#[test]
-fn a_copy_in_a_callee_reads_every_element() {
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+fn copies_in_callees(program: &IrProgram) {
     let certified = changed(&[(
         "  for (i in 0_u64..16_u64) {\n    append_gate(t: &t, i: i);\n    gated_row(",
         "  for (\n    i in 0_u64..16_u64,\n    apart(a, b) {\n    }\n  ) {\n    append_gate(t: &t, i: i);\n    gated_row(",
     )]);
     for (program, name, callee, call, write) in [
         (
-            &program,
+            program,
             "callee_records",
             "gated_row",
             "`gated_row(t: &t, i: i)`",
@@ -305,7 +316,7 @@ fn a_copy_in_a_callee_reads_every_element() {
             "`append_gate(t: &t, i: i)`",
         ),
         (
-            &program,
+            program,
             "callee_boxes",
             "held_row",
             "`held_row(t: &t, i: i)`",
@@ -330,16 +341,20 @@ fn a_copy_in_a_callee_reads_every_element() {
     }
     assert_eq!(splits(&certified, "gated_row"), 1);
     // Its one group is the two appends before the loop.
-    assert_eq!(groups(&program, "beside_records"), [2]);
-    assert!(marked(&program, "beside_records").is_empty());
+    assert_eq!(groups(program, "beside_records"), [2]);
+    assert!(marked(program, "beside_records").is_empty());
     for call in [
         "`gated_row(t: &t, i: 0_u64)`",
         "`gated_row(t: &t, i: 2_u64)`",
     ] {
-        let line = line(&program, &["  narrowed: ", call]);
+        let line = line(program, &["  narrowed: ", call]);
         assert!(line.contains("`append_gate(t: &t, i: 1_u64)`"), "{line}");
     }
-    // Nothing writes a length: both layers stay.
+}
+
+/// Nothing writes a length: both layers stay.
+#[test]
+fn a_call_without_a_conflicting_write_keeps_its_split() {
     let unwritten = changed(&[(
         "    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);\n    append_gate(t: &t, i: i);\n",
         "    gated_row(t: &t, i: i);\n",
@@ -356,12 +371,10 @@ fn a_copy_in_a_callee_reads_every_element() {
 /// A call handed out under its condition is made by a guard function, whose
 /// call takes the mark: what the guard calls is then reached from its own
 /// sequential clone.
-#[test]
-fn a_guarded_call_keeps_the_mark() {
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    assert_eq!(splits(&program, "callee_guarded"), 1);
-    assert!(groups(&program, "callee_guarded").contains(&2));
-    let entered = marked(&program, "callee_guarded");
+fn guarded_call(program: &IrProgram) {
+    assert_eq!(splits(program, "callee_guarded"), 1);
+    assert!(groups(program, "callee_guarded").contains(&2));
+    let entered = marked(program, "callee_guarded");
     assert!(
         matches!(entered.as_slice(), [guard] if guard.starts_with("_par_cond_callee_guarded.")),
         "{entered:?}"
@@ -370,18 +383,16 @@ fn a_guarded_call_keeps_the_mark() {
 
 /// The loop that appends marks a call in a loop nested in it: both split, and
 /// the mark stands in the chunk of the inner one, which holds the call.
-#[test]
-fn a_mark_reaches_the_chunk_of_a_nested_loop() {
-    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    assert_eq!(splits(&program, "callee_nested"), 2);
-    let chunks = parts(&program, "callee_nested")
+fn nested_call(program: &IrProgram) {
+    assert_eq!(splits(program, "callee_nested"), 2);
+    let chunks = parts(program, "callee_nested")
         .into_iter()
-        .map(|function| entered(&program, function))
+        .map(|function| entered(program, function))
         .filter(|entered| !entered.is_empty())
         .collect::<Vec<_>>();
     assert_eq!(chunks, [["gated_row"]]);
     let line = line(
-        &program,
+        program,
         &["PAR split       callee_nested  ", "runs in order: "],
     );
     for part in ["`gated_row(t: &t, i: i)`", "`append_gate(t: &t, i: base)`"] {
@@ -391,10 +402,8 @@ fn a_mark_reaches_the_chunk_of_a_nested_loop() {
 
 /// A mark whose call is in no chunk of its loop stops the rewrite: the call
 /// would otherwise enter the version of its callee that splits.
-#[test]
-fn a_mark_that_finds_no_call_is_refused() {
-    let program = rewritten(PROGRAM.as_bytes(), OverlapLowering::On);
-    let mut chunk = parts(&program, "callee_records")
+fn missing_or_misplaced_mark(program: &IrProgram) {
+    let mut chunk = parts(program, "callee_records")
         .into_iter()
         .find(|function| !function.sequential_calls.is_empty())
         .expect("the chunk of `callee_records` holds the marked call")

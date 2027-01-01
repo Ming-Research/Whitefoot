@@ -28,12 +28,18 @@ fn loads(body: &str) -> Vec<&str> {
         .collect()
 }
 
+#[test]
+fn private_copies_and_call_targets_avoid_conflicting_reads() {
+    let module = emit_with_overlap(PROGRAM);
+    a_leaf_copies_no_word_the_helper_does_not_read(&module);
+    a_rebuilt_ancestor_holds_no_scalar(&module);
+    a_marked_call_enters_the_sequential_clone(&module);
+}
+
 /// A leaf's copy of a window of records takes the window's own length and
 /// nothing of a record: the helper's row names one number of it.
-#[test]
-fn a_leaf_copies_no_word_the_helper_does_not_read() {
-    let module = emit_with_overlap(PROGRAM);
-    let copies = definitions(&module, "_par_chunk_records.")
+fn a_leaf_copies_no_word_the_helper_does_not_read(module: &str) {
+    let copies = definitions(module, "_par_chunk_records.")
         .into_iter()
         .filter(|body| body.contains(".measures."))
         .collect::<Vec<_>>();
@@ -54,10 +60,8 @@ fn a_leaf_copies_no_word_the_helper_does_not_read() {
 
 /// The struct around a box of cells is rebuilt for a leaf with the pointer
 /// alone: another iteration may be setting the number beside it.
-#[test]
-fn a_rebuilt_ancestor_holds_no_scalar() {
-    let module = emit_with_overlap(PROGRAM);
-    let chunks = definitions(&module, "_par_chunk_ancestor_scalar.");
+fn a_rebuilt_ancestor_holds_no_scalar(module: &str) {
+    let chunks = definitions(module, "_par_chunk_ancestor_scalar.");
     assert!(
         chunks.iter().any(|body| body.contains("store ptr %")),
         "a leaf's block is stored into the struct around it"
@@ -79,16 +83,14 @@ fn a_rebuilt_ancestor_holds_no_scalar() {
 /// another iteration writes calls the callee's sequential clone, in both of
 /// its own versions; a call of the same callee elsewhere enters the version
 /// that splits.
-#[test]
-fn a_marked_call_enters_the_sequential_clone() {
-    let module = emit_with_overlap(PROGRAM);
-    let marked = definitions(&module, "_par_chunk_callee_records.");
+fn a_marked_call_enters_the_sequential_clone(module: &str) {
+    let marked = definitions(module, "_par_chunk_callee_records.");
     assert!(!marked.is_empty(), "`callee_records` splits");
     for body in marked {
         assert!(body.contains("@wf__par_seq_gated_row("), "{body}");
         assert!(!body.contains("@wf_gated_row("), "{body}");
     }
-    let beside = definitions(&module, "beside_records")
+    let beside = definitions(module, "beside_records")
         .into_iter()
         .filter(|body| !body.contains("_par_seq_"))
         .collect::<Vec<_>>();
