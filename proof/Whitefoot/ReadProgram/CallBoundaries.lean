@@ -622,6 +622,22 @@ private theorem row_read {b : Parts} {i : Inst} {m : Modules.ModId} {f : Modules
     exact ⟨w, _, eq⟩
   · cases made
 
+/-- The path of a page count ends at the length. -/
+theorem counted_last {g : Given} {p : SourceProgram} {fn : String} {c : Callable} {bd : Boundary Ty RelClause}
+    (found : (builtOf g p).callable? fn = some c) (boundary : (builtOf g p).boundary? c = some bd) :
+    ∀ e ∈ bd.row, e.pageCount = true → e.steps.getLast? = some (.measure "len") := by
+  obtain ⟨_, _, _, _, _, _, _, made⟩ := callableOf (callable_mem found).1
+  intro e he flag
+  rw [(boundaryParams boundary).1] at he
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+  obtain ⟨⟨_, _, suffix⟩, _, read⟩ := row_read made x hx
+  unfold readEntry at read
+  obtain ⟨t, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨⟨steps, count⟩, got, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  cases read
+  exact (step_names suffix t steps count got).2 flag
+
 /-- A row that read whole gives the caller's regions its own entries, in their
 order. No name of a written suffix holds a `.`, so a length and a page count
 stay apart. `counts` is EFF-1: the page count is read and never written. -/

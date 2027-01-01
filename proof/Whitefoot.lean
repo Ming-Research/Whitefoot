@@ -1814,6 +1814,7 @@ public import Whitefoot.TypeProof.BoundaryScopes
 public import Whitefoot.TypeProof.BoundarySlots
 public import Whitefoot.TypeProof.BoundaryTypes
 public import Whitefoot.TypeProof.ViewSources
+public import Whitefoot.TypeProof.InstanceKeys
 public import Whitefoot.TypeProof.CallArguments
 public import Whitefoot.TypeProof.SourceTokens
 public import Whitefoot.TypeProof.ConstNames
@@ -3512,6 +3513,7 @@ public import Whitefoot.ReadProgram.Carries
 public import Whitefoot.ReadProgram.ClauseAccess
 public import Whitefoot.ReadProgram.RelationInput
 public import Whitefoot.ReadProgram.ContractReads
+public import Whitefoot.ReadProgram.Referents
 public import Whitefoot.ReadProgram.Constants
 public import Whitefoot.ReadProgram.Instances
 public import Whitefoot.ReadProgram.InstancesProof
