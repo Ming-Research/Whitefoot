@@ -1940,8 +1940,6 @@ structure ZBound where
   len : Option (String × List String) := none
   deriving DecidableEq
 
-def ZBound.plus (b : ZBound) (x : String) : ZBound := { b with names := x :: b.names }
-
 def ZBound.next (b : ZBound) : ZBound := { b with off := b.off + 1 }
 
 /-- A step of a changed place: a field, any element, or the elements of some
@@ -1982,9 +1980,9 @@ def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
         (match t.capture, t.projection with
         | .interval _ l h none, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
-        | .interval _ l h (some r), none =>
-          (E.runsOf n r).map fun (us : List RunAt) =>
-            us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) }
+        -- OWN-7 compares the outer range against a base subscript.
+        -- The nested endpoints are relative to that range.
+        | .interval _ _ _ (some r), none => E.runsOf n r
         | .page _, none | .segment _, none | .all, none =>
           some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
@@ -2011,18 +2009,16 @@ the type `r` they are read at. -/
 def fieldsBelow (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) : List ZoneStep :=
   if r.any (fun t => σ.sameTy t ty) && (fieldsAt σ ty (fieldSteps more)).isSome then (fieldSteps more).map .field else []
 
-/-- The part of a run at the offset `k`, or all of it, and the fields below. It
-is any element of the container where the offsets are not said. -/
-def RunAt.zone (u : RunAt) (σ : StateSetting) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) : Zone :=
+/-- Against a base element the first range step is not transparent
+[OWN-7]. A later offset or field cannot establish separation. Keep the
+physical offset for the value written separate from this comparison. -/
+def RunAt.zone (u : RunAt) (σ : StateSetting) (ty : σ.Ty) : Zone :=
   { steps := runSteps σ (fun cty =>
       match σ.element cty with
-      | some e =>
-        (match if slotIsOffset σ cty then u.span else none with
-        | some (lo, hi) =>
-          match k with
-          | some x => ZoneStep.exactly (lo.plus x)
-          | none => .span lo (some hi)
-        | none => .any) :: fieldsBelow σ e el more
+      | some _ =>
+        [match if slotIsOffset σ cty then u.span else none with
+         | some (lo, hi) => .span lo (some hi)
+         | none => .any]
       | none => []) ty u.path }
 
 /-- The version a write or a call through a range makes its own from, the
@@ -2043,8 +2039,7 @@ def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
         ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
       (E.runsOf E.st.nodes.length w.2.1.ref).bind fun us =>
         if us.all fun u => u.root == w.2.1.root && (E.st.tyOf u.ver).any (σ.sameTy n.ty) then
-          some (w.1, us.map fun u =>
-            u.zone σ n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
+          some (w.1, us.map fun u => u.zone σ n.ty)
         else none
     else none
 

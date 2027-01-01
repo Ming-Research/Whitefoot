@@ -3579,13 +3579,13 @@ theorem Base.zone_touches (B : Base E v entry now hist) {f : RelFrame σ.toRelSe
         rw [Bool.and_eq_true]
         exact ⟨h4, h3⟩
 
-/-- The elements `es` lie at the run `u`, in order from its first offset where
-that is said. -/
+/-- Each captured element lies inside the outer range, including
+when another range has selected a subsequence of the capture. -/
 def RunHeld (E : Env σ) (v : SValuation) (u : RunAt) (es : List Place) : Prop :=
   ∀ (i : Nat) (p : Place), es[i]? = some p → ∃ b ty qp cty m, v.place u.root = some b ∧ E.st.tyOf u.ver = some ty ∧
     p = ⟨b.root, b.path ++ qp⟩ ∧
     afterPath σ (contentIndex (evalAll σ v E.st)) ty u.path qp = some (cty, σ.slotsPath cty ++ [m]) ∧
-    ∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
+    ∀ s, u.span = some s → s.1.val E.labels (E.mem v (evalAll σ v E.st)) ≤ Int.ofNat m ∧
       Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st))
 
 /-- What a range reference holds lies at one of its runs. -/
@@ -3666,7 +3666,7 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
             refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_⟩
             obtain rfl := Option.some.inj hs
             refine ⟨?_, ?_⟩
-            · show Int.ofNat m = ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [l] } + Int.ofNat i
+            · show ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [l] } ≤ Int.ofNat m
               have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
               have e2 : Int.ofNat (i + l'.toNat) = Int.ofNat i + Int.ofNat l'.toNat := rfl
               have e3 : ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [l] } =
@@ -3682,46 +3682,22 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
               omega
           · cases hf
         · next mode l u r hcapt hproj =>
-          obtain ⟨us'', h3, rfl⟩ := Option.map_eq_some_iff.1 h2
           obtain ⟨b, es, ks, he, hf⟩ := key ((congrArg Capture.isRun hcapt).trans rfl)
           simp only [RefTarget.fits, hcapt] at hf
           split at hf
           · next b' es' ks' l' u' hr hl hu =>
-            obtain ⟨_, h6, h7, _, h8⟩ := of_decide_eq_true hf
-            obtain ⟨b1, es1, ks1, he1, w, hw, hheld⟩ := B.runs_held n r h3 hr
+            obtain ⟨_, _, _, _, h8⟩ := of_decide_eq_true hf
+            obtain ⟨b1, es1, ks1, he1, w, hw, hheld⟩ := B.runs_held n r h2 hr
             cases he1
-            refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_map.2 ⟨w, hw, rfl⟩⟩, ?_⟩
+            refine ⟨b, es, ks, he, w, List.mem_flatten.2 ⟨_, hm, hw⟩, ?_⟩
             intro i p hp
             rw [h8, List.getElem?_take] at hp
             split at hp
-            · next hi =>
-              rw [List.getElem?_drop] at hp
-              obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13⟩ := hheld _ p hp
-              refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_⟩
-              obtain ⟨⟨lo, top⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
-              have h13 := (h13 _ hspan).1
-              dsimp only at h13
-              refine ⟨?_, ?_⟩
-              · have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
-                have e2 : Int.ofNat (l'.toNat + i) = Int.ofNat l'.toNat + Int.ofNat i := rfl
-                show Int.ofNat m = ZBound.val _ _ (lo.plus l) + Int.ofNat i
-                rw [val_plus, B.index hl, h13, e2, e1]
-                omega
-              · have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
-                have e2 : Int.ofNat (l'.toNat + i) = Int.ofNat l'.toNat + Int.ofNat i := rfl
-                have e3 : Int.ofNat (u'.toNat - l'.toNat) = u' - l' := by
-                  have h14 : (Int.ofNat u'.toNat) = u' := Int.toNat_of_nonneg (Int.le_trans h6 h7)
-                  have h15 : Int.ofNat (u'.toNat - l'.toNat) = Int.ofNat u'.toNat - Int.ofNat l'.toNat :=
-                    Int.ofNat_sub (by omega)
-                  rw [h15, h14, e1]
-                have e4 : Int.ofNat i < Int.ofNat (u'.toNat - l'.toNat) := Int.ofNat_lt.2 hi
-                show Int.ofNat m < ZBound.val _ _ (lo.plus u)
-                rw [val_plus, B.index hu, h13, e2, e1]
-                rw [e3] at e4
-                omega
+            · rw [List.getElem?_drop] at hp
+              exact hheld _ p hp
             · cases hp
           · next hr _ _ =>
-            obtain ⟨_, _, _, he1, _⟩ := B.runs_held n r h3 hr
+            obtain ⟨_, _, _, he1, _⟩ := B.runs_held n r h2 hr
             cases he1
           · cases hf
         · next i hcapt hproj =>
@@ -3801,15 +3777,12 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
         fun _ _ h => B.index h
       -- a part below an element of the run
       have part : ∀ {es : List Place} {u : RunAt}, u ∈ us → RunHeld E v u es → ∀ {i : Nat} {p : Place} (r : Path),
-          es[i]? = some p → (∀ x, wr.2.2.1 = some x → Int.ofNat i = E.mem v (evalAll σ v E.st) x []) →
-          (∀ e, ((E.st.tyOf wr.2.1.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
-            fieldsAt σ e (fieldSteps wr.2.2.2) = some (t, e') → t <+: r) →
+          es[i]? = some p →
           ∃ b qp, v.place wr.2.1.root = some b ∧ p = ⟨b.root, b.path ++ qp⟩ ∧
-            ∃ z ∈ us.map (fun u => u.zone σ n.ty (((E.st.tyOf wr.2.1.ref).bind σ.referent).bind σ.element)
-              wr.2.2.1 wr.2.2.2), ∀ o w,
+            ∃ z ∈ us.map (fun u => u.zone σ n.ty), ∀ o w,
               Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
                 (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ r) := by
-        intro es u hu hheld i p r hp hoff hr
+        intro es u hu hheld i p r hp
         obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan⟩ := hheld i p hp
         have h1 := List.all_eq_true.1 hall u hu
         rw [Bool.and_eq_true, beq_iff_eq] at h1
@@ -3817,7 +3790,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
         rw [hty] at hty'
         cases hty'
         refine ⟨b, qp, by rw [← h1.1]; exact hb, he, _, List.mem_map.2 ⟨u, hu, rfl⟩, fun o w => ?_⟩
-        exact run_hit B.laws hidx hafter hspan (Int.natCast_nonneg i) hoff hr o w
+        exact run_hit (r := r) B.laws hidx hafter hspan o w
       obtain ⟨name, kind, ty⟩ := n
       cases kind with
       | val _ => cases hwrite
@@ -3852,9 +3825,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
             unfold RowRegion.places at hps
             dsimp only at hps
             obtain ⟨_, _, hps⟩ := rel_bind_some hps
-            obtain ⟨pt, hpt, hx'⟩ := mapM_mem hps _ hx
-            obtain ⟨hpt, hsup⟩ := List.mem_filter.1 hpt
-            have hsup : pt.support = false := by simpa using hsup
+            obtain ⟨pt, _, hx'⟩ := mapM_mem hps _ hx
             cases hpath : pt.path with
             | nil =>
               unfold physicalObservation at hx'
@@ -3864,60 +3835,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               unfold physicalObservation at hx'
               rw [hpath] at hx'
               obtain ⟨p, hp, hx'⟩ := Option.map_eq_some_iff.1 hx'
-              have hat : (∀ x, k' = some x → Int.ofNat i = E.mem v (evalAll σ v E.st) x []) ∧
-                  ∀ e, ((E.st.tyOf src'.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
-                    fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r := by
-                rcases h4 with h4 | ⟨x, rest, sel, suffix, hrow, h4⟩
-                · cases h4
-                  refine ⟨fun x hx => (by cases hx), fun e _ t e' ht => ?_⟩
-                  cases ht
-                  exact List.nil_prefix
-                · cases h4
-                  subst hrow
-                  have key : ∀ (idx : String → Option Int) (ev : Term → Option Int),
-                      pt ∈ observePath σ idx ((⟨.index x :: rest, sel, suffix⟩ : RowRegion).region ev) [] rty (some tgt)
-                        true → (∀ z, ev (.name x) = some z → contentIndex (evalAll σ v E.st) x = some z) →
-                      (∀ y, some x = some y → Int.ofNat i = E.mem v (evalAll σ v E.st) y []) ∧
-                        ∀ e, ((E.st.tyOf src'.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
-                          fieldsAt σ e (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)) = some (t, e') → t <+: r := by
-                    intro idx ev hpt hev
-                    have hreg : (⟨.index x :: rest, sel, suffix⟩ : RowRegion).region ev =
-                        (((ev (.name x)).map ObservationStep.index).getD .missing) ::
-                          (⟨rest, sel, suffix⟩ : RowRegion).region ev := rfl
-                    rw [hreg] at hpt
-                    cases hz : ev (.name x) with
-                    | none =>
-                      rw [hz] at hpt
-                      have h7 : pt.path = [] := by
-                        simp only [Option.map_none, Option.getD_none, observePath, List.mem_singleton] at hpt
-                        rw [hpt]
-                      rw [h7] at hpath
-                      cases hpath
-                    | some z =>
-                      rw [hz] at hpt
-                      have hpt : pt ∈ observePath σ idx (.index z :: (⟨rest, sel, suffix⟩ : RowRegion).region ev) [] rty
-                        (some tgt) true := hpt
-                      obtain ⟨e1, w1, he1, hz0, hpt⟩ := projected_index hpt hsup
-                      have h7 := hev z hz
-                      have h8 : [z.toNat] <+: pt.path := Writes.observe_prefix _ _ _ _ _ pt hpt
-                      rw [hpath, List.cons_prefix_cons] at h8
-                      refine ⟨fun y hy => ?_, fun e he t e' ht => ?_⟩
-                      · cases hy
-                        rw [hidx x z h7, ← h8.1]
-                        exact Int.toNat_of_nonneg hz0
-                      · rw [hrty, Option.bind_some, he1] at he
-                        cases he
-                        obtain ⟨m, hm⟩ := region_fields ev ⟨rest, sel, suffix⟩
-                        rw [hm] at hpt
-                        have h9 : z.toNat :: t <+: pt.path :=
-                          observe_fields _ m _ [z.toNat] e1 e' t w1 ht pt hpt hsup
-                        rw [hpath, List.cons_prefix_cons] at h9
-                        exact h9.2
-                  unfold RowRegion.parts at hpt
-                  dsimp only at hpt
-                  refine key _ _ hpt fun z hz => ?_
-                  exact lookup_mapped (g := contentIndex (evalAll σ v E.st)) hz
-              obtain ⟨b, qp, hb, hpe, z, hz, hhit⟩ := part hru hheld r hp hat.1 hat.2
+              obtain ⟨b, qp, hb, hpe, z, hz, hhit⟩ := part hru hheld r hp
               refine ⟨qp ++ r, ?_, z, hz, hhit⟩
               have hxe : x0 = ⟨b.root, b.path ++ (qp ++ r)⟩ := by
                 rw [← hx', hpe]
@@ -3958,13 +3876,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 obtain ⟨p', hp, hpe⟩ := Option.map_eq_some_iff.1
                   (show (es[z.toNat]?).map Sum.inl = some (Sum.inl p) from hd)
                 cases hpe
-                obtain ⟨b, qp, hb, hpe, z', hz', hhit⟩ := part hru hheld r hp (fun y hy => by
-                  cases hy
-                  rw [hidx x z hz]
-                  exact Int.toNat_of_nonneg hz0) (fun e he t e' ht => by
-                    rw [hel] at he
-                    cases he
-                    exact hr t e' ht)
+                obtain ⟨b, qp, hb, hpe, z', hz', hhit⟩ := part hru hheld r hp
                 have h9 : qp = q1 := by
                   rw [hb, hpe, versionPath_plain hproj] at hq1
                   exact Option.some.inj hq1
@@ -4040,7 +3952,7 @@ theorem runPut_zones {n : SNode σ} {k : String × List Zone} (hk : E.runZones n
           obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hz
           have h1 := List.all_eq_true.1 hc.2 u hu
           simp only [Bool.and_eq_true, beq_iff_eq] at h1
-          refine ⟨rfl, Nat.le_trans (zone_length u ty _ _ rest) ?_⟩
+          refine ⟨rfl, Nat.le_trans (zone_length u ty) ?_⟩
           omega
         · cases hk
       · cases hk

@@ -291,19 +291,11 @@ theorem runSteps_length {tail : σ.Ty → List ZoneStep} {m : Nat} (ht : ∀ ty,
     · exact Nat.zero_le _
 
 /-- A run's place is no deeper than the fields below its elements. -/
-theorem zone_length (u : RunAt) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) :
-    (u.zone σ ty el k more).steps.length ≤ u.path.length + (more.length + 1) := by
+theorem zone_length (u : RunAt) (ty : σ.Ty) :
+    (u.zone σ ty).steps.length ≤ u.path.length + 1 := by
   refine runSteps_length (fun cty => ?_) u.path ty
   split
-  · next e _ =>
-    have h : (fieldsBelow σ e el more).length ≤ more.length := by
-      unfold fieldsBelow
-      split
-      · rw [List.length_map]
-        exact fieldSteps_length more
-      · exact Nat.zero_le _
-    simp only [List.length_cons]
-    omega
+  · exact Nat.le_refl 1
   · exact Nat.zero_le _
 
 /-- A part at or below one some fields lead to is at the place of the fields. -/
@@ -385,9 +377,6 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
             exact ⟨he, k, rfl, fun _ _ => trivial⟩
         · cases h
 
-theorem val_plus (g : String → Mem) (b : ZBound) (x : String) :
-    ZBound.val L g (b.plus x) = g x [] + ZBound.val L g b := rfl
-
 theorem foldr_add (f : String → Int) (c d : Int) : ∀ xs : List String,
     xs.foldr (fun x z => f x + z) (c + d) = xs.foldr (fun x z => f x + z) c + d
   | [] => rfl
@@ -424,14 +413,11 @@ theorem fieldsBelow_hit (laws : StateLaws σ) {e : σ.Ty} {elTy : Option σ.Ty} 
 
 /-- A part at or below an element of a run is at the run's place. -/
 theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Option Int}
-    (hidx : ∀ x n, idx x = some n → g x [] = n) {u : RunAt} {ty cty : σ.Ty} {qp r : Path} {m : Nat} {i : Int}
-    {k : Option String} {more : SPath} {elTy : Option σ.Ty}
+    (hidx : ∀ x n, idx x = some n → g x [] = n) {u : RunAt} {ty cty : σ.Ty} {qp r : Path} {m : Nat}
     (h : afterPath σ idx ty u.path qp = some (cty, σ.slotsPath cty ++ [m]))
-    (hspan : ∀ s, u.span = some s → Int.ofNat m = ZBound.val L g s.1 + i ∧ Int.ofNat m < ZBound.val L g s.2)
-    (hi0 : 0 ≤ i)
-    (hk : ∀ x, k = some x → i = g x [])
-    (hr : ∀ e, elTy = some e → ∀ t e', fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r) (o w : Owned) :
-    Hit σ o w ty ((u.zone σ ty elTy k more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
+    (hspan : ∀ s, u.span = some s → ZBound.val L g s.1 ≤ Int.ofNat m ∧ Int.ofNat m < ZBound.val L g s.2)
+    (o w : Owned) :
+    Hit σ o w ty ((u.zone σ ty).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
   have h1 := after_append r _ _ _ _ _ h
   refine (runSteps_hit laws hidx ?_ ?_ u.path ty (qp ++ r) h1).1 o w
   · intro o w
@@ -440,8 +426,7 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
     | some e =>
       dsimp only
       rw [List.map_cons]
-      have below := fieldsBelow_hit (val := ZBound.val L g) laws (e := e) hr
-      refine Hit.step ?_ (fun o' w' _ _ => below.1 o' w') fun h0 => ⟨by rw [below.2 h0]; rfl, rfl, rfl⟩
+      refine Hit.step ?_ (fun o' w' _ _ => .here o' w' e r) (fun _ => ⟨rfl, rfl, rfl⟩)
       by_cases ho : slotIsOffset σ cty = true
       · rw [ite_eq_left ho]
         cases hs : u.span with
@@ -450,22 +435,11 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
           obtain ⟨lo, hi⟩ := s
           obtain ⟨hlo, hhi⟩ := hspan _ hs
           dsimp only at hlo hhi ⊢
-          cases k with
-          | none =>
-            refine ⟨he, m, rfl, fun n hn => ?_⟩
-            have h2 := offset_slot laws ho hn
-            refine ⟨by omega, fun b hb => ?_⟩
-            cases hb
-            omega
-          | some x =>
-            refine ⟨he, m, rfl, fun n hn => ?_⟩
-            have h2 := offset_slot laws ho hn
-            have h3 := hk x rfl
-            have h4 := val_plus (L := L) g lo x
-            have h5 := val_next (L := L) g (lo.plus x)
-            refine ⟨by omega, fun b hb => ?_⟩
-            cases hb
-            omega
+          refine ⟨he, m, rfl, fun n hn => ?_⟩
+          have h2 := offset_slot laws ho hn
+          refine ⟨by omega, fun b hb => ?_⟩
+          cases hb
+          omega
       · rw [ite_eq_right ho]
         exact ⟨he, m, rfl, fun _ _ => trivial⟩
   · intro h0
