@@ -172,3 +172,41 @@ fn turn(cell: &Box<Ring<u64>>, rounds: u64, value: u64) -> result: unit writes(c
 ";
     rejects(looped, ENTERED);
 }
+
+/// [STATE-3, OWN-7, OP-17] A row at a window in one field changes no element
+/// of the window in the other field, so each `take_back` gives what was placed
+/// in its own.
+#[test]
+fn a_row_at_one_field_keeps_the_element_in_the_other() {
+    let source = |claim: &str| {
+        format!(
+            "struct Pair {{
+  p: Slots<u8, 1>;
+  q: Slots<u8, 1>;
+}}
+
+fn both() -> result: unit pure {{
+  let a = slots_new::<u8, 1>();
+  let b = slots_new::<u8, 1>();
+  let h = Pair(p: move a, q: move b);
+  place_back(window: &h.p, value: 7_u8);
+  place_back(window: &h.q, value: 9_u8);
+  let x = take_back(window: &h.p);
+  let y = take_back(window: &h.q);
+  {claim}
+  return unit;
+}}
+"
+        )
+    };
+    accepts(&source("invariant taken: x == 7_u8;"));
+    accepts(&source("invariant taken: y == 9_u8;"));
+    rejects(
+        &source("invariant taken: x == 9_u8;"),
+        "invariant taken: x == 9_u8;",
+    );
+    rejects(
+        &source("invariant taken: y == 7_u8;"),
+        "invariant taken: y == 7_u8;",
+    );
+}
