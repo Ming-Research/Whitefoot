@@ -394,9 +394,9 @@ private theorem shared_last {P : Type} {r : StrandReach} {row : Row P} {initial 
       events = before ++ .access a value :: after → a.shared = true → after = [] := by
   intro before a value after eq shared
   have empty : RowEvent.accesses after = [] := by
-    refine last (RowEvent.accesses before) a after ?_ shared
-    rw [eq, RowEvent.accesses_append]
-    rfl
+    refine last (RowEvent.accesses before) a (RowEvent.accesses after) ?_ shared
+    rw [eq]
+    exact RowEvent.accesses_append before (.access a value :: after)
   revert eq
   refine execRow_induction r row initial out events ctl ran
     (fun _ es => es = before ++ .access a value :: after → after = []) ?_ ?_
@@ -408,7 +408,7 @@ private theorem shared_last {P : Type} {r : StrandReach} {row : Row P} {initial 
     cases mid with
     | nil => exact ⟨[], right.symm⟩
     | cons hd tl =>
-      have tail := (List.cons.inj right).2
+      have tail : after = tl ++ added := (List.cons.inj right).2
       rw [tail, RowEvent.accesses_append, move.one_access] at empty
       simp at empty
   obtain ⟨mid, right⟩ := suffix
@@ -424,7 +424,9 @@ private theorem shared_last {P : Type} {r : StrandReach} {row : Row P} {initial 
   have one : added.length = 1 := by
     cases move with
     | write ha _ _ =>
-      have off : x.shared = false := StepCounts.notShared (by rw [ha]; decide) (by rw [ha]; rfl)
+      have off : x.shared = false := by
+        rw [ha]
+        exact StepCounts.notShared (by simp) rfl
       rw [off] at shared
       cases shared
     | _ => rfl
