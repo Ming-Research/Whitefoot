@@ -308,6 +308,14 @@ private theorem ActiveAccess.at_frame {B : SPt → Prop} {here : SiteState src} 
   have head := (List.cons.inj (stack.symm.trans frames)).1
   exact active.trans (congrArg (fun fr : Frame SourcePt => fr.act) head)
 
+/-- The activation on top may differ from the outer member. -/
+theorem ActiveAccess.choices {B : SPt → Prop} {here : SiteState src} {v : SValuation}
+    (h : ActiveAccess prm f a root B row alive bound here v) : EntryChoices root v := by
+  obtain ⟨_, _, _, run, point, _⟩ := h.at_frame
+  exact run.choices point
+
+#print axioms ActiveAccess.choices
+
 /-- Recover publication from the active run's formation evidence.
 The access valuation is fixed before choosing any question or branch. -/
 theorem ActiveAccess.selections {B : SPt → Prop} {here : SiteState src} {v : SValuation}
@@ -1193,8 +1201,10 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
         KeepsInputs (siteActs s acts) v vl ∧ KeepsInputs (siteActs s acts) v vr ∧
         OffsetsSeen c env left.strand p.fn p.offsets (ms (j+1)) (history (ms (j+1))) left.last left.seen left.ledger ∧
         OffsetsSeen c env right.strand t.fn t.offsets (ms (j+1)) (history (ms (j+1))) right.last right.seen right.ledger ∧
-        ∀ node ∈ (siteActs s acts).nodes,
-          contentIn (evalAll _ vl u₁) node.name = contentIn (evalAll _ vr u₂) node.name := by
+        (∀ node ∈ (siteActs s acts).nodes,
+          contentIn (evalAll _ vl u₁) node.name = contentIn (evalAll _ vr u₂) node.name) ∧
+        ∀ node ∈ (siteActs s acts).nodes, ∀ key, node.namesJoin key = true →
+          vl.took key = v.took key ∧ vr.took key = v.took key := by
   have reach := run.reaches (Nat.zero_le j) (Nat.le_succ j)
   rw [run.1] at reach
   have second := (left.same_first reach right).symm.trans first
@@ -1216,7 +1226,13 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
     rw [L.handoff_eq, recorded.recorded (j+1) (Nat.le_refl _), recorded.recorded j (Nat.le_succ _),
       Ledger.along, chosen]
   rw [first, ← post] at pathL pathR
-  exact ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, keepL, keepR, pathL, pathR, same⟩
+  refine ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, keepL, keepR, pathL, pathR, same, ?_⟩
+  intro node mem key used
+  have leftChoice := al.choices key ⟨node, subL node mem, used⟩
+  have rightChoice := ar.choices key ⟨node, subR node mem, used⟩
+  rw [xl] at leftChoice
+  rw [yr] at rightChoice
+  exact ⟨leftChoice, rightChoice⟩
 
 #print axioms SoloMemberSteps.placed_pair
 

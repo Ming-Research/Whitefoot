@@ -24,6 +24,10 @@ variable {src : Source} {prm : RowParams} {f : SourceFn} {ms : List SoloMember}
   {derive : SiteState src → Obligation → Bool} {D : SPt → Prop} {row : List RowEntry}
   {alive : String → Prop} {bound : List (String × Owned)} {root : Entered src}
 
+/-- Choices used by a node at the outermost member's entry. -/
+def EntryChoices (root : Entered src) (v : SValuation) : Prop :=
+  ∀ j, (∃ n ∈ root.state.nodes, n.namesJoin j = true) → v.took j = root.value.took j
+
 /-- The activation's own run, keeping the original member's inputs
 through any intervening nested entries. -/
 def ActiveCut.Reached (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
@@ -31,11 +35,11 @@ def ActiveCut.Reached (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
     (alive : String → Prop) (bound : List (String × Owned)) (root : Entered src) (x : ActiveCut src) : Prop :=
   ∃ e : Entered src, e.region = x.region ∧ SiteSteps.Begun (some root) e.state e.value ∧
     RunGround prm src f ms derive D row alive (some e) bound ∧
-    x.cut.Reached prm f ms derive D row alive x.id (some e)
+    x.cut.Reached prm f ms derive D row alive x.id (some e) ∧ EntryChoices root e.value
 
 theorem ActiveCut.initial (G : RunGround prm src f ms derive D row alive (some root) bound) (id : ActId) :
     ActiveCut.Reached prm f ms derive D row alive bound root ⟨id, root.region, EnteredCut root⟩ := by
-  refine ⟨root, rfl, ?_, G, MemberRun.begin_ rfl⟩
+  refine ⟨root, rfl, ?_, G, MemberRun.begin_ rfl, fun _ _ => rfl⟩
   intro m eq
   cases Option.some.inj eq
   exact ⟨(G.begun root rfl).2.measured.wf.wellFormed, fun _ h => h, fun _ _ => rfl⟩
@@ -50,9 +54,23 @@ theorem ActiveCut.Reached.point {x : ActiveCut src}
     (h : x.Reached prm f ms derive D row alive bound root) {s : SiteState src}
     (look : codeAt prm src f ms derive x.cut.point = some s) :
     ∃ v, SitePoint row alive s x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) s v := by
-  obtain ⟨e, _, first, G, run⟩ := h
+  obtain ⟨e, _, first, G, run, _⟩ := h
   obtain ⟨v, point, visits⟩ := MemberRun.point G run look
   exact ⟨v, point, through_entry first visits.begun⟩
+
+/-- The currently selected valuation agrees with the original member
+even when its frame is running a different activation. -/
+theorem ActiveCut.Reached.choices {x : ActiveCut src}
+    (h : x.Reached prm f ms derive D row alive bound root) {s : SiteState src} {v : SValuation}
+    (point : SitePoint row alive s x.cut.arrival x.cut.prior v) : EntryChoices root v := by
+  obtain ⟨e, _, first, G, run, inherited⟩ := h
+  obtain ⟨_, sub, _⟩ := first root rfl
+  intro j named
+  refine Eq.trans (MemberRun.choice G run (m := e) rfl point j ?_) (inherited j named)
+  obtain ⟨n, mem, used⟩ := named
+  exact ⟨n, sub n mem, used⟩
+
+#print axioms ActiveCut.Reached.choices
 
 /-- Edges of one transition, allowing a switch of activation between
 two ordinary segments. Only the top cut can move. -/
@@ -92,16 +110,18 @@ theorem CutSteps.advance {xs ys : List (ActiveCut src)}
   | ordinary edges =>
     intro x mem
     rcases List.mem_cons.mp mem with rfl | tail
-    · obtain ⟨e, region, first, G, run⟩ := before _ List.mem_cons_self
-      exact ⟨e, region, first, G, (edges e region).advance G run⟩
+    · obtain ⟨e, region, first, G, run, choices⟩ := before _ List.mem_cons_self
+      exact ⟨e, region, first, G, (edges e region).advance G run, choices⟩
     · exact before _ (List.mem_cons_of_mem _ tail)
   | @statement parent rest st y region look =>
     intro x mem
     rcases List.mem_cons.mp mem with rfl | tail
-    · obtain ⟨e, _, first, G, run⟩ := before _ List.mem_cons_self
+    · have parentRun := before _ List.mem_cons_self
+      obtain ⟨e, _, first, G, run, _⟩ := parentRun
       obtain ⟨v, point, visits⟩ := MemberRun.point G run look
       let child : Entered src := ⟨parent.cut.point, st, parent.cut.arrival, parent.cut.prior, v, region⟩
-      refine ⟨child, rfl, through_entry first visits.begun, ?_, MemberRun.begin_ (m := child) rfl⟩
+      refine ⟨child, rfl, through_entry first visits.begun, ?_, MemberRun.begin_ (m := child) rfl,
+        (before _ List.mem_cons_self).choices point⟩
       refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.checks, ?_⟩
       intro m eq
       cases Option.some.inj eq
@@ -110,10 +130,19 @@ theorem CutSteps.advance {xs ys : List (ActiveCut src)}
   | iteration region look into stated taken range fresh low high zero limit =>
     intro x mem
     rcases List.mem_cons.mp mem with rfl | tail
-    · obtain ⟨e, _, first, G, run⟩ := before _ List.mem_cons_self
+    · have parentRun := before _ List.mem_cons_self
+      obtain ⟨e, _, first, G, run, _⟩ := parentRun
       obtain ⟨_, _, entries⟩ := MemberRun.nested G run look into stated taken range region
       obtain ⟨w, _, visits, ground, child⟩ := entries _ _ fresh low high zero limit
-      exact ⟨_, rfl, through_entry first visits.begun, ground, child⟩
+      refine ⟨_, rfl, through_entry first visits.begun, ground, child, ?_⟩
+      have installed := (ground.begun _ rfl).2.measured
+      obtain ⟨u, input, _⟩ := installed.input
+      obtain ⟨same, _⟩ := taken.run.choices ⟨u, input⟩
+      obtain ⟨_, point, _⟩ := MemberRun.point G run look
+      have kept := (before _ List.mem_cons_self).choices point
+      intro j named
+      exact (congrFun installed.covered.1 j).trans
+        ((congrFun same j).trans ((congrFun point.measured.covered.1.symm j).trans (kept j named)))
     · exact before _ tail
   | resume => exact fun _ mem => before _ (List.mem_cons_of_mem _ mem)
   | append _ _ left right => exact right (left before)
