@@ -3,7 +3,7 @@
 What `docs/manual/` is, how it is arranged, and the language it is written in.
 
 ### decision manual-follows-the-entry-shape
-Each entry in the 15 task-based chapters shows one boundary by a one-edit acceptance and rejection pair or two accepted programs with different overlap permissions, except chapter 15 on limits of proof.
+Across 15 task-based chapters, entries show one boundary with an accepted program and a one-edit rejection or two accepted programs differing in overlap permission, except chapter 15 on proof limits.
 - rejected: an agent proposed table-style chapters, one row per form with snippets and one or two checked programs; the owner rejected it, because snippets are never compiled, so a stale one goes unnoticed and no change is forced to update the manual.
 - rejected: an agent proposed chapters matching the specification's one to one, an entry per rejecting rule titled by its number; the owner rejected it, because it follows the checker's order, not what a writer does, and a rule governing many forms does not fit one entry.
 - rejected: an agent proposed fenced pairs in chapter 15 too, for a pure loop and a musttail let-binding; the owner rejected it, because they repeat chapter 8's boundaries, need two edits at the switch, and the termination pair's rejected side teaches effects, not termination.
