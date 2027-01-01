@@ -582,9 +582,8 @@ private def loops : List (List String × List String × String) :=
 
 /-! ## One entry of a selection of a map, however the selection is held
 
-The model has no place for such an entry and refuses the step that uses it. The same
-program that reads the length in place of the entry lacks nothing, so the entry is what
-is refused. Two parameters' selections joined have their entries. -/
+Check both arms of a join and every visit to a loop header. The reference
+can be a copy, an incoming parameter or a selection formed here. -/
 
 /-- The statements that use the entry of `x`, each followed by a match on it. -/
 private def uses (x : String) : List (List String) :=
@@ -603,9 +602,10 @@ private def holders : List (List String × List String × String) :=
    (["m", "first", "second"], ["let picked = &m^[first^];", "for @outer (k in 0_u64..2_u64) {", "  for @inner (n in 0_u64..2_u64) {",
       "    set picked = &m^[second^];", "  }", "}"], "picked")]
 
-#eval OwnFixture.expectEq "entries of a map's selection refused"
+#eval OwnFixture.expectEq "entries of a map's selection"
   (holders.map fun (names, made, x) => (lacks names (made ++ [s!"let seen = {x}^.len;", "return 0_u64;"]),
-    (uses x).map fun use => !(lacks names (made ++ use ++ ["return 0_u64;"])).isEmpty))
+    (uses x).map fun use => (if names.contains "flag" then [false, true] else [false]).all fun flag =>
+      judged names (made ++ use ++ ["return 0_u64;"]) flag == ("0", [])))
   (List.replicate 8 ([], List.replicate 5 true))
 
 private def parameters : List (List String × List String × String) :=
@@ -631,7 +631,7 @@ private def parameters : List (List String × List String × String) :=
       judged names [s!"let seen = {call};", "return seen;"])
   [("2", []), ("2", []), ("1", []), ("2", [])]
 #eval OwnFixture.expectEq "borrowed in an argument and written"
-  (lacks ["m", "first"] ["let seen = fill(es: &m^[first^]);", "return seen;"]).isEmpty false
+  (judged ["m", "first"] ["let seen = fill(es: &m^[first^]);", "return seen;"]) ("1", [])
 
 /-! ## A key's bytes in a variable, and a key set outside a borrow
 

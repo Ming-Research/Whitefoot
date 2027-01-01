@@ -50,6 +50,8 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     (sel : t.selected v (evalAll σ v S) = true) {g : Held}
     (given : t.given σ v (evalAll σ v S) S.tyOf name = some g) :
     SelectedNames (S.perform (.entries name len map set ty e)) w a name t g := by
+  have same := quiet_same (by rfl) taken
+  subst b
   have parts := formed
   simp only [Act.formedIn, Bool.and_eq_true] at parts
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, _⟩, _⟩, _⟩, known⟩, _⟩, _⟩ := parts
@@ -88,6 +90,7 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases entry
   obtain ⟨⟨ev, root, names⟩, _⟩ := parent.quiet wf wt.wellFormed quiet output.1
     (after.2.1.trans cover.2.1.symm) has
+  rw [projection_same (quiet.formal? _)] at names
   refine ⟨p, keys, ms ++ ss ++ [r], el, ev, rfl, ?_, root, sourced_run rfl ?_, ?_⟩
   · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
     change (σ.referent ty).bind σ.element = some el
