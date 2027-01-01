@@ -70,7 +70,7 @@ private def sameList {α : Type} (test : α → α → Bool) (xs ys : List α) :
   xs.length == ys.length && (xs.zip ys).all fun (x, y) => test x y
 
 private def sameCell (a b : Cell) : Bool :=
-  a.cell == b.cell && a.elements.map (·.steps) == b.elements.map (·.steps) &&
+  a.cell == b.cell && a.elements.map Elements.steps == b.elements.map Elements.steps &&
     match a.family, b.family with
     | .op x _, .op y _ | .mark x, .mark y => x == eraseValue y
     | _, _ => false
@@ -87,7 +87,7 @@ private def sameMode : Kernel.Mode P → Kernel.Mode P → Bool
 
 private def sameStrand (a b : Strand P) : Bool :=
   let frame := fun (f : Frame P) => (f.point, f.act, f.dests, f.children, f.origin)
-  let redirect := fun (s : Strand P) => s.redirect.map fun (c, p) => (c.toPlace, c.elements.map (·.steps), p)
+  let redirect := fun (s : Strand P) => s.redirect.map fun (c, p) => (c.toPlace, c.elements.map Elements.steps, p)
   a.id == b.id && a.completed == b.completed && a.steps == b.steps &&
   a.frames.map frame == b.frames.map frame && sameMode a.mode b.mode &&
   sameList samePending a.pending b.pending && a.holding == b.holding && a.readOnly == b.readOnly &&
