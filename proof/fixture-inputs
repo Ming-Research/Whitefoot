@@ -58,6 +58,7 @@ tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf Program
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
+tests/conformance/cases/run-sysarg-count-and-get.wf HostArguments
 tests/conformance/cases/run-sysout-redirect-same-sink-order.wf HostRunSource
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
