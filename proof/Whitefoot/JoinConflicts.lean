@@ -23,8 +23,8 @@ launch and of steps before `ms p`:
 
 #2410 shows the last one where every machine before `ms p` has no race and its
 handles in order, and each but the first meets `MemberFacts`, with
-`MemberPrefixesMatch`. Here too only the machines before `ms p` are without a race,
-so the execution may have its first one in the step these accesses are of.
+`MemberPrefixesMatch`. Here the trace is without a race only up to the events that
+one strand makes last (`TraceCut`), so these accesses may be its first race.
 -/
 
 @[expose] public section
@@ -95,7 +95,7 @@ theorem join_place (i : CalleeRows.Inputs c ty) (names : ReaderNames c.code.base
         obtain ⟨w, num, _, eq⟩ := (copy_origins reach z (List.mem_of_find?_eq_some look)).roots _
           (List.mem_of_find?_eq_some hit)
         have eq : dest = copyPlace (w, 0) num := eq
-        have root : a.place.root = dest.root := congrArg Place.root whole
+        have root : a.place.root = dest.root := congrArg (fun q : Place => q.root) whole
         exact (copy ⟨(w, 0), num, by rw [root, eq]; rfl⟩).elim
       | none =>
         rw [hit] at whole
@@ -167,7 +167,7 @@ theorem join_ordered (I : MemberInputs c env r J (siteReading c env) ms p)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))
     (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p)) (arrive : JoinsArrive c env ms p)
-    (marks : MarksCovered c env ms p) (free : ∀ q, q < p → ¬ Race (ms q).trace)
+    (marks : MarksCovered c env ms p) {before : Array Event} {last : StrandId} (cut : TraceCut (ms p) before last)
     {t' i₁ i₂ : Nat} {e e' : Event} {d : Access} (lt : t < p) (lt' : t' < p) (turn : AtTurn ms t i₁ e)
     (turn' : AtTurn ms t' i₂ e') (kind : e.kind = .access a) (kind' : e'.kind = .access d)
     (joins : AtCellJoin (ms t) e.strand)
@@ -204,18 +204,12 @@ theorem join_ordered (I : MemberInputs c env r J (siteReading c env) ms p)
     -- Under two members of one launch, the permission separates them.
     have siblings : ¬ Apart (ms p) e.origin e'.origin := by
       rintro ⟨k, l, ⟨y, ye, my⟩, ⟨v, ve, mv⟩, taken, taken', origin, site, index⟩
-      obtain ⟨j, st, g, entries, cells, next, L⟩ := member_launched run my taken
-      obtain ⟨j', st', g', entries', cells', next', R⟩ := member_launched run mv taken'
-      obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together run R L origin.symm site.symm
-      subst j' st' g'
-      obtain ⟨_, _, _, _, _, _, row⟩ := L.site
-      obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
-      rw [row] at row'
-      cases row'
+      obtain ⟨j, st, g, entries, cells, next, L, R⟩ := common_launch run my mv taken taken' origin site
       obtain ⟨jt, ys⟩ := L.before_access run lt turn kind ye
       obtain ⟨jt', vs⟩ := R.before_access run lt' turn' kind' ve
-      have clear := free j L.begins.lt
+      have clear := L.free_of_descendant run cut lt made ys
       have launch : LaunchingAt c env (ms j) g := ⟨run.started (Nat.le_of_lt L.begins.lt), clear, _, _, _, _, L.site⟩
+      have atLaunch := I.redirects.cells _ (run.started (Nat.le_of_lt L.begins.lt)) clear
       have left := join_recorded I end_ reserved i derived names un unnamed run steps arrive marks lt made joins L jt
         clear ys
       have right : ListedAt (siteReading c env).views
@@ -225,12 +219,12 @@ theorem join_ordered (I : MemberInputs c env r J (siteReading c env) ms p)
         · exact (other too j st g _ _ _ y k v l L R index jt' clear ys vs).actual
       cases wrote : d.writes with
       | true =>
-        have W := I.redirects.writer run R jt' lt' (free t' lt') turn' kind' vs
+        have W := end_.writer atLaunch run R seen' kind' vs
         rw [listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) L R index left right wrote] at over
         cases over
       | false =>
         have wrote : a.writes = true := by simpa [wrote] using writes
-        have W := I.redirects.writer run L jt lt (free t lt) turn kind ys
+        have W := end_.writer atLaunch run L seen kind ys
         have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) R L (Ne.symm index) right left wrote
         rw [ReplayKeep.overlaps_symm apart] at over
         cases over

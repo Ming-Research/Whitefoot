@@ -35,14 +35,16 @@ variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {ms : Nat → Ma
 def StandsWithin (code : SiteCode) (pt : SourcePt) (w₀ : MemberAt) (q : SourcePt) : Prop :=
   q = pt ∨ (code.Good q ∧ Under q ∧ ∃ w, q.inside = some w ∧ w₀.region <+: w.region)
 
-theorem StandsWithin.told {code : SiteCode} {σ : SourceSite} (site : code.siteAt pt = some σ) (mem : w₀.region ∈ σ.regions)
-    (h : StandsWithin code pt w₀ q) (ctx : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells ctx q) :
+theorem StandsWithin.told {code : SiteCode} {σ : SourceSite} (site : code.siteAt pt = some σ)
+    (mem : ∃ r ∈ σ.regions, r <+: w₀.region) (h : StandsWithin code pt w₀ q) (ctx : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells ctx q) :
     a ∈ code.tells ctx pt := by
   rcases h with rfl | ⟨good, at_, w, inside, pre⟩
   · exact told
   · exact CalleeRows.tells_within site good at_ inside mem pre ctx told
 
-theorem solo_region {σ : SourceSite} {sm : SoloMember} (mem : sm ∈ σ.solo) : sm.region ∈ σ.regions := by
+/-- A member stands at or below a position of its site: the body of a loop is below
+the loop's. -/
+theorem solo_region {σ : SourceSite} {sm : SoloMember} (mem : sm ∈ σ.solo) : ∃ r ∈ σ.regions, r <+: sm.region := by
   unfold SourceSite.solo at mem
   unfold SourceSite.regions
   cases form : σ.form with
@@ -50,20 +52,19 @@ theorem solo_region {σ : SourceSite} {sm : SoloMember} (mem : sm ∈ σ.solo) :
     rw [form] at mem
     have mem : sm ∈ σ.positions.map (SoloMember.statement σ.first) := mem
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
-    exact hp
+    exact ⟨p, hp, List.prefix_refl p⟩
   | loop | certified =>
     rw [form] at mem
     have mem : sm ∈ [SoloMember.iteration σ.first] := mem
     rw [List.mem_singleton.mp mem]
-    show σ.first ∈ [σ.first]
-    exact List.mem_cons_self
+    exact ⟨σ.first, List.mem_singleton.mpr rfl, List.prefix_append _ _⟩
 
 /-- The frame of an inner member's first activation stands in one region of its
 site, at every machine after the launch. A member of a site inside another is no
 call (`CalleeRows.Roles`). -/
 theorem inner_entry (i : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g es cells next z key) (inner : g.point.inside ≠ none) :
-    ∃ σ w₀, c.code.siteAt g.point = some σ ∧ w₀.region ∈ σ.regions ∧
+    ∃ σ w₀, c.code.siteAt g.point = some σ ∧ (∃ r ∈ σ.regions, r <+: w₀.region) ∧
       ∀ n, j < n → n ≤ p → ∀ u v, (ms n).strand? u = some v → ∀ h ∈ v.frames, h.act = (z, 0) →
         h.point.inside = some w₀ := by
   have lt := L.begins.lt

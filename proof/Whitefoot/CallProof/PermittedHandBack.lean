@@ -264,7 +264,7 @@ private theorem inner_deep {m : SoloMember}
 /-! ## What the judgment refuses -/
 
 private theorem memberOf_binds {outer : List SoloMember} {m : SoloMember} {cells : List String}
-    {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {within : List InnerSite} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).bindsReference = false := by
   cases m with

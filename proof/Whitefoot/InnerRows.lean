@@ -306,8 +306,8 @@ theorem Aligned.inner_row (ok : Aligned ms c m) (reach : Reaches c env (Machine.
 /-- What is told of a statement in the region of one of a site's members is told
 where the site is launched. -/
 theorem tells_within {code : SiteCode} {pt : SourcePt} {σ : SourceSite} (site : code.siteAt pt = some σ)
-    (good : code.Good q) (at_ : Under q) {w : MemberAt} (inside : q.inside = some w) (mem : w₀.region ∈ σ.regions)
-    (pre : w₀.region <+: w.region) (x : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells x q) :
+    (good : code.Good q) (at_ : Under q) {w : MemberAt} (inside : q.inside = some w)
+    (mem : ∃ r ∈ σ.regions, r <+: w₀.region) (pre : w₀.region <+: w.region) (x : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells x q) :
     a ∈ code.tells x pt := by
   have here : code.launching? pt = some σ := by
     unfold SiteCode.launching?
@@ -317,10 +317,11 @@ theorem tells_within {code : SiteCode} {pt : SourcePt} {σ : SourceSite} (site :
   have lift : ∀ p, p ∈ x.member.positions x.f → w₀.region <+: p → a ∈ x.statementAccesses p →
       a ∈ code.tells x pt := by
     intro p stands within listed
+    obtain ⟨r, region, above⟩ := mem
     unfold SiteCode.tells
     rw [here]
     exact List.mem_flatMap.mpr ⟨p, List.mem_filter.mpr ⟨stands, List.any_eq_true.mpr
-      ⟨_, mem, List.isPrefixOf_iff_prefix.mpr within⟩⟩, listed⟩
+      ⟨r, region, List.isPrefixOf_iff_prefix.mpr (above.trans within)⟩⟩, listed⟩
   unfold SiteCode.tells at told
   cases launch : code.launching? q with
   | none =>
