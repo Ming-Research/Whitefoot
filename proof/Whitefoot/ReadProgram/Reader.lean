@@ -138,26 +138,20 @@ def typing : SourceTyping where
   boxMoves _ := ["unread moves"]
   resultDrops fn := (r.calls.functions.fn? fn).any fun f => f.boundary.results.all r.calls.cells.drop
 
-/-- A resolved host occurrence contributes its list even if all its
-operands were consumed. Only an absent occurrence continues the scan. -/
-def hostEntriesAt (pt : SourcePt) (act : ActId) (store : Store)
-    (f : SourceFn) (s call : Tree) :
-    Option (List (RootEntry r.input.chapterSetting.toRelSetting)) := do
-  guard (call.prod == "call")
-  let target ← instanceAt r.code.base.params pt.fn call
+/-- Read each surviving operand of the host call the point's row makes, in
+the store left by the row. A move can have consumed an owned argument, for
+example the file being closed. The factory reference still supplies the
+target of the write. -/
+def hostRoots (pt : SourcePt) (act : ActId) (store : Store) :
+    List (RootEntry r.input.chapterSetting.toRelSetting) := Option.getD (dflt := []) do
+  let prm := r.code.base.params
+  let src := r.code.base.source
+  let f ← src.fn? pt.fn
+  let (e, scope, fuel) ← MemberEntry.expressionAt prm src f pt
+  let (target, args) ← instanceOf? prm src pt.fn none e
   let .host fn _ _ := target.kind | none
   let (sig, _, _) ← declarationOf? r.built r.outer r.input.chapterSetting some fn
-  return MemberEntry.readHostEntries sig target r.code.base.params r.code.base.source pt act
-    (scopeAt f pt.pos) (s.tokens.length * 4 + 8) store (callArgs call.kids)
-
-/-- Read each surviving operand separately in the store left by the row.
-A move can have consumed an owned argument, for example the file being
-closed. The factory reference still supplies the target of the write. -/
-def hostRoots (pt : SourcePt) (act : ActId) (store : Store) :
-    List (RootEntry r.input.chapterSetting.toRelSetting) := Id.run do
-  let some f := r.code.base.source.fn? pt.fn | return []
-  let some s := stmtAt f.body pt.pos | return []
-  return (s.stmt.own.findSome? (r.hostEntriesAt pt act store f s)).getD []
+  return MemberEntry.readHostEntries sig target prm src pt act scope fuel store args
 
 def inputType (pt : SourcePt) : Option MT := do
   let .enter k := Prelude.LinkedPoints.linkedAt pt | none

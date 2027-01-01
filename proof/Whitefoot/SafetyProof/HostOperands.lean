@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.HostEntries
+public import Whitefoot.MemberRowsProof
 public import Whitefoot.SafetyProof.HostWriteReading
 public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.DescribeProof.WaysKept.Enters
@@ -26,12 +27,28 @@ private theorem atomMode {prm src pt act scope fuel store p atom v}
     cases mode <;> cases h <;> first
       | exact .outside _
       | exact .finish _ ⟨rfl, rfl⟩
+  have keep (w : MemberAt) : ∀ c, Q c → Q (w.control act c) := by
+    intro c hc
+    cases c with
+    | call _ args _ _ =>
+      cases args with
+      | nil => exact hc
+      | cons a _ =>
+        obtain ⟨_, h⟩ := a
+        cases h <;> exact hc
+    | _ => exact False.elim hc
+  have moved : RowFinishes Q (asRun pt act (withAtom prm src act scope fuel atom fun h =>
+      withPassed [p] [h] fun args => .finish (.call pt args [] pt))) := by
+    unfold asRun
+    split
+    · exact MemberAt.row_finishes _ act (keep _) good
+    · exact good
   unfold readHostAtom at ok
   dsimp only at ok
   split at ok
   · rename_i run
     cases ok
-    exact own_execRow_finishes {} good run
+    exact own_execRow_finishes _ moved run
   · contradiction
 
 variable {σ : StateSetting}
@@ -81,17 +98,17 @@ private theorem keptKeys {A B C D : Type} (key : A → String) (name : D → Str
 /-- Use the same ordinal in the signature, machine parameters and source
 arguments. Dropping an earlier operand does not shift this lookup. -/
 theorem readHostAt {sig : EntrySig σ} {t : CallTarget} {prm src pt act scope fuel store}
-    {args : List (Option String × Tree)} {k : Nat} {x ty flag p label atom v}
+    {args : List Tree} {k : Nat} {x ty flag p atom v}
     (formed : sig.formed = true)
     (decl : sig.params[k]? = some (x, ty, flag))
     (param : t.params[k]? = some p)
-    (arg : args[k]? = some (label, atom))
+    (arg : args[k]? = some atom)
     (ok : readHostAtom prm src pt act scope fuel store p atom = some v) :
     (readHostEntries sig t prm src pt act scope fuel store args).find? (·.name == x) =
       some ⟨x, .binding act x, v, ty⟩ := by
   let e : RootEntry σ.toRelSetting := ⟨x, .binding act x, v, ty⟩
   have mem : e ∈ readHostEntries sig t prm src pt act scope fuel store args := by
-    refine List.mem_filterMap.mpr ⟨(((x,ty,flag),p),label,atom), ?_, ?_⟩
+    refine List.mem_filterMap.mpr ⟨(((x,ty,flag),p),atom), ?_, ?_⟩
     · exact List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr
         ⟨List.getElem?_zip_eq_some.mpr ⟨decl,param⟩,arg⟩)
     · simp only [ok, Option.map_some, e]
@@ -99,7 +116,7 @@ theorem readHostAt {sig : EntrySig σ} {t : CallTarget} {prm src pt act scope fu
   unfold readHostEntries
   refine keptKeys _ _ _ ?_ _ _ _
   intro z entry got
-  obtain ⟨⟨⟨y, u, b⟩, q⟩, l, a⟩ := z
+  obtain ⟨⟨⟨y, u, b⟩, q⟩, a⟩ := z
   dsimp only at got
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp got
   rfl
@@ -117,7 +134,7 @@ theorem readHostLookups {sig : EntrySig σ} {t : CallTarget}
   intro x _ e found
   have name : e.name = x := by simpa using List.find?_some found
   subst x
-  obtain ⟨⟨⟨⟨y, ty, flag⟩, p⟩, _, atom⟩, mem, got⟩ :=
+  obtain ⟨⟨⟨⟨y, ty, flag⟩, p⟩, atom⟩, mem, got⟩ :=
     List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
   have pair := (List.of_mem_zip mem).1
   have same : y = p.1 := zipSame names _ pair
@@ -176,14 +193,14 @@ theorem targetsOfReadAtoms {R : Reader} {program : SourceProgram} {Q : Type}
     {mk : SourcePt → List Passed → Q} {t : CallTarget} {hs : List Held} {dst : Place} {resume : Q}
     {reach : StrandReach} {store after : Store} {before events : List RowEvent}
     {fn names args waits dest writes next params targets sig ty written d}
-    {prm src pt act scope fuel} {atoms : List (Option String × Tree)}
+    {prm src pt act scope fuel} {atoms : List Tree}
     (agrees : DeclarationAgrees R program t sig ty written d)
     (kind : t.kind = .host fn names false)
     (run : execRow reach (enterTarget mk t hs dst (some resume)) store before =
       .ok after events (.host fn args waits dest writes next))
     (passed : HostPassed (R.setting program) sig args writes params targets)
     (read : ∀ x ∈ names, ∀ (k : Nat) u, sig.params[k]? = some (x,u,true) →
-      ∃ mode label atom v, t.params[k]? = some (x,mode) ∧ atoms[k]? = some (label,atom) ∧
+      ∃ mode atom v, t.params[k]? = some (x,mode) ∧ atoms[k]? = some atom ∧
         hs[k]? = some v ∧ readHostAtom prm src pt act scope fuel after (x,mode) atom = some v)
     (shape : names.Pairwise fun x _ => (sig.ranges.lookup x).isSome = false) :
     hostTargets? (R.setting program) (readHostEntries sig t prm src pt act scope fuel after atoms)
@@ -202,7 +219,7 @@ theorem targetsOfReadAtoms {R : Reader} {program : SourceProgram} {Q : Type}
   subst x flag
   obtain ⟨k, decl⟩ := List.mem_iff_getElem?.mp mem
   rw [← agrees.name] at hw
-  obtain ⟨mode, label, atom, v, param, arg, value, ok⟩ :=
+  obtain ⟨mode, atom, v, param, arg, value, ok⟩ :=
     read w.1 (List.mem_map_of_mem hw) k u decl
   have pair : ((w.1,u,true),(w.1,mode)) ∈ sig.params.zip t.params :=
     List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨decl,param⟩)

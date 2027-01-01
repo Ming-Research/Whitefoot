@@ -56,14 +56,14 @@ inductive HostBound (σ : StateSetting) (read passed : List (RootEntry σ.toRelS
 successful reading at the original position in the argument list. -/
 theorem hostParameterBound {sig : EntrySig σ} {t : CallTarget}
     {prm src pt act scope fuel store writes targets} {hs : List Held}
-    {atoms : List (Option String × Tree)} {k : Nat} {x ty p label atom w}
+    {atoms : List Tree} {k : Nat} {x ty p atom w}
     (formed : sig.formed = true)
     (actual : HostPassed σ sig (hs.filterMap fun h => match h with
       | .owned v => some v | _ => none) writes passed targets)
     (modes : sig.params.map (·.2.2) = hs.map (fun h => h.targets.isSome))
     (decl : sig.params[k]? = some (x, ty, false))
     (param : t.params[k]? = some p)
-    (arg : atoms[k]? = some (label, atom))
+    (arg : atoms[k]? = some atom)
     (slot : hs[k]? = some (.owned w))
     (ok : readHostAtom prm src pt act scope fuel store p atom = some (.owned w)) :
     HostBound σ (readHostEntries sig t prm src pt act scope fuel store atoms)
@@ -176,20 +176,20 @@ theorem hostAtTarget {R : Reader} {program : SourceProgram} {Q : Type}
     {mk : SourcePt → List Passed → Q} {t : CallTarget} {hs : List Held} {dst : Place} {resume : Q}
     {reach : StrandReach} {store after : Store} {before events : List RowEvent}
     {fn names args waits dest writes next params targets sig ty written d}
-    {prm src pt act scope fuel} {atoms : List (Option String × Tree)}
+    {prm src pt act scope fuel} {atoms : List Tree}
     (agrees : DeclarationAgrees R program t sig ty written d)
     (kind : t.kind = .host fn names false)
     (run : execRow reach (enterTarget mk t hs dst (some resume)) store before =
       .ok after events (.host fn args waits dest writes next))
     (passed : HostPassed (R.setting program) sig args writes params targets)
     (read : ∀ x ∈ names, ∀ (k : Nat) u, sig.params[k]? = some (x,u,true) →
-      ∃ mode label atom v, t.params[k]? = some (x,mode) ∧ atoms[k]? = some (label,atom) ∧
+      ∃ mode atom v, t.params[k]? = some (x,mode) ∧ atoms[k]? = some atom ∧
         hs[k]? = some v ∧ readHostAtom prm src pt act scope fuel after (x,mode) atom = some v)
     (shape : names.Pairwise fun x _ => (sig.ranges.lookup x).isSome = false)
     (kept : String → Prop)
-    (recover : ∀ x, kept x → ∃ k : Nat, ∃ u label atom w,
+    (recover : ∀ x, kept x → ∃ k : Nat, ∃ u atom w,
       sig.params[k]? = some (x,u,false) ∧ t.params[k]? = some (x,.owned) ∧
-      atoms[k]? = some (label,atom) ∧ hs[k]? = some (.owned w) ∧
+      atoms[k]? = some atom ∧ hs[k]? = some (.owned w) ∧
       readHostAtom prm src pt act scope fuel after (x,.owned) atom = some (.owned w))
     (bounds : ∀ e ∈ sig.contract.ensures, ∃ op a b,
       (e.atResult sig.contract.result).1 = .rel (.cmp op a b) ∧
@@ -222,7 +222,7 @@ theorem hostAtTarget {R : Reader} {program : SourceProgram} {Q : Type}
   | resultName => exact .resultName
   | payload => exact .payload _ _
   | parameter x hx =>
-    obtain ⟨_,_,_,_,_,decl,param,arg,slot,value⟩ := recover x hx
+    obtain ⟨_,_,_,_,decl,param,arg,slot,value⟩ := recover x hx
     exact hostParameterBound agrees.formed passed control.2 decl param arg slot value
 
 end Kernel.MemberEntry
