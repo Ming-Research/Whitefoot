@@ -51,6 +51,21 @@ theorem no_reuse (last : Cut σ) : ¬ Runs p.cut [.finish s, .finish s] last := 
   rw [first.matches.2] at bad
   exact ordinary_rejected s cut.st cut.arrival cut.admits s.last bad
 
+theorem ordinary_iff (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (acts : List (Act σ)) :
+    ActsTaken σ st acts a b prior out ↔
+      Runs (.plain st a prior) (acts.map Instruction.act) (.plain (st.applyAll acts) b out) :=
+  ⟨Runs.ordinary, fun run => run.forget⟩
+
+theorem crossed (last : Cut σ) (run : Runs p.cut [.finish s] last) {w : SValuation} (hw : last.admits w) :
+    s.atReads.store.put s.p (some (.owned s.y)) = some mid.store ∧
+    mid.store.put s.q (some (.owned s.x)) = some last.arrival.store ∧
+    historyAfter p.cut.st mid last.arrival s.q (some (.owned s.x)) (.write s.q) = true ∧
+    ∃ v, p.afterRight v ∧ referenceValid s.read s.atReads v s.ref = true := by
+  obtain ⟨v, _, _, _, input, _, captured, _, _, _, _, _, _, write, _⟩ := p.transitions run hw
+  exact ⟨p.put, write.put, write.history, v, input, captured.valid⟩
+
+#print axioms ordinary_iff
+#print axioms crossed
 #print axioms finish
 #print axioms finish_known
 #print axioms strip

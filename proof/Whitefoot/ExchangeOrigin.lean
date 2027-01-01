@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.StateSource
 public import Whitefoot.RowPrefix
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # The two reads and the first write at an exchange cut [OP-11]
@@ -55,7 +56,9 @@ structure Site (σ : StateSetting) where
   ty : σ.Ty
   start : State σ
   atReads : ArrivalAt σ
-  stands : RowPrefix reach row initial (.exchange p q next) atReads.store records
+  machine : Store
+  stands : RowPrefix reach row initial (.exchange p q next) machine records
+  agrees : KeepsComplete machine atReads.store
   plain : reach.redirect = []
   oldLeft : atReads.store.get? p = some (.owned x)
   oldRight : atReads.store.get? q = some (.owned y)
@@ -88,21 +91,16 @@ theorem Link.previous {st : State σ} {act : Act σ} {a b : ArrivalAt σ}
 /-- Both values and the right address belong to the same covered
 valuation, after the right read and before either store edit. -/
 structure Captured (s : Site σ) (v : SValuation) : Prop where
-  leftRoot : ∀ r, s.left.root = some r → placeUnder σ s.read v r s.left.path = some s.p
-  leftThrough : ∀ r, s.left.through = some r →
-    referenceValid s.read s.atReads v r = true ∧ TemporaryResolves σ s.read v s.atReads r ∧
-    ∃ t, (s.read.targetsOf s.read.nodes.length r).filter (RefTarget.selected v (evalAll σ v s.read)) = [t] ∧
-      throughPlace σ s.read v s.atReads.store r t s.left.path = some s.p
-  rightRoot : ∀ r, s.right.root = some r → placeUnder σ s.read v r s.right.path = some s.q
+  leftPlace : s.left.Is s.read s.atReads v s.p
+  rightPlace : s.right.Is s.read s.atReads v s.q
   leftType : s.read.tyOf (s.read.canon (s.name ++ " operand 0")) = some s.ty
   rightType : s.read.tyOf (s.read.canon (s.name ++ " operand 1")) = some s.ty
   left : contentIn (evalAll σ v s.read) (s.read.canon (s.name ++ " operand 0")) = some (.owned s.x)
   right : contentIn (evalAll σ v s.read) (s.read.canon (s.name ++ " operand 1")) = some (.owned s.y)
-  valid : referenceValid s.read s.atReads v s.ref = true
-  resolves : TemporaryResolves σ s.read v s.atReads s.ref
-  selected : ∃ t, (s.read.targetsOf s.read.nodes.length s.ref).filter
-    (RefTarget.selected v (evalAll σ v s.read)) = [t] ∧
-    throughPlace σ s.read v s.atReads.store s.ref t s.right.path = some s.q
+
+theorem Captured.valid {s : Site σ} {v : SValuation} (h : Captured s v) :
+    referenceValid s.read s.atReads v s.ref = true :=
+  (h.rightPlace.2 s.ref s.indirect).2.1
 
 /-- The exact chain, indexed by the valuation constraint at the cut. -/
 structure Pending (s : Site σ) (mid : ArrivalAt σ) (out : SValuation → Prop) where
@@ -183,7 +181,7 @@ def Instruction.raw : Instruction σ → Act σ
 
 def Instruction.taken (op : Instruction σ) (st : State σ) (v : SValuation) (a b : ArrivalAt σ) : Prop :=
   match op with
-  | .act act => ActTaken σ st v a b act
+  | .act action => ActTaken σ st v a b action
   | .finish s => SecondWrite s st v a b
 
 structure Cut (σ : StateSetting) where
@@ -345,5 +343,55 @@ theorem Runs.ordinary {st : State σ} {acts : List (Act σ)} {u v : ArrivalAt σ
   | known st act acts u m v prior x h out value take _ ih =>
     have link : Link st act u m prior (FromKnown st act u m prior x h) := .known x h value take
     exact (link.run (.ordinary link)).append ih
+
+theorem Advance.state (h : Advance a op b) : b.st = a.st.perform op.raw := by
+  cases h <;> rfl
+
+theorem Advance.link {action : Act σ} (h : Advance a (.act action) b) :
+    Link a.st action a.arrival b.arrival a.admits b.admits := by
+  cases h with
+  | ordinary link => exact link
+  | first _ i => exact i
+  | second _ _ j => exact j
+  | write _ p => exact p.firstWrite
+
+theorem Link.prepend {st : State σ} {action : Act σ} {acts : List (Act σ)} {u m v : ArrivalAt σ}
+    {prior through_ out : SValuation → Prop} (link : Link st action u m prior through_)
+    (later : ActsTaken σ (st.perform action) acts m v through_ out) :
+    ActsTaken σ st (action :: acts) u v prior out := by
+  cases link with
+  | step take => exact .cons _ _ _ _ _ _ _ _ take later
+  | known x h value take => exact .known _ _ _ _ _ _ _ x h _ value take later
+
+/-- Forgetting the origin on an ordinary list preserves every known
+constraint. No corresponding projection is available for a finish. -/
+theorem Runs.forget {acts : List (Act σ)} (run : Runs a (acts.map Instruction.act) b) :
+    ActsTaken σ a.st acts a.arrival b.arrival a.admits b.admits := by
+  induction acts generalizing a with
+  | nil =>
+    cases run
+    exact .nil _ _ _
+  | cons action rest ih =>
+    obtain ⟨m, advance, tail⟩ := run.head
+    have later := ih tail
+    rw [advance.state] at later
+    exact advance.link.prepend later
+
+/-- Recover both actual transitions from the output of either form
+of the second write. The first input is the covered witness supplying
+this intermediate valuation, even for a known output. -/
+theorem Pending.transitions {s : Site σ} {mid out} (p : Pending s mid out)
+    (run : Runs p.cut [.finish s] b) {w : SValuation} (hw : b.admits w) :
+    ∃ v z : SValuation, ∃ first second : List (String × Option Held),
+      p.afterRight v ∧ CoversUnder σ s.read s.atReads v ∧ Captured s v ∧
+      (∀ n ∈ s.read.nodes, first.lookup n.name = none) ∧
+      ActTaken σ s.read (v.supply first) s.atReads mid s.put ∧
+      ActOutput s.read s.put (v.supply first) z ∧ out z ∧ CoversUnder σ p.cut.st mid z ∧
+      (∀ n ∈ p.cut.st.nodes, second.lookup n.name = none) ∧
+      SecondWrite s p.cut.st (z.supply second) mid b.arrival ∧
+      ActOutput p.cut.st s.last (z.supply second) w := by
+  obtain ⟨z, second, hz, cover, fresh, step, output⟩ := run.from_one hw
+  obtain ⟨v, first, input, before, saved, clean, put, after⟩ := p.before hz
+  exact ⟨v, z, first, second, input, before, saved, clean, put, after, hz, cover, fresh, step, output⟩
 
 end Kernel.ExchangeOrigin
