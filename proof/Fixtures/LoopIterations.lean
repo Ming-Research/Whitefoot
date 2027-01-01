@@ -20,10 +20,19 @@ the names of the activation that reached the loop (`Machine.asStatements`):
 3. with no event, go to the next iteration's first point.
 
 Each row has to realize its node, and the references valid at each node keep
-the offsets their formation read. The store after the third is the one the
-machine has where the next iteration begins, but for the private bindings of
-the launch. The sites are written by hand, so nothing here says that the
-judgment permits them.
+the offsets their formation read. The store after the third is compared with the
+one the machine has where the next iteration begins. They differ at two kinds of
+bindings:
+
+- those of the iterations' own activations, which the launch made and the
+  source's statements have no step for;
+- a reference variable the finished iteration declared. No edge releases one, so
+  it stays in the store after its scope, in a run of the source too, until it is
+  declared again. The machine drops it with the iteration's activation. The
+  state at the update does not have it in scope.
+
+The judgment asks nothing at the three nodes. The sites are written by hand, so
+nothing here says that the judgment permits them.
 -/
 
 namespace Kernel.ReadBodies.LoopIterations
@@ -127,17 +136,27 @@ def carried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) (v v' : 
     else g.targets.all (fun l => l.syms.all fun i => v' i == v i) &&
       g.dependencies.all fun d => d.selector.syms.all fun i => i.keyed || v' i == v i
 
-/-- Which answers given at a node the judgment of its body, or of a later node,
-depends on: those but `apart`, and those to `apart`. Each is found by taking
-them all away at that node from an analysis that has every answer. -/
+/-- The kinds of answers given at a node on which the judgment of the program
+depends. Each is found by taking all of the kind away at that node from an
+analysis that has every answer, and from one that has the one kind alone. -/
 def dependsOn (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn j : Nat) : List String :=
   let whole := fun (pr : Nat → Nat → Query Ty → Bool) =>
     (((prog[fn]?).map fun b => (analyzeBody tc (pr fn) b).pass.ins), (checkOwnership tc pr prog).map (·.rule),
       staticPremises tc pr prog)
-  let all : Nat → Nat → Query Ty → Bool := fun _ _ _ => true
-  let without := fun (apart : Bool) => whole fun g k q => !(g == fn && k == j && q.isApart == apart)
-  (if without false == whole all then [] else [s!"a comparison or bound at node {j}"]) ++
-    if without true == whole all then [] else [s!"a separation at node {j}"]
+  let uses := fun (apart : Bool) =>
+    [fun (_ : Query Ty) => true, fun q => q.isApart == apart].any fun given =>
+      whole (fun _ _ => given) != whole fun g k q => given q && !(g == fn && k == j && q.isApart == apart)
+  (if uses false then ["a comparison or bound"] else []) ++ if uses true then ["a separation"] else []
+
+/-- The kinds the judgment depends on at some node of `main`, for a control. -/
+def dependsSomewhere (txt : String) : List String :=
+  match (inputsFrom (headText ++ txt)).bind fun inp => (readBodies inp).toOption.map (inp, ·) with
+  | none => ["no body"]
+  | some (inp, r) => match r.nodeAt "main" ([0], 0) with
+    | none => ["no node"]
+    | some (fn, _) =>
+      let all := List.range ((r.prog[fn]?).elim 0 (·.nodes.length))
+      (all.flatMap (dependsOn inp.tc r.prog fn)).eraseDups
 
 /-- What a program's run shows: how often one iteration went to the next, and
 what was wrong. -/
@@ -145,8 +164,8 @@ structure Shown where
   passed : Nat := 0
   pendingRows : Nat := 0
   faults : List String := []
-  /-- Where the stores differ in an iteration's own activation. -/
-  residue : List String := []
+  /-- How many references a finished iteration declared stay in the store. -/
+  stale : Nat := 0
   /-- The kinds of answers the judgment uses at the three nodes. -/
   asked : List String := []
 
@@ -231,6 +250,7 @@ def shows (txt : String) (sites : List SourceSite) (change : Change := {}) : Exc
       | _, _ => .outside "a counted loop binder that is no u64"
     let row3 : Row SourcePt := .finish (.goto first)
     let rows := if change.skip then [row1, row3] else [row1, row2, row3]
+    let some (_, atUpdate, _) := nodeAt? inp.tc prog Fixtures.inRange fn j | throw "no state reaches the update"
     let old := offsetsOf inp r c ms f.act
     let new := offsetsOf inp r c ms next.act
     let mut store := vu.store.dropActivation f.act
@@ -268,56 +288,81 @@ def shows (txt : String) (sites : List SourceSite) (change : Change := {}) : Exc
         store.root? r != vv.store.root? r
       let members := (v.strands.flatMap (·.frames)).filter (·.point.inside.isSome)
       let inMember := fun (r : Root) => match r with
-        | .binding a _ => launchPrivate r || (a != base && members.any (·.act == a))
+        | .binding a _ => a != base && members.any (·.act == a)
         | _ => false
-      let told := fun (rs : List Root) => rs.map fun r =>
-        s!"{at_}: {reprStr r}: {reprStr (store.root? r)} / {reprStr (vv.store.root? r)}"
-      bad := bad ++ told (apart.filter (!inMember ·))
-      out := { out with residue := out.residue ++ told (apart.filter inMember) }
+      let left := fun (r : Root) => match r with
+        | .binding a x => a == base && !atUpdate.scope.contains x && (vv.store.root? r).isNone &&
+            ((store.root? r).bind Held.targets).isSome
+        | _ => false
+      bad := bad ++ (apart.filter fun r => !inMember r && !left r).map fun r =>
+        s!"{reprStr r}: {reprStr (store.root? r)} / {reprStr (vv.store.root? r)}"
+      out := { out with stale := out.stale + (apart.filter left).length }
     if bad.isEmpty then out := { out with passed := out.passed + 1 }
     else out := { out with faults := out.faults ++ bad.map (s!"{at_}: {·}") }
   return out
 
-/-- Programs with their loops, how often one iteration goes to the next and how
-many rows release what a member's scope ends. -/
-def loops : List (String × String × List SourceSite × Nat) :=
+/-- A program with its loops, how often one iteration goes to the next, how many
+rows release what a member's scope ends, and how many references stay. -/
+structure Case where
+  what : String
+  text : String
+  sites : List SourceSite
+  passed : Nat := 2
+  releases : Nat := 3
+  stale : Nat := 0
+
+def loops : List Case :=
   let run := fun (p : SPos) (n : Nat) => ({ fn := "main", first := p, count := n } : SourceSite)
   let array := "let a = array_filled::<u64, 3>(value: 0_u64); "
-  [("a body that ends in a call",
-      withMain Fixtures.store "for (i in 0_u64 .. 3_u64) { let a = 1_u64; store(slot: &a, value: 3_u64); }", [loopAt [0]], 2),
-   ("a body whose last statement is no call", counting, [loopAt [1]], 2),
-   ("an empty body", withMain "" "for (i in 0_u64 .. 3_u64) { }", [loopAt [0]], 2),
-   ("an outer reference", withMain "" (array ++ "let r = &a; for (i in 0_u64 .. 3_u64) { set r^[i] = 1_u64; }"),
-      [loopAt [2]], 2),
-   ("a reference to the iteration's element",
-      withMain "" (array ++ "for (i in 0_u64 .. 3_u64) { let r = &a[i]; set r^ = 1_u64; let b = r^; }"),
-      [loopAt [1]], 2),
-   ("a reference formed before the loop",
-      withMain "" (array ++ "let k = 1_u64; let r = &a[k]; for (i in 0_u64 .. 3_u64) { let b = r^; }"),
-      [loopAt [3]], 2),
-   ("a parallel group in the body", withMain "" "for (i in 0_u64 .. 3_u64) { let a = i; let b = 2_u64; }",
-      [loopAt [0], run [0, 0, 0] 2], 2),
-   ("a loop in the body", withMain "" "for (i in 0_u64 .. 2_u64) { for (j in 0_u64 .. 3_u64) { let a = j; } }",
-      [loopAt [0], loopAt [0, 0, 0]], 5),
-   ("a handle the body's scope ends",
-      withMain "" "for (i in 0_u64 .. 3_u64) { let h = shared_new::<u64>(value: 1_u64); let a = i; }", [loopAt [0]], 2)]
+  [{ what := "a body that ends in a call", sites := [loopAt [0]], releases := 6
+     text := withMain Fixtures.store "for (i in 0_u64 .. 3_u64) { let a = 1_u64; store(slot: &a, value: 3_u64); }" },
+   { what := "a body whose last statement is no call", sites := [loopAt [1]], text := counting },
+   { what := "an empty body", sites := [loopAt [0]], releases := 0
+     text := withMain "" "for (i in 0_u64 .. 3_u64) { }" },
+   { what := "an outer reference", sites := [loopAt [2]]
+     text := withMain "" (array ++ "let r = &a; for (i in 0_u64 .. 3_u64) { set r^[i] = 1_u64; }") },
+   { what := "a reference to the iteration's element", sites := [loopAt [1]], releases := 6, stale := 2
+     text := withMain "" (array ++ "for (i in 0_u64 .. 3_u64) { let r = &a[i]; set r^ = 1_u64; let b = r^; }") },
+   { what := "a reference formed before the loop", sites := [loopAt [3]]
+     text := withMain "" (array ++ "let k = 1_u64; let r = &a[k]; for (i in 0_u64 .. 3_u64) { let b = r^; }") },
+   { what := "a parallel group in the body", sites := [loopAt [0], run [0, 0, 0] 2], releases := 6
+     text := withMain "" "for (i in 0_u64 .. 3_u64) { let a = i; let b = 2_u64; }" },
+   { what := "a loop in the body", sites := [loopAt [0], loopAt [0, 0, 0]], passed := 5, releases := 12
+     text := withMain "" "for (i in 0_u64 .. 2_u64) { for (j in 0_u64 .. 3_u64) { let a = j; } }" },
+   { what := "a handle the body's scope ends", sites := [loopAt [0]], releases := 12
+     text := withMain "" "for (i in 0_u64 .. 3_u64) { let h = shared_new::<u64>(value: 1_u64); let a = i; }" }]
 
-#eval show IO Unit from do
-  for (what, txt, sites, _) in loops do
-    match shows txt sites with
-    | .error why => IO.println s!"TRIAL {what}: {why}"
-    | .ok s =>
-      IO.println s!"TRIAL {what}: passed {s.passed}, releases {s.pendingRows}, faults {s.faults}, asked {s.asked}"
-      for d in s.residue do IO.println s!"TRIAL   residue {d}"
-  let exact : Ev Ty → Ev Ty
-    | .init x (.op _ [.use p _]) => .init x (.leaf (.use p .bare))
-    | e => e
-  for (what, change) in [("the exact endpoint", ({ event := exact } : Change)),
-      ("the endpoint written", { value := fun h _ => h }),
-      ("the header skipped", { skip := true })] do
-    match shows counting [loopAt [1]] change with
-    | .error why => IO.println s!"TRIAL {what}: {why}"
-    | .ok s => IO.println s!"TRIAL {what}: passed {s.passed}, faults {s.faults}, residue {s.residue}"
-  throw (IO.userError "TRIAL done")
+#eval expectNone "the way from one iteration to the next" <| loops.flatMap fun c =>
+  match shows c.text c.sites with
+  | .error why => [s!"{c.what}: {why}"]
+  | .ok s => (s.faults ++ s.asked.map (s!"the judgment asks {·}")).map (s!"{c.what}: {·}") ++
+      if (s.passed, s.pendingRows, s.stale) == (c.passed, c.releases, c.stale) then []
+      else [s!"{c.what}: passed {s.passed}, releases {s.pendingRows}, references left {s.stale}"]
+
+/-! ## Controls -/
+
+/-- What stops each of the two ways between three iterations under a change. -/
+def stopped (change : Change) : List String :=
+  match shows counting [loopAt [1]] change with
+  | .error why => [why]
+  | .ok s => if s.passed == 0 then s.faults.eraseDups else ["an iteration goes to the next"]
+
+/-- The update's event as it was on main: the exact endpoint. -/
+def exact : Ev Ty → Ev Ty
+  | .init x (.op _ [.use p _]) => .init x (.leaf (.use p .bare))
+  | e => e
+
+#eval expectEq "the event naming the exact endpoint" (stopped { event := exact })
+  ["main [1, 0]/10: the row at [1]/19 misses its node"]
+-- The header then leaves the loop.
+#eval expectEq "the endpoint written between iterations" (stopped { value := fun h _ => h })
+  ["main [1, 0]/10: the row at [1]/21 misses its node"]
+#eval expectEq "the header skipped" (stopped { skip := true })
+  ["main [1, 0]/10: the row at [1]/19 misses its node"]
+
+#eval expectEq "the answers an indexed write beside a reference uses"
+  (dependsSomewhere (withMain "" ("let a = array_filled::<u64, 3>(value: 0_u64); let i = 0_u64; let k = 1_u64; " ++
+    "let r = &a[i]; set a[k] = 1_u64; let b = r^;")))
+  ["a comparison or bound", "a separation"]
 
 end Kernel.ReadBodies.LoopIterations
