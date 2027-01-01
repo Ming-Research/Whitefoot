@@ -183,10 +183,7 @@ fn split_layers_and_reasons(program: &IrProgram) {
 /// that stays: its chunk holds the inner loop as it was written.
 fn outer_loop_kept(program: &IrProgram) {
     for name in ["replaced_box", "conditional_helper"] {
-        let split = line(
-            program,
-            &[&format!("PAR split       {name}  "), "  split "],
-        );
+        let split = line(program, &[&format!("PAR split       {name}  "), "  split "]);
         let declined = line(
             program,
             &[&format!("PAR split       {name}  "), "  declined: "],
