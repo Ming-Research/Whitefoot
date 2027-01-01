@@ -658,6 +658,7 @@ private theorem parent_in_prefix {σ : StateSetting} {S : State σ} {init tail :
     (typed : (((S.applyAll init).tyOf ((S.applyAll init).canon ref)).bind σ.referent).isSome = true) :
     ∃ pre producer since name, init = pre ++ producer :: since ∧ mainName producer = some name ∧
       ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
+      (name = ref ∨ producer.makesReference? = some name) ∧
       ∀ step ∈ since, step.mayEnd = false := by
   obtain ⟨_, atCut, each⟩ := PassedLive.kept_split init kept
   simp only [State.temporariesKept, Bool.and_eq_true] at atCut
@@ -671,10 +672,10 @@ private theorem parent_in_prefix {σ : StateSetting} {S : State σ} {init tail :
     obtain ⟨one, more⟩ := RootTypes.formed_cons rest
     have well := acts_wellFormed laws wf first
     have next := (RootTypes.perform_wf laws (wellFormed_iff.mp well) one).wellFormed
-    refine ⟨pre, producer, since, ref, rfl, main, ?_, fun x hx => safe x (by simp [hx])⟩
+    refine ⟨pre, producer, since, ref, rfl, main, ?_, .inl rfl, fun x hx => safe x (by simp [hx])⟩
     rw [RootTypes.applyAll_append]
     exact ((keepsNames_acts laws since next more).canon (main_known laws well main one)).symm
-  · refine ⟨pre, producer, since, name, eq, ?_, same, safe⟩
+  · refine ⟨pre, producer, since, name, eq, ?_, same, .inr makes, safe⟩
     have arg := evals producer (by rw [eq]; simp)
     cases producer with
     | form n root path ty extent =>
@@ -697,6 +698,37 @@ private theorem unheld_not_read {σ : StateSetting} {S : State σ} {act : Act σ
   have after := (RootTypes.perform_wf laws w formed).wellFormed
   have same := (perform_quiet laws w _ formed rfl).1.rootVer root
   have member := PassedLive.heldBy_holder after held (StateProof.mem_of_lookup _ (same.trans atRoot))
+  rw [empty] at member
+  cases member
+
+/-- A later producer of the same canonical reference cannot be
+unheld. A fresh name differs from the old one and a read that aliases
+an old name has a holder. -/
+private theorem unheld_fresh {σ : StateSetting} {S : State σ} {act : Act σ} {name : String}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : act.formedIn S = true)
+    (arg : Formed.argumentAct act = true) (makes : act.makesReference? = some name)
+    (empty : (S.perform act).holdersOf name = []) {tr ty : σ.Ty}
+    (typed : (S.perform act).tyOf ((S.perform act).canon name) = some tr) (refers : σ.referent tr = some ty) :
+    S.has ((S.perform act).canon name) = false := by
+  have w := wellFormed_iff.mp wf
+  have whole : ∀ root path, act = .read name root path → path = [] := by
+    intro root path eq
+    subst act
+    obtain ⟨_, _, _, reached, value⟩ := RootTypes.value_read laws w formed
+    unfold RootTypes.valueTy at value
+    cases value.symm.trans typed
+    exact Classical.byContradiction fun ne => by
+      rw [PassedLive.path_plain laws reached (.inl ne)] at refers
+      cases refers
+  obtain ⟨_, fresh, how⟩ := PassedLive.makes_new formed arg makes whole
+  have after := RootTypes.perform_wf laws w formed
+  suffices has : (S.perform act).has name = true by rw [after.canon has, fresh]
+  apply Classical.byContradiction
+  intro missing
+  obtain ⟨root, rfl⟩ := how.resolve_right missing
+  obtain ⟨ver, verAt, held⟩ := (PassedLive.read_names laws w formed).resolve_left missing
+  have same := (perform_quiet laws w _ formed rfl).1.rootVer root
+  have member := PassedLive.heldBy_holder after.wellFormed held (StateProof.mem_of_lookup _ (same.trans verAt))
   rw [empty] at member
   cases member
 
@@ -735,7 +767,7 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     rw [← List.cons_append, ← List.append_assoc, eq]
     exact kept
   obtain ⟨_, _, kept⟩ := kept
-  obtain ⟨pre, producer, since, name, rfl, main, same, safe⟩ :=
+  obtain ⟨pre, producer, since, name, rfl, main, same, how, safe⟩ :=
     parent_in_prefix prem.laws wf ok evals made kept parent empty (by rw [typed, Option.bind_some, refers]; rfl)
   obtain ⟨b, mid, first, next_⟩ := taken_split pre taken
   obtain ⟨d, after, step, remaining⟩ := taken_split [producer] (ys := since) next_
@@ -774,7 +806,31 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     rw [later.names name known, same]
     exact empty
   have atCut : ParentProducer S (pre ++ producer :: since) a c inputs ref pre producer name b v :=
-    ⟨since, mid, rfl, main, canonical, first, produced, cv, unheld, unheld_not_read prem.laws well stepOk unheld⟩
+    ⟨since, mid, rfl, main, canonical, first, produced, cv, unheld, by
+      intro root rest plain starts
+      cases pre with
+      | nil =>
+        have is := (List.cons.inj starts).1
+        subst producer
+        have eqName : ref = name := Option.some.inj main
+        subst name
+        exact unheld_not_read prem.laws well stepOk unheld root plain rfl
+      | cons head tail =>
+        have is := (List.cons.inj starts).1
+        subst head
+        obtain ⟨read, more⟩ := RootTypes.formed_cons firstOk
+        have atRead := main_known prem.laws wf (x := ref) rfl read
+        have nextW := (RootTypes.perform_wf prem.laws (wellFormed_iff.mp wf) read).wellFormed
+        have keeps := keepsNames_acts prem.laws tail nextW more
+        have old := keeps.known atRead
+        rcases how with rfl | makes
+        · exact gives_fresh stepOk (main_gives main) old
+        have fresh := unheld_fresh prem.laws well stepOk (evals producer (by simp)) makes unheld typed refers
+        obtain ⟨_, readTy⟩ := main_typed prem.laws wf (x := ref) rfl read
+        have has := keeps.has _ (has_of_tyOf readTy)
+        rw [same, later.names ref ((keepsNames_act prem.laws well stepOk).known old),
+          (keepsNames_act prem.laws well stepOk).canon old, keeps.canon atRead] at fresh
+        cases fresh.symm.trans has⟩
   rw [List.append_assoc] at edge
   have earlier := onEdge_after edge first
   have sourcePaths : ∀ {source : String}, source ∈ producer.divides →

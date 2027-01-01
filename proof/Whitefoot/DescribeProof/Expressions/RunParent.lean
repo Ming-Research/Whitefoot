@@ -177,6 +177,28 @@ theorem align_producer {S : State σ} {init after : List (Act σ)} {act : Act σ
   obtain ⟨first, final⟩ := List.append_inj' (left.symm.trans right) rfl
   exact ⟨first, (List.cons.inj final).1⟩
 
+/-- A range in a place starts at the first range step. Its base
+therefore reaches a reference only by reading a binding. -/
+theorem first_range_read {rd : ActReads σ} {fuel : Nat} {run : RunBorrow} {pr : String}
+    {x : Tok} {above : List Tree} {step : Tree} {acts : List (Act σ)} {at1 : PlaceAt}
+    (plain : ∀ k ∈ above, hasNode k.kids "range_tail" = false)
+    (borrowed : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
+    (base : placeActs rd name fuel run.base = some (acts, at1)) (through : at1.through = some ref) :
+    ∃ y r rest, List.lookup y rd.names = some r ∧ acts = .read ref r [] :: rest := by
+  cases fuel with
+  | zero => unfold placeActs at base; cases base
+  | succ fuel =>
+    obtain ⟨y, r, steps, kids, scope, ways⟩ := place_cases base
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
+      ⟨front, s, rest, _, _, _, _, split_, _, range, _⟩
+    · cases through.symm.trans none_
+    · rw [Option.some.inj (goes.symm.trans through)] at eq
+      exact ⟨_, _, _, scope, eq⟩
+    rw [(run_borrow_parts borrowed).2.2.1, Tree.kids, Tree.kids, List.dropLast_concat] at kids
+    have same := (List.cons.inj kids).2
+    rw [same, split_] at plain
+    cases (plain s (by simp)).symm.trans range
+
 /-- Align the forming act with the run of the place. The parent's
 name comes from the base, strictly before both endpoints. -/
 theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ : PlaceAt}
@@ -187,7 +209,7 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
     (through : at_.through = some ref) (main : mainName act = some ref)
     {len root : String} {path : SPath} {tr : σ.Ty} {mode : RangeMode} {e : Term}
     (interval : act = .formRange ref len root path tr (.interval mode lo hi (some parent)) e) :
-    ActsMake init parent := by
+    ∃ y r rest, List.lookup y rd.names = some r ∧ init = .read parent r [] :: rest := by
   subst act
   have align := align_producer laws wf formed main
   cases fuel with
@@ -195,7 +217,7 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
   | succ fuel =>
     obtain ⟨_, r, _, _, _, ways⟩ := place_cases found
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
-      ⟨_, _, _, _, _, made, tail, _, _, _, _, ran, _, eq, _, goes, _⟩
+      ⟨_, _, _, _, _, made, tail, _, plain, _, borrowed, ran, _, eq, _, goes, _⟩
     · cases through.symm.trans none_
     · cases (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
     have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
@@ -210,10 +232,10 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
         obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
         have same : some parent = made.parent :=
           congrArg (fun a : Act σ => a.interval?.bind (fun t => t.2.2)) final
-        rw [first]
-        apply ActsMake.left
-        apply ActsMake.left
-        exact (place_made parts.base).2 _ (parent_through parts.source same.symm)
+        obtain ⟨y, root', rest, scope, read⟩ :=
+          first_range_read plain borrowed parts.base (parent_through parts.source same.symm)
+        rw [first, read]
+        exact ⟨y, root', rest ++ ls ++ us, scope, rfl⟩
       | part => cases (align (bs ++ ls ++ us) _ tail eq rfl).2
       | below =>
         have regroup : ∀ (ys : List (Act σ)) u v,

@@ -367,7 +367,7 @@ def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
     CoversUnder σ ((S.applyAll pre).perform producer) c v ∧
     ((S.applyAll pre).perform producer).holdersOf name = [] ∧
-    ∀ root, (S.applyAll pre).formal? root = none → producer ≠ .read name root []
+    ∀ root rest, S.formal? root = none → init ≠ .read ref root [] :: rest
 
 /-- Only an unsupported producer, a missing source name, or a pending
 source of an earlier division needs an external path argument. -/
@@ -386,13 +386,17 @@ inductive PendingParent {σ : StateSetting} (S : State σ) :
       (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
       (pending : PendingParent S pre a b inputs source) : PendingParent S init a c inputs ref
 
-/-- A parent without a holder is handled locally whenever the prefix
-walk can only reach producers with established origins. -/
-def BoundInterval {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) : Prop :=
-  ∃ name len root path tr mode lo hi parent e,
-    act = .formRange name len root path tr (.interval mode lo hi parent) e ∧
-    ∀ ref, parent = some ref → (S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref
+/-- A division of the reference read at the start cannot need an
+unheld producer. This includes aliases of an earlier value. -/
+theorem read_resolved {σ : StateSetting} {S : State σ} {init : List (Act σ)}
+    {a c : ArrivalAt σ} {inputs : SValuation → Prop} {ref root : String} {rest : List (Act σ)}
+    (plain : S.formal? root = none) (first : init = .read ref root [] :: rest) :
+    ¬ PendingParent S init a c inputs ref := by
+  intro pending
+  cases pending with
+  | unsupported atCut _ _ _ | missing atCut _ _ _ | earlier atCut _ _ _ =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, notRead⟩ := atCut
+    exact notRead root rest plain first
 
 /-- As for a root interval, a temporary source can be traced locally
 when every matching producer has a path proof. -/
@@ -424,7 +428,7 @@ def SpotStarts : Prop :=
     ∀ v, out v → CoversUnder (R.setting src) st c v →
     (∃ name fuel init act rest ops st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ rest, at_) ∧
-      mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ¬ BoundInterval st0 init b a held act ∧
+      mainName act = some ref ∧ EmptiesAll rd.names ops ∧ rest ++ ops = after ∧ ¬ IntervalSourceAct act ref ∧
       ¬ BoundSlice st0 init b a held act ∧
       ¬ ProjectedSlice st0 init b a held act v ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧

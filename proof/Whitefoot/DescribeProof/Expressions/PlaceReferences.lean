@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunParent
+public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.RunOperands
 public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.HeldReferences.Spots
@@ -220,10 +221,8 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
   have evals : Formed.ArgumentActs init := fun x mem =>
     (Formed.argument_walks rd fuel).place name p _ found x
       (List.mem_append_left _ (List.mem_append_left _ mem))
-  by_cases direct : BoundInterval st0 init b a held act
-  · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
-    have nameEq : x = ref := Option.some.inj main
-    subst x
+  by_cases direct : IntervalSourceAct act ref
+  · obtain ⟨len, root, path, result, mode, lo, hi, parent, e, rfl⟩ := direct
     subst st
     obtain ⟨_, _, prem⟩ := given.premises
     have entry : HeldReferences.HasEntry (st0.applyAll init) := by
@@ -259,11 +258,14 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           refine RunOrigins.later ?_ supplied
           obtain ⟨initial, checked⟩ := since.formed prem.accepts prem.reads prem.laws
           rw [← List.append_assoc] at checked
-          have makes := interval_parent_made (parent := parent) prem.laws initial
+          obtain ⟨_, _, _, scope, read⟩ := interval_parent_made (parent := parent) prem.laws initial
             (RootTypes.formed_append checked).1 foundPlace cut.cut.through main rfl
+          obtain ⟨_, _, listed⟩ := given.reads
+          have plain := (full.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+          have makes : ActsMake init parent := by rw [read]; exact ⟨_, List.mem_cons_self, rfl⟩
           rw [List.append_assoc] at full
           exact given.divided_paths (act := .formRange ref len root path tr (.interval mode lo hi (some parent)) e)
-            full prefixTaken evals makes List.mem_cons_self (bound parent rfl) prem.laws wf ready.plain
+            full prefixTaken evals makes List.mem_cons_self (.inr (read_resolved plain read)) prem.laws wf ready.plain
             valid known current admitted before found typed refers picked)
       exact RunOrigins.at_selected selected origin one
   · by_cases slice : BoundSlice st0 init b a held act
