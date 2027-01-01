@@ -276,7 +276,14 @@ structure Past (strand : Strand SourcePt) (x : String) (row : Row SourcePt) (acc
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (s0 : Store) : Prop where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
   valid : ValidAs m s f.readAct acc (st0.applyAll done) a
+  entries : EntriesValidAs m s f.readAct acc (st0.applyAll done) a
   emptied : Emptied (.binding f.readAct x) a.store s0
+
+/-- The row's store past its slot differs from the arrival's there alone. -/
+theorem Past.aside {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0) :
+    Beside f.readAct [x] a.store s0 :=
+  ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
+    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
 
 /-- What a row past its slot leaves for the end of its edge. -/
 theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x row acc done a s0)
@@ -285,8 +292,7 @@ theorem Past.leaves {row : Row SourcePt} (past : Past R src m s f st0 strand x r
   valid := by
     rw [List.append_nil]
     exact past.valid
-  beside := ⟨fun r ne => past.emptied.same.root r (ne _ (List.mem_singleton.2 rfl)),
-    fun c n ne => past.emptied.same.act c n (ne _ (List.mem_singleton.2 rfl))⟩
+  beside := past.aside
   apart := fun y mem => .inr (by
     rw [List.mem_singleton.1 mem]
     exact ⟨reserved, unnamed⟩)
@@ -315,7 +321,7 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
   obtain ⟨fin, walk, _⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
-    (row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
+    (row.expressions.places s f strand row.ordinary row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
       (Nat.le_refl _) p place inside origin tag acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) past.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, s0, past.path, past.emptied.keeps⟩ fin walk)
@@ -333,7 +339,8 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
     unfold Does
     rw [one]
     exact rest h b out (acc ++ events) s1 along' taken
-      ⟨prefix_after past.path to, by rw [State.applyAll_append]; exact left.2 past.valid, em⟩
+      ⟨prefix_after past.path to, by rw [State.applyAll_append]; exact left.2.1 past.valid,
+        by rw [State.applyAll_append]; exact left.2.2 past.entries, em⟩
       (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A write whose act names its place and its content, as `does_write` takes it. -/
@@ -378,7 +385,8 @@ theorem past_write (row : AtRow R src env entryStart m prior s f st0 strand fn p
       have valid := left s1 (Or.inl ⟨_, _, _, _, past.path, move⟩) (em.references _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) s1
         (along.step taken fun _ => places)
-        ⟨.step past.path move, by rw [State.applyAll_append]; exact valid.2 past.valid, by rw [eqs]; exact em⟩
+        ⟨.step past.path move, by rw [State.applyAll_append]; exact valid.2.1 past.valid,
+          by rw [State.applyAll_append]; exact valid.2.2 past.entries, by rw [eqs]; exact em⟩
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
       · exact rest.1 t' events c eq
       · exact rest.2 why eq
@@ -403,9 +411,10 @@ structure Spare (strand : Strand SourcePt) : Prop where
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
 the temporary and writes. The edge has only the write. -/
-theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+theorem past_displaced {origin : Option (ArrivalAt (R.setting src))} {base : State (R.setting src)}
+    (row : AtRow R src env entryStart m prior s f base strand fn pt pi rd fuel written)
     {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
-    {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
+    {Post : Store → List RowEvent → Control SourcePt → Prop} (along : AlongFrom R src m prior s f st0 inputs origin done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
@@ -414,19 +423,19 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     (reserved : ¬ OpenName x) (free : ∀ r ∈ (st0.applyAll (done ++ [act])).roots, r.1 ≠ x)
     (past : Past R src m s f st0 strand x
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) acc done a s0)
-    (rest : ∀ b out t acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
+    (rest : ∀ b out t acc, AlongFrom R src m prior s f st0 inputs origin (done ++ [act]) b out →
       (∀ walk, RowLeaves m s f.readAct acc t (st0.applyAll (done ++ [act])) b [] [displacedName, x]
         (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, walk)])) →
-      Does strand.reach Post (R.SiteReached src) next t acc) :
-    Does strand.reach Post (R.SiteReached src)
+      Does strand.reach Post (RowSite R src origin) next t acc) :
+    Does strand.reach Post (RowSite R src origin)
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) s0 acc := by
   have same : ∀ q : Place, q.redirectBy strand.reach.redirect = q := fun q => by rw [row.plain]; rfl
   have unread : ∀ why, "a read of a place that does not exist, holds no value or does not admit it" = why →
-      stuckOwner why = some .operations → R.SiteReached src := by
+      stuckOwner why = some .operations → RowSite R src origin := by
     intro why eq owner
     rw [← eq, read_owned] at owner
     cases owner
-  have unwritten : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → R.SiteReached src := by
+  have unwritten : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → RowSite R src origin := by
     intro why eq owner
     rw [← eq, ownership_owns.2.2.2] at owner
     cases owner
@@ -514,7 +523,7 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
               intro r mem h' there refers
               have e := root (.binding f.readAct r.1) fun same => unnamed' r mem (Root.binding.inj same).2
               exact e.trans (emptied.held there refers))
-            have valid := valid.2 kept
+            have valid := valid.2.1 kept
             have far := unreferred_emit (s := s) spare.trace (spare.records _ _ _ (path.step move))
             have rest := rest b out t2 _ (along.step taken fun _ => places) fun walk => by
               rw [owed_one row.plain]

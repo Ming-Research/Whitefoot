@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
 public import Whitefoot.DescribeProof.ClauseReads.Joined
 public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.DescribeStatements.ClauseReads
 
 /-!
 # What a call's return reads is there (part L8)
@@ -103,6 +104,7 @@ theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src)
     (passed : ReturnArgs (R.setting src) st' info v params) (ended : ResultEntry (R.setting src) info result)
     (stand : ∀ x, ((R.setting src).constant x).isSome = true → (z.get? ⟨.constant x, []⟩).isSome = true) :
     ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a z history) := by
   have none_ := joined_passes_none reads phase into row
   refine return_available_values laws plain (returnShape_of formed) formed passed ended stand fun e he => ?_
@@ -133,7 +135,7 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (of : SourcePt → String 
     a2.history = R.history src atEnd.trace →
     (∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
-      ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
 
 /-- A host call has no return clause that selects a referent. -/

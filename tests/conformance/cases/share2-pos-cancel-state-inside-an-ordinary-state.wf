@@ -1,0 +1,12 @@
+nocopy struct Job {
+  state: std::time::CancelState;
+  left: u8;
+}
+
+fn main(h: Shared<Job>) -> result: unit pure waits {
+  atomic job = &h {
+    set job^.state.fired = True();
+    set job^.left = 0_u8;
+  }
+  return unit;
+}

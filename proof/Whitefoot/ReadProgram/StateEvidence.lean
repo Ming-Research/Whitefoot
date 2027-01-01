@@ -16,6 +16,8 @@ structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : 
     (bound : List (String × Owned)) : Prop where
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
+  returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
+    ∀ e ∈ x.2.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none
   derived : ∀ d ∈ src.decls, d.Readable
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
   functionKeys : (src.fns.map (·.name)).Nodup
@@ -108,7 +110,9 @@ theorem stateReading (read : readParallel g program = .ok r)
     states := StateReading.states r.built r.outer prm r.input
     counts := StateReading.counts r.input
     integers := StateReading.integers r.input
-    unmeasured := StateReading.unmeasured r.input }
+    unmeasured := StateReading.unmeasured r.input
+    cells := StateProof.chapterCells r.input
+    least := rfl }
   · obtain ⟨tc,h⟩ := releases read
     rw [h]
     exact StateReading.table r.built r.outer (selectedOf r.built)

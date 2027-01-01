@@ -1,4 +1,3 @@
-import Whitefoot.RowActsStatements
 import Fixtures.ComparedCalls
 import Fixtures.RangesBelow
 
@@ -235,5 +234,47 @@ theorem consumed (ver : String) : (Act.write "i" [] .consumed ver : Act onRing).
   trivial
 
 end WrittenType
+
+/-! ## A saved slot and the parameter that declares the update
+
+Both parameters select the same ring. Compare the saved slot, the
+selected parameter’s authority and the path contributed by the node.
+These are checks of the individual projections, with no assumption
+that a complete execution accepts the wrong row. -/
+namespace SavedSlot
+
+def element : RowRegion := { path := [.index "j"] }
+def lengthOnly : RowRegion := { path := [], selection := .measure "len" }
+
+def update (owner : String) (region : RowRegion) (saved : Place) : Option (Bool × Bool × Bool) := do
+  let ws := [(owner, region)]
+  let st := body [] ws window window
+  let ring := ComparedCalls.Ring.filled
+  let s := store ring ring "w" 0 1
+  let a := arrival [] ws "w" s s
+  let some (.owned contents) := s.get? (pl "w") | none
+  let v : SValuation := {
+    base := fun x => some (if x == entryVerName "j" then u 1
+      else if x == entryVerName "i" then u 0 else contents)
+    own := fun _ => none
+    place := a.place
+    took := a.took
+  }
+  let ref := entryVerName "b"
+  let path : SPath := [.index (entryVerName "j")]
+  let [t] := (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll _ v st)) | none
+  let dest ← throughPlace _ st v s ref t path
+  guard (t.root == "b^")
+  guard (region.measured || attributedWrite st a (referentName owner) dest true)
+  let listed := st.writtenListed ref path [⟨.refParam owner, [.index "j"]⟩]
+  return (dest == saved, attributedWrite st a t.root dest true, listed)
+
+#guard update "b" element (slotOfWindow "w" 1) == some (true, true, true)
+#guard update "b" element (slotOfWindow "w" 0) == some (false, true, true)
+#guard update "a" element (slotOfWindow "w" 1) == some (true, false, false)
+-- The path still names b, but a length-only row cannot authorize a slot.
+#guard update "b" lengthOnly (slotOfWindow "w" 1) == some (true, false, true)
+
+end SavedSlot
 
 end OwnWrites

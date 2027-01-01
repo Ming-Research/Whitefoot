@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.UnheldStates
 public import Whitefoot.OwnProofs.HandleMoves
+public import Whitefoot.DescribeStatements.Others
 
 /-!
 # The states of shared objects along one execution prefix
@@ -78,20 +79,12 @@ def HandsBack (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) 
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic root ver u site ∈ acts ∧ R.StateMeets src m' o u
 
-/-- Each statement that waited for the object in `ms` opens its state at a type
-the map gives `own`. -/
-def WaitsAs (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (o : ObjId) (own : R.BodyTy) : Prop :=
-  ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)) (s : StrandId) (g : Frame SourcePt)
-    (st0 : State (R.setting src)) (acts : List (Act (R.setting src))) (root ver : String) (u : (R.setting src).Ty)
-    (site : String), (n :: rest) <:+ ms → Reader.WaitsOn n s g o → Reader.BoundObject n.store g.act o root →
-      (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      Act.atomic root ver u site ∈ acts → R.ownType src u = some own
+/-- The types used to open an object in this execution prefix. -/
+abbrev WaitsAs (R : Reader) := R.ShareWaits
 
-/-- What the step from `m`, with `rest` before it, to `m'` did to the shared
-objects, and the one type each object made so far is waited for at. -/
-structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
+/-- The local evidence about handing back, creating and waiting for objects. -/
+structure ObjectActions (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
     (rest : List (Machine SourcePt)) : Prop where
-  left : ∀ o, m.obj? o ≠ none → (∀ y ∈ m.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o m m'
   handed : ∀ o, ∀ y ∈ m.strands, o ∈ y.holding → (∀ y ∈ m'.strands, o ∉ y.holding) → HandsBack R src (m :: rest) m' o
   born : ∀ s f o, Birth R src env m m' s f o → ∀ (acts : List (Act (R.setting src))) (x : String)
     (st : State (R.setting src)) (ty : (R.setting src).Ty), (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects →
@@ -102,6 +95,14 @@ structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Mach
       (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
       (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty → R.ownType src ty = some own →
       WaitsAs R src (m :: rest) o own
+  supplied : ∀ s f o, Birth R src env m m' s f o → ∀ ty own,
+    R.SuppliedShare src m s f o ty own → R.StateMeets src m' o ty
+
+/-- What the step from `m`, with `rest` before it, to `m'` did to the shared
+objects, and the one type each object made so far is waited for at. -/
+structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
+    (rest : List (Machine SourcePt)) : Prop extends ObjectActions R src env m' m rest where
+  left : ∀ o, m.obj? o ≠ none → (∀ y ∈ m.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o m m'
 
 /-- A previously recorded object either stays unheld or is handed back.
 In the latter case use the type at the statement's own wait. -/
@@ -146,6 +147,11 @@ theorem objects_start (ex : Execution (R.started src start received) env [m]) :
     cases root.symm.trans there
     exact meets i x get shared ty as_
 
+  · rintro _ _ _ _ _ ⟨_, _, _, _, _, sub, _⟩
+    have size := sub.length_le
+    simp only [List.length_cons, List.length_nil] at size
+    omega
+
 /-- One step carries the states of the objects on. -/
 theorem objects_step {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.BodyTy}
     (types : TypesMatch sp tc (R.ownType src)) {rest : List (Machine SourcePt)}
@@ -185,6 +191,26 @@ theorem objects_step {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.
     exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (Option.isSome_iff_exists.2 ⟨x, get⟩)
       wait st acts edge root ver u site atomic bound
 
+  · rintro n mem o ty own ⟨a, b, earlier, s, f, sub, done, ready, absent, present, created⟩ waits u mapped
+    have eq : m' = n := Option.some.inj (show some m' = some n from mem)
+    subst n
+    rcases List.suffix_cons_iff.1 sub with same | shorter
+    · obtain ⟨rfl, tail⟩ := List.cons.inj same
+      obtain ⟨rfl, rfl⟩ := List.cons.inj tail
+      have met := step.supplied s f o ⟨done, ready, absent, present⟩ ty own created
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _,
+        _entry, _marked, _decl, _named, _params, _required, as_, _⟩ := created
+      exact meets_other types as_ mapped met
+    · have there := stays (reaches_between rest m ex0 shorter)
+        (OtherStep.Inv.path (newest_reached (execution_suffix _ _ _ ex0 shorter)) (OtherStep.Inv.start _)) present
+      have old : R.SuppliedMade src env (m :: rest) o ty own :=
+        ⟨a, b, earlier, s, f, shorter, done, ready, absent, present, created⟩
+      have priorWaits : WaitsAs R src (m :: rest) o own :=
+        fun n later sid g st acts root ver t site within =>
+          waits n later sid g st acts root ver t site (within.trans (List.suffix_cons _ _))
+      exact preserved_at types reach taken there (step.left o there) (step.handed o) mapped priorWaits
+        (before.supplied m rfl o ty own old priorWaits u mapped)
+
 /-- The states at the newest machine of an execution, from those one machine
 earlier and the step between. -/
 theorem objects_prefix {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.BodyTy}
@@ -213,6 +239,9 @@ inductive Recorded (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
       (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some first) (as_ : R.ownType src first = some own)
       (to_ : R.ownType src ty = some own)
 
+  | supplied (first : (R.setting src).Ty) (own : R.BodyTy) (created : R.SuppliedMade src env ms o first own)
+      (waits : WaitsAs R src ms o own) (mapped : R.ownType src ty = some own)
+
 /-- A recorded object's state meets the type it is recorded at. -/
 theorem Recorded.meets (record : Recorded R src env start (m :: prior) o ty)
     (objects : R.ObjectStatesHold src env start (m :: prior)) : R.StateMeets src m o ty := by
@@ -222,6 +251,9 @@ theorem Recorded.meets (record : Recorded R src env start (m :: prior) o ty)
     exact objects.brought m rfl objectTy waited meets i x ty get shared type
   | made p acts x st first own created listed at_ type as_ to_ =>
     exact objects.made m rfl o p acts x st first created listed at_ type own ty as_ to_
+
+  | supplied first own created waits mapped =>
+    exact objects.supplied m rfl o first own created waits ty mapped
 
 /-- An object keeps the kind it was made with. -/
 theorem kind_along {C P : Type} [Code C P] {c : C} {env : Env} {n n' : Machine P} {o : ObjId}

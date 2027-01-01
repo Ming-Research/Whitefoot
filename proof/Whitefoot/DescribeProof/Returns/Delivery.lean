@@ -40,7 +40,6 @@ structure Delivery (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
   inputs : SValuation → Prop
   a1 : ArrivalAt (R.setting src)
   row : CallRow R src prior s g.readAct made earlier g strand store events (.joinOne dest next)
-  calls : made.CallsOrLaunch (R.code src)
   at_ : ArgumentsAt R src made earlier s g q [] info after st inputs a1 inputs
   child : StrandId
   member : child ∈ g.children
@@ -92,7 +91,8 @@ structure Delivery (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-- The actual launch values and result are the ones in the return
 frame. The history is fixed by the join row, even for a child that
 completed before the caller reached it. -/
-theorem delivered_reads (d : Delivery R src prior) (reads : R.Reads src)
+theorem delivered_reads (d : Delivery R src prior)
+    (members : ∀ n ∈ prior, n.CallsOrLaunch (R.code src)) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     {v : SValuation} (hv : d.inputs v) {params : List (RootEntry (R.setting src).toRelSetting)}
     (args : ReturnArgs (R.setting src) d.st d.info v params)
@@ -106,10 +106,12 @@ theorem delivered_reads (d : Delivery R src prior) (reads : R.Reads src)
     (∀ e ∈ params, (e.name, e.held) ∈ d.passed) ∧
     d.delivered.store.get? d.dest = some result.held ∧
     ∀ cl tag, (cl, tag) ∈ d.info.returnClauses → ∀ u ∈ cl.readUses,
+      d.info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result d.a1.store d.delivered.store
         (R.history src (ctl.goesOnFrom d.made d.atEnd).trace)) := by
   have saved := d.at_.started _ _ _ _ _ _ d.start d.reach
-  have phase := ready_sourcePhase d.calls d.row.ready
+  have calls := members d.made (d.row.before.subset List.mem_cons_self)
+  have phase := ready_sourcePhase calls d.row.ready
   have none_ := joined_passes_none reads phase d.at_.into d.row.row
   have values : ∀ e ∈ params, (∃ w, e.held = .owned w) ∧ (e.name, e.held) ∈ d.passed := by
     intro e he

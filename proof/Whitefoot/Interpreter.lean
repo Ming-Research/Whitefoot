@@ -927,7 +927,7 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
--- spec SHARE-3 5a52cd7654cdbef6
+-- spec SHARE-3 bb0f1dcaf25123ca
 /-- A step of a begun atomic statement whose target is object `o`, with header
 `h`, whose guard has read the one-word cells' values `seen` so far. The
 statement holds every object it names, `h.held o`: it waits while another
@@ -1819,5 +1819,89 @@ trace of events. -/
 def run [Code C P] (c : C) (env : Env := {}) (fuel : Nat := 10000000) (record : Bool := true) :
     Outcome P :=
   runFrom c env fuel (Machine.start c record)
+
+end Kernel
+
+namespace Kernel
+
+namespace ScopeExit
+
+section Machines
+
+variable {P : Type}
+
+private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
+    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
+      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
+    by_cases same : a.id = t.id
+    · by_cases hit : t.id = x
+      · simp [same, hit]
+      · have miss : (t.id == x) = false := by simp [hit]
+        simp [same, miss]
+    · by_cases hit : a.id = x
+      · subst x; simp [same]
+      · have miss : (a.id == x) = false := by simp [hit]
+        simp [same, miss]
+
+/-- The strand a machine finds by an identity after one strand was replaced. -/
+theorem strand?_commit_set (M : Machine P) (X : Strand P) (e : List Effect) (t : StrandId) :
+    (commit (M.setStrand X) e).strand? t = (M.strand? t).map (fun a => if t = X.id then X else a) :=
+  mapped X t M.strands
+
+end Machines
+
+end ScopeExit
+
+end Kernel
+
+namespace Kernel
+
+section
+
+variable {P : Type}
+
+/-- Appending events to the trace changes no strand. -/
+theorem Machine.emit_strands (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).strands = m.strands := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-- Appending events to the trace changes no store. -/
+theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).store = m.store := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-- A lifecycle step's write changes no strand. -/
+theorem lifecycleWrite_strands {m m' : Machine P} {s : StrandId} {holding : List ObjId} {dest : Place}
+    {v : Held} (h : lifecycleWrite m s holding dest v = .ok m') : m'.strands = m.strands := by
+  simp only [lifecycleWrite] at h
+  split at h
+  · cases h
+    exact Machine.emit_strands _ _ _
+  · cases h
+
+/-- Writing a return's results to their destinations changes no strand. -/
+theorem writePairs_strands {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
+    ∀ {m m' : Machine P}, writePairs m s holding pairs = .ok m' → m'.strands = m.strands := by
+  induction pairs with
+  | nil =>
+    intro m m' h
+    simp only [writePairs, Except.ok.injEq] at h
+    rw [← h]
+  | cons pv rest ih =>
+    intro m m' h
+    obtain ⟨p, v⟩ := pv
+    cases h1 : lifecycleWrite m s holding p v with
+    | error err => simp [writePairs, h1] at h
+    | ok m1 =>
+      simp only [writePairs, h1] at h
+      rw [ih h, lifecycleWrite_strands h1]
+
+end
 
 end Kernel

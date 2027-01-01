@@ -47,7 +47,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     {fn : SourceFn} {sig : EntrySig (R.setting src)}
-    (passes : RowsPassArguments) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (passes : RowsPassArguments) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (h : DescribePremises w permits src env start received)
@@ -88,7 +88,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
   intro s' y' fr gn i' gf gb run same node
   rw [actual.act] at same ⊢
   obtain rfl : fr = f := running_same run actual.running same
-  have site := h.runs.1 fr.point i j K.node
+  have site := h.runs.site fr.point i j K.node
   obtain ⟨hf, hb, hn, ho⟩ := ViewsProof.viewAt_some K.view
   cases Option.some.inj (node.site.symm.trans site)
   obtain rfl := Option.some.inj (node.fn.symm.trans hf)

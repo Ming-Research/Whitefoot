@@ -41,7 +41,7 @@ theorem result_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : 
     (known : Slot r ∨ Kinds f r) (i : Nat) (pos : SPos) : r ≠ hiddenName s!"result{i}" pos := by
   have word : ∀ {x : String} {q : SPos}, x ≠ "#" ++ s!"result{i}" → binderName x q ≠ hiddenName s!"result{i}" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine word fun e => ?_
     have e := congrArg String.toList e
     rw [held_chars, result_chars] at e
@@ -135,7 +135,7 @@ theorem releasing_goes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {
       intro c leads same
       refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.within_nil.opens acts, [], names, [], gone, [], a,
         held, {
-        acts
+        acts := ⟨_, acts, .refl _⟩
         early := fun _ mem => by cases mem
         leaves := fun pre _ _ eq => by cases pre <;> cases eq
         bound := fun root mem => (row.bindings pos phase root (by rw [goneEq]; exact mem)).1
@@ -213,7 +213,7 @@ theorem Here.results_released (h : Here R src m prior s f strand fn s0 st0 input
       obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
         listed moved (by rw [third]; decide) (by rw [third]; decide)
       exact ⟨pi, rd, fuel, written, read⟩
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, 3, none⟩ := RootTypes.source_same h.named rfl third h.caller
   rw [point] at row begun

@@ -2,6 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.ReadyArrivals
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
+import Whitefoot.WalkRealizes
 
 /-! # Supplied PRE-1 calls, from the caller through the machine's return -/
 
@@ -209,6 +210,39 @@ private def upTo (c : LinkedCode Nat) (s : StrandId) (p : PC) : Nat → Machine 
   | n + 1, m =>
     if ((readyOf m).lookup s).any (·.point == p) then some m else (stepBy c {} m s).bind (upTo c s p n)
 
+/-- The walk must record the same object as the taken library step, even
+though the definition's entry has no source node. -/
+private def cellCreation : Option Bool := do
+  let c ← link [("decision_cell_new", [])] fun defs i a =>
+    match defs, i with
+    | [mk], 0 => mk.invoke [] (Place.binding a "cell") (.source 1)
+    | _, _ => .finish (.ret [.unit])
+  let m ← upTo c [] (.enter 0) 4 (Machine.start c)
+  let st ← m.strand? []
+  let after ← stepBy c {} m []
+  let obj ← after.obj? first
+  let .word := obj.kind | none
+  let .some (.owned (.agg false 0 .nil)) := after.store.root? (.word first) | none
+  let t := Ty.prelude "DecisionState" []
+  let points : NodeMap PC Ty :=
+    { node := fun | .source i => some (0, i) | _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", t)⟩ | _ => none }
+  return strandCreation c [] points m st == some (first, t) &&
+    (points.creationType [] (.enter 0) .shared).isNone &&
+    (points.creationType [] (.resume 0) .word).isNone
+
+#guard cellCreation.isSome
+#guard cellCreation == some true
+
+/-- A decision cell declaration cannot supply a shared state, even
+when its content type matches. -/
+private def forgedShared : NodeMap PC Ty :=
+  { node := fun _ => none
+    supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", Ty.prelude "DecisionState" [])⟩
+                    | _ => none }
+
+#guard (forgedShared.creationType [] (.enter 0) .shared).isNone
+
 /-- What the row a strand executes next returns in this machine. -/
 private def returns (c : LinkedCode Nat) (m : Machine PC) (s : StrandId) : Option (List Owned) := do
   let f ← (readyOf m).lookup s
@@ -358,6 +392,107 @@ private def scanProgram (reported : Nat) : Option Bool := do
 
 #guard scanProgram 11 == some true
 #guard (scanProgram 10).isNone
+
+/-- Both scans start at zero on the same untouched empty map. Each
+reads its own input, including the mathematical endpoint past u64. -/
+private def emptyScans (firstExtent secondExtent : Nat) : Option (Owned × Owned) := do
+  let env : Env := { inputs := { inputValue := fun _ i =>
+    match i with
+    | 0 => .owned (word 0)
+    | 1 => .owned (.int 65 false (Int.ofNat firstExtent))
+    | 2 => .owned (.int 65 false (Int.ofNat secondExtent))
+    | _ => .owned .unit } }
+  let c ← link [("key_set_new", []), ("map_scan", [u8]), ("release", [keySetTy]),
+      ("release", [Ty.prelude "ConcurrentHashMap" [u8]])] (fun defs i a =>
+    let p := Place.binding a
+    let args := [borrow a "table", value (word 0), value (word 1), borrow a "keys"]
+    match defs, i with
+    | [mk, _, _, _], 0 => .write (p "table") (.owned (.emptyMap 0))
+        (mk.invoke [value (word 1)] (p "keys") (.source 1))
+    | [_, scan, _, _], 1 => scan.invoke args (p "left") (.source 2)
+    | [_, scan, _, _], 2 => scan.invoke args (p "right") (.source 3)
+    | [_, _, drop, _], 3 => drop.invoke [moved a "keys"] (p "done") (.source 4)
+    | [_, _, _, drop], 4 => drop.invoke [moved a "table"] (p "closed") (.source 5)
+    | _, _ => returned (p "right")) env
+  let .ended [.owned right] m := run c env 40 | none
+  guard ((m.counts []).inputs == 3 && m.store.acts == [([], 0)])
+  let some (.owned left) := m.store.get? (here "left") | none
+  return (left, right)
+
+#guard emptyScans 1 (2^64) == some (word 1, word 0)
+#guard emptyScans (2^64) 1 == some (word 0, word 1)
+#guard (emptyScans 0 1).isNone
+#guard (emptyScans 1 (2^64 + 1)).isNone
+
+/-- Suspend the parent on the report continuation while its child
+enters and returns from the very same supplied instance. Both consume
+input zero of their own origin. The parent's next step retires its frame. -/
+private def interleavedReports (record : Bool) : Option Bool := do
+  let env : Env := { inputs := { inputValue := fun o _ => .owned (word (if o.isEmpty then 17 else 31)) } }
+  let c ← link [("key_set_new", [])] (fun defs i a =>
+    match defs, i with
+    | _, 0 => .finish (.start (.source 1) [] none (.source 1) none)
+    | [mk], 1 => mk.invoke [value (word 1)] (Place.binding a "keys") (.source 2)
+    | _, _ => .outside "end of prefix") env
+  let advance := fun (m : Machine PC) s => stepBy c env m s
+  let paused ← (List.replicate 3 ([] : StrandId)).foldlM advance (Machine.start c record)
+  let f ← (readyOf paused).lookup []
+  guard (f.point == .resume 0 && (stepAt c env paused (.host [])).isNone)
+  let child ← advance paused [0]
+  let both ← advance child [0]
+  let g ← (readyOf both).lookup [0]
+  guard (g.point == f.point && g.act != f.act)
+  let done ← advance both [0]
+  guard ([paused, child, both, done].all fun m =>
+    ((readyOf m).lookup []).any (fun h => h.act == f.act && h.point == f.point) &&
+    m.store.get? (resultPlace f.act) == some (.owned (word 17)))
+  let back ← advance done []
+  return back.store.get? (here "keys") == some (.owned (KeySet.owned { capacity := 1, bytes := 17 })) &&
+    back.store.get? (Place.binding ([0], 0) "keys") == some (.owned (KeySet.owned { capacity := 1, bytes := 31 })) &&
+    !back.store.acts.contains f.act && !back.store.acts.contains g.act &&
+    (back.counts []).inputs == 1 && (back.counts [0]).inputs == 1 && (record || back.trace.isEmpty)
+
+#guard interleavedReports true == some true
+#guard interleavedReports false == some true
+
+/-- Both strands are ready at the same window entry. Returning from
+one invocation changes only its own window and retires only its frame. -/
+private def interleavedWindows (record childFirst : Bool) : Option Bool := do
+  let slots := Ty.prelude "Slots" [u8] [.lit 1]
+  let vacant ← emptyWindow slots 1
+  let c ← link [("place_back", [slots, u8])] fun defs i a =>
+    let p := Place.binding a
+    match defs, i with
+    | _, 0 => .finish (.start (.source 1) [] none (.source 1) none)
+    | [put], 1 => .write (p "w") (.owned vacant)
+        (put.invoke [borrow a "w", value (byte (if a.1.isEmpty then 7 else 8))] (p "done") (.source 2))
+    | _, _ => .outside "end of prefix"
+  let advance := fun (m : Machine PC) s => stepBy c {} m s
+  let both ← [[], [], [0]].foldlM advance (Machine.start c record)
+  let x : StrandId := if childFirst then [0] else []
+  let y : StrandId := if childFirst then [] else [0]
+  let f ← (readyOf both).lookup x
+  let g ← (readyOf both).lookup y
+  guard (f.act != g.act && f.point == .enter 0 && g.point == f.point)
+  let window := fun (id : StrandId) => Place.binding (id, 0) "w"
+  let item := fun (id : StrandId) => Held.owned (byte (if id.isEmpty then 7 else 8))
+  let kept := fun (m : Machine PC) =>
+    m.store.get? (Place.binding g.act "window") == some (.ref (window y)) &&
+    m.store.get? (Place.binding g.act (entryName "window")) == some (.ref (window y)) &&
+    m.store.get? (Place.binding g.act "value") == some (item y) &&
+    m.store.get? (window y) == some (.owned vacant)
+  let middle ← advance both x
+  guard (kept both && kept middle && !middle.store.acts.contains f.act &&
+    ((readyOf middle).lookup y).any fun h => h.act == g.act && h.point == g.point)
+  let last ← advance middle y
+  let written := fun (m : Machine PC) (id : StrandId) =>
+    m.store.get? ((window id).below (Layout.slotPath 0)) == some (item id)
+  return written middle x && written last x && written last y &&
+    !last.store.acts.contains g.act && (record || last.trace.isEmpty)
+
+#guard interleavedWindows true true == some true
+#guard interleavedWindows true false == some true
+#guard interleavedWindows false true == some true
 
 /-- A read-only share and a share of it keep the same identity. Test
 the handle retained from begin through the point, before completion. -/

@@ -1,9 +1,8 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.Atoms
 public import Whitefoot.DescribeProof.Expressions.FoundPlaces
-public import Whitefoot.DescribeProof.Expressions.Operands
 public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Expressions.Conditions
 
 /-!
 # The store the acts of an operand leave (part L8, #2200)

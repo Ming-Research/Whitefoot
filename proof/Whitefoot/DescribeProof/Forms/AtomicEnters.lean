@@ -185,7 +185,7 @@ theorem opened_test (h : DescribePremises w permits src env start received)
 /-- A guard's test that stops for an operation's domain reached the operation's
 site. -/
 theorem waiting_guards (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
@@ -203,7 +203,7 @@ set_option maxHeartbeats 1000000 in
 /-- A strand whose guard holds took the edge into the block, from the reading of
 the machine that tested it, by a run at the row that began the statement. -/
 theorem waiting_enters (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
@@ -290,14 +290,15 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
     exact (valid_emit_quiet m st.id quiet _).symm
   have follows : ∀ v, out' v → CoversUnder (R.setting src) (state.applyAll (pre ++ gs)) b v →
       versionsFollow (R.setting src) (state.applyAll (pre ++ gs)) v b = true :=
-    acts_follow h.laws O.change along.state O.wellFormed O.formed along.stands gs pre O.along.taken O.follows takenGs
+    more_follow h.laws O.change (.point _ _ along.state along.stands) O.wellFormed O.formed
+      gs pre O.along.taken O.follows takenGs
       O.edge (rootless_stated O.quiet) (fun act mem crossed => nomatch (O.quiet.within act mem).symm.trans crossed)
       (fun pre root post eq => nomatch (show true = false from O.quiet (.leave root) (by rw [eq]; simp)))
   refine ⟨inputs, O.atRow, ?_⟩
   unfold Reader.EdgeTakenBy
   rw [near]
   refine ⟨fn, handleEdge f.point entry (pre ++ gs) owns none, state, pre ++ gs, [], b, out', O.fn_, edge_, O.dst.symm,
-    rfl, rfl, along.state, along.stands, O.started, fun strand store events entry args dest nxt rel _ ran => ?_,
+    rfl, rfl, along.state, along.walk, O.started, fun strand store events entry args dest nxt rel _ ran => ?_,
     (List.append_nil _).symm, along.taken, fun root mem => absurd mem (O.stays root),
     fun root mem => absurd mem List.not_mem_nil, ?_, fun gone' perm => ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil, fun r away => ?_, fun r mem => ?_, ?_, ?_⟩

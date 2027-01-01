@@ -3,7 +3,6 @@ module
 public import Whitefoot.StateListed
 public import Whitefoot.TypeSteps
 public import Whitefoot.Interpreter
-public import Whitefoot.Realizes
 public import Whitefoot.Interface.Relations
 
 /-!
@@ -1505,6 +1504,53 @@ theorem ElementsHeld.owned {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : Li
   | none => rfl
   | some x => cases x <;> simp_all
 
+/-- A contract can use the count of the ordinary range it received.
+The argument's binding and element type must still be identifiable, but
+the count has no dependence on the stores or the validity history. -/
+def ReadUse.CountAvailable (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  ∃ early e ty b es ks, u.selection = some early ∧
+    u.term.directLength? = some (u.root, early) ∧
+    f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+    σ.capturesLength ty = true ∧ (σ.element ty).isSome = true ∧
+    e.held = .range b es ks ∧ b.keyed = false ∧
+    inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
+
+theorem ReadUse.countAvailable_of_capture {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    {e : RootEntry σ.toRelSetting} {ty : σ.Ty} {early : Bool} {s : Store} {p : Place} {mode : RangeMode}
+    (sel : u.selection = some early) (len : u.term.directLength? = some (u.root, early))
+    (found : f.lookup u.root = some e) (ref : σ.referent e.ty = some ty)
+    (captures : σ.capturesLength ty = true) (typed : captureTyped σ ty (some mode) s p e.held = true)
+    (counted : ∀ b es ks, e.held = .range b es ks →
+      inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
+    u.CountAvailable σ f := by
+  cases held : e.held with
+  | owned | ref => simp [held, captureTyped] at typed
+  | range b es ks =>
+    have ordinary : σ.entryElement ty = none :=
+      Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp captures).1).2
+    simp only [held, captureTyped, ordinary, Option.isSome_none, Bool.and_eq_true,
+      Option.any_eq_true, beq_iff_eq] at typed
+    obtain ⟨⟨_, keyed⟩, el, elem, _⟩ := typed
+    exact ⟨early, e, ty, b, es, ks, sel, len, found, ref, captures,
+      by rw [elem]; rfl, held, keyed.symm, counted b es ks held⟩
+
+theorem ReadUse.CountAvailable.value {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (h : u.CountAvailable σ f) (free : List.lookup u.root f.bound = none) :
+    ∃ n, f.retainedLength u.root = some n ∧
+      inTypeRange σ (.owned (.int 64 false n)) (σ.int 64 false) = true := by
+  obtain ⟨_, _, _, _, es, _, _, _, found, ref, _, _, held, ordinary, bound⟩ := h
+  exact ⟨Int.ofNat es.length, RelFrame.retainedLength_of_range free found ref held ordinary, bound⟩
+
+theorem ReadUse.CountAvailable.contract {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (h : u.CountAvailable σ f) {c : Contract} (param : u.root ∈ c.params) (free : List.lookup u.root f.bound = none) :
+    ∃ n, contractCount σ c f u.root = some n := by
+  obtain ⟨n, value, _⟩ := h.value free
+  obtain ⟨_, _, _, _, _, _, _, _, found, ref, captured, _⟩ := h
+  refine ⟨n, ?_⟩
+  unfold contractCount
+  rw [found]
+  simp [guard, param, ref, captured, value]
+
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
 its plain target or ordered selection, each element place of a range holds
@@ -1532,6 +1578,16 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
         (observePath σ (fun _ => none) path [] ty (some w)
           (match e.held with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope
+
+/-- Ordinary contracts share the point-read rule. For a count, the
+formal must be free at this occurrence and its retained argument must
+supply the extent. The two source conditions describe the different
+name resolutions in an exit view and in a caller's continuation. -/
+def ReadUse.ContractSource (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (u : ReadUse) (physical selected : Prop) : Prop :=
+  (u.available σ f ∧ physical) ∨
+    (u.root ∈ c.params ∧ f.bound.lookup u.root = none ∧
+      (∀ b ∈ u.scope, b.var ≠ u.root) ∧ u.CountAvailable σ f ∧ selected)
 
 /-- An arrival at a function's entry: each parameter's place holds a value of
 its type (`typedHeld`), each reference parameter's referent root is placed
@@ -1593,6 +1649,43 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
+/-- The exit view records a formal target using the reference held
+at entry. A count needs that target for its extent, without a claim
+on the contents of the final store. -/
+def ExitFrameSources (σ : StateSetting) (c : Contract) (st : State σ) (v : SValuation)
+    (f : RelFrame σ.toRelSetting) (us : List ReadUse) : Prop :=
+  (∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) ∧
+  ∀ u ∈ us, u.ContractSource σ c f True True ∧
+    ∀ early, u.selection = some early → ∀ r ver,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        ∀ store, SelectedSource σ st v store ver e.held ty
+
+/-- A direct count through a valid reference to an ordinary range. Nothing is
+said of what the range's elements hold in either store. -/
+def ReadUse.Counted (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  u.CountAvailable σ f ∧ ∀ e, f.lookup u.root = some e → σ.refValid f.history e.root = true
+
+/-- `FrameSources` where a use may also be a count that no store supplies. A
+contract's clause has these sources in the frame of the return under a history
+that has the counted arguments valid (`CountHistory`). -/
+def CountedSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting)
+    (us : List ReadUse) : Prop :=
+  (∀ r ∈ st.roots, (st.formal? r.1).isSome = true → (v.place r.1).isSome = true) ∧
+  ∀ u ∈ us, (u.available σ f ∨ u.Counted σ f) ∧
+    ∀ atEntry, u.selection = some atEntry → ∀ r ver,
+      st.names.lookup u.root = some r → st.rootVer r = some ver → st.readsTarget ver = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
+
+theorem FrameSources.counted {σ : StateSetting} {st : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {us : List ReadUse} (h : FrameSources σ st v f us) : CountedSources σ st v f us :=
+  ⟨h.1, fun u hu => ⟨.inl (h.2 u hu).1, (h.2 u hu).2⟩⟩
+
+theorem CountedSources.sub {σ : StateSetting} {st : State σ} {v : SValuation} {f : RelFrame σ.toRelSetting}
+    {us vs : List ReadUse} (h : CountedSources σ st v f us) (sub : ∀ u ∈ vs, u ∈ us) : CountedSources σ st v f vs :=
+  ⟨h.1, fun u hu => h.2 u (sub u hu)⟩
+
 -- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
@@ -1610,6 +1703,18 @@ def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool
     derives st o = true → ModelsUnder σ st f v → frameReads σ f o.rootReads = true →
       FrameSources σ st v f o.readUses → ConstantsInStore σ.toRelSetting f →
       ObligationHolds σ.toRelSetting f o
+
+/-- What an exit asks of the one derivation beside `DerivesSound`: a count in
+the obligation, or in a question the derivation makes of its reads, needs the
+reference and not the elements (`CountedSources`). -/
+def DerivesCountedSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
+  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting) (v : SValuation),
+    derives st o = true → ModelsUnder σ st f v → CountedSources σ st v f o.readUses →
+      ConstantsInStore σ.toRelSetting f → ObligationHolds σ.toRelSetting f o
+
+theorem DerivesCountedSound.sound {σ : StateSetting} {derives : State σ → Obligation → Bool}
+    (h : DerivesCountedSound σ derives) : DerivesSound σ derives :=
+  fun st o f v derived models _ sources folds => h st o f v derived models sources.counted folds
 
 /-- An arrival's two stores hold each named constant as the setting folds it. -/
 def StoresFold {σ : StateSetting} (a : ArrivalAt σ) : Prop :=
@@ -1636,6 +1741,21 @@ def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo �
     st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
       SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
 
+/-- A captured count uses the selection already established at entry.
+The post-call store need not contain any of its elements. -/
+def ReturnReadSource (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  u.ContractSource σ info.contract f (ReturnSelectionSource σ st info v f u)
+    (∀ r, info.refs.lookup u.root = some r → st.readsTarget r = true →
+      ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+        SelectedSource σ st v f.entry r e.held ty)
+
+/-- Evidence obtained from the actual arguments at call entry. This
+is independent of the validity of those arguments at the return. -/
+def ReturnCounts (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, info.capturedCount u = true →
+    u.root ∈ info.contract.params ∧ u.CountAvailable σ f
+
 /-- What the clauses of a concrete return read. The continuation reads the
 referents of every clause, with their types' facts, before any route is
 known, so what each reads is available and has a source whichever variant
@@ -1646,7 +1766,7 @@ even for a read of the pre-call store. -/
 def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (f : RelFrame σ.toRelSetting) : Prop :=
   ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-    u.available σ f ∧ ReturnSelectionSource σ st info v f u
+    ReturnReadSource σ st info v f u
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads
@@ -1896,7 +2016,7 @@ the exit (`CallInfo.carriedPosts`). Each exit of the callee owes them
 (`invariantsOwedAtExit`), and `ExitDerivedGivesInvariants` gives this from
 its derived obligations. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
+  ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f (s.withCounts (contractCount σ info.contract f))
 
 /-- Whether a loop may give a root another binding: a change of the whole
 root, or a reference root's summary. A change below the root keeps the
@@ -2149,24 +2269,32 @@ edges its joins took as they were, and they leave untouched what the state
 at the point reads (`Untouched`). A run may pass through arrivals no machine
 holds: the activation's own acts applied to the store before them. It then
 reaches the machine's arrival by `others`. That is how a wait ends, and how a
-call ends when other strands interleave with it. -/
+call ends when other strands interleave with it.
+
+`good` is what the run keeps of each arrival at a loop's header and at a local
+invariant. A relation there is stated of the values the point reads, and the
+transfers alone do not say that each has its type. A run of a program keeps
+that the state at the point covers the arrival (`Reader.Seen`), from which
+every arrival of the run is covered (`runsCovered`). One that keeps
+`fun _ _ _ => True` says no more than its transfers do. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → (SValuation → Prop) → Prop
+    (derives : State σ → Obligation → Bool) (good : P → ArrivalAt σ → (SValuation → Prop) → Prop) :
+    P → ArrivalAt σ → (SValuation → Prop) → Prop
   | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
-      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives p a (fun _ => True)
+      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives good p a (fun _ => True)
   | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
-      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives p a prior →
-      ActsTaken σ st acts a a' prior out → SymRun σ c derives q a' out
+      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives good p a prior →
+      ActsTaken σ st acts a a' prior out → SymRun σ c derives good q a' out
   | join (q : P) (j : String) (fork : P) (inputs : List (P × List (Act σ))) (i : Nat) (p : P)
       (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
-      SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
+      SymRun σ c derives good q { a' with took := fun x => if x == j then some i else a'.took x }
         (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
-      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
+      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives good p a prior →
       ActsTaken σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         SummaryInputs σ (st.applyAll acts) (st.applyAll acts) h v a') →
@@ -2178,12 +2306,13 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         ReadSources σ (baseBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
-      SymRun σ c derives q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
+      good q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out) →
+      SymRun σ c derives good q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (prev a a' : ArrivalAt σ) (last prior out : SValuation → Prop) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
-      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev last →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
+      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives good q prev last →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
@@ -2198,32 +2327,61 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
           (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         ReadSources σ (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
-      SymRun σ c derives q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
+      good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
+      SymRun σ c derives good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
       (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
       (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st before a a1 prior args →
+      SymRun σ c derives good p a prior → ActsTaken σ st before a a1 prior args →
       (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
         CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
         ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives q a' out
+        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives good q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] out →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →
-      SymRun σ c derives q a' (FromInput (st.applyAll acts) a' out)
+      good q a' (FromInput (st.applyAll acts) a' out) →
+      SymRun σ c derives good q a' (FromInput (st.applyAll acts) a' out)
   | others (p : P) (a a' : ArrivalAt σ) (inputs : SValuation → Prop) :
-      SymRun σ c derives p a inputs → a'.entry = a.entry → a'.place = a.place → a'.took = a.took →
+      SymRun σ c derives good p a inputs → a'.entry = a.entry → a'.place = a.place → a'.took = a.took →
       (∀ st, stateAt c derives p = some st → ∀ v, inputs v → CoversUnder σ st a v →
         Untouched σ st v a a') →
-      SymRun σ c derives p a' inputs
+      SymRun σ c derives good p a' inputs
+
+/-- A run that keeps more of its headers and invariants is one that keeps less. -/
+theorem SymRun.weaken {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
+    {derives : State σ → Obligation → Bool} {good less : P → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (weaker : ∀ p a inputs, good p a inputs → less p a inputs) {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop}
+    (run : SymRun σ c derives good p a inputs) : SymRun σ c derives less p a inputs := by
+  induction run with
+  | entry p sig a into arrival => exact .entry p sig a into arrival
+  | step p q acts st a a' prior out into state _ taken ih =>
+    exact .step p q acts st a a' prior out into state ih taken
+  | join q j fork inputs i p acts st a a' prior out into input state _ taken ih =>
+    exact .join q j fork inputs i p acts st a a' prior out into input state ih taken
+  | headerEnter q p acts h st a a' prior out into state _ taken binder sums apart available ends reads sources has ih =>
+    exact .headerEnter q p acts h st a a' prior out into state ih taken binder sums apart available ends reads sources
+      (weaker _ _ _ has)
+  | headerNext q p e acts eacts h st est prev a a' last prior out into next stateE state _ _ taken unwritten binder
+      counts took available sums held sources has ihPrev ih =>
+    exact .headerNext q p e acts eacts h st est prev a a' last prior out into next stateE state ihPrev ih taken
+      unwritten binder counts took available sums held sources (weaker _ _ _ has)
+  | continuation q p before after info st a a1 a2 a' prior args out params result into state _ acts returned entry
+      posts invs rest ih =>
+    exact .continuation q p before after info st a a1 a2 a' prior args out params result into state ih acts returned
+      entry posts invs rest
+  | invariant q p acts inv site st a a' prior out into state _ taken apart available held has ih =>
+    exact .invariant q p acts inv site st a a' prior out into state ih taken apart available held (weaker _ _ _ has)
+  | others p a a' inputs _ entry place took untouched ih =>
+    exact .others p a a' inputs ih entry place took untouched
 
 /-- The machines of an execution from the start, newest first, each a step
 the inputs allow from the one after it: a strand's, or the host's production
@@ -2310,6 +2468,21 @@ def ReadTyped (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w :
   ∃ ty, σ.typed w ty = true ∧
     (typeOf σ.toRelSetting f.tyOf t = some ty ∨ ∃ b s z, t = .lit b s z ∧ w = .int b s z)
 
+/-- Every type reached without subscripts is covered by the comparison. -/
+def EqualityDomain (σ : StateSetting) (ty : σ.Ty) : Prop :=
+  ∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.equalityNode u = true
+
+/-- Agreement is required at each active payload and field, starting at the root. -/
+def EqualityReads (σ : StateSetting) (ty : σ.Ty) (a b : Owned) : Prop :=
+  ∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+    walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+    ((σ.variants u).isSome = true → x.tag? = y.tag?) ∧
+    ((σ.range u).isSome = true → (Val.ofOwned x).asInt = (Val.ofOwned y).asInt)
+
+def EqualValues (σ : StateSetting) : Prop :=
+  ∀ (ty : σ.Ty) (a b : Owned), σ.typed a ty = true → σ.typed b ty = true →
+    EqualityDomain σ ty → EqualityReads σ ty a b → eqValue a b = true
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2373,6 +2546,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
   measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
+  /-- A measure's facts read the measure and other measures of the same value, and
+  no part of the value beside them. -/
+  measure_facts_uses : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
+    ∀ bs, ∀ u ∈ rel.readUses bs, u ∈ y.readUses bs ∨ ∃ k, u ∈ (Term.measure x k).readUses bs
   row_facts_stable : ∀ (r : String) (args : List Term) (res : Term),
     args.all Term.stable = true → res.stable = true → ∀ rel ∈ σ.rowFacts r args res, rel.stable = true
   measure_facts_stable : ∀ (ty : σ.Ty) (m : String) (x y : Term),
@@ -2494,6 +2671,11 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int),
       (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
         if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
+  /-- Some history answers as another does and also has one more binding valid.
+  A contract's captured count is explained by such a history: it changes the
+  answer for that binding, and neither a store nor what a root holds. -/
+  validity_extends : ∀ (h : σ.History) (r : Root), ∃ h' : σ.History, σ.refValid h' r = true ∧
+    ∀ r', σ.refValid h r' = true → σ.refValid h' r' = true
   /-- A reference type has no owned value: what a binding of it holds is a
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
@@ -2614,20 +2796,59 @@ structure StateLaws (σ : StateSetting) : Prop where
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
-  /-- Two values of an equality type are equal [OP-16] where, along the steps
-  into fields and payload fields, they hold the same variants and the same
-  integers, and those steps reach all they hold, no part having elements (L3).
-  An equality type has no float among its parts, and a float is not told from
-  another by what the steps compare. -/
-  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
-    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
-    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
-      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
-      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
-    eqValue a b = true
+  /-- On a complete structural comparison, agreement at the integer and
+  variant nodes reached in the values gives value equality [OP-16]. -/
+  equal_values : EqualValues σ
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+
+/-- A history in which every binding `f` has valid is valid, and so is each
+argument whose count a contract may read. A clause read under it has the
+meaning its counted form has in `f` (`StateProof/ReadMap/Counts.lean`). -/
+def CountHistory (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (h : σ.History) : Prop :=
+  (∀ r, σ.refValid f.history r = true → σ.refValid h r = true) ∧
+  ∀ x e n, f.lookup x = some e → contractCount σ c f x = some n → σ.refValid h e.root = true
+
+theorem countHistory_exists {σ : StateSetting} (laws : StateLaws σ) (c : Contract) (f : RelFrame σ.toRelSetting) :
+    ∃ h, CountHistory σ c f h := by
+  have all : ∀ (rs : List Root) (h0 : σ.History), ∃ h : σ.History,
+      (∀ r, σ.refValid h0 r = true → σ.refValid h r = true) ∧ ∀ r ∈ rs, σ.refValid h r = true := by
+    intro rs
+    induction rs with
+    | nil => exact fun h0 => ⟨h0, fun _ h => h, fun _ hr => absurd hr List.not_mem_nil⟩
+    | cons r rs ih =>
+      intro h0
+      obtain ⟨h1, now, kept⟩ := laws.validity_extends h0 r
+      obtain ⟨h, old, new⟩ := ih h1
+      refine ⟨h, fun x hx => old x (kept x hx), fun x hx => ?_⟩
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact old _ now
+      · exact new x hx
+  obtain ⟨h, old, new⟩ := all (f.roots.map (·.root)) f.history
+  exact ⟨h, old, fun x e _ found _ =>
+    new _ (List.mem_map_of_mem (f := fun e : RootEntry σ.toRelSetting => e.root) (List.mem_of_find?_eq_some found))⟩
+
+theorem contractCount_spec {σ : StateSetting} {c : Contract} {f : RelFrame σ.toRelSetting} {x : String} {n : Int}
+    (h : contractCount σ c f x = some n) :
+    List.lookup x f.bound = none ∧ ∃ e ty b es ks, f.lookup x = some e ∧ σ.referent e.ty = some ty ∧
+      σ.capturesLength ty = true ∧ e.held = .range b es ks ∧ b.keyed = false ∧ n = Int.ofNat es.length := by
+  unfold contractCount RelFrame.retainedLength at h
+  have made : ∀ {p : Prop} [Decidable p] {u : Unit}, (guard p : Option Unit) = some u → p := by
+    intro p _ u h
+    by_cases hp : p
+    · exact hp
+    · simp [guard, hp] at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, _, e, look, ty, refers, _, captured, _, free, e', look', _, _, h⟩ := h
+  obtain rfl : e = e' := Option.some.inj (look.symm.trans look')
+  refine ⟨Option.isNone_iff_eq_none.1 (made free), e, ty, ?_⟩
+  split at h
+  · next b es ks held =>
+    simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, plain, count⟩ := h
+    exact ⟨b, es, ks, look, refers, made captured, held, by simpa using made plain, (Option.some.inj count).symm⟩
+  · cases h
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed

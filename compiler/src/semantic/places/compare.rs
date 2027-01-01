@@ -93,8 +93,7 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
         {
             PositionAt::Same
         }
-        (PlaceStep::Range(first), PlaceStep::Range(second)) if first.same_selector(second) =>
-        {
+        (PlaceStep::Range(first), PlaceStep::Range(second)) if first.same_selector(second) => {
             PositionAt::Same
         }
         // [SHARE-2] positions below two selections separate nothing, and two
@@ -150,10 +149,7 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
 pub(crate) fn separable_by_position(
     left: &ResolvedPlace,
     right: &ResolvedPlace,
-) -> Option<(
-    Vec<CheckedCallSeparationPositions>,
-    Option<ResolvedPlace>,
-)> {
+) -> Option<(Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>)> {
     let mut candidates = Vec::new();
     let mut window = None;
     for (depth, (one, other)) in left.path.iter().zip(&right.path).enumerate() {
@@ -167,7 +163,6 @@ pub(crate) fn separable_by_position(
                 candidates.push(position);
                 if beside_part {
                     window = Some(ResolvedPlace {
-                        atomic_aliases: left.atomic_aliases.clone(),
                         root: left.root,
                         path: left.path[..depth].to_vec(),
                     });
@@ -244,8 +239,6 @@ pub(crate) struct Comparison<'r> {
     pub(crate) prefix: bool,
     /// Keep the step of the right path below the left path's end.
     pub(crate) window: bool,
-    /// The aliases of an atomic root, by the set's number.
-    pub(crate) aliases: &'r [Vec<BindingId>],
 }
 
 const fn every(_position: CheckedCallSeparationPositions) -> bool {
@@ -260,7 +253,6 @@ impl Comparison<'_> {
             admits: &every,
             prefix: false,
             window: false,
-            aliases: &[],
         }
     }
 
@@ -482,39 +474,19 @@ impl Meeting {
     }
 }
 
-/// A root with the number of its alias set.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct KeptRoot {
-    pub(crate) root: PlaceRoot,
-    pub(super) aliases: u32,
-}
-
-/// [`ResolvedPlace::roots_overlap`] of two kept roots.
-fn roots_overlap(aliases: &[Vec<BindingId>], left: KeptRoot, right: KeptRoot) -> bool {
-    let aliased = |of: KeptRoot, root: PlaceRoot| match root {
-        PlaceRoot::Binding(binding) => aliases
-            .get(of.aliases as usize)
-            .is_some_and(|set| set.contains(&binding)),
-        PlaceRoot::Constant(_) => false,
-    };
-    left.root == right.root || aliased(left, right.root) || aliased(right, left.root)
-}
-
 /// The pairs of which the left path contains the right one
 /// [`ResolvedPlace::contains`]. No step separates a pair here: a path contains
 /// itself also through a run whose literal ends make it empty, which
 /// [`separation`] tells apart from itself.
-pub(super) struct Containment<'k> {
-    pub(super) aliases: &'k [Vec<BindingId>],
-}
+pub(super) struct Containment;
 
-impl Fold for Containment<'_> {
-    type Root = KeptRoot;
+impl Fold for Containment {
+    type Root = PlaceRoot;
     type Step = KeptStep;
     type State = ();
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<()> {
-        roots_overlap(self.aliases, left, right).then_some(())
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<()> {
+        (left == right).then_some(())
     }
 
     fn both(&self, (): (), left: KeptStep, right: KeptStep) -> Option<()> {
@@ -539,28 +511,36 @@ const WINDOW: ResolvedPlace = ResolvedPlace::binding(BindingId(0));
 pub(super) struct Reached<'k> {
     /// The roots whose places are asked about.
     pub(super) asked: &'k dyn Fn(PlaceRoot) -> bool,
-    pub(super) aliases: &'k [Vec<BindingId>],
 }
 
 impl Meets for Reached<'_> {
-    type Root = KeptRoot;
+    type Root = PlaceRoot;
     type Step = KeptStep;
     /// Which paths selected entries of one map apart from each other at the
     /// step above: only the next step says whether they meet [SHARE-2].
     type State = Selections;
 
-    fn asks(&self, root: KeptRoot) -> bool {
-        (self.asked)(root.root)
+    fn asks(&self, root: PlaceRoot) -> bool {
+        (self.asked)(root)
     }
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Selections> {
-        roots_overlap(self.aliases, left, right).then_some(Selections::Neither)
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<Selections> {
+        (left == right).then_some(Selections::Neither)
     }
 
-    fn next(&self, above: Selections, left: Option<KeptStep>, right: Option<KeptStep>) -> Next<Selections> {
+    fn next(
+        &self,
+        above: Selections,
+        left: Option<KeptStep>,
+        right: Option<KeptStep>,
+    ) -> Next<Selections> {
         let (left, right) = (left.map(|kept| kept.step), right.map(|kept| kept.step));
         if above != Selections::Neither {
-            return if above.length_beside_entry(left, right) { Next::Apart } else { Next::Meet };
+            return if above.length_beside_entry(left, right) {
+                Next::Apart
+            } else {
+                Next::Meet
+            };
         }
         let (Some(left), Some(right)) = (left, right) else {
             return Next::Meet;
@@ -601,12 +581,12 @@ impl Comparison<'_> {
 }
 
 impl Fold for Comparison<'_> {
-    type Root = KeptRoot;
+    type Root = PlaceRoot;
     type Step = KeptStep;
     type State = Meeting;
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Meeting> {
-        roots_overlap(self.aliases, left, right).then_some(Meeting::START)
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<Meeting> {
+        (left == right).then_some(Meeting::START)
     }
 
     fn both(&self, above: Meeting, left: KeptStep, right: KeptStep) -> Option<Meeting> {
@@ -649,11 +629,7 @@ impl Fold for Comparison<'_> {
         if !state.positions.ended {
             match position(one, other) {
                 PositionAt::Same => {}
-                PositionAt::Candidate {
-                    position,
-                    last,
-                    ..
-                } => {
+                PositionAt::Candidate { position, last, .. } => {
                     state.positions.any = true;
                     state.positions.admitted |= (self.admits)(position);
                     state.positions.ended |= last;

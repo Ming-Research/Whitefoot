@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.Hidden
 public import Whitefoot.DescribeProof.Returns.CallerRoots
 public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.SiteReturns
+public import Whitefoot.SafetyProof.Contexts
 
 /-!
 # Writes of a source call up to the row that returns
@@ -47,6 +48,21 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p := by
   letI := R.bodyTypes src
   have F := h.callRuns free ms p run none_
+  have layers : 0 < p → CallProof.RowPremises (R.functions src) (R.started src start received)
+      (w.realization src) env ms p := by
+    intro pos
+    cases p with
+    | zero => exact (Nat.lt_irrefl _ pos).elim
+    | succ q =>
+      obtain ⟨srcStep, step⟩ := run.2 q (Nat.lt_succ_self q)
+      have reach := run.started (Nat.le_succ q)
+      have prior := free _ reach
+      obtain ⟨_, _, typed, _⟩ := h.base.entry.2.typed
+      have D := h.contexts.redirectInputs typed.callerPlain h.accepts h.rows.texts
+        (permittedLaunches_started (received := received) h.base.choice)
+      have endpoint := D.endpoint _ _ srcStep reach prior step
+      have cut := CallProof.traceCut reach prior step
+      exact (h.contexts.members ms (q + 1) run endpoint _ _ cut).row
   exact {
     run
     laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩
@@ -68,6 +84,9 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     stored := F.stored
     arguments := F.arguments
     rows := F.rows
+    wrappers := fun t n s x a j z st g A lt =>
+      (layers (Nat.lt_of_le_of_lt (Nat.zero_le t) lt)).wrappers t n s x a j z st g A lt
+    handBack := fun t lt => (layers (Nat.lt_of_le_of_lt (Nat.zero_le t) lt)).handBack t lt
     guards := F.guards
     joins := F.joins
     supplied := F.supplied
@@ -194,7 +213,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
     have le := Nat.le_trans after (Nat.le_of_lt last)
     have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
-      h.runs.1 entry fa 0 enter
+      h.runs.site entry fa 0 enter
     obtain ⟨started, _⟩ := premises.laid.began premises.paths.selfTail (premises.run.before le) firstRun firstSite
     have ended := (premises.known (Nat.le_of_lt last) endFrame node).1
     rw [same] at ended
@@ -228,7 +247,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -261,5 +280,40 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
   exact source_root_edits h free row at_.into given.2.2.2.2.1
     (row_facts h free run none_) none_ (h.callRuns free _ _ run none_).standing h.callPaths.waiting
     h.callPaths.opens direct after bound step path deep endFrame frames finish ran site
+
+/-- Use the ending supplied by the comparison, including the edits of its
+last row, without requiring the caller's restored store. -/
+theorem returned_edits_at {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {afterActs : List (Act (R.setting src))}
+    (at_ : ArgumentsAt R src made earlier s g q before info afterActs st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
+    letI := R.bodyTypes src
+    let ms := turn m prior
+    ∃ n later under, prior = n :: later ∧ atEnd.strand? s = some under ∧
+      ((∃ fn i, (w.realization src).site k.point = some (fn, i)) →
+        SourceInterval w src env start received ms prior.length earlier.length later.length s under k
+          info.callee store passed ∧
+        KeptOutside (KeptRoot s under.holding k.act)
+          (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+            (ms (earlier.length + 1)) k.act d ∧
+            ParentsThere (ms (earlier.length + 1)).store d) ∧
+            KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
+          (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
+  obtain ⟨n, later, under, k', rs', end', past, found, running, edits⟩ :=
+    returned_edits h covered free so ready arrives row at_ given
+  obtain ⟨rfl, rfl, rfl⟩ := ending_unique h free so row ends found
+  exact ⟨n, later, under, past, running, edits⟩
 
 end Kernel.DescribeProof.Returns

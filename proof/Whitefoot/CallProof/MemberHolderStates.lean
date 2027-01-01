@@ -1,6 +1,8 @@
 module
 
-public import Whitefoot.CallProof.MemberHolderLayers
+public import Whitefoot.CallProof.MemberBesideCall
+public import Whitefoot.CallProof.MemberHandleMoves
+public import Whitefoot.CallProof.MemberReleases
 
 /-! # The state enclosing a handle written by a member [WAIT-2] -/
 
@@ -31,7 +33,7 @@ theorem MemberLaunch.inherited (V : MemberLaunch c env ms p j st g members cells
 
 /-- The only pending operation that writes is delivery to a close
 destination. A taken member has no such destination. -/
-private theorem no_pending_write {m : Machine SourcePt} {z : Strand SourcePt}
+theorem no_pending_write {m : Machine SourcePt} {z : Strand SourcePt}
     {site : MemberSite SourcePt} (record : LaunchAccesses.Record site v m z)
     (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some z)
     (why : Cause c m z n a) (kind : a.kind = .write) : z.pending = [] := by

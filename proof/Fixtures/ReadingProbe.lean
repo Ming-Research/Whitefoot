@@ -2,15 +2,10 @@ import Fixtures.ReadingLaws
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Whitefoot.StateReadingProof
-import Whitefoot.RowReasons
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures ReadingExample
-def small (body : String) := bundle ("fn main() -> result: unit pure {\n  " ++ body ++ "\n  return unit;\n}\n")
-def wrapped (v : String) := bundle ("struct Boxed {\n  low: u64;\n}\n\nfn main() -> result: unit pure {\n  let p = Boxed(low: " ++ v ++ ");\n  let Boxed(low: a) = move p;\n  return unit;\n}\n")
-def many := bundle "fn main() -> (a: u8, b: u64) pure {\n  return 1_u8, 2_u64;\n}\n"
 def nested := small "let xs = array_filled::<u64, 2>(value: 1_u64);\n  let r = &xs[0_u64..2_u64];\n  let s = &r^[1_u64];"
-def segments := bundle "fn inspect(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  let r = &s^[i];\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"
 def dispatch (field : String) := bundle ("enum Choice {\n  First(x: u64);\n  Last();\n}\n\nfn main() -> result: unit pure {\n  let c = Choice::First(x: 1_u64);\n  match c {\n    First(" ++ field ++ ": a) => {\n      return unit;\n    }\n    Last() => {\n      return unit;\n    }\n  }\n}\n")
 def splitField (name : String) := bundle ("struct Cell {\n  x: u64;\n}\n\nfn main() -> result: unit pure {\n  let c = Cell(x: 1_u64);\n  let Cell(" ++ name ++ ": a) = move c;\n  return unit;\n}\n")
 def spaced := Kernel.Modules.Fixtures.Forms.inputOf (.graph ["my dir"]) [["my dir"]]
@@ -167,9 +162,12 @@ def probe (p : SourceProgram) : List String := Id.run do
   return bad.eraseDups
 -- Keep typing failures and unsuccessful readings visible beside the
 -- projections they exercise. Each position corresponds to one program.
-def observations := samples.map probe
-#guard observations.all (!·.contains "callee")
-#guard observations == [
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+def observations (_ : Unit) := samples.map probe
+-- The length of a fixed array is a stored word [TYPE-12], so `&xs.len` is read.
+#guard (observations ()).all (!·.contains "callee")
+#guard observations () == [
   [], [], [], ["partial"], [], [], [], [], [], [],
   ["empty","partial","unread"], ["byteConstruct","TYPE-5"], ["nullary","partial"],
   ["arity","partial"], ["propagate","expressions","partial"],
@@ -178,12 +176,12 @@ def observations := samples.map probe
   ["borrow"], ["expressions","partial"], ["arity","partial"], ["expressions","partial"],
   ["byteConstruct","TYPE-5"], ["passed"], ["list","packing","passed","TYPE-6"], ["TYPE-6"],
   ["expressions","partial"], [], ["place","expressions","partial","TYPE-7"],
-  ["key","expressions","partial","unread"], ["expressions"], [], [], [], ["partial"],
+  ["key","expressions","partial","unread"], ["expressions"], [], [], [], [],
   [], [], ["passed","TYPE-5"]]
 
 -- Choose the step of the actual segment borrow. Its subscript is absent,
 -- but no offset in the nonempty value has an ordinary slot.
-def segmentSlot : Bool := Id.run do
+def segmentSlot (_ : Unit) : Bool := Id.run do
   let .ok r := readParallel given segments | return false
   let σ := r.input.chapterSetting
   let src := r.built.source
@@ -200,7 +198,7 @@ def segmentSlot : Bool := Id.run do
           !pageStep σ t step && step.kids.length > 2 && (r.code.base.params.subscript src step).isNone && !hasNode step.kids "range_tail"
         | _ => false
       | _ => false
-#guard segmentSlot
+#guard segmentSlot ()
 
 end Kernel.ReadProgram.Probes
 

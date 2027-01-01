@@ -3,6 +3,8 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipAtomicRealizes
 import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.WalkTests
+import Whitefoot.SafetyProof.Assembly
+import Whitefoot.SafetyProof.PrefixMembers
 
 /-!
 # Parallel groups whose members run in order realize their programs
@@ -491,6 +493,90 @@ theorem accepted :
   ⟨⟨movesOwner_tests.realizes, movesOwner_tests.stops⟩, ⟨insideCall_tests.realizes, insideCall_tests.stops⟩,
     ⟨keepsReference_tests.realizes, keepsReference_tests.stops⟩⟩
 
+-- Exercise the exact local input of the safety composition on all rows,
+-- including the launch, the move in the member and the empty return.
+example (m : Machine GPt) (none : NoneTaken m) :
+    SafetyAssembly.RowEvidence movesOwner {} cells movesOwner.low.pr movesOwner.low.prog
+      movesOwner.layout (fun _ _ => Sym.own) m := by
+  apply SafetyAssembly.rowEvidence_iff.mpr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := accepted.1.1
+  exact (rows m trivial).1 none
+
+#check PrefixInduction.OrderedSites.race
+-- The stage-one progress consumer gets waiting exclusion on the
+-- supplied history without a whole-run premise or a successful next step.
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    (basis : i.Basis d) (localSteps : i.Local d i.sourceStore)
+    (sites : PrefixInduction.OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
+    {m xs} (ex : Execution i.code i.env (m :: xs)) (clean : NoneTaken m) :
+    i.Done d i.sourceStore m xs ∧ ¬ Race m.trace ∧ ∀ s, ¬ MemberWaits i.code m s := by
+  obtain ⟨now, finished, waits⟩ := i.atHistory d basis localSteps sites ex clean
+  exact ⟨now, finished.order.1, waits⟩
+
+#print axioms SafetyAssembly.Input.atHistory
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    {m xs} (done : i.Done d i.sourceStore m xs) :
+    i.AnswersAt d (i.sourceStore m) m :=
+  done.answersIn done.answers.changed
+
+-- The launch-capable branch consumes this prefix, even if no step follows it.
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    (inputs : i.OrderedInputs d) {ms n} (run : RunTo i.code i.env ms n)
+    (limit : NoneTaken (ms n))
+    (done : i.Done d i.sourceStore (ms n) (PrefixInduction.prior ms n)) :
+    OrderedChecks i.code i.env (ms n) :=
+  inputs.checks run limit done
+
+-- A reading that marks ends as the code does, as ReadProgram.Parallel does,
+-- meets the premise on member ends. One extra mark at a running frame fails it.
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    (same : d.memberEnd = i.code.code.memberEnd) : i.EndsAreCodeEnds d := by
+  intro m s st f name _ marked
+  rw [← same]
+  exact marked
+
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    {m s st f name} (run : RunningFrame i.code i.env m s st f) (marked : d.memberEnd f.point = some name)
+    (none : i.code.code.memberEnd f.point = none) : ¬ i.EndsAreCodeEnds d := by
+  intro ends
+  have found := ends m s st f name run marked
+  rw [none] at found
+  cases found
+
+-- Chapter evidence preserves the node map of the supplied witness.
+example {R : Reader} (i : SafetyAssembly.Input R) (w : Witness R)
+    (h : ChapterPremises w i.src i.env i.start i.base.entry.2.formed)
+    {m xs} (ex : Execution i.code i.env (m :: xs)) (limit : NoneTaken m) :
+    OrderedOrigins w i.src i.env i.start i.base.entry.2.formed m :=
+  h.ownership.origins m xs ex limit
+
+#print axioms SafetyAssembly.OrderedLaunchParts.readTapes
+#print axioms orderedOwnership
+#print axioms SafetyAssembly.Input.OrderedInputs.checks
+#print axioms SafetyAssembly.Input.Received.objects
+#print axioms SafetyAssembly.Input.Received.realized
+#print axioms SafetyAssembly.Input.Simulation.stands
+#check SafetyAssembly.Input.SelectionAt
+#print axioms SafetyAssembly.Input.Done.forMember
+#check SafetyAssembly.Input.atMachine
+#print axioms SafetyAssembly.Input.selectedReads
+#check SafetyAssembly.Input.MemberTurn.kept
+#check SafetyAssembly.Input.MemberTurn.answers
+#check PrefixInduction.orderedHistory
+#check PrefixInduction.fullHistory
+#check SafetyAssembly.neverStuck
+#check SafetyAssembly.factsHold
+#check SafetyAssembly.raceFree
+/-- info: 'Kernel.SafetyAssembly.neverStuck' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms SafetyAssembly.neverStuck
+/-- info: 'Kernel.SafetyAssembly.factsHold' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms SafetyAssembly.factsHold
+/-- info: 'Kernel.SafetyAssembly.raceFree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms SafetyAssembly.raceFree
+
 /-! ## Chapter 7's conclusions at each member's entry -/
 
 /-- What a test says at the machine where the member at node `j` is about to
@@ -592,7 +678,7 @@ theorem covered_of_own {m : Machine GPt} (own : running m (writesOwn m) = true) 
 path. -/
 def bare : Fn T Unit where
   name := "main"
-  boundary := ⟨[], [], [], false, [], [], false⟩
+  boundary := ⟨[], [], [], false, [], [], false, false⟩
   body := some { nodes := [.other], statements := [0], entry := 0, normalExit := 1, returnSink := 1, vertices := 2
                  succ := fun _ => [1], contributes := fun _ => [] }
 

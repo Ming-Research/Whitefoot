@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The second rows of the group that takes values (#2124)
@@ -49,7 +50,7 @@ group itself is proved from (`GroupReachesEdges`) and the borrows before a
 stopped argument. The rest of the group is proved from this (#2122). -/
 def SecondRowsReachEdges : Prop :=
   ArgumentBorrowsPresent →
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed SecondRowsTakeEdges

@@ -1,4 +1,3 @@
-
 /// One exact raw-token spelling produced by a fixed grammar atom of the active
 /// grammar.
 ///
@@ -63,6 +62,8 @@ pub enum FixedTerminal {
     ThinArrow,
     /// `waits`.
     Waits,
+    /// `repeatable`.
+    Repeatable,
     /// `contract`.
     Contract,
     /// `define`.
@@ -246,7 +247,7 @@ pub enum FixedTerminal {
 }
 
 /// Every fixed raw-token predicate of the grammar.
-pub const ALL_FIXED_TERMINALS: [FixedTerminal; 114] = [
+pub const ALL_FIXED_TERMINALS: [FixedTerminal; 115] = [
     FixedTerminal::Public,
     FixedTerminal::Alias,
     FixedTerminal::Equal,
@@ -271,6 +272,7 @@ pub const ALL_FIXED_TERMINALS: [FixedTerminal; 114] = [
     FixedTerminal::Fn,
     FixedTerminal::ThinArrow,
     FixedTerminal::Waits,
+    FixedTerminal::Repeatable,
     FixedTerminal::Contract,
     FixedTerminal::Define,
     FixedTerminal::Requires,
@@ -391,6 +393,7 @@ impl FixedTerminal {
             Self::Fn => "fn",
             Self::ThinArrow => "->",
             Self::Waits => "waits",
+            Self::Repeatable => "repeatable",
             Self::Contract => "contract",
             Self::Define => "define",
             Self::Equal => "=",
@@ -864,7 +867,7 @@ mod tests {
         ALL_FIXED_TERMINALS, ALL_TERMINAL_PREDICATES, EXTERNAL_TERMINAL_PREDICATES, FixedTerminal,
         TerminalPredicate, TerminalSet, is_identifier, is_literal, is_operation_name, is_string,
     };
-    
+
     #[test]
     fn fixed_inventory_is_unique_and_round_trips() {
         let spellings: BTreeSet<&[u8]> = ALL_FIXED_TERMINALS

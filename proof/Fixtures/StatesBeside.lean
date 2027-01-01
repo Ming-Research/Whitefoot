@@ -1,3 +1,5 @@
+import Whitefoot.ReadBodies.AtomicAuthority
+import Fixtures.FirstCaseCorners
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ViewsAgree
@@ -205,6 +207,87 @@ def readsBelow : Lowered := callBelow false
 
 #eval expectNone "a write of a state beside the target"
   (writesBeside "in the block" writesHere (0, 5) ++ writesBeside "by a callee" writesBelow (1, 0))
+
+/-- The first binding writes in all three programs. The second writes
+only in the assignment and the call with a substituted write. -/
+private def writeNodes (L : Lowered) (ordinal : Nat) : Option (List Nat) := do
+  let writes ← ReadBodies.bindingWrites cells L.pr L.prog 0 3 ordinal
+  return writes.map (·.node)
+
+#guard writeNodes writesHere 0 == some [4]
+#guard writeNodes writesHere 1 == some [5]
+#guard writeNodes writesBelow 1 == some [5]
+#guard writeNodes readsBelow 1 == some []
+#guard (writeNodes readsBelow 2).isNone
+#guard (writeNodes { writesBelow with prog := writesBelow.prog.take 1 } 1).isNone
+
+private def writesAlias := guarded (stating head
+  [[.formRef "r" (fired "c")], [.assign (via "r") (.leaf (lit (bool true)))]]
+  (extra := [("r", "bool", .ref)]))
+
+#guard writeNodes writesAlias 1 == some [5]
+
+-- The same mutable handle occurs twice. The written binding is the
+-- selected one even though both references will denote the same object.
+private def aliasWrite : Lowered := guarded {
+  locals := [("s", "Shared<CancelState>", .own), ("x", "CancelState", .ref), ("y", "CancelState", .ref)]
+  nodes := [
+    nd [.share "s" (.agg false 0 [lit (bool false)]) "CancelState"] [1],
+    nd [.atomicBegin "x" (B "s") { beside := [("y", B "s")] }] [2],
+    nd [.assign (fired "x") (.leaf (lit (bool true)))] [3],
+    nd [.read (fired "y")] [4],
+    nd [.atomicEnd "x"] [5],
+    nd [.scopeExit [["x", "y"]]] [6],
+    nd [.scopeExit [["s"]]] [7],
+    nd [retStatus 0] []] }
+
+#guard (ReadBodies.bindingWrites cells aliasWrite.pr aliasWrite.prog 0 1 0).map List.length == some 1
+#guard (ReadBodies.bindingWrites cells aliasWrite.pr aliasWrite.prog 0 1 1).map List.length == some 0
+#guard readOnlyStatesKept cells aliasWrite.pr aliasWrite.prog
+
+-- The reference names a local on one way into the join and, where
+-- `rebound`, the state on the other. One alternative is enough to count.
+private def joinedWrite (rebound : Bool) : Lowered := guarded {
+  params := [("s", "Shared<CancelState>", .own), ("more", "bool", .own)]
+  locals := [("x", "CancelState", .ref), ("l", "bool", .own), ("r", "bool", .ref)]
+  nodes := [
+    nd [.atomicBegin "x" (B "s") {}] [1],
+    nd [.init "l" (.leaf (lit (bool false))), .formRef "r" (B "l")] [2],
+    nd [.branch (B "more")] [3, 4],
+    nd [if rebound then .formRef "r" (fired "x") else .read (fired "x")] [4],
+    nd [.assign (via "r") (.leaf (lit (bool true)))] [5],
+    nd [.atomicEnd "x"] [6],
+    nd [.scopeExit [["x", "l", "r"]]] [7],
+    nd [.scopeExit [["s", "more"]]] [8],
+    nd [retStatus 0] []] }
+
+private def joinedNodes (rebound : Bool) : Option (List Nat) := do
+  let L := joinedWrite rebound
+  let writes ← ReadBodies.bindingWrites cells L.pr L.prog 0 0 0
+  return writes.map (·.node)
+
+#guard joinedNodes true == some [4]
+#guard joinedNodes false == some []
+
+private def numbered : ReadBodies.ReadBody T :=
+  { body := cancelledMain, points := [(([1], 0), 3), (([1, 0, 0], 0), 4), (([1], 7), 6)] }
+
+#guard numbered.pointOf? 5 == some ([1, 0, 0], 0)
+#guard (numbered.pointOf? 2).isNone
+#guard (numbered.pointOf? cancelledMain.nodes.length).isNone
+
+-- Check each operation at the same entry to the block, independently
+-- of whether the source has permission to perform it.
+private def touches (e : Ev T) (name : String) : Option Bool := do
+  let (c, st, _) ← nodeAt? cells cancelled.prog cancelled.pr 0 4
+  let ws ← ReadBodies.eventWrites writesBelow.prog c st e
+  return ws.any fun w => w.2.root == .state name
+
+#guard touches (.swap (via "v") (via "c")) "v" == some true
+#guard touches (.swap (via "v") (via "c")) "c" == some true
+#guard touches (.init "tmp" (.leaf (.use (via "c") .move))) "c" == some true
+#guard touches (.update (fired "c") 1 [] []) "c" == some true
+#guard (touches (.swap (via "missing") (via "c")) "c").isNone
 
 /-! ## The begin names the objects of the bindings -/
 
@@ -424,5 +507,119 @@ def handleThrough (seen : List PathAccess) : Both where
 #eval expectNone "a handle beside the target read through a parameter" (handleThrough [rd (par "by")]).failures
 #eval expectNone "that read left out"
   (problem ((handleThrough []).refusedBy == ["accesses"]) s!"refused by {(handleThrough []).refusedBy}")
+
+/-! ## Source sites for a numbered ownership body
+
+These fixtures supply the typed events and their points explicitly. Only
+the source view, binding projection and verdict are computed here. -/
+
+private def issuer : Modules.ModId := { pkg := ["std"], path := ["time"] }
+private def caller : Modules.ModId := { pkg := ["pkg"], path := [] }
+
+private def projected (operation : String) (event : String → Ev T)
+    (writer : Option Modules.ModId := some caller) (duplicate : Bool := false)
+    (missingPoint : Bool := false) (ro : Bool := false)
+    (ordinary : Bool := false) (replaceState : Bool := false) (helper : Bool := false)
+    (workOrdinal : Option Nat := none) (allSites : Bool := false) (severalArgs : Bool := false) :
+    Option (List (String × String)) := do
+  let second := if duplicate then ", y = &h" else ""
+  let targets := match workOrdinal with
+    | some 0 => "work = &a, x = &h"
+    | some _ => "x = &h, work = &a"
+    | none => "x = &h" ++ second
+  let extra := if workOrdinal.isSome then ["    set work^ = 1_u64;"]
+    else if duplicate then ["    let seen = y^.fired;"] else []
+  let handleName := if ro then "SharedRead" else "Shared"
+  let stateName := if ordinary then "u64" else "std::time::CancelState"
+  let param := if workOrdinal.isSome then ", a: Shared<u64>" else if replaceState then ", fresh: std::time::CancelState" else ""
+  let text := FirstCaseCorners.textOf ([
+    "fn main(h: " ++ handleName ++ "<" ++ stateName ++ ">" ++ param ++ ") -> result: unit pure waits {",
+    "  atomic " ++ targets ++ " {",
+    "    " ++ operation] ++ extra ++ ["  }", "  return unit;", "}"])
+  let src ← FirstCaseCorners.sourceOf text
+  let x := binderName "x" [0, 0]
+  let y := binderName "y" [0, 0]
+  let beside := if duplicate then [(y, B "h")] else []
+  let authority := if writer == some caller && !ro && !ordinary then x :: beside.map Prod.fst else []
+  let locals := if duplicate then [(y, "CancelState", BindMode.ref)] else []
+  let read := if duplicate then [Ev.read (fired y)] else []
+  let work := binderName "work" [0, 0]
+  let handle := if ordinary then "Shared" else handleName ++ "<CancelState>"
+  let state := if ordinary then "u64" else "CancelState"
+  let params := if replaceState then [("fresh", "CancelState", BindMode.own)] else []
+  let (target, object, header, others, args, rest) := match workOrdinal with
+    | none => (x, "h", ({ beside, externalSettling := authority } : AtomicHead T), locals, params, read)
+    | some k => (work, "a", { beside := [(x, B "h")], before := k, externalSettling := authority },
+        [(work, "u64", .ref)], [("a", "Shared", .own)], [.assign (via work) (.leaf (lit (u 1)))])
+  let b : Body T := {
+    params := [("h", handle, .own)] ++ args
+    locals := [(x, state, .ref), ("taken", "CancelState", .own)] ++ others
+    nodes := [
+      nd [.atomicBegin target (B object) header] [1],
+      nd (event x :: rest) [2], nd [.atomicEnd target] [3], nd [retUnit] []] }
+  let q := if missingPoint then [99] else [0, 0, 0]
+  let part : ReadBodies.ReadBody T :=
+    { body := b, points := [(([0], 0), 0), ((q, 0), 1)] }
+  let callee : Body T := if severalArgs then
+      { params := [("p", "bool", .ref), ("skip", "bool", .ref), ("q", "bool", .ref)]
+        row := [rowWrites "p", rowReads "skip", rowWrites "q"] }
+    else { params := [("p", "bool", .ref)], row := [rowWrites "p"] }
+  let r : ReadBodies.ReadBodies T :=
+    { prog := if helper then [b, callee] else [b]
+      parts := if helper then [("main", some part), ("change", none)] else [("main", some part)] }
+  let settlesAt := fun i => !ordinary && workOrdinal != some i
+  let prm := { firstCaseParams with
+    settles := fun _ _ i => some (settlesAt i)
+    readOnlyTarget := fun _ _ _ => some ro }
+  let inp : ReadBodies.Inputs T :=
+    { prm, src, tc := cells, types := fun _ => none, sigs := if helper then [("main", b), ("change", callee)] else [("main", b)],
+      atomicModules := fun _ _ _ => writer.map (·, issuer) }
+  let ty ← r.atomicTyping inp (fun _ _ _ => false)
+    { firstCaseTyping with
+      settles := fun _ _ i => settlesAt i
+      handle := fun _ _ _ => if ro then .sharedRead else .shared }
+  if allSites then
+    return (ty.atomicWrites "main" [0] 0).map fun site => ("site", site)
+  return (sourceRejections prm src ty).map fun e => (e.rule, e.location)
+
+private def storeFlag (x : String) : Ev T := .assign (fired x) (.leaf (lit (bool true)))
+private def flagSet := "set x^.fired = True();"
+private def site := "main [0, 0, 0] phase 0 node 1 event 0"
+private def atStore := some [("SHARE-2", site ++ " access 1")]
+
+#guard projected flagSet storeFlag == atStore
+#guard projected flagSet storeFlag (duplicate := true) == atStore
+#guard projected flagSet storeFlag (workOrdinal := some 0) == atStore
+#guard projected flagSet storeFlag (workOrdinal := some 1) == atStore
+#guard projected "let seen = x^.fired;" (fun x => .read (fired x)) (workOrdinal := some 0) == some []
+#guard projected flagSet storeFlag (writer := some issuer) == some []
+#guard projected flagSet storeFlag (writer := some issuer) (ro := true) == atStore
+#guard projected "let seen = x^.fired;" (fun x => .read (fired x)) == some []
+private def sameSwap (x : String) : Ev T := .swap (via x) (via x)
+#guard projected "swap(first: x, second: x);" sameSwap ==
+  some [("SHARE-2", site ++ " access 0 argument 1 (first)")]
+#guard projected "swap(first: x, second: x);" sameSwap (allSites := true) ==
+  some [("site", site ++ " access 0 argument 1 (first)"), ("site", site ++ " access 1 argument 2 (second)")]
+#guard projected "let taken = move x^;" (fun x => .init "taken" (.leaf (mv (via x)))) ==
+  some [("SHARE-2", site ++ " access 0")]
+#guard (projected flagSet storeFlag (writer := none)).isNone
+#guard (projected flagSet storeFlag (missingPoint := true)).isNone
+
+#guard projected "set x^ = move fresh;" (fun x => .assign (via x) (.leaf (mv (B "fresh"))))
+  (replaceState := true) == some [("SHARE-2", site ++ " access 2")]
+#guard projected "change(p: &x^.fired);" (fun x => .call 1 [.ref (fired x)] [fired x] [] false)
+  (helper := true) == some [("SHARE-2", site ++ " access 0 argument 1 (p)")]
+
+-- Isolate SHARE-2 from the separate call-overlap judgment. A read
+-- between two writes must not renumber the last written argument.
+private def multiple := "change(p: &x^.fired, skip: &x^.fired, q: &x^.fired);"
+private def multiCall (x : String) : Ev T :=
+  .call 1 [.ref (fired x), .ref (fired x), .ref (fired x)] [fired x, fired x] [] false
+#guard projected multiple multiCall (helper := true) (severalArgs := true) ==
+  some [("SHARE-2", site ++ " access 0 argument 1 (p)")]
+#guard projected multiple multiCall (helper := true) (severalArgs := true) (allSites := true) ==
+  some [("site", site ++ " access 0 argument 1 (p)"), ("site", site ++ " access 1 argument 3 (q)")]
+#guard projected "set x^ = 1_u64;" (fun x => .assign (via x) (.leaf (lit (u 1))))
+  (ordinary := true) == some []
 
 end StatesBesideTesting

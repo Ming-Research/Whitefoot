@@ -8,6 +8,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed a faithful model in Isabelle/HOL; the owner rejected it, because the model would run the conformance cases only through code generated in another language, and agents write Isabelle far less well than Lean.
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
+### decision lean-records-joins-in-edge-order
+Lean uses one ordered list of join inputs and invariant reads per machine edge for symbolic states and arrival records. Each read sees only choices made so far.
+- rejected: an agent proposed adding machine points at intermediate joins; the architect rejected it for the owner, because extra steps would require new proofs about scope exits and concurrent scheduling.
+
 ### decision soundness-proof-is-checked-in-the-same-work
 `proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
@@ -24,7 +28,7 @@ The model and its fixtures share one precompiled Lean library, and each has a ro
 
 ### decision lean-model-files-are-lean-modules
 Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
-- replaced: Model files outside Lean's module system were on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping model files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
@@ -361,6 +365,11 @@ Part L4's `NoHoleObserved` speaks of every place a node reads, through a referen
 ### decision l4-event-places-include-source-operands-in-order
 L4 lists source uses in order by one operation for initialization, assignment, return and share, checking slot bases and storage tags on every listed path and using offsets within selected ranges.
 - rejected: an agent proposed combining all events' value operands with their other places; the architect rejected it for the owner, because this would reconstruct the interleaving of value and reference arguments and require rechecking the order for other events.
+
+### decision l4-reads-an-offset-at-its-selector
+L4 reads each offset from its unique source at the selector in evaluation order. Dependencies are acyclic. Captured offsets and saved update destinations are evaluated only once.
+- rejected: an agent proposed inserting reads by access number; the architect rejected it for the owner, because a preceding range length or map key can shift that number differently in the static list and on the machine (data: `research/investigations/spec-redesign/LEAN-L4/2145.md`).
+- replaced: listing a separate read before the event was on main; the architect changed it for the owner, because that reads an index before its base and misses invalidation by a preceding argument [REF-2].
 
 ### decision l4-static-lists-hold-one-read-of-a-key
 L4's static access list holds one read of a map key's bytes, by which effect rows are judged; realization widens it to one read for each byte of the key's value.
@@ -881,6 +890,10 @@ Part L8 reads each member run in order in the activation that reached the site, 
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
 
+### decision lean-arguments-are-read-where-each-name-belongs
+The Lean proof that a call keeps its arguments reads each name of a member's frame in the activation that owns it, a saved parameter in its function's.
+- rejected: an agent proposed that a launch also save in the member each parameter its function never rebinds, under the saved name; the architect rejected it for the owner, because rebound parameters would stay uncovered and the machine's binding and scope records would change.
+
 ### decision lean-members-hand-back-the-references-they-bind
 In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
 - rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
@@ -1125,6 +1138,19 @@ The heap case separates the window model, the statements, the acceptance and exe
 ### decision lean-page-counts-use-one-layout-per-element-type
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
+
+### decision lean-links-library-definitions-for-each-execution
+Lean prepares the supplied definitions and release walks with the execution's map inputs; their names, declarations and entry points are the same for every input.
+- rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
+
+### decision lean-identifies-invocations-by-installation
+Lean identifies an invocation by the frame's installation and uninterrupted presence on that execution's stack, even when a later attempt reuses its number.
+- rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.
+
+### decision built-in-instances-must-match-standard-implementations
+In the Lean model an instance on library types must unfold to the library's where it has one; literal, operator, order and BEq ones need one to match; Decidable values go unchecked.
+- rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
+- rejected: an agent proposed that a Decidable value unfold to the standard one too; the architect rejected it for the owner, because four proved list decisions would be rewritten to catch no further change of meaning (data: `research/investigations/spec-proof/instance-types.md`).
 
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.

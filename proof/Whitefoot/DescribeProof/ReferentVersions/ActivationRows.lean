@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 public import Whitefoot.DescribeProof.ReferentVersions.FrameRows
 public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-!
 # The row of an activation at its symbolic cuts (#2199)
@@ -225,7 +226,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
   {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
 
-theorem traced_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem traced_start (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
@@ -252,7 +253,7 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
   exact ⟨wf, known, entries_there h.accepts h.reads h.laws state g hg name,
     traced_saved h covered know free so trace within hg name, traced_apart know trace outside st state, apart⟩
 
-theorem standing_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem standing_start (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (stands : R.Standing src m prior s act p a inputs) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
     ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
@@ -265,7 +266,7 @@ theorem standing_start (h : DescribePremises w permits src env start received) (
 
 /-- Both origins of a transfer keep the activation's row: the call a row
 evaluates in place writes no place and moves no parameter. -/
-theorem origin_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem origin_start (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {st : State (R.setting src)} (origin : Origin R src m prior s act p st a inputs) (some_ : ∃ v, inputs v)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :

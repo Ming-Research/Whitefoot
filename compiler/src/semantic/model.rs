@@ -6,14 +6,12 @@ mod atomic;
 mod mentions;
 mod separation;
 mod subscript;
-pub(crate) use atomic::{
-    CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding,
-};
+pub(crate) use atomic::{CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding};
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedArgumentWindow, CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation,
-    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 pub(crate) use subscript::CheckedPlaceSubscript;
@@ -261,9 +259,16 @@ pub(crate) enum CheckedConversionMode {
 impl CheckedConversionMode {
     /// [OP-17] the endpoint domains: wrapping admits integer endpoints only,
     /// and rounding admits any numeric source with a float destination.
-    pub(crate) const fn takes(self, source: CheckedNumericType, destination: CheckedNumericType) -> bool {
+    pub(crate) const fn takes(
+        self,
+        source: CheckedNumericType,
+        destination: CheckedNumericType,
+    ) -> bool {
         const fn integer(endpoint: CheckedNumericType) -> bool {
-            matches!(endpoint, CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_))
+            matches!(
+                endpoint,
+                CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_)
+            )
         }
         match self {
             Self::Wrap => integer(source) && integer(destination),
@@ -635,7 +640,8 @@ impl CheckedMeasure {
             Self::Pages => Self::Length,
             Self::Capacity | Self::Bytes => return None,
         };
-        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent).then_some(beside)
+        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent)
+            .then_some(beside)
     }
 
     /// The [MSR-1] member spelling of this measure: a measure is read as a
@@ -1461,7 +1467,6 @@ fn proof_place_below(
     let mut place = match base {
         Some(base) => base.clone(),
         None => super::places::ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path: Vec::new(),
         },
@@ -1679,7 +1684,10 @@ impl CheckedSegmentSelect {
     /// `p.len` wherever it is written. A segment's length and, for `all`,
     /// `s.len` are read where the selection forms a reference, which captures
     /// its length, and by no direct access through the selection [OP-4].
-    pub(crate) fn length_read(&self, forms_reference: bool) -> Option<Vec<super::places::PlaceStep>> {
+    pub(crate) fn length_read(
+        &self,
+        forms_reference: bool,
+    ) -> Option<Vec<super::places::PlaceStep>> {
         let mut steps = match self {
             Self::Page(_) => Vec::new(),
             Self::One(_) if forms_reference => vec![self.place_step()],
@@ -2809,6 +2817,9 @@ pub(crate) struct CheckedFunction {
     /// [WAIT-1, WAIT-3] whether this function waits, which of its calls
     /// wait, and which of its statements spawn.
     pub(crate) waiting: CheckedWaiting,
+    /// [REP-1] whether the declaration writes `repeatable`: the body writes
+    /// no whole entry of a map, so a reference to one it forms makes none.
+    pub(crate) repeatable: bool,
     /// Every mandatory obligation of the completed function, which the
     /// analysis answers one by one and acceptance requires discharged.
     /// Formed once the call requirements are installed; empty before.
@@ -2856,6 +2867,7 @@ impl CheckedFunction {
             call_separations: Vec::new(),
             separations: Vec::new(),
             waiting: CheckedWaiting::default(),
+            repeatable: false,
             obligations: Vec::new(),
         }
     }
@@ -3038,6 +3050,8 @@ pub(crate) struct CheckedProgramData {
     /// link-visible type by it, so a type keeps its name in every build that
     /// has it, whatever other types that build has.
     pub(crate) nominal_spellings: Vec<Option<String>>,
+    /// Source presentations for executable nominal types only [DIAG-1].
+    pub(crate) nominal_displays: Vec<Option<super::type_display::TypeDisplay>>,
     /// Each constant's module-qualified name, for the same purpose.
     pub(crate) constant_spellings: Vec<String>,
     /// Immutable structural table for every symbolic const expression named

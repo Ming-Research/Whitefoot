@@ -1,6 +1,138 @@
 //! Native runtime source assets used by the build driver.
 //! These files are linked implementations, with no source-checking metadata.
 
+/// Host-compiler optimization arguments for every Whitefoot executable.
+///
+/// One definition serves the driver executable and every test that links an
+/// emitted module, so no path can silently link an unoptimized binary while
+/// another links an optimized one. There is no writer-facing switch: the
+/// optimization level cannot change which programs are accepted, discharge a
+/// static source obligation, or insert a runtime proof fallback,
+/// so no writer decision exists and the default shape is the only shape. The
+/// level is provisional and may move once a measurement asks for it.
+///
+/// `-falign-functions=64` starts every function of the compiler-owned C
+/// runtime on a 64-byte boundary, as the emitter's own definitions do, so a
+/// change elsewhere in the image cannot move the runtime's code within those
+/// lines (design/decisions/compiler/lowering/code-alignment.md). Clang ignores it for the emitted
+/// module, which is LLVM input and carries its alignment in its own text.
+pub const HOST_OPTIMIZATION_ARGUMENTS: &[&str] = &["-O2", "-falign-functions=64"];
+
+/// The host libraries a link of an emitted module names, for the same
+/// one-definition reason.
+///
+/// A Whitefoot module reaches libm without asking for it: the backend lowers a
+/// rounding to `roundevenf` and a fused multiply-add to `fma`, and the host
+/// optimizer is free to turn ordinary float arithmetic into another of that
+/// library's entry points. Darwin serves those from the same library as
+/// `write` and needs nothing said; an ELF host keeps them in `libm` and the
+/// link fails with an undefined symbol. Naming the library on both hosts is
+/// one link path instead of a per-target one, and on Darwin it resolves to a
+/// stub that is already linked.
+///
+/// Every link that builds an executable from an emitted module belongs on this
+/// constant rather than on its own library list — the shipped driver's, the
+/// backend's linked-executable helper, the program-corpus harness, and the
+/// conformance adapter all take it from here. A link that builds only
+/// compiler-owned C units, such as the exhaustion floor fixture, reaches no
+/// entry point the emitter chose and does not need it. A link that should have
+/// named it and did not fails loudly with an undefined symbol on an ELF host;
+/// it never changes a verdict or an outcome, which is why the shipped path is
+/// the one this constant has to reach.
+///
+/// Found by running the program corpus on an x86-64 Linux runner in batch
+/// 0090: `grayscale_pixels` and `feedback_controller` compile there and did
+/// not link, in the shipped driver's own link path.
+#[cfg(not(target_os = "windows"))]
+pub const HOST_LINK_LIBRARIES: &[&str] = &["-lm"];
+
+/// The Windows runtime uses Winsock and the shell's Unicode argument splitter.
+#[cfg(target_os = "windows")]
+pub const HOST_LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
+
+/// One embedded file, with the path quoted includes use from the staging root.
+#[derive(Clone, Copy)]
+pub struct RuntimeUnit {
+    /// Location relative to the private staging directory.
+    pub relative_path: &'static str,
+    /// Embedded contents of the file.
+    pub source: &'static str,
+}
+
+/// Common host arguments for native C and LLVM compilation.
+#[cfg(not(target_os = "windows"))]
+pub const RUNTIME_COMPILE_ARGUMENTS: &[&str] = &["-pthread"];
+/// Common host arguments for native C and LLVM compilation.
+#[cfg(target_os = "windows")]
+pub const RUNTIME_COMPILE_ARGUMENTS: &[&str] = &[];
+
+/// Include roots shared by runtime C translation units and their native callers.
+pub fn runtime_include_arguments(command: &mut std::process::Command, root: &std::path::Path) {
+    command
+        .arg("-I")
+        .arg(root)
+        .arg("-I")
+        .arg(root.join("completion"));
+}
+
+/// The arguments every compiler-owned runtime unit compiles with, for the
+/// driver and for the tests that build the runtime: the C11 dialect the
+/// repository checks, the host arguments, the sanitizer's, the stack probing
+/// that [`crate::runtime_stack_probe_arguments`] names for this host (design
+/// decision `runtime-c-units-carry-the-generated-probe-method`) and the
+/// include roots under `root`. The optimization level is
+/// [`HOST_OPTIMIZATION_ARGUMENTS`], which the module compiles with too.
+pub fn runtime_unit_arguments(
+    command: &mut std::process::Command,
+    root: &std::path::Path,
+    sanitizer: Option<crate::Sanitizer>,
+    probe: &[&str],
+) {
+    // Clang's default is a GNU dialect, which predefines object-like macros
+    // such as `linux` that a C11 source may use as an identifier.
+    command
+        .arg("-std=c11")
+        .args(RUNTIME_COMPILE_ARGUMENTS)
+        .args(sanitizer.map_or(&[][..], crate::Sanitizer::clang_arguments))
+        .args(probe);
+    runtime_include_arguments(command, root);
+}
+
+/// Clang's explicit input language for a runtime translation unit.
+pub fn runtime_unit_language(name: &str) -> &'static str {
+    if name.ends_with(".ll") { "ir" } else { "c" }
+}
+
+#[derive(Clone, Copy)]
+enum RuntimeRole {
+    Compile,
+    Heap,
+    Stage,
+}
+
+include!(concat!(env!("OUT_DIR"), "/runtime_units.rs"));
+
+/// Files to stage and the ordered translation units for the host link.
+pub fn runtime_build_files(needs_heap: bool) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
+    let mut staged = Vec::new();
+    let mut compiled = Vec::new();
+    for &(unit, posix, windows, role) in RUNTIME_FILES {
+        if if cfg!(target_os = "windows") {
+            windows
+        } else {
+            posix
+        } {
+            staged.push(unit);
+            if matches!(role, RuntimeRole::Compile)
+                || needs_heap && matches!(role, RuntimeRole::Heap)
+            {
+                compiled.push(unit.relative_path);
+            }
+        }
+    }
+    (staged, compiled)
+}
+
 /// The C representation of the ordinary prelude library and launcher values.
 pub const ORDINARY_VALUES_HEADER: &str = include_str!("ordinary_values.h");
 /// Ordinary native function definitions linked through the regular call ABI.
@@ -141,57 +273,16 @@ mod tests {
     /// its descriptor registry's separate host-heap API.
     #[test]
     fn runtime_allocator_calls_are_confined_to_counted_entry_points() {
-        let units = [
-            ("heap.c", HEAP_SOURCE),
-            ("ordinary_values.h", ORDINARY_VALUES_HEADER),
-            ("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-            ("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-            ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-            ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-            ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-            (
-                "completion/linux_io_uring.h",
-                COMPLETION_LINUX_IO_URING_HEADER,
-            ),
-            ("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-            ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-            (
-                "completion/socket_address.h",
-                COMPLETION_SOCKET_ADDRESS_HEADER,
-            ),
-            ("completion/runtime.c", COMPLETION_RUNTIME_SOURCE),
-            ("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-            ("completion/wait_windows.c", COMPLETION_WAIT_WINDOWS_SOURCE),
-            ("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-            ("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-            ("completion/file_windows.c", COMPLETION_FILE_WINDOWS_SOURCE),
-            ("completion/bridge.c", COMPLETION_BRIDGE_SOURCE),
-            ("completion/stop_signals.c", COMPLETION_STOP_SIGNALS_SOURCE),
-            (
-                "completion/linux_io_uring.c",
-                COMPLETION_LINUX_IO_URING_SOURCE,
-            ),
-            ("completion/windows_iocp.c", COMPLETION_WINDOWS_IOCP_SOURCE),
-            ("sched/core.h", SCHED_CORE_HEADER),
-            ("sched/core.c", SCHED_CORE_SOURCE),
-            ("sched/prim.h", SCHED_PRIM_HEADER),
-            ("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE),
-            ("sched/prim_windows.c", SCHED_PRIM_WINDOWS_SOURCE),
-            ("sched/entry.h", SCHED_ENTRY_HEADER),
-            ("sched/entry.c", SCHED_ENTRY_SOURCE),
-            ("windows_runtime.h", WINDOWS_RUNTIME_HEADER),
-            ("windows_runtime.c", WINDOWS_RUNTIME_SOURCE),
-            ("concurrent_map.h", CONCURRENT_MAP_HEADER),
-            ("concurrent_map_layout.h", CONCURRENT_MAP_LAYOUT_HEADER),
-            ("concurrent_map.c", CONCURRENT_MAP_SOURCE),
-            ("keyed_table.c", KEYED_TABLE_SOURCE),
-            ("wf_floor.c", super::super::emitter::FLOOR_RUNTIME_SOURCE),
-            (
-                "wf_floor_windows.c",
-                super::super::emitter::FLOOR_WINDOWS_RUNTIME_SOURCE,
-            ),
-        ];
-        for (name, source) in units {
+        for &(
+            RuntimeUnit {
+                relative_path: name,
+                source,
+            },
+            _,
+            _,
+            _,
+        ) in RUNTIME_FILES
+        {
             let remaining;
             let source = if name == "heap.c" {
                 remaining = without_heap_entry_points(source);

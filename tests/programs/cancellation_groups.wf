@@ -1,0 +1,166 @@
+struct Tally {
+  passes: u64;
+  finished: u64;
+  wrong: u8;
+}
+
+struct Views {
+  a: SharedRead<std::time::CancelState>;
+  b: SharedRead<std::time::CancelState>;
+  c: SharedRead<std::time::CancelState>;
+}
+
+fn views(one: &std::time::CancelWatch, two: &std::time::CancelWatch, three: &std::time::CancelWatch) -> result: Views reads(one), reads(two), reads(three) {
+  let a = std::time::cancel_state(watch: one);
+  let b = std::time::cancel_state(watch: two);
+  let c = std::time::cancel_state(watch: three);
+  let made = Views(a: move a, b: move b, c: move c);
+  return move made;
+}
+
+fn orderly(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) {
+  doc "The first cancellation fires before the second, and the second before the third.";
+  let no_second = bnot(two^);
+  let no_third = bnot(three^);
+  let second = bor(no_second, one^);
+  let third = bor(no_third, two^);
+  return band(second, third);
+}
+
+fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) repeatable {
+  let both = band(one^, two^);
+  return band(both, three^);
+}
+
+fn churn(tally: Shared<Tally>, seen: Views) -> result: unit pure waits {
+  doc "Names the states in several written orders, some of them more than once, and in one statement only on one path.";
+  for (round in 0_u64..200_u64) {
+    atomic t = &tally, z = &seen.c, x = &seen.a, again = &seen.c, y = &seen.b {
+      set t^.passes = t^.passes +wrap 1_u64;
+      let fine = orderly(one: &x^.fired, two: &y^.fired, three: &z^.fired);
+      let agrees = orderly(one: &x^.fired, two: &again^.fired, three: &z^.fired);
+      if bnot(fine) {
+        set t^.wrong = 1_u8;
+      }
+      if bnot(agrees) {
+        set t^.wrong = 2_u8;
+      }
+    }
+    atomic y = &seen.b, t = &tally, x = &seen.a {
+      set t^.passes = t^.passes +wrap 1_u64;
+      let fine = orderly(one: &x^.fired, two: &y^.fired, three: &y^.fired);
+      if bnot(fine) {
+        set t^.wrong = 3_u8;
+      }
+    }
+    atomic x = &seen.a, t = &tally, same = &seen.a {
+      set t^.passes = t^.passes +wrap 1_u64;
+      let fine = orderly(one: &x^.fired, two: &same^.fired, three: &x^.fired);
+      if bnot(fine) {
+        set t^.wrong = 4_u8;
+      }
+    }
+    atomic t = &tally, z = &seen.c, y = &seen.b {
+      set t^.passes = t^.passes +wrap 1_u64;
+      if round >= 100_u64 {
+        let fine = orderly(one: &y^.fired, two: &z^.fired, three: &z^.fired);
+        if bnot(fine) {
+          set t^.wrong = 5_u8;
+        }
+      }
+    }
+  }
+  atomic t = &tally {
+    set t^.finished = t^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn wait_direct(tally: Shared<Tally>, seen: Views) -> result: unit pure waits {
+  atomic first = &seen.c, t = &tally, second = &seen.a when band(first^.fired, second^.fired) {
+    set t^.finished = t^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn wait_helper(tally: Shared<Tally>, seen: Views) -> result: unit pure waits {
+  atomic y = &seen.b, x = &seen.a, twice = &seen.b, t = &tally, z = &seen.c when all(one: &x^.fired, two: &y^.fired, three: &z^.fired) {
+    if bnot(twice^.fired) {
+      set t^.wrong = 6_u8;
+    }
+    set t^.finished = t^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn fire_in_turn(tally: Shared<Tally>, one: std::time::CancelSource, two: std::time::CancelSource, three: std::time::CancelSource) -> result: unit pure waits {
+  atomic t = &tally when t^.passes >= 400_u64 {
+  }
+  std::time::cancel_fire(source: &one);
+  atomic t = &tally when t^.passes >= 1200_u64 {
+  }
+  std::time::cancel_fire(source: &two);
+  atomic t = &tally when t^.passes >= 2000_u64 {
+  }
+  std::time::cancel_fire(source: &three);
+  return unit;
+}
+
+fn peek<T: drop>(object: &SharedRead<T>, stop: &SharedRead<std::time::CancelState>) -> stopped: Bool reads(object), reads(stop) waits {
+  doc "An instance of T at the cancellation state may name one object by both parameters.";
+  let stopped = False();
+  atomic whole = &object^, state = &stop^ when state^.fired {
+    let part = &whole^;
+    set stopped = state^.fired;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  doc "Statements that hold several cancellation states beside one object, while the states fire one after another. The status is 0, or 1 to 6 for a statement that saw the states at more than one point, 7 for a lost update, 8 for a read of a generic state.";
+  let nothing = Tally(passes: 0_u64, finished: 0_u64, wrong: 0_u8);
+  let tally = shared_new::<Tally>(value: nothing);
+  let one = std::time::cancel_source();
+  let two = std::time::cancel_source();
+  let three = std::time::cancel_source();
+  let watch_one = std::time::cancel_watch(source: &one);
+  let watch_two = std::time::cancel_watch(source: &two);
+  let watch_three = std::time::cancel_watch(source: &three);
+  let direct_tally = shared_share::<Tally>(shared: &tally);
+  let direct_views = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  let helper_tally = shared_share::<Tally>(shared: &tally);
+  let helper_views = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  let fire_tally = shared_share::<Tally>(shared: &tally);
+  let tally_a = shared_share::<Tally>(shared: &tally);
+  let views_a = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  let tally_b = shared_share::<Tally>(shared: &tally);
+  let views_b = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  let tally_c = shared_share::<Tally>(shared: &tally);
+  let views_c = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  spawn wait_direct(tally: move direct_tally, seen: move direct_views);
+  spawn wait_helper(tally: move helper_tally, seen: move helper_views);
+  spawn fire_in_turn(tally: move fire_tally, one: move one, two: move two, three: move three);
+  spawn churn(tally: move tally_a, seen: move views_a);
+  spawn churn(tally: move tally_b, seen: move views_b);
+  spawn churn(tally: move tally_c, seen: move views_c);
+  let passes = 0_u64;
+  let wrong = 0_u8;
+  atomic t = &tally when t^.finished == 5_u64 {
+    set passes = t^.passes;
+    set wrong = t^.wrong;
+  }
+  if wrong != 0_u8 {
+    return std::process::exit_status(code: wrong);
+  }
+  if passes != 2400_u64 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  let own = views(one: &watch_one, two: &watch_two, three: &watch_three);
+  let same = peek::<std::time::CancelState>(object: &own.a, stop: &own.a);
+  let other = peek::<std::time::CancelState>(object: &own.c, stop: &own.a);
+  let peeked = band(same, other);
+  if peeked {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 8_u8);
+}

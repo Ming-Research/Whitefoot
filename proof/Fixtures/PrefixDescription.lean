@@ -133,7 +133,7 @@ example (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : S
 /-- **The local facts come from the executed prefix.** `LandsAt` speaks of the
 rows already executed and of the last edge; the rows of `m` are asked for their
 own field alone. -/
-example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
     (parts : PartsAt R src env start received m prior) :
@@ -146,7 +146,7 @@ example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (co
 no arrival of its own**: its record, state and slots are those of the machine
 before it. Of the run only its first statement is asked, and of the other strands
 nothing about a launch: `PlainReady` is no premise. -/
-example {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered)
+example {w : Witness R} {permits : HostPermits} (covered : RunsCovered)
     (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (comes : Reader.Prepares (m :: prior) s f) (launch : SiteSteps.RunLaunch R src f) :
     f.readAct = f.act ∧ StepKeepsArrival R src m prior s f ∧ Others.OthersLocal R src m prior :=
@@ -155,11 +155,14 @@ example {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered)
 /-- What the last step did to the shared objects, atomic completion and creation
 included, comes from the same evidence and the description of its source. -/
 example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (expressions : ExpressionsTake R src env start m0 before)
+    (entered : LibraryEntered R src env start m0 before)
     (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :
     ObjectPrefix.ObjectStep R src env m m0 before ∧ EdgeLeaves m0 m :=
-  ⟨ObjectStates.objectStep h covered expressions so, edge_leaves h so.execution⟩
+  ⟨ObjectStates.objectStep h covered entered expressions so, edge_leaves h so.execution⟩
+
+#print axioms Kernel.DescribeProof.ObjectStates.suppliedBirthsMeet
 
 /-- What a row passes the function it enters, from the steps that led to its machine
 and its own row's execution. -/
@@ -175,6 +178,9 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {a b :
     (others : ∀ u from', Reaches Q.code Q.env (Machine.start Q.code) u → stepAt Q.code Q.env u from' = some b →
       Q.Landed u ∧ Q.run.Reached u) : Q.Landed b ∧ Q.run.EntryNodes b :=
   ⟨Realized.Landed.step reached runs edge step others, edge.entries⟩
+
+#print axioms Kernel.DescribeProof.ObjectStates.supplied_requirements
+#print axioms Kernel.objectStatesKept_of_parts
 
 end Arrivals
 
@@ -258,8 +264,8 @@ private theorem accepts : sourceRejections listedParams overlapCaseSource firstC
 
 private theorem once : firstCaseTyping.SettlesAsRows listedParams overlapCaseSource := by
   intro pt k b h
-  have h : none = some b := h
-  cases h
+  have h : some false = some b := h
+  exact Option.some.inj h
 
 theorem rows (env : Env) : SourceRows subject env :=
   .of_calls (ty := firstCaseTyping) calls accepts formed (listed_texts _) once

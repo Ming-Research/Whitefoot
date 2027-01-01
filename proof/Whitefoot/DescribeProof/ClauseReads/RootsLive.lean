@@ -106,14 +106,14 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
     have mem := here _ into fun eq => by cases eq
     have walk := on.resolve_left fun same => continuation_class entry mem (by rw [same]; exact zero caller)
     exact ⟨_, _, _, _, _, _, _, row,
-      point row ((into_walk entry (live_edge he).1 walk).1 _ mem (by simp [Into.incoming, Into.deps]))⟩
+      point row (continuation_source entry he walk mem)⟩
 
 /-! ## The binding at the moment -/
 
 /-- A binding read where a way stands at `p`, whose code goes on to the machine
 point `d`, stands at the moment the way agrees with, as the body lists the read
 (`Reader.ListedAt`). `S` is the state at the next point `q`. -/
-theorem way_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem way_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -133,17 +133,17 @@ theorem way_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostP
   obtain ⟨_, t, ends, moment, ⟨first0, a0, from0, begins, wayin⟩, valid, last, to_, rest, _⟩ := way
   obtain ⟨point, S, state⟩ := stands_at h plain hg named toward rest
   refine ⟨S, t, ends, state, valid S state, fun here kept pl mode x listed root => ?_⟩
-  rcases listed with listed | ⟨e, he, dst, on, listed⟩
+  rcases listed with listed | supported
   · rw [← point] at listed
     exact before_stands h so.execution ready arrives moment S listed root
-  · have from_ := way_back h.reads hg (live_edge he).1 (fun _ _ ok => ok.1) wayin on
+  · obtain ⟨e, he, from_, dst, listed⟩ := (way_back h.reads hg (fun _ _ ok => ok.1) wayin supported).some
     obtain ⟨made, earlier, g', strand, store, events, c, row, left⟩ := left_by h so.execution begins hg he from_
     rw [← left, ← point] at listed
     exact after_stands covered h so ready arrives moment row S kept listed root
 
 /-- The root of such a binding is live where it is read, in the state `T` that
 covers the arrival there. -/
-theorem way_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem way_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -191,7 +191,7 @@ theorem invariant_formed {w : Witness R} {permits : HostPermits} (h : StaticPrem
   exact here.2
 
 /-- The roots an invariant statement reads are live. -/
-theorem invariant_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem invariant_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (selects : TypesReferents R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none)
     (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt} {acts : List (Act (R.setting src))} {inv : LocalInvariant}
@@ -283,7 +283,7 @@ theorem nexts_known {σ : StateSetting} {i : HeaderInfo} {E : State σ} {nexts :
 /-- The roots a loop reads at its header are live, in the state of the edge that
 enters it and in that of a further iteration; and in the second the root the
 counter takes its next value from. -/
-theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem header_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none)
     (arrives : Reader.Arrives (m :: prior) s f) {q p e : SPt} {acts eacts : List (Act (R.setting src))} {i : HeaderInfo}
@@ -322,7 +322,8 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
         obtain ⟨part, hp, eq⟩ := List.mem_map.1 listed
         obtain ⟨q', _, found⟩ := List.mem_filterMap.1 hp
         obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-        rw [eq] at at'
+        have key : part.2.1.1 = q := congrArg Prod.fst eq
+        rw [key] at at'
         rw [show q = headerPt g' q' from at']
       obtain rfl : g' = g := same_of_nodup_map h.reads.functionKeys g' hg' g hg (own.symm.trans named)
       rw [nextTable] at listed
@@ -397,7 +398,7 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
       (fun S stateS => by rw [counter_next h.reads inTable b hb]; exact (keeps S stateS).2 b hb)
 
 /-- **The roots the invariants read at a landed machine are live there**. -/
-theorem invariant_roots (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+theorem invariant_roots (covered : RunsCovered) {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (selects : TypesReferents R src env start m prior) : InvariantRoots R src m prior := by

@@ -139,7 +139,7 @@ theorem CountStep.upper (step : CountStep E S h b) (laws : StateLaws σ)
 
 /-- The counter and endpoints are direct reads at the next input. Their
 liveness needs no result about what is reached through a reference. -/
-theorem next_counter (covered : StepStaysCovered) {R : Reader} {src : SourceProgram} {env : Env}
+theorem next_counter (covered : RunsCovered) {R : Reader} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (land : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId} {f : Frame SourcePt}

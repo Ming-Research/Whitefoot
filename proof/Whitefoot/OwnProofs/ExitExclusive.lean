@@ -285,10 +285,9 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
+          have admitted := admitted_control hreal hrun hex
           have hFf : Own R.order st.id (f :: callers) := by rw [← hfr]; exact hF
           have hf := hFf.1 f List.mem_cons_self
-          rw [hex] at hrz
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
@@ -296,12 +295,6 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
-          obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
-          obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
-          unfold stepActs at hacts
-          simp only [Bool.and_eq_true] at hacts
-          have hcm := hacts.2
-          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -389,7 +382,7 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
           | endExecution name args status dest =>
             rw [ctlEnd_strands hss, hM1s]
             exact hinv
-          | _ => exact False.elim stays
+          | _ => simp [Control.realizable, Control.concurrent] at admitted
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       rw [h2]
@@ -435,7 +428,7 @@ theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
     have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
     have own := hq.2 _ mem
     rw [sh.frames] at own
-    refine ⟨shift_shape hq.1 sh, ?_⟩
+    refine ⟨shift_shape hrm.idles hq.1 sh, ?_⟩
     rw [sh.strands]
     refine hq.2.set (st := sh.st) rfl (own.head rfl ?_)
     have id : sh.st.id = _ := StepWalk.found_id sh.found

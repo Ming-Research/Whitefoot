@@ -3,15 +3,17 @@
 //! every permitted overlap handed out, since a map must gain no permission by
 //! being a value.
 
-use whitefoot::OverlapLowering;
+use whitefoot::{CompilerLimits, OverlapLowering, SourceInput, compile};
 
-use super::support::{build_program, compile_program_lowered};
+use super::support::{build_program, build_program_with_guard_counters, compile_program_lowered};
+use crate::support::sanitized;
 
 const LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::On];
 
 /// The lowerings a program that compares heap readings exactly runs with.
 /// With every permitted overlap handed out the readings differ.
-const HEAP_LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::OnWithCallGrain];
+const HEAP_LOWERINGS: [OverlapLowering; 2] =
+    [OverlapLowering::Off, OverlapLowering::OnWithCallGrain];
 
 /// Runs `name` `rounds` times on each of `drivers`, in both lowerings,
 /// and requires status 0 and nothing on standard error.
@@ -95,12 +97,22 @@ fn a_cancellation_beside_a_state_with_maps_is_held_with_its_parts() {
 #[test]
 fn a_statement_beside_a_cancellation_keeps_every_part_on_every_way_out() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_program_lowered("cancellation_beside_parts.wf", lowering));
+        let program = build_program(&compile_program_lowered(
+            "cancellation_beside_parts.wf",
+            lowering,
+        ));
         for drivers in ["1", "4"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);
-            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
-            assert!(output.stderr.is_empty(), "{lowering:?}, drivers {drivers}: {output:?}");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{lowering:?}, drivers {drivers}: {output:?}"
+            );
+            assert!(
+                output.stderr.is_empty(),
+                "{lowering:?}, drivers {drivers}: {output:?}"
+            );
         }
     }
 }
@@ -163,6 +175,42 @@ fn whole_map_value_reads_release_before_the_next_statement() {
 #[test]
 fn guards_on_map_entries_wake_on_every_write() {
     runs("map_watch.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-2, REP-1] a guard that counts a map whose entries hold a clock is
+/// false on the empty map, waits, and is woken by the insertion. On one
+/// driver the first-in first-out launch queue runs the waiter before the
+/// inserter, so the waiter registers its false guard and parks before the
+/// write; the monitor's clock stands still, so no context yields first. The
+/// one counted wake shows that wait: a guard first judged after the write
+/// would register nothing and count none, and a write that woke no guard
+/// would leave the program waiting until the harness's deadline.
+#[test]
+fn a_guard_that_counts_a_map_of_clocks_waits_for_the_insertion() {
+    let source: &[u8] = include_bytes!(
+        "../../../tests/conformance/cases/share2-run-guard-counts-entries-that-hold-a-clock.wf"
+    );
+    let llvm = sanitized(
+        compile(
+            &[SourceInput::new("clock_map_guard.wf", source)],
+            CompilerLimits::default(),
+        )
+        .expect("the guard only counts the map's entries"),
+    );
+    let clock = "#include <stdint.h>\nuint64_t wf__monitor_clock_ns(void) { return 1; }\n";
+    let program = build_program_with_guard_counters(&llvm, clock);
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let woken = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("guard_counters,"))
+        .and_then(|counters| counters.split(',').next());
+    assert_eq!(
+        woken,
+        Some("1"),
+        "the insertion wakes the parked guard once: {stderr}"
+    );
 }
 
 /// [SHARE-3, WAIT-2] a statement that holds a map whole and writes only below
@@ -247,10 +295,17 @@ fn entries_keep_values_of_every_layout() {
 /// split, and its fold is the sequential one on every worker count.
 #[test]
 fn a_split_read_fold_over_a_map_keeps_its_sum() {
-    let program = build_program(&compile_program_lowered("map_read_fold.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered(
+        "map_read_fold.wf",
+        OverlapLowering::On,
+    ));
     for workers in ["1", "4"] {
         let output = program.run_with_workers(Some(workers));
-        assert_eq!(output.status.code(), Some(0), "workers {workers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "workers {workers}: {output:?}"
+        );
     }
 }
 
@@ -325,7 +380,11 @@ fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
         let program = build_program(&compile_program_lowered("map_key_set_fold.wf", lowering));
         for workers in ["1", "4"] {
             let output = program.run_with_workers(Some(workers));
-            assert_eq!(output.status.code(), Some(0), "{lowering:?}, workers {workers}: {output:?}");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{lowering:?}, workers {workers}: {output:?}"
+            );
         }
     }
 }
@@ -335,7 +394,10 @@ fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
 /// splits is split here however little it does.
 #[test]
 fn a_loop_that_makes_entries_in_each_round_keeps_them_all() {
-    let program = build_program(&compile_program_lowered("map_loop_writes.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered(
+        "map_loop_writes.wf",
+        OverlapLowering::On,
+    ));
     let output = program.run_with_settings(Some("4"), &[("WF_SPLIT_WORK", "1")]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
@@ -344,11 +406,18 @@ fn a_loop_that_makes_entries_in_each_round_keeps_them_all() {
 /// another worker, are all released, and only after the statement.
 #[test]
 fn values_cleared_by_two_workers_are_released_after_the_statement() {
-    let program = build_program(&compile_program_lowered("map_clears_together.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered(
+        "map_clears_together.wf",
+        OverlapLowering::On,
+    ));
     for workers in ["1", "4"] {
         for round in 0..3 {
             let output = program.run_with_workers(Some(workers));
-            assert_eq!(output.status.code(), Some(0), "workers {workers}, round {round}: {output:?}");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "workers {workers}, round {round}: {output:?}"
+            );
         }
     }
 }
@@ -366,7 +435,10 @@ fn entries_of_a_map_in_a_range_are_made_where_they_are_written() {
 #[test]
 fn a_whole_map_read_beside_a_selection_counts_the_entries_before_it() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_program_lowered("map_reads_beside_selection.wf", lowering));
+        let program = build_program(&compile_program_lowered(
+            "map_reads_beside_selection.wf",
+            lowering,
+        ));
         let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", "2")];
         let output = program.run_with_settings(Some("4"), &settings);
         assert_eq!(output.status.code(), Some(0), "{lowering:?}: {output:?}");
@@ -380,11 +452,18 @@ fn a_whole_map_read_beside_a_selection_counts_the_entries_before_it() {
 #[test]
 fn split_reads_in_a_statement_see_no_write_half_done() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_program_lowered("map_split_reads_held.wf", lowering));
+        let program = build_program(&compile_program_lowered(
+            "map_split_reads_held.wf",
+            lowering,
+        ));
         for drivers in ["1", "2"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);
-            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{lowering:?}, drivers {drivers}: {output:?}"
+            );
         }
     }
 }
@@ -395,11 +474,27 @@ fn split_reads_in_a_statement_see_no_write_half_done() {
 #[test]
 fn split_writes_in_a_branch_of_a_statement_wake_what_waits_for_them() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_program_lowered("map_split_writes_held.wf", lowering));
+        let program = build_program(&compile_program_lowered(
+            "map_split_writes_held.wf",
+            lowering,
+        ));
         for drivers in ["1", "2"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);
-            assert_eq!(output.status.code(), Some(0), "{lowering:?}, drivers {drivers}: {output:?}");
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{lowering:?}, drivers {drivers}: {output:?}"
+            );
         }
     }
+}
+
+/// [SHARE-2, SHARE-3, WAIT-2] statements that hold several cancellation
+/// states beside one object, in several written orders and some of them twice,
+/// see every state at one point while the states fire in turn, keep every
+/// update and end; guards over several states wake on the last firing.
+#[test]
+fn several_cancellations_beside_an_object_are_held_at_one_point() {
+    runs("cancellation_groups.wf", &["1", "4"], 2);
 }

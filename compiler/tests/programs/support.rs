@@ -11,13 +11,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS,
-    OverlapLowering, SourceInput, compile, compile_with_overlap, compile_with_permission_ledger,
-    split_module,
+    CompilationFailure, CompilerLimits, FragmentGranularity, HOST_LINK_LIBRARIES,
+    HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, SourceInput, compile, compile_with_overlap,
+    compile_with_permission_ledger, split_module,
 };
 
 use crate::support::{
-    COMPILE_ARGUMENTS, LINK_LIBRARIES, LoadFailure, append_runtime_objects,
+    COMPILE_ARGUMENTS, LoadFailure, append_runtime_objects,
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
@@ -185,12 +185,12 @@ fn link_module_with_driver_and_counters(
     let (sources, objects) = if guard_counters {
         append_runtime_objects_with_guard_counters(&mut command, directory, needs_heap)
     } else {
-        append_runtime_objects(&mut command, directory, None, None, needs_heap)
+        append_runtime_objects(&mut command, directory, None, needs_heap)
     };
     let compilation = run_command(
         command
             .args(HOST_OPTIMIZATION_ARGUMENTS)
-            .args(LINK_LIBRARIES)
+            .args(HOST_LINK_LIBRARIES)
             .arg("-o")
             .arg(executable),
     );
@@ -237,7 +237,9 @@ fn a_checked_library_entry_stops_before_the_program_harness_links() {
     );
     assert!(failure.contains("repair: select a function"), "{failure}");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("build directory").count(),
+        std::fs::read_dir(&directory)
+            .expect("build directory")
+            .count(),
         0
     );
     std::fs::remove_dir(&directory).expect("remove unused build directory");
@@ -856,11 +858,16 @@ impl CompiledProgram {
         settings: &[(&str, &str)],
     ) -> Output {
         self.run_with_input_after_output(bytes, 1, delay, native_ring, settings)
+            .0
     }
 
     /// Runs the program with `bytes` written to its standard input `delay`
     /// after the program has written `written` bytes to its standard output,
-    /// each a point of its progress it reports.
+    /// each a point of its progress it reports. Answers with the output and
+    /// the delay of the input: how much longer than `delay` it took from
+    /// seeing that point to the end of the write, plus how long the thread
+    /// that saw it had waited for a processor. A case that times the input
+    /// charges this to the host.
     pub fn run_with_input_after_output(
         &self,
         bytes: &[u8],
@@ -868,7 +875,23 @@ impl CompiledProgram {
         delay: std::time::Duration,
         native_ring: bool,
         settings: &[(&str, &str)],
-    ) -> Output {
+    ) -> (Output, std::time::Duration) {
+        let held_back = std::time::Duration::ZERO;
+        self.run_with_input_held_back(bytes, written, delay, held_back, native_ring, settings)
+    }
+
+    /// [`Self::run_with_input_after_output`] with the write held back by
+    /// `held_back` past the delay it measures against, for the case that
+    /// shows what a late input does.
+    pub(super) fn run_with_input_held_back(
+        &self,
+        bytes: &[u8],
+        written: usize,
+        delay: std::time::Duration,
+        held_back: std::time::Duration,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+    ) -> (Output, std::time::Duration) {
         let (reader, mut writer) = std::io::pipe().expect("create the input pipe");
         let mut command = Command::new(&self.executable);
         command
@@ -884,22 +907,20 @@ impl CompiledProgram {
             .expect("spawn compiled program");
         let bytes = bytes.to_vec();
         let writer = std::thread::spawn(move || {
-            if started
-                .recv_timeout(crate::support::PROGRAM_DEADLINE)
-                .is_ok()
-            {
-                wait_out(delay);
-                writer.write_all(&bytes)
-            } else {
-                Ok(())
-            }
+            let Ok(reached) = started.recv_timeout(crate::support::PROGRAM_DEADLINE) else {
+                return Ok(std::time::Duration::ZERO);
+            };
+            wait_out(delay + held_back);
+            writer.write_all(&bytes)?;
+            let late = reached.at.elapsed().saturating_sub(delay);
+            Ok::<_, std::io::Error>(late + reached.waited.unwrap_or_default())
         });
         let output = child.wait_with_output().expect("wait for compiled program");
-        writer
+        let input_late = writer
             .join()
             .expect("input writer thread")
             .expect("fill input pipe");
-        output
+        (output, input_late)
     }
 
     /// Runs the program with its standard input and its standard output both
@@ -978,6 +999,31 @@ impl CompiledProgram {
 impl Drop for CompiledProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+/// The first reply line that differs from the expected one, with the request
+/// that asked for it, or `None` when the replies are the expected ones.
+#[cfg(unix)]
+pub fn first_difference(requests: &str, expected: &str, actual: &str) -> Option<String> {
+    let mut asked = requests.lines();
+    let mut wanted = expected.lines();
+    let mut received = actual.lines();
+    let mut number = 0_usize;
+    loop {
+        number += 1;
+        let request = asked.next();
+        let want = wanted.next();
+        let got = received.next();
+        if request.is_none() && want.is_none() && got.is_none() {
+            return None;
+        }
+        if request.is_none() || want.is_none() || got.is_none() || want != got {
+            let shown: String = request.unwrap_or("").chars().take(80).collect();
+            return Some(format!(
+                "line {number}, request {shown:?}: expected {want:?}, got {got:?}"
+            ));
+        }
     }
 }
 

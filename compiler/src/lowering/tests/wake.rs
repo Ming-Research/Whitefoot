@@ -68,16 +68,17 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 let marker_index = instructions.iter().position(|instruction| {
                     matches!(instruction, IrInstruction::Define { result, .. } if result == marker)
                 })?;
-                let (await_index, site) = instructions
-                    .iter()
-                    .enumerate()
-                    .find_map(|(index, instruction)| match instruction {
-                        IrInstruction::Define {
-                            operation: IrOperation::ContextAwait { site, .. },
-                            ..
-                        } => Some((index, site)),
-                        _ => None,
-                    })?;
+                let (await_index, site) =
+                    instructions
+                        .iter()
+                        .enumerate()
+                        .find_map(|(index, instruction)| match instruction {
+                            IrInstruction::Define {
+                                operation: IrOperation::ContextAwait { site, .. },
+                                ..
+                            } => Some((index, site)),
+                            _ => None,
+                        })?;
                 Some((await_index, site, marker_index))
             })
             .expect("the join and its sibling share one IR block");
@@ -110,11 +111,11 @@ struct Gate {{
   open: Bool;
 }}
 
-fn is_ready(gate: &Gate) -> result: Bool reads(gate) {{
+fn is_ready(gate: &Gate) -> result: Bool reads(gate) repeatable {{
   return gate^.ready;
 }}
 
-fn is_not_ready(gate: &Gate) -> result: Bool reads(gate.ready) {{
+fn is_not_ready(gate: &Gate) -> result: Bool reads(gate.ready) repeatable {{
   return bnot(gate^.ready);
 }}
 
@@ -223,15 +224,16 @@ fn atoms(program: &IrProgram, test: &IrWakeTest) -> Vec<(u32, IrWakeComparison, 
                 IrWakeOperand::Field(position) => {
                     Read::Field(field_index(program, test.values[position]))
                 }
-                IrWakeOperand::Value(position) => match definition(program, test.values[position])
-                {
-                    IrOperation::Constant(IrConstant::Integer {
-                        ty: IrType::Integer { .. },
-                        bits,
-                    }) => Read::Bits(bits),
-                    IrOperation::Constant(IrConstant::Bool(false)) => Read::False,
-                    _ => Read::Other,
-                },
+                IrWakeOperand::Value(position) => {
+                    match definition(program, test.values[position]) {
+                        IrOperation::Constant(IrConstant::Integer {
+                            ty: IrType::Integer { .. },
+                            bits,
+                        }) => Read::Bits(bits),
+                        IrOperation::Constant(IrConstant::Bool(false)) => Read::False,
+                        _ => Read::Other,
+                    }
+                }
             };
             (
                 field_index(program, test.values[atom.field]),
@@ -345,24 +347,24 @@ fn progress_guard(guard: &str) -> String {
   unrelated: u64;
 }}
 
-fn covered(progress: &Progress, target: u64) -> ready: Bool reads(progress.written) {{
+fn covered(progress: &Progress, target: u64) -> ready: Bool reads(progress.written) repeatable {{
   return progress^.written >= target;
 }}
 
-fn forwarded(p: u64, target: &Progress) -> ready: Bool reads(target.written) {{
+fn forwarded(p: u64, target: &Progress) -> ready: Bool reads(target.written) repeatable {{
   return covered(progress: target, target: p);
 }}
 
-fn scalar_covered(value: u64, limit: u64) -> ready: Bool pure {{
+fn scalar_covered(value: u64, limit: u64) -> ready: Bool pure repeatable {{
   return value >= limit;
 }}
 
-fn several_statements(progress: &Progress, target: u64) -> ready: Bool reads(progress.written) {{
+fn several_statements(progress: &Progress, target: u64) -> ready: Bool reads(progress.written) repeatable {{
   let observed = progress^.written >= target;
   return observed;
 }}
 
-fn recursive(value: u64) -> ready: Bool pure {{
+fn recursive(value: u64) -> ready: Bool pure repeatable {{
   return recursive(value: value);
 }}
 
@@ -516,7 +518,7 @@ const MULTI_STATEMENT_HELPERS: &str = r#"struct Progress {
   stopping: Bool;
 }
 
-fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) {
+fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) repeatable {
   let covered = progress^.written >= sequence;
   if covered {
     return True();
@@ -531,7 +533,7 @@ fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress
   }
 }
 
-fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) {
+fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) repeatable {
   let stopping = progress^.stopping;
   if stopping {
     return True();
@@ -539,7 +541,7 @@ fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(pro
   return reply_ready(progress: progress, sequence: sequence);
 }
 
-fn external_ready(progress: &Progress, sequence: &u64) -> ready: Bool reads(progress.written), reads(sequence) {
+fn external_ready(progress: &Progress, sequence: &u64) -> ready: Bool reads(progress.written), reads(sequence) repeatable {
   let covered = progress^.written >= sequence^;
   return covered;
 }
@@ -570,7 +572,9 @@ fn full_guard_callbacks_keep_matches_nested_calls_and_the_waiters_sequence() {
         with_ir(multi_statement_guard(&guard).as_bytes(), |program| {
             let tests = watch_tests(program);
             assert_eq!(tests.len(), 1);
-            let test = tests[0].as_ref().expect("multi-statement guard is filtered");
+            let test = tests[0]
+                .as_ref()
+                .expect("multi-statement guard is filtered");
             let thunk = &program.functions()[test.callback.expect("full guard callback") as usize];
             assert!(test.atoms.is_empty() && test.program.is_empty(), "{test:?}");
             assert_eq!(test.values.len(), 2, "state and scalar sequence: {test:?}");
@@ -655,7 +659,7 @@ const REFUSED_HELPERS: &str = r#"struct Pair {
   b: u64;
 }
 
-fn repeated_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) {
+fn repeated_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) repeatable {
   let seen = progress^.written;
   let total = 0_u64;
   for (step in 0_u64..3_u64) {
@@ -664,15 +668,15 @@ fn repeated_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progr
   return total >= sequence;
 }
 
-fn scratch_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) {
-  let scratch = box_slots_new::<u8>(capacity: 8_u64);
-  let room = scratch.inner.len;
+fn scratch_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) repeatable {
+  let scratch = slots_new::<u8, 8>();
+  let room = scratch.len;
   let covered = progress^.written >= sequence;
   let empty = room == 0_u64;
   return band(covered, empty);
 }
 
-fn within_ready(progress: &Progress, limit: Pair) -> ready: Bool reads(progress.written) {
+fn within_ready(progress: &Progress, limit: Pair) -> ready: Bool reads(progress.written) repeatable {
   let bound = limit.a;
   let covered = progress^.written >= bound;
   return covered;
@@ -737,11 +741,11 @@ fn a_helper_with_a_loop_registers_no_filter() {
 }
 
 #[test]
-fn a_helper_that_allocates_registers_no_filter() {
+fn a_helper_calling_a_supplied_definition_registers_no_filter() {
     assert_refused_beside_control(
         "scratch_ready(progress: q, sequence: sequence)",
         "",
-        "a callback allocates nothing under the writer's hold",
+        "the audit reads no body of a definition the build supplies",
     );
 }
 
@@ -761,7 +765,7 @@ fn a_multi_statement_guard_reads_boxed_storage_length_from_the_written_state() {
   written: u64;
 }
 
-fn drained(progress: &Logged, sequence: u64) -> ready: Bool reads(progress.pending), reads(progress.written) {
+fn drained(progress: &Logged, sequence: u64) -> ready: Bool reads(progress.pending), reads(progress.written) repeatable {
   let covered = progress^.written >= sequence;
   let empty = progress^.pending.inner.len == 0_u64;
   return band(covered, empty);
@@ -785,7 +789,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
             .as_ref()
             .expect("boxed storage length remains a live read");
         let thunk = &program.functions()[test.callback.expect("full helper callback") as usize];
-        assert_eq!(test.values.len(), 2, "capture only state and sequence: {test:?}");
+        assert_eq!(
+            test.values.len(),
+            2,
+            "capture only state and sequence: {test:?}"
+        );
         assert!(
             thunk.blocks().iter().flat_map(IrBlock::instructions).any(
                 |instruction| matches!(instruction,
@@ -799,7 +807,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #[test]
 fn a_full_guard_reading_another_target_stays_unfiltered_for_both_objects() {
-    const HELPER: &str = r#"fn differing(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+    const HELPER: &str = r#"fn differing(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) repeatable {
   let unlike = bxor(left^.ready, fired);
   if unlike {
     return True();
@@ -882,12 +890,18 @@ fn and_or_and_not_combine_atoms_and_dropped_parts_become_true() {
     for (guard, expected, program) in [
         (
             "band(g^.ready, g^.open)",
-            vec![(READY, NotEqual, Read::False), (OPEN, NotEqual, Read::False)],
+            vec![
+                (READY, NotEqual, Read::False),
+                (OPEN, NotEqual, Read::False),
+            ],
             vec![IrWakeCode::Atom(0), IrWakeCode::Atom(1), IrWakeCode::And],
         ),
         (
             "bor(g^.ready, g^.open)",
-            vec![(READY, NotEqual, Read::False), (OPEN, NotEqual, Read::False)],
+            vec![
+                (READY, NotEqual, Read::False),
+                (OPEN, NotEqual, Read::False),
+            ],
             vec![IrWakeCode::Atom(0), IrWakeCode::Atom(1), IrWakeCode::Or],
         ),
         // A negation flips the comparison.
@@ -951,10 +965,16 @@ fn main() -> status: std::process::ExitStatus pure waits {{
 /// The one-atom test of each watch in `main`, by the index of the field the
 /// atom reads: `ready` is field 1 of `Left`, and `fired` field 0 of a
 /// cancellation state.
-fn assert_each_target_tests_its_own_flag(program: &IrProgram, tests: &[Option<IrWakeTest>], guard: &str) {
+fn assert_each_target_tests_its_own_flag(
+    program: &IrProgram,
+    tests: &[Option<IrWakeTest>],
+    guard: &str,
+) {
     let mut fields = Vec::new();
     for test in tests {
-        let test = test.as_ref().expect("each conjunct belongs to its own object");
+        let test = test
+            .as_ref()
+            .expect("each conjunct belongs to its own object");
         let [(field, IrWakeComparison::NotEqual, Read::False)] = atoms(program, test)[..] else {
             panic!("{guard}: {test:?}");
         };
@@ -963,44 +983,60 @@ fn assert_each_target_tests_its_own_flag(program: &IrProgram, tests: &[Option<Ir
     }
     fields.sort_unstable();
     assert_eq!(fields, [0, 1], "{guard}: {tests:?}");
-    let states = tests.iter().flatten().map(|test| test.values[0]).collect::<Vec<_>>();
-    assert_ne!(states[0], states[1], "{guard}: each test reads its own object's state");
+    let states = tests
+        .iter()
+        .flatten()
+        .map(|test| test.values[0])
+        .collect::<Vec<_>>();
+    assert_ne!(
+        states[0], states[1],
+        "{guard}: each test reads its own object's state"
+    );
 }
 
 #[test]
 fn each_object_of_several_gets_the_condition_on_its_own_state() {
-    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert_each_target_tests_its_own_flag(program, &tests, "band");
-    });
+    with_ir(
+        two_targets("band(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert_each_target_tests_its_own_flag(program, &tests, "band");
+        },
+    );
     // A disjunction across the two objects can become true by a write to
     // either, so neither object's writes are filtered.
-    with_ir(two_targets("bor(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert!(tests.iter().all(Option::is_none), "{tests:?}");
-    });
+    with_ir(
+        two_targets("bor(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert!(tests.iter().all(Option::is_none), "{tests:?}");
+        },
+    );
     // A comparison of one object's field with the other's is checkable on
     // neither state alone.
-    with_ir(two_targets("bxor(p^.ready, q^.fired)").as_bytes(), |program| {
-        let tests = watch_tests(program);
-        assert_eq!(tests.len(), 2, "{tests:?}");
-        assert!(tests.iter().all(Option::is_none), "{tests:?}");
-    });
+    with_ir(
+        two_targets("bxor(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let tests = watch_tests(program);
+            assert_eq!(tests.len(), 2, "{tests:?}");
+            assert!(tests.iter().all(Option::is_none), "{tests:?}");
+        },
+    );
 }
 
 #[test]
 fn helpers_over_several_targets_preserve_conjuncts_and_weaken_disjuncts() {
-    const HELPERS: &str = r#"fn both(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+    const HELPERS: &str = r#"fn both(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) repeatable {
   return band(left^.ready, fired);
 }
 
-fn either(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+fn either(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) repeatable {
   return bor(left^.ready, fired);
 }
 
-fn unlike(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+fn unlike(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) repeatable {
   return bxor(left^.ready, fired);
 }
 
@@ -1070,11 +1106,14 @@ fn main() -> status: std::process::ExitStatus pure waits {
     // A false guard over two objects releases both unwritten although the
     // block writes one; leaving the block releases the written one as
     // written and the read one as unwritten: one written release of four.
-    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
-        let mut flags = unlock_flags(program);
-        flags.sort_unstable();
-        assert_eq!(flags, [false, false, false, true]);
-    });
+    with_ir(
+        two_targets("band(p^.ready, q^.fired)").as_bytes(),
+        |program| {
+            let mut flags = unlock_flags(program);
+            flags.sort_unstable();
+            assert_eq!(flags, [false, false, false, true]);
+        },
+    );
 }
 
 #[test]
@@ -1122,7 +1161,9 @@ fn map_release_flags(program: &IrProgram, name: &str) -> Vec<bool> {
         .flat_map(|block| block.instructions())
         .filter_map(|instruction| match instruction {
             IrInstruction::Define {
-                operation: IrOperation::TableUnlockEntry { wrote, .. } | IrOperation::TableHoldRelease { wrote, .. },
+                operation:
+                    IrOperation::TableUnlockEntry { wrote, .. }
+                    | IrOperation::TableHoldRelease { wrote, .. },
                 ..
             } => Some(*wrote),
             _ => None,
@@ -1139,7 +1180,7 @@ fn a_maps_release_passes_whether_the_statement_may_have_written() {
     // says which it was. A false guard's release is unwritten.
     let source = br#"const names: Array<u8, 1> =[97_u8];
 
-fn holds(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: Bool reads(map), reads(key) {
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: Bool reads(map), reads(key) repeatable {
   match map^[key] {
     Some(value: found) => {
       return found^ == 1_u64;
@@ -1150,7 +1191,7 @@ fn holds(map: &ConcurrentHashMap<u64>, key: &[u8]) -> result: Bool reads(map), r
   }
 }
 
-fn full(slot: &Option<u64>) -> result: Bool reads(slot) {
+fn full(slot: &Option<u64>) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return found^ == 1_u64;

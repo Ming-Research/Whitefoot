@@ -10,8 +10,8 @@ public import Whitefoot.DescribeProof.Forms.EdgeEnd
 The result of a body or of a join is taken at the continuation. Only scope
 ends can remain for the transfers past invariants, a loop header and a join.
 The same argument as for a row without a call carries the arrival along those
-transfers. Here the caller is running again, so the moment is the newest
-machine's view and no scope ends remain for the machine to perform.
+transfers. A body or join resumes in the newest machine's view. An
+operation can also leave scopes, so its moment may precede cleanup.
 -/
 
 @[expose] public section
@@ -28,11 +28,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 `S`. The machine need only match the store on roots still read after the
 leavings. Hidden slots are compared with the machine directly, since the
 arrival need not hold them. -/
-structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+structure TakenAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (S : State (R.setting src)) (gone : List (Act (R.setting src)))
-    (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
-  leaves : ∀ rest, List.Perm rest gone → ∃ last, LeavesIn f.readAct m.trace [] S rest b last
-  holds : Reader.holdsAt S m.store b = true
+    (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) (t : MomentView) (ends : List Root) : Prop where
+  leaves : ∀ rest, List.Perm rest gone → ∃ last, LeavesIn f.readAct t.trace ends S rest b last
+  holds : Reader.holdsAt S t.store b = true
   same : SameOn (ReadUnder (S.applyAll gone) b) b.store m.store
   versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
     versionsFollow (R.setting src) (S.applyAll gone) v b = true
@@ -40,6 +40,12 @@ structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
     slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
       (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
+
+/-- A body return or a join leaves no pending scope ends. -/
+abbrev TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (S : State (R.setting src)) (gone : List (Act (R.setting src)))
+    (b : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop :=
+  TakenAt R src m prior s f S gone b out m.view []
 
 /-- Where a root holds a reference at its own binding, the machine
 records that binding even when the arrival agrees on only some roots. -/
@@ -144,7 +150,7 @@ theorem continuation_formed (accepts : R.Accepts src) (reads : R.Reads src) (kno
   simp only [Into.formedIn, base, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
   exact ⟨state, formed.1.1, formed.1.2, formed.2⟩
 
-/-- From either kind of return the walk starts at the point of the call,
+/-- After a call or join the walk starts at the point of the call,
 after the acts taking the result. Its last arrival agrees with the reading of
 the frame, including the input chosen at a join. -/
 theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
@@ -155,7 +161,7 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
-    (moment : R.Moment src m prior s f m.view [])
+    {t : MomentView} {ends : List Root} (moment : R.Moment src m prior s f t ends)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
     (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
     (source : e.src = g.point) (dst : e.dst = f.point)
@@ -166,9 +172,13 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info)
       (walkLeaves e c.after).2 a2 b (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) out)
     (same : a2.sameBut b)
-    (landed : TakenResult R src m prior s f
+    (landed : TakenAt R src m prior s f
       (((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures)
-      (walkLeaves e c.after).1 b out) :
+      (walkLeaves e c.after).1 b out t ends)
+    (endsKept : ∀ T, R.stateAt src (SPt.of f.point) = some T →
+      let S := ((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures
+      ∀ x ∈ (S.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ ends →
+        ∃ ver, (x.1, ver) ∈ T.roots) :
     WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
   let S := ((callContinuation (R.setting src) (st.applyAll e.acts) c.info).applyAll (walkLeaves e c.after).2).readMeasures
   have stays := stated_or_stays h.accepts h.reads
@@ -190,9 +200,12 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     | none =>
       rw [placeB, reading_place ref, row.own]
       simp
-  obtain ⟨used, took, to_, records, tookThere, carried⟩ := legs_way (act := f.readAct) (t := m.view) (ends := [])
+  obtain ⟨used, took, to_, records, tookThere, carried⟩ := legs_way (act := f.readAct) (t := t) (ends := ends)
     known.laws known.formed known.states parts stays legs state (.nil S b out) left placed landed.holds
-    (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
+    (fun T stateT x mem ended => by
+      change x ∈ (S.applyAll gone).roots at mem
+      rw [whole] at mem
+      exact endsKept T stateT x mem ended)
     (fun v hv cover => by
       change versionsFollow _ (S.applyAll gone) v b = true
       rw [whole]

@@ -114,7 +114,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Use the start's row once, in the description of the machine where it ran.
 Its parameters work for every valuation admitted at the join. -/
-theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
@@ -145,7 +145,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   have owed : (SPt.of g0.point, acts0, info0) ∈ (R.symbolic src).owedCalls := List.mem_append_right _ start.given
   have transfer := EntryRows.owed_transfer h.reads owed state0
   obtain ⟨_, _, v0, hv0, cov0⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
-    (post := []) (by rw [List.append_nil]; exact transfer) state0 (traced_run traced) taken.1
+    (post := []) (by rw [List.append_nil]; exact transfer) state0 (traced_run traced.traced) taken.1
   obtain ⟨params, original, passed⟩ := taken.2.2.2.2.2 v0 hv0 cov0
   obtain ⟨fn, _, edge, mem, _, began⟩ := StartsPrecede.start_listed h.accepts h.reads h.laws start.given
   obtain ⟨_, _, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read
@@ -247,7 +247,7 @@ theorem joined_row (h : DescribePremises w permits src env entryStart received)
 /-- What the child gave the caller, before the caller binds the result.
 There is no store comparison with the child's exit through a reference, and
 no write in the callee's row that can reach the caller. -/
-theorem kept (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem kept (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)

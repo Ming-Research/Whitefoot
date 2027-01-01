@@ -25,7 +25,7 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     {rs : List Owned} {atEnd : Machine SourcePt} {callers : List (Frame SourcePt)}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (returns : FrameReturns R src prior s under n later k rs atEnd) (after : earlier.length < later.length)
     (frames : under.frames = k :: below :: callers) (waits : below.act = g.act) :

@@ -22,7 +22,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy} {p : SPt}
   {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
 
-theorem traced_auxiliary (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem traced_auxiliary (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
     (targets : EarlierTargets R src g body)
@@ -83,7 +83,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
     intro e eacts hd est into enter edge target eq outputs
     rw [eq, outputs] at run
     intro u admitted raw
-    exact observations_at_header covered h.laws h.sound h.accepts.headers know.formed know.states
+    exact observations_at_header (covered R src h.accepts h.reads h.laws h.sound) h.laws know.formed know.states
       (states_once h.accepts h.reads h.laws) target into state enter edge reads run admitted raw
   | returned ms p q a b inputs after a1 args a2 earlier back ended ih =>
     intro sub name T state w given cover

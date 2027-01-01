@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
 public import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
 public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
+public import Whitefoot.DescribeProof.HeldReferences.NumberEntry
 
 /-! # Selection and type at the end of an edge -/
 
@@ -267,7 +268,7 @@ theorem survives_typed {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
 
 theorem return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (keep : NumberReturns R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))

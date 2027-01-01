@@ -131,7 +131,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
   {p : SPt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
 
-theorem trace_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem trace_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled) {body : Body R.BodyTy} (row : FnRow R w src g body)
     (hg : g ∈ (R.source src).fns)
@@ -181,7 +181,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
 
 /-- A transfer's origin is a point of an activation of one function, whose row
 its entry's check gives. -/
-theorem origin_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem origin_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (origin : Origin R src m prior s act p st a inputs) :
     ∃ g ∈ (R.source src).fns, p.fn = g.name ∧ ∃ body, FnRow R w src g body := by
@@ -199,20 +199,16 @@ theorem origin_row (h : DescribePremises w permits src env start received) (cove
   obtain ⟨body, row, _⟩ := standing_start h covered free so stands hg name
   exact ⟨g, hg, name, body, row⟩
 
-/-- The cases of the induction at every origin, from what is left of the runs. -/
-theorem origin_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+/-- Keep the caller's choice of function row when obtaining version
+evidence for a particular transfer prefix. -/
+theorem cases_for_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
-    (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
-      RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
-    ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn) := by
-  intro s id p st a inputs origin
-  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
-  refine ⟨body.row, knownOf R src g, ?_⟩
-  rw [name]
+    (filled : EveryDescribed ThroughWritesFilled) (hg : g ∈ (R.source src).fns)
+    {body : Body R.BodyTy} (row : FnRow R w src g body)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    OriginCases R src m prior s act g.name body.row (knownOf R src g) (UsedIn R src g.name) := by
   exact {
-    trace := trace_cases h covered free so filled row hg (cuts s id g hg body row)
+    trace := trace_cases h covered free so filled row hg cuts
     knows := fun p st pre post name listed r => by
       obtain ⟨wf, known⟩ := known_along h hg listed name
       rw [KnownReferents.formal_known wf, known]
@@ -224,9 +220,23 @@ theorem origin_cases (h : DescribePremises w permits src env start received) (co
       subst own
       exact called_back h covered free so filled hg name edge some_ }
 
+/-- The cases of the induction at every origin, from what is left of the runs. -/
+theorem origin_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : EveryDescribed ThroughWritesFilled)
+    (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+      RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn) := by
+  intro s id p st a inputs origin
+  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
+  refine ⟨body.row, knownOf R src g, ?_⟩
+  rw [name]
+  exact cases_for_row h covered free so filled hg row (cuts s id g hg body row)
+
 /-- The versions of the referents, at every cut of a transfer from either
 origin, from what is left of the runs. -/
-theorem versions_from_cuts (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem versions_from_cuts (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →

@@ -1,7 +1,7 @@
 use super::source::generate;
 use super::{
-    Capacity, Changes, Declared, Form, Kind, Layout, Measure, Modifiers, PreludeStruct,
-    ReferenceOrigin, Resolver, Settles, Subscript, TABLE, Types,
+    Capacity, Declared, Form, Kind, Layout, Measure, Modifiers, PreludeStruct, ReferenceOrigin,
+    Resolver, Settles, Subscript, TABLE, Types,
 };
 
 const CORE: &str = include_str!("../../../../../spec/kernel-spec.md");
@@ -13,8 +13,11 @@ fn faults_with(core: (&str, &str), appendix: (&str, &str)) -> Vec<String> {
         CORE.contains(core.0) && APPENDIX.contains(appendix.0),
         "the replaced text is in the specification"
     );
-    generate(&CORE.replacen(core.0, core.1, 1), &APPENDIX.replacen(appendix.0, appendix.1, 1))
-        .expect_err("the changed specification is refused")
+    generate(
+        &CORE.replacen(core.0, core.1, 1),
+        &APPENDIX.replacen(appendix.0, appendix.1, 1),
+    )
+    .expect_err("the changed specification is refused")
 }
 
 /// [TYPE-12] the build reads the property table whole, and refuses a cell
@@ -31,7 +34,9 @@ fn the_build_reads_the_table_and_names_each_fault() {
         ("", ""),
     );
     assert!(
-        faults.iter().any(|fault| fault.contains("`KeySet`") && fault.contains("storage, twice")),
+        faults
+            .iter()
+            .any(|fault| fault.contains("`KeySet`") && fault.contains("storage, twice")),
         "{faults:?}"
     );
     let faults = faults_with(
@@ -39,24 +44,34 @@ fn the_build_reads_the_table_and_names_each_fault() {
         ("", ""),
     );
     assert!(
-        faults.iter().any(|fault| fault.contains("Storage") && fault.contains("`parts`")),
+        faults
+            .iter()
+            .any(|fault| fault.contains("Storage") && fault.contains("`parts`")),
         "{faults:?}"
     );
     let faults = faults_with(("| `KeySet` |", "| `KeySets` |"), ("", ""));
     assert!(
         faults.iter().any(|fault| fault.contains("`KeySets`"))
-            && faults.iter().any(|fault| fault.contains("no row for `KeySet`")),
+            && faults
+                .iter()
+                .any(|fault| fault.contains("no row for `KeySet`")),
         "{faults:?}"
     );
     let value = "| Release does work | `handle` |";
     let faults = faults_with((value, "| Release does work | `handled` |"), ("", ""));
     assert!(
         faults.iter().any(|fault| fault.contains("`handled`"))
-            && faults.iter().any(|fault| fault.contains("`handle` of column Release does work")),
+            && faults
+                .iter()
+                .any(|fault| fault.contains("`handle` of column Release does work")),
         "{faults:?}"
     );
-    for row in ["| `Clock` | sometimes | no |", "| `Clock` | yes | sometimes |", "| `Clock` | yes |"] {
-        let faults = faults_with(("", ""), ("| `Clock` | yes | no |", row));
+    for row in [
+        "| `Clock` | sometimes |",
+        "| `Clock` | no | no |",
+        "| `Clock` |",
+    ] {
+        let faults = faults_with(("", ""), ("| `Clock` | no |", row));
         assert!(
             faults.iter().any(|fault| fault.contains("Clock")),
             "{row}: {faults:?}"
@@ -75,39 +90,28 @@ fn a_specification_with_crlf_line_ends_builds_the_same_table() {
 }
 
 /// The built table is the specification's: every form has its row, appendix B's row
-/// lists the 23 host structs, and its module tables give the four
-/// self-changing ones.
+/// lists the 23 host structs, and its module tables give the one
+/// whose state settles once.
 #[test]
 fn the_built_table_is_the_specifications() {
     assert_eq!(TABLE.rows.len(), 34);
     assert_eq!(TABLE.host_row_names.len(), 23);
-    let changing = TABLE
-        .host_cells
-        .iter()
-        .filter(|cells| cells.changes == Changes::Yes)
-        .map(|cells| format!("{}::{}", cells.module, cells.name))
-        .collect::<Vec<_>>();
     let settling = TABLE
         .host_cells
         .iter()
         .filter(|cells| cells.settles == Settles::Yes)
         .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
-    assert_eq!(settling, ["time::CancelState"]);
-    assert_eq!(
-        changing,
-        ["time::Clock", "time::WallClock", "io::HandleFactory", "process::MemoryMeter"]
-    );
-    // Each is a fieldless opaque struct its host module's record declares.
-    for handle in &changing {
-        let (module, name) = handle.split_once("::").expect("a module and a name");
-        let path = format!("std/{module}/module.wfm");
-        let (_, text) = crate::library::RECORDS
+    // Atomic ordering relies on every additional target being this
+    // non-generic state [SHARE-2]. A new settling type needs a review.
+    assert!(
+        TABLE
+            .rows
             .iter()
-            .find(|(record, _)| *record == path)
-            .expect("every host module is carried");
-        assert!(text.contains(&format!("public opaque nocopy struct {name} {{\n}}\n")), "{path}: {name}");
-    }
+            .chain([&TABLE.host_row])
+            .all(|row| !row.cells.settles.contains(&Settles::Yes))
+    );
+    assert_eq!(settling, ["time::CancelState"]);
     let entries = TABLE.row(Form::Entries).expect("a row");
     assert_eq!(entries.cells.layout, [Layout::Pair(24, 8)]);
     assert_eq!(entries.cells.measures, [Measure::LenExact]);
@@ -116,13 +120,21 @@ fn the_built_table_is_the_specifications() {
     let array = TABLE.row(Form::ArrayConstant).expect("a row");
     assert_eq!(
         array.cells.subscript,
-        [Subscript::Offset, Subscript::Injective, Subscript::Contiguous]
+        [
+            Subscript::Offset,
+            Subscript::Injective,
+            Subscript::Contiguous
+        ]
     );
     assert_eq!(array.cells.reference_origin, [ReferenceOrigin::Range]);
     let paged = TABLE.row(Form::Paged).expect("a row");
     assert_eq!(paged.cells.reference_origin, [ReferenceOrigin::Run]);
     assert_eq!(
-        TABLE.prelude_modifiers.iter().find(|(name, _)| name == "Slots").map(|(_, m)| *m),
+        TABLE
+            .prelude_modifiers
+            .iter()
+            .find(|(name, _)| name == "Slots")
+            .map(|(_, m)| *m),
         Some(Modifiers {
             nocopy: true,
             nodrop: false

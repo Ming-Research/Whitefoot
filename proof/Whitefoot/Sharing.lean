@@ -77,8 +77,6 @@ structure TypeFacts where
   placesAsState : Bool := true
   /-- Whether its shared-access cell is filled [TYPE-12]. -/
   sharedAccess : Bool := false
-  /-- Whether its changes-by-itself cell holds `yes` [TYPE-12]. -/
-  changesByItself : Bool := false
   /-- For a handle type, the type of the state its object holds. -/
   handleTo : Option Nat := none
 
@@ -164,11 +162,12 @@ inductive HandleKind where
 the settles-once cell of its object's state type holds `yes` [TYPE-12]; the
 paths formed through the binding that a statement writes, replaces whole,
 exchanges or consumes, through aliases, projections and call substitution
-[EFF-5], listed where the handle is read-only; and whether the guard or the
+[EFF-5], listed by resolved write site; and whether the guard or the
 block names the binding. -/
 structure NamedHandle where
   kind : HandleKind
   settles : Bool := false
+  externalSettling : Bool := false
   readOnlyWrites : List String := []
   namesBinding : Bool := true
 
@@ -176,10 +175,8 @@ structure NamedHandle where
 what its guard and block reach. Every place they reach in a named object's
 state is a path from that handle's one binding, which [OWN-7] tells apart.
 `waitingCalls` lists the waiting calls [WAIT-1] in its guard and block;
-`guardWrites` the paths its guard writes; `guardReaches` the types of the
-paths its guard reaches; `guardCellCalls` the calls in its guard whose
-declared boundary reaches a type whose shared-access cell is one-word cell,
-as [PAR-1] judges the calls of a member. -/
+`guardWrites` the paths its guard writes or consumes; `guardUnrepeatable` the
+calls in its guard whose declared boundary is not repeatable [REP-1]. -/
 structure AtomicStmt where
   location : String
   /-- Whether the function whose body holds it is a waiting function. -/
@@ -188,34 +185,34 @@ structure AtomicStmt where
   waitingCalls : List String := []
   nested : Bool := false
   guardWrites : List String := []
-  guardReaches : List Nat := []
-  guardCellCalls : List String := []
+  guardUnrepeatable : List String := []
 
 -- spec SHARE-2 4244dd3f29279e37
 -- spec SHARE-2 5bdd0e800c6a6414
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 -- spec SHARE-2 35deaf7c891043ea
--- spec SHARE-2 7154f885d295a0a3
+-- spec SHARE-2 9dc6901b7d5f81ad
 -- spec SHARE-2 27cbee86110e1dfd
 -- spec SHARE-2 b61afc6c939bc439
 /-- The judgment of [SHARE-2]: the statement names handles of shared objects,
-at most one of them to a state that may change more than once; through a
-read-only handle every path formed through its binding is read-only; its guard
+at most one of them to a state that may change more than once; a read-only
+handle or a settling state outside its declaring module gives read-only
+authority through the binding and all its aliases. The guard
 and block contain no waiting call and no atomic statement; its guard
-writes no path and reaches no path any owned part of whose type has a
-changes-by-itself cell that holds `yes`; no call in its guard has a declared
-boundary that reaches a one-word cell; and its guard and block together name
-each binding. A rejection's payload is the failed condition and its repair. -/
-def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
+writes no path and every call in it has a repeatable boundary, the types a
+call reaches taking no part; and its guard and block together name each
+binding. A rejection's payload is the failed condition and its repair. -/
+def atomicStatement (a : AtomicStmt) : Option PermissionRejection :=
   let reject := fun (payload : String) =>
     some ({ rule := "SHARE-2", location := a.location, payload := payload } : PermissionRejection)
-  let changing := a.guardReaches.find? fun t => (T.parts t).any fun p => (T.facts p).changesByItself
   let noHandle := a.handles.findSome? fun h =>
     match h.kind with
     | .other what => some what
     | _ => none
   let written := a.handles.findSome? fun h =>
     if h.kind == .sharedRead then h.readOnlyWrites.head? else none
+  let externalWrite := a.handles.findSome? fun h =>
+    if h.externalSettling then h.readOnlyWrites.head? else none
   if a.handles.isEmpty then reject "an atomic statement names no handle; name one"
   else if let some what := noHandle then
     reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
@@ -227,12 +224,14 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejectio
     reject "an atomic statement contains another; make them one after the other"
   else if let p :: _ := a.guardWrites then
     reject s!"the guard writes {p}; a guard only reads"
-  else if let some t := changing then
-    reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
-  else if let c :: _ := a.guardCellCalls then
-    reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
+  else if let c :: _ := a.guardUnrepeatable then
+    reject s!"the guard calls {c}, which is not repeatable; declare it repeatable, or make the call in the block or before the statement"
   else if let some p := written then
-    reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
+    some { rule := "SHARE-2", location := p,
+           payload := "a write through a read-only handle; read without writing or consuming the state" }
+  else if let some p := externalWrite then
+    some { rule := "SHARE-2", location := p,
+           payload := "a write to a settling state outside its module; fire cancellation through the source outside the atomic statement" }
   else if a.handles.any (!·.namesBinding) then
     reject "neither the guard nor the block names a binding; remove its handle or use its state"
   else none
@@ -248,8 +247,48 @@ def atomicInWaitingFunction (a : AtomicStmt) : Option PermissionRejection :=
               payload := "an atomic statement in a function that does not wait; declare the function waits" }
 
 /-- The judgment of an atomic statement: WAIT-1's, then SHARE-2's. -/
-def atomicRejection (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
-  (atomicInWaitingFunction a).orElse fun _ => atomicStatement T a
+def atomicRejection (a : AtomicStmt) : Option PermissionRejection :=
+  (atomicInWaitingFunction a).orElse fun _ => atomicStatement a
+
+-- spec REP-1 58438c2f46aa2f6c
+-- spec REP-1 883f9148c4d1bbc6
+/-- The body of a function that declares that it is repeatable, as the judgment
+of [REP-1] reads it: the calls whose callee's boundary is not repeatable, a
+call of a function parameter reading the instantiated formal and a recursive
+one the declaration; the writes of a whole entry of a keyed collection, or of
+the entries a key set selects, by an assignment or through a call's substituted
+row, those included that may be one; the types of the releases that do work;
+and the moves out of a box's content. Every call that takes an input of the
+execution, reaches the host, a one-word cell, storage of the heap, an object or
+a handle is among the first [PRE-1, PRE-2]. What two such calls give is a
+statement of runs, which this file does not make. -/
+structure RepeatableBody where
+  location : String
+  calls : List String := []
+  entryWrites : List String := []
+  releases : List String := []
+  boxMoves : List String := []
+
+-- spec REP-1 3cd5f9e67399b3fb
+-- spec REP-1 3ffb564d0694968b
+-- spec REP-1 accffdc8e3e9f130
+-- spec REP-1 619ecd0335c92af3
+-- spec REP-1 d70977376bd5180d
+/-- The judgment of [REP-1]: the body of a repeatable function has no such
+call, write, release or move on any path. A rejection's payload is the
+condition, with the callee, place or type, and its repair. -/
+def repeatableBody (b : RepeatableBody) : Option PermissionRejection :=
+  let reject := fun (payload : String) =>
+    some ({ rule := "REP-1", location := b.location, payload := payload } : PermissionRejection)
+  if let c :: _ := b.calls then
+    reject s!"a call of {c}, which is not repeatable; declare it repeatable, or call it outside this function"
+  else if let p :: _ := b.entryWrites then
+    reject s!"a write of the entry {p}; write it outside this function"
+  else if let t :: _ := b.releases then
+    reject s!"a release of {t}, which does work; release it outside this function"
+  else if let p :: _ := b.boxMoves then
+    reject s!"a move out of the box {p}; make it outside this function"
+  else none
 
 -- spec SHARE-2 da028124dad8d232
 /-- The accesses of an atomic statement as a member's: its handles, each

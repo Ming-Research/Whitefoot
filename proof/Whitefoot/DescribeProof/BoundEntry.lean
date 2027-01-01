@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.EntrySelections
 
 /-! # Entry comparison under a renamed, wider formal boundary -/
 
@@ -145,6 +145,93 @@ def InternalPairs {σ : StateSetting} (actual formal : Boundary T K) (site : Cal
     ∀ e f g k, FromEffect actual formal site.args a e f → FromEffect actual formal site.args b g k →
       Pair formal site f k ∨ DifferentBranches a b
 
+/-- Interpretation at the selected occurrence. A direct call only needs
+the actual paths. The extra cuts belong to a refinement. -/
+def ReadAt {σ : StateSetting} (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (site : CallSite) (actual formal : Boundary T K)
+    (sig : EntrySig σ) (tyOf : T → σ.Ty) (o : OverlapAt T)
+    (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  ∃ rt val choose, RegionReads.EntryPositionsRead σ actual o val sig params m.store ∧
+    OperandTypes sig tyOf actual o rt m.store params ∧
+    DirectPaths r m fr fn i site actual o val choose (targetOf (σ := σ) params) ∧
+    (formal = actual ∨
+      agrees actual formal site.args = true ∧
+      CoverPaths r m fn i site actual formal o val choose (targetOf (σ := σ) params) fr ∧
+      InternalPairs actual formal site sig m.store params)
+
+/-- Derive the observations once in the caller's store, then move the
+entire optional result through argument evaluation and installation. -/
+theorem read_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+    {params : List (RootEntry σ.toRelSetting)} {passed : List (String × Held)}
+    {arrival : ArrivalAt σ} {evaluated : Store}
+    (typed : ∀ rt val, StateProof.EntryApart.ArgumentsTyped sig params actual o rt val m.store
+      (targetOf (σ := σ) params))
+    (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (captures : Captures sig m.store params)
+    (judged : ArgumentsApart r m fr fn i site formal passed)
+    (read : ReadAt r m fr fn i site actual formal sig tyOf o params)
+    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
+    (installed : comparisonParts σ sig evaluated params =
+      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
+    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
+  obtain ⟨rt, val, choose, positions, operands, paths, how⟩ := read
+  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
+    (typed rt val) lawful formed regions positions captures operands
+  unfold comparedApart
+  rw [← installed, ← moves]
+  rcases how with rfl | ⟨agree, cuts, inside⟩
+  · exact direct_apart (σ := σ) (sig := sig) (params := params) judged.toComparedPathsApart paths parts
+  obtain ⟨ps, eq, origins⟩ := parts
+  rw [eq]
+  show ComparedPart.separated (ps ++ []) = true
+  rw [List.append_nil]
+  exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
+    (inside ps eq)
+
+/-- The general reader discharges local typing from the state laws. -/
+theorem read_installed_of_laws {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+    {params : List (RootEntry σ.toRelSetting)} {passed : List (String × Held)}
+    {arrival : ArrivalAt σ} {evaluated : Store}
+    (laws : StateLaws σ) (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (captures : Captures sig m.store params)
+    (judged : ArgumentsApart r m fr fn i site formal passed)
+    (read : ReadAt r m fr fn i site actual formal sig tyOf o params)
+    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
+    (installed : comparisonParts σ sig evaluated params =
+      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
+    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
+  exact read_installed (arrival := arrival) (evaluated := evaluated) (params := params)
+    (fun _ _ => StateProof.EntryApart.argumentsTyped_of_laws laws)
+    lawful formed regions captures judged read moves installed
+
+section Direct
+
+variable {σ : StateSetting} {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+
+/-- A direct library entry, with the declaration interpreted at the caller.
+The two equalities transfer the successful computation, including every
+support and descriptor, through evaluation and installation. -/
+theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
+    {rt : Root → Option T} {arrival : ArrivalAt σ} {evaluated : Store}
+    (laws : StateLaws σ) (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (positions : RegionReads.EntryPositionsRead σ actual o v sig params m.store)
+    (captures : Captures sig m.store params)
+    (operands : OperandTypes sig tyOf actual o rt m.store params)
+    (judged : ArgumentsApart r m fr fn i site actual passed)
+    (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
+    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
+    (installed : comparisonParts σ sig evaluated params =
+      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
+    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
+  exact read_installed_of_laws (arrival := arrival) (evaluated := evaluated) (params := params)
+    laws lawful formed regions captures judged
+    ⟨rt, v, ch, positions, operands, paths, .inl rfl⟩ moves installed
+
+end Direct
+
 /-- The actual signature orders the bindings. Both declarations use the
 same operand vector. Derive the list and all its selections before using
 the caller's formal comparison and installing the actual bindings. -/
@@ -167,13 +254,9 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
     (constants : ∀ x ty k, σ.constant x = some (ty, k) →
       m.store.get? ⟨.constant x, []⟩ = arrival.store.get? ⟨.constant x, []⟩) :
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
-  obtain ⟨parts, eq, origins⟩ := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
-    (StateProof.EntryApart.argumentsTyped_of_laws laws) lawful formed regions positions captures operands
-  unfold comparedApart
-  rw [← Returns.comparison_installed same order placed held constants, eq]
-  show ComparedPart.separated (parts ++ []) = true
-  rw [List.append_nil]
-  exact SuppliedComparison.transfer (parts := parts) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
-    (inside parts eq)
+  exact read_installed_of_laws (params := params) (evaluated := m.store) (arrival := arrival)
+    laws lawful formed regions captures judged
+    ⟨rt, v, ch, positions, operands, paths, .inr ⟨agree, cuts, inside⟩⟩ rfl
+    (Returns.comparison_installed same order placed held constants)
 
 end Kernel.DescribeProof.EntryArguments

@@ -238,6 +238,7 @@ def firstCaseParams : RowParams where
   -- Part L3's typing [SHARE-1, SHARE-2]: both atomic statements of the
   -- first case name a `Shared<u64>` handle, which is not read-only.
   readOnlyTarget := fun _ _ _ => some false
+  settles := fun _ _ _ => some false
 
 /-- The first case's types, as part L3's property table and part L4's owned
 parts give them [TYPE-12, OWN-15]: `u64` (0), `Shared<u64>` (1), a handle to
@@ -257,15 +258,18 @@ def firstCaseTypes : TypeTable where
 
 /-- What the views of the first case read of typing, parts L3 and L4 (#762):
 its type table; `u64` as the one type argument it writes; a `Shared` handle
-at both atomic statements; a guard that reaches the `u64` state; no function
-whose declared boundary reaches a one-word cell; and a result type with the drop property, `unit`. -/
+at both atomic statements; no repeatable function; and a result type with the
+drop property, `unit`. -/
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
   handle := fun _ _ _ => .shared
+  atomicWrites := fun _ _ _ => []
+  externalState := fun _ _ _ => false
   settles := fun _ _ _ => false
-  guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
-  reachesCell := fun _ => false
+  entryWrites := fun _ => []
+  releases := fun _ => []
+  boxMoves := fun _ => []
   resultDrops := fun _ => true
 
 /-- The first case's code: the construct table's rows over its source, each

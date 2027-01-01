@@ -153,7 +153,9 @@ pub(super) fn assert_stack_probes(module: &str) {
     let attributes =
         target.stack_probe_attributes(crate::toolchain::facts().darwin_stack_probe_helper);
     assert!(
-        module.contains(&format!("attributes #0 = {{ {attributes} inlinehint uwtable }}")),
+        module.contains(&format!(
+            "attributes #0 = {{ {attributes} inlinehint uwtable }}"
+        )),
         "the group must carry the resolved consumer's probing method and the inline hint:\n{module}"
     );
 }
@@ -1482,7 +1484,10 @@ fn darwin_inline_stack_probe(body: &str) -> bool {
             continue;
         }
         if let Some(label) = line.strip_suffix(':') {
-            if labels.insert(label.to_owned(), instructions.len()).is_some() {
+            if labels
+                .insert(label.to_owned(), instructions.len())
+                .is_some()
+            {
                 return false;
             }
             continue;
@@ -1496,7 +1501,13 @@ fn darwin_inline_stack_probe(body: &str) -> bool {
         instructions.push((mnemonic, operands));
     }
     for (index, window) in instructions.windows(4).enumerate() {
-        let [(sub, decrement), (store, touch), (cmp, comparison), (branch, target)] = window else {
+        let [
+            (sub, decrement),
+            (store, touch),
+            (cmp, comparison),
+            (branch, target),
+        ] = window
+        else {
             unreachable!("windows(4) always contains four instructions")
         };
         let arm = *sub == "sub"
@@ -1547,7 +1558,9 @@ fn darwin_probe_recognizer_requires_a_complete_backward_page_walk() {
     }
     assert!(darwin_native_stack_probe("\tbl ___chkstk_darwin\n"));
     assert!(darwin_native_stack_probe("\tcallq ___chkstk_darwin\n"));
-    assert!(!darwin_native_stack_probe("; ___chkstk_darwin\n\tbl _other\n"));
+    assert!(!darwin_native_stack_probe(
+        "; ___chkstk_darwin\n\tbl _other\n"
+    ));
     let indirect = "\tadrp x16, ___chkstk_darwin@GOTPAGE\n\tldr x16, [x16, ___chkstk_darwin@GOTPAGEOFF]\n\tblr x16\n";
     assert!(darwin_native_stack_probe(indirect), "{indirect}");
     for malformed in [

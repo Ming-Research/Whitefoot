@@ -13,12 +13,6 @@ open Extend Growing DescribeProof.Formed
 
 variable {σ : StateSetting}
 
-/-- Conditions on the facts published by the source setting, separate
-from state formation and from the worklist's MeasureSources. -/
-structure SourceCells (σ : StateSetting) : Prop where
-  rows : σ.rowFacts = exactRowFacts
-  measures : ∀ ty m t x, ∀ r ∈ σ.measureFacts ty m t (.name x), r.valueMeasures = []
-
 namespace NoDemand
 
 private theorem row_empty (st : State σ) (args : List String) (op x : String) (r : Rel)

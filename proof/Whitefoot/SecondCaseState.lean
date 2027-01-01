@@ -45,14 +45,23 @@ namespace Kernel
 /-- `Array<T, N>` at a literal length. -/
 def arrayTy (t : Ty) (n : Nat) : Ty := Ty.prelude "Array" [t] [.lit n]
 
-/-- The element type and the length of an `Array` at a literal length. -/
+/-- Whether a type is the plain sequence a range's private projection is. No
+storage holds one as an element [TYPE-12]. -/
+def isRunTy : Ty → Bool
+  | .run .. => true
+  | _ => false
+
+/-- The element type and the length of an `Array` at a literal length. The
+length is a `u64` [MSR-1], and no element is itself the sequence a range's
+projection is, whose slots would have no words beside them. -/
 def arrayOf? : MT → Option (Ty × Nat)
-  | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
+  | .owned (.named (.prelude "Array") [t] [.lit n] _) =>
+    if !isRunTy t && decide (n < 18446744073709551616) then some (t, n) else none
   | _ => none
 
 /-- The element type of the plain sequence a range's private projection is. -/
 def runOf? : MT → Option Ty
-  | .owned (.run _ e) => some e
+  | .owned (.run _ e) => if isRunTy e then none else some e
   | _ => none
 
 /-- The element type of a type a subscript or a range selects elements of. -/
@@ -365,15 +374,20 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
     | _ => none
   | _ => none
 
-/-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, or that of the
-first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. The site reader also supplies the types of owned payloads. -/
-def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
+/-- A delivery supplies a type only until the receiving declaration
+has one. Its expression is read in the delivering arm's scope. -/
+def deliveryTypes (f : SourceFn) (pos : SPos) (s : Tree) (acc : List (String × MT))
+    (read : Tree → Option MT) : List (String × MT) :=
+  match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind read with
+  | some (q, x), some t =>
+    if (acc.lookup (binderName x q)).isSome then acc else (binderName x q, t) :: acc
+  | _, _ => acc
+
+/-- One statement of the binding table, using the scope before that statement. -/
+def bindingStep (f : SourceFn) (field : MT → String → Option (Nat × MT))
     (expr : List (String × MT) → Tree → Option MT)
-    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
-  let depth := (f.body.map (·.tokens.length)).sum + 1
-  (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
+    (inside : List (String × MT) → SPos → Tree → List (String × MT))
+    (acc : List (String × MT)) (pos : SPos) : List (String × MT) :=
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
     match stmtAt f.body pos with
     | some s0 =>
@@ -387,9 +401,7 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
           | none => acc
         | _, _ => acc
       else if s.prod == "give_stmt" then
-        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (expr env) with
-        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
-        | _, _ => acc
+        deliveryTypes f pos s acc (expr env)
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
         | some (lo :: _) =>
@@ -401,6 +413,18 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
         | _ => acc
       else acc
     | none => acc
+
+def bindingPositions (f : SourceFn) : List SPos :=
+  positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
+
+/-- The type of each binding of a function, by its root: its parameters,
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, and a counted loop's binder and captures the
+lower endpoint's. The site reader supplies the bindings inside each block. -/
+def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
+    (expr : List (String × MT) → Tree → Option MT)
+    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
+  (bindingPositions f).foldl (bindingStep f field expr inside) params
 
 def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
 

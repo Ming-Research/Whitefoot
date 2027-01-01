@@ -46,7 +46,7 @@ def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
         | .ok _ _ (.overlap ..) => true
         | _ => false
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
-      launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
+      launchFrom code w first n turn m' (L.stepIn code (flowAt code w) m (.strand []) m')
     match launching, turn with
     | some f, 0 =>
       let ledger := L.atLaunch code.base.params code.base.source f
@@ -269,6 +269,36 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
     !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
+-- A whole-array replacement ends validity under REF-2, but the binding
+-- still names slot 1. Removing only head leaves that slot present too.
+def replacement (removeHead : Bool) : Option Bool := do
+  let c ← cases.head?
+  let (l, r, qs) ← c.found
+  let a := Place.binding l.act (binderName "a" [0])
+  let fresh := l.store.setRoot a.root (some (.owned (.fullArray (List.replicate 6 (u64V 9)))))
+  let st ← if removeHead then fresh.put (a.below [Layout.head]) none else some fresh
+  let slot := a.below (Layout.slotPath 1)
+  let here := { l with store := st }
+  guard (st.placeExists slot && st.get? slot == some (.owned (u64V 9)))
+  guard ((st.root? (.binding l.act r)).bind Held.targets == some [slot])
+  guard (qs.all (·.isSome) && !qs.isEmpty)
+  return holds here r qs
+
+#guard replacement false == some true
+#guard replacement true == some false
+
+-- No candidate can explain an existing, nonempty run with an empty
+-- list of alternatives. An unknown alternative still requires a holder.
+def alternatives : Option (List Bool) := asked partCase.found fun l r _ =>
+  let a := Place.binding l.act (binderName "a" [0])
+  let removed := { l with store := l.store.setRoot (.binding l.act r) none }
+  let gone := { l with store := l.store.setRoot a.root none }
+  [holds l r [], holds l r [none], holds removed r [none],
+   holdsInstead l r [none] (.owned (u64V 0)), holdsInstead l r [] (.range a.run []),
+   holds gone r []]
+
+#guard alternatives == some [false, true, false, false, true, true]
+
 /-- The same statement opens two objects on successive iterations. The copy
 must retain the state even after the statement's binder has been reassigned. -/
 def reopened : Source := programOf
@@ -303,8 +333,8 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
     let some f := st.frames.head? | throw "missing frame"
     let next := fun k => do
       let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
-      let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
-      openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
+      let after := arrivalsInto { terminal := fun _ => none } (fun _ => []) opens records (stepArrivals m n) n
+      openedAt code w opens fuel k n (L.stepIn code (flowAt code w) m (.strand []) n) after
     if f.point.pos != openingSite.first then next turn else
     match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
     | .ok _ _ (.overlap ..) =>

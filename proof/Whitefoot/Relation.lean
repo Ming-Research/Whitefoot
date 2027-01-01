@@ -360,6 +360,30 @@ def Terms.formedReads : Terms → List Term
   | .cons t r => Term.formedReads t ++ Terms.formedReads r
 end
 
+/-- The reference parameter whose referent a read of a root selects, and
+whether it selects it at the function's entry. -/
+def Term.throughParameter? : Term → Option (String × Bool)
+  | .deref (.name x) => some (x, false)
+  | .deref (.entry (.name x)) => some (x, true)
+  | _ => none
+
+/-- A direct count, after MSR-3 normalization. The type of the
+parameter determines whether this count was captured [EFF-5]. -/
+def Term.directLength? : Term → Option (String × Bool)
+  | .measure t "len" => t.throughParameter?
+  | _ => none
+
+theorem Term.measure_of_directLength {t : Term} {x : String} {early : Bool} (h : t.directLength? = some (x, early)) :
+    ∃ b, t = .measure (.deref b) "len" := by
+  unfold Term.directLength? at h
+  split at h
+  · unfold Term.throughParameter? at h
+    split at h
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
 /-- The reads a term forms [REL-4], each in the form formation gives it, so
 that a read under the entry former and its prefixes are all at the entry
 version [MSR-3]. -/

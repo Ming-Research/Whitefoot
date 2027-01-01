@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.StackNext
 public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # Part L4, block E: a scope exit keeps the frame invariant
@@ -40,28 +41,6 @@ open ExitFacts
 
 section Machines
 variable {P : Type}
-
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
-/-- The strand a machine finds by an identity after one strand was replaced. -/
-theorem strand?_commit_set (M : Machine P) (X : Strand P) (e : List Effect) (t : StrandId) :
-    (commit (M.setStrand X) e).strand? t = (M.strand? t).map (fun a => if t = X.id then X else a) :=
-  mapped X t M.strands
 
 theorem commit_setStrand_store (M : Machine P) (X : Strand P) (e : List Effect) :
     (commit (M.setStrand X) e).store = M.store := rfl
@@ -268,8 +247,8 @@ section Waiting
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
-    (hs : y.store = x.store) : R.WaitsHeldAt y g above ↔ R.WaitsHeldAt x g above := by
+theorem waitsHeldAt_store {edge : Option WaitEdge} {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
+    (hs : y.store = x.store) : R.WaitsHeldAt y g above edge ↔ R.WaitsHeldAt x g above edge := by
   unfold SeqRun.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 
@@ -385,10 +364,7 @@ theorem scopeExitStepAgrees_of_obligations
   have hw : (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [] f callers :=
     waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
-  obtain ⟨g, i, hg, hz⟩ := realizes_at real run
-  rw [hj] at hg
-  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
-  subst g i
+  have hz := realizes_at_node real run hj
   have res := hres
   unfold Realized.result at res
   rw [res] at hz
