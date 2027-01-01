@@ -2158,6 +2158,7 @@ public import Whitefoot.SafetyProof.ReaderPath
 public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.WalkPath
 public import Whitefoot.SafetyProof.EdgeEntries
+public import Whitefoot.SafetyProof.EdgeInstallations
 public import Whitefoot.SafetyProof.EdgeTransfers
 public import Whitefoot.SafetyProof.EdgeTracking
 public import Whitefoot.SafetyProof.EdgeFacts

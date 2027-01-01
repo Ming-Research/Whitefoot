@@ -3,7 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.SafetyProof.ArgumentWindows
-public import Whitefoot.SafetyProof.EdgeEntries
+public import Whitefoot.SafetyProof.EdgeInstallations
 public import Whitefoot.SafetyProof.ReaderAnswers
 public import Whitefoot.SafetyProof.RunCovered
 
@@ -261,7 +261,7 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
       BeganWith R i.src s g.readAct (m :: xs) (SPt.of g.point) (R.reading i.src m xs s g) n (u :: ys) f e →
       f.point.memberOf = none → f.act = g.readAct →
       ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
-        Began i.code u n s f ∧
+        Began i.code u n s f →
         ∀ k, d.nodes f.point = some (k, 0) →
           ∃ b, (R.bodies i.src)[k]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld n.store b f.act = true)
     (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
@@ -277,12 +277,20 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
   | cons u ys =>
     obtain ⟨role, own, _⟩ := first_outside (start := i.start) (received := i.base.entry.2.formed)
       ex none_ i.accepts formed texts once places earlier began
-    obtain ⟨step, atEntry⟩ := entered s g ready n u ys f e began role own fn member name
     have sub : u :: ys <:+ xs := by
       rcases List.suffix_cons_iff.mp began.sub with eq | shorter
       · rw [(List.cons.inj eq).2]
         exact List.suffix_refl _
       exact (List.suffix_cons _ _).trans shorter
+    have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed i.accepts reads laws sound
+    have settle := siteCode_rowsSettle (c := i.code) i.accepts.contexts formed
+      (sitesFollow_of_formed formed) texts once
+    have noTail := Past.no_transfer past ex plain know formed settle
+    have step := first_began_on (R := R) (src := i.src) (start := i.start)
+      (received := i.base.entry.2.formed) settle ⟨R.typing i.src, i.accepts.contexts, texts, once⟩
+      (fun v zs part => noTail v zs (part.trans sub)) (execution_suffix _ _ _ ex began.sub)
+      (noneTaken_suffix _ _ _ _ ex none_ began.sub) began.ready role began.first
+    have atEntry := entered s g ready n u ys f e began role own fn member name step
     have bound : ∃ k st h rest store events ctl args,
         RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
         n.store = bindArgs store f.act args := by
@@ -291,9 +299,6 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
       | start row stored _ => exact ⟨_, _, _, _, _, _, _, _, row, .inr ⟨_, _, _, rfl⟩, stored⟩
     obtain ⟨_, _, _, _, _, _, _, _, row, enters, stored⟩ := bound
     obtain ⟨_, _, _, real⟩ := Past.entering_row past ex plain members sub row enters
-    have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed i.accepts reads laws sound
-    have settle := siteCode_rowsSettle (c := i.code) i.accepts.contexts formed
-      (sitesFollow_of_formed formed) texts once
     have point := Past.entered_function past ex plain know formed settle decls sub row enters member
       (began.fn.symm.trans name)
     rw [point] at enters atEntry

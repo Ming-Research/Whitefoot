@@ -171,14 +171,24 @@ theorem atomic_kept {m₂ : Machine P} {st : Strand P} {e : List Effect} {o : Ob
           exact Strands.pick rfl ⟨rfl, fun g hg => ⟨g, hg, rfl⟩⟩
         · cases h
 
-/-- A strand's own step: one case split over every kind of step. -/
-theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
+/-- Retain the actual launch and its result for histories that can
+execute the members in order. -/
+def LaunchStep (c : C) (env : Env) (m n : Machine P) : Prop :=
+  ∃ s x f callers store events ms cells next accs eff u e,
+    RanRow c m s x f callers store events (.overlap ms cells next) ∧
+    applyControl env (m.afterRow s store events) { x with steps := x.steps + 1 } f callers
+      (.overlap ms cells next) accs eff = .next u e ∧ n = commit u e
+
+theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry args rel},
       ¬ RanRow c m s st f callers store events (.tail entry args rel))
-    (noSite : ∀ {s st f callers store events ms cells next},
-      ¬ RanRow c m s st f callers store events (.overlap ms cells next))
-    (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+    (step : stepBy c env m s = some m') :
+    LaunchStep c env m m' ∨ ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+  by_cases site : LaunchStep c env m m'
+  · exact .inl site
+  right
   obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  rw [ReplaySteps.commitOf step raw]
+  have committed := ReplaySteps.commitOf step raw
+  rw [committed]
   suffices all : ∀ y ∈ m₂.strands, FramesFrom c m m₂ y by
     intro y hy
     refine (all y hy).imp_right ?_
@@ -272,7 +282,8 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
       | joinOne dest next =>
         obtain ⟨_, _, _, _, _, hs⟩ := Strands.joinOne_strands raw
         exact keep hs (.top frames rfl rfl rfl)
-      | overlap members cells next => exact (noSite row).elim
+      | overlap members cells next =>
+        exact (site ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, row, raw, committed⟩).elim
       | create kind walk value dest next => exact keep (Strands.ctlCreate_strands raw) (.top frames rfl rfl rfl)
       | share o dest next => exact keep (Strands.ctlShare_strands raw) (.top frames rfl rfl rfl)
       | close handle dest next =>
@@ -308,6 +319,17 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
           · cases raw
             simp only [Strands.setCounts_strands, Machine.emit_strands]
         exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+
+/-- A strand's own step: one case split over every kind of step. -/
+theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
+      ¬ RanRow c m s st f callers store events (.tail entry args rel))
+    (noSite : ∀ {s st f callers store events ms cells next},
+      ¬ RanRow c m s st f callers store events (.overlap ms cells next))
+    (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+  rcases own_frames_or_launch noTail step with launch | all
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, row, _⟩ := launch
+    exact (noSite row).elim
+  exact all
 
 /-- The host's production of an outcome keeps each strand's frames. -/
 theorem host_frames (step : produceStep env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
