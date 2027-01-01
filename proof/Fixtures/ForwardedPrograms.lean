@@ -601,11 +601,35 @@ fn main() -> result: unit pure {
 }
 "
 
+/-- A loop that removes one element each round. Only its invariant gives the
+length at the call, so the length the invariant states is the one the call asks. -/
+private def drained := "fn drain(p: &Slots<u64, 2>) -> result: unit writes(p.last), writes(p.len) contract {
+  requires p^.len == 2_u64;
+} {
+  for (
+    i in 0_u64..2_u64,
+    invariant left: p^.len + i == 2_u64
+  ) {
+    let x = take_back(window: p);
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 /-- What is not as expected of a text with one line changed. -/
 private def verdict (text old new : String) (expected : List (String × String)) : List String :=
   if !old.isEmpty && (text.splitOn old).length != 2 then [s!"{old}: not one line"] else
     let got := refused (bundle (if old.isEmpty then text else text.replace old new))
     if got == expected then [] else [s!"{old} => {new}: {got}, not {expected}"]
+
+#eval demand (verdict drained "" "" [])
+-- The weaker invariant holds in every round and leaves the window possibly empty.
+#eval demand (verdict drained "invariant left: p^.len + i == 2_u64" "invariant left: p^.len + i <= 2_u64"
+  [("requirement", "let x = take_back(window: p);")])
 
 /-- A requirement of the caller weakened to nothing. -/
 private def nothing := "requires p^.len >= 0_u64;"

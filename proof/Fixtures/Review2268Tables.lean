@@ -52,8 +52,8 @@ def sp : SourceStateParams setting where
   entry f := some { fn := f.name, params := f.params.map (·, view, true), ranges := f.params.map (·, .run),
                     contract := contract f.params, ctx := {} }
   declared
-    | "pause" => some ⟨[], contract [], .owned Ty.u64, {}⟩
-    | "main" => some ⟨["es"], contract ["es"], .owned Ty.u64, {params := [("es", view)]}⟩
+    | "pause" => some ⟨[], contract [], .owned Ty.u64, {}, none⟩
+    | "main" => some ⟨["es"], contract ["es"], .owned Ty.u64, {params := [("es", view)]}, none⟩
     | _ => none
   litTy _ := some (.owned Ty.u64)
   exprTy _ _ e := match String.join (e.tokens.map (·.text)) with
