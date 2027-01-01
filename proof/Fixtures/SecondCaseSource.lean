@@ -399,42 +399,43 @@ def momentsFrom : Nat → Moment → List Moment
     | m :: _ => momentsFrom n (nextMoment k m)
     | [] => []
 
-/-- The evidence at the machine after the first two moments `at_` picks, with
-that machine's store changed by `store`, and by `before` the store of the
-machine before it, whose row gives what a call returned. -/
-def after (at_ : Moment → Moment → Bool) (store before : ActId → Store → Store) : Option Bool := do
+/-- A change of a store, for the activation that runs in it. -/
+abbrev Change := ActId → Store → Store
+
+/-- The evidence at the machine after the first two moments `at_` picks, once for
+each pair of changes: of that machine's store, and of the store of the machine
+before it, whose row gives what a call returned. -/
+def after (at_ : Moment → Moment → Bool) (changes : List (Change × Change)) : Option (List Bool) := do
   let all := momentsFrom 88 firstMoment
   let (k, next) ← (all.zip (all.drop 1)).find? fun x => at_ x.1 x.2
   let (_, f) ← (readyOf next.current).head?
-  let prev := match (readyOf k.current).head? with
-    | some (_, g) => { k.current with store := before g.act k.current.store }
-    | none => k.current
-  return (nextMoment { k with current := prev } { next.current with store := store f.act next.current.store }).ok
+  return changes.map fun (store, before) =>
+    let prev := match (readyOf k.current).head? with
+      | some (_, g) => { k.current with store := before g.act k.current.store }
+      | none => k.current
+    (nextMoment { k with current := prev } { next.current with store := store f.act next.current.store }).ok
 
-def same (_ : ActId) (s : Store) : Store := s
+def same : Change := fun _ s => s
 
-def holding (x : String) (z : Int) (act : ActId) (s : Store) : Store := LoweredWalk.Controls.withInt s act x z
+def holding (x : String) (z : Int) : Change := fun act s => LoweredWalk.Controls.withInt s act x z
 
 /-- `fill` computes the value of `v` in its first iteration, which is 3. -/
 def sums (k _ : Moment) : Bool :=
   (readyOf k.current).any fun x => x.2.point.fn == "fill" && x.2.point.pos == [0, 0, 0]
 
-#guard after sums same same == some true
-#guard after sums (holding (binderName "v" [0, 0, 0]) 3) same == some true
-#guard after sums (holding (binderName "v" [0, 0, 0]) 4) same == some false
+#guard after sums [(same, same), (holding (binderName "v" [0, 0, 0]) 3, same),
+  (holding (binderName "v" [0, 0, 0]) 4, same)] == some [true, true, false]
 
 /-- The edge that ends the first iteration of `fill`, whose counter is then 1. -/
 def goesBack (_ next : Moment) : Bool := next.iterations == 1
 
-#guard after goesBack same same == some true
-#guard after goesBack (holding (binderName "i" [0, 0]) 1) same == some true
-#guard after goesBack (holding (binderName "i" [0, 0]) 0) same == some false
+#guard after goesBack [(same, same), (holding (binderName "i" [0, 0]) 1, same),
+  (holding (binderName "i" [0, 0]) 0, same)] == some [true, true, false]
 
 /-- The return of `total`, which keeps the 18 it gives while its scope ends. -/
 def givesSum (_ next : Moment) : Bool := next.returns == 2
 
-#guard after givesSum same same == some true
-#guard after givesSum same (holding (hiddenName "ret0" [2]) 18) == some true
-#guard after givesSum same (holding (hiddenName "ret0" [2]) 19) == some false
+#guard after givesSum [(same, same), (same, holding (hiddenName "ret0" [2]) 18),
+  (same, holding (hiddenName "ret0" [2]) 19)] == some [true, true, false]
 
 end SecondCaseRuns.SourceWalk
