@@ -448,6 +448,79 @@ theorem projected_valid {parent : String} {path : SPath} {tr : (R.setting src).T
   have temporary : T.temporaryReference (T.canon ref) = true := projected_temporary wf formed
   exact .inr (by rw [temporary, empty, value]; rfl)
 
+/-- At a point, retain the prefix from the standing arrival. A binding
+can witness liveness at the projection itself. A temporary instead
+needs its producer in this same prefix. -/
+def PointProjection (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (parent : String) (act : Act (R.setting src)) : Prop :=
+  ∃ S inputs pre post, R.stateAt src (SPt.of f.point) = some S ∧
+    R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    (SPt.of f.point, some S, (pre ++ [act]) ++ post) ∈ (R.symbolic src).transfers (R.derives src) ∧
+    st = S.applyAll pre ∧ ActsTaken (R.setting src) S pre (R.reading src m prior s f) a inputs out ∧
+    (st.holdersOf parent ≠ [] ∨ ∀ v, out v → CoversUnder (R.setting src) (S.applyAll pre) a v →
+      LiveReference S (R.reading src m prior s f) inputs pre a out v parent)
+
+/-- A binding supplies the parent on a point edge. Retain the
+continuation case separately because its initial valuation comes
+from the call, not the standing arrival. -/
+theorem projection_origin {parent : String} {act : Act (R.setting src)}
+    (edge : OnEdge R src m prior s f (act :: later) st a out) (held : st.holdersOf parent ≠ []) :
+    PointProjection R src m prior s f st a out parent act ∨
+      ∃ pt before info after, SymCode.into (R.symbolic src) pt =
+        .continuation (SPt.of f.point) before info after ∧ info.refs = [] := by
+  obtain ⟨S, entry, pre, post, inputs, listed, eq, origin, taken⟩ := edge
+  cases origin with
+  | point _ _ state stands =>
+    refine .inl ⟨_, _, pre, later ++ post, state, stands, ?_, eq, taken, .inl held⟩
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
+  | called pt before after info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
+    exact .inr ⟨pt, before, info, after, into, empty⟩
+
+/-- Selection of the freshly made projection is checked after refPart,
+with no intervening actions. In particular this covers a single index
+into a held range without inferring strict descent from coverage. -/
+theorem PointProjection.selected (given : OperandPremises env start received m prior s f K fn rd q written)
+    {parent : String} {path : SPath} {tr : (R.setting src).Ty}
+    (point : PointProjection R src m prior s f st a out parent (.refPart ref parent path tr))
+    (wf : st.WellFormed = true) (formed : (Act.refPart ref parent path tr).formedIn st = true)
+    (refers : (R.setting src).referent tr = some base)
+    {mid : SValuation → Prop} (taken : ActsTaken (R.setting src) st [.refPart ref parent path tr] a a out mid)
+    {w : SValuation} (holds : mid w) :
+    let T := st.perform (.refPart ref parent path tr)
+    T.placesKnown ref = true → CoversUnder (R.setting src) T a w →
+    contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
+    SelectedSource (R.setting src) T w a.store ref (.ref p ks) base := by
+  obtain ⟨S, inputs, pre, post, state, stands, listed, rfl, first, parentLive⟩ := point
+  intro T places covers value
+  let act : Act (R.setting src) := .refPart ref parent path tr
+  have same : S.applyAll (pre ++ [act]) = T := by rw [State.applyAll_append]; rfl
+  have node := (KnownReferents.FixedSource.part formed).1
+  have typ : T.tyOf (T.canon ref) = some tr := by rw [node.canon]; exact tyOf_of_node? node.node
+  have live : LiveReference S (R.reading src m prior s f) inputs (pre ++ [act]) a mid w ref := by
+    refine .made pre [] act a a a out mid mid w ref (.ref p ks) first taken rfl ?_ ?_ ?_ ?_ (.nil _ _ _)
+    · rw [same, node.canon]
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      exact (fresh_name formed.1.1.1.1.1).new
+    · rw [same, node.canon]
+      exact has_of_mem (node?_mem node.node).1
+    · intro x mem v admitted before
+      have eq : x = parent := List.mem_singleton.mp mem
+      subst x
+      rcases parentLive with holders | live
+      · obtain ⟨_, fresh, took⟩ := prepare_one taken v admitted before
+        exact .held _ _ _ _ _ (PassedLive.holder_valid_of (PassedLive.parent_valid mem fresh took)
+          (canon_of_has wf (PassedLive.parent_known formed mem)) holders) holders
+      · exact live v admitted before
+    · rw [same]
+      exact value
+  have selected := (given.selects s f.readAct _ _ _ stands S _ (pre ++ [act]) post listed state rfl
+    a mid (first.append taken) w holds (by rw [same]; exact covers)).1 ref (.ref p ks) tr base
+    (by rw [same]; exact value) (by rw [same]; exact typ) refers (by rw [same]; exact places) live
+  rw [same] at selected
+  exact selected.1
+
 /-- Assemble the reference and place at the slice cut from the actual
 projection, with its own valuation and the same store as the parent. -/
 theorem SliceAt.projected (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -463,7 +536,8 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
     let T := st.perform (.refPart ref parent at_.path tr)
     CoversUnder (R.setting src) T a w →
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
-    ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks) →
+    (PointProjection R src m prior s f st a out parent (.refPart ref parent at_.path tr) ∨
+      ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks)) →
     SliceAt T a w ref p ks base := by
   intro T covers value proper
   obtain ⟨_, _, prem⟩ := given.premises
@@ -481,7 +555,12 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
   have valid := projected_valid wf part roots own (by rw [reserved]; exact absent) value
   obtain ⟨selects, place, kept, paths, inside⟩ :=
     projected_slice_paths given targets P cut steps refers taken holds covers value
-  have picked := selects proper
+  have picked : SelectedSource (R.setting src) T w a.store ref (.ref p ks) base := by
+    rcases proper with point | strict
+    · have slice := (RootTypes.formed_cons (RootTypes.formed_cons formed).2).1
+      simp only [Act.formedIn, Bool.and_eq_true] at slice
+      exact point.selected given wf part refers taken holds slice.1.2 covers value
+    · exact selects strict
   refine ⟨value, ⟨valid, there, picked, kept, fun _ => paths, inside⟩,
     ⟨fun _ bad => (by cases bad), ?_⟩⟩
   intro x eq
@@ -1107,6 +1186,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 
 #print axioms projected_apart
 #print axioms OperandPremises.projected_at_slice
+#print axioms PointProjection.selected
 #print axioms SliceAt.projected
 
 end Kernel.DescribeProof
