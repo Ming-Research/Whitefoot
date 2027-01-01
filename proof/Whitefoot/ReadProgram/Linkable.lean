@@ -443,7 +443,6 @@ private theorem specializedResult {inv : Inventory} {app : Application} {sel : S
     simp only [resultOfHeader, found, Option.bind_eq_bind, Option.bind_some, slots,
       List.head?_cons, parsed, Option.some.injEq] at header
     rw [← header, ← Option.some.inj substTy]
-    rfl
   · contradiction
 
 private theorem elementResult {w e : Ty} {types : List Ty} (cs : List CArg)
