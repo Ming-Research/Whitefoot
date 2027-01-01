@@ -2,7 +2,7 @@ import Whitefoot.DescribeProof.SavedPlaces.JoinedSelection
 import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
-import Whitefoot.DescribeProof.SavedPlaces.SelectionVisits
+import Whitefoot.DescribeProof.SavedPlaces.SummarySelection
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
@@ -37,6 +37,9 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_of_values
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms SavedInput.NamesSelection.saved
+#print axioms SavedInput.NamesSelection.atSummary
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_saved
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_saved
 #print axioms DescribeProof.SavedPlaces.entering_selection
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_selection
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
