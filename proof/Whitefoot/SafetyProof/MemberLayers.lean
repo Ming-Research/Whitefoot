@@ -250,12 +250,12 @@ theorem entryPosition (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (
     cases joined : joinsAt fn.body [] fn.body (firstRunnable fn.body 0) with
     | cons _ _ =>
       simp only [joined] at mem
-      split at mem <;> simp [isLoopBody] at mem
+      cases key : firstRunnable fn.body 0 <;> simp [key, isLoopBody] at mem
     | nil =>
       simp only [joined] at mem
-      split at mem
-      · simpa [isLoopBody] using mem
-      · cases mem
+      cases key : firstRunnable fn.body 0 with
+      | none => simp [key] at mem
+      | some j => simpa [key, isLoopBody] using mem
   obtain ⟨j, seen, rfl⟩ := leading
   have lt : j < fn.body.length := by simpa using leadingBound fn.body 0 j seen
   have found : stmtAt fn.body [j] = some fn.body[j] := by

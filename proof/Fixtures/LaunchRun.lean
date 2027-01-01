@@ -1644,6 +1644,18 @@ example (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (entryWith fn).
     ∃ t, (p, t) ∈ statementsOf fn :=
   SiteSteps.entryPosition fn p mem
 
+/-- The continuation point precedes the same passed invariant points
+even when the two readings use different call information. -/
+example {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
+    (a : SymEdge σ) (b : SymEdge τ) (source : a.src = b.src) (ordinal : a.k = b.k)
+    (passed : a.passed = b.passed) (call : a.call.isSome = b.call.isSome)
+    (same : ∀ p, Passed.invariant p ∈ a.passed → (left p).isSome = (right p).isSome) :
+    let x := chainOf f left a
+    let y := chainOf f right b
+    x.2.1.map (fun t => (t.1, t.2.deps)) = y.2.1.map (fun t => (t.1, t.2.deps)) ∧
+      x.2.2.1.1 = y.2.2.1.1 ∧ x.2.2.2 = y.2.2.2 :=
+  SiteSteps.chainDependencies f left right a b source ordinal passed call same
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
