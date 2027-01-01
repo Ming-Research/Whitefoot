@@ -6,6 +6,7 @@
 
 use super::{assert_rewritten, rewritten};
 use crate::lowering::rewrite::complete::{all_reached, mark_calls};
+use crate::lowering::rewrite::{RewriteFailure, RewriteStop, validated_uses};
 use crate::{IrFunction, IrInstruction, IrOperation, IrProgram, IrSynthesis, OverlapLowering};
 
 const PROGRAM: &str = include_str!("../../../../../tests/programs/parallel/added_reads.wf");
@@ -398,7 +399,19 @@ fn a_mark_that_finds_no_call_is_refused() {
         .find(|function| !function.sequential_calls.is_empty())
         .expect("the chunk of `callee_records` holds the marked call")
         .clone();
+    // The chunk has its final numbering. Even a mark that was found in
+    // the source must stop emission if it now names a parameter.
+    let parameter = chunk.parameters()[0].0;
     let kept = chunk.sequential_calls.clone();
+    chunk.sequential_calls[0] = parameter;
+    let failure = validated_uses(&chunk)
+        .expect_err("a numbered parameter cannot select a sequential call");
+    let RewriteFailure::Stop(RewriteStop::Invalid { violation, .. }) = failure else {
+        panic!("unexpected failure: {failure:?}");
+    };
+    assert_eq!(violation.value, Some(parameter.0));
+    chunk.sequential_calls[0] = kept[0];
+    assert_eq!(validated_uses(&chunk), Ok(()));
     let path = chunk
         .sourced_calls()
         .into_iter()
