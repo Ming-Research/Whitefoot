@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.AtomTold
 public import Whitefoot.OperandAtLaunch
+public import Whitefoot.StatementTells
 
 /-!
 # A statement's accesses at the chosen launch (PAR-1, PAR-2)
@@ -178,6 +179,21 @@ theorem statement_retold {x : MemberCtx} {p : SPos} {s : Tree} (stmt : x.stmt? p
   obtain ⟨u', at_, same⟩ := retold_all (x.accumulates p s) _ u mem
   exact ⟨u', List.mem_append_left _ at_, same⟩
 
+/-- Away from a launch, the list also retains the initializer's write
+that a delivery performs. -/
+theorem tells_retold {c : SiteCode} {x : MemberCtx} {q : SourcePt} {s : Tree}
+    (stmt : x.stmt? q.pos = some s) (ordinary : c.launching? q = none)
+    (inside : (x.member.positions x.f).contains q.pos = true) :
+    Retold (x.plainAccesses q.pos s ++ x.delivers q.pos) (c.tells x q) := by
+  unfold SiteCode.tells
+  rw [ordinary]
+  simp only [inside, if_true]
+  intro u mem
+  rcases List.mem_append.mp mem with plain | delivery
+  · obtain ⟨v, found, same⟩ := statement_retold stmt u plain
+    exact ⟨v, List.mem_append_left _ found, same⟩
+  · exact ⟨u, List.mem_append_right _ delivery, rfl, rfl, id, rfl⟩
+
 /-! ## The cover -/
 
 section Launch
@@ -259,7 +275,8 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
       cases mine : x.inner.contains b with
       | false => rfl
       | true => exact (outside (by rw [is]; exact H.inner b mine)).elim
-    refine ⟨u', mem', external, writes ∘ kind, .inr ⟨_, _, place'.trans place, ?_, ?_⟩⟩
+    refine ⟨u', mem', external, writes ∘ kind,
+      .inr ⟨_, Place.binding (ReferenceSelection.owner f b) b, place'.trans place, ?_, ?_⟩⟩
     · refine whole_denotes (b := b) (v := fun _ => 0) (H.viewed _ mem') external (place'.trans place) rfl
         (H.visit _ mem' _ _ (place'.trans place) ?_ ?_)
       · intro _ _ no
@@ -284,7 +301,11 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
     unfold MemberCtx.access
     cases x.cellOf r with
     | none => exact writes
-    | some j => simp [MemberCtx.otherUse, writes, Use.writes]
+    | some j =>
+      change (MemberCtx.otherUse j use).writes = true
+      unfold MemberCtx.otherUse
+      rw [if_pos writes]
+      rfl
   cases told with
   | own is => exact (foreign is).elim
   | any u mem no out kind =>
@@ -337,10 +358,48 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
           simp [MemberCtx.name] at no
       · simp [Place.covers, Place.binding, under]
 
+/-- A completed statement row supplies the actual list of accesses, including
+consumptions. The store used to select each place can be later than the
+initial one. The access is compared at its original cell, leaving the
+physical access in the trace unchanged. -/
+theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {info : PosLookup}
+    {pi : PosInfo} {V : Held → Held} {g' : Root → Root} {acts : List Act} {ctl : Control Q} {out : Store}
+    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) g')
+    (stmt : x.stmt? q.pos = some pi.stmt) (ordinary : c.code.launching? q = none)
+    (inside : (x.member.positions x.f).contains q.pos = true)
+    (scope : pi.scope = scopeAt x.f q.pos)
+    (formed : StatementFormed x q.pos pi.fuel pi.stmt)
+    (more : StatementGiven Q (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d)) O V
+      x q.pos g.act now (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
+    (run : Runs (fun d => st.reached (IndependentOperand.home q g.act d)) V
+      (stmtRow mk x.prm x.src info q g.act x.f pi) n.store acts (.finish ctl) out)
+    (a : Act) (mem : a ∈ acts) (e : Access) (mode : e.writes = a.writes)
+    (original : n.standsFor e.place = a.place.renamed g') :
+    O a.place ∨ own (n.standsFor e.place).root ∨
+      ∃ u ∈ c.code.tells x q, u.Covers (launchDenotes (readingWith c env history values) m₀ f) i (n.asCell e) := by
+  have retold := tells_retold stmt ordinary inside
+  have all : ListsAll x q.pos true (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.stmt :=
+    .inr ⟨(pi.stmt.tokens.length + 1) * 128, fun _ h => List.mem_append_left _ h⟩
+  have tells := stmt_tells formed more all
+  rw [← scope] at tells
+  have follows := StmtTells.row (mk := mk) (info := info) (pt := q) (pi := pi) (f := x.f)
+    (s := n.store) tells formed.kind
+  rcases told_at_launch H retold (follows.all (Later.refl _) run a mem) with local_ | mine |
+    ⟨u, entry, external, writes, place⟩
+  · exact .inl local_
+  · exact .inr (.inl (by rw [original]; exact mine))
+  · refine .inr (.inr ⟨u, entry, external, fun w => writes (mode.symm.trans w), ?_⟩)
+    rcases place with no | ⟨p, z, named, denotes, covers⟩
+    · exact .inl no
+    · refine .inr (.inl ⟨p, z, named, denotes, ?_⟩)
+      change z.covers (n.standsFor e.place) = true
+      rwa [original]
+
 end Launch
 
 #print axioms Later.consume
 #print axioms statement_retold
 #print axioms told_at_launch
+#print axioms statement_at_launch
 
 end Kernel.RowRuns
