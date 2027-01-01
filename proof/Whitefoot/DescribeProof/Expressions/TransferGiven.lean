@@ -80,7 +80,7 @@ private theorem transfer_modes {σ : StateSetting} {prm : RowParams} {source : S
     · cases eq
   intro b hb
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hb
-  obtain ⟨names, modes⟩ := passed_modes passed
+  obtain ⟨names, modes, _⟩ := passed_modes passed
   have atName := congrArg (fun xs : List String => xs[i]?) names
   have atMode := congrArg (fun xs : List Bool => xs[i]?) modes
   simp only [List.getElem?_map, hi, Option.map_some] at atName atMode

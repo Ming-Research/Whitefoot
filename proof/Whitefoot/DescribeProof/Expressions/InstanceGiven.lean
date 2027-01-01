@@ -28,10 +28,11 @@ open Arguments CallPoints FormsProof
 parameter's mode is one. -/
 theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → args.map (·.1) = ps.map (·.1) ∧
-      hs.map (·.targets.isSome) = ps.map (·.2 != .owned)
+      hs.map (·.targets.isSome) = ps.map (·.2 != .owned) ∧
+      ∀ b ∈ args, ∃ mode, (b.1, mode) ∈ ps ∧ b.2.targets.isSome = (mode != .owned)
   | [], [], args, h => by
     cases h
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, fun _ mem => by cases mem⟩
   | [], _ :: _, args, h => by cases h
   | _ :: _, [], args, h => by cases h
   | (x, mode) :: ps, h :: hs, args, passed => by
@@ -40,13 +41,17 @@ theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {ar
     | error why => rw [rest] at passed; cases passed
     | ok tail =>
       rw [rest] at passed
-      obtain ⟨names, modes⟩ := passed_modes rest
+      obtain ⟨names, modes, each⟩ := passed_modes rest
       have both : args = (x, h) :: tail ∧ h.targets.isSome = (mode != .owned) := by
         cases mode <;> cases h <;> first
           | (cases passed; done)
           | (cases passed; exact ⟨rfl, rfl⟩)
       obtain ⟨rfl, kind⟩ := both
-      exact ⟨congrArg (x :: ·) names, by rw [List.map_cons, List.map_cons, kind, modes]⟩
+      refine ⟨congrArg (x :: ·) names, by rw [List.map_cons, List.map_cons, kind, modes], fun b mem => ?_⟩
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact ⟨mode, List.mem_cons_self, kind⟩
+      · obtain ⟨m, there, is⟩ := each b mem
+        exact ⟨m, List.mem_cons_of_mem _ there, is⟩
 
 /-- FN-4 compares modes position by position. The caller's names are
 needed only for looking up the types in its own declaration. -/
@@ -78,7 +83,7 @@ theorem passed_at {σ : StateSetting} {ps : List (Part σ)} {as : List (String �
         rw [StateProof.CallReads.lookup_of_mem once mem, Option.bind_some]
       _ = _ := modes
   intro hs size paired p h mem
-  have same := (passed_modes given).2.trans flags.symm
+  have same := (passed_modes given).2.1.trans flags.symm
   have enough : hs.length ≤ (ps.map (·.1)).length := by rw [List.length_map]; exact Nat.le_of_eq size
   rw [paired, List.map_snd_zip enough] at same
   obtain ⟨i, pair⟩ := List.mem_iff_getElem?.1 mem
