@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.ClauseReads.RootsLive
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.WaysKept.Arguments
 public import Whitefoot.OwnProofs.CreationTrail
+public import Whitefoot.OwnProofs.RowTyped
 public import Whitefoot.OwnProofs.SharesKept
 public import Whitefoot.OwnProofs.StartStep
 public import Whitefoot.ViewsProof.Arguments
@@ -105,6 +106,96 @@ theorem roots_with_frozen {C : Type} [Code C P] [DecidableEq Ty] {run : SeqRun C
   | state o => exact ordinary (.state o) lookup
   | constant x => exact ordinary (.constant x) lookup
   | word o => exact ordinary (.word o) lookup
+
+/-- A call uses one history for all its arguments. The source at each
+operand cut supplies the exact root type, including for the base of an
+empty range. Only the ordinary part of the map comes from the final stack. -/
+theorem call_selections {C : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    {H : List (ObjId × ObjKind × Ty)} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (real : d.R.RealizesOn on over) (past : ∀ u, d.R.StrictlyBefore d.m u → on u)
+    (trail : HandleTypes.Trail d.R d.m H)
+    (count : StrandCount.Count d.R (fun _ => 0) d.m (some H))
+    (rows : d.R.RowsKeepHandleTypesAt d.m) (plain : literalsWithoutHandles d.R.prog = true)
+    {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry bindings dests resume)
+    {fa : Nat} {cb : Body Ty} (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb) :
+    ∀ x t v, (x, t, BindMode.ref) ∈ cb.params → (x, v) ∈ bindings →
+      ∃ z, v.sel? = some z ∧ argSelection d.R.tc d.store
+        (HandleTypes.withFrozen (d.R.rootTy d.st.frames d.store) H) cb x t z = true := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, f, e, ws, _, _, point, last, callee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  have eq : f = fa := (Prod.mk.inj (Option.some.inj (point.symm.trans enter))).1
+  subst f
+  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, before, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
+  have kept : HandleTypes.Kept d.toRowRun := by
+    unfold HandleTypes.Kept
+    rw [d.toRowWhole.snapshot_eq]
+    exact rows _ _ _ _ _ _ _ _ _ _ _ d.running d.point d.toRowWhole.nodeAtNode d.toRowWhole.ran
+  have quiet : evWrites d.widths d.context (d.captures d.node.evs.dropLast).input d.snapshot
+      (RowEvent.accesses d.events) d.node.evs.dropLast.length (d.captures d.node.evs.dropLast).accesses e = [] := by
+    cases e <;> first | rfl | cases callee
+  let base := d.R.rootTy d.st.frames d.store
+  let T := HandleTypes.withFrozen base H
+  have history : ∀ o t, (o, ObjKind.frozen, t) ∈ H → T (.frozen o) = some t :=
+    fun o t => (trail.frozen_type real base o t past).mpr
+  intro x t v param mem
+  obtain ⟨n, atParam⟩ := List.mem_iff_getElem?.mp param
+  obtain ⟨v', mem', i, p, rfl, actual, declared, arg, _⟩ := call.atParam bind atParam
+  have same := Option.some.inj ((bind.lookup mem').symm.trans (bind.lookup mem))
+  subst v'
+  obtain ⟨now, z, snapshot, source, placed⟩ := d.toRowWhole.referenceSource last callee body actual atParam
+  have eval := call.evaluation (d := d) last callee cut i snapshot
+    (rt := d.typesIn now (d.captures d.node.evs.dropLast) p) fun _ => d.toRowRun.typesIn_of
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  have sel := ((call.origin actual declared arg).replay (d := d) cut eval law source arg).1
+  refine ⟨z, sel, ?_⟩
+  cases side : z.storage.root.isFrozen with
+  | false =>
+    obtain ⟨z', sel', checked, _⟩ :=
+      call.argumentPlaced (d := d) last callee body cut good shared facts actual atParam declared arg
+    have equal : z' = z := Option.some.inj (sel'.symm.trans sel)
+    subst z'
+    have agree : T z.storage.root = base z.storage.root := by
+      cases hr : z.storage.root <;> first | rfl | simp [hr, Root.isFrozen] at side
+    unfold argSelection
+    rw [RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree]
+    simpa only [argPlaced, side, Bool.false_or] using checked
+  | true =>
+    have typed := count.typed H rfl
+    have sound := HandleTypes.argument_sound (d := d) (callBeginsNothing (d := d) last callee)
+      plain count.registry typed (fun o u w a b => trail.once real o u w a b past) kept
+      (StructuralRow.split_last last) cut quiet eval.first
+    obtain ⟨located, _⟩ := HandleTypes.argument_frozen (d := d) typed sound history placed side eval.last
+    cases writes : cb.writesParam x with
+    | false => simp [argSelection, writes, located]
+    | true =>
+      refine Bool.or_eq_true_iff.mpr (.inl ?_)
+      cases z with
+      | elems b es => rwa [selectionPlaced_elems] at located
+      | one q =>
+        rcases selectionPlaced_one.mp located with addr | ⟨_, _⟩
+        · simp [RowEdit.selectionTyped, addr]
+        -- Only the descriptor alternative remains. The current row comparison
+        -- lists a place for every write through a single reference.
+        obtain ⟨r, member, hit⟩ := List.any_eq_true.mp writes
+        obtain ⟨name, cat⟩ := Bool.and_eq_true_iff.mp hit
+        have name : r.path.param = x := beq_iff_eq.mp name
+        have physical : q.below r.path.below ∈ heldRowPlaces r.path (some v) := by
+          cases v with
+          | ref a ks =>
+            cases sel
+            rw [heldRowPlaces_ref]
+            exact List.mem_singleton_self _
+          | _ => cases sel
+        have outside := d.calleeWriteUnfrozen last callee body member (beq_iff_eq.mp cat)
+          (i := i) (p := p) (v := v) ⟨⟨t, by rw [name]; exact atParam, declared⟩, actual, arg⟩ physical
+        exact absurd side (by change q.root.isFrozen = false at outside; exact Bool.eq_false_iff.mp outside)
 
 open Classical in
 /-- A type of the setting for each root chapter 7 types. -/
