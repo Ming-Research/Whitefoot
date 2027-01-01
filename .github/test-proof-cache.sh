@@ -182,6 +182,34 @@ section
 local instance rowHash {α : Type} : Hashable (Row α) := ⟨fun _ => 5⟩
 theorem rowHash_changed : hash (show Row Nat from [1]) = 5 := rfl
 end
+-- An output of a class may lie in another universe. Lean leaves that open too.
+section
+local instance elementUniverse : ForIn Id (List Nat) Type := ⟨fun _ b _ => b⟩
+theorem elementUniverse_changed : (Id.run do
+    let mut s := 0
+    for _ in ([1, 2, 3] : List Nat) do s := s + 1
+    return s) = 0 := rfl
+end
+section
+local instance sortUniverse : CoeSort Bool Type := ⟨fun _ => Unit⟩
+theorem sortUniverse_changed : ((_ : (false : Bool)) → False) → False := fun h => h ()
+end
+-- The library has no lift between these two monads, and lifts Option, or finds a
+-- state, past the first. One new lift into the second leads the search around it.
+section
+local instance detour : MonadLift (StateT Bool Option) (StateT Nat Option) := ⟨fun _ _ => none⟩
+theorem detour_changed : (liftM (some 1 : Option Nat) : StateT Nat Option Nat).run 0 = none := rfl
+end
+section
+local instance detourState : MonadLift (StateT Nat (Except String)) (ExceptT String (StateM Nat)) :=
+  ⟨fun x s => match x 7 with | .ok (a, _) => (.ok a, s) | .error e => (.error e, s)⟩
+theorem detourState_changed : ((get : ExceptT String (StateM Nat) Nat).run.run 1).1 = .ok 7 := rfl
+end
+section
+local instance detourFunctor : MonadFunctor (StateT Bool Option) (StateT Nat Option) := ⟨fun _ _ _ => none⟩
+theorem detourFunctor_changed :
+    (monadMap (m := Option) (fun x => x) (pure 1 : StateT Nat Option Nat)).run 0 = none := rfl
+end
 end Hidden
 -- The library makes these from one instance for each component, and has none for
 -- the second component, so they replace nothing.
@@ -193,9 +221,13 @@ structure Tree (α : Type) where
 instance pairDefault : Inhabited (Nat × Q) := ⟨(0, ⟨0⟩)⟩
 instance pairHash : Hashable (Nat × Q) := ⟨fun p => hash (p.1 + p.2.n)⟩
 instance pairText {α : Type} [ToString α] : ToString (Nat × Tree α) := ⟨fun p => toString p.2.item⟩
+-- The library lifts nothing else through Option into this monad.
+instance liftNew : MonadLift Option (ReaderT Q (StateT Nat (Except String))) :=
+  ⟨fun | some a => pure a | none => throw "none"⟩
 end Lacking
 LEAN
-replaced=(otherMember otherElement otherState otherReader liftTwo liftAny functorTwo anyProp rowHash)
+replaced=(otherMember otherElement otherState otherReader liftTwo liftAny functorTwo anyProp rowHash
+    elementUniverse sortUniverse detour detourState detourFunctor)
 {
     echo 'import Whitefoot'
     echo 'def ordinary := (1 : Nat)'
@@ -208,7 +240,7 @@ cat result
 for name in "${replaced[@]}"; do
     grep -qF "prohibited Whitefoot Hidden.$name " result || { echo "not rejected: Hidden.$name"; failed=1; }
 done
-for name in pairDefault pairHash pairText; do
+for name in pairDefault pairHash pairText liftNew; do
     if grep -qF "prohibited Whitefoot Lacking.$name " result; then echo "rejected, but replaces nothing: Lacking.$name"; failed=1; fi
 done
 exit "$failed"
