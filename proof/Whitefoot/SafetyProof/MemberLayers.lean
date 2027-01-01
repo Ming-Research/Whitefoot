@@ -495,6 +495,79 @@ theorem bodyOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (
           ((entryTable read sites listed x rest).2 d dep).2⟩
     · exact deps x later
 
+private theorem distinctDestination {σ : StateSetting} (xs : List (EdgeChain σ))
+    (x : EdgeChain σ) (mem : x ∈ xs) :
+    ∃ y ∈ EdgeLayout.distinctChains xs, y ∈ xs ∧ y.1.dst = x.1.dst := by
+  let key := fun c : EdgeChain σ => (c.1.dst, c.2.2.1.1)
+  cases found : xs.find? (fun c => key c == key x) with
+  | none => exact absurd (List.find?_eq_none.mp found x mem) (by simp)
+  | some y =>
+    have hit := List.find?_some found
+    have same : key y = key x := eq_of_beq hit
+    refine ⟨y, ?_, List.mem_of_find?_eq_some found, congrArg Prod.fst same⟩
+    exact List.mem_filterMap.mpr ⟨key x,
+      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨x, mem, rfl⟩), found⟩
+
+private theorem joinPresent {σ : StateSetting} (prm : RowParams) (src : Source) (fn : SourceFn)
+    (chains : List (EdgeChain σ)) (q : SourcePt) (x : EdgeChain σ)
+    (mem : x ∈ chains) (dst : x.1.dst = q) (plain : x.2.2.2 = none) :
+    ∃ r, joinedOf prm src fn chains q = some r := by
+  have hit : x ∈ chains.filter (fun (e, _, _, hdr) => e.dst == q && hdr.isNone) := by
+    refine List.mem_filter.mpr ⟨mem, ?_⟩
+    change (x.1.dst == q && x.2.2.2.isNone) = true
+    simp [dst, plain]
+  unfold joinedOf
+  dsimp only
+  generalize chains.filter (fun (e, _, _, hdr) => e.dst == q && hdr.isNone) = ins at hit ⊢
+  cases ins with
+  | nil => cases hit
+  | cons a tail =>
+    cases tail with
+    | nil => exact ⟨_, rfl⟩
+    | cons b rest =>
+      have fork : ∃ p, forkOf prm src fn ((a :: b :: rest).map fun (e, _, _, _) => e.src) = some p := by
+        unfold forkOf
+        dsimp only
+        split <;> exact ⟨_, rfl⟩
+      obtain ⟨p, eq⟩ := fork
+      simp only [eq]
+      exact ⟨_, rfl⟩
+
+/-- A live destination without a header survives predecessor deduplication. -/
+theorem liveJoin {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) (later : e.dst ≠ entryOf fn)
+    (plain : ∀ other ∈ liveEdges prm sp src fn, other.dst = e.dst → headerOf other.passed = none) :
+    SPt.of e.dst ∈ (fnJoined prm sp src fn).map (·.1.1) := by
+  let walk := chainOf fn (sp.localInvariant fn)
+  have clear : ∀ a ∈ liveEdges prm sp src fn, a.dst = e.dst → (walk a).2.2.2 = none := by
+    intro a mem same
+    have h := (chain_facts fn (sp.localInvariant fn) a).2.2.1
+    rw [plain a mem same] at h
+    exact Option.map_eq_none_iff.mp h
+  have target : e.dst ∈ joinTargets (entryOf fn) (fnChains prm sp src fn) := by
+    refine List.mem_eraseDups.mpr (List.mem_filterMap.mpr
+      ⟨walk e, List.mem_map.mpr ⟨e, live, rfl⟩, ?_⟩)
+    change (if (walk e).2.2.2.isNone && (walk e).1.dst != entryOf fn then some (walk e).1.dst else none) =
+      some e.dst
+    have edge : (walk e).1 = e := chainOf_edge _ _ _
+    simp [edge, clear e live rfl, later]
+  let finish := EdgeLayout.finish (fnReads prm sp src fn)
+  have seen : finish (walk e) ∈ (fnChains prm sp src fn).map finish :=
+    List.mem_map.mpr ⟨walk e, List.mem_map.mpr ⟨e, live, rfl⟩, rfl⟩
+  obtain ⟨y, distinct, inList, same⟩ := distinctDestination _ _ seen
+  obtain ⟨a, mem, rfl⟩ := List.mem_map.mp inList
+  obtain ⟨other, used, rfl⟩ := List.mem_map.mp mem
+  change (chainOf fn (sp.localInvariant fn) other).1.dst =
+    (chainOf fn (sp.localInvariant fn) e).1.dst at same
+  rw [chainOf_edge, chainOf_edge] at same
+  obtain ⟨r, found⟩ := joinPresent prm src fn (fnDistinct prm sp src fn) e.dst _ distinct
+    (by change (chainOf fn (sp.localInvariant fn) other).1.dst = _; rw [chainOf_edge, same])
+    (clear other used same)
+  exact List.mem_map.mpr ⟨r, List.mem_filterMap.mpr ⟨e.dst, target, found⟩,
+    joined_key prm src fn _ found⟩
+
+#print axioms liveJoin
+
 #print axioms bodyOrder
 
 #print axioms entryTable
