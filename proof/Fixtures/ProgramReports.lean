@@ -44,4 +44,23 @@ def entryless (divisor : String) :=
 #guard shape (entryless "2_u64") == (Result.noEntry, false, true, [])
 #guard ((shape (entryless "0_u64")).1, (shape (entryless "0_u64")).2.2.2.map (·.1)) == (Result.refused, ["states"])
 
+private def scaled (hi : Nat) (proof : Bool) : SourceProgram :=
+  let src := "fn probe(x: u64, y: u64) -> result: unit pure contract {\n  requires x <= 100_u64;\n  requires y <= 100_u64;\n  requires x <= y;\n} {\n  for (i in 3_u64.." ++ toString hi ++ "_u64) {\n    let scaled_x = i * x;\n    let scaled_y = i * y;\n    invariant scaled: scaled_x <= scaled_y" ++
+    (if proof then " {\n      use i times (x <= y);\n    }" else ";") ++
+    "\n  }\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+  bundle src
+
+private def productReport (hi : Nat) (steps : Bool) :=
+  let p := scaled hi steps
+  let (result, _, failed) := report (inputs p none 64) p
+  let first := failed.head?.bind fun f => f.found.head?
+  (result, first.map fun f => (f.rules, f.what == "redundant certificate"))
+
+-- The singleton gives the multiplier a known value. A second possible
+-- value makes the same certificate necessary.
+#guard productReport 4 true == (Result.refused, some (["PRF-1"], true))
+#guard productReport 4 false == (Result.accepted, none)
+#guard productReport 5 true == (Result.accepted, none)
+#guard productReport 5 false == (Result.refused, some (["REL-6"], false))
+
 end ProgramReader.Reports

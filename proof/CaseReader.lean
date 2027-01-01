@@ -162,7 +162,7 @@ def judge (c : Conformance.Case) (path : System.FilePath) (entry : Option Module
     let (found, ms) ← timed check.failures
     if ms > 500 then say s!"  {check.name}: {ms} ms"
     if !found.isEmpty then
-      failed := failed ++ [{ name := check.name, found }]
+      failed := failed ++ [{ name := check.name, found := found.map (explainCertificate given) }]
       -- What follows reads the records, or a reading that is not whole.
       if check.name == syntaxCheck || (check.name == readingCheck && !(r.unread.isEmpty && r.absent.isEmpty)) then break
   let shown := reported r failed

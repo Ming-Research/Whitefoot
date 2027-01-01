@@ -92,14 +92,20 @@ def localBase (made : HeldProducts) (b : Built) (I : ChapterInput)
     let t ← typeOf I.chapterSetting.toRelSetting (ctx.rootTy .localInvariant []) v
     ranges.findSome? fun h => h.instanceOf st t binder c v args
 
+/-- Keep the first certificate failure distinct from an unproved target. -/
+structure LocalResult where
+  passed : Bool
+  failure : Option PrfRejection := none
+  stepsPassed : Bool := false
+
 /-- Resolve the certificate's source offset before looking up any saved
 facts. Also check that the target and uses are the ones at that point. -/
-def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput)
-    (st : State I.chapterSetting) (ob : Obligation) : Bool :=
+def judgeWithProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput)
+    (st : State I.chapterSetting) (ob : Obligation) : LocalResult :=
   match ob with
   | .holds .localInvariant offset target (some steps) =>
     let sp := stateParams b o prm I
-    let checks := b.source.fns.flatMap fun f => (statementsOf f).filterMap fun (pos,_) => do
+    let checks : List LocalResult := b.source.fns.flatMap fun f => (statementsOf f).filterMap fun (pos,_) => do
       let inv ← sp.localInvariant f pos
       guard (inv.proofOffset == offset)
       let uses ← inv.certificate
@@ -128,15 +134,19 @@ def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams)
         | _ => false
       let form := fun us => (judge.form us).map fun ss => ss.filter fun s => !inactive s
       return match judgeProofSteps { judge with form } (cfg.basis bound target) steps with
-      | .ok rels => ObligationProblem.derives bound (.entails rels target)
-      | .error _ => false
-    !checks.isEmpty && checks.all id
-  | _ => ObligationProblem.derives st ob
+      | .ok rels => { passed := ObligationProblem.derives bound (.entails rels target), stepsPassed := true }
+      | .error e => { passed := false, failure := some e }
+    (checks.find? (!·.passed)).getD { passed := !checks.isEmpty }
+  | _ => { passed := ObligationProblem.derives st ob }
+
+def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput)
+    (st : State I.chapterSetting) (ob : Obligation) : Bool :=
+  (judgeWithProducts made b o prm I st ob).passed
 
 /-- Walk the same transfers as statesOf, carrying the products alongside.
 Earlier proved invariants can establish the domain of later products. -/
-def localDerives (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
-    State I.chapterSetting → Obligation → Bool :=
+def localResult (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
+    State I.chapterSetting → Obligation → LocalResult :=
   let sp := stateParams b o prm I
   let c := srcCode prm sp b.source
   let products := Thunk.mk fun _ => Id.run do
@@ -157,9 +167,16 @@ def localDerives (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     match ob with
     | .holds .localInvariant offset _ (some steps) =>
       if steps.any (fun | .scaled .. => true | _ => false) then
-        (products.get.lookup (offset, productHistory st)).any fun made => withProducts made b o prm I st ob
-      else withProducts [] b o prm I st ob
-    | _ => ObligationProblem.derives st ob
+        match products.get.lookup (offset, productHistory st) with
+        | some made => judgeWithProducts made b o prm I st ob
+        | none => { passed := false }
+      else judgeWithProducts [] b o prm I st ob
+    | _ => { passed := ObligationProblem.derives st ob }
+
+def localDerives (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
+    State I.chapterSetting → Obligation → Bool :=
+  let judge := localResult b o prm I
+  fun st ob => (judge st ob).passed
 
 /-- A missing interpretation of an unconditional type range at a
 certificate leaves the program outside the reader's domain. -/

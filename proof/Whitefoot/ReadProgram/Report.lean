@@ -206,12 +206,31 @@ def Finding.rule (f : Finding) : String :=
   | some _ => "outside the model"
   | none => if f.rules.isEmpty then "none named" else "/".intercalate f.rules
 
+/-- Only a failed local certificate needs the detailed judgment. Replay it
+with the same entering state and products to distinguish the failing step
+from a target that remains unproved after all steps pass. -/
+def explainCertificate (r : Parallel) (f : Finding) : Finding := Id.run do
+  unless f.rules == ["PRF-1", "REL-6"] do return f
+  let .point q := f.spot | return f
+  let prm := r.code.base.params
+  let c := srcCode prm r.params r.code.base.source
+  let .invariant p acts inv _ := SymCode.into c q | return f
+  let some st := stateAt c r.derive p | return f
+  let ob := Obligation.holds .localInvariant inv.proofOffset (.rel inv.rel) inv.certificate
+  let result := localResult r.built r.outer prm r.input (st.applyAll acts) ob
+  if result.passed then return f
+  match result.failure with
+  | some e => return { f with rules := [e.rule], what := if e.deletesSteps then "redundant certificate" else f.what }
+  | none => return if result.stepsPassed then { f with rules := ["REL-6"] } else f
+
 /-- The whole report of a program, each check evaluated once. -/
 def report (g : Given) (p : SourceProgram) : Result × Reading × List Failed :=
   let read := readParallel g p
   let r := readingReport g p read
-  let failed := ((readOnce g p read).map fun c => ({ name := c.name, found := c.failures () } : Failed)).filter
-    (!·.found.isEmpty)
+  let given := readingOf g p read
+  let failed := ((readOnce g p read).map fun c =>
+    let found := (c.failures ()).map (explainCertificate given)
+    ({ name := c.name, found } : Failed)).filter (!·.found.isEmpty)
   (resultOf r failed, r, reported r failed)
 
 end Kernel.ReadProgram
