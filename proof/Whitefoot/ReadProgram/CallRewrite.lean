@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadProgram.CallIdentity
+public import Whitefoot.ReadProgram.CallRecords
 public import Whitefoot.DescribeProof.Forms.Params
 
 /-! # The first callee token through rewriting -/
@@ -200,5 +200,60 @@ theorem rewrite_call_start {ks : List Tree} {e : Setting} {a : Around} {fuel : N
       cases called : e.called c with
       | some j => exact replaced_start _ _ _ head
       | none => simp [called, Setting.report] at quiet
+
+private theorem kid_token {n k : Tree} {a : Tok} (kid : k ∈ n.kids)
+    (mem : a ∈ k.tokens) : a ∈ n.tokens := by
+  cases n with
+  | leaf => cases kid
+  | node => exact DeliveryProof.mem_tokensList.mpr ⟨k, kid, mem⟩
+
+private theorem declaration_bound {src : SourceProgram} {f : Modules.FileId}
+    {d : Modules.DeclView} {root : Tree} {a : Tok}
+    (decl : declarationNode (ReadRecords.treesOf src .source) f d = some root)
+    (mem : a ∈ root.tokens) : ∃ r ∈ src.records, a.start < r.2.2.length := by
+  unfold declarationNode at decl
+  obtain ⟨tree, hit, picked⟩ := Option.bind_eq_some_iff.mp decl
+  obtain ⟨item, hi, hn⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some picked)
+  have token := kid_token hi (kid_token hn mem)
+  obtain ⟨⟨file, kind, bs⟩, record, eq⟩ :=
+    List.mem_filterMap.mp (ReadRecords.mem_of_lookup hit)
+  refine ⟨_, record, ?_⟩
+  dsimp only at eq
+  split at eq
+  · obtain ⟨t, built, same⟩ := Option.map_eq_some_iff.mp eq
+    cases same
+    unfold ReadRecords.treeOf at built
+    split at built
+    · rename_i _ _ run
+      cases built
+      exact Declarations.token_bound run token
+    · cases built
+  · cases eq
+
+/-- The numbered token in the parsed declaration decodes to the original
+call site. Neither a byte bound nor a decoding equation is an input. -/
+theorem RecordBody.ReturnTree.numbered_site {g : Given} {src : SourceProgram}
+    {r : RecordBody} {stmt : Modules.StmtW} {w : ReadRecords.Where} {n e : Tree}
+    {ck : List Tree} {c : Modules.CallW} {entry : OuterCall} {a b t : Tok}
+    {u : Piece} {d : Tree} {i : Nat}
+    (tree : r.ReturnTree src stmt w n e)
+    (child : ReadRecords.child? e "call" = some (.node "call" ck))
+    (span : c.site = ReadRecords.nodeSpan w.file (.node "call" ck))
+    (mem : entry ∈ (outerOf (builtOf g src)).calls)
+    (caller : entry.caller = (builtOf g src).parts.name r.caller.inst)
+    (token : CalleeAt (.node "call" ck) a)
+    (unit : (u, some d) ∈ (builtOf g src).units)
+    (out : u.out.toks[i]? = some b) (start : b.start = a.start)
+    (parsed : d.tokens[i]? = some t) (key : entry.offset = t.start) :
+    c.site = entry.site := by
+  apply tree.linked_site child span mem caller token
+  obtain ⟨_, _, _, root, decl, good, _, below⟩ := tree
+  have sub := good.subtree (ReadRecords.child_desc below (List.mem_of_find?_eq_some child))
+  unfold Tree.subtrees at sub
+  obtain ⟨file, record, bound⟩ := declaration_bound decl (subtree_token sub token.token)
+  obtain ⟨v, index, decode⟩ := built_token_at unit out
+  cases Option.some.inj (index.symm.trans parsed)
+  rw [key, ← start]
+  exact decode file record (by rw [start]; exact bound)
 
 end Kernel.ReadProgram

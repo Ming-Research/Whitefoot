@@ -61,6 +61,45 @@ theorem piece_token {src : SourceProgram} {us : List Piece} {k : Nat}
     · cases built
   · cases built
 
+/-- The forward direction keeps the ordinal, including for several
+words emitted at one source position. -/
+theorem built_token_at {g : Given} {src : SourceProgram} {u : Piece} {d : Tree}
+    {i : Nat} {a : Tok} (unit : (u, some d) ∈ (builtOf g src).units)
+    (hit : u.out.toks[i]? = some a) :
+    ∃ t, d.tokens[i]? = some t ∧ ∀ r ∈ src.records, a.start < r.2.2.length →
+      ((builtOf g src).spread.back t.start t.start).2.1 = a.start := by
+  let us := unitsOf (partsOf g src)
+  let s := spreadOf src us
+  change (u, some d) ∈ builtUnits s us at unit
+  obtain ⟨⟨k, p⟩, atK, pair⟩ := List.mem_map.mp unit
+  change (p, p.tree s k) = (u, some d) at pair
+  obtain ⟨same, tree⟩ := Prod.mk.inj pair
+  subst p
+  have bound := (fold_bound (fun x : Piece => x.out.toks.length) us 0).2 u
+    (List.mem_of_getElem? (L3.indexed_iff.mp atK))
+  obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp hit
+  have index : (Modules.indexed u.out.toks)[i]? = some (i, a) := by
+    unfold Modules.indexed
+    exact List.getElem?_eq_some_iff.mpr ⟨by simpa using lt, by
+      rw [List.getElem_zip, List.getElem_range, eq]⟩
+  refine ⟨s.tok k i a, ?_, ?_⟩
+  · unfold Piece.tree at tree
+    split at tree
+    · rename_i known got
+      split at tree
+      · cases tree
+        rw [((recognitionExact _ _).1 known d got).2, List.getElem?_map, index]
+        rfl
+      · cases tree
+    · cases tree
+  intro r mem le
+  have width := (fold_bound (fun x : Modules.FileId × RecordKind × Bytes => x.2.2.length)
+    src.records 0).2 r mem
+  have small : i < s.grain := Nat.lt_succ_of_le (Nat.le_trans (Nat.le_of_lt lt) bound)
+  have inside : a.start < s.stride := Nat.lt_succ_of_le (Nat.le_trans (Nat.le_of_lt le) width)
+  exact congrArg (fun p : Nat × Nat × Nat => p.2.1)
+    (Spread.back_span (k := k) (a := a) (z := a) small small inside)
+
 /-- Decode a span using the record size and the actual token ordinals of
 the derived declaration. No bound on the rewritten byte offsets is needed. -/
 theorem piece_span {src : SourceProgram} {us : List Piece} {k : Nat}

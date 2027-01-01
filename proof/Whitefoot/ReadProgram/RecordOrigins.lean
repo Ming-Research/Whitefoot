@@ -72,6 +72,22 @@ theorem starts {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
   rw [same, ← flat]
   exact ord.2
 
+/-- Even a segmented source record uses absolute byte positions.
+A token occupies at least one byte of the segment it came from. -/
+theorem token_bound {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
+    (derived : judgeRecord kind bs = .derived tree toks) {t : Tok} (mem : t ∈ tree.tokens) :
+    t.start < bs.length := by
+  obtain ⟨all, flat, der⟩ := RenderInv.judgeRecord_derived derived
+  rw [((recognitionExact kind.start toks).1 (RenderInv.start_isSome kind) tree der).2, ← flat] at mem
+  obtain ⟨r, hr, ht⟩ := List.mem_flatMap.mp mem
+  have ok := all r hr
+  obtain ⟨p, _, rfl⟩ := List.mem_map.mp hr
+  have formed := (RenderInv.judgeSegment_pass (kind := kind) (pos := p.1)
+    (bs := (bs.drop p.1).take (p.2 - p.1)) ok).1
+  obtain ⟨lower, pos, upper, _⟩ := (lexLossless _ _ _ formed).1 t ht
+  rw [List.length_take, List.length_drop] at upper
+  omega
+
 theorem flat (xs : List Tree) : Tree.tokensList xs = xs.flatMap Tree.tokens := by
   induction xs <;> simp_all [Tree.tokensList]
 
