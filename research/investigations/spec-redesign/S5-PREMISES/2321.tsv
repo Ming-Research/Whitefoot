@@ -1,0 +1,440 @@
+id	scope	status	owner	statement	source	use
+O001	ordered	expand	893	CallContinuationCovered	B/StateStatements.lean:231	StateProof/Call:270 / StateProof/Call:269 O003
+O002	ordered	open	1991	CallPlacesLed	B/EntryReturnStatements.lean:340	DescribeProof/Returns/Statements:267,DescribeProof/Returns/Statements:289,DescribeProof/Entries:314,DescribeProof/EntryArguments:405 / registration
+O003	ordered	expand	893	CallReadMapAgrees	B/StateStatements.lean:803	StateProof/Call:270,StateProof/CallReads:1945,StateProof/CallReads:1955 / StateProof/CallReads:1955 tableReads
+O004	ordered	expand	1991	CallWritesApart	B/EntryReturnStatements.lean:309	DescribeProof/Returns/Statements:268,DescribeProof/Entries:312,DescribeProof/EntryArguments:404,DescribeProof/CallWriteApart:281 / DescribeProof/CallWriteApart:280 O045 O074 O005
+O005	ordered	open	1991	CallWritesApartAfter	B/EntryReturnStatements.lean:307	DescribeProof/CallWriteApart:281 / registration
+O006	ordered	open	1991	CalleesGuarantee	B/EntryReturnStatements.lean:805	DescribeProof/Entries:292 / registration
+O007	ordered	open	2305	ChapterEqualValues	B/ChapterSettingLaws.lean:128	ChapterSettingLaws:148 / registration
+O008	ordered	open	2084	ChapterMeasureFactsNames	B/ChapterSettingLaws.lean:65	ChapterSettingLaws:143 / registration
+O009	ordered	open	2084	ChapterMeasureFactsStable	B/ChapterSettingLaws.lean:70	ChapterSettingLaws:144 / registration
+O010	ordered	open	2084	ChapterMeasureInside	B/ChapterSettingLaws.lean:94	ChapterSettingLaws:146 / registration
+O011	ordered	open	2084	ChapterMeasurePresent	B/ChapterSettingLaws.lean:122	ChapterSettingLaws:148 / registration
+O012	ordered	open	2084	ChapterPartPresent	B/ChapterSettingLaws.lean:105	ChapterSettingLaws:147 / registration
+O013	ordered	open	2084	ChapterPartReplaced	B/ChapterSettingLaws.lean:88	ChapterSettingLaws:145 / registration
+O014	ordered	open	2084	ChapterParts	B/ChapterSettingLaws.lean:80	ChapterSettingLaws:144 / registration
+O015	ordered	open	2084	ChapterProjectionRowSlots	B/ChapterSettingLaws.lean:99	ChapterSettingLaws:146 / registration
+O016	ordered	open	2084	ChapterRanges	B/ChapterSettingLaws.lean:75	ChapterSettingLaws:144 / registration
+O017	ordered	open	2085	ChapterRowCmp	B/ChapterSettingLaws.lean:34	ChapterSettingLaws:141 / registration
+O018	ordered	open	2085	ChapterRowCommutes	B/ChapterSettingLaws.lean:30	ChapterSettingLaws:141 / registration
+O019	ordered	open	2085	ChapterRowFacts	B/ChapterSettingLaws.lean:22	ChapterSettingLaws:141 / registration
+O020	ordered	open	2085	ChapterRowFactsNames	B/ChapterSettingLaws.lean:53	ChapterSettingLaws:142 / registration
+O021	ordered	open	2085	ChapterRowFactsStable	B/ChapterSettingLaws.lean:58	ChapterSettingLaws:143 / registration
+O022	ordered	open	2085	ChapterRowQuery	B/ChapterSettingLaws.lean:47	ChapterSettingLaws:142 / registration
+O023	ordered	open	2085	ChapterRowTruth	B/ChapterSettingLaws.lean:41	ChapterSettingLaws:142 / registration
+O024	ordered	open	2084	ChapterSlotInside	B/ChapterSettingLaws.lean:116	ChapterSettingLaws:147 / registration
+O025	ordered	open	2084	ChapterSlotsTyped	B/ChapterSettingLaws.lean:110	ChapterSettingLaws:147 / registration
+O026	ordered	expand	2328	ChapterTwelveRaceFree	B/Concurrency.lean:2049	SafetyProof/Composition:23,SafetyProof/Contexts:48,ConcurrencyProof/RaceFree:123,ConcurrencyProof/Observables:27 / ConcurrencyProof/RaceFree:123 O046 O047
+O027	ordered	expand	1996	ClauseReadsAvailable	B/DescribeStatements/ClauseReads.lean:117	DescribeStatements/Entries:64,DescribeStatements/Composition:18,EntryReturnStatements:221,DescribeProof/Rows:69 / DescribeProof/Rows:65 O092 O055 O133 O077 O084 O098 O099
+O028	ordered	open	1991	ClosedStatesHold	B/EntryReturnStatements.lean:601	EntryReturnStatements:736,EntryReturnStatements:806,EntryReturnStatements:852,DescribeProof/Entries:311 / registration
+O029	deferred	expand	814	ConsumedNotReused	B/OwnStatements.lean:274	SecondCaseStatements:133,OwnProofs/Consequences:483 / OwnProofs/Consequences:483 O045
+O030	ordered	open	2259	DescribeProof.EntriesForm	B/DescribeProof/Expressions/Borrows.lean:199	DescribeProof/Expressions/Calls:98,DescribeProof/Expressions/Handles:225,DescribeProof/Expressions/GuardPositions:401,DescribeProof/Expressions/WaitingHandles:117 / registration
+O031	ordered	open	2259	DescribeProof.PlacesStep	B/DescribeProof/Expressions/Operands.lean:153	DescribeProof/Expressions/Calls:98,DescribeProof/Expressions/Handles:225,DescribeProof/Expressions/GuardPositions:401,DescribeProof/Expressions/WaitingHandles:117 / registration
+O032	ordered	expand	2259	DescribeProof.ReferencesForm	B/DescribeProof/Expressions/Borrows.lean:177	DescribeProof/Expressions/Calls:98,DescribeProof/Expressions/Formation:331,DescribeProof/Expressions/Handles:225,DescribeProof/Expressions/GuardPositions:401 / DescribeProof/Expressions/Formation:326 FormationInputs
+O033	ordered	open	2318	DescribeProof.Returns.LengthsFollowed	B/DescribeProof/Returns/Statements.lean:277	DescribeProof/Returns/Statements:290,DescribeProof/Entries:315,DescribeProof/EntryArguments:406 / registration
+O034	ordered	open	2318	DescribeProof.Returns.ShownPartsAlike	B/DescribeProof/Returns/Statements.lean:275	DescribeProof/Returns/Statements:290,DescribeProof/Entries:315,DescribeProof/EntryArguments:406 / registration
+O035	ordered	open	2318	DescribeProof.Returns.SuppliedCallsKept	B/DescribeProof/Returns/Statements.lean:271	DescribeProof/Returns/Statements:290,DescribeProof/Entries:314,DescribeProof/EntryArguments:405 / registration
+O036	ordered	open	2274	DescribeProof.Returns.SuppliedTableTransfer	B/DescribeProof/Returns/Statements.lean:68	DescribeProof/Returns/Body:118,DescribeProof/Entries:314,DescribeProof/EntryArguments:405 / registration
+O037	ordered	open	2318	DescribeProof.Returns.WrittenPartsResolve	B/DescribeProof/Returns/Statements.lean:273	DescribeProof/Returns/Statements:290,DescribeProof/Entries:315,DescribeProof/EntryArguments:406 / registration
+O038	ordered	expand	893	EdgeActsCovered	B/StateStatements.lean:760	StateProof/Edges:2139,StateProof/Values:35 / StateProof/Edges:2139 transfersExtend valuesForCovered
+O039	ordered	expand	1991	EntriesAndReturns	B/DescribeStatements/Entries.lean:63	DescribeStatements/Composition:19,DescribeProof/EntryArguments:409 / DescribeProof/Entries:309 O133 O077 O098 O099 O028 O004 O045 O074 O002 O033-O037 O089 O052
+O040	ordered	expand	893	EntryCovered	B/StateStatements.lean:88	StateStatements.StepStaysCovered / StateProof/Entry:2019 transfersExtend readMapMeans valuesForCovered
+O041	ordered	expand	1996	ExpressionsTakeActs	B/RowActsStatements/Evaluation.lean:259	DescribeProof/Rows:24,DescribeProof/ObjectStates:90,DescribeProof/Expressions/Composition:20 / DescribeProof/Expressions/Composition:19 O031 O032 O030 HostArgumentBorrowsPresent RowExchanges
+O042	ordered	open	1879	FormedRowsEnd	B/TypingStatements.lean:234	SafetyProof/Composition:24,SafetyProof/Composition:35,TypingProof:51 / registration
+O043	ordered	expand	1996	FormsReachEdges	B/RowActsStatements/Forms.lean:344	RowActsStatements/Arrivals:26,DescribeProof/Rows:82,DescribeProof/Rows:105 / DescribeProof/Rows:81 O102 O094 O088
+O044	ordered	expand	1996	FormsTakeActs	B/RowActsStatements/Composition.lean:8	DescribeProof/Rows:25,DescribeProof/Rows:105 / DescribeProof/Rows:105 O043 edgesReachArrivals
+O045	ordered	expand	2328	FramesAgree	B/OwnProofs/Interface.lean:1596	DescribeProof/Returns/Body:54,DescribeProof/Returns/Typed:180,DescribeProof/Returns/Covering:87,DescribeProof/Returns/Covering:114 / OwnProofs/SharesReached framesAgree_of_agreeing returnAgrees
+O046	ordered	expand	2328	FrozenWordsOrdered	B/ConcurrencyLemmas.lean:634	ConcurrencyProof/RaceFree:104,ConcurrencyProof/RaceFree:123,ConcurrencyProof/HandleOrder:1113 / ConcurrencyProof/HandleOrder frozenWordsOrdered_of O047
+O047	ordered	expand	2328	HandlesOrdered	B/ConcurrencyLemmas.lean:630	ConcurrencyProof/RaceFree:104,ConcurrencyProof/RaceFree:123,ConcurrencyProof/HandleOrder:1113 / SafetyProof/PrefixInduction handlesOrdered_of statementUsesOrdered handlesMove holdersKeepOrder
+O048	ordered	expand	893	HeaderCoversEveryIteration	B/StateStatements.lean:208	StateStatements.StepStaysCovered / StateProof/Header:623 headerCoversEveryIteration_of
+O049	deferred	expand	814	HeaderSummaryCovers	B/OwnStatements.lean:846	OwnProofs/Consequences:537 / OwnProofs/Consequences:537 O045
+O050	ordered	open	1913	HeadersLedAlike	B/HeaderStatements.lean:89	HeaderStatements:148,DescribeProof/Headers/Entries:115,DescribeProof/Headers/Whole:30 / registration
+O051	deferred	expand	822	HostEffectsFollowSharedState	B/Concurrency.lean:1731	ConcurrencyProof/Observables:64,ConcurrencyProof/HostTermination:246 / ConcurrencyProof/Observables:63 O101 O026
+O052	ordered	open	1991	InPlaceCallsDescribed	B/EntryReturnStatements.lean:723	EntryReturnStatements:736,DescribeProof/Entries:317,DescribeProof/EntryArguments:408 / registration
+O053	ordered	expand	893	JoinBoundsHold	B/StateStatements.lean:154	StateProof/JoinParts:1006,StateProof/JoinParts:1026 / StateProof/JoinParts:1006 transfersExtend
+O054	ordered	expand	893	JoinKeepsCovered	B/StateStatements.lean:131	StateProof/JoinParts:1026 / StateProof/JoinParts:1026 O053 transfersExtend
+O055	ordered	expand	1913	JoinsAndHeaders	B/DescribeStatements/Headers.lean:62	DescribeStatements/Composition:19,ClauseReadStatements:110,DescribeProof/Rows:66,DescribeProof/Headers/Whole:31 / DescribeProof/Headers/Whole:29 O133 O077 O084 O050 O093 O060
+O056	ordered	open	1991	JoinsReachTheirStarts	B/EntryReturnStatements.lean:762	EntryReturnStatements:852,DescribeProof/Entries:292 / registration
+O057	ordered	open	2141	LaunchNamesKept	B/DescribeStatements/Sites.lean:153	DescribeStatements/Composition:20 / registration
+O058	ordered	expand	893	LocalInvariantHolds	B/StateStatements.lean:108	StateStatements.StepStaysCovered / StateProof/Invariant:392 transfersExtend valuesForCovered readMapMeans
+O059	ordered	open	2142	LoopStepsTaken	B/DescribeStatements/Sites.lean:172	DescribeStatements/Composition:20 / registration
+O060	ordered	open	2265	LoopsGoOn	B/HeaderStatements.lean:182	DescribeProof/Headers/Entries:115,DescribeProof/Headers/Whole:31 / registration
+O061	ordered	open	2141	MemberInnerSteps	B/DescribeStatements/Sites.lean:198	DescribeStatements/Composition:21 / registration
+O062	deferred	expand	822	MemberJoinInputs	B/ConcurrencyLemmas.lean:2711	ConcurrencyProof/JoinOrder:57,ConcurrencyProof/JoinInputs:224 / ConcurrencyProof/JoinInputs:224 memberJoinInputs_of
+O063	deferred	expand	822	MemberJoinObjects	B/ConcurrencyLemmas.lean:2844	ConcurrencyProof/JoinObjects:22,ConcurrencyProof/JoinOrder:57 / ConcurrencyProof/JoinObjects:22 memberJoinObjects_of
+O064	deferred	expand	822	MemberJoinOrder	B/ConcurrencyLemmas.lean:2547	ConcurrencyProof/MemberJoin:62,ConcurrencyProof/MemberJoin:92,ConcurrencyProof/MemberJoin:110,ConcurrencyProof/JoinOrder:58 / ConcurrencyProof/JoinOrder:56 O062 O063
+O065	deferred	expand	822	MemberJoinReplay	B/ConcurrencyLemmas.lean:2171	ConcurrencyProof/MemberJoin:62,ConcurrencyProof/MemberJoin:92,ConcurrencyProof/MemberJoin:110,ConcurrencyProof/JoinReplay:27 / ConcurrencyProof/JoinReplay:25 memberJoinReplay_of
+O066	deferred	expand	822	MemberJoinTransfers	B/ConcurrencyLemmas.lean:2981	ConcurrencyLemmas:3060,ConcurrencyProof/MemberDefined:13,ConcurrencyProof/MemberPrefixInduction:60,ConcurrencyProof/MemberPrefixInduction:115 / ConcurrencyProof/MemberJoin:109 O064 O065
+O067	deferred	expand	822	MemberPrefixPositions	B/ConcurrencyLemmas.lean:3051	ConcurrencyLemmas:3060,ConcurrencyProof/MemberPrefixes:91,ConcurrencyProof/MemberPrefixInduction:153 / ConcurrencyProof/MemberPrefixInduction:151 O066
+O068	deferred	expand	822	MemberPrefixesMatch	B/ConcurrencyLemmas.lean:3063	ConcurrencyProof/MemberRepeat:732,ConcurrencyProof/MemberDefined:14,ConcurrencyProof/MemberStepsApart:22,ConcurrencyProof/MemberRowPairs:454 / ConcurrencyLemmas:3060 O067
+O069	deferred	expand	822	MemberStepsApart	B/ConcurrencyProof/MemberSteps.lean:55	ConcurrencyProof/MemberSteps:105,ConcurrencyProof/ReorderPairs:30,ConcurrencyProof/MemberStepsApart:22,ConcurrencyProof/Reorder:604 / ConcurrencyProof/MemberStepsApart:21 O100 O068
+O070	deferred	open	814	NoHoleObserved	B/OwnStatements.lean:262	SecondCaseStatements:133 / registration
+O071	deferred	expand	822	NonCompletingIteration	B/Concurrency.lean:1771	ConcurrencyProof/Observables:77 / ConcurrencyProof/Observables:76 O101 O026
+O072	ordered	expand	1996	ObjectStatesKept	B/DescribeStatements/Objects.lean:12	DescribeStatements/Composition:18,DescribeProof/ObjectStates:90 / DescribeProof/ObjectStates:87 O133 O077 O084 O045 O074 O134 O041
+O073	deferred	open	814	OccupiedReleases	B/OwnProofs/Consequences.lean:42	OwnProofs/OccupiedReleases:1648,OwnProofs/Consequences:44 / registration
+O074	ordered	open	2258	ParametersReachStorage	B/RowActsStatements/Storage.lean:113	RowActsStatements/WriteComposition:7,DescribeProof/Returns/Statements:267,DescribeProof/Returns/Statements:289,DescribeProof/Returns/Body:54 / registration
+O075	deferred	expand	822	PermissionKeepsInOrder	B/Concurrency.lean:1695	OverlapCaseTrees:27,ConcurrencyProof/Observables:44 / ConcurrencyProof/Observables:43 O101 O026
+O076	deferred	open	508	PureLicenceSound	B/CallStatements.lean:592	pure call licence / registration
+O077	ordered	expand	2161	ReferencesSelect	B/DescribeStatements/References.lean:277	HeaderStatements:90,HeaderStatements:99,HeaderStatements:148,DescribeStatements/References:302 / DescribeProof/ReferencesSelect/Halves:14 O078 selectedTargetsKept
+O078	ordered	open	2161	ReferencesSelectSources	B/DescribeStatements/References.lean:270	DescribeProof/ReferencesSelect/Halves:14 / registration
+O079	ordered	open	2263	ReferentVersions.CallWritesUnderCuts	B/DescribeProof/ReferentVersions/Remaining.lean:48	DescribeProof/ReferentVersions/Remaining:68 / registration
+O080	ordered	open	2263	ReferentVersions.EndedStayEnded	B/DescribeProof/ReferentVersions/Remaining.lean:51	DescribeProof/ReferentVersions/Remaining:68 / registration
+O081	ordered	open	2263	ReferentVersions.LoopHeadersUnderCuts	B/DescribeProof/ReferentVersions/Remaining.lean:45	DescribeProof/ReferentVersions/Remaining:68 / registration
+O082	ordered	open	2263	ReferentVersions.LoopsPassTheirEntry	B/DescribeProof/ReferentVersions/Remaining.lean:41	DescribeProof/ReferentVersions/Remaining:67 / registration
+O083	ordered	open	2263	ReferentVersions.ParameterUsesChecked	B/DescribeProof/ReferentVersions/Remaining.lean:60	DescribeProof/ReferentVersions/Remaining:114 / registration
+O084	ordered	open	2088	ReferentsTyped	B/DescribeStatements/References.lean:301	HeaderStatements:148,ClauseReadStatements:100,ClauseReadStatements:111,DescribeProof/ReferentVersions/Remaining:67 / registration
+O085	deferred	open	814	ReleaseFixedPerEdge	B/OwnStatements.lean:393	release order / registration
+O086	deferred	open	814	ReleasedExactlyOnce	B/OwnStatements.lean:771	release accounting / registration
+O087	deferred	open	814	ResolveAgreesWithConcretize	B/OwnStatements.lean:922	OwnProofs/Resolution:1014 / registration
+O088	ordered	open	1996	ReturningFormsReachEdges	B/RowActsStatements/Forms.lean:334	DescribeProof/Rows:82 / registration
+O089	ordered	expand	1991	ReturnsGiveGuarantees	B/EntryReturnStatements.lean:735	DescribeProof/Entries:317,DescribeProof/EntryArguments:408 / DescribeProof/Entries:292 O056 O006 O090
+O090	ordered	open	1991	ReturnsGoOn	B/EntryReturnStatements.lean:851	DescribeProof/Entries:292 / registration
+O091	deferred	expand	814	RowEventsAgree	B/OwnProofs/Interface.lean:1611	OwnProofs/ReleaseOwners:364,OwnProofs/ReleaseOwners:389,OwnProofs/ReleaseOwners:482,OwnProofs/ReleaseOwners:520 / OwnProofs/Interface rowEventsAgree_of_shared rowEventsAgreeShared
+O092	ordered	expand	1996	RowTakesActs	B/DescribeStatements/Rows.lean:174	HeaderStatements:147,HeaderStatements:183,DescribeStatements/Entries:64,DescribeStatements/Composition:18 / DescribeProof/Rows:21 O133 O077 O084 O045 O074 O134 O041 O044
+O093	ordered	open	1913	SavedPlacesNamed	B/HeaderStatements.lean:98	HeaderStatements:148,DescribeProof/Headers/Entries:115,DescribeProof/Headers/Whole:30 / registration
+O094	ordered	open	1996	SharingFormsReachEdges	B/RowActsStatements/Forms.lean:331	DescribeProof/Rows:82 / registration
+O095	ordered	expand	2328	SourceFactsHold	B/StateStatements.lean:98	DescribeProof/Forms/Held:32 / StateProof/Values:35 O132 O038 / DescribeProof/Forms/Held:32
+O096	deferred	expand	814	StaticValidityIsRefValid	B/OwnStatements.lean:913	OwnProofs/Consequences:527 / OwnProofs/Consequences:527 O045
+O097	ordered	open	893	StepStaysCovered	B/StateStatements.lean:378	DescribeProof/WritesFollow:25,SafetyProof/States:11,SafetyProof/States:27,DescribeProof/StartedCalls:506 / registration
+O098	ordered	open	1991	SuppliedEntriesMeet	B/EntryReturnStatements.lean:500	EntryReturnStatements:575,DescribeProof/Entries:310,DescribeProof/Rows:68,DescribeProof/EntryArguments:402 / registration
+O099	ordered	open	1991	SuppliedReturnsReadThere	B/EntryReturnStatements.lean:574	EntryReturnStatements:736,EntryReturnStatements:806,EntryReturnStatements:852,DescribeProof/Entries:311 / registration
+O100	deferred	expand	822	TakenMemberStepsDefined	B/ConcurrencyLemmas.lean:3072	OverlapCaseTrees:103,ConcurrencyProof/MemberRepeat:653,ConcurrencyProof/MemberRepeat:707,ConcurrencyProof/MemberRepeat:732 / ConcurrencyProof/MemberPrefixInduction:167 O066
+O101	deferred	expand	822	TakenReordersToSerial	B/ConcurrencyLemmas.lean:1368	OverlapCaseTrees:74,ConcurrencyProof/Observables:43,ConcurrencyProof/Observables:63,ConcurrencyProof/Observables:76 / ConcurrencyProof/Reorder:604 O069
+O102	ordered	open	1996	TakingFormsReachEdges	B/RowActsStatements/Forms.lean:328	DescribeProof/Rows:81 / registration
+O103	ordered	open	2263	TargetVersionsHeld	B/ReferentVersions.lean:148	referent version target / registration
+O104	deferred	expand	822	TerminatedFollowsInOrder	B/Concurrency.lean:1825	ConcurrencyProof/HostTermination:246 / ConcurrencyProof/HostTermination:246 O051
+O105	case	target	-	ThirdCaseAccepted	B/ThirdCaseStatements.lean:99	ThirdCaseStatements:99-105 / registration
+O106	case	target	-	ThirdCaseBounds	B/ThirdCaseChecks.lean:65	ThirdCaseStatements:99-105 / registration
+O107	case	target	-	ThirdCaseCalls	B/ThirdCaseBodies.lean:132	ThirdCaseStatements:99-105 / registration
+O108	case	target	-	ThirdCaseComplete	B/ThirdCaseChecks.lean:48	ThirdCaseStatements:99-105 / registration
+O109	case	target	-	ThirdCaseContexts	B/ThirdCaseStatements.lean:93	ThirdCaseStatements:99-105 / registration
+O110	case	target	-	ThirdCaseFactsHold	B/ThirdCaseExecution.lean:103	ThirdCaseStatements:99-105 / registration
+O111	case	target	-	ThirdCaseHeaders	B/ThirdCaseChecks.lean:53	ThirdCaseStatements:99-105 / registration
+O112	case	target	-	ThirdCaseLayout	B/ThirdCaseStatements.lean:76	ThirdCaseStatements:99-105 / registration
+O113	case	target	-	ThirdCaseLength	B/ThirdCaseChecks.lean:62	ThirdCaseStatements:99-105 / registration
+O114	case	target	-	ThirdCaseLocal	B/ThirdCaseChecks.lean:56	ThirdCaseStatements:99-105 / registration
+O115	case	target	-	ThirdCaseModules	B/ThirdCaseStatements.lean:73	ThirdCaseStatements:99-105 / registration
+O116	case	target	-	ThirdCaseNeverStuck	B/ThirdCaseExecution.lean:94	ThirdCaseStatements:99-105 / registration
+O117	case	target	-	ThirdCaseNormal	B/ThirdCaseExecution.lean:133	ThirdCaseStatements:99-105 / registration
+O118	case	target	-	ThirdCaseOwnership	B/ThirdCaseBodies.lean:130	ThirdCaseStatements:99-105 / registration
+O119	case	target	-	ThirdCaseParses	B/ThirdCase.lean:49	ThirdCaseStatements:99-105 / registration
+O120	case	target	-	ThirdCaseProgress	B/ThirdCaseExecution.lean:111	ThirdCaseStatements:99-105 / registration
+O121	case	target	-	ThirdCaseRaceFree	B/ThirdCaseExecution.lean:99	ThirdCaseStatements:99-105 / registration
+O122	case	target	-	ThirdCaseReading	B/ThirdCaseStatements.lean:86	ThirdCaseStatements:99-105 / registration
+O123	case	target	-	ThirdCaseRecords	B/ThirdCaseStatements.lean:70	ThirdCaseStatements:99-105 / registration
+O124	case	target	-	ThirdCaseRelease	B/ThirdCaseExecution.lean:119	ThirdCaseStatements:99-105 / registration
+O125	case	target	-	ThirdCaseRoom	B/ThirdCaseChecks.lean:59	ThirdCaseStatements:99-105 / registration
+O126	case	target	-	ThirdCaseSafe	B/ThirdCaseStatements.lean:105	ThirdCaseStatements:99-105 / registration
+O127	case	target	-	ThirdCaseStates	B/ThirdCaseChecks.lean:68	ThirdCaseStatements:99-105 / registration
+O128	case	target	-	ThirdCaseStatus	B/ThirdCaseExecution.lean:124	ThirdCaseStatements:99-105 / registration
+O129	ordered	open	1879	TypedRowsEnd	B/TypingStatements.lean:151	SafetyProof/Composition:34,TypingProof:259,TypingProof:285 / registration
+O130	deferred	expand	893	UninhabitedBodyDerivesAll	B/StateStatements.lean:60	StateProof/Invariant:296 / StateProof/Invariant:296 transfersExtend
+O131	deferred	expand	814	ValidReferenceExists	B/OwnStatements.lean:855	SecondCaseStatements:133,OwnProofs/Consequences:514 / OwnProofs/Consequences:514 O045
+O132	ordered	expand	893	ValueActsCovered	B/StateStatements.lean:689	StateProof/Values:35,StateProof/Values:2246 / StateProof/Values:2246 transfersExtend
+O133	ordered	open	2259	WaysKept	B/DescribeStatements/References.lean:152	DescribeProof/Returns/Statements:249,DescribeProof/Returns/Body:105,DescribeProof/Returns/Reads:142,DescribeProof/Entries:309 / registration
+O134	ordered	open	2258	WrittenPlacesLed	B/RowActsStatements/Storage.lean:155	RowActsStatements/WriteComposition:7,DescribeProof/Rows:23,DescribeProof/ObjectStates:89 / registration
+O135	ordered	open	2263	WrittenReferentsThere	B/ReferentVersions.lean:219	DescribeProof/ReferentVersions/Remaining:88 / registration
+ViewPremises.calls	ordered	open	2018	ViewPremises.calls	B/ViewsStatements.lean:47	OwnershipPremises.views
+ViewPremises.rows	ordered	open	2018	ViewPremises.rows	B/ViewsStatements.lean:48	OwnershipPremises.views
+ViewPremises.read	ordered	open	762	ViewPremises.read	B/ViewsStatements.lean:49	OwnershipPremises.views
+ViewPremises.formations	ordered	open	762	ViewPremises.formations	B/ViewsStatements.lean:50	OwnershipPremises.views
+ViewPremises.events	ordered	open	762	ViewPremises.events	B/ViewsStatements.lean:51	OwnershipPremises.views
+ViewPremises.parts	ordered	open	762	ViewPremises.parts	B/ViewsStatements.lean:52	OwnershipPremises.views
+ViewPremises.constants	ordered	open	762	ViewPremises.constants	B/ViewsStatements.lean:53	OwnershipPremises.views
+ViewPremises.exchanges	ordered	open	762	ViewPremises.exchanges	B/ViewsStatements.lean:54	OwnershipPremises.views
+ViewPremises.constArgs	ordered	open	762	ViewPremises.constArgs	B/ViewsStatements.lean:56	OwnershipPremises.views
+ViewsAgree.program	ordered	open	762	ViewsAgree.program	B/ViewsAgree.lean:525	ViewPremises.agree
+ViewsAgree.cells	ordered	open	762	ViewsAgree.cells	B/ViewsAgree.lean:526	ViewPremises.agree
+ViewsAgree.answers	ordered	open	762	ViewsAgree.answers	B/ViewsAgree.lean:527	ViewPremises.agree
+ViewsAgree.raw	ordered	open	762	ViewsAgree.raw	B/ViewsAgree.lean:529	ViewPremises.agree
+EntryRealized.typed	ordered	open	2017	EntryRealized.typed	B/Realizes.lean:4487	RealizesRest
+EntryRealized.caller	ordered	open	2017	EntryRealized.caller	B/Realizes.lean:4488	RealizesRest
+EntryRealized.named	ordered	open	2017	EntryRealized.named	B/Realizes.lean:4489	RealizesRest
+EntryRealized.objects	ordered	open	2017	EntryRealized.objects	B/Realizes.lean:4490	RealizesRest
+EntryRealized.heldByCaller	ordered	open	2017	EntryRealized.heldByCaller	B/Realizes.lean:4492	RealizesRest
+EntryRealized.heldByObjects	ordered	open	2017	EntryRealized.heldByObjects	B/Realizes.lean:4494	RealizesRest
+EntryRealized.heldByArgs	ordered	open	2017	EntryRealized.heldByArgs	B/Realizes.lean:4496	RealizesRest
+EntryRealized.args	ordered	open	2017	EntryRealized.args	B/Realizes.lean:4497	RealizesRest
+programFormed	ordered	open	762	programFormed	B/ViewsStatements.lean	RealizesRest
+namesFormed	ordered	open	762	namesFormed	B/ViewsStatements.lean	RealizesRest
+entryReturnsOne	ordered	open	762	entryReturnsOne	B/ViewsStatements.lean	RealizesRest
+entryNode	ordered	open	1225	entryNode	L/ViewsStatements.lean:70	RealizesRest
+CreationsWalkTheirType	ordered	open	1225	CreationsWalkTheirType	B/ViewsStatements.lean	RealizesRest
+HostValuesFit	ordered	open	1225	HostValuesFit	B/ViewsStatements.lean	RealizesRest
+LawfulCells	ordered	open	1225	LawfulCells	B/ViewsStatements.lean	RealizesRest
+CutEntriesApart	ordered	open	2018	CutEntriesApart	B/ViewsStatements.lean	RealizesRest
+CapturesKept	ordered	open	2088	CapturesKept	B/ViewsStatements.lean	RealizesRest
+PointsStay	ordered	open	1225	PointsStay	L/Realizes.lean	RealizesRest
+frameRealizes	ordered	open	1225	frameRealizes	L/Realizes.lean	RealizesRest
+joinsTakeUnboundStarts	ordered	open	1225	joinsTakeUnboundStarts	L/Realizes.lean	RealizesRest
+MemberControl.ends	ordered	open	2253	MemberControl.ends	L/Realizes.lean	RealizesRest
+OwnershipPremises.counted	ordered	open	814	OwnershipPremises.counted	B/SafetyPremises/Ownership.lean:126	ChapterPremises.ownership
+OwnershipPremises.constants	ordered	open	762	OwnershipPremises.constants	B/SafetyPremises/Ownership.lean:128	ChapterPremises.ownership
+OwnershipPremises.attempts	ordered	open	1225	OwnershipPremises.attempts	B/SafetyPremises/Ownership.lean:130	ChapterPremises.ownership
+OwnershipPremises.borrows	ordered	open	1225	OwnershipPremises.borrows	B/SafetyPremises/Ownership.lean:131	ChapterPremises.ownership
+OwnershipPremises.headers	ordered	open	1225	OwnershipPremises.headers	B/SafetyPremises/Ownership.lean:133	ChapterPremises.ownership
+OwnershipPremises.named	ordered	open	762	OwnershipPremises.named	B/SafetyPremises/Ownership.lean:134	ChapterPremises.ownership
+OwnershipPremises.invariantReads	ordered	open	762	OwnershipPremises.invariantReads	B/SafetyPremises/Ownership.lean:135	ChapterPremises.ownership
+OwnershipPremises.certifiedSteps	ordered	open	762	OwnershipPremises.certifiedSteps	B/SafetyPremises/Ownership.lean:136	ChapterPremises.ownership
+OwnershipPremises.states	ordered	open	762	OwnershipPremises.states	B/SafetyPremises/Ownership.lean:137	ChapterPremises.ownership
+OwnershipPremises.results	ordered	open	762	OwnershipPremises.results	B/SafetyPremises/Ownership.lean:138	ChapterPremises.ownership
+OwnershipPremises.owners	ordered	open	762	OwnershipPremises.owners	B/SafetyPremises/Ownership.lean:139	ChapterPremises.ownership
+OwnershipPremises.copies	ordered	open	1225	OwnershipPremises.copies	B/SafetyPremises/Ownership.lean:140	ChapterPremises.ownership
+OwnershipPremises.handles	ordered	open	1225	OwnershipPremises.handles	B/SafetyPremises/Ownership.lean:141	ChapterPremises.ownership
+OwnershipPremises.quiet	ordered	open	1225	OwnershipPremises.quiet	B/SafetyPremises/Ownership.lean:142	ChapterPremises.ownership
+OwnershipPremises.walks	ordered	open	1225	OwnershipPremises.walks	B/SafetyPremises/Ownership.lean:143	ChapterPremises.ownership
+OwnershipPremises.starts	ordered	open	1225	OwnershipPremises.starts	B/SafetyPremises/Ownership.lean:144	ChapterPremises.ownership
+OwnershipPremises.waits	ordered	open	762	OwnershipPremises.waits	B/SafetyPremises/Ownership.lean:146	ChapterPremises.ownership
+OwnershipPremises.types	ordered	open	1225	OwnershipPremises.types	B/SafetyPremises/Ownership.lean:148	ChapterPremises.ownership
+OwnershipPremises.literals	ordered	open	762	OwnershipPremises.literals	B/SafetyPremises/Ownership.lean:149	ChapterPremises.ownership
+StatesFit.guardFit	ordered	open	1953	StatesFit.guardFit	B/Realizes.lean:4997	OwnershipPremises.contents
+StatesFit.openFit	ordered	open	1953	StatesFit.openFit	B/Realizes.lean:5000	OwnershipPremises.contents
+StatesFit.closeFit	ordered	open	1953	StatesFit.closeFit	B/Realizes.lean:5006	OwnershipPremises.contents
+releaseInputsFormed	ordered	open	1225	releaseInputsFormed	B/OwnStatements.lean	OwnershipPremises.edges
+edgeMovesFit	ordered	open	1225	edgeMovesFit	B/OwnStatements.lean	OwnershipPremises.edges
+CallPremises.structural	ordered	open	1225	CallPremises.structural	B/SafetyPremises/Calls.lean:29	ChapterPremises.calls
+CallPremises.members	ordered	open	1225	CallPremises.members	B/SafetyPremises/Calls.lean:30	ChapterPremises.calls
+CallPremises.cells	ordered	open	762	CallPremises.cells	B/SafetyPremises/Calls.lean:31	ChapterPremises.calls
+CallNodesRealized	ordered	open	1225	CallNodesRealized	B/Realize.lean	CallPremises.realizes
+DestinationsRealized	ordered	open	1225	DestinationsRealized	B/Realize.lean	CallPremises.realizes
+ValueArgsRealized	ordered	open	1225	ValueArgsRealized	B/Realize.lean	CallPremises.realizes
+RowPremises.formed	ordered	open	762	RowPremises.formed	B/SafetyPremises/Rows.lean:62	ChapterPremises.rows
+RowPremises.references	ordered	open	762	RowPremises.references	B/SafetyPremises/Rows.lean:65	ChapterPremises.rows
+RowPremises.parameterRuns	ordered	open	2169	RowPremises.parameterRuns	B/SafetyPremises/Rows.lean:67	ChapterPremises.rows
+RowPremises.once	ordered	open	1879	RowPremises.once	B/SafetyPremises/Rows.lean:70	ChapterPremises.rows
+SourceTyped.sound	ordered	open	762	SourceTyped.sound	B/TypingStatements.lean:115	RowPremises.typed
+SourceTyped.rows	ordered	open	1225	SourceTyped.rows	B/TypingStatements.lean:116	RowPremises.typed
+SourceTyped.guards	ordered	open	1225	SourceTyped.guards	B/TypingStatements.lean:119	RowPremises.typed
+SourceTyped.operands	ordered	open	1225	SourceTyped.operands	B/TypingStatements.lean:122	RowPremises.typed
+ReaderTexts.operation	ordered	open	762	ReaderTexts.operation	B/RowReasons.lean:150	RowPremises.texts
+ReaderTexts.callee	ordered	open	762	ReaderTexts.callee	B/RowReasons.lean:152	RowPremises.texts
+ReaderTexts.outcome	ordered	open	762	ReaderTexts.outcome	B/RowReasons.lean:154	RowPremises.texts
+ReaderTexts.supplied	ordered	open	2169	ReaderTexts.supplied	B/RowReasons.lean:156	RowPremises.texts
+ReaderTexts.host	ordered	open	2169	ReaderTexts.host	B/RowReasons.lean:158	RowPremises.texts
+U199	ordered	open	762	exclude .exact "a field place waits for part L4"	B/StuckOwners.lean:199	RowPremises.modeled
+U200	ordered	open	762	exclude .exact "a payload field place waits for part L4"	B/StuckOwners.lean:200	RowPremises.modeled
+U201	ordered	open	762	exclude .exact "a subscript waits for part L4"	B/StuckOwners.lean:201	RowPremises.modeled
+U202	ordered	open	762	exclude .exact "a run of a base with no subscript"	B/StuckOwners.lean:202	RowPremises.modeled
+U203	ordered	open	762	exclude .exact "what is left of a binding a part moves out of waits for part L4"	B/StuckOwners.lean:203	RowPremises.modeled
+U204	ordered	open	762	exclude .exact "whether an assignment's target holds a value waits for part L4"	B/StuckOwners.lean:204	RowPremises.modeled
+U205	ordered	open	762	exclude .exact "whether a held result's type has copy waits for part L3"	B/StuckOwners.lean:205	RowPremises.modeled
+U206	ordered	open	762	exclude .exact "a call statement's results with no release"	B/StuckOwners.lean:206	RowPremises.modeled
+U207	ordered	open	762	exclude .exact "a call statement's releases of another number of results"	B/StuckOwners.lean:207	RowPremises.modeled
+U208	ordered	open	762	exclude .exact "whether an atomic statement's handle is read-only waits for part L3"	B/StuckOwners.lean:208	RowPremises.modeled
+U209	ordered	open	762	exclude .exact "whether the state an atomic statement's handle names settles once waits for part L3"	B/StuckOwners.lean:209	RowPremises.modeled
+U214	ordered	open	-	exclude .exact "an atomic statement that may write a settled state beside its target"	B/StuckOwners.lean:214	RowPremises.modeled
+U215	ordered	open	762	exclude .exact "a generic identity waits for part L3"	B/StuckOwners.lean:215	RowPremises.modeled
+U216	ordered	open	762	exclude .exact "an arm naming a const waits for part L3"	B/StuckOwners.lean:216	RowPremises.modeled
+U217	ordered	open	762	exclude .exact "a variant arm waits for part L3"	B/StuckOwners.lean:217	RowPremises.modeled
+U218	ordered	open	762	exclude .around "a type argument of " " that is no numeric type"	B/StuckOwners.lean:218	RowPremises.modeled
+U219	ordered	open	762	exclude .around "the name " " is not in scope"	B/StuckOwners.lean:219	RowPremises.modeled
+U220	ordered	open	762	exclude .exact "array_filled's type arguments are outside the provisional rows"	B/StuckOwners.lean:220	RowPremises.modeled
+U221	ordered	open	762	exclude .exact "array_filled takes an element type and a count, and one value"	B/StuckOwners.lean:221	RowPremises.modeled
+U224	ordered	open	2304	exclude .exact "a function call outside a call position"	B/StuckOwners.lean:224	RowPremises.modeled
+U225	ordered	open	2304	exclude .around "no instance of " " at a call position here"	B/StuckOwners.lean:225	RowPremises.modeled
+U228	ordered	open	1872	exclude .exact whyUnlinked	B/StuckOwners.lean:228	RowPremises.modeled
+U232	ordered	open	762	exclude .exact "a result list bound from no function"	B/StuckOwners.lean:232	RowPremises.modeled
+ContextPremises.own7	ordered	open	762	ContextPremises.own7	B/SafetyPremises/Contexts.lean:75	ChapterPremises.contexts
+ContextPremises.apart	ordered	open	2018	ContextPremises.apart	B/SafetyPremises/Contexts.lean:77	ChapterPremises.contexts
+ContextPremises.spared	ordered	open	762	ContextPremises.spared	B/SafetyPremises/Contexts.lean:78	ChapterPremises.contexts
+ContextPremises.launchCells	ordered	open	762	ContextPremises.launchCells	B/SafetyPremises/Contexts.lean:79	ChapterPremises.contexts
+ContextPremises.places	ordered	open	1921	ContextPremises.places	B/SafetyPremises/Contexts.lean:86	ChapterPremises.contexts
+ContextPremises.waits	ordered	open	1922	ContextPremises.waits	B/SafetyPremises/Contexts.lean:87	ChapterPremises.contexts
+ContextPremises.sites	ordered	open	762	ContextPremises.sites	B/SafetyPremises/Contexts.lean:89	ChapterPremises.contexts
+ContextPremises.views	ordered	open	762	ContextPremises.views	B/SafetyPremises/Contexts.lean:90	ChapterPremises.contexts
+ContextPremises.cells	ordered	open	762	ContextPremises.cells	B/SafetyPremises/Contexts.lean:91	ChapterPremises.contexts
+ContextPremises.names	ordered	open	762	ContextPremises.names	B/SafetyPremises/Contexts.lean:92	ChapterPremises.contexts
+ContextPremises.reduces	overlap	open	2186	ContextPremises.reduces	B/SafetyPremises/Contexts.lean:93	ChapterPremises.contexts
+CallBasis.cells	ordered	open	762	CallBasis.cells	B/SafetyProof/CallPrefix.lean:48	callsStep
+CallBasis.made	ordered	open	2017	CallBasis.made	B/SafetyProof/CallPrefix.lean:51	callsStep
+CallBasis.opens	ordered	open	762	CallBasis.opens	B/SafetyProof/CallPrefix.lean:52	callsStep
+CallBasis.unkeyed	ordered	open	762	CallBasis.unkeyed	B/SafetyProof/CallPrefix.lean:53	callsStep
+CallBasis.alike	ordered	open	762	CallBasis.alike	B/SafetyProof/CallPrefix.lean:54	callsStep
+CallArrival.refs	ordered	open	814	CallArrival.refs	B/SafetyProof/CallPrefix.lean:64	callsStep
+CallArrival.passed	ordered	open	814	CallArrival.passed	B/SafetyProof/CallPrefix.lean:65	callsStep
+CallArrival.states	ordered	open	1225	CallArrival.states	B/SafetyProof/CallPrefix.lean:66	callsStep
+CallArrival.opened	ordered	open	762	CallArrival.opened	B/SafetyProof/CallPrefix.lean:67	callsStep
+CallArrival.changes	ordered	open	2094	CallArrival.changes	B/SafetyProof/CallPrefix.lean:68	callsStep
+CallArrival.formed	ordered	open	814	CallArrival.formed	B/SafetyProof/CallPrefix.lean:69	callsStep
+CallArrival.positions	ordered	open	2088	CallArrival.positions	B/SafetyProof/CallPrefix.lean:70	callsStep
+CallArrival.viewed	ordered	open	762	CallArrival.viewed	B/SafetyProof/CallPrefix.lean:71	callsStep
+CallArrival.separates	ordered	open	762	CallArrival.separates	B/SafetyProof/CallPrefix.lean:72	callsStep
+ReaderSites.same	ordered	open	762	ReaderSites.same	B/QueryAnswers.lean:19	PrefixReads.answers
+ReaderSites.origin	ordered	open	762	ReaderSites.origin	B/QueryAnswers.lean:20	PrefixReads.answers
+ReaderSites.questions	ordered	open	762	ReaderSites.questions	B/QueryAnswers.lean:22	PrefixReads.answers
+PrefixReads.frames	ordered	open	2088	PrefixReads.frames	B/QueryAnswers.lean:50	PrefixReads.answers
+MeasureRules.cells	ordered	open	1880	MeasureRules.cells	B/DescribeProof/MeasuredPoint.lean:34	EdgeFacts.path
+MeasureRules.sources	ordered	open	1880	MeasureRules.sources	B/DescribeProof/MeasuredPoint.lean:35	EdgeFacts.path
+MeasureRules.theory	ordered	open	1880	MeasureRules.theory	B/DescribeProof/MeasuredPoint.lean:36	EdgeFacts.path
+ChapterInput.Lawful.program	ordered	open	762	ChapterInput.Lawful.program	B/ChapterSettingProof/Parts.lean:117	ChapterInput.stateLaws
+ChapterInput.Lawful.variantNames	ordered	open	762	ChapterInput.Lawful.variantNames	B/ChapterSettingProof/Parts.lean:118	ChapterInput.stateLaws
+ChapterInput.Lawful.fieldNames	ordered	open	762	ChapterInput.Lawful.fieldNames	B/ChapterSettingProof/Parts.lean:119	ChapterInput.stateLaws
+ChapterInput.Lawful.constNames	ordered	open	762	ChapterInput.Lawful.constNames	B/ChapterSettingProof/Parts.lean:121	ChapterInput.stateLaws
+ChapterInput.Lawful.rowKeeps	ordered	open	2085	ChapterInput.Lawful.rowKeeps	B/ChapterSettingProof/Parts.lean:122	ChapterInput.stateLaws
+ChapterInput.Lawful.rowChanges	ordered	open	2085	ChapterInput.Lawful.rowChanges	B/ChapterSettingProof/Parts.lean:123	ChapterInput.stateLaws
+StateReading.table	ordered	open	762	StateReading.table	B/StateReading.lean:337	Reader.Reads
+StateReading.operation	ordered	open	762	StateReading.operation	B/StateReading.lean:339	Reader.Reads
+StateReading.instanceArguments	ordered	open	762	StateReading.instanceArguments	B/StateReading.lean:341	Reader.Reads
+StateReading.rowKeys	ordered	open	762	StateReading.rowKeys	B/StateReading.lean:342	Reader.Reads
+StateReading.borrows	ordered	open	762	StateReading.borrows	B/StateReading.lean:345	Reader.Reads
+StateReading.nullary	ordered	open	762	StateReading.nullary	B/StateReading.lean:347	Reader.Reads
+StateReading.total	ordered	open	762	StateReading.total	B/StateReading.lean:349	Reader.Reads
+StateReading.occurrence	ordered	open	762	StateReading.occurrence	B/StateReading.lean:352	Reader.Reads
+StateReading.always	ordered	open	762	StateReading.always	B/StateReading.lean:358	Reader.Reads
+StateReading.lengths	ordered	open	762	StateReading.lengths	B/StateReading.lean:362	Reader.Reads
+StateReading.derived	ordered	open	762	StateReading.derived	B/StateReading.lean:364	Reader.Reads
+StateReading.functions	ordered	open	762	StateReading.functions	B/StateReading.lean:366	Reader.Reads
+StateReading.functionKeys	ordered	open	762	StateReading.functionKeys	B/StateReading.lean:367	Reader.Reads
+StateReading.keys	ordered	open	762	StateReading.keys	B/StateReading.lean:368	Reader.Reads
+StateReading.entry	ordered	open	762	StateReading.entry	B/StateReading.lean:369	Reader.Reads
+StateReading.contract	ordered	open	762	StateReading.contract	B/StateReading.lean:371	Reader.Reads
+StateReading.declared	ordered	open	762	StateReading.declared	B/StateReading.lean:374	Reader.Reads
+StateReading.literals	ordered	open	762	StateReading.literals	B/StateReading.lean:377	Reader.Reads
+StateReading.references	ordered	open	762	StateReading.references	B/StateReading.lean:383	Reader.Reads
+StateReading.states	ordered	open	762	StateReading.states	B/StateReading.lean:384	Reader.Reads
+StateReading.carried	ordered	open	762	StateReading.carried	B/StateReading.lean:385	Reader.Reads
+StateReading.carriers	ordered	open	762	StateReading.carriers	B/StateReading.lean:387	Reader.Reads
+StateReading.headers	ordered	open	762	StateReading.headers	B/StateReading.lean:388	Reader.Reads
+StateReading.locals	ordered	open	762	StateReading.locals	B/StateReading.lean:389	Reader.Reads
+StateReading.separations	ordered	open	762	StateReading.separations	B/StateReading.lean:390	Reader.Reads
+StateReading.constants	ordered	open	762	StateReading.constants	B/StateReading.lean:391	Reader.Reads
+StateReading.counts	ordered	open	762	StateReading.counts	B/StateReading.lean:394	Reader.Reads
+StateReading.integers	ordered	open	762	StateReading.integers	B/StateReading.lean:395	Reader.Reads
+StateReading.unmeasured	ordered	open	762	StateReading.unmeasured	B/StateReading.lean:397	Reader.Reads
+StateReading.parameters	ordered	open	762	StateReading.parameters	B/StateReading.lean:398	Reader.Reads
+StateReading.required	ordered	open	762	StateReading.required	B/StateReading.lean:399	Reader.Reads
+ReferencesRead.used	ordered	open	762	ReferencesRead.used	B/StateReading.lean:213	StateReading
+ReferencesRead.released	ordered	open	762	ReferencesRead.released	B/StateReading.lean:214	StateReading
+RowsRead.writes	ordered	open	762	RowsRead.writes	B/StateRows.lean:304	StateReading
+RowsRead.reads	ordered	open	762	RowsRead.reads	B/StateRows.lean:307	StateReading
+RowsRead.placed	ordered	open	762	RowsRead.placed	B/StateRows.lean:310	StateReading
+RowsRead.source	ordered	open	762	RowsRead.source	B/StateRows.lean:314	StateReading
+RowsRead.ranges	ordered	open	762	RowsRead.ranges	B/StateRows.lean:315	StateReading
+RowsRead.component	ordered	open	762	RowsRead.component	B/StateRows.lean:317	StateReading
+RowsRead.entered	ordered	open	762	RowsRead.entered	B/StateRows.lean:319	StateReading
+RowsRead.called	ordered	open	762	RowsRead.called	B/StateRows.lean:323	StateReading
+RowsRead.atParameters	ordered	open	762	RowsRead.atParameters	B/StateRows.lean:327	StateReading
+RowsRead.supplied	ordered	open	762	RowsRead.supplied	B/StateRows.lean:333	StateReading
+RowsRead.inPlace	ordered	open	762	RowsRead.inPlace	B/StateRows.lean:350	StateReading
+TypesRead.signatures	ordered	open	762	TypesRead.signatures	B/StateTypes.lean:506	StateReading
+TypesRead.expressions	ordered	open	762	TypesRead.expressions	B/StateTypes.lean:509	StateReading
+TypesRead.borrows	ordered	open	762	TypesRead.borrows	B/StateTypes.lean:511	StateReading
+TypesRead.passed	ordered	open	762	TypesRead.passed	B/StateTypes.lean:514	StateReading
+TypesRead.rows	ordered	open	762	TypesRead.rows	B/StateTypes.lean:515	StateReading
+TypesRead.constructions	ordered	open	762	TypesRead.constructions	B/StateTypes.lean:519	StateReading
+TypesRead.lists	ordered	open	762	TypesRead.lists	B/StateTypes.lean:524	StateReading
+TypesRead.objects	ordered	open	762	TypesRead.objects	B/StateTypes.lean:527	StateReading
+TypesRead.runs	ordered	open	762	TypesRead.runs	B/StateTypes.lean:530	StateReading
+TypesRead.unit	ordered	open	762	TypesRead.unit	B/StateTypes.lean:534	StateReading
+TypesRead.one	ordered	open	762	TypesRead.one	B/StateTypes.lean:535	StateReading
+TypesRead.next	ordered	open	762	TypesRead.next	B/StateTypes.lean:536	StateReading
+PlacesRead.places	ordered	open	762	PlacesRead.places	B/StatePlaces.lean:216	StateReading
+PlacesRead.measures	ordered	open	762	PlacesRead.measures	B/StatePlaces.lean:219	StateReading
+PlacesRead.constructions	ordered	open	762	PlacesRead.constructions	B/StatePlaces.lean:220	StateReading
+PlacesRead.arms	ordered	open	762	PlacesRead.arms	B/StatePlaces.lean:224	StateReading
+PlacesRead.destructured	ordered	open	762	PlacesRead.destructured	B/StatePlaces.lean:229	StateReading
+PlacesRead.lists	ordered	open	762	PlacesRead.lists	B/StatePlaces.lean:234	StateReading
+PlacesRead.outcomes	ordered	open	762	PlacesRead.outcomes	B/StatePlaces.lean:236	StateReading
+PlacesRead.releases	ordered	open	762	PlacesRead.releases	B/StatePlaces.lean:239	StateReading
+PlacesRead.remains	ordered	open	762	PlacesRead.remains	B/StatePlaces.lean:240	StateReading
+DescribePremises.types	ordered	open	2087	DescribePremises.types	B/DescribeStatements/Premises.lean:160	PiecesDescribe
+DescribePremises.bindings	ordered	open	762	DescribePremises.bindings	B/DescribeStatements/Premises.lean:161	PiecesDescribe
+DescribePremises.started	ordered	open	2017	DescribePremises.started	B/DescribeStatements/Premises.lean:164	PiecesDescribe
+DescribePremises.created	ordered	open	1225	DescribePremises.created	B/DescribeStatements/Premises.lean:166	PiecesDescribe
+DescribePremises.constantsSeen	ordered	open	762	DescribePremises.constantsSeen	B/DescribeStatements/Premises.lean:171	PiecesDescribe
+DescribePremises.callsRead	ordered	open	2086	DescribePremises.callsRead	B/DescribeStatements/Premises.lean:181	PiecesDescribe
+DescribePremises.compared	ordered	open	2018	DescribePremises.compared	B/DescribeStatements/Premises.lean:183	PiecesDescribe
+DescribePremises.paths	ordered	open	762	DescribePremises.paths	B/DescribeStatements/Premises.lean:185	PiecesDescribe
+DescribePremises.summaries	ordered	open	762	DescribePremises.summaries	B/DescribeStatements/Premises.lean:186	PiecesDescribe
+DescribePremises.typed	ordered	open	762	DescribePremises.typed	B/DescribeStatements/Premises.lean:188	PiecesDescribe
+DescribePremises.entryReads	ordered	open	2017	DescribePremises.entryReads	B/DescribeStatements/Premises.lean:190	PiecesDescribe
+DescribePremises.writes	ordered	open	762	DescribePremises.writes	B/DescribeStatements/Premises.lean:197	PiecesDescribe
+DescribePremises.callWrites	ordered	open	762	DescribePremises.callWrites	B/DescribeStatements/Premises.lean:199	PiecesDescribe
+DescribePremises.regions	ordered	open	762	DescribePremises.regions	B/DescribeStatements/Premises.lean:201	PiecesDescribe
+DescribePremises.ends	ordered	open	762	DescribePremises.ends	B/DescribeStatements/Premises.lean:204	PiecesDescribe
+DescribePremises.parts	ordered	open	762	DescribePremises.parts	B/DescribeStatements/Premises.lean:205	PiecesDescribe
+DescribePremises.entries	ordered	open	762	DescribePremises.entries	B/DescribeStatements/Premises.lean:206	PiecesDescribe
+DescribePremises.parameterClauses	ordered	open	762	DescribePremises.parameterClauses	B/DescribeStatements/Premises.lean:210	PiecesDescribe
+DescribePremises.entered	ordered	open	1991	DescribePremises.entered	B/DescribeStatements/Premises.lean:212	PiecesDescribe
+DescribePremises.callPaths	ordered	open	762	DescribePremises.callPaths	B/DescribeStatements/Premises.lean:213	PiecesDescribe
+DescribePremises.callRuns	ordered	open	1225	DescribePremises.callRuns	B/DescribeStatements/Premises.lean:215	PiecesDescribe
+DescribePremises.runs	ordered	open	2088	DescribePremises.runs	B/DescribeStatements/Premises.lean:219	PiecesDescribe
+DescribePremises.declarations	ordered	open	2301	DescribePremises.declarations	B/DescribeStatements/Premises.lean:220	PiecesDescribe
+DescribePremises.hostArguments	ordered	open	2301	DescribePremises.hostArguments	B/DescribeStatements/Premises.lean:221	PiecesDescribe
+DescribePremises.tableRows	ordered	open	2301	DescribePremises.tableRows	B/DescribeStatements/Premises.lean:222	PiecesDescribe
+DescribePremises.closes	ordered	open	2303	DescribePremises.closes	B/DescribeStatements/Premises.lean:223	PiecesDescribe
+CalleesNamed.functions	ordered	open	762	CalleesNamed.functions	B/DescribeStatements/Premises.lean:50	DescribePremises.callees
+CalleesNamed.calls	ordered	open	762	CalleesNamed.calls	B/DescribeStatements/Premises.lean:52	DescribePremises.callees
+SuppliedEntered.entries	ordered	open	2176	SuppliedEntered.entries	B/SafetyPremises/States.lean:88	StatePremises.supplied
+SuppliedEntered.runs	ordered	open	2176	SuppliedEntered.runs	B/SafetyPremises/States.lean:90	StatePremises.supplied
+FormationInputs.valid	ordered	open	2259	FormationInputs.valid	B/DescribeProof/Expressions/Formation.lean:310	O032
+FormationInputs.led	ordered	open	2259	FormationInputs.led	B/DescribeProof/Expressions/Formation.lean:313	O032
+FormationInputs.filled	ordered	open	2259	FormationInputs.filled	B/DescribeProof/Expressions/Formation.lean:315	O032
+FormationInputs.reached	ordered	open	2259	FormationInputs.reached	B/DescribeProof/Expressions/Formation.lean:318	O032
+FormationReady.parameters	ordered	open	2259	FormationReady.parameters	B/DescribeProof/Expressions/Formation.lean:44	FormationInputs.ready
+FormationReady.whole	ordered	open	2259	FormationReady.whole	B/DescribeProof/Expressions/Formation.lean:46	FormationInputs.ready
+FormationReady.targets	ordered	open	2259	FormationReady.targets	B/DescribeProof/Expressions/Formation.lean:47	FormationInputs.ready
+HostArgumentBorrowsPresent	ordered	open	2259	HostArgumentBorrowsPresent	B/RowActsStatements/HostArgumentBorrows.lean	O041
+RowExchanges	ordered	open	2224	RowExchanges	B/DescribeProof/Expressions/Taken.lean	O041
+CallProof.RowPremises.destinations	overlap	open	1225	CallProof.RowPremises.destinations	B/CallProof/RowClimb.lean:137	MemberLocals.row
+CallProof.RowPremises.refs	overlap	open	2118	CallProof.RowPremises.refs	B/CallProof/RowClimb.lean:140	MemberLocals.row
+CallProof.RowPremises.passed	overlap	open	1225	CallProof.RowPremises.passed	B/CallProof/RowClimb.lean:141	MemberLocals.row
+CallProof.RowPremises.positions	overlap	open	2118	CallProof.RowPremises.positions	B/CallProof/RowClimb.lean:142	MemberLocals.row
+CallProof.RowPremises.written	overlap	open	762	CallProof.RowPremises.written	B/CallProof/RowClimb.lean:143	MemberLocals.row
+CallProof.RowPremises.stored	overlap	open	1225	CallProof.RowPremises.stored	B/CallProof/RowClimb.lean:144	MemberLocals.row
+CallProof.RowPremises.arguments	overlap	open	1225	CallProof.RowPremises.arguments	B/CallProof/RowClimb.lean:145	MemberLocals.row
+CallProof.RowPremises.rows	overlap	open	1225	CallProof.RowPremises.rows	B/CallProof/RowClimb.lean:146	MemberLocals.row
+CallProof.RowPremises.guards	overlap	open	1225	CallProof.RowPremises.guards	B/CallProof/RowClimb.lean:147	MemberLocals.row
+CallProof.RowPremises.joins	overlap	open	2118	CallProof.RowPremises.joins	B/CallProof/RowClimb.lean:148	MemberLocals.row
+CallProof.RowPremises.supplied	overlap	open	2094	CallProof.RowPremises.supplied	B/CallProof/RowClimb.lean:149	MemberLocals.row
+CallProof.RowPremises.controls	overlap	open	1225	CallProof.RowPremises.controls	B/CallProof/RowClimb.lean:150	MemberLocals.row
+CallProof.RowPremises.parts	overlap	open	762	CallProof.RowPremises.parts	B/CallProof/RowClimb.lean:151	MemberLocals.row
+CallProof.RowPremises.crossing	overlap	open	2094	CallProof.RowPremises.crossing	B/CallProof/RowClimb.lean:152	MemberLocals.row
+MemberLocals.states	overlap	open	1225	MemberLocals.states	B/CallProof/MemberFrozen.lean:193	ContextPremises.members
+MemberLocals.other	overlap	open	2144	MemberLocals.other	B/CallProof/MemberFrozen.lean:194	ContextPremises.members
+CallFrameFacts.calls	overlap	open	762	CallFrameFacts.calls	B/CallProof/MemberLayer.lean:100	MemberLocals.calls
+CallFrameFacts.frames	overlap	open	2118	CallFrameFacts.frames	B/CallProof/MemberLayer.lean:101	MemberLocals.calls
+CallFrameFacts.keeps	overlap	open	2307	CallFrameFacts.keeps	B/CallProof/MemberLayer.lean:102	MemberLocals.calls
+CallFrameFacts.readings	overlap	open	2118	CallFrameFacts.readings	B/CallProof/MemberLayer.lean:104	MemberLocals.calls
+CallFrameFacts.join	overlap	open	762	CallFrameFacts.join	B/CallProof/MemberLayer.lean:107	MemberLocals.calls
+CallFrameFacts.summary	overlap	open	2254	CallFrameFacts.summary	B/CallProof/MemberLayer.lean:108	MemberLocals.calls
+InheritedApart	overlap	open	2254	InheritedApart	B/CallProof/MemberLayer.lean	MemberLocals.calls
+noOpenedUnder	overlap	open	2254	noOpenedUnder	B/CallProof/MemberLayer.lean:130	MemberLocals.calls
+OrderedGroups.typing	ordered	open	2253	OrderedGroups.typing	L/SafetyPremises/Launched.lean:32	InOrderGroupsGiveFacts
+OrderedGroups.values	ordered	open	2253	OrderedGroups.values	L/SafetyPremises/Launched.lean:33	InOrderGroupsGiveFacts
+OrderedGroups.statements	ordered	open	2253	OrderedGroups.statements	L/SafetyPremises/Launched.lean:34	InOrderGroupsGiveFacts
+OrderedGroups.guards	ordered	open	2253	OrderedGroups.guards	L/SafetyPremises/Launched.lean:35	InOrderGroupsGiveFacts
+TakenGroups.typing	overlap	open	2118	TakenGroups.typing	L/SafetyPremises/Launched.lean:32	OverlappedGroupsGiveFacts
+TakenGroups.values	overlap	open	2118	TakenGroups.values	L/SafetyPremises/Launched.lean:33	OverlappedGroupsGiveFacts
+TakenGroups.statements	overlap	open	2118	TakenGroups.statements	L/SafetyPremises/Launched.lean:34	OverlappedGroupsGiveFacts
+TakenGroups.guards	overlap	open	2118	TakenGroups.guards	L/SafetyPremises/Launched.lean:35	OverlappedGroupsGiveFacts
+OwnershipPremises.afterOverlap	overlap	open	2118	OwnershipPremises.afterOverlap	L/SafetyPremises/Ownership.lean	stuckExcluded
+StatePremises.overlapped	overlap	open	2118	StatePremises.overlapped	B/SafetyPremises/States.lean	operationsExcluded
+EdgeFacts.acts	ordered	open	2249	EdgeFacts.acts	J/SafetyProof/WalkPath.lean:141	EdgeFacts.path
+EdgeFacts.invariantTracks	ordered	open	2249	EdgeFacts.invariantTracks	J/SafetyProof/WalkPath.lean:145	EdgeFacts.path
+EdgeFacts.enterCuts	ordered	open	2242	EdgeFacts.enterCuts	J/SafetyProof/WalkPath.lean:152	EdgeFacts.path
+EdgeFacts.nextCuts	ordered	open	2242	EdgeFacts.nextCuts	J/SafetyProof/WalkPath.lean:159	EdgeFacts.path
+EdgeFacts.returned	ordered	open	2249	EdgeFacts.returned	J/SafetyProof/WalkPath.lean:167	EdgeFacts.path
+EdgeFacts.settles	ordered	open	2249	EdgeFacts.settles	J/SafetyProof/WalkPath.lean:180	EdgeFacts.path
+MemberLocals.callCopies	overlap	replacement	2185	MemberLocals.callCopies	M/CallProof/MemberFrozen.lean:198	ContextPremises.members / InheritedApart
+MemberLocals.otherCopies	overlap	replacement	2144	MemberLocals.otherCopies	M/CallProof/MemberFrozen.lean:199	ContextPremises.members / InheritedApart
+MemberLocals.reserved	overlap	replacement	2118	MemberLocals.reserved	M/CallProof/MemberFrozen.lean:200	ContextPremises.members / InheritedApart
+MemberLocals.joint	overlap	replacement	2118	MemberLocals.joint	M/CallProof/MemberFrozen.lean:201	ContextPremises.members / InheritedApart
+HostReferencesMatch	ordered	open	2259	HostReferencesMatch	H/RowActsStatements/HostReferences.lean	host argument correspondence
+LaunchFrame.Reading.owners	ordered	open	2236	LaunchFrame.Reading.owners	B/LaunchPrefix.lean:34	LaunchFrame.facts
+LaunchFrame.Reading.members	ordered	open	2236	LaunchFrame.Reading.members	B/LaunchPrefix.lean:35	LaunchFrame.facts
+LaunchFrame.Reading.entries	ordered	open	2236	LaunchFrame.Reading.entries	B/LaunchPrefix.lean:39	LaunchFrame.facts
+Sequential.Lawful.real	ordered	open	2253	Sequential.Lawful.real	B/SafetyProof/SequentialArrivals.lean:149	SequentialArrivals.Supplied.counted
+Sequential.Lawful.history	ordered	open	2253	Sequential.Lawful.history	B/SafetyProof/SequentialArrivals.lean:150	SequentialArrivals.Supplied.counted
+Sequential.Lawful.start	ordered	open	2253	Sequential.Lawful.start	B/SafetyProof/SequentialArrivals.lean:151	SequentialArrivals.Supplied.counted
+Sequential.Lawful.reads	ordered	open	2253	Sequential.Lawful.reads	B/SafetyProof/SequentialArrivals.lean:152	SequentialArrivals.Supplied.counted
+Sequential.Lawful.kinds	ordered	open	2253	Sequential.Lawful.kinds	B/SafetyProof/SequentialArrivals.lean:153	SequentialArrivals.Supplied.counted
+Sequential.Lawful.simulate	ordered	open	2253	Sequential.Lawful.simulate	B/SafetyProof/SequentialArrivals.lean:156	SequentialArrivals.Supplied.counted
+Sequential.Lawful.ran	ordered	open	2253	Sequential.Lawful.ran	B/SafetyProof/SequentialArrivals.lean:158	SequentialArrivals.Supplied.counted
+Sequential.Lawful.shifted	ordered	open	2253	Sequential.Lawful.shifted	B/SafetyProof/SequentialArrivals.lean:160	SequentialArrivals.Supplied.counted
+Reading.Row	ordered	open	2253	Reading.Row	B/SafetyProof/SequentialArrivals.lean	KnownTo
+Reading.Carried	ordered	open	2253	Reading.Carried	B/SafetyProof/SequentialArrivals.lean	KnownTo
+takenCount	overlap	open	2118	takenCount	B/SafetyProof/LaunchOrder.lean:68	SiteInputs.step
+takenCover	overlap	open	2118	takenCover	B/SafetyProof/LaunchOrder.lean:68	SiteInputs.step
+takenFacts	overlap	open	2118	takenFacts	B/SafetyProof/LaunchOrder.lean:68	SiteInputs.step
+noInitialOpening	overlap	replacement	2254	noInitialOpening	M/CallProof/MemberLayer.lean	MemberLocals.calls / noOpenedUnder

@@ -130,7 +130,7 @@ theorem others_at (wf : ∀ p state, R.stateAt src p = some state → state.Well
     exact (here.sits s f st rest found frames).named state_ (here.bare s f ready state state_)
 
 /-- The clause `waits` of `OthersKeep`. -/
-theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} (sub : (made :: earlier) <:+ prior) {s : StrandId} {f : Frame SourcePt}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt} {st : Strand SourcePt}
@@ -207,7 +207,7 @@ move**, whether or not one of its strands stands before a launch: a run that rea
 its references before it launches keeps the record of the names an atomic statement
 opened. -/
 theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     OthersLocal R src m prior where
   kept := by
     rintro m0 before rfl s f ready same
@@ -237,7 +237,7 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
 /-- What the steps of other sources and the atomic statements keep, at each machine of
 a described execution. -/
 theorem keeps_arrivals {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     OthersKeep R src env m prior :=
   others_at (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity so.execution
     (others_local h covered so)

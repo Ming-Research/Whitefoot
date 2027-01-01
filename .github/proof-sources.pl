@@ -115,15 +115,20 @@
 #                       these sources finished as much. A directory to be kept
 #                       loses `build/bin`: Lake links the executables again in
 #                       seconds, and they were a sixth of an entry.
-#   supersede KEY COMMIT
-#                       After fast.yml saved KEY from a check of COMMIT, deletes
-#                       the fast entries of this ref that it supersedes: those of
-#                       sources that only commits of COMMIT's work have, among its
-#                       commits off main. The work is the commit's `Work:` trailer,
-#                       and a commit without one supersedes nothing. Of COMMIT's
-#                       own sources, a passed build stays, and so does a failed one
-#                       that finished more than KEY. A failure to read or delete
-#                       is said and is no failure of the check.
+#   sweep [KEY COMMIT]
+#                       Deletes the fast entries of this ref that another one
+#                       supersedes: those of sources that only commits of its
+#                       commit's work have, among that commit's history off main.
+#                       The work is the commit's `Work:` trailer, and a commit
+#                       without one supersedes nothing. Of an entry's own sources,
+#                       a passed build stays, and so does a failed one that
+#                       finished more. KEY is the build fast.yml just saved from
+#                       a check of COMMIT. The commit of any other entry is the
+#                       newest of a work off main on a remote branch that has its
+#                       sources; without one it supersedes nothing yet, since the branch
+#                       of a request is deleted once its run is read and the
+#                       work's next request brings the commit back. A failure to
+#                       read or delete is said and is no failure of the check.
 #   estimate REQUEST    Before a check is sent, says from which kept build it would
 #                       start and how much it would build again. See "The
 #                       estimate before a check" below.
@@ -258,12 +263,12 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, supersede => 2, share => 4, assign => 3, 'main-keys' => 1, estimate => 1);
+    keep => 5, share => 4, assign => 3, 'main-keys' => 1, estimate => 1);
 my $mode = shift @ARGV // '';
-defined $arguments{$mode} && @ARGV == $arguments{$mode}
+defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT | estimate REQUEST\n";
+        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
 # over at most so many machines, the first number that finds room. The workflows
@@ -749,6 +754,25 @@ sub parse_key {
     return \%entry;
 }
 
+# The cache's entries whose key begins with the prefix, as GitHub lists them.
+sub list_caches {
+    my ($prefix) = @_;
+    require JSON::PP;
+    my @listed;
+    open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
+        "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$prefix"
+        or return (undef, "gh did not start: $!");
+    my $text = do { local $/; <$list> };
+    close $list or return (undef, 'gh ended with status ' . ($? >> 8));
+    my $pages = eval { JSON::PP::decode_json($text // '') };
+    return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
+    for my $page (@$pages) {
+        return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
+        push @listed, @{ $page->{actions_caches} };
+    }
+    return (\@listed, undef);
+}
+
 # Adds the entries of a list's pages that a run of $ref may read. Returns why the
 # pages are not such a list, or undef.
 sub read_pages {
@@ -769,17 +793,10 @@ sub read_pages {
 
 sub list_entries {
     my ($config, $use, $only_ref) = @_;
-    require JSON::PP;
     my %entries;
     for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
-        open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$space-$config-"
-            or return (undef, "gh did not start: $!");
-        my $text = do { local $/; <$list> };
-        close $list or return (undef, 'gh ended with status ' . ($? >> 8));
-        my $pages = eval { JSON::PP::decode_json($text // '') };
-        return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
-        my $failure = read_pages($pages, $config, $use, $ENV{GITHUB_REF}, \%entries, $only_ref);
+        my ($caches, $failure) = list_caches("$space-$config-");
+        $failure //= read_pages([{ actions_caches => $caches }], $config, $use, $ENV{GITHUB_REF}, \%entries, $only_ref);
         return (undef, $failure) if defined $failure;
     }
     return ([values %entries], undef);
@@ -799,13 +816,14 @@ sub changed_files {
     return git_lines('diff-tree', '-r', '-z', '--no-renames', '--name-only', @_);
 }
 
-# The distinct `proof/` trees of a commit and its history, newest first, each
+# The distinct `proof/` trees of a commit and its history, or of what the
+# arguments of `git rev-list` name, newest first, each
 # with the newest commit that has it and its place in that order.
 sub history {
-    my ($revision) = @_;
+    my (@revisions) = @_;
     my (@trees, %commit, %place);
     open my $out, '-|', 'sh', '-c',
-        'git rev-list "$1" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', $revision
+        'git rev-list "$@" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', @revisions
         or die "start git: $!\n";
     while (my $line = <$out>) {
         $line =~ /\A([0-9a-f]{40,64}) ([0-9a-f]{40,64})\n\z/ or next;
@@ -813,7 +831,7 @@ sub history {
         push @trees, $1;
         ($commit{$1}, $place{$1}) = ($2, scalar @trees);
     }
-    close $out or die "the history of $revision could not be read\n";
+    close $out or die "the history of @revisions could not be read\n";
     return (\@trees, \%commit, \%place);
 }
 
@@ -1380,15 +1398,13 @@ sub keep {
     write_outputs(key => $key, passed => $passed ? 'true' : 'false');
 }
 
-# The `proof/` trees that only commits of the work of COMMIT have, among its
+# The `proof/` trees that only commits of the work of a commit have, among its
 # commits off main, and that no commit of main has.
 sub superseded_trees {
-    my ($revision) = @_;
-    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
-    die "the history is shallow\n" if $shallow ne 'false';
+    my ($revision, $in_main) = @_;
     my $main = 'refs/remotes/origin/main';
     my ($work) = git_lines('log', '-1', '--format=%(trailers:key=Work,valueonly,separator=%x2C)', $revision, '--');
-    return (undef, "$revision has no Work trailer") if !$work;
+    return {} if !$work;
     # The work of each commit off main, empty where its message names none.
     my %work = map { (split /\t/, $_, 2) }
         git_lines('log', '--format=%H%x09%(trailers:key=Work,valueonly,separator=%x2C)', "$main..$revision", '--');
@@ -1404,36 +1420,66 @@ sub superseded_trees {
         }
         close $out or die "the history of $revision could not be read\n";
     }
-    my (undef, $in_main) = history($main);
-    return ({ map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners });
+    return { map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners };
 }
 
-sub supersede {
-    my ($kept_key, $revision) = @_;
-    my ($config) = $kept_key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/
-        or die "not the key of a fast build: $kept_key\n";
-    my $kept = parse_key($kept_key, $config, 'fast') or die "not the key of a fast build: $kept_key\n";
-    my ($trees, $why) = superseded_trees($revision);
-    if (!$trees) {
-        print "No kept build is deleted: $why.\n";
-        return;
-    }
-    my ($entries, $failure) = list_entries($config, 'fast');
+# A fast entry's key, read as `parse_key` does, with the configuration it names.
+sub parse_fast_key {
+    my ($key) = @_;
+    my ($config) = $key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/ or return;
+    my $entry = parse_key($key, $config, 'fast') or return;
+    $entry->{config} = $config;
+    return $entry;
+}
+
+sub sweep {
+    my ($saved, $revision) = @_;
+    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
+    die "the history is shallow\n" if $shallow ne 'false';
+    my ($listed, $failure) = list_caches('fast-proof-v3-');
     if (defined $failure) {
         print "No kept build is deleted: they could not be listed: $failure.\n";
         return;
     }
-    my ($head) = git_lines('rev-parse', "$revision:proof");
-    for my $entry (sort { $a->{key} cmp $b->{key} } @$entries) {
-        next if $entry->{space} ne 'fast-proof-v3' || $entry->{ref} ne $ENV{GITHUB_REF};
-        next if $entry->{key} eq $kept_key || !$trees->{ $entry->{tree} };
-        # Two checks of the same sources may finish in either order: of them, a
-        # build supersedes only one that finished no more than it did.
-        next if $entry->{tree} eq $head && (!defined $entry->{unfinished}
-            || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
-        my $status = system('gh', 'api', '--method', 'DELETE',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
-        print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+    my @entries;
+    for my $cache (sort { $a->{key} cmp $b->{key} } @$listed) {
+        next if $cache->{ref} ne $ENV{GITHUB_REF};
+        my $entry = parse_fast_key($cache->{key}) or next;
+        $entry->{id} = $cache->{id};
+        push @entries, $entry;
+    }
+    my (undef, $in_main) = history('refs/remotes/origin/main');
+    # The works' commits off main that remote branches hold, by their sources. A
+    # trial merge names no work, and may have the sources of a work's own commit.
+    my (undef, $commit, $place) = history('--date-order', '--grep=^Work: ', '--remotes', '--not', 'refs/remotes/origin/main');
+    my @kept = map { { %$_, commit => $commit->{ $_->{tree} } } }
+        sort { $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $a->{key} cmp $b->{key} }
+        grep { !$in_main->{ $_->{tree} } && $commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries;
+    if (defined $saved) {
+        my $entry = parse_fast_key($saved) or die "not the key of a fast build: $saved\n";
+        unshift @kept, { %$entry, commit => $revision };
+    }
+    printf "%d kept builds, %d of sources main has, %d of no work's commit on a branch now.\n", scalar @entries,
+        scalar(grep { $in_main->{ $_->{tree} } } @entries),
+        scalar(grep { !$in_main->{ $_->{tree} } && !$commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries);
+    # Newest first, and an entry that is deleted supersedes nothing after that,
+    # so that two entries never delete each other.
+    my %gone;
+    for my $kept (@kept) {
+        next if $gone{ $kept->{key} };
+        my $trees = superseded_trees($kept->{commit}, $in_main);
+        for my $entry (@entries) {
+            next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
+            next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
+            # Two checks of the same sources may finish in either order: of them,
+            # a build supersedes only one that finished no more than it did.
+            next if $entry->{tree} eq $kept->{tree} && (!defined $entry->{unfinished}
+                || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
+            $gone{ $entry->{key} } = 1;
+            my $status = system('gh', 'api', '--method', 'DELETE',
+                "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
+            print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+        }
     }
 }
 
@@ -1840,9 +1886,9 @@ if ($mode eq 'record') {
     share(@ARGV);
 } elsif ($mode eq 'assign') {
     assign(@ARGV);
-} elsif ($mode eq 'supersede') {
+} elsif ($mode eq 'sweep') {
     # Nothing here is a failure of the check whose build was kept.
-    eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";
+    eval { sweep(@ARGV); 1 } or print "No more kept builds are deleted: $@";
 } else {
     keep(@ARGV);
 }

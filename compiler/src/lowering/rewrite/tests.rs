@@ -2748,7 +2748,7 @@ const MAPS: &[u8] = br#"struct Store {
 
 const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn full(observed: &Option<u8>) -> result: Bool reads(observed) {
+fn full(observed: &Option<u8>) -> result: Bool reads(observed) repeatable {
   match observed^ {
     Some(value: unused) => {
       return True();
@@ -2883,7 +2883,7 @@ const TWO_OBJECT_GUARD: &[u8] =
   return unit;
 }
 
-fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) {
+fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) repeatable {
   let some = count^ > 0_u64;
   return band(some, fired);
 }
@@ -3015,7 +3015,7 @@ struct Connection {
   stop: CancelSource;
 }
 
-fn input_ready(inbox: &InputQueue, cancelled: Bool) -> ready: Bool reads(inbox) {
+fn input_ready(inbox: &InputQueue, cancelled: Bool) -> ready: Bool reads(inbox) repeatable {
   let pending = inbox^.chunks.inner.len > 0_u64;
   let ended = bor(inbox^.ended, cancelled);
   return bor(pending, ended);

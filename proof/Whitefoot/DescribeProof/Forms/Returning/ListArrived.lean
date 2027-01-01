@@ -28,7 +28,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- A call or a start of a source function enters it at phase 0. -/
 private theorem entering_phase (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (made :: earlier))
     (described : R.Described src env start (made :: earlier))
@@ -59,7 +59,7 @@ private theorem entering_phase (h : DescribePremises w permits src env start rec
 
 /-- An activation arrives first at phase 0. -/
 theorem first_phase (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (ready : Ready m s f)
     (source : R.InSource src f.point) (first : R.lastPoint src prior s f = none) : f.point.phase = 0 := by
   cases prior with
@@ -143,7 +143,7 @@ private theorem header_next {p : SourcePt} {ph : Nat} {c : Option SiteCaller} (h
 /-- An activation that arrives in a returned list left a stage of that list
 last: the row there held the item's operands, or completed the item. -/
 theorem arrival_stage (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {fn : SourceFn}
     (fn_ : (R.source src).fn? f.point.fn = some fn) (at_ : ListPoint fn f.point) :

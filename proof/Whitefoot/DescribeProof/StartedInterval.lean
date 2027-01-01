@@ -27,7 +27,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- A child returning with no caller underneath is still in its
 initial activation. The executing strand cannot be the root. -/
 theorem child_activation (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     {n : Machine SourcePt} {later : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received n later)
     {t : StrandId} {x : Strand SourcePt} {k : Frame SourcePt}
@@ -144,7 +144,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
     {dest : Option Place} {walk : Option (Owned → List ObjId)} {rs : List Owned}
     (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : RanRow (R.started src start received) made s st g callers store events
       (.start entry args dest resume walk))
@@ -175,9 +175,9 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
   exact ⟨target, f, ready, point, same.trans act.symm, fresh, row_bound runs row names new stored valid⟩
 
 /-- An activation with a supplied entry cannot run a source body.
-The point classification also admits a member endpoint, whose row
-immediately returns without touching the store. -/
-theorem supplied_or_endpoint {next n : Machine SourcePt} {before later : List (Machine SourcePt)}
+Nor does it stand where a member ends: that function has a body
+(`CallProof.At`), and an activation runs one function. -/
+theorem supplied_outside {next n : Machine SourcePt} {before later : List (Machine SourcePt)}
     {t : StrandId} {y under : Strand SourcePt} {f k : Frame SourcePt} {name : String}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -186,7 +186,7 @@ theorem supplied_or_endpoint {next n : Machine SourcePt} {before later : List (M
     (born : next.strand? t = some y)
     (top : f ∈ y.frames) (mark : (R.layout src).supplied f.point = some name)
     (found : n.strand? t = some under) (mem : k ∈ under.frames) (same : k.act = f.act) :
-    (¬ R.InSource src k.point) ∨ ∃ fn, w.memberEnd k.point = some fn := by
+    ¬ R.InSource src k.point := by
   letI := R.bodyTypes src
   have laid := points_laid h free
   obtain ⟨ms, turns, at_⟩ := turns_of ex
@@ -210,36 +210,13 @@ theorem supplied_or_endpoint {next n : Machine SourcePt} {before later : List (M
     obtain rfl := Option.some.inj (lookup.symm.trans hf)
     rw [body] at hb
     cases hb
-  | ended last => exact .inr ⟨_, last⟩
+  | ended _ written =>
+    obtain ⟨_, _, hf, hb⟩ := written
+    obtain rfl := Option.some.inj (lookup.symm.trans hf)
+    rw [body] at hb
+    cases hb
   | supplied _ _ _ marked =>
     have marked : (R.layout src).supplied k.point = some fn := marked
-    exact .inl (h.placed.supplied _ (by rw [marked]; rfl))
-
-/-- A bound start has a destination, so its single returning frame
-cannot be a member endpoint. Its earlier library mark also excludes a
-source body for this activation. -/
-theorem started_outside {next n : Machine SourcePt} {before later : List (Machine SourcePt)}
-    {t : StrandId} {y under : Strand SourcePt} {f k : Frame SourcePt} {dest : Place} {name : String}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (n :: later))
-    (sub : (next :: before) <:+ (n :: later))
-    (born : next.strand? t = some y) (target : y.resultTo = some dest)
-    (top : f ∈ y.frames) (mark : (R.layout src).supplied f.point = some name)
-    (found : n.strand? t = some under) (alone : under.frames = [k]) (same : k.act = f.act) :
-    ¬ R.InSource src k.point := by
-  letI := R.bodyTypes src
-  have laid := points_laid h free
-  have reached := newest_reached (execution_suffix _ next _ ex sub)
-  obtain ⟨z, there, kept⟩ := Owing.strand_along reached (ObjectsMade.reaches_between later n ex sub) born
-  have destEq : under.resultTo = some dest := by
-    rw [Option.some.inj (found.symm.trans there), kept, target]
-  have paid := laid.paid laid.starts_paid (newest_reached ex) under (List.mem_of_find?_eq_some found)
-  rw [alone, destEq] at paid
-  have noEnd := (paid.2.1 (by simp [CallProof.dueOf])).2.1
-  rcases supplied_or_endpoint h free ex sub born top mark found
-      (k := k) (by rw [alone]; exact List.mem_cons_self) same with outside | ⟨_, last⟩
-  · exact outside
-  · exact (Option.some_ne_none _ (last.symm.trans noEnd)).elim
+    exact h.placed.supplied _ (by rw [marked]; rfl)
 
 end Kernel.DescribeProof.EntryRows

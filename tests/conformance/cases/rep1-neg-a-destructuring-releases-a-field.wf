@@ -1,0 +1,13 @@
+struct Pair {
+  first: Box<u64>;
+  second: Box<u64>;
+}
+
+fn first_of(pair: Pair) -> result: Box<u64> pure repeatable {
+  let Pair(first: one, ..) = move pair;
+  return move one;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

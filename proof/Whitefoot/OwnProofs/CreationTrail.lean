@@ -57,22 +57,11 @@ theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t
 /-- The objects that exist before the entry starts, each with the type of its
 state. -/
 def startCreations (R : SeqRun C P Ty) : List (ObjId × ObjKind × Ty) :=
-  (Code.entryStart (P := P) R.code).objects.zipIdx.filterMap fun x =>
-    (R.nodeOf.object x.2).map fun t => (([], x.2), .shared, t)
+  (Code.entryStart (P := P) R.code).creations R.nodeOf.object
 
 omit [DecidableEq Ty] in
 theorem mem_startCreations {o : ObjId} {t : ObjKind × Ty} : (o, t) ∈ startCreations R ↔
-    t.1 = .shared ∧ StartedAs R.code R.nodeOf o t.2 := by
-  unfold startCreations
-  rw [List.mem_filterMap]
-  constructor
-  · rintro ⟨⟨x, i⟩, mem, eq⟩
-    obtain ⟨u, type, eq⟩ := Option.map_eq_some_iff.mp eq
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact ⟨rfl, i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp mem, type⟩
-  · obtain ⟨k, t⟩ := t
-    rintro ⟨(rfl : k = .shared), i, x, rfl, get, type⟩
-    exact ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get, by simp [type]⟩
+    StartedWith R.code R.nodeOf o t := EntryStart.mem_creations
 
 /-- `H` lists the creations on one path from the start to `m`, the last first,
 after them the objects of the start. -/
@@ -128,7 +117,8 @@ theorem of_created (path : R.At m) {o : ObjId} {t : Ty}
   rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, result,
     origin, key, step, tail⟩
   · obtain ⟨H, trail, sub⟩ := along path.2 (.start path.1)
-    exact ⟨H, .shared, trail, sub _ (mem_startCreations.mpr ⟨rfl, started⟩)⟩
+    obtain ⟨i, x, rfl, get, type⟩ := started
+    exact ⟨H, x.kind, trail, sub _ (mem_startCreations.mpr ⟨i, x, rfl, get, rfl, type⟩)⟩
   obtain ⟨H, trail⟩ := of_reaches run.1.1
   have made : Creates R before s o (k, t) :=
     ⟨st, f, store, es, w, v, d, n, run, result, origin, key⟩
@@ -139,7 +129,10 @@ omit [DecidableEq Ty] in
 /-- What a trail lists was created on a path to its machine. -/
 theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → R.CreatedAs m o t.2 := by
   induction h with
-  | start => exact fun _ _ mem => .inl (mem_startCreations.mp mem).2
+  | start =>
+    intro o t mem
+    obtain ⟨i, x, eq, get, _, type⟩ := mem_startCreations.mp mem
+    exact .inl ⟨i, x, eq, get, type⟩
   | made _ made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -203,11 +196,11 @@ theorem Trail.walked (h : Trail R m H)
   induction h with
   | start _ =>
     refine ⟨fun o t mem => ?_, fun o w mem => ?_⟩
-    · obtain ⟨i, x, rfl, get, _⟩ := (mem_startCreations.mp mem).2
+    · obtain ⟨i, x, rfl, get, _, _⟩ := mem_startCreations.mp mem
       exact ⟨x.walk, EntryStart.mem_of_lookup (Machine.start_walk?_of_get get)⟩
     · obtain ⟨i, x, rfl, get, _⟩ := Machine.start_walk_mem mem
-      obtain ⟨_, t, type, _⟩ := (StartState.realized real).objects i x get
-      exact ⟨(.shared, t), mem_startCreations.mpr ⟨rfl, i, x, rfl, get, type⟩⟩
+      obtain ⟨t, type, _⟩ := (StartState.realized real).objects i x get
+      exact ⟨(x.kind, t), mem_startCreations.mpr ⟨i, x, rfl, get, rfl, type⟩⟩
   | @made m m' H s o t before made goes ih =>
     have ih := ih (past_back goes past)
     have here : R.At m → on m := fun start =>
@@ -276,10 +269,11 @@ theorem Trail.once (h : Trail R m H) (o : ObjId) (t t' : ObjKind × Ty) (mem : (
   induction h with
   | start =>
     intro o t t' mem mem'
-    obtain ⟨i, _, rfl, _, type⟩ := (mem_startCreations.mp mem).2
-    obtain ⟨j, _, eq, _, type'⟩ := (mem_startCreations.mp mem').2
+    obtain ⟨i, x, rfl, get, kind, type⟩ := mem_startCreations.mp mem
+    obtain ⟨j, y, eq, read, kind', type'⟩ := mem_startCreations.mp mem'
     obtain rfl := (Prod.mk.inj eq).2
-    exact Prod.ext ((mem_startCreations.mp mem).1.trans (mem_startCreations.mp mem').1.symm)
+    cases Option.some.inj (get.symm.trans read)
+    exact Prod.ext (kind.trans kind'.symm)
       (Option.some.inj (type.symm.trans type'))
   | @made m m' H s o t before made step ih =>
     have ih := ih (past_back step past)

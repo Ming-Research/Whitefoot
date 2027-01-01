@@ -1396,6 +1396,10 @@ scaling multiplies by 2^53, below 10^16. Its carry adds at most 16
 digits, so an incoming point at most two suffices for the 18-place
 integer rounding contract.
 
+The reader has no subnormal step and no scaling by 2^53 since it takes the
+leading bits of the decimal at once and rounds them as integers
+([extended-float](../extended-float/DESIGN.md#one-conversion-for-both-formats)).
+
 ### A nonzero leading quotient
 
 The first quotient in `decimal_right` uses the following implication.

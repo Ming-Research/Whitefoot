@@ -12,9 +12,11 @@ atomic statement, a shared object's type argument. This file reads those
 views from the same `Source` the rows run (`Rows.lean`), so that a statement
 about one program judges and executes one reading of it. What a view needs of
 a part not built yet, a type's cells and its drop property (part L3), the
-kind of a handle and the types a guard reaches (parts L3 and L4), comes from
+kind of a handle and the releases of a body (parts L3 and L4), comes from
 a `SourceTyping`; what a name resolves to comes from the rows' own
-parameters (`RowParams.callee`).
+parameters (`RowParams.callee`). A repeatable function's body is read so too,
+its calls from the source and its writes of entries, releases and moves out of
+a box from typing.
 -/
 
 @[expose] public section
@@ -25,10 +27,10 @@ namespace Kernel
 /-- What the views read of typing, parts L3 and L4 [TYPE-12, OWN-15]: the
 type table; the index of a type a type argument spells; for each handle, by
 its place in the list, that the atomic statement at a position of a function
-names, its kind and whether its state's settles-once cell holds `yes`; the types of
-the paths its guard reaches; whether the declared boundary of the function a
-callee's written path names reaches a one-word cell; and whether a function's result type has the
-drop property. -/
+names, its kind and whether its state's settles-once cell holds `yes`; for a
+function, the writes of a whole entry of a keyed collection its body makes, the
+types of its releases that do work and its moves out of a box's content
+[REP-1]; and whether a function's result type has the drop property. -/
 structure SourceTyping where
   table : TypeTable
   typeOf : String → Nat
@@ -38,8 +40,9 @@ structure SourceTyping where
   atomicWrites : String → SPos → Nat → List String
   /-- Whether the body is outside the state type's declaring module. -/
   externalState : String → SPos → Nat → Bool
-  guardReaches : String → SPos → List Nat
-  reachesCell : List String → Bool
+  entryWrites : String → List String
+  releases : String → List String
+  boxMoves : String → List String
   resultDrops : String → Bool
 
 /-- What the rows read of a state an atomic statement's handle names, whether
@@ -158,6 +161,19 @@ def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) 
     (movesOf (s.tokens.length * 4 + 8) g).map fun a =>
       s!"the place that {" ".intercalate (a.tokens.map (·.text))} consumes"
 
+/-- The calls among `nodes`, in the function `caller`, whose callee's declared
+boundary is not repeatable [REP-1]: a function of the source, or an instance of
+one with no source body, that does not declare it, and a function that makes or
+ends an object or a handle. An operation, a construction and the exchange only
+compute or move values within storage that exists. -/
+def unrepeatableCalls (prm : RowParams) (src : Source) (caller : String) (nodes : List Tree) : List String :=
+  (nodes.filter (·.prod == "call")).filterMap fun c =>
+    match prm.callee src (callPath c) with
+    | .function g => if (src.fn? g).any (!·.repeatable) then some g else none
+    | .external g => if (instanceAt prm caller c).any (!·.repeatable) then some g else none
+    | .object _ => some ("::".intercalate (callPath c))
+    | _ => none
+
 -- spec SHARE-2 5bdd0e800c6a6414
 /-- The atomic statement at a position of a function, if one is there, as
 `atomicRejection` reads it:
@@ -167,9 +183,8 @@ binding, or none where it names no handle, which SHARE-2 refuses; the calls in i
 guard and block whose callee is a function of the source, or an instance of
 one with no source body, that declares
 `waits`; whether its block holds another atomic statement; what its guard
-writes (`guardWritesOf`); the types its guard reaches and the calls in its
-guard whose
-declared boundary reaches a one-word cell, from typing. Each written ordinal
+writes (`guardWritesOf`); and the calls in its guard whose callee is not
+repeatable (`unrepeatableCalls`). Each written ordinal
 keeps its own authority and resolved write sites, including substituted
 call effects [EFF-5], as assembled by `ReadBodies.atomicTyping`. -/
 def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : SourceFn) (p : SPos) :
@@ -191,7 +206,6 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
         | .function g => if (src.fn? g).any (·.waits) then some g else none
         | .external g => if (instanceAt prm f.name c).any (·.waits) then some g else none
         | _ => none
-      let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
       let named := fun (x : String) => (guard.any fun n =>
           n.prod == "pbase" && (match n.kids with
             | [.leaf t] => t.text == x
@@ -206,8 +220,8 @@ def atomicStmtAt (prm : RowParams) (src : Source) (ty : SourceTyping) (f : Sourc
              waitingCalls := waiting,
              nested := ((positionsUnder f.body p).drop 1).any fun q =>
                (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
-             guardWrites := guardWritesOf prm src f.name s, guardReaches := ty.guardReaches f.name p,
-             guardCellCalls := guardCellCalls.map ("::".intercalate ·) }
+             guardWrites := guardWritesOf prm src f.name s,
+             guardUnrepeatable := unrepeatableCalls prm src f.name guard }
 
 /-- The atomic statements of a source, in the order of its positions. -/
 def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
@@ -239,12 +253,25 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
             | some .share => some (.typeArg location .state instances)
             | _ => none
 
-/-- The rejections chapter 12's judgments give a source: each starting
-call's [WAIT-3], each atomic statement's [WAIT-1, SHARE-2] and each shared object's
-type argument's [SHARE-1], in that order. -/
+/-- The bodies of a source's repeatable functions, each as `repeatableBody`
+reads it. -/
+def repeatableBodiesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List RepeatableBody :=
+  (src.fns.filter (·.repeatable)).map fun f =>
+    { location := f.name,
+      calls := unrepeatableCalls prm src f.name (f.positions.flatMap fun p =>
+        match stmtAt f.body p with
+        | some s => s.stmt.own
+        | none => []),
+      entryWrites := ty.entryWrites f.name, releases := ty.releases f.name, boxMoves := ty.boxMoves f.name }
+
+/-- The rejections chapter 12's judgments give a source, with those of its
+repeatable functions' bodies: each starting call's [WAIT-3], each atomic
+statement's [WAIT-1, SHARE-2], each shared object's type argument's [SHARE-1]
+and each repeatable body's [REP-1], in that order. -/
 def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
-    (atomicStmtsOf prm src ty).filterMap (atomicRejection ty.table) ++
-    (shareCasesOf prm src ty).filterMap (shareTypes ty.table)
+    (atomicStmtsOf prm src ty).filterMap atomicRejection ++
+    ((shareCasesOf prm src ty).filterMap (shareTypes ty.table) ++
+      (repeatableBodiesOf prm src ty).filterMap repeatableBody)
 
 end Kernel

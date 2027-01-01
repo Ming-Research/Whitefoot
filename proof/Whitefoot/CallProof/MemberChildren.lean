@@ -57,6 +57,8 @@ def FrameContributions (prog : Prog T K) (c : Started SiteCode) (env : Env) (r :
 live, the initial call gives the mode of this physical access. -/
 theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
     (F : Reading prog c r env ms p t n s x a)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (calls : CallNodes prog c env r ms p y)
     (readings : FrameContributions prog c env r view ms p j g y k.index t x a)
@@ -68,14 +70,14 @@ theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
   have R := F.all
   obtain ⟨fn, i, f, b, at_, _⟩ := beginner R.run R.laid R.paths begins lt
   obtain ⟨site, node⟩ := Option.ne_none_iff_exists'.mp (calls q s' z fr child fn i f b lt begins first at_)
-  obtain ⟨gn, h, gf, gb, at', full⟩ := F.child_node L passed fresh first begins lt below at_ node
+  obtain ⟨gn, h, gf, gb, at', full⟩ := F.child_node ordinary L passed fresh first begins lt below at_ node
   have qp := Nat.le_of_lt lt
   have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
     (first ▸ running_allocated begins.running)
   obtain ⟨_, look, act⟩ := F.made.actor
   have qt : q < t := begun_later R.run begins lt below (Nat.le_of_lt F.lt)
     (actor_allocated (R.run.started (Nat.le_of_lt F.lt)) (List.mem_of_find?_eq_some look) act)
-  exact I.listed_initial R L passed (F.member_clean L from_ passed fresh jt).1 qp begins.running first
+  exact I.listed_initial R L passed (F.member_clean ordinary L from_ passed fresh jt).1 qp begins.running first
     at' full (readings other q s' z fr child gn h gf gb jq qt begins below first at' full)
 
 omit [TypeSys T] [ContractReads K] in

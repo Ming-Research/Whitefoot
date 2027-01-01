@@ -167,7 +167,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · injection eq with same _
         rw [same]
-        exact gone k
+        exact fun _ => gone k
       · exact ends.last z tail shorter size
     obtain ⟨rows, settle⟩ := JoinStarts.code_kept h
     have owed := Owing.all rows settle (newest_reached before)
@@ -177,7 +177,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       finished step (fun z hz toZ => ((owed z hz).result (by rw [toZ]; rfl)).2) mem old to_ done_ empty
     refine ⟨under, n, prior, k, rs, n.afterRow y.id store events,
       ⟨List.suffix_cons _ _, ready, ?_, found, store, events, ran, rfl⟩, single, target, value⟩
-    intro z tail sub size
+    intro z tail sub size _
     rcases List.suffix_cons_iff.1 sub with eq | shorter
     · injection eq with same _
       rw [same]

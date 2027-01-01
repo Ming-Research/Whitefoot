@@ -398,7 +398,7 @@ interface member are named by an IDENT and a variant by a TYPEID; `signature`
 checks the names of parameters and results. -/
 def formParts (d : DeclView) : Bool :=
   let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
-    !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
+    !d.header.waits && !d.header.repeatable && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
   let typeParts := d.fields.isEmpty && d.variants.isEmpty && decide (d.modifier = .none) && !d.isOpaque
   let ifaceParts := d.members.isEmpty
   let bindingParts := d.bindsTo.isNone && d.entries.isEmpty

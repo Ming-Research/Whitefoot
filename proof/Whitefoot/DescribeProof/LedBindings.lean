@@ -39,7 +39,7 @@ theorem PathSources.local_read (name x : String) (pos : SPos) (path : SPath) :
   cases place
   exact False.elim (RootTypes.binder_no_referent x y pos eq)
 
-theorem PathSources.prepend {a : Act σ} (h : ∀ r p, a.place? = some ⟨.root r, p⟩ → p = [])
+theorem PathSources.prepend {a : Act σ} (h : ∀ r p, a.place? = some ⟨.root r, p⟩ → p = [] ∧ a.writes = true)
     (tail : PathSources f as) : PathSources f (a :: as) :=
   (PathSources.short h).append tail
 

@@ -543,9 +543,9 @@ theorem guardWritesOf_nil {prm : RowParams} {src : Source} {caller : String} {s 
     cases silent
 
 /-- The judgment of SHARE-2 refuses a guard that writes. -/
-private theorem accepted_guard {T : TypeTable} {a : AtomicStmt} (h : atomicRejection T a = none) :
+private theorem accepted_guard {a : AtomicStmt} (h : atomicRejection a = none) :
     a.guardWrites = [] := by
-  have share : atomicStatement T a = none := by
+  have share : atomicStatement a = none := by
     unfold atomicRejection at h
     cases waits : atomicInWaitingFunction a with
     | none =>
@@ -567,10 +567,10 @@ of its atomic statements. -/
 theorem atomic_of_accepted {prm : RowParams} {src : Source} {ty : SourceTyping}
     (accepted : sourceRejections prm src ty = []) {f : SourceFn} (hf : f ∈ src.fns) {p : SPos} {s : Tree}
     (found : stmtAt f.body p = some s) {a : AtomicStmt} (view : atomicStmtAt prm src ty f p = some a) :
-    atomicRejection ty.table a = none := by
+    atomicRejection a = none := by
   have mem : a ∈ atomicStmtsOf prm src ty :=
     List.mem_flatMap.mpr ⟨f, hf, List.mem_filterMap.mpr ⟨p, mem_bodyPositions found, view⟩⟩
-  have silent : (atomicStmtsOf prm src ty).filterMap (atomicRejection ty.table) = [] := by
+  have silent : (atomicStmtsOf prm src ty).filterMap atomicRejection = [] := by
     unfold sourceRejections at accepted
     exact (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp accepted).1).2
   exact List.filterMap_eq_nil_iff.mp silent a mem
@@ -588,7 +588,7 @@ theorem readOnlyWrites_of_accepted {prm : RowParams} {src : Source} {ty : Source
   | some r => rw [waits] at ok; cases ok
   | none =>
     rw [waits] at ok
-    change atomicStatement ty.table a = none at ok
+    change atomicStatement a = none at ok
     cases writes : a.handles.findSome? (fun t =>
         if t.kind == .sharedRead then t.readOnlyWrites.head? else none) with
     | some path =>
@@ -612,7 +612,7 @@ theorem externalWrites_of_accepted {prm : RowParams} {src : Source} {ty : Source
   | some r => rw [waits] at ok; cases ok
   | none =>
     rw [waits] at ok
-    change atomicStatement ty.table a = none at ok
+    change atomicStatement a = none at ok
     cases writes : a.handles.findSome? (fun t =>
         if t.externalSettling then t.readOnlyWrites.head? else none) with
     | some path =>

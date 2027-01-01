@@ -93,6 +93,10 @@ L8's act formation asks the truth type of each truth row operand, as a well-form
 A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
+### decision lean-header-formation-checks-that-listed-parts-are-declared
+The Lean model checks at formation that each part of a parameter's referent a loop header lists, short of the whole, is at or below a place the function declares to write.
+- rejected: an agent proposed proving it from the source instead; the architect rejected it for the owner, because the proof would wait for the reading of the source and give no stronger conclusion.
+
 ### decision lean-join-premises-are-asked-at-the-join
 The Lean model's join formation asks more of its inputs than that they are well formed, such as free bound and entry version names, `u64` measures, and no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
@@ -118,6 +122,14 @@ L8's `UnwrittenKept` says of an iteration which places stay and which roots stil
 ### decision l8-call-reads-are-corrected-in-the-model
 The Lean state reads a call's type invariants as postconditions over the result or referent, and takes no version's value for a returned read where that version may not hold it.
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
+
+### decision lean-forwarded-measures-share-the-direct-read
+A forwarded protected measure in Lean shares the atom and scalar of the direct read on the same version and path when every arm has them, and the actual observation supplies its type evidence.
+- rejected: an agent proposed linking separate measure reads by added derivation equalities; the architect rejected it for the owner, because the equalities would use up the derivation's allowance.
+
+### decision lean-forwarded-measures-check-each-observation
+Lean defines each protected contract measure only where the observed and selected readings give one number, an entry read selecting the version before the call's writes and an exit read the one after.
+- rejected: an agent proposed a condition on the whole symbolic state that active observations agree with their versions; the architect rejected it for the owner, because every state change, join and derivation proof would carry it, and it could constrain arms not taken.
 
 ### decision l8-lookups-take-only-whether-a-length-admits-the-index
 A Lean call comparison takes of the length an element or a segment is looked up by only whether it admits the index, and leaves out no accepted call for a length.
@@ -890,6 +902,10 @@ Part L8 reads each member run in order in the activation that reached the site, 
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
 
+### decision lean-arguments-are-read-where-each-name-belongs
+The Lean proof that a call keeps its arguments reads each name of a member's frame in the activation that owns it, a saved parameter in its function's.
+- rejected: an agent proposed that a launch also save in the member each parameter its function never rebinds, under the saved name; the architect rejected it for the owner, because rebound parameters would stay uncovered and the machine's binding and scope records would change.
+
 ### decision lean-members-hand-back-the-references-they-bind
 In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
 - rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
@@ -1091,9 +1107,10 @@ The Lean model's ownership check judges what an invariant or a separation certif
 The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
 - rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
 
-### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
-The Lean proof claims typed content for the version of a parameter's referent only while the parameter is valid and never assigned, and for what a used reference selects.
-- rejected: an agent proposed that every parameter's version has content of its type at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes a version with nothing there, or a value of another type.
+### decision lean-unwritten-parameters-keep-their-entry-contents
+In the Lean proof a parameter's version keeps its entry contents where the row writes nothing of it, and has content of its type where the row does, even after the parameter ended or was assigned.
+- replaced: claiming typed content only while the parameter is valid and never assigned, and for what a used reference selects, was on main; the architect changed it for the owner, because a loop no longer takes an unwritten parameter's version from the store.
+- rejected: an agent proposed that a loop's list keep every referent in scope and that a proof show an accepted loop lists no unwritten one; the architect rejected it for the owner, because it needs three more links between the list and the row.
 
 ### decision lean-a-read-names-a-value-of-its-type
 In the Lean model a taken read, direct or through a reference, names a value of its node's type, also where it names an older value again.
@@ -1135,11 +1152,23 @@ The heap case separates the window model, the statements, the acceptance and exe
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
+### decision lean-links-library-definitions-for-each-execution
+Lean prepares the supplied definitions and release walks with the execution's map inputs; their names, declarations and entry points are the same for every input.
+- rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
+
+### decision lean-identifies-invocations-by-installation
+Lean identifies an invocation by the frame's installation and uninterrupted presence on that execution's stack, even when a later attempt reuses its number.
+- rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.
+
 ### decision built-in-instances-must-match-standard-implementations
-Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.
+In the Lean model an instance on library types must unfold to the library's where it has one; literal, operator, order and BEq ones need one to match; Decidable values go unchecked.
 - rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
 - rejected: an agent proposed that a Decidable value unfold to the standard one too; the architect rejected it for the owner, because four proved list decisions would be rewritten to catch no further change of meaning (data: `research/investigations/spec-proof/instance-types.md`).
 
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
 - rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.
+
+### decision lean-permission-counts-the-joins-inside-a-member
+In the Lean model a site's permission counts the accesses that the join of each site inside its members makes of their places, under the conditions of reaching that inner site.
+- rejected: an agent proposed having the machine record whether any member contributed and leave the cell alone where none did; the overseer rejected it for the owner, because it would change the copying and joining every proof shares and need those proofs checked again.

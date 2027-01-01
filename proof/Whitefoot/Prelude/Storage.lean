@@ -148,27 +148,35 @@ def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owne
     else extendWindow q old v index rest
   | _, _, _, _ => .outside "window result count"
 
+def clearedOwners (vs : List Owned) : List (String × Owned) :=
+  vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+
 /-- The clear row gives the elements with nonempty releases in logical
 order. Stage each as an owner and let pending releases run before return. -/
 def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next : P) :
     Row P :=
-  let work := vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
+  let work := clearedOwners vs
   let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
   work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
+
+/-- The suffix executed after all operands have been read and the
+operation has produced a result. -/
+def windowEdits (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
+    (vs : List Owned) (ws : List (Place × Owned)) (out : WinResult) (next : P) : Row P :=
+  let last := if row.op == .clear then
+      match tys.head?.bind winElem with
+      | some elem => clearExit a (releaseWalk tc elem) out.released next
+      | none => .outside "missing window element type"
+    else Row.finish (.ret [out.result])
+  let index := if row.op == .insertAt then vs[1]?.bind u64Of? else none
+  writeWindows row.op index 0 ws out.windows last
 
 def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     (args : List Held) (next : P) : Row P :=
   operands args fun vs ws =>
     match row.eval Layouts.machine tys vs with
     | none => .outside "window operation outside its domain"
-    | some out =>
-      let last := if row.op == .clear then
-          match tys.head?.bind winElem with
-          | some elem => clearExit a (releaseWalk tc elem) out.released next
-          | none => .outside "missing window element type"
-        else Row.finish (.ret [out.result])
-      let index := if row.op == .insertAt then vs[1]?.bind u64Of? else none
-      writeWindows row.op index 0 ws out.windows last
+    | some out => windowEdits tc row tys a vs ws out next
 
 /-- Check emptiness before consuming the owning binding `x`. The release
 of an empty boxed window includes the box itself. -/

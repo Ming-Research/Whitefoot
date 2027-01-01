@@ -1,3 +1,5 @@
+alias significand_rounds_up = pkg::extended::significand_rounds_up;
+
 const exact_powers: Array<f64, 23> =[1.0_f64, 10.0_f64, 1.0e2_f64, 1.0e3_f64, 1.0e4_f64, 1.0e5_f64, 1.0e6_f64, 1.0e7_f64, 1.0e8_f64, 1.0e9_f64, 1.0e10_f64, 1.0e11_f64, 1.0e12_f64, 1.0e13_f64, 1.0e14_f64, 1.0e15_f64, 1.0e16_f64, 1.0e17_f64, 1.0e18_f64, 1.0e19_f64, 1.0e20_f64, 1.0e21_f64, 1.0e22_f64];
 
 struct Significand {
@@ -97,12 +99,12 @@ fn scan_significand(input: &[u8], start: u64, end: u64) -> result: Significand r
   return Significand(mantissa: mantissa, fraction: fraction, dropped: dropped, digits: digits, next: index);
 }
 
-fn scan_exponent(input: &[u8], start: u64, end: u64) -> result: Exponent reads(input) contract {
+fn scan_exponent(input: &[u8], start: u64, end: u64, lower: u8, upper: u8) -> result: Exponent reads(input) contract {
   requires start <= end;
   requires end <= input^.len;
   ensures result.next <= end;
 } {
-  doc "Reads an optional exponent from start: nothing is a valid empty exponent that consumes nothing, and an e or E must be followed by an optional sign and at least one digit.";
+  doc "Reads an optional exponent from start: nothing is a valid empty exponent that consumes nothing, and a marker, one of the two letters given, must be followed by an optional sign and at least one digit.";
   let yes = True();
   let no = False();
   let absent = Exponent(valid: yes, negative: no, high: 0_u64, low: 0_u64, next: start);
@@ -111,8 +113,8 @@ fn scan_exponent(input: &[u8], start: u64, end: u64) -> result: Exponent reads(i
     return absent;
   }
   let marker = input^[start];
-  let is_lower = marker == 101_u8;
-  let is_upper = marker == 69_u8;
+  let is_lower = marker == lower;
+  let is_upper = marker == upper;
   let is_marker = bor(is_lower, is_upper);
   if is_marker {
   } else {
@@ -215,14 +217,26 @@ fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract
   ensures bor(18_i64 < depth, shift <= 59_u32);
   ensures 2_u64 <= multiplier;
   ensures multiplier <= 1152921504606846976_u64;
+  ensures bor(1_i64 < depth, multiplier <= 10_u64);
+  ensures bor(2_i64 < depth, multiplier <= 100_u64);
   ensures bor(3_i64 < depth, multiplier <= 1000_u64);
+  ensures bor(4_i64 < depth, multiplier <= 10000_u64);
+  ensures bor(5_i64 < depth, multiplier <= 100000_u64);
   ensures bor(6_i64 < depth, multiplier <= 1000000_u64);
+  ensures bor(7_i64 < depth, multiplier <= 10000000_u64);
+  ensures bor(8_i64 < depth, multiplier <= 100000000_u64);
   ensures bor(9_i64 < depth, multiplier <= 1000000000_u64);
+  ensures bor(10_i64 < depth, multiplier <= 10000000000_u64);
+  ensures bor(11_i64 < depth, multiplier <= 100000000000_u64);
   ensures bor(12_i64 < depth, multiplier <= 1000000000000_u64);
+  ensures bor(13_i64 < depth, multiplier <= 10000000000000_u64);
+  ensures bor(14_i64 < depth, multiplier <= 100000000000000_u64);
   ensures bor(15_i64 < depth, multiplier <= 1000000000000000_u64);
+  ensures bor(16_i64 < depth, multiplier <= 10000000000000000_u64);
+  ensures bor(17_i64 < depth, multiplier <= 100000000000000000_u64);
   ensures bor(18_i64 < depth, multiplier <= 1000000000000000000_u64);
 } {
-  doc "Selects the largest power of two below ten to the depth, capped at 60 bits. Each arm returns its exponent and factor together. Grouping depths in threes bounds the new point by two.";
+  doc "Selects the largest power of two below ten to the depth, capped at 60 bits. Each arm returns its exponent and factor together. A decimal below ten to minus the depth therefore stays below one when multiplied by the factor.";
   match depth {
     1_i64 => {
       return 3_u32, ishl(1_u64, 3_u32);
@@ -284,28 +298,67 @@ fn read_decimal_scale(depth: i64) -> (shift: u32, multiplier: u64) pure contract
   }
 }
 
-fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contract {
+struct Binary {
+  doc "A positive number as its leading 128 bits: high plus low / 2^64, over 2^64, times 2^exponent, with the top bit of high set, so the number lies in [1/2, 1) times 2^exponent. beyond notes a nonzero part below low.";
+  exponent: i64;
+  high: u64;
+  low: u64;
+  beyond: Bool;
+  invariant leading_bit(binary): 9223372036854775808_u64 <= binary.high;
+  invariant exponent_floor(binary): -5000000000_i64 <= binary.exponent;
+  invariant exponent_ceiling(binary): binary.exponent <= 5000000000_i64;
+}
+
+fn binary_normalized(exponent: i64, high: u64, low: u64, beyond: Bool) -> result: Binary pure contract {
+  requires -4999999997_i64 <= exponent;
+  requires exponent <= 5000000000_i64;
+  requires 1152921504606846976_u64 <= high;
+} {
+  doc "Moves the top bit of the 128 bits up at most three places.";
+  if 9223372036854775808_u64 <= high {
+    return Binary(exponent: exponent, high: high, low: low, beyond: beyond);
+  }
+  if 4611686018427387904_u64 <= high {
+    let raised = ishl(high, 1_u32);
+    let carried = ishr(low, 63_u32);
+    let upper = ior(raised, carried);
+    let lower = ishl(low, 1_u32);
+    let place = exponent - 1_i64;
+    return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
+  }
+  if 2305843009213693952_u64 <= high {
+    let raised = ishl(high, 2_u32);
+    let carried = ishr(low, 62_u32);
+    let upper = ior(raised, carried);
+    let lower = ishl(low, 2_u32);
+    let place = exponent - 2_i64;
+    return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
+  }
+  let raised = ishl(high, 3_u32);
+  let carried = ishr(low, 61_u32);
+  let upper = ior(raised, carried);
+  let lower = ishl(low, 3_u32);
+  let place = exponent - 3_i64;
+  return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
+}
+
+fn decimal_binary<const capacity: u64>(decimal: &Decimal<capacity>) -> result: Binary writes(decimal) contract {
+  requires 20_u64 <= capacity;
   requires 1_u64 <= decimal^.count;
   requires 1_u8 <= decimal^.digits[0_u64];
-  requires -1000000000000000_i64 <= decimal^.point;
-  requires decimal^.point <= 1000000000000000_i64;
+  requires -5000_i64 <= decimal^.point;
+  requires decimal^.point <= 5000_i64;
 } {
-  doc "Simple Decimal Conversion: normalize the exact decimal into [1/2,1), tracking its binary exponent, then round its 53-bit significand once with ties to even. Each shift changes the exponent by at most 60 and moves the point or, at the same point, the first digit. The rank 10 times point plus first digit moves by at least one, so 60 times its change bounds the exponent step. A subnormal first shifts to the common exponent -1022. Infinity and zero are returned as magnitude bit patterns for the caller to classify.";
-  if decimal^.point < -324_i64 {
-    return 0_u64;
-  }
-  if 310_i64 <= decimal^.point {
-    return 9218868437227405312_u64;
-  }
+  doc "Simple Decimal Conversion: shifts by powers of two bring the exact decimal to [1/10, 1) while the exponent counts them, and the integer parts of two products by 2^60 are its first 120 bits. Each shift changes the exponent by at most 60 and moves the point or, at the same point, the first digit. The rank 10 times point plus first digit moves by at least one, so 60 times its change bounds the exponent step. When every value on the way fits the capacity the bits are exact, and beyond notes any nonzero remainder.";
   let exponent = 0_i64;
   loop @down (
     invariant exponent_floor: 0_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 400000_i64,
-    invariant downward: exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64] <= 186000_i64,
-    invariant point_floor: -324_i64 <= decimal^.point,
-    invariant point_ceiling: decimal^.point <= 309_i64,
+    invariant exponent_ceiling: exponent <= 6100000_i64,
+    invariant downward: exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64] <= 3001000_i64,
+    invariant point_floor: -5000_i64 <= decimal^.point,
+    invariant point_ceiling: decimal^.point <= 5000_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
-    invariant count_bound: decimal^.count <= 800_u64,
+    invariant count_bound: decimal^.count <= capacity,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
@@ -314,159 +367,186 @@ fn decimal_binary_bits(decimal: &Decimal) -> result: u64 writes(decimal) contrac
       break @down;
     }
     let (shift, unused_factor) = read_decimal_scale(depth: decimal^.point);
-    decimal_right(decimal: decimal, shift: shift);
+    decimal_right::<capacity>(decimal: decimal, shift: shift);
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent + change;
   }
   loop @up (
-    invariant exponent_floor: -200000_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 400000_i64,
-    invariant upward: -194400_i64 <= exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64],
-    invariant point_floor: -324_i64 <= decimal^.point,
-    invariant point_ceiling: decimal^.point <= 2_i64,
+    invariant exponent_floor: -3100000_i64 <= exponent,
+    invariant exponent_ceiling: exponent <= 6100000_i64,
+    invariant upward: -3000000_i64 <= exponent + 600_i64 * decimal^.point + 60_i64 * decimal^.digits[0_u64],
+    invariant point_floor: -5000_i64 <= decimal^.point,
+    invariant point_ceiling: decimal^.point <= 0_i64,
     invariant nonempty: 1_u64 <= decimal^.count,
-    invariant count_bound: decimal^.count <= 800_u64,
+    invariant count_bound: decimal^.count <= capacity,
     invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
     invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
   ) {
-    if 0_i64 < decimal^.point {
+    if decimal^.point < 0_i64 {
+    } else {
       break @up;
-    }
-    if decimal^.point == 0_i64 {
-      let first = decimal^.digits[0_u64];
-      if 5_u8 <= first {
-        break @up;
-      }
-      if first <= 1_u8 {
-        decimal_left(decimal: decimal, multiplier: 4_u64);
-        set exponent = exponent - 2_i64;
-        continue @up;
-      }
-      decimal_left(decimal: decimal, multiplier: 2_u64);
-      set exponent = exponent - 1_i64;
-      continue @up;
     }
     let depth = 0_i64 - decimal^.point;
     let (shift, factor) = read_decimal_scale(depth: depth);
-    decimal_left(decimal: decimal, multiplier: factor);
+    decimal_left::<capacity>(decimal: decimal, multiplier: factor);
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent - change;
   }
-  set exponent = exponent - 1_i64;
-  loop @subnormal (
-    invariant exponent_floor: -200001_i64 <= exponent,
-    invariant exponent_ceiling: exponent <= 399999_i64,
-    invariant full_steps: bor(-1022_i64 <= exponent, -200001_i64 <= decimal^.point + exponent),
-    invariant point_floor: -200020_i64 <= decimal^.point,
-    invariant point_ceiling: decimal^.point <= 2_i64,
-    invariant nonempty: 1_u64 <= decimal^.count,
-    invariant count_bound: decimal^.count <= 800_u64,
-    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8,
-    invariant forall leading_nonzero(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k]
-  ) {
-    if exponent < -1022_i64 {
-    } else {
-      break @subnormal;
-    }
-    let distance = -1022_i64 - exponent;
-    let capped = if 60_i64 < distance {
-      give 60_i64;
-    } else {
-      give distance;
-    }
-    let shift = cvt::<i64, u32>(capped);
-    decimal_right(decimal: decimal, shift: shift);
-    set exponent = exponent + capped;
-  }
-  if 1024_i64 <= exponent {
-    return 9218868437227405312_u64;
-  }
-  decimal_left(decimal: decimal, multiplier: 9007199254740992_u64);
-  invariant scaled_point: decimal^.point <= 18_i64;
-  let mantissa = decimal_round_integer(decimal: decimal);
-  if 9007199254740992_u64 <= mantissa {
-    decimal_right(decimal: decimal, shift: 1_u32);
-    set mantissa = decimal_round_integer(decimal: decimal);
-    set exponent = exponent + 1_i64;
-    if 1024_i64 <= exponent {
-      return 9218868437227405312_u64;
-    }
-  }
-  let biased = exponent + 1023_i64;
-  if mantissa < 4503599627370496_u64 {
-    set biased = 0_i64;
-  }
-  let field = cvt::<i64, u64>(biased);
-  let placed = ishl(field, 52_u32);
-  let fraction = iand(mantissa, 4503599627370495_u64);
-  return ior(placed, fraction);
+  invariant leading: 1_u8 <= decimal^.digits[0_u64];
+  let first = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
+  invariant first_floor: 72057594037927936_u64 <= first;
+  let second = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
+  decimal_trim::<capacity>(decimal: decimal);
+  let remains = 0_u64 < decimal^.count;
+  let beyond = bor(remains, decimal^.truncated);
+  let raised = ishl(first, 4_u32);
+  let carried = ishr(second, 56_u32);
+  let high = ior(raised, carried);
+  let low = ishl(second, 8_u32);
+  return binary_normalized(exponent: exponent, high: high, low: low, beyond: beyond);
 }
 
-fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError> reads(input) contract {
+fn f64_round(binary: Binary) -> result: u64 pure {
+  doc "Rounds a positive number once to binary64's precision, 53 bits or fewer for a subnormal, to nearest with ties to even, and returns the magnitude's bit pattern. A carry out of the kept bits runs into the exponent field, which then is the next binade's, the least normal's or infinity's.";
+  let biased = binary.exponent + 1022_i64;
+  if 2047_i64 <= biased {
+    return 9218868437227405312_u64;
+  }
+  let low_nonzero = binary.low != 0_u64;
+  let below = bor(low_nonzero, binary.beyond);
+  if 1_i64 <= biased {
+    let kept = ishr(binary.high, 11_u32);
+    let fraction = iand(kept, 4503599627370495_u64);
+    let dropped = ishl(binary.high, 53_u32);
+    let field = cvt::<i64, u64>(biased);
+    let placed = ishl(field, 52_u32);
+    let pattern = placed + fraction;
+    if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
+      return pattern + 1_u64;
+    }
+    return pattern;
+  }
+  let distance = 12_i64 - biased;
+  if 65_i64 <= distance {
+    return 0_u64;
+  }
+  if distance == 64_i64 {
+    if significand_rounds_up(kept: 0_u64, dropped: binary.high, below: below) {
+      return 1_u64;
+    }
+    return 0_u64;
+  }
+  let shift = cvt::<i64, u32>(distance);
+  let back = 64_u32 - shift;
+  let kept = ishr(binary.high, shift);
+  let dropped = ishl(binary.high, back);
+  if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
+    return kept + 1_u64;
+  }
+  return kept;
+}
+
+struct Number {
+  doc "The two parts of a decimal number's text after its sign.";
+  significand: Significand;
+  exponent: Exponent;
+}
+
+fn scan_number(input: &[u8], start: u64, end: u64) -> result: Option<Number> reads(input) contract {
   requires start <= end;
   requires end <= input^.len;
+  ensures when Some(value: number): start <= number.significand.next;
+  ensures when Some(value: number): number.significand.next <= end;
 } {
-  doc "Reads the complete decimal grammar, takes the single-rounding exact fast path where its operands are representable, and otherwise rounds an 800-digit decimal with a sticky tail. Nonzero magnitudes rounding to infinity or zero preserve their sign in the corresponding range error.";
-  let (negative, after_sign) = scan_sign(input: input, start: start, end: end);
-  let significand = scan_significand(input: input, start: after_sign, end: end);
-  let exponent = scan_exponent(input: input, start: significand.next, end: end);
+  doc "Reads the whole window after a sign as a significand with at least one digit and an optional exponent; None for any other text.";
+  let significand = scan_significand(input: input, start: start, end: end);
+  let exponent = scan_exponent(input: input, start: significand.next, end: end, lower: 101_u8, upper: 69_u8);
   if significand.digits == 0_u64 {
-    let error = ReadError::ReadSyntax();
-    return Err<f64, ReadError>(error: error);
+    return None<Number>();
   }
   let valid = exponent.valid;
   if valid {
   } else {
-    let error = ReadError::ReadSyntax();
-    return Err<f64, ReadError>(error: error);
+    return None<Number>();
   }
   if exponent.next == end {
   } else {
-    let error = ReadError::ReadSyntax();
-    return Err<f64, ReadError>(error: error);
+    return None<Number>();
   }
+  let number = Number(significand: significand, exponent: exponent);
+  return Some<Number>(value: number);
+}
+
+fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError<f64>> reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} {
+  doc "Reads the complete decimal grammar, takes the single-rounding exact fast path where its operands are representable, and otherwise rounds an 800-digit decimal with a sticky tail. A point below -324 is under half the least subnormal and one of 310 or more is past the greatest finite value. Nonzero magnitudes rounding to infinity or zero preserve their sign in the corresponding range error.";
+  let (negative, after_sign) = scan_sign(input: input, start: start, end: end);
   let sign = if negative {
     give 9223372036854775808_u64;
   } else {
     give 0_u64;
   }
-  if significand.dropped == 0_u64 {
-    let fraction_negative = True();
-    let scale = read_combined_point(exponent: exponent, negative: fraction_negative, magnitude: significand.fraction);
-    let fast = read_fast(mantissa: significand.mantissa, exponent: scale);
-    match fast {
-      Some(value: magnitude) => {
-        let signed = if negative {
-          give fneg(magnitude);
-        } else {
-          give magnitude;
+  match scan_number(input: input, start: after_sign, end: end) {
+    None() => {
+      let error = ReadError<f64>::ReadSyntax();
+      return Err<f64, ReadError<f64>>(error: error);
+    }
+    Some(value: number) => {
+      let significand = number.significand;
+      let exponent = number.exponent;
+      if significand.dropped == 0_u64 {
+        let fraction_negative = True();
+        let scale = read_combined_point(exponent: exponent, negative: fraction_negative, magnitude: significand.fraction, weight: 1_u64);
+        let fast = read_fast(mantissa: significand.mantissa, exponent: scale);
+        match fast {
+          Some(value: magnitude) => {
+            let signed = if negative {
+              give fneg(magnitude);
+            } else {
+              give magnitude;
+            }
+            return Ok<f64, ReadError<f64>>(value: signed);
+          }
+          None() => {
+          }
         }
-        return Ok<f64, ReadError>(value: signed);
       }
-      None() => {
+      let decimal = decimal_new::<800>();
+      let (point_negative, point_magnitude) = decimal_assign::<800>(decimal: &decimal, input: input, first: after_sign, last: significand.next);
+      if decimal.count == 0_u64 {
+        let zero = reinterpret::<u64, f64>(sign);
+        return Ok<f64, ReadError<f64>>(value: zero);
       }
+      let point = read_combined_point(exponent: exponent, negative: point_negative, magnitude: point_magnitude, weight: 1_u64);
+      if point < -324_i64 {
+        let zero = reinterpret::<u64, f64>(sign);
+        let error = ReadError<f64>::ReadUnderflow(value: zero);
+        return Err<f64, ReadError<f64>>(error: error);
+      }
+      if 310_i64 <= point {
+        let infinite_bits = ior(sign, 9218868437227405312_u64);
+        let infinite = reinterpret::<u64, f64>(infinite_bits);
+        let error = ReadError<f64>::ReadOverflow(value: infinite);
+        return Err<f64, ReadError<f64>>(error: error);
+      }
+      set decimal.point = point;
+      let binary = decimal_binary::<800>(decimal: &decimal);
+      let magnitude_bits = f64_round(binary: binary);
+      let bits = ior(sign, magnitude_bits);
+      let rounded = reinterpret::<u64, f64>(bits);
+      if magnitude_bits == 9218868437227405312_u64 {
+        let error = ReadError<f64>::ReadOverflow(value: rounded);
+        return Err<f64, ReadError<f64>>(error: error);
+      }
+      if magnitude_bits == 0_u64 {
+        let error = ReadError<f64>::ReadUnderflow(value: rounded);
+        return Err<f64, ReadError<f64>>(error: error);
+      }
+      return Ok<f64, ReadError<f64>>(value: rounded);
     }
   }
-  let decimal = decimal_new();
-  let (point_negative, point_magnitude) = decimal_assign(decimal: &decimal, input: input, first: after_sign, last: significand.next);
-  if decimal.count == 0_u64 {
-    let zero = reinterpret::<u64, f64>(sign);
-    return Ok<f64, ReadError>(value: zero);
-  }
-  let point = read_combined_point(exponent: exponent, negative: point_negative, magnitude: point_magnitude);
-  set decimal.point = point;
-  let magnitude_bits = decimal_binary_bits(decimal: &decimal);
-  let bits = ior(sign, magnitude_bits);
-  let rounded = reinterpret::<u64, f64>(bits);
-  if magnitude_bits == 9218868437227405312_u64 {
-    let error = ReadError::ReadOverflow(value: rounded);
-    return Err<f64, ReadError>(error: error);
-  }
-  if magnitude_bits == 0_u64 {
-    let error = ReadError::ReadUnderflow(value: rounded);
-    return Err<f64, ReadError>(error: error);
-  }
-  return Ok<f64, ReadError>(value: rounded);
 }
 
 fn read_capped_point(negative: Bool, high: u64, low: u64) -> result: i64 pure contract {
@@ -489,7 +569,7 @@ fn read_capped_point(negative: Bool, high: u64, low: u64) -> result: i64 pure co
 fn read_point_difference(negative: Bool, high: u64, low: u64, other_high: u64, other_low: u64) -> result: i64 pure contract {
   requires high <= 10000000000_u64;
   requires low <= 9999999999_u64;
-  requires other_high <= 1844674407_u64;
+  requires other_high <= 7378697632_u64;
   requires other_low <= 9999999999_u64;
   ensures -1000000000_i64 <= result;
   ensures result <= 1000000000_i64;
@@ -527,13 +607,20 @@ fn read_point_difference(negative: Bool, high: u64, low: u64, other_high: u64, o
   return read_capped_point(negative: reversed, high: 0_u64, low: delta_low);
 }
 
-fn read_combined_point(exponent: Exponent, negative: Bool, magnitude: u64) -> result: i64 pure contract {
+fn read_combined_point(exponent: Exponent, negative: Bool, magnitude: u64, weight: u64) -> result: i64 pure contract {
+  requires 1_u64 <= weight;
+  requires weight <= 4_u64;
   ensures -1000000000_i64 <= result;
   ensures result <= 1000000000_i64;
 } {
-  doc "Combines the parsed exponent and the significand's signed point exactly in two decimal limbs. Only their net result is clamped; a billion leading zeros can therefore cancel a billion in the exponent without changing the represented value.";
-  let count_high = magnitude / 10000000000_u64;
-  let count_low = magnitude % 10000000000_u64;
+  doc "Combines the parsed exponent and the significand's signed point, magnitude digits of weight units each, exactly in two decimal limbs. Only their net result is clamped; a billion leading zeros can therefore cancel a billion in the exponent without changing the represented value.";
+  let digits_high = magnitude / 10000000000_u64;
+  let digits_low = magnitude % 10000000000_u64;
+  let weighted_low = digits_low * weight;
+  let weighted_high = digits_high * weight;
+  let weight_carry = weighted_low / 10000000000_u64;
+  let count_low = weighted_low % 10000000000_u64;
+  let count_high = weighted_high + weight_carry;
   let different = bxor(exponent.negative, negative);
   if different {
     return read_point_difference(negative: exponent.negative, high: exponent.high, low: exponent.low, other_high: count_high, other_low: count_low);

@@ -60,7 +60,7 @@ theorem supplied_absent {prm : RowParams} {src : Source} (formed : SourceFormed 
     obtain ⟨d, good, prod, rfl⟩ := good_fn formed (List.mem_of_find?_eq_some found)
     have shape : Shapes (.seq [k "fn", .term .ident, .opt (r "generics"), k "(", .opt (r "param_list"),
         k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding",
-          .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (k "waits"),
+          .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (.alt [k "waits", k "repeatable"]),
         .opt (r "contract_block"), .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"),
           .star (r "stmt"), k "}"]]]) d.kids := good.rhs prod (by decide +kernel)
     obtain ⟨kw, rest, kids, _, more⟩ := seq_term (t := .fixed "fn") shape

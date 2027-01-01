@@ -446,8 +446,9 @@ def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn)
 /-- What the source alone gives a loop's header: its information with no
 summary and with the counted update's write alone, the reference variables a path to its next header rebinds
 (`holders`), the changes on such paths, the roots in scope at the loop that a
-step of the body may change, and the places a change of an unknown place may be
-to. -/
+step of the body may change, where a parameter's referent is one only if the
+function's row writes something of it, and the places a change of an unknown place
+may be to, which `scope` then restricts. -/
 structure OpenHeader (σ : StateSetting) where
   info : HeaderInfo
   holders : List String
@@ -479,7 +480,9 @@ def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
 
 /-- A header lists the places assignments, exchanges and calls change on a path to a
 next-header input, restricted to roots in scope at the loop, and the binder of
-a counted loop, which the update changes. A binding whose referent the source
+a counted loop, which the update changes. The referent of a parameter the
+function's row writes nothing of is no such root: the row lists every write
+through a parameter, so no step of the loop changes it. A binding whose referent the source
 fixes is none of them (`knownReference`). A write whose place the code does not
 know may be to any of `referentRoots`. A counted binder starts at the lower
 capture and takes the update's sum on each next-header input [STATE-5]. A reference variable such a path rebinds is one
@@ -491,7 +494,9 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
     let s := s0.stmt
     let written := writesIn prm src f q head edges ++ continuingCallChanges f q head edges
     let bound := ((scopeAt f q).map (·.2)).filter fun r => !knownReference f r
-    let scope := bound ++ (staticRefs f q).map (·.2)
+    let changing := (staticRefs f q).filter fun p =>
+      !f.refParams.contains p.1 || (σ.rowWrites f.name).any (·.1 == p.1)
+    let scope := bound ++ changing.map (·.2)
     let anywhere := (referentRoots sp f q).map fun r => (r, ({ path := [] } : ChangedPlace))
     let holders := bound.filter fun r => !(anywhere.any (·.1 == r)) && written.any fun
       | .known root place => root == r && place.whole
@@ -1049,7 +1054,7 @@ def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     entryReads := parts.flatMap (·.entryReads), exits := parts.flatMap (·.exits)
     unsettled := (src.fns.zip parts).filterMap fun (f, c) => if c.settled then none else some f.name }
 
-/-- What fails of the premises `StepStaysCovered` takes of a symbolic code
+/-- What fails of the formation of a symbolic code
 (`CodeFormed`) and of the states it computes, with the number of points
 decided: the order lists each point once, after the points its state is
 computed from, including entries and the targets of all listed points' edges

@@ -85,6 +85,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
             &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
         ))
         .chain(super::shared_state::SHARED_STATE)
+        .chain(super::repeatable::REPEATABLE)
         .chain(super::relations::RELATIONS)
         .chain(super::oversized::OVERSIZED)
         .chain(super::sources::SOURCES)

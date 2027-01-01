@@ -486,7 +486,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (by
       intro o w hw
       obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
-      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      obtain ⟨t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
       exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ past
   intro m m' s hrm here _ ih goes o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :

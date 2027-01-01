@@ -234,16 +234,18 @@ impl<'unit> TypeContext<'unit> {
                 | CheckedType::Integer(_)
                 | CheckedType::Float(_)
                 | CheckedType::GenericInt(_)
-                | CheckedType::GenericFloat(_)
-                | CheckedType::Generic(_) => {}
-                CheckedType::Array { .. }
+                | CheckedType::GenericFloat(_) => {}
+                CheckedType::Generic(_)
+                | CheckedType::Array { .. }
                 | CheckedType::Buffer { .. }
                 | CheckedType::Window { .. }
                 | CheckedType::Segments { .. }
                 | CheckedType::KeySet
                 | CheckedType::Entries { .. } => {
                     // [OWN-1, STOR-3] an `Array` of copy elements is copy and
-                    // a copy value has an empty release.
+                    // a copy value has an empty release. The release of a
+                    // type parameter's value does work unless its bound
+                    // grants copy [TYPE-12].
                     if !self.is_copy_type(check_context, current)? {
                         drops.push((path, current));
                     }

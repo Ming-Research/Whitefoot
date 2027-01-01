@@ -366,9 +366,11 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     | shared => exact MemberObjects.not_zero (held is gt le) zero
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
+  have refers := (F.refers d hd).1
+  rw [← root] at refers
   rcases F.premises.done F.untouched t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
-    ⟨_, q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ |
-      ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
+    (⟨_, q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ |
+      ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩) | transfer | installed
   · exfalso
     have gone : ∀ {i : Nat}, j < i → i ≤ e → i = q + 1 → False := by
       rintro _ gt' le' rfl
@@ -402,6 +404,9 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     rw [writes] at rest
     exact F.standing j w.call.act (j + 1) F.first t n _ x a lt made from_ passed writes
       ⟨q, s, st, fr, fn, i, f, b, le', rest⟩
+  · exact ((F.premises.handBack t lt).separate n _ x a j s₀ st₀ g₀ w.call.act (j + 1)
+      begins F.source made transfer from_ passed F.first gt refers).elim
+  · exact (installed.not_refers F.first refers).elim
 
 /-- The roots of before the call whose places it can change. -/
 def CallTurns.Kept (_ : CallTurns w prog r ms p j e) (q : Root) : Prop :=

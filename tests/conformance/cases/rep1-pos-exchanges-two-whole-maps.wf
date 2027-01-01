@@ -1,0 +1,8 @@
+fn turn(first: &ConcurrentHashMap<u64>, second: &ConcurrentHashMap<u64>) -> result: unit writes(first), writes(second) repeatable {
+  swap(first: first, second: second);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

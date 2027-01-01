@@ -166,7 +166,7 @@ the row of the frame `g`, or the one that tested the guard at which the strand
 waited since. `m1` is the machine after the step, whose strand `st1` goes on by
 the frame `g1`, and `m` the one at the arrival, whose store has what that of
 `m1` has at each root the strand can read (`kept`). An edge opening roots arrives immediately (`begun`). -/
-theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : StaticPremises w permits src env start received) (covered : StepStaysCovered) (known : CodeKnown R src)
+theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : StaticPremises w permits src env start received) (covered : RunsCovered) (known : CodeKnown R src)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     {f : Frame SourcePt} (ready : Ready m s f) (plainF : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g)
@@ -396,7 +396,7 @@ def ArrivalEdges (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 theorem arrivals_of_edges {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (h : StaticPremises w permits src env start received)
-    (covered : StepStaysCovered) (known : CodeKnown R src)
+    (covered : RunsCovered) (known : CodeKnown R src)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (ex : Execution (R.started src start received) env (m :: prior))
     (within : ∀ u ∈ m :: prior, HoldsWithin u.store)
@@ -415,7 +415,7 @@ theorem arrivals_of_edges {w : Witness R} {permits : HostPermits} {m : Machine S
   rw [← holds]
   exact fun o no => keep.apart s f st rest o found frames no
 
-theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem arrival_edges (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later) :
@@ -601,7 +601,7 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
 row's edge is asked at its own machine (`steps`). A strand that has just read a
 run's references does not arrive (`Reader.Prepares`); of the others nothing is
 asked. -/
-theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
+theorem arrivals_reached (covered : RunsCovered) (known : CodeKnown R src)
     (parts' : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)

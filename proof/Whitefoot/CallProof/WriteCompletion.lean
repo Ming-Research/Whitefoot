@@ -251,6 +251,20 @@ theorem Completes.once {ms : Nat → Machine SourcePt} {p i t : Nat} (run : RunT
   cases Option.some.inj (look.symm.trans look')
   exact other done
 
+/-- The member that starts at `start` completes in turn `i`. A member that is
+a call has no region of its own, and no turn completes it. -/
+def MemberCompletes (c : Started SiteCode) (ms : Nat → Machine SourcePt) (start : SourcePt)
+    (y : StrandId) (i : Nat) : Prop :=
+  ∃ w, start.inside = some w ∧ c.code.hasMember w = true ∧ Completes c ms w y i
+
+theorem MemberCompletes.once {ms : Nat → Machine SourcePt} {p i t : Nat} {start : SourcePt}
+    (run : RunTo c env ms p) (first : MemberCompletes c ms start y i) (after : i < t) (le : t ≤ p) :
+    ¬ MemberCompletes c ms start y t := by
+  rintro ⟨w', at', _, again⟩
+  obtain ⟨w, at_, has, completes⟩ := first
+  cases Option.some.inj (at_.symm.trans at')
+  exact completes.once run has after le again
+
 /-- A control of the member's own row which goes on at `n` in the same turn. -/
 def GoesOn (ctl : Control SourcePt) (n : SourcePt) : Prop :=
   ctl = .goto n ∨ (∃ ends rel, ctl = .scopeExit ends rel n) ∨

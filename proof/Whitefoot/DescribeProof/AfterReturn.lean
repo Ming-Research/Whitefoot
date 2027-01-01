@@ -521,7 +521,21 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rcases List.suffix_cons_iff.mp sub1 with eq | shorter
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
       exact apart (ready_frame again ready)
-    · exact last n1 (n :: later) shorter (by simp) again
+    · have live : ∀ x : Machine SourcePt, x.strand? s = some under →
+          (FrameSlot.mk s under.frames.tail.length k.act).live x = true := by
+        intro x look
+        rw [frames]
+        exact FrameSlot.at_top look frames
+      have stays : (FrameSlot.mk s under.frames.tail.length k.act).Through
+          (n :: later) (n1 :: n :: later) := by
+        refine ⟨List.suffix_cons _ _, fun x xs left right => ?_⟩
+        rcases List.suffix_cons_iff.mp right with eq | older
+        · cases eq
+          exact live _ (same.trans running)
+        · have eq := older.eq_of_length (Nat.le_antisymm older.length_le left.length_le)
+          cases eq
+          exact live _ running
+      exact last n1 (n :: later) shorter (by simp) stays again
   subst returns
   have straight : under.redirect = [] :=
     ((reached_strands ownedN.1 ownedN.2.2.1).2.2 under (List.mem_of_find?_eq_some running)).redirect

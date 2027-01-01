@@ -254,6 +254,18 @@ private theorem atomsEnds {ns : List Tree} {k : List Held → Row P} (hk : ∀ h
     Fine ctl (withAtoms prm src act scope fuel ns k) :=
   atomsEach fun hs _ => hk hs
 
+/-- A row that evaluates atoms ends as what it goes on with does. -/
+theorem withAtoms_ends {ns : List Tree} {k : List Held → Row P}
+    (hk : ∀ hs, RowEnds ctl (fun why => ¬ L6Stuck why) (k hs)) :
+    RowEnds ctl (fun why => ¬ L6Stuck why) (withAtoms prm src act scope fuel ns k) :=
+  atomsEnds hk
+
+/-- A row that evaluates a place ends as what it goes on with does. -/
+theorem withPlace_ends {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q, RowEnds ctl (fun why => ¬ L6Stuck why) (k q)) :
+    RowEnds ctl (fun why => ¬ L6Stuck why) (withPlace prm src act scope fuel n k) :=
+  (operandEnds ctl prm src act scope fuel).2.1 n k hk
+
 private theorem passedEnds {ps : List (String × PassMode)} {hs : List Held}
     {k : List (String × Held) → Row P} (hk : ∀ args, Fine ctl (k args)) :
     Fine ctl (withPassed ps hs k) := by
@@ -350,23 +362,31 @@ section values
 variable {reach : StrandReach} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
   {fuel : Nat} {as : List Tree} {s s' : Store} {acc evs : List RowEvent} {c : Control P}
 
+private theorem atoms_give_exact {k : List Held → Row P}
+    (hx : execRow reach (withAtoms prm src act scope fuel as k) s acc = .ok s' evs c) :
+    ∃ (hs : List Held) (s₁ : Store) (acc₁ : List RowEvent),
+      execRow reach (withAtoms prm src act scope fuel as fun vs => .finish (.goto vs)) s acc =
+        .ok s₁ acc₁ (.goto hs) ∧ execRow reach (k hs) s₁ acc₁ = .ok s' evs c := by
+  have both : Hands k (withAtoms prm src act scope fuel as k)
+      (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) :=
+    (hands k).atoms prm src act scope fuel as k _ (hands_here k)
+  exact both reach s acc s' evs c hx
+
 private theorem atoms_give {k : List Held → Row P}
     (hx : execRow reach (withAtoms prm src act scope fuel as k) s acc = .ok s' evs c) :
     ∃ (hs : List Held) (s₁ : Store) (acc₁ : List RowEvent),
       ArgsGive reach prm src act scope fuel as s acc hs ∧ execRow reach (k hs) s₁ acc₁ = .ok s' evs c := by
-  have both : Hands k (withAtoms prm src act scope fuel as k)
-      (withAtoms prm src act scope fuel as fun hs => .finish (.goto hs)) :=
-    (hands k).atoms prm src act scope fuel as k _ (hands_here k)
-  obtain ⟨hs, s₁, acc₁, gave, went⟩ := both reach s acc s' evs c hx
+  obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give_exact hx
   exact ⟨hs, s₁, acc₁, ⟨s₁, acc₁, gave⟩, went⟩
 
 private theorem passed_give {ps : List (String × PassMode)} {k : List Held → List (String × Held) → Row P}
     (hx : execRow reach (withAtoms prm src act scope fuel as fun hs => withPassed ps hs (k hs)) s acc =
       .ok s' evs c) :
     ∃ (hs : List Held) (args : List (String × Held)) (s₁ : Store) (acc₁ : List RowEvent),
-      ArgsGive reach prm src act scope fuel as s acc hs ∧ passArgs ps hs = .ok args ∧
+      execRow reach (withAtoms prm src act scope fuel as fun vs => .finish (.goto vs)) s acc =
+        .ok s₁ acc₁ (.goto hs) ∧ passArgs ps hs = .ok args ∧
         execRow reach (k hs (boundArgs (referencesOf ps) args)) s₁ acc₁ = .ok s' evs c := by
-  obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give hx
+  obtain ⟨hs, s₁, acc₁, gave, went⟩ := atoms_give_exact hx
   unfold withPassed at went
   split at went
   · rename_i args pass
@@ -631,6 +651,66 @@ section rows
 variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId}
   {scope : List (String × String)} {fuel : Nat} {t : CallTarget} {as : List Tree} {dest : Place} {next : P}
   {r : Realization T P} {prog : Prog T K} {callee : Fn T K} {site : CallSite}
+
+private theorem ordered_pass {ps : List (String × PassMode)} {hs : List Held}
+    {args : List (String × Held)} (pass : passArgs ps hs = .ok args) :
+    hs.length = ps.length ∧ args = (ps.map Prod.fst).zip hs := by
+  obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ pass
+  have len := congrArg List.length names
+  rw [← values, ← names]
+  constructor
+  · simpa only [List.length_map] using len
+  · clear pass names values len
+    induction args with
+    | nil => rfl
+    | cons pair rest ih =>
+      obtain ⟨x, h⟩ := pair
+      simp only [List.map_cons, List.zip_cons_cons, ← ih]
+
+section
+variable {reach : StrandReach} {s u : Store} {acc events : List RowEvent} {ctl : Control P}
+
+/-- The evaluated operands and the caller's row finish at the same
+store and event cut. Names come from the selected target. -/
+theorem targetRow_arguments {entry : SourcePt} (kind : t.kind = .supplied entry)
+    (ran : execRow reach (targetRow mk prm src act scope fuel t as dest (some next)) s acc =
+      .ok u events ctl) :
+    ∃ hs : List Held, hs.length = t.params.length ∧
+      execRow reach (withAtoms prm src act scope fuel as fun vs => .finish (.goto vs)) s acc =
+        .ok u events (.goto hs) ∧
+      passArgs t.params hs = .ok ((t.params.map Prod.fst).zip hs) ∧
+      ctl = .call (mk entry []) (boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs)) [dest] next := by
+  unfold targetRow enterTarget at ran
+  obtain ⟨hs, args, s₁, acc₁, evaluated, pass, went⟩ := passed_give ran
+  obtain ⟨count, rfl⟩ := ordered_pass pass
+  simp only [kind, execRow] at went
+  cases went
+  exact ⟨hs, count, evaluated, pass, rfl⟩
+
+/-- A start also passed the value-only check. Keep its actual result
+destination and release walk on the very same control. -/
+theorem startTargetRow_arguments {entry : SourcePt} {dest : Option Place} (kind : t.kind = .supplied entry)
+    (ran : execRow reach (startTargetRow mk prm src act scope fuel t as dest (some next)) s acc =
+      .ok u events ctl) :
+    ∃ hs : List Held, hs.length = t.params.length ∧
+      execRow reach (withAtoms prm src act scope fuel as fun vs => .finish (.goto vs)) s acc =
+        .ok u events (.goto hs) ∧
+      passArgs t.params hs = .ok ((t.params.map Prod.fst).zip hs) ∧
+      (ownedAll ((boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs)).map Prod.snd)).isSome = true ∧
+      ctl = .start (mk entry []) (boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs))
+        dest next (if dest.isNone then some t.release else none) := by
+  unfold startTargetRow at ran
+  obtain ⟨hs, args, s₁, acc₁, evaluated, pass, went⟩ := passed_give ran
+  obtain ⟨count, rfl⟩ := ordered_pass pass
+  try dsimp only at went
+  split at went
+  · exact (outside_not_ok went).elim
+  · rename_i values owned
+    simp only [kind, execRow] at went
+    cases went
+    exact ⟨hs, count, evaluated, pass, Option.isSome_iff_exists.mpr ⟨values, owned⟩, rfl⟩
+
+end
 
 private theorem enterTarget_supplied {entry : SourcePt} {hs : List Held} (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (plain : site.starts = false)
@@ -994,7 +1074,8 @@ theorem startTargetRow_control {dest : Option Place}
     (sel : ∀ hs, ArgsGive reach prm src act scope fuel as s acc hs → SelectsPaths places site hs) :
     CallControlRealized prog places act (.call site n) contrib ctl := by
   unfold startTargetRow at hx
-  obtain ⟨hs, args, s₁, acc₁, gave, pass, went⟩ := passed_give hx
+  obtain ⟨hs, args, s₁, acc₁, evaluated, pass, went⟩ := passed_give hx
+  have gave : ArgsGive reach prm src act scope fuel as s acc hs := ⟨s₁, acc₁, evaluated⟩
   try dsimp only at went
   split at went
   · exact (outside_not_ok went).elim
@@ -1020,7 +1101,7 @@ theorem tailRow_control {q : SourcePt} {g : SourceFn}
   unfold tailRow at hx
   obtain ⟨hs, args, s₁, acc₁, gave, pass, went⟩ := passed_give hx
   cases finish_ok went
-  exact passed_refArgs known params arity pass (sel hs gave)
+  exact passed_refArgs known params arity pass (sel hs ⟨s₁, acc₁, gave⟩)
 
 /-- The control of a call of a source function names one of the caller's
 bindings for its result and passes each reference argument to its parameter

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.Expressions.RunKnown
 
 /-!
 # The run a place starts in (part L8, #2200)
@@ -125,8 +125,8 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
     | root r =>
       have root := (paths_path mem).2.1 r base
       first
-        | exact (H.known cut root v1 holds1 covers1 rb es ks content1).1
-        | exact (H.known cut root v1 holds1 covers1 rb es ks content1).2
+        | exact (known_run given cut root v1 holds1 covers1 rb es ks content1).1
+        | exact (known_run given cut root v1 holds1 covers1 rb es ks content1).2
     | through ref' =>
       have goes := (paths_path mem).2.2 ref' base
       rw [through] at goes

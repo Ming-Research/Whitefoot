@@ -64,16 +64,20 @@ def CurrentEntry (prog : Prog T K) (c : C) (env : Env) (r : Realization T P)
       (r.states fn i).CoversDuring (r.val (ms q) fr) ((ms q).store.recall (ms t).store A) A
         (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d
 
-theorem RowPremises.node_entry (R : RowPremises prog c r env ms p) {q : Nat}
+/-- The entry that states a contributed path keeps its root. The store
+in which the path was read may be the one saved for that root alone. -/
+theorem RowPremises.path_entry (R : RowPremises prog c r env ms p) {q : Nat}
     {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {S : Store}
-    (at_ : AtNode prog r fr.point fn i f b)
-    (hit : NodePath prog r (ms q) fr S fn i b false d) :
-    ∃ en ∈ f.boundary.row, (r.states fn i).CoversDuring (r.val (ms q) fr) S fr.act
-      (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d := by
-  obtain ⟨bound, X, mem, ⟨_, root⟩, _, cov⟩ := hit
+    (at_ : AtNode prog r fr.point fn i f b) (bound : i < b.nodes.length) {X : PathAccess}
+    (mem : X ∈ nodeContributes prog b i) {z : String} (root : X.path.root = .refParam z)
+    (cov : (r.states fn i).CoversDuring (r.val (ms q) fr) S fr.act (r.targets (ms q) fr) false
+      (X.path.upTo (anchorSteps X.path.steps).length) d) :
+    ∃ en ∈ f.boundary.row, X.path.root = .refParam en.root ∧
+      (r.states fn i).CoversDuring (r.val (ms q) fr) S fr.act
+        (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d := by
   obtain ⟨en, he, _, cuts⟩ := entry_named R.laid.accepted (R.unnamed _ (ViewsProof.fn_name at_.fn).1)
     at_ bound mem root
-  refine ⟨en, he, ?_⟩
+  refine ⟨en, he, (congrArg CodePath.root (cuts 0 (Nat.zero_le _)).2.2).symm, ?_⟩
   intro m lem
   obtain ⟨leA, leX, eq⟩ := cuts m lem
   have here := cov m (by
@@ -84,6 +88,16 @@ theorem RowPremises.node_entry (R : RowPremises prog c r env ms p) {q : Nat}
   have aligned := R.paths.projection fn f b i at_.fn at_.body (ms q) fr at_.site X mem _ root m leA
   rw [← eq] at aligned
   exact aligned.during here
+
+theorem RowPremises.node_entry (R : RowPremises prog c r env ms p) {q : Nat}
+    {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {S : Store}
+    (at_ : AtNode prog r fr.point fn i f b)
+    (hit : NodePath prog r (ms q) fr S fn i b false d) :
+    ∃ en ∈ f.boundary.row, (r.states fn i).CoversDuring (r.val (ms q) fr) S fr.act
+      (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d := by
+  obtain ⟨bound, X, mem, ⟨_, root⟩, _, cov⟩ := hit
+  obtain ⟨en, he, _, entry⟩ := R.path_entry at_ bound mem root cov
+  exact ⟨en, he, entry⟩
 
 theorem RowPremises.current_entry (R : RowPremises prog c r env ms p) {q : Nat}
     {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
@@ -151,7 +165,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
         ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, rk, node, lt'⟩
     · exact absurd first (begun_not_first R.run begins lt)
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once R.run begins lt begins₁ (Nat.lt_of_lt_of_le lt' qp)
-      obtain ⟨_, ch, linked⟩ := linked_at R.paths begins₁ at₀ rk node lt' le
+      obtain ⟨_, ch, linked⟩ := linked_own R.paths (R.run.before tp) begins₁ at₀ rk node lt' le
         (positionsOn R.run qp (R.positions q qp)) kept run at' reached
       have ok : ParamKept (ms t) f.boundary en.root := .inl ⟨en, he, rfl⟩
       obtain ⟨⟨ps, arg⟩, hit⟩ := linked.readAt R.paths R.parts (R.unnamed _ (ViewsProof.fn_name at'.fn).1)
@@ -204,12 +218,13 @@ theorem RowPremises.running_node (R : RowPremises prog c r env ms p) (tp : t < p
     (above : BegunFrom c env ms p A fr.act)
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p)
     (run : RunningFrame c env (ms t) s st fr) (mine : stepBy c env (ms t) s = some (ms (t + 1)))
+    (function : FunctionAt c env ms p fr.act)
     (at_ : AtNode prog r fr.point fn i f b) (made : MadeAt ms t n s fr.act a) :
     InResult (ms (j + 1)) fr.act a.place ∨
     ∃ q s' st' g' gn k gf gb, q ≤ t ∧ RunningFrame c env (ms q) s' st' g' ∧ g'.act = A ∧
       AtNode prog r g'.point gn k gf gb ∧
       NodePath prog r (ms q) g' ((ms q).store.recall (ms t).store g'.act) gn k gb false a.place := by
-  rcases R.node_here tp run mine at_ begins lt n s fr.act a made (passed.under above) with ⟨dest, _⟩ | hit
+  rcases R.node_here tp run mine at_ begins lt function n s fr.act a made (passed.under above) with ⟨dest, _⟩ | hit
   · exact .inl dest
   right
   obtain ⟨bound, X, mem, root, wr, cov⟩ := hit.less (w := false) (fun h => nomatch h) (ov_covers_refl _)

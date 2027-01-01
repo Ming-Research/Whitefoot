@@ -91,6 +91,14 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
         include_str!("../../lib/std/collections/ordered_map/ordered-map.wf"),
     ),
     (
+        "std/extended/module.wfm",
+        include_str!("../../lib/std/extended/module.wfm"),
+    ),
+    (
+        "std/extended/arithmetic.wf",
+        include_str!("../../lib/std/extended/arithmetic.wf"),
+    ),
+    (
         "std/float_text/module.wfm",
         include_str!("../../lib/std/float_text/module.wfm"),
     ),
@@ -101,6 +109,10 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     (
         "std/float_text/digits.wf",
         include_str!("../../lib/std/float_text/digits.wf"),
+    ),
+    (
+        "std/float_text/extended.wf",
+        include_str!("../../lib/std/float_text/extended.wf"),
     ),
     (
         "std/float_text/read.wf",
@@ -133,7 +145,8 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::hash_map", &[]),
     ("collections::priority_queue", &[]),
     ("collections::ordered_map", &[]),
-    ("float_text", &[]),
+    ("extended", &[]),
+    ("float_text", &["extended"]),
 ];
 
 /// The standard library's modules as registered modules: its graph's rows in
@@ -512,5 +525,57 @@ mod tests {
                 .expect("PRE-2 states every host module's record");
             assert_eq!(stated, *text, "{path} is the PRE-2 text");
         }
+    }
+
+    /// [PRE-2, REP-1] A host function has no Whitefoot body unless appendix B
+    /// gives one, and only a body can keep [REP-1]'s conditions, so only a
+    /// function with one declares `repeatable`. The two instant functions'
+    /// bodies are judged as source beside an `Instant` of their own.
+    #[test]
+    fn only_a_host_function_with_a_body_is_repeatable() {
+        let section = crate::spec::ACTIVE_KERNEL_SPEC_TEXT
+            .split("\n## B. Host module interfaces\n")
+            .nth(1)
+            .expect("the specification has appendix B");
+        let mut marked = Vec::new();
+        for module in HOST_MODULES {
+            let path = format!("std/{module}/module.wfm");
+            let (_, text) = RECORDS
+                .iter()
+                .find(|(record, _)| *record == path)
+                .expect("every host module is carried");
+            for declaration in text.split("\npublic fn ").skip(1) {
+                let header = declaration.split(" doc \"").next().expect("a header");
+                if !header.split_whitespace().any(|word| word == "repeatable") {
+                    continue;
+                }
+                let start = format!("\nfn {header} {{\n");
+                let body = section
+                    .split(&start)
+                    .nth(1)
+                    .and_then(|rest| rest.split("\n}\n").next())
+                    .unwrap_or_else(|| panic!("appendix B gives no body for: {header}"));
+                marked.push(format!("{}{body}\n}}\n", start.trim_start()));
+            }
+        }
+        assert_eq!(marked.len(), 2, "{marked:?}");
+        let judged = |bodies: &str| {
+            let source = format!(
+                "struct Instant {{\n  ticks: u64;\n}}\n\n{bodies}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            );
+            let inputs = [crate::SourceInput::new("instants.wf", source.as_bytes())];
+            crate::check(&inputs, crate::CompilerLimits::default())
+                .map_err(|failure| failure.to_string())
+        };
+        assert_eq!(judged(&marked.join("\n")), Ok(()));
+        // A body that breaks a condition is refused by the same reading.
+        let allocating = marked[1].replace(
+            "{\n",
+            "{\n  let room = box_new::<u64>(value: deadline.ticks);\n",
+        );
+        assert!(
+            judged(&allocating).is_err_and(|failure| failure.contains("[REP-1]")),
+            "{allocating}"
+        );
     }
 }

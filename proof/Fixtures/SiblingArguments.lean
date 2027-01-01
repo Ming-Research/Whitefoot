@@ -27,23 +27,27 @@ open ViewsFixture (refP bnd fnName own par rd wr callTo)
 
 /-- `h(w)`, whose callee `f` reads its argument in the places of `row` and
 `needs`; the second member contributes `written`. -/
-def beside (row : EffRow) (needs : List Clause) (written : EffRow) (inner : Place → Row Pt) : Case where
+private def besidePath (step : RStep) (ty : T) (argument : Place → Held) (row : EffRow)
+    (needs : List Clause) (written : EffRow) (inner : Place → Row Pt) : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
     { name := fnName 1,
       boundary := bnd [refP "w" "Slots<u64>"] ((if row.isEmpty then [] else [ent .reads "w" []]) ++ written),
-      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [.index "i"]]], [3], []),
+      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [step]]], [3], []),
         node [3] (written.map fun e => wr (par "w" e.steps)), finished] },
-    { name := fnName 2, boundary := bnd [refP "x" "u64"] row [] needs,
+    { name := fnName 2, boundary := bnd [refP "x" ty] row [] needs,
       body := bodyOf [finished (row.map fun e => rd (par "x" e.steps))] }]
   code := [[initial (window 4 8), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
     [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
-      into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 4), into "w" inner, leave, leave],
+      into "w" fun w => call 2 [("x", argument w)] (1, 4), into "w" inner, leave, leave],
     [leave]]
-  roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", "u64")]]
+  roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", ty)]]
   facts := [0, 1].map fun k => ((1, k), .ltLen (.at 100) ⟨.refParam "w", []⟩)
   inRun := [(1, 1), (1, 2)]
   ends := [(1, 4)]
   launches := [((1, 0), [1, 2])]
+
+def beside (row : EffRow) (needs : List Clause) (written : EffRow) (inner : Place → Row Pt) : Case :=
+  besidePath (.index "i") "u64" (fun w => .ref (slot w 3)) row needs written inner
 
 /-- `requires x^ …`: a contract clause that reads the parameter. -/
 def reads (x : String) : Clause := ⟨[{ param := x, steps := [] }]⟩
@@ -98,6 +102,31 @@ call runs, and no premise asks for that bound. -/
   (true, [], [], true)
 #eval expectEq "a removal beside an argument nothing reads"
   (permitted unread, unread.failures, unread.brokenBy, endsAnswer unread) (true, [], [], true)
+
+/- The range w[4..4] names no slot. Its captured length selects no
+machine place, yet the substituted row still compares with w.last.
+Omitting just the call's contribution loses the bound while f runs. -/
+private def emptyEnd : Case :=
+  let x := besidePath (.range "j" "j") "Range<u64>" (fun w => .range w.run [])
+    [ent .reads "x" [.measure "len"]] [] takeRow (fun w => takeFrom w (goTo (1, 4)))
+  { x with facts := [0, 1].flatMap fun k =>
+      [((1, k), .leLen (.at 101) ⟨.refParam "w", []⟩), ((1, k), .le (.at 101) (.at 101))] }
+
+private def emptySelection : Option (Bool × Bool) := do
+  let [u] := ((emptyEnd.reading.views (1, 0)).member 0).accesses | none
+  let q ← u.place
+  guard (q.2 == lenPath (par "w" [.range "j" "j"]))
+  let l ← emptyEnd.reading.loc (1, 0) q
+  let st := activation (.range (v ([], 0) "a").run [])
+  let sel ← rootSel st ([], 1) (.refParam "x")
+  return (sel.reach.isEmpty, (l.duringCall.select cells values st ([], 1) (fun _ => none)).isNone)
+
+#eval expectEq "a declared read without a physical selection beside take"
+  (emptySelection, permitted emptyEnd, emptyEnd.brokenBy)
+  (some (true, true), false, [["PermittedChoice"]])
+#eval expectEq "omitting the pending call's read permits loss of the empty range"
+  (permitted { emptyEnd with unlisted := [1] }, { emptyEnd with unlisted := [1] }.brokenBy)
+  (true, [["MembersListedAt"]])
 
 /-! ## A second argument the row writes -/
 

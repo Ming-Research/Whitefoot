@@ -8,8 +8,8 @@ struct Schedule {
   seen: std::time::Instant;
 }
 
-fn reached(schedule: &Schedule) -> result: Bool reads(schedule.due), reads(schedule.seen) {
-  doc "The paths this guard helper reads hold instants, whose Changes by itself cell is no, though the struct beside them holds a clock.";
+fn reached(schedule: &Schedule) -> result: Bool reads(schedule.due), reads(schedule.seen) repeatable {
+  doc "This guard helper compares two instants, though the struct that holds them also holds a clock.";
   let done = std::time::instant_reached(deadline: schedule^.due, instant: schedule^.seen);
   return done;
 }

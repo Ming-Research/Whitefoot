@@ -2096,13 +2096,16 @@ impl Representation<'_, '_> {
                             // statement holds that storage only to read it.
                             // A match that borrows an entry creates none: an
                             // arm that has a payload to write has a present
-                            // one.
+                            // one. A repeatable function writes no whole
+                            // entry, itself or through a call [REP-1], so
+                            // nothing it forms a reference for needs one.
                             let matched = self.matches_borrow(block, arm, result);
                             let kept =
                                 self.held.contains(&result) || !self.arguments.contains(&result);
                             let write = writable == Some(true)
                                 && !self.read_borrows.contains(&result)
-                                && !matched;
+                                && !matched
+                                && !self.checked.repeatable;
                             if Self::selects_entry(&borrowed) {
                                 if write {
                                     self.own = self.own_access(arm, kept)?;

@@ -1,0 +1,8 @@
+fn replace(slot: &Box<u64>, next: Box<u64>) -> result: unit writes(slot) repeatable {
+  set slot^ = move next;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

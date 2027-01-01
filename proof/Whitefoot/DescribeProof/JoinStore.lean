@@ -114,7 +114,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Use the start's row once, in the description of the machine where it ran.
 Its parameters work for every valuation admitted at the join. -/
-theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
@@ -247,7 +247,7 @@ theorem joined_row (h : DescribePremises w permits src env entryStart received)
 /-- What the child gave the caller, before the caller binds the result.
 There is no store comparison with the child's exit through a reference, and
 no write in the callee's row that can reach the caller. -/
-theorem kept (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+theorem kept (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)

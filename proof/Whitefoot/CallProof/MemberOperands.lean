@@ -202,6 +202,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr) (first : fr.act = (y, 0))
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (function : FunctionAt c env ms p fr.act)
     (summary : SummaryOperand prog c r (ms t) z fr fn i b n a) :
     FullNode prog r (ms t) fr ((ms t).store.recall (ms t).store fr.act) fn i b a.writes a.place := by
   apply FullNode.recalled
@@ -227,7 +228,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     have hnow : rowStoreBefore c (ms t) z fr n = some now := hnow
     have pin := passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)
     have reaches := R.rows t lt s z fr fn i f b _ _ _ n a now run at_ ran.row here hnow
-      pin passed.1
+      pin passed.1 function
     obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow pin passed.1)
     exact R.operand (a := a) lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
@@ -241,8 +242,8 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
         rintro ⟨u, m, _, _, _, after, pre, _⟩
         unfold Precedes at pre
         omega
-      · exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
-    | closed q mem adm => exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
+      · exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
+    | closed q mem adm => exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
     | returned q mem vs ret adm =>
       have starts : BeginsAt c env (ms j) st.id st g (ms (j + 1)) fr.act := first.symm ▸ L.begins.begins
       have dest := (kept R.run t le z hy).dests fr hh q mem j st.id st g early starts

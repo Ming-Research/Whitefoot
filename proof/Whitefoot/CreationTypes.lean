@@ -7,6 +7,8 @@ public import Whitefoot.RetainedHandles
 public import Whitefoot.ConcurrencyProof.HandleRows
 public import Whitefoot.ConcurrencyProof.MemberOtherSteps
 public import Whitefoot.OwnProofs.RowTyped
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.WordsThere
 
 /-! # The creation types used at a step
 
@@ -95,6 +97,19 @@ structure CreationHistory (c : C) [Code C P] (env : Env) (last : Machine P)
 
 variable [Code C P] {c : C} {env : Env} {last : Machine P}
   {track : Machine P → CreationList T → Prop} {initial : CreationList T}
+
+/-- The machine's own trail starts with the same list as the count.
+Only a creation extends it, with the kind of the new registry entry. -/
+theorem CreationHistory.of_run (R : Realized C P T) (last : Machine P) :
+    CreationHistory R.code R.env last (Trail R.run) (HandleTypes.startCreations R.run) where
+  first := .start ((Realized.run_at (R := R)).mpr (.refl _)).1
+  next m n src _ step _ H trail _ := by
+    have goes : R.run.Goes m src n := step
+    by_cases made : ∃ s o t, src = .strand s ∧ Creates R.run m s o t
+    · obtain ⟨s, o, ⟨k, t⟩, rfl, created⟩ := made
+      have next := Trail.made trail created goes
+      exact .inr ⟨o, k, t, (creates_fresh created).1, listed_kind next o (k, t) List.mem_cons_self, next⟩
+    · exact .inl (.kept trail (fun s o t eq created => made ⟨s, o, t, eq, created⟩) goes)
 
 theorem CreationHistory.before (history : CreationHistory c env last track initial)
     (first : CreationTypesAt (Machine.start c : Machine P) initial)

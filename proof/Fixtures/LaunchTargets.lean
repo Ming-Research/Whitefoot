@@ -322,7 +322,7 @@ example {src : Source} {p q : SitePlace} {s : SitePair} (found : sitePairOf src 
 /-- For a source view the callers need no equality of the two keys. -/
 example {base : SourceCodeK} {pt : SourcePt} {site : SourceSite} {k j : Nat}
     {p q : SitePlace} {s : SitePair} (here : (siteCodeOf base).siteAt pt = some site)
-    (inner : ∀ path ∈ site.inner, path.take site.outer.length = site.outer)
+    (inner : ∀ x ∈ site.inner, x.outer.take site.outer.length = site.outer)
     (first : ((siteCodeOf base).launchView pt).Lists k p)
     (second : ((siteCodeOf base).launchView pt).Lists j q)
     (found : sitePairOf base.source p q = some s) :

@@ -159,7 +159,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/array_filled.wf",
         PreludeSource::Function,
-        r#"fn array_filled<T: copy, const n: u64>(value: T) -> result: Array<T, n> pure contract {
+        r#"fn array_filled<T: copy, const n: u64>(value: T) -> result: Array<T, n> pure repeatable contract {
   ensures result.len == n;
   ensures forall filled(k in 0_u64..result.len): result[k] == value;
 };
@@ -168,7 +168,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/slots_new.wf",
         PreludeSource::Function,
-        r#"fn slots_new<T, const n: u64>() -> result: Slots<T, n> pure contract {
+        r#"fn slots_new<T, const n: u64>() -> result: Slots<T, n> pure repeatable contract {
   ensures result.len == 0_u64;
   ensures result.cap == n;
 };
@@ -177,7 +177,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/ring_new.wf",
         PreludeSource::Function,
-        r#"fn ring_new<T, const n: u64>() -> result: Ring<T, n> pure contract {
+        r#"fn ring_new<T, const n: u64>() -> result: Ring<T, n> pure repeatable contract {
   ensures result.len == 0_u64;
   ensures result.cap == n;
   ensures result.head == 0_u64;
@@ -234,7 +234,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/slots_from_array.wf",
         PreludeSource::Function,
-        r#"fn slots_from_array<T, const n: u64>(values: Array<T, n>) -> result: Slots<T, n> pure contract {
+        r#"fn slots_from_array<T, const n: u64>(values: Array<T, n>) -> result: Slots<T, n> pure repeatable contract {
   ensures result.len == n;
   ensures result.cap == n;
 };
@@ -243,7 +243,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/slots_into_array.wf",
         PreludeSource::Function,
-        r#"fn slots_into_array<T, const n: u64>(values: Slots<T, n>) -> result: Array<T, n> pure contract {
+        r#"fn slots_into_array<T, const n: u64>(values: Slots<T, n>) -> result: Array<T, n> pure repeatable contract {
   requires values.len == n;
   ensures result.len == n;
 };
@@ -252,7 +252,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/place_back.wf",
         PreludeSource::Function,
-        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
+        r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) repeatable contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
@@ -261,7 +261,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/take_back.wf",
         PreludeSource::Function,
-        r#"fn take_back<W, T>(window: &W) -> value: T writes(window.last), writes(window.len) contract {
+        r#"fn take_back<W, T>(window: &W) -> value: T writes(window.last), writes(window.len) repeatable contract {
   requires window^.len > 0_u64;
   ensures window^.len + 1_u64 == entry(window)^.len;
 };
@@ -270,7 +270,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/insert_at.wf",
         PreludeSource::Function,
-        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
+        r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) repeatable contract {
   requires index <= window^.len;
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
@@ -280,7 +280,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/remove_at.wf",
         PreludeSource::Function,
-        r#"fn remove_at<W, T>(window: &W, index: u64) -> value: T writes(window.filled), writes(window.len) contract {
+        r#"fn remove_at<W, T>(window: &W, index: u64) -> value: T writes(window.filled), writes(window.len) repeatable contract {
   requires index < window^.len;
   ensures window^.len + 1_u64 == entry(window)^.len;
 };
@@ -289,7 +289,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/append.wf",
         PreludeSource::Function,
-        r#"fn append<W, X>(destination: &W, source: &X) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) contract {
+        r#"fn append<W, X>(destination: &W, source: &X) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) repeatable contract {
   requires source^.len <= destination^.cap - destination^.len;
   ensures destination^.len >= entry(destination)^.len;
   ensures destination^.len >= entry(source)^.len;
@@ -300,7 +300,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/split_off.wf",
         PreludeSource::Function,
-        r#"fn split_off<W, X>(source: &W, index: u64, destination: &X) -> result: unit writes(source.filled), writes(source.len), writes(destination.free), writes(destination.len) contract {
+        r#"fn split_off<W, X>(source: &W, index: u64, destination: &X) -> result: unit writes(source.filled), writes(source.len), writes(destination.free), writes(destination.len) repeatable contract {
   requires index <= source^.len;
   requires source^.len - index <= destination^.cap - destination^.len;
   ensures source^.len == index;
@@ -331,7 +331,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/paged_page_len.wf",
         PreludeSource::Function,
-        r#"fn paged_page_len<T>() -> result: u64 pure contract {
+        r#"fn paged_page_len<T>() -> result: u64 pure repeatable contract {
   ensures result >= 1_u64;
 };
 "#,
@@ -339,7 +339,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/place_front.wf",
         PreludeSource::Function,
-        r#"fn place_front<W, T>(window: &W, value: T) -> result: unit writes(window) contract {
+        r#"fn place_front<W, T>(window: &W, value: T) -> result: unit writes(window) repeatable contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
   ensures window^.cap == entry(window)^.cap;
@@ -351,7 +351,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/take_front.wf",
         PreludeSource::Function,
-        r#"fn take_front<W, T>(window: &W) -> value: T writes(window) contract {
+        r#"fn take_front<W, T>(window: &W) -> value: T writes(window) repeatable contract {
   requires window^.len > 0_u64;
   ensures window^.len + 1_u64 == entry(window)^.len;
   ensures window^.cap == entry(window)^.cap;
@@ -372,7 +372,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/swap.wf",
         PreludeSource::Function,
-        r#"fn swap<T>(first: &T, second: &T) -> result: unit writes(first), writes(second);
+        r#"fn swap<T>(first: &T, second: &T) -> result: unit writes(first), writes(second) repeatable;
 "#,
     ),
     (
@@ -420,7 +420,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/map_count.wf",
         PreludeSource::Function,
-        r#"fn map_count<V: drop>(map: &ConcurrentHashMap<V>) -> count: u64 reads(map);
+        r#"fn map_count<V: drop>(map: &ConcurrentHashMap<V>) -> count: u64 reads(map) repeatable;
 "#,
     ),
     (
@@ -476,7 +476,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
     (
         "prelude/key_set_read_key.wf",
         PreludeSource::Function,
-        r#"fn key_set_read_key(keys: &KeySet, index: u64, out: &[u8]) -> length: u64 reads(keys), writes(out) contract {
+        r#"fn key_set_read_key(keys: &KeySet, index: u64, out: &[u8]) -> length: u64 reads(keys), writes(out) repeatable contract {
   requires index < keys^.len;
 };
 "#,

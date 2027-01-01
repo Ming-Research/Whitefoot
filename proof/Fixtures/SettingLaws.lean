@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingLaws
 import Fixtures.ReferenceCounterexamples
 import Whitefoot.WholeCaseSettings
 
@@ -52,7 +53,7 @@ def countedSlot (t : MT) (w : Owned) (z : Int) : Option Nat :=
   | some (_, n), some ps => if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
   | _, _ => none
 
-def counting : StateSetting := { secondCaseStateSetting with slot := countedSlot }
+def counting : StateSetting := { secondCaseStateSetting with listedLayout := fun _ => none, slot := countedSlot }
 
 theorem counting_not_lawful : ¬ StateLaws counting := by
   intro laws
@@ -90,6 +91,7 @@ def ofRuns : MT := .owned (arrayTy (.run false (.int 8 false)) 1)
 /-- The second program's setting with the elements of every array. -/
 def nested : StateSetting :=
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     element := fun t => match t with
       | .owned (.named (.prelude "Array") [e] [.lit _] _) => some (MT.owned e)
       | t => secondCaseStateSetting.element t }
@@ -136,5 +138,22 @@ def received : Array Event :=
 #guard !refValid received (.binding act0 "n")
 -- Without the entry's bindings no reference it receives is valid.
 #guard !refValid #[] (.binding act0 "r")
+
+/-- The two original measure obligations predate the extra link relations.
+Check the projection to the original facts without assuming a link. -/
+theorem measureNames : ChapterLaw fun σ =>
+    ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
+      ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names := by
+  intro I lawful ty m x y r hr
+  exact chapterMeasureFactsNames I lawful ty m x y r (List.mem_append.mpr (.inl hr))
+
+theorem measureStable : ChapterLaw fun σ =>
+    ∀ (ty : σ.Ty) (m : String) (x y : Term),
+      x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true := by
+  intro I lawful ty m x y hx hy r hr
+  exact chapterMeasureFactsStable I lawful ty m x y hx hy r (List.mem_append.mpr (.inl hr))
+
+#print axioms measureNames
+#print axioms measureStable
 
 end SettingLaws

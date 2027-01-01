@@ -20,7 +20,6 @@ local instance unreadTyDecEq : DecidableEq Ty := Ty.decEq
 def kindOf : Unread → String
   | .untyped _ => "untyped"
   | .guardCall => "guardCall"
-  | .arrayLength => "arrayLength"
   | .runLength => "runLength"
   | .key => "key"
   | .pages => "pages"
@@ -145,22 +144,20 @@ private def twoHandles : Bool := Id.run do
 
 #guard twoHandles
 
-/-- Programs with the forms left unread. -/
+/-- Programs with the forms left unread. The length of a fixed array is a
+stored word [TYPE-12], so a program with one leaves nothing. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
     []),
-  ("fn f(xs: Array<u8, 2>) -> result: u64 pure { let r = &xs.len; return r^; }",
-    [("arrayLength", "let r = &xs.len;")]),
-  ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }",
-    [("arrayLength", "return xs[0_u64].len;")]),
+  ("fn f(xs: Array<u8, 2>) -> result: u64 pure { let r = &xs.len; return r^; }", []),
+  ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }", []),
   ("fn f(a: u64) -> result: u64 pure { let b = a; return b; }", []),
   -- Without readOnlyTarget, atomicChoice still has no authority to open c.
   (stateAssignment,
     [("untyped", "atomic v = &c { set v^ = 1_u64; }")]),
   ("fn f(p: &Array<u64, 4>, b: &Array<u64, 4>, k: u64) -> result: u64 reads(p), reads(b) { let a = 1_u64; return p^[b^[k]]; }",
     []),
-  ("fn f(p: &Array<u64, 4>) -> result: u64 reads(p) { let n = p^.len; return n; }",
-    [("arrayLength", "let n = p^.len;")]),
+  ("fn f(p: &Array<u64, 4>) -> result: u64 reads(p) { let n = p^.len; return n; }", []),
   ("fn f(p: &Slots<u64, 4>) -> result: u64 reads(p) { return p^[0_u64..2_u64].len; }",
     [("runLength", "return p^[0_u64..2_u64].len;")]),
   ("fn f(m: &ConcurrentHashMap<u8>, keys: KeySet) -> result: unit reads(m) { let e = &m^[keys]; return unit; }",
@@ -183,7 +180,7 @@ def leaving : List (String × List (String × String)) := [
 
 /-! ## A guard that calls a function
 
-Keep the first case's hand-written types to isolate guardCall [#2304]. -/
+Keep the first case's hand-written types to isolate guardCall [#2454]. -/
 
 def guardText : String := "\n".intercalate (
   "fn is_set(index: u64) -> result: Bool pure {\n  return index != 0_u64;\n}\n" :: firstCaseLines.map fun l =>

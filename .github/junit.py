@@ -2600,6 +2600,93 @@ class Tests(unittest.TestCase):
         self.assertIn("\nModules not built: 1. Lake did not say which are out of date: lake ended with 127;"
                       " this list goes by the files' times and may name modules that are current\n", text)
 
+    @staticmethod
+    def workflow_job(workflow, job):
+        """The lines of the job with the given ID, up to the next one."""
+        with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+            text = handle.read()
+        return re.search(rf"^  {re.escape(job)}:\n(?:(?:    .*|  *#.*|)\n)*", text, re.M).group(0).split("\n")
+
+    @staticmethod
+    def condition(lines, indent, cancelled=False, **values):
+        """What the one `if:` at the indentation gives."""
+        [asked] = [line.strip() for line in lines if line.startswith(" " * indent + "if: ")]
+        asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
+        asked = asked.replace("fromJSON(inputs.checks || '[]')", "checks").replace("!cancelled()", str(not cancelled))
+        asked = asked.replace("&&", " and ").replace("||", " or ")
+        asked = re.sub(r"\b(?:inputs|needs|steps)\.[\w.-]+", lambda found: repr(values[found.group(0)]), asked)
+        return eval(asked, {"__builtins__": {}}, {
+            "checks": json.loads(values.get("checks", "[]")), "join": lambda items, by: by.join(items),
+            "contains": lambda items, item: item in items})
+
+    def test_fast_check_of_the_proof_alone_publishes_its_own_results(self):
+        proof, results = self.workflow_job("fast.yml", "proof"), self.workflow_job("fast.yml", "results")
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "proof")
+        [publish] = [step for step in steps if "        id: publish" in step]
+        [kept] = [step for step in steps if "          name: junit-proof" in step]
+        # The same files under the same names as the job `results` unpacks from
+        # `junit-proof`, and a run that wrote none is not taken as published.
+        self.assertEqual(steps[-1], publish)
+        self.assertIn("          name: test-results", publish)
+        self.assertIn("          path: ${{ runner.temp }}/junit", publish)
+        self.assertIn("          path: ${{ runner.temp }}/junit", kept)
+        self.assertIn("          if-no-files-found: error", publish)
+        self.assertIn("        continue-on-error: true", publish)
+        for tests, checks, alone in (("", '["proof"]', True), ("", '["proof","static"]', False),
+                                     ("", '["static"]', False), ("a::b\n", '["proof"]', False), ("", "[]", False)):
+            self.assertEqual(self.condition(publish, 8, checks=checks, **{"inputs.tests": tests}), alone, (tests, checks))
+        # Only the upload's own success says that the results are there: a job
+        # that never came to it, or whose upload failed, leaves them to `results`.
+        [output] = [line.strip() for line in proof if line.startswith("      published: ")]
+        self.assertEqual(output, "published: ${{ steps.publish.outcome == 'success' && 'true' || '' }}")
+        self.assertFalse(self.condition(results, 4, **{"needs.proof.outputs.published": "true"}))
+        self.assertTrue(self.condition(results, 4, **{"needs.proof.outputs.published": ""}))
+        # A cancelled run publishes nothing.
+        self.assertFalse(self.condition(publish, 8, True, checks='["proof"]', **{"inputs.tests": ""}))
+        self.assertFalse(self.condition(results, 4, True, **{"needs.proof.outputs.published": ""}))
+
+    def test_fast_has_one_job_named_proof(self):
+        # The engine sorts a run's jobs by name and keeps the first of each name.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        jobs = re.findall(r"^  ([\w-]+):$", text[text.index("\njobs:\n"):], re.M)
+        names = []
+        for job in jobs:
+            named = [line.strip().removeprefix("name: ") for line in self.workflow_job("fast.yml", job)
+                     if line.startswith("    name: ")]
+            names.append(named[0] if named else job)
+        self.assertEqual(names.count("proof"), 1, names)
+        self.assertEqual(len(set(names)), len(names), names)
+        for name in names:
+            self.assertRegex(name, r"^[^$]*$|^Lean part \(\$\{\{ matrix\.part \}\}\)$")
+
+    def test_superseded_lean_builds_are_deleted_by_the_workflows_own_script(self):
+        job = self.workflow_job("fast.yml", "supersede")
+        values = {"needs.proof-start.outputs.parts": '[0,1,2]', "needs.proof.outputs.kept": "a key"}
+        self.assertTrue(self.condition(job, 4, **values))
+        self.assertFalse(self.condition(job, 4, **{**values, "needs.proof-start.outputs.parts": "[]"}))
+        self.assertFalse(self.condition(job, 4, **{**values, "needs.proof.outputs.kept": ""}))
+        for workflow in ("fast.yml", "fast-state.yml"):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertEqual(text.count("actions: write"), 1, workflow)
+            holder = self.workflow_job(workflow, "supersede")
+            self.assertIn("      actions: write", holder)
+            self.assertFalse([line for line in holder if re.match(r" +ref:", line)], workflow)
+            self.assertIn("          fetch-depth: 0", holder)
+            [script] = [line.strip() for line in holder if " sweep" in line and "perl " in line]
+            self.assertRegex(script, r"^(run: )?perl \.github/[a-z-]+\.pl sweep( |$)", workflow)
+
+    def test_a_fetch_for_the_workflows_own_scripts_takes_no_other_file(self):
+        # Without the filter the step took 9 s on each machine of a divided check.
+        for workflow, count in (("fast.yml", 6), ("proof.yml", 4)):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                fetches = [line for line in handle if re.search(r'git fetch .*origin "\$GITHUB_SHA"', line)]
+            self.assertEqual(len(fetches), count, workflow)
+            for line in fetches:
+                self.assertIn(" --filter=blob:none ", line, workflow)
+
     def test_fast_proof_builds_nothing_after_a_part_that_did_not_pass(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), "proof")

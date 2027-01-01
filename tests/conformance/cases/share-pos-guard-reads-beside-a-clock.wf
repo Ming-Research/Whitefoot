@@ -7,7 +7,7 @@ struct Schedule {
   limit: u64;
 }
 
-fn reached(progress: &Progress, schedule: &Schedule) -> result: Bool reads(progress), reads(schedule.limit) {
+fn reached(progress: &Progress, schedule: &Schedule) -> result: Bool reads(progress), reads(schedule.limit) repeatable {
   doc "Reports whether progress has reached the schedule's limit, reading no clock.";
   let done = progress^.n >= schedule^.limit;
   return done;

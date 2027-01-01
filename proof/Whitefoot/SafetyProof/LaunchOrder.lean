@@ -58,13 +58,16 @@ theorem sourceLaunch {history : Machine SourcePt → Ledger} {Ty K : Type} [Deci
     ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApartAt ((inputs f h).parametersAt none h), words f h⟩
 
 /-- Independent source conditions. No field assumes order, the count or
-answers for launches throughout an execution. -/
+answers for launches throughout an execution. The waits take the count at
+the machines before the one they are read at, which an induction on the steps
+has there. -/
 structure SiteInputs (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop where
   choice : PermittedLaunches c env J r.views (Machine.start c)
   formed : SitesFormed c.code
   views : ViewsHaveTheirMembers c.code J r.views
   cells : CellsStandForThemselves c env r.views (launchDenotes r)
-  waits : WaitsAreInTheView c env J r.views
+  waits : ∀ u m src, Reaches c env (Machine.start c) u → ¬ Race u.trace → stepAt c env u src = some m →
+    Before c env HandlesCountedIn m → WaitsInViewIn c J (viewsAt c r.views m) env m
   places : RowsNameTheirPlaces (P := SourcePt) c env
   names : ReaderNames c.code.base.params c.code.base.source
   plain : c.start.CallerPlain
@@ -100,7 +103,7 @@ theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
   have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
-    (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge)
+    (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge counts)
     (h.places u m src reach previous.1 edge) reach edge previous.1 past covered
   exact inputs.step reach edge previous.1 previous.2 counts now
 
@@ -186,7 +189,8 @@ theorem SiteInputs.advance (h : SiteInputs c env J r) {src : StepSource}
     (past : Before c env (Prior c env J r) m) (now : HandlesCountedIn m) : Ordered m := by
   have free := (past u m src reach edge (.refl _)).ordered.1
   exact (orderedAtEdge h.choice h.formed h.views h.names h.plain reach edge past
-    (h.cells u m src reach free edge) (h.waits u m src reach free edge)
+    (h.cells u m src reach free edge)
+    (h.waits u m src reach free edge fun _ _ _ a b d => (past _ _ _ a b d).counted)
     (h.places u m src reach free edge) now).1
 
 /-- Use the exact incoming edge of the supplied history. -/

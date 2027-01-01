@@ -2354,7 +2354,7 @@ fn bump_through(slot: &Option<Counter>) -> result: unit reads(slot), writes(slot
   return unit;
 }
 
-fn present(slot: &Option<Counter>) -> result: Bool reads(slot) {
+fn present(slot: &Option<Counter>) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: unused) => {
       return True();
@@ -2610,6 +2610,67 @@ fn main() -> status: std::process::ExitStatus pure waits {
         let selections = |name| map_selections(function(program, name));
         assert_eq!(selections("one_entry"), [false, true, true]);
         assert_eq!(selections("key_set"), [false, true]);
+    });
+}
+
+/// [REP-1] a repeatable function that writes below a map's entries, through a
+/// call, a name or a key set, makes no entry for an absent key; the same body
+/// without the word still selects them to write.
+#[test]
+fn a_repeatable_function_makes_no_map_entry() {
+    const BODY: &str = r#"{
+  bump(slot: &map^[key]);
+  let named = &map^[key];
+  bump(slot: named);
+  let chosen = &map^[key];
+  match chosen^ {
+    Some(value: held) => {
+      set held^ = 2_u64;
+    }
+    None() => {
+    }
+  }
+  bump_at(slots: &map^[keys^], index: 0_u64);
+  return unit;
+}"#;
+    let source = format!(
+        r#"fn bump(slot: &Option<u64>) -> result: unit reads(slot), writes(slot.Some.value) repeatable {{
+  match slot^ {{
+    Some(value: held) => {{
+      set held^ = 1_u64;
+    }}
+    None() => {{
+    }}
+  }}
+  return unit;
+}}
+
+fn bump_at(slots: &Entries<u64>, index: u64) -> result: unit reads(slots.len), reads(slots[index]), writes(slots[index].Some.value) repeatable {{
+  if index < slots^.len {{
+    match &slots^[index] {{
+      Some(value: held) => {{
+        set held^ = 1_u64;
+      }}
+      None() => {{
+      }}
+    }}
+  }}
+  return unit;
+}}
+
+fn touch(map: &ConcurrentHashMap<u64>, key: &[u8], keys: &KeySet) -> result: unit reads(key), reads(keys), writes(map) repeatable {BODY}
+
+fn touch_plain(map: &ConcurrentHashMap<u64>, key: &[u8], keys: &KeySet) -> result: unit reads(key), reads(keys), writes(map) {BODY}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    );
+    with_ir(source.as_bytes(), |program| {
+        let selections = |name| map_selections(function(program, name));
+        assert_eq!(selections("touch"), [false; 4]);
+        assert!(selections("touch_plain").contains(&true));
     });
 }
 
