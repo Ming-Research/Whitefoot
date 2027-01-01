@@ -450,6 +450,65 @@ private def sourceEntry (p : SuppliedCallStates.Prog) (l : Linked) (input : Entr
   return f.point == l.src.entryPt && SafetyControls.meetsChecked sig input.args a &&
     SafetyControls.writesChecked sig a
 
+namespace SelectorSlot
+
+-- Address typing follows the element type even at an empty slot.
+-- Keep the reference target and the selector address fixed.
+private def slot := (lent "keys").below [Layout.slots, 0]
+private def arg := Held.ref (lent "x") [slot]
+private def body : Body Ty := { params := [("a", .u64, .ref)] }
+private def ct (x : String) : Ty :=
+  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
+
+private def input (occupied : Bool) : EntryStart :=
+  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
+  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
+    else OwnFixture.storage 0 1 0 [none]
+  { args := [("a", arg), (entryName "a", arg)]
+    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
+
+private def source : SuppliedCallStates.Prog :=
+  { what := "keep the selector fixed while changing slot occupancy"
+    text := FirstCaseCorners.textOf ["fn main(a: &u64) -> result: unit pure {", "  return unit;", "}"]
+    tys := [("a", .ref (.one .u64))] }
+
+-- A local reading of the contract and row for the reference function.
+#guard source.linked.any fun l => [false, true].all fun occupied =>
+  let s := input occupied
+  sourceEntry source l s (startWith (siteCodeOf ⟨l.src, l.prm⟩) s)
+
+theorem formed (occupied : Bool) : StartFormed actual (some body) (input occupied) := by
+  refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
+    (by cases occupied <;> decide +kernel) ?_
+  intro i obj get
+  cases i <;> cases get
+
+/-- Even after installing constants, neither the address nor comparison
+with the empty row distinguishes the two starts. The occupied slot does. -/
+theorem arrival (R : Reader) (src : SourceProgram) (occupied : Bool) :
+    let s := input occupied
+    let store := (R.startOf src s).store
+    entryKeysApart store body s.act ∧
+    ∀ x h, (x, h) ∈ s.args → ∀ q ∈ h.selectors, selectorBacked (store.get? q) = occupied := by
+  intro s store
+  constructor
+  · rintro q ⟨p, param, h, lookup, sel⟩
+    obtain rfl := List.mem_singleton.mp param
+    have eq : some arg = some h := lookup
+    obtain rfl := Option.some.inj eq
+    obtain rfl := List.mem_singleton.mp sel
+    exact ⟨rfl, by intro e mem; cases mem⟩
+  · intro x h mem q sel
+    have same : h = arg := by
+      rcases List.mem_cons.mp mem with eq | tail
+      · exact (Prod.mk.inj eq).2
+      · exact (Prod.mk.inj (List.mem_singleton.mp tail)).2
+    subst h
+    obtain rfl := List.mem_singleton.mp sel
+    cases occupied <;> rfl
+
+end SelectorSlot
+
 private def inspectRetained (hidden : Bool) : Bool := Id.run do
   let some l := nullary.linked | return false
   let input := retained hidden

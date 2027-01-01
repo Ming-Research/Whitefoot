@@ -167,6 +167,19 @@ theorem process_args {inputs : T} (shape : processParams inputs b.params)
   rw [eq] at mem ⊢
   rw [List.mem_singleton.mp mem]
 
+/-- No hidden selector, range base or target survives on a process
+argument, independently of what the caller stores in its slots. -/
+theorem process_support {inputs : T} (shape : processParams inputs b.params)
+    (modes : sameModes ps b.params) (received : Receives ps s.args)
+    (typed : StartTyped tc (some b) constants s ct ot) {x : String} {h : Held}
+    (mem : (x, h) ∈ s.args) :
+    h.targets = none ∧ h.base = none ∧ h.selectors = [] ∧ h.support.places = [] := by
+  rcases process_args shape modes received typed with ⟨_, args⟩ | ⟨_, _, _, args, _⟩
+  · rw [args] at mem; cases mem
+  · rw [args] at mem
+    cases List.mem_singleton.mp mem
+    exact ⟨rfl, rfl, rfl, rfl⟩
+
 omit [DecidableEq T] in
 theorem process_row {inputs : T} {prog : OwnProgram T} (shape : processParams inputs b.params)
     (rows : rowsOnRefParams prog = true) (member : b ∈ prog) : b.row = [] := by
