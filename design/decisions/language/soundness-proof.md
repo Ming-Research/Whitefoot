@@ -182,6 +182,10 @@ In the Lean model an instance's name in the source the machine runs is computed 
 In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
 - rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
+### decision lean-calls-through-formals-enter-the-bound-function
+In the Lean model a call through a function parameter is judged by the parameter's declaration, and the machine runs the function bound to it.
+- rejected: an agent proposed generating a function that carries the parameter's contract and calls the bound one; the architect rejected it for the owner, because the model would run a call that FN-5 says does not happen, so the proof would be about another program.
+
 ### decision lean-instance-sources-write-a-copying-move-as-a-read
 When generating an instance, the Lean model removes `move` where the concrete type has copy and leaves the original generic body unchanged.
 - rejected: an agent proposed keeping the `move` and having the rows, states and ownership bodies each ask whether it copies; the architect rejected it for the owner, because one judgment when the instance is generated leaves no place where they could disagree.
