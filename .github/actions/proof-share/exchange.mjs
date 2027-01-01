@@ -51,7 +51,7 @@ const PAUSE = 2000;
 const SIGN_EVERY = 120000;
 const AFTER = 200000;
 const GIVE_UP = 300000;
-const KEEP = 330000;
+const KEEP = 180000;
 const DECIDE = 60000;
 const CALL = 30000;
 const PLAN_DAYS = 30;
@@ -99,6 +99,14 @@ export function openings(base) {
     },
     isPlan: (name) => plan.test(name),
   };
+}
+
+// How many artifacts one of `all` machines may have there at once, where the run
+// lists `artifacts`. What the machines of this attempt have given by now is part
+// of their own room and is deleted again.
+export function roomFor(artifacts, { read }, attempt, all) {
+  const others = artifacts.filter((one) => read(one.name)?.attempt !== attempt).length;
+  return Math.floor((LISTED - OTHERS - others) / all);
 }
 
 // The milliseconds to leave before the next piece, where `there` of this machine's
@@ -227,10 +235,9 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
   const met = new Set();
   let metAll = all === 1 ? 0 : Infinity;
 
-  let before = attempt > 1 ? LISTED : 0;
-  try { before = (await within(callLimit, client.listArtifacts())).artifacts.length; } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
-  const room = Math.floor((LISTED - OTHERS - before) / all);
-  say(`the run has ${before} artifacts, which leaves this machine room for ${room}`);
+  let room = attempt > 1 ? 0 : roomFor([], name, attempt, all);
+  try { room = roomFor((await within(callLimit, client.listArtifacts())).artifacts, name, attempt, all); } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
+  say(`this machine has room for ${room} artifacts at once`);
 
   const giving = async () => {
     let count = 0;
@@ -238,14 +245,17 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
     let given = 0;
     let last = 0;
     let failed = false;
-    // What this machine gave and has not deleted, the oldest first.
+    // What this machine gave or tried to give and has not deleted, the oldest first.
     const there = [];
     let deleting = false;
     const clear = async () => {
       deleting = true;
       try {
         while (there.length && Date.now() - Math.max(there[0].time, metAll) >= keepFor) {
-          await within(callLimit, client.deleteArtifact(there[0].name));
+          // One that is not there was never stored, or a call before this one
+          // deleted it and its answer was lost.
+          await within(callLimit, client.deleteArtifact(there[0].name))
+            .catch((error) => { if (error.name !== 'ArtifactNotFoundError') throw error; });
           there.shift();
         }
       } catch (error) {
@@ -257,8 +267,13 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
     const give = async (kind, file) => {
       last = Date.now();
       const to = name.write(kind, attempt, machine, ++count);
-      const { size } = await client.uploadArtifact(to, [file], directory, { retentionDays: 1, compressionLevel: 0 });
-      if (kind !== 'end') there.push({ name: to, time: Date.now() });
+      // A failed upload may still have stored it.
+      const one = { name: to, time: Infinity };
+      if (kind !== 'end') there.push(one);
+      let size;
+      try {
+        ({ size } = await client.uploadArtifact(to, [file], directory, { retentionDays: 1, compressionLevel: 0 }));
+      } finally { one.time = Date.now(); }
       return `gave ${to}, ${size} bytes, in ${((Date.now() - last) / 1000).toFixed(1)} s`;
     };
     for (;;) {

@@ -25,7 +25,7 @@ it to the line on each machine that took it:
 
 An upload took 0.7 to 1.5 s and a download 0.3 to 1.6 s, medians of each machine.
 The rest is the wait of a finished module for the machine's next piece. `pause`
-of `exchange.mjs` lengthens it with the time gone by, so that a machine's room
+of `exchange.mjs` then lengthened it with the time gone by, so that a machine's room
 of about 118 pieces would last 95 minutes. The machines sent 64 to 73 pieces.
 
 **Work outside the division.** Each machine also compiles and links Lake's
@@ -100,6 +100,7 @@ trials each, median and longest:
 | those of that run, a build three times as long | 5,193 / 5,379 s | 4,575 / 5,331 s | 4,308 / 5,708 s | 3,570 / 3,913 s |
 | eight 7763, a build three times as long | 5,244 / 5,361 s | 5,771 / 6,307 s | 5,839 / 5,954 s | 4,900 / 5,350 s |
 
+(The pacing of this section was replaced, see the last section.)
 Spreading a machine's pieces over a multiple of the estimate runs out of pieces
 where the build outlasts the estimate, and it does on slow machines, whose speeds
 relative to each other do not show that all are slow. By progress, a machine
@@ -255,9 +256,8 @@ Each gave a piece about every 20 s for three quarters of the build. In the last
 quarter five of the eight left 137 to 202 s between pieces on average, 382 s at
 most, as `pause` kept room for the 155 minutes a part may take.
 
-Since then a machine deletes each piece some minutes after the others could
-take it (three in the runs below, five and a half in what merged, so that a machine
-that missed one has been given up by then), and gives the next after 5 s, or 10 s on sixteen machines. One commit
+Since then a machine deletes each piece three minutes after the others could
+take it, and gives the next after 5 s, or 10 s on sixteen machines. One commit
 that changes a definition every module sees was built three ways at the same
 time, one run each. Its plan rebuilds 3,159 modules:
 

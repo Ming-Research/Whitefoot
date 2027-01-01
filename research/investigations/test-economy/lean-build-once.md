@@ -60,9 +60,10 @@ three machines, so that nearly every import comes from another machine:
   With all jobs again, the machines listed no artifact of the first attempt and
   exchanged anew. With one part again, it listed the 19 artifacts of the attempt
   before, took the others' seven pieces within 2 s and built its own modules.
+  Since machines delete what was taken, such a part builds again what is gone.
 
 The package lists at most 1,000 artifacts of a run, so a machine deletes what
-the others have had five and a half minutes to take (`.github/actions/proof-share/exchange.mjs`).
+the others have had three minutes to take (`.github/actions/proof-share/exchange.mjs`).
 
 How the modules are now divided by the speeds of the machines, when a machine
 uploads, and complete builds measured are in

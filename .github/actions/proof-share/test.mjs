@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { exchange, names, openings, pause } from './exchange.mjs';
+import { exchange, names, openings, pause, roomFor } from './exchange.mjs';
 
 const directory = process.argv[2];
 const at = (name) => path.join(directory, name);
@@ -228,8 +228,8 @@ assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uplo
 
 // Two machines that make a module every 100 ms for each other. What one gave is
 // deleted once the other has had time to take it, and not before the other was
-// heard of; where nothing can be deleted, the machines stop giving so often.
-async function trade(what, { deletes = true, late = 0, unread = false, deaf = 0 } = {}) {
+// heard of.
+async function trade(what, { answers = true, late = 0, unread = false, deaf = 0 } = {}) {
   const root = at(what.replaceAll(' ', '-'));
   const count = 60;
   const lines = [...Array(2 * count).keys()].map((id) => `${String(id).padStart(5, '0')} ${id % 2} shared M${id}.lean`);
@@ -239,6 +239,7 @@ async function trade(what, { deletes = true, late = 0, unread = false, deaf = 0 
   let most = 0;
   let early = 0;
   let pieces = 0;
+  const unanswered = [];
   let given;
   let stopped;
   let third;
@@ -275,9 +276,10 @@ async function trade(what, { deletes = true, late = 0, unread = false, deaf = 0 
         return { size: 1 };
       },
       deleteArtifact: async (name) => {
-        if (!deletes) throw new Error('cannot be deleted');
+        if (!listed.some((other) => other.name === name)) throw Object.assign(new Error('not found'), { name: 'ArtifactNotFoundError' });
         if (Date.now() - began < late) early++;
         listed = listed.filter((other) => other.name !== name);
+        if (!answers) { unanswered.push(name); throw new Error('no answer'); }
         return {};
       },
     }, { pieceEvery: 100, lookEvery: 50, keepFor: 500 });
@@ -294,23 +296,39 @@ async function trade(what, { deletes = true, late = 0, unread = false, deaf = 0 
       }
     }
     const until = Date.now() + 5000;
-    const whole = deletes && !(one && (unread || deaf));
+    const whole = !(one && (unread || deaf));
     while (whole && fs.readdirSync(path.join(own, 'in')).length < count && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
     fs.writeFileSync(path.join(own, 'end'), '');
     await ending;
     if (whole) assert.equal(fs.readdirSync(path.join(own, 'in')).length, count, `${what}: machine ${one} did not get every module`);
   }));
-  return { most, early, given, stopped };
+  return { most, early, given, stopped, unanswered };
 }
-const [kept, held, missed, cut] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 }),
-  trade('a piece cannot be fetched', { unread: true }), trade('one hears nothing for a while', { deaf: 800 })]);
+const [kept, held, missed, cut, unheard] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 }),
+  trade('a piece cannot be fetched', { unread: true }), trade('one hears nothing for a while', { deaf: 800 }),
+  trade('no deletion is answered', { answers: false })]);
 assert.ok(kept.most < 16, `${kept.most} artifacts were there at once`);
 assert.ok(!kept.given && !kept.stopped, 'a machine was given up though nothing failed');
 assert.equal(held.early, 0, 'a piece was deleted before the other machine was there');
 assert.equal(missed.given, 'deleted a piece that could not be fetched');
 assert.ok(cut.stopped, 'a machine that missed what was deleted goes on as if it had all');
-assert.equal(pause(5, 118, 5000), 5000);
-assert.equal(pause(98, 118, 5000), 200000, 'a machine that can delete nothing uses up its room');
+assert.equal(new Set(unheard.unanswered).size, unheard.unanswered.length, 'what was deleted is deleted again');
+assert.ok(unheard.unanswered.length > 5 && unheard.most < 20, `${unheard.most} artifacts were there at once without answers`);
+
+// Sixteen machines at the real pace, one piece each 10 s. One that comes 300 s
+// after the others finds what they gave until then, and still has room for the
+// pieces of 180 s at full pace, and the others for those of 180 s and the 150 s
+// more in which they could delete nothing. Without any deletion the pace drops
+// before the run lists 1000.
+const real = names('a plan');
+const given = [...Array(16).keys()].slice(1).flatMap((one) => [...Array(30).keys()].map((count) => ({ name: real.write('piece', 1, one, count) })));
+const speeds = [...Array(17).keys()].map((one) => ({ name: `speed-or-plan-${one}` }));
+const room = roomFor([...speeds, ...given], real, 1, 16);
+assert.equal(room, roomFor(speeds, real, 1, 16), 'what the others gave leaves a late machine less room');
+assert.equal(pause(18, room, 10000), 10000);
+assert.equal(pause(33, room, 10000), 10000);
+assert.equal(pause(room - 20, room, 10000), 200000);
+assert.ok(roomFor([...speeds, ...given], real, 2, 16) < room, 'what an earlier attempt left takes no room');
 
 // The bundle that the workflows run leaves a process behind. It has no service to
 // reach here, so no division comes to it.
