@@ -816,11 +816,12 @@ private theorem redirected_release {st : Strand P} {p : Place} {w : Owned → Li
 
 theorem resume (w : ControlWalk c env s R Q) (h : R a m)
     (hs : a.strand? s = some x) {f : Frame P} {eff : List Effect}
-    (ok : resumeCaller env.inputs.sharedOrder eff m st f.dests = .next n es)
+    {dests : List Place} (ok : resumeCaller env.inputs.sharedOrder eff m st dests = .next n es)
     (hid : st.id = s) (e : x.frames = f :: st.frames) (hp : st.pending = [])
     (steps : st.steps = x.steps + 1) (mode : st.mode = .run)
     (release : st.resultRelease = x.resultRelease) (held : st.holding = x.holding)
-    (attempt : st.attempt = x.attempt) : Q a n := by
+    (attempt : st.attempt = x.attempt) (result : dests = f.dests) : Q a n := by
+  subst dests
   have ordinary : Q a (m.setStrand st) :=
     w.set h hs hid (noLife_of_nil hp) (.tail e) (admitted_of_nil hp)
       (.of_cons steps e) (.run mode hp release) (fun _ mem => .inl (held ▸ mem))
@@ -900,7 +901,7 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
       | (rename_i _ hw; have out := w.writes (w.drop exit leave (by
            rw [Machine.emit_store]
            exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own
-         exact w.resume out hs ok hid e hp hsteps running same hh attempt)
+         exact w.resume out hs ok hid e hp hsteps running same hh attempt rfl)
   case tail entry args rel =>
     split at ok
     · cases ok

@@ -2050,7 +2050,7 @@ private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       dsimp only at step
       have eq : n = w.setStrand { st with frames := g :: rest } := by
         simp only [resumeCaller, member, Bool.not_true, Bool.false_and, Bool.false_eq_true,
-          ↓reduceIte] at step
+          ↓reduceIte] at step ⊢
         repeat' split at step
         all_goals cases step <;> rfl
       subst eq

@@ -1,4 +1,5 @@
 import Fixtures.Examples
+import Whitefoot.Arrivals
 
 /-!
 # Reusing the numbers of a guard that released its reservation
@@ -45,7 +46,12 @@ private def program (initial : Int) : Script := ⟨[
       [((3, 0), [("from", p), ("to", .ref (v a "x"))]),
        ((3, 0), [("from", p), ("to", .ref (v a "y"))])] [] (2, 1)),
     fun a => .read (v a "x") fun x => .read (v a "y") fun y =>
-      .finish (.ret [.bool (x == .owned (u8 1) && y == x)]) ],
+      .finish (.goto (if x == .owned (u8 1) && y == x then (2, 3) else (2, 2))),
+    fun a => .write (v a "answer") (.owned (.bool false)) (.finish (.goto (2, 4))),
+    fun a => .write (v a "answer") (.owned (.bool true)) (.finish (.goto (2, 4))),
+    fun a => .read (v a "answer") fun h => match h with
+      | .owned answer => .finish (.ret [answer])
+      | _ => .outside "missing branch result" ],
   [ fun a => .read (v a "from") fun src => .read (v a "to") fun dst =>
       match src, dst with
       | .ref p _, .ref q _ => .read p fun h => .write q h (.finish (.goto (3, 1)))
@@ -57,6 +63,9 @@ private def program (initial : Int) : Script := ⟨[
 private def drive (c : Script) (env : Env) (m : Machine Pt) (ids : List StrandId) :=
   ids.foldlM (stepBy c env) m
 
+private def deliveries (taken : Bool) : List StrandId :=
+  if taken then [[4], [3], [3], [4], []] else [[], [], [], []]
+
 private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
     Option (Machine Pt) := do
   let launched ← drive c env m [[], [], []]
@@ -65,21 +74,22 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   guard (launched.ended.isNone && (stepBy c env launched [2]).isNone)
   guard (launched.members == [([3], ⟨[], 4, 0, taken⟩), ([4], ⟨[], 4, 1, taken⟩)] &&
     launched.launches == [(([], 4), (2, 0))])
-  let joined ← drive c env launched (if taken then [[4], [3], [3], [4], []] else [[], [], [], []])
+  let joined ← drive c env launched (deliveries taken)
   guard (joined.store.get? (v ([], 6) "x") == joined.store.root? (.state ([], 3)) &&
     joined.store.get? (v ([], 6) "y") == joined.store.root? (.state ([], 3)))
-  let st ← joined.strand? []
+  let returning ← drive c env joined [[], []]
+  let st ← returning.strand? []
   let f :: fs := st.frames | none
   -- Isolate the return boundary with a pending caller record. The
   -- helper has no operation of its own to report to that caller.
   let prior : List (ActId × List WindowExtent) :=
     [(([], 0), [⟨v ([], 0) "window", 2, 0, 4⟩])]
   let suspended := { st with windows := prior }
-  guard (windowBoundary c joined.store joined.store suspended f fs (.ret [])).isNone
-  let resumed ← stepBy c env (joined.setStrand suspended) []
+  guard (windowBoundary c returning.store returning.store suspended f fs (.ret [])).isNone
+  let resumed ← stepBy c env (returning.setStrand suspended) []
   let caller ← resumed.strand? []
   guard (caller.windows == prior)
-  stepBy c env joined []
+  stepBy c env returning []
 
 -- Run cleanup through the last pending release, allowing no extra steps
 -- once the writer has returned or the execution has ended.
@@ -134,5 +144,62 @@ private def schedule (record taken early : Bool) (initial : Int) : Option Bool :
   schedule record taken true 0 == some true
 #guard [false, true].all fun record => [false, true].all fun taken =>
   schedule record taken true 1 == some true
+
+/-- Keep every intermediate machine so the pre-entry lookup and the
+choice after each branch can be checked on the same execution. -/
+private def path (c : Script) (env : Env) (m : Machine Pt) :
+    List StrandId → Option (List (Machine Pt))
+  | [] => some [m]
+  | s :: rest => do
+    let next ← stepBy c env m s
+    return m :: (← path c env next rest)
+
+private def choices (record taken : Bool) : Option Bool := do
+  let c := program 0
+  let env : Env := { overlap := fun _ _ => taken, inputs := { sharedOrder := [[2], []] } }
+  let start := (Machine.start c record).setCounts [] { acts := 6, started := 2, sites := 4 }
+  let beginIds : List StrandId := [[], [], [], [], [2]]
+  let throughJoin := [[], [], []] ++ deliveries taken ++ [[], []]
+  -- The writer was already at its header. Its next two steps acquire
+  -- the state and write 1. It may finish its cleanup later.
+  let first := beginIds ++ throughJoin
+  let second := first ++ [[], [2], [2]]
+  let history ← path c env start (second ++ throughJoin ++ [[]])
+  let joinMap : JoinMap Pt := {
+    terminal := fun p => if p == (2, 4) then some "answer" else none }
+  let preds : Pt → List Pt := fun _ => [(2, 2), (2, 3)]
+  let states := arrivalRecords joinMap preds (fun _ => []) history
+  let key : StrandId × ActId := ([], ([], 6))
+  let old ← states[first.length]?
+  let retired ← states[first.length + 1]?
+  let before ← states[second.length + 1]?
+  let entered ← states[second.length + 2]?
+  let later ← states[second.length + throughJoin.length]?
+  let a ← ArrivalState.get old key
+  let b ← ArrivalState.get entered key
+  let z ← ArrivalState.get later key
+  guard (a.last == (2, 4) && a.took == [("answer", 0)] &&
+    b.last == (2, 0) && b.took.isEmpty && b.opened.isEmpty &&
+    z.last == (2, 4) && z.took == [("answer", 1)])
+  guard ((ArrivalState.get retired key).isNone && (ArrivalState.get before key).isNone)
+  -- Replay the second entry with the unretired table. The same edge
+  -- then wrongly keeps both the old choice and the old entry store.
+  let prev ← history[second.length + 1]?
+  let next ← history[second.length + 2]?
+  let stale := arrivalsInto joinMap preds (fun _ => []) old (stepArrivals prev next) next
+  let bad ← ArrivalState.get stale key
+  guard (bad.took == [("answer", 0)] && bad.entry.root? (.state ([], 0)) == some (.owned (u8 0)))
+  let caller : StrandId × ActId := ([], ([], 0))
+  let prior ← ArrivalState.get old caller
+  let saved ← ArrivalState.get retired caller
+  guard (prior.last == saved.last && prior.took == saved.took && prior.opened == saved.opened)
+  let memberKey : StrandId × ActId := (if taken then [3] else [], ([3], 0))
+  guard ((ArrivalState.get old memberKey).isSome && (ArrivalState.get retired memberKey).isNone &&
+    (ArrivalState.get later memberKey).isSome)
+  return a.entry.root? (.state ([], 0)) == some (.owned (u8 0)) &&
+    b.entry.root? (.state ([], 0)) == some (.owned (u8 1))
+
+#guard [false, true].all fun record => [false, true].all fun taken =>
+  choices record taken == some true
 
 end Probe.GuardSchedules
