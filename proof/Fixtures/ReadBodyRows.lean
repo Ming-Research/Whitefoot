@@ -83,7 +83,7 @@ def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change :
         ["the static premises: " ++ toString ((staticParts inp.tc r.prog).filterMap (fun (what, ok) =>
             if ok then none else some what) ++ unformed inp.tc r.prog ++
           (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
-      -- a statement that drops a call's results receives and releases them [STOR-3]
+      -- A destination-free ordinary call may return only primitives [STOR-3].
       (if resultsReceived inp.tc r.prog then [] else ["a dropped result has no place"]) ++
       runDifferences plain inp r change
 
@@ -427,6 +427,14 @@ private def withoutDestinations (label callee : String) : Option Bool := do
 -- Primitive results own nothing. The row comparison still checks their releases.
 #guard withoutDestinations "discarded numbers" "pair" == some true
 #guard withoutDestinations "several discarded results" "make" == some false
+-- The reader supplies destinations even for the two numbers. Leave the
+-- execution intact and omit one receipt or one release from ownership.
+#guard (differences "discarded numbers" fun
+  | .call f args ws [x, _] false => [.call f args ws [x] false]
+  | e => [e]).contains "main [0] 0: [controlMatches]"
+#guard (differences "discarded numbers" fun
+  | .scopeExit [x, _] => [.scopeExit [x]]
+  | e => [e]).contains "main [0] 3: [controlMatches]"
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
