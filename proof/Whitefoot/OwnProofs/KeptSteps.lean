@@ -35,7 +35,7 @@ open FrameStep
 open FrameReads (Reads reads_of_root)
 open InOrder (Kept)
 
-variable {C P : Type} {k₀ k : Kept} {s t : Store} {D E : List Root}
+variable {C P : Type} {k₀ k : Kept} {B : Root → Bool} {s t : Store} {D E : List Root}
 
 /-! ## Names out of scope -/
 
@@ -139,10 +139,12 @@ theorem rebinds_end {m : Machine P} {act : ActId} (r : Root) : rebinds (activati
 
 /-- What is asked of `k` beside the store `s`: it is part of `k₀`; `D` and `E`
 are the names out of scope without it and with it; the scope of each kept
-reference has ended; and its names hold nothing in `s` though they exist. -/
-structure Extra (k₀ k : Kept) (s : Store) (D E : List Root) : Prop where
+reference has ended; no name of it has been bound again, which `B` tells; and its
+names hold nothing in `s` though they exist. -/
+structure Extra (k₀ k : Kept) (B : Root → Bool) (s : Store) (D E : List Root) : Prop where
   roots : k.roots.Sublist k₀.roots
   ended : ∀ r ∈ k.ended, r ∈ k₀.ended
+  unbound : ∀ r ∈ k.ended, B r = false
   mem : ∀ r, r ∈ E ↔ r ∈ D ∨ r ∈ k.ended
   over : ∀ x ∈ k.roots, x.1 ∈ k.ended
   free : ∀ r ∈ k.ended, s.root? r = none
@@ -245,12 +247,16 @@ def less (k : Kept) (es : List EvKind) : Kept :=
 
 namespace Extra
 
-theorem note {es : List EvKind} (h : Extra k₀ k s D E)
+theorem note {es : List EvKind} (h : Extra k₀ k B s D E)
     (free : ∀ r, s.root? r = none → rebinds es r = false → t.root? r = none)
     (exist : ∀ r, s.rootExists r = true → t.rootExists r = true) :
-    Extra k₀ (less k es) t (notes es D) (notes es E) where
+    Extra k₀ (less k es) (fun r => B r || rebinds es r) t (notes es D) (notes es E) where
   roots := List.filter_sublist.trans h.roots
   ended r mem := h.ended r (List.mem_filter.mp mem).1
+  unbound r mem := by
+    obtain ⟨old, c⟩ := List.mem_filter.mp mem
+    rw [h.unbound r old, Bool.false_or]
+    simpa using c
   mem r := (mem_notes es (h.mem r)).trans (or_congr Iff.rfl (by simp [less, List.mem_filter]))
   over x mem := by
     obtain ⟨old, c⟩ := List.mem_filter.mp mem
@@ -261,20 +267,32 @@ theorem note {es : List EvKind} (h : Extra k₀ k s D E)
   exist r mem := exist r (h.exist r (List.mem_filter.mp mem).1)
 
 /-- Events that bind no kept name again keep all. -/
-theorem emit {es : List EvKind} (h : Extra k₀ k s D E) (calm : ∀ r ∈ k.ended, rebinds es r = false) :
-    Extra k₀ k s (notes es D) (notes es E) where
+theorem emit {es : List EvKind} (h : Extra k₀ k B s D E) (calm : ∀ r ∈ k.ended, rebinds es r = false) :
+    Extra k₀ k (fun r => B r || rebinds es r) s (notes es D) (notes es E) where
   roots := h.roots
   ended := h.ended
+  unbound r mem := by rw [h.unbound r mem, calm r mem, Bool.or_false]
   mem r := (mem_notes es (h.mem r)).trans (or_congr Iff.rfl ⟨(·.1), fun a => ⟨a, calm r a⟩⟩)
   over := h.over
   free := h.free
   exist := h.exist
 
+theorem mono {B' : Root → Bool} (h : Extra k₀ k B s D E) (le : ∀ r, B' r = true → B r = true) :
+    Extra k₀ k B' s D E where
+  roots := h.roots
+  ended := h.ended
+  unbound r mem := Bool.eq_false_iff.mpr fun yes => Bool.eq_false_iff.mp (h.unbound r mem) (le r yes)
+  mem := h.mem
+  over := h.over
+  free := h.free
+  exist := h.exist
+
 /-- A write of a store with the events that say so. -/
-theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Extra k₀ k s D E) (put : s.put p w = some t)
+theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Extra k₀ k B s D E) (put : s.put p w = some t)
     (live : w = none → s.root? p.root ≠ none)
     (says : ∀ r, rebinds es r = (p.path.isEmpty && w.isSome && p.root == r)) :
-    ∃ k', (k.store s).put p w = some (k'.store t) ∧ Extra k₀ k' t (notes es D) (notes es E) := by
+    ∃ k', (k.store s).put p w = some (k'.store t) ∧
+      Extra k₀ k' (fun r => B r || rebinds es r) t (notes es D) (notes es E) := by
   obtain ⟨v, rfl, whole, part, put'⟩ := put_store k put
   refine ⟨less k es, ?_, h.note ?_ fun r e => (rootExists_setRoot s p.root v r).trans e⟩
   · rw [put', setRoot_store]
@@ -307,7 +325,7 @@ theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Extra k₀ k 
       exact none_
 
 /-- An access of a name that holds something binds no kept name again. -/
-theorem calm (h : Extra k₀ k s D E) {a : Access} (live : s.root? a.place.root ≠ none) :
+theorem calm (h : Extra k₀ k B s D E) {a : Access} (live : s.root? a.place.root ≠ none) :
     ∀ r ∈ k.ended, rebinds [.access a] r = false := by
   intro r mem
   have ne : ¬ a.place.root = r := fun e => live (e ▸ h.free r mem)
@@ -325,13 +343,28 @@ theorem notes_add (acc new : List RowEvent) (rs : List Root) :
       notes (new.map RowEvent.toEvKind) (notes (acc.map RowEvent.toEvKind) rs) := by
   simp only [notes, List.map_append, List.foldl_append]
 
+/-- The names the events of a row bind again, and those of `B`. -/
+abbrev rowBinds (B : Root → Bool) (acc : List RowEvent) (r : Root) : Bool :=
+  B r || rebinds (acc.map RowEvent.toEvKind) r
+
+theorem Extra.more {acc new : List RowEvent}
+    (h : Extra k₀ k (fun r => rowBinds B acc r || rebinds (new.map RowEvent.toEvKind) r) s
+      (notes (new.map RowEvent.toEvKind) (notes (acc.map RowEvent.toEvKind) D))
+      (notes (new.map RowEvent.toEvKind) (notes (acc.map RowEvent.toEvKind) E))) :
+    Extra k₀ k (rowBinds B (acc ++ new)) s (notes ((acc ++ new).map RowEvent.toEvKind) D)
+      (notes ((acc ++ new).map RowEvent.toEvKind) E) := by
+  rw [notes_add, notes_add]
+  refine h.mono fun r yes => ?_
+  simpa only [rowBinds, rebinds, List.map_append, List.any_append, Bool.or_assoc] using yes
+
 /-- A row is the same with the kept references beside its store. -/
 theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store} {acc evs : List RowEvent}
     {ctl : Control P},
-    Extra k₀ k s (notes (acc.map RowEvent.toEvKind) D) (notes (acc.map RowEvent.toEvKind) E) →
+    Extra k₀ k (rowBinds B acc) s (notes (acc.map RowEvent.toEvKind) D) (notes (acc.map RowEvent.toEvKind) E) →
       execRow r row s acc = .ok t evs ctl →
         ∃ k', execRow r row (k.store s) acc = .ok (k'.store t) evs ctl ∧
-          Extra k₀ k' t (notes (evs.map RowEvent.toEvKind) D) (notes (evs.map RowEvent.toEvKind) E) := by
+          Extra k₀ k' (rowBinds B evs) t (notes (evs.map RowEvent.toEvKind) D)
+            (notes (evs.map RowEvent.toEvKind) E) := by
   induction row with
   | read p c ih =>
     intro k s t acc evs ctl h ok
@@ -340,7 +373,7 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
     rename_i v d held
     simp only [defined_store k d, get_store k held]
     refine ih v ?_ ok
-    rw [notes_add, notes_add]
+    refine Extra.more ?_
     exact h.emit fun r _ => rebinds_access r rfl
   | consume p c mark ih =>
     intro k s t acc evs ctl h ok
@@ -352,7 +385,7 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
       (fun _ => live_of_get held) (says_none _ fun r => rebinds_access r rfl)
     simp only [defined_store k d, get_store k held, put']
     refine ih v ?_ ok
-    rw [notes_add, notes_add]
+    refine Extra.more ?_
     exact h'
   | write p v next ih =>
     intro k s t acc evs ctl h ok
@@ -363,7 +396,7 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
       (fun z => rebinds_ofWrite { kind := .write, place := p.redirectBy r.redirect } v z rfl)
     simp only [defined_store k d, put']
     refine ih ?_ ok
-    rw [notes_add, notes_add]
+    refine Extra.more ?_
     exact h'
   | claim p update c ih =>
     intro k s t acc evs ctl h ok
@@ -373,7 +406,7 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
     simp only [defined_store k d, get_store k held]
     split at ok
     · refine ih v ?_ ok
-      rw [notes_add, notes_add]
+      refine Extra.more ?_
       exact h.emit (h.calm (a := { kind := .write, place := p.redirectBy r.redirect, claim := true })
         (live_of_get held))
     · split at ok <;> try contradiction
@@ -383,7 +416,7 @@ theorem Extra.row {r : StrandReach} (row : Row P) : ∀ {k : Kept} {s t : Store}
         (fun e => by cases e) (fun z => by simp [rebinds, binds])
       simp only [put']
       refine ih v ?_ ok
-      rw [notes_add, notes_add]
+      refine Extra.more ?_
       exact h'
   | outside why =>
     intro k s t acc evs ctl _ ok
@@ -411,14 +444,15 @@ theorem drop_store (k : Kept) (s : Store) (act : ActId) :
     (k.store s).dropActivation act = (off k act).store (s.dropActivation act) := by
   simp only [Store.dropActivation, Kept.store, off, List.filter_append]
 
-theorem Extra.drop {act : ActId} {D' E' : List Root} (h : Extra k₀ k s D E)
+theorem Extra.drop {act : ActId} {D' E' : List Root} (h : Extra k₀ k B s D E)
     (left : ∀ r, r ∈ D' ↔ r ∈ D ∧ ∀ n, r ≠ .binding act n) (right : ∀ r, r ∈ E' ↔ r ∈ E ∧ ∀ n, r ≠ .binding act n) :
-    Extra k₀ (off k act) (s.dropActivation act) D' E' where
+    Extra k₀ (off k act) B (s.dropActivation act) D' E' where
   roots := by
     refine List.Sublist.trans ?_ h.roots
     unfold off Store.dropActivation
     exact List.filter_sublist
   ended r mem := h.ended r (List.mem_filter.mp mem).1
+  unbound r mem := h.unbound r (List.mem_filter.mp mem).1
   mem r := by
     rw [left, right, h.mem, off, List.mem_filter, offAct_iff, or_and_right]
   over x mem := by
@@ -459,10 +493,11 @@ theorem bindArgs_store {act : ActId} (fresh : ∀ x ∈ k.roots, ∀ n, x.1 ≠ 
     rw [first]
     exact ih _
 
-theorem Extra.bind {act : ActId} (h : Extra k₀ k s D E) (fresh : ∀ r ∈ k.ended, ∀ n, r ≠ .binding act n)
-    (args : List (String × Held)) : Extra k₀ k (bindArgs s act args) D E where
+theorem Extra.bind {act : ActId} (h : Extra k₀ k B s D E) (fresh : ∀ r ∈ k.ended, ∀ n, r ≠ .binding act n)
+    (args : List (String × Held)) : Extra k₀ k B (bindArgs s act args) D E where
   roots := h.roots
   ended := h.ended
+  unbound := h.unbound
   mem := h.mem
   over := h.over
   free r mem := ((bindArgs_roots s act args).2 r (fresh r mem)).trans (h.free r mem)
@@ -487,13 +522,47 @@ structure Plain (k : Kept) : Prop where
 /-- No name of `k` is of the activation. -/
 def Fresh (k : Kept) (act : ActId) : Prop := ∀ r ∈ k.ended, ∀ n, r ≠ .binding act n
 
-/-- Machine `n` is `m` with the references of `k` beside its store, which are
-part of `k₀`. -/
-structure Beside (k₀ k : Kept) (m n : Machine P) : Prop where
-  rest : n = { m with store := k.store m.store, endedBindings := n.endedBindings }
-  extra : Extra k₀ k m.store m.endedBindings n.endedBindings
+/-- Whether an event of the machine's trace from index `N` on binds a name
+again. -/
+def bound (N : Nat) (m : Machine P) (r : Root) : Bool := rebinds ((m.trace.toList.map (·.kind)).drop N) r
 
-variable {m m' n : Machine P} {y : StrandId}
+/-- Machine `n` is `m` with the references of `k` beside its store, which are
+part of `k₀`. No event from index `N` on binds the name of one again. -/
+structure Beside (N : Nat) (k₀ k : Kept) (m n : Machine P) : Prop where
+  rest : n = { m with store := k.store m.store, endedBindings := n.endedBindings }
+  extra : Extra k₀ k (bound N m) m.store m.endedBindings n.endedBindings
+
+variable {N : Nat} {m m' n : Machine P} {y : StrandId}
+
+theorem bound_add {ks es : List EvKind} {r : Root} (yes : rebinds ((ks ++ es).drop N) r = true) :
+    (rebinds (ks.drop N) r || rebinds es r) = true := by
+  simp only [rebinds, List.any_eq_true, Bool.or_eq_true] at yes ⊢
+  obtain ⟨e, mem, b⟩ := yes
+  rw [List.drop_append] at mem
+  rcases List.mem_append.mp mem with old | new
+  · exact .inl ⟨e, old, b⟩
+  · exact .inr ⟨e, List.mem_of_mem_drop new, b⟩
+
+theorem bound_emit (m : Machine P) (y : StrandId) (es : List EvKind) (r : Root)
+    (yes : bound N (m.emit y es) r = true) : (bound N m r || rebinds es r) = true := by
+  unfold Machine.emit at yes
+  split at yes
+  · have kinds : ((m.trace ++ (es.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event)).toArray)
+        ).toList.map (·.kind) = m.trace.toList.map (·.kind) ++ es := by simp [Function.comp_def]
+    unfold bound at yes
+    dsimp only at yes
+    rw [kinds] at yes
+    exact bound_add yes
+  · exact Bool.or_eq_true_iff.mpr (.inl yes)
+
+theorem mark_kinds (m : Machine P) (i : Nat) :
+    (m.markHost i).trace.toList.map (·.kind) = m.trace.toList.map (·.kind) := by
+  simp only [Machine.markHost, Array.toList_append, Array.toList_map, Array.toList_extract, ← Array.length_toList,
+    List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
+  rw [List.take_of_length_le (l := m.trace.toList.drop i) (by rw [List.length_drop]; exact Nat.le_refl _),
+    List.map_append, List.map_map]
+  change List.map (·.kind) _ ++ List.map (·.kind) _ = _
+  rw [← List.map_append, List.take_append_drop]
 
 theorem rebinds_flat {α : Type} {f : α → List EvKind} {l : List α} {r : Root}
     (each : ∀ a ∈ l, rebinds (f a) r = false) : rebinds (l.flatMap f) r = false :=
@@ -552,85 +621,85 @@ theorem activation_store {k : Kept} (light : ∀ x ∈ k.roots, x.2.releaseWork 
 namespace Beside
 
 theorem of {E : List Root} (e : n = { m with store := k.store m.store, endedBindings := E })
-    (x : Extra k₀ k m.store m.endedBindings E) : Beside k₀ k m n := by
+    (x : Extra k₀ k (bound N m) m.store m.endedBindings E) : Beside N k₀ k m n := by
   subst e
   exact ⟨rfl, x⟩
 
-theorem out (h : Beside k₀ k m n) : ∃ E, n = { m with store := k.store m.store, endedBindings := E } ∧
-    Extra k₀ k m.store m.endedBindings E := ⟨_, h.rest, h.extra⟩
+theorem out (h : Beside N k₀ k m n) : ∃ E, n = { m with store := k.store m.store, endedBindings := E } ∧
+    Extra k₀ k (bound N m) m.store m.endedBindings E := ⟨_, h.rest, h.extra⟩
 
 /-! ### What a step looks up -/
 
-theorem get (h : Beside k₀ k m n) {p : Place} {v : Held} (held : m.store.get? p = some v) :
+theorem get (h : Beside N k₀ k m n) {p : Place} {v : Held} (held : m.store.get? p = some v) :
     n.store.get? p = some v := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact get_store k held
 
-theorem defined (h : Beside k₀ k m n) {a : Access} {hs : List ObjId} (d : a.defined m.store hs = true) :
+theorem defined (h : Beside N k₀ k m n) {a : Access} {hs : List ObjId} (d : a.defined m.store hs = true) :
     a.defined n.store hs = true := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact defined_store k d
 
-theorem exists_ (h : Beside k₀ k m n) {p : Place} (there : m.store.placeExists p = true) :
+theorem exists_ (h : Beside N k₀ k m n) {p : Place} (there : m.store.placeExists p = true) :
     n.store.placeExists p = true := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact exist_store k there
 
-theorem copy (h : Beside k₀ k m n) (plain : Plain k₀) (act : ActId) (i : Nat) (l : Path) :
+theorem copy (h : Beside N k₀ k m n) (plain : Plain k₀) (act : ActId) (i : Nat) (l : Path) :
     n.store.get? ⟨(copyPlace act i).root, l⟩ = m.store.get? ⟨(copyPlace act i).root, l⟩ := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact (reads_away k (p := ⟨(copyPlace act i).root, l⟩) fun z mem => plain.uncopied z (x.roots.subset mem) act i).get
 
-theorem light (h : Beside k₀ k m n) (plain : Plain k₀) : ∀ x ∈ k.roots, x.2.releaseWork = false :=
+theorem light (h : Beside N k₀ k m n) (plain : Plain k₀) : ∀ x ∈ k.roots, x.2.releaseWork = false :=
   fun z mem => plain.light z (h.extra.roots.subset mem)
 
-theorem held_work (h : Beside k₀ k m n) (plain : Plain k₀) (act : ActId) (copies : List Place) :
+theorem held_work (h : Beside N k₀ k m n) (plain : Plain k₀) (act : ActId) (copies : List Place) :
     (n.store.held act copies).any Held.releaseWork = (m.store.held act copies).any Held.releaseWork := by
   have light := h.light plain
   obtain ⟨E, rfl, x⟩ := h.out
   exact held_store light m.store act copies
 
-theorem activation_work (h : Beside k₀ k m n) (plain : Plain k₀) (act : ActId) :
+theorem activation_work (h : Beside N k₀ k m n) (plain : Plain k₀) (act : ActId) :
     (n.store.activation act).any Held.releaseWork = (m.store.activation act).any Held.releaseWork := by
   have light := h.light plain
   obtain ⟨E, rfl, x⟩ := h.out
   exact activation_store light m.store act
 
-theorem obj (h : Beside k₀ k m n) (o : ObjId) : n.obj? o = m.obj? o := by
+theorem obj (h : Beside N k₀ k m n) (o : ObjId) : n.obj? o = m.obj? o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem counts (h : Beside k₀ k m n) (o : StrandId) : n.counts o = m.counts o := by
+theorem counts (h : Beside N k₀ k m n) (o : StrandId) : n.counts o = m.counts o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem strand (h : Beside k₀ k m n) (x : StrandId) : n.strand? x = m.strand? x := by
+theorem strand (h : Beside N k₀ k m n) (x : StrandId) : n.strand? x = m.strand? x := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem strands (h : Beside k₀ k m n) : n.strands = m.strands := by
+theorem strands (h : Beside N k₀ k m n) : n.strands = m.strands := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem trace (h : Beside k₀ k m n) : n.trace = m.trace := by
+theorem trace (h : Beside N k₀ k m n) : n.trace = m.trace := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem walks (h : Beside k₀ k m n) (o : ObjId) : n.walk? o = m.walk? o := by
+theorem walks (h : Beside N k₀ k m n) (o : ObjId) : n.walk? o = m.walk? o := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem turn (h : Beside k₀ k m n) (env : Env) (y : StrandId) (es : List Effect) :
+theorem turn (h : Beside N k₀ k m n) (env : Env) (y : StrandId) (es : List Effect) :
     stepInTurn env n y es = stepInTurn env m y es := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
-theorem may (h : Beside k₀ k m n) (env : Env) : n.hostMay env = m.hostMay env := by
+theorem may (h : Beside N k₀ k m n) (env : Env) : n.hostMay env = m.hostMay env := by
   obtain ⟨_, rfl, _⟩ := h.out
   rfl
 
 /-- An activation ends the same scopes: those of the kept references have ended. -/
-theorem ends (h : Beside k₀ k m n) (act : ActId) : activationEnd n act = activationEnd m act := by
+theorem ends (h : Beside N k₀ k m n) (act : ActId) : activationEnd n act = activationEnd m act := by
   obtain ⟨E, rfl, x⟩ := h.out
   have same : ((k.store m.store).activationRoots act).filter (fun r => !E.contains r) =
       (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r) := by
@@ -653,77 +722,83 @@ theorem ends (h : Beside k₀ k m n) (act : ActId) : activationEnd n act = activ
 
 /-! ### What a step does -/
 
-theorem emit (h : Beside k₀ k m n) (y : StrandId) (es : List EvKind) (calm : ∀ r ∈ k.ended, rebinds es r = false) :
-    Beside k₀ k (m.emit y es) (n.emit y es) := by
+theorem emit (h : Beside N k₀ k m n) (y : StrandId) (es : List EvKind) (calm : ∀ r ∈ k.ended, rebinds es r = false) :
+    Beside N k₀ k (m.emit y es) (n.emit y es) := by
   obtain ⟨E, rfl, x⟩ := h.out
-  exact .of (emit_on k m E y es) (by rw [emit_store, FrameReads.emit_ended]; exact x.emit calm)
+  exact .of (emit_on k m E y es) (by
+    rw [emit_store, FrameReads.emit_ended]
+    exact (x.emit calm).mono (bound_emit m y es))
 
 /-- A write of a store with the events that say so. -/
-theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Beside k₀ k m n) (y : StrandId)
+theorem edit {p : Place} {w : Option Held} {es : List EvKind} (h : Beside N k₀ k m n) (y : StrandId)
     (put : m.store.put p w = some t) (live : w = none → m.store.root? p.root ≠ none)
     (says : ∀ r, rebinds es r = (p.path.isEmpty && w.isSome && p.root == r)) :
     ∃ k', n.store.put p w = some (k'.store t) ∧
-      Beside k₀ k' (({ m with store := t } : Machine P).emit y es)
+      Beside N k₀ k' (({ m with store := t } : Machine P).emit y es)
         (({ n with store := k'.store t } : Machine P).emit y es) := by
   obtain ⟨E, rfl, x⟩ := h.out
   obtain ⟨k', put', x'⟩ := x.edit put live says
   refine ⟨k', put', .of (emit_on k' ({ m with store := t } : Machine P) E y es) ?_⟩
   rw [emit_store, FrameReads.emit_ended]
-  exact x'
+  exact x'.mono (bound_emit ({ m with store := t } : Machine P) y es)
 
-theorem row {r : StrandReach} {row : Row P} {evs : List RowEvent} {ctl : Control P} (h : Beside k₀ k m n)
+theorem row {r : StrandReach} {row : Row P} {evs : List RowEvent} {ctl : Control P} (h : Beside N k₀ k m n)
     (y : StrandId) (ok : execRow r row m.store [] = .ok t evs ctl) :
     ∃ k', execRow r row n.store [] = .ok (k'.store t) evs ctl ∧
-      Beside k₀ k' (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
+      Beside N k₀ k' (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
         (({ n with store := k'.store t } : Machine P).emit y (evs.map RowEvent.toEvKind)) := by
   obtain ⟨E, rfl, x⟩ := h.out
-  obtain ⟨k', ok', x'⟩ := Extra.row (D := m.endedBindings) (E := E) row (acc := []) x ok
+  obtain ⟨k', ok', x'⟩ := Extra.row (B := bound N m) (D := m.endedBindings) (E := E) row (acc := [])
+    (x.mono fun r yes => (Bool.or_false (bound N m r)).symm.trans yes) ok
   refine ⟨k', ok', .of (emit_on k' ({ m with store := t } : Machine P) E y (evs.map RowEvent.toEvKind)) ?_⟩
   rw [emit_store, FrameReads.emit_ended]
-  exact x'
+  exact x'.mono (bound_emit ({ m with store := t } : Machine P) y (evs.map RowEvent.toEvKind))
 
-theorem setCounts (h : Beside k₀ k m n) (o : StrandId) (c : Counts) :
-    Beside k₀ k (m.setCounts o c) (n.setCounts o c) := by
+theorem setCounts (h : Beside N k₀ k m n) (o : StrandId) (c : Counts) :
+    Beside N k₀ k (m.setCounts o c) (n.setCounts o c) := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem setStrand (h : Beside k₀ k m n) (st : Strand P) : Beside k₀ k (m.setStrand st) (n.setStrand st) := by
+theorem setStrand (h : Beside N k₀ k m n) (st : Strand P) : Beside N k₀ k (m.setStrand st) (n.setStrand st) := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem setObj (h : Beside k₀ k m n) (o : ObjId) (v : Obj) : Beside k₀ k (m.setObj o v) (n.setObj o v) := by
+theorem setObj (h : Beside N k₀ k m n) (o : ObjId) (v : Obj) : Beside N k₀ k (m.setObj o v) (n.setObj o v) := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem note (h : Beside k₀ k m n) (o : StrandId) (site : Nat) (pt : P) :
-    Beside k₀ k (m.noteLaunch o site pt) (n.noteLaunch o site pt) := by
+theorem note (h : Beside N k₀ k m n) (o : StrandId) (site : Nat) (pt : P) :
+    Beside N k₀ k (m.noteLaunch o site pt) (n.noteLaunch o site pt) := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem push (h : Beside k₀ k m n) (st : Strand P) :
-    Beside k₀ k { m with strands := m.strands ++ [st] } { n with strands := n.strands ++ [st] } := by
+theorem push (h : Beside N k₀ k m n) (st : Strand P) :
+    Beside N k₀ k { m with strands := m.strands ++ [st] } { n with strands := n.strands ++ [st] } := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem member (h : Beside k₀ k m n) (x : StrandId × MemberKey) :
-    Beside k₀ k { m with members := m.members ++ [x] } { n with members := n.members ++ [x] } := by
+theorem member (h : Beside N k₀ k m n) (x : StrandId × MemberKey) :
+    Beside N k₀ k { m with members := m.members ++ [x] } { n with members := n.members ++ [x] } := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem finish (h : Beside k₀ k m n) (v : List Held) :
-    Beside k₀ k { m with ended := some v } { n with ended := some v } := by
+theorem finish (h : Beside N k₀ k m n) (v : List Held) :
+    Beside N k₀ k { m with ended := some v } { n with ended := some v } := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem commits (h : Beside k₀ k m n) (es : List Effect) : Beside k₀ k (commit m es) (commit n es) := by
+theorem commits (h : Beside N k₀ k m n) (es : List Effect) : Beside N k₀ k (commit m es) (commit n es) := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact .of (E := E) rfl x
 
-theorem mark (h : Beside k₀ k m n) (i : Nat) : Beside k₀ k (m.markHost i) (n.markHost i) := by
+theorem mark (h : Beside N k₀ k m n) (i : Nat) : Beside N k₀ k (m.markHost i) (n.markHost i) := by
   obtain ⟨E, rfl, x⟩ := h.out
-  exact .of (E := E) rfl x
+  refine .of (E := E) rfl (x.mono fun r yes => ?_)
+  unfold bound at yes ⊢
+  rw [mark_kinds] at yes
+  exact yes
 
-theorem claims (h : Beside k₀ k m n) (xs : List Access) : Beside k₀ k (m.noteClaims xs) (n.noteClaims xs) := by
+theorem claims (h : Beside N k₀ k m n) (xs : List Access) : Beside N k₀ k (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with
   | nil => exact h
@@ -735,7 +810,7 @@ theorem claims (h : Beside k₀ k m n) (xs : List Access) : Beside k₀ k (m.not
     | true =>
       cases x.place.root with
       | word w =>
-        show Beside k₀ k
+        show Beside N k₀ k
           (match m.obj? w with
             | some ob => m.setObj w { ob with claims := ob.claims + 1 }
             | none => m)
@@ -748,20 +823,20 @@ theorem claims (h : Beside k₀ k m n) (xs : List Access) : Beside k₀ k (m.not
         | some ob => exact h.setObj _ _
       | _ => exact h
 
-theorem bind (h : Beside k₀ k m n) {act : ActId} (fresh : Fresh k₀ act) (args : List (String × Held)) :
-    Beside k₀ k { m with store := bindArgs m.store act args } { n with store := bindArgs n.store act args } := by
+theorem bind (h : Beside N k₀ k m n) {act : ActId} (fresh : Fresh k₀ act) (args : List (String × Held)) :
+    Beside N k₀ k { m with store := bindArgs m.store act args } { n with store := bindArgs n.store act args } := by
   obtain ⟨E, rfl, x⟩ := h.out
   have mine : ∀ r ∈ k.ended, ∀ n, r ≠ .binding act n := fun r mem => fresh r (x.ended r mem)
   have same := bindArgs_store (k := k) (fun z mem => mine z.1 (x.over z mem)) m.store args
   exact .of (E := E) (congrArg (fun st => ({ m with store := st, endedBindings := E } : Machine P)) same)
     (x.bind mine args)
 
-theorem calmBind (h : Beside k₀ k m n) {act : ActId} (fresh : Fresh k₀ act) (args : List (String × Held)) :
+theorem calmBind (h : Beside N k₀ k m n) {act : ActId} (fresh : Fresh k₀ act) (args : List (String × Held)) :
     ∀ r ∈ k.ended, rebinds (bindEvents act args) r = false :=
   fun r mem => rebinds_bindEvents (fresh r (h.extra.ended r mem))
 
-theorem drop (h : Beside k₀ k m n) (act : ActId) :
-    ∃ k', Beside k₀ k' (m.dropActivation act) (n.dropActivation act) := by
+theorem drop (h : Beside N k₀ k m n) (act : ActId) :
+    ∃ k', Beside N k₀ k' (m.dropActivation act) (n.dropActivation act) := by
   obtain ⟨E, rfl, x⟩ := h.out
   have names : ∀ {r}, r ∈ (({ m with endedBindings := E } : Machine P).dropActivation act).endedBindings ↔
       r ∈ E ∧ ∀ n, r ≠ .binding act n := FrameReads.mem_dropped ({ m with endedBindings := E } : Machine P)
@@ -772,8 +847,8 @@ theorem drop (h : Beside k₀ k m n) (act : ActId) :
     endedBindings := (({ m with endedBindings := E } : Machine P).dropActivation act).endedBindings } : Machine P))
     (drop_store k m.store act)
 
-theorem drops : ∀ {acts : List ActId} {k : Kept} {m n : Machine P}, Beside k₀ k m n →
-    ∃ k', Beside k₀ k' (m.dropActivations acts) (n.dropActivations acts)
+theorem drops : ∀ {acts : List ActId} {k : Kept} {m n : Machine P}, Beside N k₀ k m n →
+    ∃ k', Beside N k₀ k' (m.dropActivations acts) (n.dropActivations acts)
   | [], k, _, _, h => ⟨k, h⟩
   | act :: acts, _, _, _, h => by
     obtain ⟨k₁, h₁⟩ := h.drop act
@@ -782,9 +857,9 @@ theorem drops : ∀ {acts : List ActId} {k : Kept} {m n : Machine P}, Beside k�
 
 /-! ### Lifecycle operations -/
 
-theorem write (h : Beside k₀ k m n) {hs : List ObjId} {d : Place} {v : Held}
+theorem write (h : Beside N k₀ k m n) {hs : List ObjId} {d : Place} {v : Held}
     (ok : lifecycleWrite m y hs d v = .ok m') :
-    ∃ k' n', lifecycleWrite n y hs d v = .ok n' ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', lifecycleWrite n y hs d v = .ok n' ∧ Beside N k₀ k' m' n' := by
   simp only [lifecycleWrite] at ok
   split at ok <;> try contradiction
   rename_i t def_ put
@@ -795,8 +870,8 @@ theorem write (h : Beside k₀ k m n) {hs : List ObjId} {d : Place} {v : Held}
   exact ⟨k', _, by simp only [lifecycleWrite, def', put'], h'⟩
 
 theorem writes : ∀ {ps : List (Place × Held)} {k : Kept} {m n m' : Machine P} {hs : List ObjId},
-    Beside k₀ k m n → writePairs m y hs ps = .ok m' →
-      ∃ k' n', writePairs n y hs ps = .ok n' ∧ Beside k₀ k' m' n'
+    Beside N k₀ k m n → writePairs m y hs ps = .ok m' →
+      ∃ k' n', writePairs n y hs ps = .ok n' ∧ Beside N k₀ k' m' n'
   | [], k, _, n, _, _, h, ok => by
     rw [writePairs] at ok
     cases ok
@@ -809,10 +884,11 @@ theorem writes : ∀ {ps : List (Place × Held)} {k : Kept} {m n m' : Machine P}
     obtain ⟨k₂, n₂, e₂, h₂⟩ := writes h₁ ok
     exact ⟨k₂, n₂, by rw [writePairs, e₁]; exact e₂, h₂⟩
 
-theorem create (h : Beside k₀ k m n) {hs : List ObjId} {o : ObjId} {kind : ObjKind} {w : Owned → List ObjId}
+theorem create (h : Beside N k₀ k m n) {hs : List ObjId} {o : ObjId} {kind : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {d : Place} (ok : Kernel.create m y hs o kind w v d = .ok m') :
-    ∃ k' n', Kernel.create n y hs o kind w v d = .ok n' ∧ Beside k₀ k' m' n' := by
-  have more : Beside k₀ k { m with objects := m.objects ++ [(o, { kind, handles := 1 })], walks := m.walks ++ [(o, w)] }
+    ∃ k' n', Kernel.create n y hs o kind w v d = .ok n' ∧ Beside N k₀ k' m' n' := by
+  have more : Beside N k₀ k
+      { m with objects := m.objects ++ [(o, { kind, handles := 1 })], walks := m.walks ++ [(o, w)] }
       { n with objects := n.objects ++ [(o, { kind, handles := 1 })], walks := n.walks ++ [(o, w)] } := by
     obtain ⟨E, rfl, x⟩ := h.out
     exact .of (E := E) rfl x
@@ -825,9 +901,9 @@ theorem create (h : Beside k₀ k m n) {hs : List ObjId} {o : ObjId} {kind : Obj
   rw [same]
   exact h₁.write ok
 
-theorem share (h : Beside k₀ k m n) {hs : List ObjId} {o : ObjId} {d : Place}
+theorem share (h : Beside N k₀ k m n) {hs : List ObjId} {o : ObjId} {d : Place}
     (ok : Kernel.share m y hs o d = .ok m') :
-    ∃ k' n', Kernel.share n y hs o d = .ok n' ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', Kernel.share n y hs o d = .ok n' ∧ Beside N k₀ k' m' n' := by
   unfold Kernel.share at ok ⊢
   rw [h.obj]
   split at ok <;> try contradiction
@@ -837,8 +913,8 @@ theorem share (h : Beside k₀ k m n) {hs : List ObjId} {o : ObjId} {d : Place}
   simp only [some_, ↓reduceIte]
   exact write ((h.setObj _ _).emit _ _ fun _ _ => rfl) ok
 
-theorem begin (h : Beside k₀ k m n) {o : ObjId} (ok : beginStatement m y o = .ok m') :
-    ∃ n', beginStatement n y o = .ok n' ∧ Beside k₀ k m' n' := by
+theorem begin (h : Beside N k₀ k m n) {o : ObjId} (ok : beginStatement m y o = .ok m') :
+    ∃ n', beginStatement n y o = .ok n' ∧ Beside N k₀ k m' n' := by
   unfold beginStatement at ok ⊢
   rw [h.obj]
   split at ok <;> try contradiction
@@ -849,8 +925,8 @@ theorem begin (h : Beside k₀ k m n) {o : ObjId} (ok : beginStatement m y o = .
   simp only [some_, ↓reduceIte]
   exact ⟨_, rfl, (h.setObj _ _).emit _ _ fun _ _ => rfl⟩
 
-theorem begins : ∀ {os : List ObjId} {m n m' : Machine P}, Beside k₀ k m n →
-    beginStatements m y os = .ok m' → ∃ n', beginStatements n y os = .ok n' ∧ Beside k₀ k m' n'
+theorem begins : ∀ {os : List ObjId} {m n m' : Machine P}, Beside N k₀ k m n →
+    beginStatements m y os = .ok m' → ∃ n', beginStatements n y os = .ok n' ∧ Beside N k₀ k m' n'
   | [], _, n, _, h, ok => by cases ok; exact ⟨n, rfl, h⟩
   | o :: os, m, n, m', h, ok => by
     rw [beginStatements] at ok
@@ -860,8 +936,8 @@ theorem begins : ∀ {os : List ObjId} {m n m' : Machine P}, Beside k₀ k m n �
     obtain ⟨n₂, e₂, h₂⟩ := begins h₁ ok
     exact ⟨n₂, by rw [beginStatements, e₁]; exact e₂, h₂⟩
 
-theorem endOne (h : Beside k₀ k m n) {o : ObjId} {r : Option Place} {ps : List Pending}
-    (ok : endHandle m y o r = .ok (m', ps)) : ∃ n', endHandle n y o r = .ok (n', ps) ∧ Beside k₀ k m' n' := by
+theorem endOne (h : Beside N k₀ k m n) {o : ObjId} {r : Option Place} {ps : List Pending}
+    (ok : endHandle m y o r = .ok (m', ps)) : ∃ n', endHandle n y o r = .ok (n', ps) ∧ Beside N k₀ k m' n' := by
   simp only [endHandle] at ok ⊢
   rw [h.obj]
   split at ok <;> try contradiction
@@ -877,8 +953,8 @@ theorem endOne (h : Beside k₀ k m n) {o : ObjId} {r : Option Place} {ps : List
     cases ok
     exact ⟨_, by rw [ite_eq_right more], (h.setObj _ _).emit _ _ fun _ _ => rfl⟩
 
-theorem endMany : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending}, Beside k₀ k m n →
-    endHandles m y os = .ok (m', ps) → ∃ n', endHandles n y os = .ok (n', ps) ∧ Beside k₀ k m' n'
+theorem endMany : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending}, Beside N k₀ k m n →
+    endHandles m y os = .ok (m', ps) → ∃ n', endHandles n y os = .ok (n', ps) ∧ Beside N k₀ k m' n'
   | [], _, n, _, _, h, ok => by cases ok; exact ⟨n, rfl, h⟩
   | o :: os, m, n, m', ps, h, ok => by
     rw [endHandles] at ok
@@ -891,8 +967,8 @@ theorem endMany : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending}
     obtain ⟨n₂, e₂, h₂⟩ := endMany h₁ rest
     exact ⟨n₂, by simp only [endHandles, e₁, e₂], h₂⟩
 
-theorem complete : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending}, Beside k₀ k m n →
-    completeStatement m y os = .ok (m', ps) → ∃ n', completeStatement n y os = .ok (n', ps) ∧ Beside k₀ k m' n'
+theorem complete : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending}, Beside N k₀ k m n →
+    completeStatement m y os = .ok (m', ps) → ∃ n', completeStatement n y os = .ok (n', ps) ∧ Beside N k₀ k m' n'
   | [], _, n, _, _, h, ok => by cases ok; exact ⟨n, rfl, h⟩
   | o :: os, m, n, m', ps, h, ok => by
     rw [completeStatement] at ok
@@ -905,9 +981,9 @@ theorem complete : ∀ {os : List ObjId} {m n m' : Machine P} {ps : List Pending
     obtain ⟨n₂, e₂, h₂⟩ := complete h₁ rest
     exact ⟨n₂, by simp only [completeStatement, e₁, e₂], h₂⟩
 
-theorem close (h : Beside k₀ k m n) {hs : List ObjId} {p d : Place} {ps : List Pending}
+theorem close (h : Beside N k₀ k m n) {hs : List ObjId} {p d : Place} {ps : List Pending}
     (ok : Kernel.close m y hs p d = .ok (m', ps)) :
-    ∃ k' n', Kernel.close n y hs p d = .ok (n', ps) ∧ n.store.get? p = m.store.get? p ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', Kernel.close n y hs p d = .ok (n', ps) ∧ n.store.get? p = m.store.get? p ∧ Beside N k₀ k' m' n' := by
   simp only [Kernel.close] at ok ⊢
   split at ok <;> try contradiction
   rename_i o t def_ adm held put
@@ -919,9 +995,9 @@ theorem close (h : Beside k₀ k m n) {hs : List ObjId} {p d : Place} {ps : List
   obtain ⟨n', e', h''⟩ := h'.endOne ok
   exact ⟨k', n', e', held.symm, h''⟩
 
-theorem release (h : Beside k₀ k m n) {w : Owned → List ObjId} {p : Place} {ps : List Pending}
+theorem release (h : Beside N k₀ k m n) {w : Owned → List ObjId} {p : Place} {ps : List Pending}
     (ok : Kernel.release w m y p = .ok (m', ps)) :
-    ∃ k' n', Kernel.release w n y p = .ok (n', ps) ∧ n.store.get? p = m.store.get? p ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', Kernel.release w n y p = .ok (n', ps) ∧ n.store.get? p = m.store.get? p ∧ Beside N k₀ k' m' n' := by
   simp only [Kernel.release] at ok ⊢
   split at ok <;> try contradiction
   rename_i x t held put
@@ -943,9 +1019,9 @@ theorem release (h : Beside k₀ k m n) {w : Owned → List ObjId} {p : Place} {
       exact ⟨k', n', e', held.symm, h'⟩
   | _ => cases ok; exact ⟨k', _, rfl, held.symm, base⟩
 
-theorem life (h : Beside k₀ k m n) {o : ObjId} {r : Option Place} {ps : List Pending}
+theorem life (h : Beside N k₀ k m n) {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endOfLife m y o r = .ok (m', ps)) :
-    ∃ k' n', endOfLife n y o r = .ok (n', ps) ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', endOfLife n y o r = .ok (n', ps) ∧ Beside N k₀ k' m' n' := by
   cases found : m.obj? o with
   | none => simp [endOfLife, found] at ok
   | some ob =>
@@ -994,13 +1070,13 @@ theorem life (h : Beside k₀ k m n) {o : ObjId} {r : Option Place} {ps : List P
 /-! ### Members and joins -/
 
 theorem inOrder {o : StrandId} {site : Nat} : ∀ {ms : List (P × List (String × Held))} {m n : Machine P} {i : Nat},
-    Beside k₀ k m n → (∀ j, (m.counts o).started ≤ j → Fresh k₀ (o ++ [j], 0)) →
-      Beside k₀ k (inOrderMembers m o site i ms).1 (inOrderMembers n o site i ms).1 ∧
+    Beside N k₀ k m n → (∀ j, (m.counts o).started ≤ j → Fresh k₀ (o ++ [j], 0)) →
+      Beside N k₀ k (inOrderMembers m o site i ms).1 (inOrderMembers n o site i ms).1 ∧
         (inOrderMembers n o site i ms).2 = (inOrderMembers m o site i ms).2 ∧
           ∀ g ∈ (inOrderMembers m o site i ms).2, Fresh k₀ g.act
   | [], _, _, _, h, _ => ⟨h, rfl, fun _ mem => absurd mem List.not_mem_nil⟩
   | (entry, args) :: rest, m, n, i, h, fresh => by
-    have next : Beside k₀ k (inOrderNext m o site i args) (inOrderNext n o site i args) := by
+    have next : Beside N k₀ k (inOrderNext m o site i args) (inOrderNext n o site i args) := by
       unfold inOrderNext
       rw [h.counts]
       exact ((h.bind (fresh _ (Nat.le_refl _)) args).member _).setCounts _ _
@@ -1016,13 +1092,13 @@ theorem inOrder {o : StrandId} {site : Nat} : ∀ {ms : List (P × List (String 
 
 theorem starts {o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach} :
     ∀ {ms : List (P × List (String × Held))} {m n : Machine P} {i : Nat},
-    Beside k₀ k m n → (∀ j, (m.counts o).started ≤ j → Fresh k₀ (o ++ [j], 0)) →
-      Beside k₀ k (startMembers m y o site cells r i ms).1 (startMembers n y o site cells r i ms).1 ∧
+    Beside N k₀ k m n → (∀ j, (m.counts o).started ≤ j → Fresh k₀ (o ++ [j], 0)) →
+      Beside N k₀ k (startMembers m y o site cells r i ms).1 (startMembers n y o site cells r i ms).1 ∧
         (startMembers n y o site cells r i ms).2 = (startMembers m y o site cells r i ms).2
   | [], _, _, _, h, _ => ⟨h, rfl⟩
   | (entry, args) :: rest, m, n, i, h, fresh => by
     have here := fresh _ (Nat.le_refl _)
-    have next : Beside k₀ k (startNext m y o site cells r i entry args)
+    have next : Beside N k₀ k (startNext m y o site cells r i entry args)
         (startNext n y o site cells r i entry args) := by
       unfold startNext startBase
       rw [h.counts]
@@ -1041,9 +1117,9 @@ theorem starts {o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
     rw [split_, split_]
     exact ⟨later, by rw [same, h.counts]⟩
 
-theorem reduceOne (h : Beside k₀ k m n) (plain : Plain k₀) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+theorem reduceOne (h : Beside N k₀ k m n) (plain : Plain k₀) {r : StrandReach} {acts : List ActId} {cl : CellPart}
     (ok : reduceCell m y r acts cl = .ok m') :
-    ∃ k' n', reduceCell n y r acts cl = .ok n' ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', reduceCell n y r acts cl = .ok n' ∧ Beside N k₀ k' m' n' := by
   have copy : ∀ a, n.store.get? (cl.copy a) = m.store.get? (cl.copy a) := fun a => h.copy plain a cl.index cl.sub
   have calm : ∀ z, rebinds (acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }) z = false :=
     fun z => rebinds_none fun e mem => by
@@ -1075,8 +1151,8 @@ theorem reduceOne (h : Beside k₀ k m n) (plain : Plain k₀) {r : StrandReach}
 
 theorem reduceList (plain : Plain k₀) {r : StrandReach} {acts : List ActId} :
     ∀ {cs : List CellPart} {k : Kept} {m n m' : Machine P},
-      Beside k₀ k m n → reduceParts m y r acts cs = .ok m' →
-        ∃ k' n', reduceParts n y r acts cs = .ok n' ∧ Beside k₀ k' m' n'
+      Beside N k₀ k m n → reduceParts m y r acts cs = .ok m' →
+        ∃ k' n', reduceParts n y r acts cs = .ok n' ∧ Beside N k₀ k' m' n'
   | [], k, _, n, _, h, ok => by cases ok; exact ⟨k, n, rfl, h⟩
   | cl :: cs, k, m, n, m', h, ok => by
     rw [reduceParts] at ok
@@ -1087,8 +1163,8 @@ theorem reduceList (plain : Plain k₀) {r : StrandReach} {acts : List ActId} :
     exact ⟨k₂, n₂, by rw [reduceParts, e₁]; exact e₂, h₂⟩
 
 theorem reduceAll {r : StrandReach} {acts : List ActId} {cs : List Cell} {i : Nat}
-    (h : Beside k₀ k m n) (plain : Plain k₀) (ok : reduceCells m y r acts i cs = .ok m') :
-    ∃ k' n', reduceCells n y r acts i cs = .ok n' ∧ Beside k₀ k' m' n' := by
+    (h : Beside N k₀ k m n) (plain : Plain k₀) (ok : reduceCells m y r acts i cs = .ok m') :
+    ∃ k' n', reduceCells n y r acts i cs = .ok n' ∧ Beside N k₀ k' m' n' := by
   unfold reduceCells at ok ⊢
   rw [joinedParts_congr (fun a _ j => h.copy plain a j []) cs i]
   refine reduceList plain (h.emit y (familyReads acts i cs) fun z _ => rebinds_none fun e mem => ?_) ok
@@ -1096,8 +1172,8 @@ theorem reduceAll {r : StrandReach} {acts : List ActId} {cs : List Cell} {i : Na
   rfl
 
 theorem results {r : StrandReach} : ∀ {ids : List StrandId} {k : Kept} {m n m' : Machine P},
-    Beside k₀ k m n → joinResults m y r ids = .ok m' →
-      ∃ k' n', joinResults n y r ids = .ok n' ∧ Beside k₀ k' m' n'
+    Beside N k₀ k m n → joinResults m y r ids = .ok m' →
+      ∃ k' n', joinResults n y r ids = .ok n' ∧ Beside N k₀ k' m' n'
   | [], k, _, n, _, h, ok => by cases ok; exact ⟨k, n, rfl, h⟩
   | i :: is, k, m, n, m', h, ok => by
     rw [joinResults] at ok ⊢
@@ -1128,9 +1204,9 @@ structure Old (k : Kept) (m : Machine P) (o : StrandId) : Prop where
   starts : ∀ j, (m.counts o).started ≤ j → Fresh k (o ++ [j], 0)
 
 theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
-    {xs : List Access} {es es' : List Effect} (h : Beside k₀ k m n) (plain : Plain k₀)
+    {xs : List Access} {es es' : List Effect} (h : Beside N k₀ k m n) (plain : Plain k₀)
     (ok : applyControl env m st f fs ctl xs es = .next m' es') (old : Old k₀ m f.origin) :
-    ∃ k' n', applyControl env n st f fs ctl xs es = .next n' es' ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', applyControl env n st f fs ctl xs es = .next n' es' ∧ Beside N k₀ k' m' n' := by
   cases ctl <;> simp only [applyControl] at ok ⊢
   case goto next =>
     cases ok
@@ -1360,9 +1436,9 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame P)} 
 /-! ## The other steps -/
 
 /-- A step a strand owes. -/
-theorem owed {st : Strand P} {p : Pending} {es : List Effect} (h : Beside k₀ k m n) (plain : Plain k₀)
+theorem owed {st : Strand P} {p : Pending} {es : List Effect} (h : Beside N k₀ k m n) (plain : Plain k₀)
     (ok : pendingStep m st p = .next m' es) :
-    ∃ k' n', pendingStep n st p = .next n' es ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', pendingStep n st p = .next n' es ∧ Beside N k₀ k' m' n' := by
   cases p with
   | release p w =>
     simp only [pendingStep] at ok ⊢
@@ -1417,8 +1493,8 @@ theorem test {hs : List ObjId} (T : Test) {s : Store} {acc reads : List Access} 
 
 /-- A step of an atomic statement. -/
 theorem atomic {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {es : List Effect}
-    (h : Beside k₀ k m n) (ok : atomicStep m st o hd seen next = .next m' es) :
-    ∃ k' n', atomicStep n st o hd seen next = .next n' es ∧ Beside k₀ k' m' n' := by
+    (h : Beside N k₀ k m n) (ok : atomicStep m st o hd seen next = .next m' es) :
+    ∃ k' n', atomicStep n st o hd seen next = .next n' es ∧ Beside N k₀ k' m' n' := by
   unfold atomicStep at ok ⊢
   dsimp only at ok ⊢
   cases word : hd.words[seen.length]? with
@@ -1465,9 +1541,9 @@ theorem atomic {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × N
 def Numbered (k : Kept) (m : Machine P) : Prop := ∀ act n, Root.binding act n ∈ k.ended → Allocated m act
 
 /-- A step of a strand. -/
-theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect} (h : Beside k₀ k m n) (plain : Plain k₀)
+theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect} (h : Beside N k₀ k m n) (plain : Plain k₀)
     (numbered : Numbered k₀ m) (raw : stepStrand c env m y = .next m' es) :
-    ∃ k' n', stepStrand c env n y = .next n' es ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', stepStrand c env n y = .next n' es ∧ Beside N k₀ k' m' n' := by
   obtain ⟨running, ⟨st, found, active⟩, room⟩ := stepStrand_next_shape raw
   have running' : n.ended = none := by
     obtain ⟨_, rfl, _⟩ := h.out
@@ -1542,8 +1618,8 @@ theorem strandStep [Code C P] {c : C} {env : Env} {es : List Effect} (h : Beside
     case atomic o hd seen next => exact atomic h raw
 
 /-- The host's production of an outcome. -/
-theorem produced {env : Env} (h : Beside k₀ k m n) (made : produceStep env m y = some m') :
-    ∃ k' n', produceStep env n y = some n' ∧ Beside k₀ k' m' n' := by
+theorem produced {env : Env} (h : Beside N k₀ k m n) (made : produceStep env m y = some m') :
+    ∃ k' n', produceStep env n y = some n' ∧ Beside N k₀ k' m' n' := by
   cases found : m.strand? y with
   | none => simp [produceStep, found] at made
   | some st =>
@@ -1568,8 +1644,8 @@ theorem produced {env : Env} (h : Beside k₀ k m n) (made : produceStep env m y
       cases made
 
 /-- The host's termination of the execution. -/
-theorem terminated {env : Env} (h : Beside k₀ k m n) (made : terminateStep env m = some m') :
-    ∃ n', terminateStep env n = some n' ∧ Beside k₀ k m' n' := by
+theorem terminated {env : Env} (h : Beside N k₀ k m n) (made : terminateStep env m = some m') :
+    ∃ n', terminateStep env n = some n' ∧ Beside N k₀ k m' n' := by
   obtain ⟨E, rfl, x⟩ := h.out
   unfold terminateStep at made ⊢
   split at made <;> try contradiction
@@ -1577,13 +1653,21 @@ theorem terminated {env : Env} (h : Beside k₀ k m n) (made : terminateStep env
   split at made <;> try contradiction
   rename_i le
   cases made
-  exact ⟨_, ite_eq_left le, .of (E := E) rfl x⟩
+  refine ⟨_, ite_eq_left le, .of (E := E) rfl (x.mono fun r yes => ?_)⟩
+  cases record : m.record with
+  | false =>
+    unfold bound at yes ⊢
+    simpa only [commit, record, Bool.false_eq_true, ↓reduceIte] using yes
+  | true =>
+    unfold bound at yes
+    simp only [commit, record, ↓reduceIte, Array.toList_push, List.map_append, List.map_cons, List.map_nil] at yes
+    simpa [rebinds, binds] using bound_add yes
 
 /-- A step of any source is taken with the kept references beside, and leaves
 those whose names it does not bind again and whose activations it does not end. -/
-theorem step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Beside k₀ k m n) (plain : Plain k₀)
+theorem step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Beside N k₀ k m n) (plain : Plain k₀)
     (numbered : Numbered k₀ m) (taken : stepAt c env m src = some m') :
-    ∃ k' n', stepAt c env n src = some n' ∧ Beside k₀ k' m' n' := by
+    ∃ k' n', stepAt c env n src = some n' ∧ Beside N k₀ k' m' n' := by
   cases src with
   | strand y =>
     simp only [stepAt, stepBy] at taken ⊢
@@ -1609,7 +1693,7 @@ theorem step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Beside k₀ 
     exact ⟨k, n₁, (ite_eq_left may).trans e₁, h₁⟩
 
 /-- The machine holds what the first holds and what is kept. -/
-theorem Beside.alike (h : Beside k₀ k m n) : Machine.Alike (k.add m) n := by
+theorem Beside.alike (h : Beside N k₀ k m n) : Machine.Alike (k.add m) n := by
   obtain ⟨E, rfl, x⟩ := h.out
   exact ⟨fun _ => rfl, fun _ => Iff.rfl, fun r => List.mem_append.trans (x.mem r).symm, fun _ => rfl, fun _ => rfl,
     fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun _ => EventsAlike.refl _⟩
@@ -1620,9 +1704,9 @@ namespace Kernel.InOrder.Kept
 
 open KeptSteps
 
-variable {C P : Type} {k : Kept} {m m' : Machine P} {scope next : Root → Prop}
+variable {C P : Type} {k l : Kept} {m m' n : Machine P} {scope next : Root → Prop}
 
-theorem Stands.plain {s : Store} (h : k.Stands s scope) : Plain k where
+theorem Stands.plain {s : Store} (h : k.Stands s) : Plain k where
   light x mem := by
     have held := h.reference x mem
     obtain ⟨r, v⟩ := x
@@ -1631,35 +1715,46 @@ theorem Stands.plain {s : Store} (h : k.Stands s scope) : Plain k where
     | _ => rfl
   uncopied := h.uncopied
 
-theorem Stands.beside (h : k.Stands m.store scope) : Beside k k m (k.add m) :=
-  .of rfl ⟨.refl _, fun _ mem => mem, fun _ => List.mem_append, h.over, h.unheld, h.exist⟩
+theorem Stands.beside (h : k.Stands m.store) : Beside m.trace.size k k m (k.add m) := by
+  refine .of rfl ⟨.refl _, fun _ mem => mem, fun r _ => ?_, fun _ => List.mem_append, h.over, h.unheld, h.exist⟩
+  have none_ : (m.trace.toList.map (·.kind)).drop m.trace.size = [] :=
+    List.drop_eq_nil_of_le (by rw [List.length_map, Array.length_toList]; exact Nat.le_refl _)
+  unfold bound
+  rw [none_]
+  rfl
 
 /-- A step from the machine in the statements' names is the same step with the
 kept references added, and leaves a part of them. -/
-theorem Stands.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : k.Stands m.store scope)
+theorem Stands.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : k.Stands m.store)
     (numbered : Numbered k m) (taken : stepAt c env m src = some m') :
-    ∃ l n, stepAt c env (k.add m) src = some n ∧ Beside k l m' n :=
+    ∃ l n, stepAt c env (k.add m) src = some n ∧ Beside m.trace.size k l m' n :=
   KeptSteps.step h.beside h.plain numbered taken
 
-/-- What is left after the step stands after it, where the step keeps what it
-has to (`Turn`). -/
-theorem Stands.left {l : Kept} {n : Machine P} (h : k.Stands m.store scope) (b : Beside k l m' n)
-    (turn : Turn m.store m'.store scope next) : l.Stands m'.store next :=
-  h.next turn b.extra.roots b.extra.over b.extra.free b.extra.exist
+theorem Stands.left (h : k.Stands m.store) (b : Beside m.trace.size k l m' n) : l.Stands m'.store :=
+  h.part b.extra.roots b.extra.over b.extra.free b.extra.exist
+
+/-- No event of the step binds the name of one that is left. -/
+theorem unbound (b : Beside m.trace.size k l m' n) {r : Root} (mem : r ∈ l.ended) {e : Event}
+    (new : e ∈ stepEvents m m') : binds r e.kind = false := by
+  have none_ : bound m.trace.size m' r = false := b.extra.unbound r mem
+  refine Bool.eq_false_iff.mpr fun yes => Bool.eq_false_iff.mp none_ (List.any_eq_true.mpr ⟨e.kind, ?_, yes⟩)
+  rw [← List.map_drop]
+  exact List.mem_map_of_mem (f := (·.kind)) new
 
 /-- The same step from the reading's own machine, whose lists are in another
-order: it makes alike events and carries what is left. -/
-theorem Stands.goes [Code C P] {c : C} {env : Env} {src : StepSource} {q : Machine P} (h : k.Stands m.store scope)
+order: it makes alike events, carries what is left, and binds no name of it. -/
+theorem Stands.goes [Code C P] {c : C} {env : Env} {src : StepSource} {q : Machine P} (h : k.Stands m.store)
     (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) (numbered : Numbered k m)
-    (taken : stepAt c env m src = some m') (turn : Turn m.store m'.store scope next) :
-    ∃ (l : Kept) (q' : Machine P), stepAt c env q src = some q' ∧ l.Carries m' q' ∧ l.Stands m'.store next ∧
-      l.roots.Sublist k.roots ∧ EventsAlike (stepEvents m m') (stepEvents q q') := by
+    (taken : stepAt c env m src = some m') :
+    ∃ (l : Kept) (q' : Machine P), stepAt c env q src = some q' ∧ l.Carries m' q' ∧ l.Stands m'.store ∧
+      l.roots.Sublist k.roots ∧ (∀ r ∈ l.ended, ∀ e ∈ stepEvents m m', binds r e.kind = false) ∧
+        EventsAlike (stepEvents m m') (stepEvents q q') := by
   obtain ⟨l, n, step, b⟩ := h.step numbered taken
   obtain ⟨q', step', carries', events⟩ := carries.step (h.add_distinct once) once' step b.alike
   have same : stepEvents (k.add m) n = stepEvents m m' := by
     unfold stepEvents
     rw [b.trace]
     rfl
-  exact ⟨l, q', step', carries', h.left b turn, b.extra.roots, same ▸ events⟩
+  exact ⟨l, q', step', carries', h.left b, b.extra.roots, fun _ mem _ new => unbound b mem new, same ▸ events⟩
 
 end Kernel.InOrder.Kept

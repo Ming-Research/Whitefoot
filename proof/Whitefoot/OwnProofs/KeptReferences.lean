@@ -77,32 +77,39 @@ the step. -/
 def finish (k : Kept) (base : ActId) (ended : List Root) (was now : Store) : Kept :=
   ⟨left base was now ++ k.roots, ended.filter (fun r => ofAct base r && (now.root? r).isNone) ++ k.ended⟩
 
-/-- When references may be kept beside a store in the statements' names, where
-`scope` holds of the names in scope there: the iteration that made each has
-finished, so that its name holds nothing; its activation goes on; its scope has
-ended; it is a reference, for which a release has nothing to do; its name is not
-that of a member's copy, nor in scope; and no reference in scope points to it. -/
-structure Stands (k : Kept) (s : Store) (scope : Root → Prop) : Prop where
+/-- When references may be kept beside a store in the statements' names: the
+iteration that made each has finished, so that its name holds nothing; its
+activation goes on; its scope has ended; it is a reference, for which a release
+has nothing to do; and its name is not that of a member's copy. This is all a
+step asks (`KeptSteps.lean`). -/
+structure Stands (k : Kept) (s : Store) : Prop where
   distinct : k.names.Nodup
   over : ∀ x ∈ k.roots, x.1 ∈ k.ended
   unheld : ∀ r ∈ k.ended, s.root? r = none
-  finished : ∀ x ∈ k.roots, s.root? x.1 = none
   exist : ∀ r ∈ k.ended, s.rootExists r = true
   reference : ∀ x ∈ k.roots, x.2.targets.isSome = true
   uncopied : ∀ x ∈ k.roots, ∀ act i, x.1 ≠ (copyPlace act i).root
+
+/-- That the program does not reach a kept reference, where `scope` holds of the
+names in scope: none of them is its name, and no reference in scope points to
+it. -/
+structure Unreached (k : Kept) (s : Store) (scope : Root → Prop) : Prop where
   unscoped : ∀ x ∈ k.roots, ¬ scope x.1
   unpointed : ∀ x ∈ k.roots, ∀ r h, scope r → s.root? r = some h → ∀ q ∈ h.targets.getD [], q.root ≠ x.1
 
-theorem empty_stands (s : Store) (scope : Root → Prop) : Stands {} s scope where
+theorem Stands.finished {k : Kept} {s : Store} (h : k.Stands s) : ∀ x ∈ k.roots, s.root? x.1 = none :=
+  fun x mem => h.unheld x.1 (h.over x mem)
+
+theorem empty_stands (s : Store) : Stands {} s where
   distinct := List.nodup_nil
   over _ h := nomatch h
   unheld _ h := nomatch h
-  finished _ h := nomatch h
   exist _ h := nomatch h
   reference _ h := nomatch h
   uncopied _ h := nomatch h
-  unscoped _ h := nomatch h
-  unpointed _ h := nomatch h
+
+theorem empty_unreached (s : Store) (scope : Root → Prop) : Unreached {} s scope :=
+  ⟨fun _ h => nomatch h, fun _ h => nomatch h⟩
 
 theorem add_empty (m : Machine P) : ({} : Kept).add m = m := by
   simp only [add, store, List.append_nil]
@@ -165,10 +172,10 @@ structure Relation (k : Kept) (m q : Machine P) (scope : Root → Prop) : Prop w
   /-- An activation ends the same scopes. -/
   ends : ∀ act, KindsAlike (activationEnd q act) (activationEnd m act)
 
-theorem Stands.unended {k : Kept} {s : Store} {scope : Root → Prop} (h : k.Stands s scope) {r : Root}
+theorem Stands.unended {k : Kept} {s : Store} (h : k.Stands s) {r : Root}
     (value : s.root? r ≠ none) : r ∉ k.ended := fun mem => value (h.unheld r mem)
 
-theorem Stands.ends {k : Kept} {m : Machine P} {scope : Root → Prop} (h : k.Stands m.store scope) (act : ActId) :
+theorem Stands.ends {k : Kept} {m : Machine P} (h : k.Stands m.store) (act : ActId) :
     activationEnd (k.add m) act = activationEnd m act := by
   have same : ((k.add m).store.activationRoots act).filter (fun r => !(k.add m).endedBindings.contains r) =
       (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r) := by
@@ -189,7 +196,7 @@ theorem Stands.ends {k : Kept} {m : Machine P} {scope : Root → Prop} (h : k.St
   rw [same]
 
 /-- No list of the machine with what is kept has a name twice. -/
-theorem Stands.add_distinct {k : Kept} {m : Machine P} {scope : Root → Prop} (h : k.Stands m.store scope)
+theorem Stands.add_distinct {k : Kept} {m : Machine P} (h : k.Stands m.store)
     (once : m.Distinct) : (k.add m).Distinct where
   roots := by
     change ((m.store.roots ++ k.roots).map (·.1)).Nodup
@@ -206,33 +213,34 @@ theorem Stands.add_distinct {k : Kept} {m : Machine P} {scope : Root → Prop} (
   strands := once.strands
 
 /-- The names in scope agree, and only the kept references are added. -/
-theorem Stands.relation {k : Kept} {m q : Machine P} {scope : Root → Prop} (h : k.Stands m.store scope)
-    (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) : k.Relation m q scope := by
+theorem Stands.relation {k : Kept} {m q : Machine P} {scope : Root → Prop} (h : k.Stands m.store)
+    (apart : k.Unreached m.store scope) (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) :
+    k.Relation m q scope := by
   have look : ∀ r, q.store.root? r = (m.store.root? r).or (k.root? r) := fun r =>
     (carries.store r).symm.trans (root?_store k m.store r)
-  have apart : ∀ r, k.root? r ≠ none → m.store.root? r = none ∧ ¬ scope r := by
+  have away : ∀ r, k.root? r ≠ none → m.store.root? r = none ∧ ¬ scope r := by
     intro r some_
     obtain ⟨v, found⟩ := Option.ne_none_iff_exists'.mp some_
     have mem := mem_of_root? found
-    exact ⟨h.finished _ mem, h.unscoped _ mem⟩
+    exact ⟨h.finished _ mem, apart.unscoped _ mem⟩
   have agree : ∀ r, scope r → q.store.root? r = m.store.root? r := by
     intro r in_
-    have none_ : k.root? r = none := Classical.byContradiction fun some_ => (apart r some_).2 in_
+    have none_ : k.root? r = none := Classical.byContradiction fun some_ => (away r some_).2 in_
     rw [look, none_, Option.or_none]
-  refine ⟨agree, ?_, apart, ?_, fun act => (carries.acts act).symm, fun act => ?_⟩
+  refine ⟨agree, ?_, away, ?_, fun act => (carries.acts act).symm, fun act => ?_⟩
   · intro r v
     rw [look]
     cases value : m.store.root? r with
     | none => simp
     | some w =>
       have none_ : k.root? r = none :=
-        Classical.byContradiction fun some_ => nomatch value.symm.trans (apart r some_).1
+        Classical.byContradiction fun some_ => nomatch value.symm.trans (away r some_).1
       simp [none_]
   · intro r v in_ value p at_
     rw [agree r in_] at value
     refine Classical.byContradiction fun some_ => ?_
     obtain ⟨w, found⟩ := Option.ne_none_iff_exists'.mp some_
-    exact h.unpointed _ (mem_of_root? found) r v in_ value p at_ rfl
+    exact apart.unpointed _ (mem_of_root? found) r v in_ value p at_ rfl
   · have alike := (carries.symm.like once' (h.add_distinct once)).leaves act
     rw [h.ends act] at alike
     exact alike
@@ -248,46 +256,40 @@ theorem Carries.step {C : Type} [Code C P] {c : C} {env : Env} {k l : Kept} {m m
   obtain ⟨q', taken, alike, events, _⟩ := AlikeProof.stepsOf once once' carries step
   exact ⟨q', taken, next.trans alike, events⟩
 
-/-- What a step has to do with the names for the kept references to stand after
-it: a name comes into scope with a value, and a reference in scope points to
-what holds a value or to what one in scope pointed to before. -/
-structure Turn (s t : Store) (scope next : Root → Prop) : Prop where
-  entered : ∀ r, next r → scope r ∨ t.root? r ≠ none
-  pointed : ∀ r h, next r → t.root? r = some h → ∀ q ∈ h.targets.getD [],
-    t.root? q.root ≠ none ∨
-      ∃ r' h', scope r' ∧ s.root? r' = some h' ∧ ∃ q' ∈ h'.targets.getD [], q'.root = q.root
-
-/-- The conditions go from step to step, for what the step leaves of the kept:
-a part, of names that hold nothing after it and exist. -/
-theorem Stands.next {k l : Kept} {s t : Store} {scope next : Root → Prop} (h : k.Stands s scope)
-    (turn : Turn s t scope next) (part : l.roots.Sublist k.roots) (over : ∀ x ∈ l.roots, x.1 ∈ l.ended)
-    (unheld : ∀ r ∈ l.ended, t.root? r = none) (exist : ∀ r ∈ l.ended, t.rootExists r = true) : l.Stands t next where
+/-- What is left of the kept after a step stands after it: a part, of names
+that hold nothing then and exist. -/
+theorem Stands.part {k l : Kept} {s t : Store} (h : k.Stands s) (part : l.roots.Sublist k.roots)
+    (over : ∀ x ∈ l.roots, x.1 ∈ l.ended) (unheld : ∀ r ∈ l.ended, t.root? r = none)
+    (exist : ∀ r ∈ l.ended, t.rootExists r = true) : l.Stands t where
   distinct := List.Pairwise.sublist (part.map _) h.distinct
   over := over
   unheld := unheld
-  finished x mem := unheld x.1 (over x mem)
   exist := exist
   reference x mem := h.reference x (part.subset mem)
   uncopied x mem := h.uncopied x (part.subset mem)
-  unscoped x mem in_ := by
-    rcases turn.entered _ in_ with was | value
-    · exact h.unscoped x (part.subset mem) was
-    · exact value (unheld x.1 (over x mem))
-  unpointed x mem r v in_ value q at_ same := by
-    rcases turn.pointed r v in_ value q at_ with holds | ⟨r', v', was, value', q', at', same'⟩
-    · exact holds (same ▸ unheld x.1 (over x mem))
-    · exact h.unpointed x (part.subset mem) r' v' was value' q' at' (same'.trans same)
 
-/-- The last step of an iteration adds its references: the scope of each has
-ended, none has the name of a copy, none may be in scope after it, and none may
-be pointed to from there. The names kept before held nothing before the step. -/
-theorem Stands.finish {k : Kept} {s t : Store} {next : Root → Prop} {base : ActId}
-    {ended : List Root} (old : k.Stands t next) (once : (s.roots.map (·.1)).Nodup)
-    (before : ∀ x ∈ k.roots, s.root? x.1 = none) (on : t.acts.contains base = true)
-    (over : ∀ x ∈ left base s t, x.1 ∈ ended) (uncopied : ∀ x ∈ left base s t, ∀ act i, x.1 ≠ (copyPlace act i).root)
-    (out : ∀ x ∈ left base s t, ¬ next x.1)
-    (free : ∀ x ∈ left base s t, ∀ r v, next r → t.root? r = some v → ∀ q ∈ v.targets.getD [], q.root ≠ x.1) :
-    (k.finish base ended s t).Stands t next := by
+/-- What a step from `s` to `t` does to the names in scope, for what is left,
+`l`, to stay out of reach: a name that comes into scope is not left, and a
+reference in scope to a name that is left was there before. -/
+structure Turn (l : Kept) (s t : Store) (scope next : Root → Prop) : Prop where
+  entered : ∀ x ∈ l.roots, next x.1 → scope x.1
+  pointed : ∀ x ∈ l.roots, ∀ r h, next r → t.root? r = some h → ∀ q ∈ h.targets.getD [], q.root = x.1 →
+    ∃ r' h', scope r' ∧ s.root? r' = some h' ∧ ∃ q' ∈ h'.targets.getD [], q'.root = x.1
+
+theorem Unreached.next {k l : Kept} {s t : Store} {scope next : Root → Prop} (h : k.Unreached s scope)
+    (part : l.roots.Sublist k.roots) (turn : Turn l s t scope next) : l.Unreached t next where
+  unscoped x mem in_ := h.unscoped x (part.subset mem) (turn.entered x mem in_)
+  unpointed x mem r v in_ value q at_ same := by
+    obtain ⟨r', v', was, value', q', at', same'⟩ := turn.pointed x mem r v in_ value q at_ same
+    exact h.unpointed x (part.subset mem) r' v' was value' q' at' same'
+
+/-- The last step of an iteration adds its references to those left of `k`: the
+scope of each has ended, and none has the name of a copy. The names kept before
+held nothing before the step. -/
+theorem Stands.finish {k : Kept} {s t : Store} {base : ActId} {ended : List Root} (old : k.Stands t)
+    (once : (s.roots.map (·.1)).Nodup) (before : ∀ x ∈ k.roots, s.root? x.1 = none)
+    (on : t.acts.contains base = true) (over : ∀ x ∈ left base s t, x.1 ∈ ended)
+    (uncopied : ∀ x ∈ left base s t, ∀ act i, x.1 ≠ (copyPlace act i).root) : (k.finish base ended s t).Stands t := by
   have there : ∀ r, ofAct base r = true → t.rootExists r = true := by
     intro r of_
     cases r with
@@ -323,10 +325,6 @@ theorem Stands.finish {k : Kept} {s t : Store} {next : Root → Prop} {base : Ac
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at conds
       exact conds.2
     · exact old.unheld r was
-  · intro x mem
-    rcases List.mem_append.mp mem with new | was
-    · exact (parts x new).2.1
-    · exact old.finished x was
   · intro r mem
     rcases List.mem_append.mp mem with new | was
     · have conds := (List.mem_filter.mp new).2
@@ -341,14 +339,15 @@ theorem Stands.finish {k : Kept} {s t : Store} {next : Root → Prop} {base : Ac
     rcases List.mem_append.mp mem with new | was
     · exact uncopied x new
     · exact old.uncopied x was
-  · intro x mem
-    rcases List.mem_append.mp mem with new | was
-    · exact out x new
-    · exact old.unscoped x was
-  · intro x mem
-    rcases List.mem_append.mp mem with new | was
-    · exact free x new
-    · exact old.unpointed x was
+
+/-- After that step none of the iteration's references may be in scope, nor be
+pointed to from there. -/
+theorem Unreached.finish {k : Kept} {s t : Store} {scope : Root → Prop} {base : ActId} {ended : List Root}
+    (old : k.Unreached t scope) (out : ∀ x ∈ left base s t, ¬ scope x.1)
+    (free : ∀ x ∈ left base s t, ∀ r v, scope r → t.root? r = some v → ∀ q ∈ v.targets.getD [], q.root ≠ x.1) :
+    (k.finish base ended s t).Unreached t scope where
+  unscoped x mem := (List.mem_append.mp mem).elim (out x) (old.unscoped x)
+  unpointed x mem := (List.mem_append.mp mem).elim (free x) (old.unpointed x)
 
 end Kept
 

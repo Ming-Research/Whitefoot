@@ -13,11 +13,10 @@ def now : Store := { roots := [(root "a", .owned (.fullArray [.int 64 false 1]))
 def kept : Kept := ⟨[(root "r", element)], [root "r", root "b"]⟩
 def scope (r : Root) : Prop := r = root "a"
 
-theorem stands : kept.Stands now scope where
+theorem stands : kept.Stands now where
   distinct := by decide
   over := by decide
   unheld := by decide
-  finished := by decide
   exist := by decide
   reference := by decide
   uncopied := by
@@ -26,6 +25,8 @@ theorem stands : kept.Stands now scope where
     have names : ("r" : String) = "%copy" ++ toString i := (Root.binding.inj same).2
     have first := congrArg (fun s : String => s.toList.head?) names
     simp at first
+
+theorem unreached : kept.Unreached now scope where
   unscoped := by
     intro x mem
     cases List.mem_singleton.mp mem
@@ -69,27 +70,27 @@ example :
     k.roots = kept.roots ∧ k.ended = kept.ended := by decide
 
 /-- A reference kept with its scope open would end it a second time. -/
-example : ¬ (⟨[(root "r", element)], []⟩ : Kept).Stands now scope :=
+example : ¬ (⟨[(root "r", element)], []⟩ : Kept).Stands now :=
   fun h => nomatch h.over _ List.mem_cons_self
 
 /-- The reference goes with its activation. -/
 example : (KeptSteps.off kept ([], 0)).roots = [] ∧ (KeptSteps.off kept ([], 1)).roots = kept.roots := by decide
 
-/-- A name still in scope is not kept. -/
-example : ¬ kept.Stands now fun _ => True := fun h => h.unscoped _ List.mem_cons_self trivial
+/-- A name still in scope is not out of reach. -/
+example : ¬ kept.Unreached now fun _ => True := fun h => h.unscoped _ List.mem_cons_self trivial
 
 /-- Nor is one that a reference in scope still points to. -/
-example : ¬ kept.Stands (now.setRoot (root "q") (some (.ref ⟨root "r", []⟩))) fun r => r = root "q" :=
+example : ¬ kept.Unreached (now.setRoot (root "q") (some (.ref ⟨root "r", []⟩))) fun r => r = root "q" :=
   fun h => h.unpointed _ List.mem_cons_self (root "q") (.ref ⟨root "r", []⟩) rfl (by decide) ⟨root "r", []⟩
     List.mem_cons_self rfl
 
-/-- Nor is an owner, whose release has work to do. -/
-example : ¬ (⟨[(root "r", .owned (.int 64 false 1))], [root "r"]⟩ : Kept).Stands now scope :=
+/-- An owner is not kept, whose release has work to do. -/
+example : ¬ (⟨[(root "r", .owned (.int 64 false 1))], [root "r"]⟩ : Kept).Stands now :=
   fun h => nomatch h.reference _ List.mem_cons_self
 
 /-- Nor is one under the name of a member's copy, which a join asks whether it
 holds a value. -/
-example : ¬ (⟨[((copyPlace ([], 0) 1).root, element)], [(copyPlace ([], 0) 1).root]⟩ : Kept).Stands now scope :=
+example : ¬ (⟨[((copyPlace ([], 0) 1).root, element)], [(copyPlace ([], 0) 1).root]⟩ : Kept).Stands now :=
   fun h => h.uncopied _ List.mem_cons_self ([], 0) 1 rfl
 
 /-- An owner an iteration takes away with it is not among the kept. -/
