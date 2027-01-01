@@ -1165,6 +1165,62 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
       rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers ⊢
       exact nested_point given plain borrowed ran edge before part List.mem_cons_self ⟨v, holds, covers⟩ safe
 
+/-- Use the actual base and endpoint prefix to take the projection and
+identify its storage at every output valuation. Only a continuation
+needs a separate strictness argument for a single range index. -/
+theorem RunActsOf.projected_facts (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
+    {at1 : PlaceAt} {made : RunSource} {parent : String} {tr target : (R.setting src).Ty}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {kp : KeyedPlace} {steps : List Tree}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (edge : Kernel.OnEdge R src m prior s f
+      ((bs ++ (ls ++ us)) ++ .refPart ref parent at1.path tr ::
+        .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st b held)
+    (before : ActsTaken (R.setting src) st (bs ++ (ls ++ us)) b a held out)
+    (cut : ThroughCut R src m prior s f fn rd q written run.base at1 parent []
+      (.refPart ref parent at1.path tr :: .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later)
+      (st.applyAll (bs ++ (ls ++ us))) a out)
+    (nonempty : at1.path ≠ []) (reserved : ref = "%" ++ name ++ " base")
+    (cells : (R.setting src).rangeCells = some tc)
+    (refers : (R.setting src).referent ty = some target) (element : (R.setting src).element target = some el)
+    (there : ∀ t, (R.setting src).referent tr = some t → ReferentThere (R.setting src) a.store t kp.borrowed)
+    (walk : let S := st.applyAll (bs ++ (ls ++ us))
+      ∀ v, out v → CoversUnder (R.setting src) S a v →
+        Reached (R.params src) (R.source src) f.readAct at1 steps S a v kp ∧ at1.Is S a v kp.place)
+    (tags : let S := st.applyAll (bs ++ (ls ++ us))
+      ∀ v, out v → CoversUnder (R.setting src) S a v → ∀ t,
+        (S.targetsOf S.nodes.length parent).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
+        ∀ d, S.formal? t.root = some d →
+          tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true)
+    (strict : let S := st.applyAll (bs ++ (ls ++ us))
+      let T := S.perform (.refPart ref parent at1.path tr)
+      (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
+        .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
+      ∀ mid, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid →
+      ∀ w, mid w → CoversUnder (R.setting src) T a w →
+        ExtendsSelection (evalAll (R.setting src) w T) (S.canon parent) at1.path kp.borrowed) :
+    let S := st.applyAll (bs ++ (ls ++ us))
+    let T := S.perform (.refPart ref parent at1.path tr)
+    ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
+      (R.setting src).referent tr = some baseTy ∧ (T.tyOf (T.canon ref)).bind (R.setting src).referent = some baseTy ∧
+      tc.rangeKind baseTy = some mode ∧ (R.setting src).element baseTy = some el ∧
+      ∀ w, mid w → CoversUnder (R.setting src) T a w → SliceAt T a w ref kp.place kp.keys baseTy := by
+  intro S T
+  obtain ⟨_, _, prem⟩ := given.premises
+  have next := onEdge_after edge before
+  obtain ⟨wf, formed⟩ := next.formed prem.accepts prem.reads prem.laws
+  obtain ⟨part, rest⟩ := RootTypes.formed_cons formed
+  obtain ⟨baseTy, source, bound, kind, elems⟩ :=
+    projected_slice_types prem.laws wf part (RootTypes.formed_cons rest).1 cells refers element
+  obtain ⟨mid, took, value⟩ := projected_slice_taken given next cut.through nonempty walk tags
+  refine ⟨mid, baseTy, took, source, bound, kind, elems, ?_⟩
+  intro w holds covers
+  refine SliceAt.projected given targets P cut nonempty source took reserved (there _ source)
+    holds covers (value w holds) ?_
+  exact (parts.projection_cases given cut.through edge before took
+    (acts_back took ⟨w, holds, covers⟩).1).imp_right fun called => strict called mid took w holds covers
+
 /-- A bare slice through a binding starts with a single read. Its type
 at the endpoint cut is still the source binding's type, so the row
 uses the subscript cell of that very storage. -/
@@ -1306,6 +1362,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
 #print axioms RunActsOf.projection_cases
+#print axioms RunActsOf.projected_facts
 #print axioms PointProjection.selected
 #print axioms SliceAt.projected
 
