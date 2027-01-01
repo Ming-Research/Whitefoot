@@ -97,7 +97,7 @@ def rows (r : Parallel) : List Row := Id.run do
               h.targets ++ h.dependencies.flatMap fun d => [d.target, d.selector]
             let named := b.nodes.flatMap fun n => n.evs.flatMap Ev.places
             let places := ((named ++ locs.flatMap locPlaces).flatMap fun p =>
-              p.steps.inits.map fun s => { p with steps := s }).eraseDups
+              (List.range (p.steps.length + 1)).map fun n => { p with steps := p.steps.take n }).eraseDups
             let syms := (b.syms.map (·.1) ++ (List.range b.offsets.size).map Sym.at ++
               places.flatMap (·.steps.flatMap StepR.syms) ++ locs.flatMap Loc.syms).eraseDups
             let parts := (places.filterMap fun p => match p.steps with
