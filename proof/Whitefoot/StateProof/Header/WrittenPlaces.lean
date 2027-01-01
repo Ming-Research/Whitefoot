@@ -1,13 +1,12 @@
 module
 
-public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.Header.SavedInput
 
 /-!
 # Places kept by one write [REF-1, STATE-3]
 
-A write changes one part of a version. Every shape above another place is
-kept, so a location that named the place names it still. Where the written
-part is the place itself, the location names it if the write leaves a value.
+A write changes one part of a version. Every value above another place keeps its
+kind, so a location that named the place names it still, whatever is at the place.
 A write above the place ends the reference, and is left out by `beside`.
 -/
 
@@ -16,26 +15,9 @@ A write above the place ends the reference, and is left out by `beside`.
 
 namespace Kernel.StateProof
 
-open HeaderPlaces NamedPlaces Kernel.StateProof.CallWrites
+open HeaderPlaces NamedPlaces
 
-variable {o y : Owned} {x : Option Owned} {q r : Path}
-
-/-- A part that is set lies above no proper prefix of a path that does not
-pass through it. -/
-theorem put_shapes (set : o.setAt q x = some y) (off : q <+: r → q = r) : ShapesAbove o y r := by
-  intro s i t eq
-  have beyond : ¬ q <+: s := by
-    intro pre
-    have same := off (pre.trans ⟨i :: t, eq.symm⟩)
-    have short := pre.length_le
-    rw [same, eq, List.length_append, List.length_cons] at short
-    omega
-  by_cases above : s <+: q
-  · exact setAt_shape_above set above fun e => beyond (e ▸ List.prefix_refl _)
-  · cases q with
-    | nil => exact absurd (List.nil_prefix) beyond
-    | cons k rest =>
-      rw [shapeAt_some, shapeAt_some, (setAt_reads rest k o y x set).2 s beyond above]
+variable {q r : Path}
 
 namespace SavedInput
 
@@ -82,39 +64,46 @@ theorem landsFrom_of {S : State σ} {memo : List (String × Option Held)} {p0 : 
 
 variable {locs : List HeaderLoc} {root : String} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
 
+/-- The names pass to a written version where the write is not above any of the
+places. It may be at one of them and leave nothing there. -/
+theorem NamesHeld.put_above {old new x : Option Held}
+    (n : NamesHeld σ locs root projection base parent ty refTy g cs) (before : ownedOf old ∈ cs)
+    (wrote : Writes.Written q x old new) (whole : (ownedOf new).isSome = true)
+    (off : ∀ z ∈ heldPlaces g, ∀ u, LandsFrom projection base parent z u → q <+: u → q = u) :
+    NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
+  refine n.add (fun _ _ => whole) fun z hz u way r i s eq k each => ?_
+  rcases wrote with ⟨nil, _⟩ | ⟨a, b, _, rfl, rfl, set⟩
+  · subst nil
+    have none_ := off z hz u way List.nil_prefix
+    rw [← none_] at eq
+    exact absurd eq.symm (by simp)
+  · exact (kinds_set set (off z hz u way) eq).trans (each _ before)
+
 /-- The version after a write is one more content with the same witnesses. -/
 theorem NamesHeld.put {old new h : Option Held}
     (n : NamesHeld σ locs root projection base parent ty refTy g cs) (before : ownedOf old ∈ cs)
     (lands : LandsFrom projection base parent p q) (wrote : Writes.Written q h old new)
     (beside : ∀ z ∈ heldPlaces g, p.covers z = true → p = z ∧ (ownedOf h).isSome = true) :
     NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
-  intro z hz
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n z hz
-  have after : (∃ w, ownedOf new = some w ∧ Named σ d projection.isSome w u T el r) ∧
-      TagsKept (ownedOf old) (ownedOf new) r := by
-    have way : LandsFrom projection base parent z r := versionPath_lands path
-    have off : q <+: r → q = r ∧ (ownedOf h).isSome = true := by
-      rintro ⟨s, eq⟩
-      rw [← eq] at way
-      obtain ⟨over, whole⟩ := lands_below lands way
-      obtain ⟨same, some_⟩ := beside z hz over
-      rw [whole same, List.append_nil] at eq
-      exact ⟨eq, some_⟩
-    obtain ⟨w, value, named⟩ := all _ before
-    rcases wrote with ⟨nil, whole⟩ | ⟨a, b, _, rfl, rfl, set⟩
-    · subst q
-      obtain ⟨here, some_⟩ := off List.nil_prefix
-      subst r
-      obtain ⟨b, eq⟩ := Option.isSome_iff_exists.1 some_
-      refine ⟨⟨b, (congrArg ownedOf whole).trans eq, named.of_above ?_⟩, ?_⟩ <;>
-        exact fun r i s none_ => absurd none_.symm (by simp)
-    · cases value
-      have shapes := put_shapes set fun over => (off over).1
-      exact ⟨⟨b, rfl, named.of_above shapes⟩, shapes.tags named.stands⟩
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons before after.2, fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with rfl | mem
-  · exact after.1
-  · exact all c mem
+  have off : ∀ z ∈ heldPlaces g, ∀ u, LandsFrom projection base parent z u → q <+: u →
+      q = u ∧ (ownedOf h).isSome = true := by
+    rintro z hz _ way ⟨s, rfl⟩
+    obtain ⟨over, whole⟩ := lands_below lands way
+    obtain ⟨same, some_⟩ := beside z hz over
+    exact ⟨by rw [whole same, List.append_nil], some_⟩
+  by_cases empty : heldPlaces g = []
+  · intro z hz
+    rw [empty] at hz
+    cases hz
+  · obtain ⟨z, hz⟩ := List.exists_mem_of_ne_nil _ empty
+    obtain ⟨_, _, _, _, _, _, _, _, _, path, _⟩ := n z hz
+    refine n.put_above before wrote ?_ fun z hz u way pre => (off z hz u way pre).1
+    rcases wrote with ⟨nil, whole⟩ | ⟨_, _, _, _, now, _⟩
+    · subst nil
+      rw [whole]
+      exact (off z hz _ (versionPath_lands path) List.nil_prefix).2
+    · rw [now]
+      rfl
 
 end SavedInput
 end Kernel.StateProof

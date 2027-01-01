@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.HeldReferences.Parameters
 public import Whitefoot.DescribeProof.SavedPlaces.Continuation
+public import Whitefoot.DescribeProof.SavedPlaces.Entries
 public import Whitefoot.DescribeProof.SavedPlaces.Opened
 public import Whitefoot.DescribeProof.SavedPlaces.Ranges
 public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
@@ -23,14 +24,14 @@ open StateProof StateProof.Extend HeldReferences
 
 variable {σ : StateSetting} {S : State σ} {R : Reader} {src : SourceProgram}
 
-theorem act_names (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) (plain : act.selectsEntries = false) :
+theorem act_names (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) :
     NamesAct S act := by
   intro made wf formed coded kept a b v w cover lasts was taken output after caps typed
   have params : FormalTypes S := entries.params laws cover
   refine (?_ : NamesAct S act) made wf formed coded kept a b v w cover lasts was taken output after caps typed
   cases act with
   | constant => exact False.elim coded
-  | entries => cases plain
+  | entries => exact entries_names laws _ _ _ _ _ _
   | read => exact read_names laws _ _ _
   | form => exact form_names laws params _ _ _ _ _
   | formRange => exact formRange_names laws params _ _ _ _ _ _ _
@@ -43,10 +44,9 @@ theorem act_names (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) (p
   | leave => exact leave_names laws _
   | _ => exact quiet_names laws rfl rfl
 
-theorem names_step (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) (plain : R.NoEntrySelections src) :
+theorem names_step (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) :
     NamesStep R src := by
   intro p S pre act post mem
   exact act_names know.laws (transfer_entry know accepts (pre := pre) mem) act
-    (plain p S _ mem act (List.mem_append_right _ List.mem_cons_self))
 
 end Kernel.DescribeProof.SavedPlaces

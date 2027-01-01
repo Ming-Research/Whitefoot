@@ -318,7 +318,6 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
   check formed "formation" ++ check refused "premise" ++
-  check (!borrow.selectsEntries) "length borrow selects entries" ++
   check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>
@@ -409,13 +408,12 @@ private def signature (observes : Bool) : EntrySig (ctx observes) :=
 private def project (observes : Bool) (name : String) : List (Act (ctx observes)) :=
   [.read (name ++ " base") "es" [], .refPart name (name ++ " base") [.field "len"] (.ref (.one Ty.u64))]
 
--- Reading the entries parameter and then borrowing its length are separate
--- acts. Neither selects entries anew from a map.
-private def scope (acts : List (Act (ctx true))) : Bool × Bool :=
-  ((stateAtEntry (ctx true) (signature true)).formsNoLength acts, !(acts.any Act.selectsEntries))
+-- Reading the entries parameter and then borrowing its length are separate acts.
+private def scope (acts : List (Act (ctx true))) : Bool :=
+  (stateAtEntry (ctx true) (signature true)).formsNoLength acts
 
-#guard scope (project true "initial").dropLast == (true, true)
-#guard scope (project true "initial") == (false, true)
+#guard scope (project true "initial").dropLast
+#guard !scope (project true "initial")
 
 open Kernel.DescribeProof.HeldReferences in
 example : ActsKeptWith (fun _ _ _ => True) (stateAtEntry (ctx true) (signature true)) []

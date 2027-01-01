@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.StateProof.CallWrites.Fold
 public import Whitefoot.StateProof.DomainAtom
-public import Whitefoot.StateProof.Header.Names
+public import Whitefoot.StateProof.Header.LocationNames
 
 /-!
 # What a write through a reference writes is a place its changes name (STATE-5, #2128)
@@ -227,22 +227,7 @@ def LocSteps (σ : StateSetting) (l : HeaderLoc) (last : SPath) (projected : Boo
     TagSteps σ (projected && s1.isEmpty) t (shapeStorage l.suffix ++ last) s2 at_
   else TagSteps σ projected ty (l.storage ++ last) s at_
 
-/-- A part at or below a prefix is reached by steps of the types. -/
-theorem partsBelow_tags {projected : Bool} {w : Owned} {ty : σ.Ty} {R : SPath} {y : Path × σ.Ty}
-    (h : y ∈ partsBelow σ projected w ty R) : ∃ T, TagSteps σ projected ty (R ++ T) (tagsTo (some w) y.1) y.2 := by
-  rcases List.mem_append.1 h with h | h
-  · exact ⟨[], by rw [List.append_nil]; exact wildParts_tags _ _ _ _ y h⟩
-  · obtain ⟨u, hu, h⟩ := List.mem_flatMap.1 h
-    obtain ⟨s, _, h⟩ := List.mem_flatMap.1 h
-    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 h
-    obtain ⟨held, T, hT⟩ := valuesBelow_tags hu
-    refine ⟨T ++ [s], ?_⟩
-    show TagSteps σ projected ty (R ++ (T ++ [s])) (tagsTo (some w) (u.1 ++ z.1)) z.2
-    rw [← List.append_assoc, tagsTo_append, Option.bind_some, held]
-    refine hT.append ?_
-    rw [tags_isEmpty]
-    exact wildParts_tags _ _ _ _ z hz
-
+/-- What a location names it names by its steps, with the tags on the way. -/
 theorem names_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
     (h : l.names σ projected w ty at_ q = true) :
     LocSteps σ l (if l.mode.isSome = true then [.index "*"] else []) projected ty (tagsTo (some w) q) at_ := by
@@ -253,139 +238,20 @@ theorem names_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w 
   | false =>
     rw [hc, ite_eq_right Bool.false_ne_true] at h
     rw [ite_eq_right Bool.false_ne_true]
-    obtain ⟨x, hx, e⟩ := List.any_eq_true.1 h
-    obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.1 e
-    have own := wildParts_tags _ _ _ _ x hx
-    rw [beq_iff_eq.1 e1, laws.same_ty _ _ e2] at own
-    exact own
+    exact stepsEnd_steps laws h
   | true =>
     rw [hc, ite_eq_left (rfl : true = true)] at h
     rw [ite_eq_left (rfl : true = true)]
-    obtain ⟨x, hx, e⟩ := List.any_eq_true.1 h
-    obtain ⟨y, hy, hx⟩ := List.mem_flatMap.1 hx
-    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hx
-    obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.1 e
-    have e1 : y.1 ++ z.1 = q := beq_iff_eq.1 e1
-    have e2 : z.2 = at_ := laws.same_ty _ _ e2
-    obtain ⟨T, hT⟩ := partsBelow_tags hy
-    have own := wildParts_tags _ _ _ _ z hz
-    refine ⟨T, tagsTo (some w) y.1, tagsTo (w.at? y.1) z.1, y.2, ?_, hT, ?_⟩
-    · rw [← e1, tagsTo_append, Option.bind_some]
-    · rw [tags_isEmpty, ← e2]
-      exact own
-
-/-- A selected place ends exactly one slot below the named map's
-table. Only the path to the map is enumerated, so a first insertion
-has the same evidence as a write to a stored key. -/
-theorem namesEntry_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned}
-    {ty el : σ.Ty} {q : Path} (h : l.namesEntry σ projected w ty el q = true) :
-    ∃ p map i s tc, q = p ++ [Layout.slots, i] ∧
-      w.at? (p ++ [Layout.slots]) = some (.keyed s) ∧
-      σ.rangeCells = some tc ∧ tc.keyed map = true ∧ tc.elem map = some el ∧
-      LocSteps σ l [] projected ty (tagsTo (some w) p) map := by
-  unfold HeaderLoc.namesEntry at h
-  obtain ⟨_, found⟩ := Bool.and_eq_true_iff.mp h
-  obtain ⟨⟨p, map⟩, path, test⟩ := List.any_eq_true.mp found
-  simp only [Bool.and_eq_true] at test
-  obtain ⟨⟨⟨typed, pre⟩, len⟩, table⟩ := test
-  obtain ⟨tc, cells, key⟩ := any_some typed
-  obtain ⟨keyed, elem⟩ := Bool.and_eq_true_iff.mp key
-  obtain ⟨u, hu, same⟩ := any_some elem
-  have equal : u = el := laws.same_ty _ _ same
-  subst u
-  obtain ⟨rest, eq⟩ := List.isPrefixOf_iff_prefix.mp pre
-  have length : q.length = p.length + 2 := beq_iff_eq.mp len
-  have size : rest.length = 1 := by
-    have n := congrArg List.length eq
-    simp only [List.length_append, List.length_cons, List.length_nil] at n
-    omega
-  obtain ⟨i, rfl⟩ := List.length_eq_one_iff.mp size
-  obtain ⟨s, slots⟩ : ∃ s, w.at? (p ++ [Layout.slots]) = some (.keyed s) := by
-    split at table
-    · exact ⟨_, by assumption⟩
-    · cases table
-  rw [List.append_assoc, List.singleton_append] at eq
-  refine ⟨p, map, i, s, tc, eq.symm, slots, cells, keyed, hu, ?_⟩
-  unfold LocSteps
-  cases cover : l.cover with
-  | false =>
-    rw [cover, ite_eq_right Bool.false_ne_true] at path
-    rw [ite_eq_right Bool.false_ne_true, List.append_nil]
-    exact wildParts_tags _ _ _ _ (p, map) path
-  | true =>
-    rw [cover, ite_eq_left rfl] at path
-    rw [ite_eq_left rfl]
-    obtain ⟨y, hy, mem⟩ := List.mem_flatMap.mp path
-    obtain ⟨z, hz, eq⟩ := List.mem_map.mp mem
-    obtain ⟨held, T, steps⟩ := valuesBelow_tags hy
-    cases eq
-    refine ⟨T, tagsTo (some w) y.1, tagsTo (some y.2.1) z.1, y.2.2, ?_, steps, ?_⟩
-    · rw [tagsTo_append, Option.bind_some, held]
-    · rw [tags_isEmpty, List.append_nil]
-      exact wildParts_tags _ _ _ _ z hz
-
-/-- Append the captured slot to the steps naming a map. The slot
-number comes from the physical path, including for an absent key. -/
-theorem LocSteps.entry (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty map el : σ.Ty}
-    {p : Path} {w : Owned} (steps : LocSteps σ l [] projected ty (tagsTo (some w) p) map)
-    (single : (projected && p.isEmpty) = false) (entry : σ.entry map = some el) (i : Nat) :
-    LocSteps σ l [.index "*"] projected ty (tagsTo (some w) (p ++ [Layout.slots, i])) el := by
-  have wild : σ.wildElement map = some el := by
-    rw [StateSetting.wildElement, (laws.entry_alone _ _ entry).1]
-    exact entry
-  have slot : TagSteps σ false map [.index "*"] (tagsTo (w.at? p) [Layout.slots, i]) el := by
-    refine .index (b := [((w.at? p).bind Owned.tag?, Layout.slots)]) wild ?_ (.here _ _)
-    exact (laws.entry_slots _ _ entry).symm
-  rw [tagsTo_append, Option.bind_some]
-  unfold LocSteps at steps ⊢
-  split at steps
-  · next cover =>
-    rw [ite_eq_left cover]
-    obtain ⟨T, a, b, t, eq, above, below⟩ := steps
-    rw [List.append_nil] at below
-    rw [eq, List.append_assoc]
-    refine ⟨T, a, _, t, rfl, above, below.append ?_⟩
-    rw [Bool.and_assoc, ← empty_append, ← eq, tags_isEmpty, single]
-    exact slot
-  · next plain =>
-    rw [ite_eq_right plain]
-    rw [List.append_nil] at steps
-    refine steps.append ?_
-    rw [tags_isEmpty, single]
-    exact slot
-
-/-- Recover the selected entry from the view's element type. A projected
-root is a run, so its map lies strictly below the projection. -/
-theorem namesEntry_loc (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned}
-    {ty view el : σ.Ty} {q : Path} (h : l.namesEntry σ projected w ty el q = true)
-    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
-    (proj : projected = true → (σ.element ty).isSome = true) :
-    LocSteps σ l [.index "*"] projected ty (tagsTo (some w) q) el := by
-  obtain ⟨p, map, i, _, tc, rfl, _, cells, keyed, member, steps⟩ := namesEntry_steps laws h
-  unfold StateSetting.entryElement at viewed
-  rw [cells, Option.bind_some] at viewed
-  have entry := (laws.entries_viewed tc map view el el cells keyed member viewed elem).1
-  refine steps.entry laws ?_ entry i
-  apply Bool.eq_false_iff.mpr
-  intro both
-  obtain ⟨yes, empty⟩ := Bool.and_eq_true_iff.mp both
-  obtain rfl := List.isEmpty_iff.mp empty
-  have whole : ∀ {pj : Bool} {a b : σ.Ty} {P : SPath} {s : Tagged},
-      TagSteps σ pj a P s b → s = [] → b = a := by
-    intro pj a b P s path nil
-    have e := path.empty
-    rw [nil] at e
-    exact (path.whole (List.isEmpty_iff.mp e.symm)).2
-  have same : map = ty := by
-    unfold LocSteps at steps
-    split at steps
-    · obtain ⟨_, _, _, _, eq, above, below⟩ := steps
-      obtain ⟨a, b⟩ := List.append_eq_nil_iff.mp eq.symm
-      exact (whole below b).trans (whole above a)
-    · exact whole steps rfl
-  have valid := proj yes
-  rw [← same, (laws.entry_alone _ _ entry).1] at valid
-  cases valid
+    obtain ⟨x, hx, h⟩ := (Option.any_eq_true _ _).1 h
+    obtain ⟨y, hy, h⟩ := List.any_eq_true.1 h
+    obtain ⟨s1, eq, first, flag⟩ := stepsAfter_steps _ hx
+    obtain ⟨T, s2, eq', second, flag'⟩ := tailsAfter_steps _ hy
+    have last := stepsEnd_steps laws h
+    rw [flag] at second flag'
+    rw [flag'] at last
+    refine ⟨T, s1 ++ s2, y.2.2, y.2.1, by rw [eq, eq', List.append_assoc], first.append second, ?_⟩
+    rw [empty_append, ← Bool.and_assoc]
+    exact last
 
 /-- What an entry's own place names of the value a location names, or of the
 run it names an element of. -/
@@ -505,23 +371,6 @@ theorem loc_named (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty a
     (own : OwnNames σ l row at_ r) :
     Under (FromEach σ (TagNames σ c) c projected ty) (tagsTo (some w) q ++ r) :=
   loc_named_of_steps laws flag (names_steps laws names) hc own
-
-/-- A row applied to a selected entry names the write at its actual
-slot, even when only the prefix above that slot is stored. -/
-theorem selected_loc_named (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {ty view el : σ.Ty}
-    {w : Owned} {q : Path} (h : l.namesEntry σ projected w ty el q = true)
-    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
-    (proj : projected = true → (σ.element ty).isSome = true)
-    {row : RowRegion} {root : String} {c : ChangedPlace} (hc : l.changed row = some (root, c))
-    {r : Tagged} (own : OwnNames σ l row el r) :
-    Under (FromEach σ (TagNames σ c) c projected ty) (tagsTo (some w) q ++ r) := by
-  have steps := namesEntry_loc laws h viewed elem proj
-  have mode : l.mode.isSome = true := (Bool.and_eq_true_iff.mp h).1
-  refine loc_named_of_steps laws ?_ ?_ hc own
-  · obtain ⟨_, _, _, _, _, rfl, _⟩ := namesEntry_steps laws h
-    simp
-  · rw [ite_eq_left mode]
-    exact steps
 
 /-- So are the slot sequences of the windows whose measures the entry lists,
 below one place. -/
@@ -893,24 +742,22 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
     (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
     (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
     (kind : refTy.bind σ.referent = some at_) {q : Path} (path : src.versionPath base parent p = some q) :
-    w.unmapped q = true ∧ ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = false ∧ l.changed row = some (root, c) ∧
+    ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = false ∧ l.changed row = some (root, c) ∧
       l.names σ src.projection.isSome w ty at_ q = true := by
   rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
   have one := List.all_eq_true.mp within p List.mem_cons_self
-  change ((src.locs.any fun l => l.mode.isSome == false &&
-    src.placed σ l base parent (some ty) (some w) (refTy.bind σ.referent) p) &&
-    (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) = true at one
-  rw [kind, path] at one
-  obtain ⟨found, plain⟩ := Bool.and_eq_true_iff.mp one
-  obtain ⟨l, hl, good⟩ := List.any_eq_true.mp found
+  change (src.locs.any fun l => l.mode.isSome == false &&
+    src.placed σ l base parent (some ty) (some w) (refTy.bind σ.referent) p) = true at one
+  rw [kind] at one
+  obtain ⟨l, hl, good⟩ := List.any_eq_true.mp one
   obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
   unfold RangeSource.placed at placed
   rw [path] at placed
   obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
-  exact ⟨plain, l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
+  exact ⟨l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
 
-/-- Both ordinary and selected elements give the steps to the precise
-slot. No old stored-key membership is required for a selected entry. -/
+/-- An element a run holds, a slot or an entry of a map, is one a location of the
+run names. -/
 theorem within_element (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
     {b : RunBase} {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
     (within : src.within σ base parent (some (.range b es ks)) refTy (some ty) (some w) = true)
@@ -921,53 +768,20 @@ theorem within_element (laws : StateLaws σ) {src : RangeSource} {base : Option 
       LocSteps σ l (if l.mode.isSome then [.index "*"] else []) src.projection.isSome ty (tagsTo (some w) q) el := by
   rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
   have one := List.all_eq_true.mp within p mem
-  change (((src.locs.any fun l => l.mode.isSome == true &&
-    src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) &&
-    (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) ||
-    src.entryWithin σ base parent (refTy.bind σ.referent) (some ty) (some w) p) = true at one
-  obtain ⟨q, path⟩ : ∃ q, src.versionPath base parent p = some q := by
-    cases h : src.versionPath base parent p with
-    | some q => exact ⟨q, rfl⟩
-    | none =>
-      rcases Bool.or_eq_true_iff.mp one with ordinary | entry
-      · obtain ⟨_, _, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ordinary).1
-        have placed := (Bool.and_eq_true_iff.mp good).2
-        unfold RangeSource.placed at placed
-        rw [h] at placed
-        cases placed
-      · unfold RangeSource.entryWithin at entry
-        rw [h] at entry
-        cases entry
-  rcases Bool.or_eq_true_iff.mp one with plain | selected
-  · obtain ⟨l, hl, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp plain).1
-    obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
-    unfold RangeSource.placed at placed
+  change (src.locs.any fun l => l.mode.isSome == true &&
+    src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) = true at one
+  obtain ⟨l, hl, good⟩ := List.any_eq_true.mp one
+  obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
+  unfold RangeSource.placed at placed
+  cases path : src.versionPath base parent p with
+  | none => rw [path] at placed; cases placed
+  | some q =>
     rw [path] at placed
     cases he : (refTy.bind σ.referent).bind σ.element with
     | none => rw [he] at placed; cases placed
     | some el =>
       rw [he] at placed
-      exact ⟨el, l, hl, q, rfl, path, beq_iff_eq.mp mode, names_steps laws placed⟩
-  · unfold RangeSource.entryWithin at selected
-    rw [path] at selected
-    cases hv : refTy.bind σ.referent with
-    | none => rw [hv] at selected; cases selected
-    | some view =>
-      rw [hv, Option.bind_some] at selected
-      rw [Option.bind_some]
-      cases he : σ.element view with
-      | none => rw [he] at selected; cases selected
-      | some el =>
-        rw [he] at selected
-        obtain ⟨checks, found⟩ := Bool.and_eq_true_iff.mp selected
-        obtain ⟨matchTy, projected⟩ := Bool.and_eq_true_iff.mp checks
-        obtain ⟨u, hu, same⟩ := any_some matchTy
-        have viewed := hu.trans (congrArg some (laws.same_ty _ _ same).symm)
-        obtain ⟨l, hl, names⟩ := List.any_eq_true.mp found
-        have mode : l.mode.isSome = true := (Bool.and_eq_true_iff.mp names).1
-        refine ⟨el, l, hl, q, rfl, path, mode, ?_⟩
-        rw [ite_eq_left mode]
-        exact namesEntry_loc laws names viewed he fun h => by simpa [h] using projected
+      exact ⟨el, l, hl, q, rfl, rfl, beq_iff_eq.mp mode, names_steps laws placed⟩
 
 theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
     {b : RunBase} {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
@@ -1022,7 +836,7 @@ theorem address_named (laws : StateLaws σ) {src : RangeSource} {idx : String �
   | false =>
     rcases address_steps h with ⟨p0, ks, el, q0, tail, t, rfl, hel, hq, rfl, steps⟩ |
       ⟨b, es, ks, e, arr, el, i, x, rest, q0, tail, t, rfl, hi, rfl, harr, hel, hq, rfl, steps⟩
-    · obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
+    · obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
         hel hq
       obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq) names changed (r := tagsTo (w.at? q0) tail)
         (fun c0 h0 => .inl ⟨mode, by
@@ -1116,7 +930,7 @@ theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {c
     have e : (⟨p0.root, p0.path ++ part.path⟩ : Place) = p := Option.some.inj place
     rw [← e, versionPath_append apart hq0] at hq
     obtain rfl := Option.some.inj hq
-    obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
+    obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
       href hq0
     obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq0) names changed (r := tagsTo (some sel) part.path)
       (fun c0 h0 => .inl ⟨mode, own h0 mem⟩)

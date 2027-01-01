@@ -17,7 +17,7 @@ of the intermediate reference, is fixed throughout the activation.
 
 namespace Kernel.StateProof.SavedInput
 
-open Locations NamedPlaces
+open Locations NamedPlaces HeaderPlaces
 
 variable {σ : StateSetting} {S : State σ} {x y : String} {t : RefTarget}
   {base : Option Place} {parent : Option Held} {projection : Option String}
@@ -60,21 +60,38 @@ theorem trail_root (keyed : Bool) (t : RefTarget) (T : SPath) : trail (rootLoc k
   rw [storage_append]
   split <;> simp [shapeStorage]
 
+/-- A location names a place along values one content has, where the others have
+values of the same kinds. -/
+theorem StepsAlong.direct {loc : HeaderLoc} {T : SPath} {projected : Bool} {ty el : σ.Ty} {q : Path}
+    {c0 : Option Owned} (mem : c0 ∈ cs) (steps : TagSteps σ projected ty (trail loc T) (tagsTo c0 q) el)
+    (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q) :
+    ∃ ks : KindPath, ks.path = q ∧ StepsAlong σ loc projected ty T el ks [] ∧
+      ∀ c ∈ cs, c.isSome = true ∧ HasKinds c ks := by
+  obtain ⟨ks, rfl, has⟩ := has_of_parents parents
+  exact ⟨ks, rfl, .of_steps has steps, fun c hc => ⟨(agree c hc).1, has.kept (agree c hc).2⟩⟩
+
+/-- The steps of a target's own path are those of its first location. -/
+theorem direct_steps {projected : Bool} {ty el : σ.Ty} {s : Tagged} (keyed : Bool)
+    (steps : TagSteps σ projected ty t.path s el) : TagSteps σ projected ty (trail (rootLoc keyed t) []) s el := by
+  rw [trail_root]
+  simpa [trail, directLoc, HeaderLoc.storage, lastOf, storage_shape] using steps_stars steps
+
 /-- A direct path supplies the base case for a single reference and
-for taking a run without an intermediate reference. -/
+for taking a run without an intermediate reference. One content has the path, and
+the others have values of the same kinds above its end. -/
 theorem NamesHeld.direct {locs : List HeaderLoc} (loc : directLoc t ∈ locs)
     {p : Place} {q : Path} {u el : σ.Ty} (type : refTy.bind σ.referent = some el)
-    (apart : Apart projection parent) (lands : LandsFrom projection base parent p q) (tags : TagsAgree cs q)
-    (walk : ∀ v ∈ cs, ∃ w, v = some w ∧ (q, el) ∈ wildParts σ projection.isSome (some w) u t.path ∧
-      Stands (some w) q) :
+    (apart : Apart projection parent) (lands : LandsFrom projection base parent p q)
+    {c0 : Option Owned} (mem : c0 ∈ cs) (steps : TagSteps σ projection.isSome u t.path (tagsTo c0 q) el)
+    (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q) :
     NamesHeld σ locs t.root projection base parent (some u) refTy (.ref p ks) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p] from hz)
-  refine ⟨_, loc, rfl, rfl, q, [], u, el, path_of_lands apart lands, rfl, type, tags, ?_⟩
-  intro v hv
-  obtain ⟨w, rfl, steps, stands⟩ := walk v hv
-  refine ⟨w, rfl, ?_, stands⟩
-  simpa [trail, directLoc, HeaderLoc.storage, lastOf, storage_shape, wild_star] using steps
+  have way := direct_steps true steps
+  rw [trail_root] at way
+  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct mem way parents agree
+  exact ⟨_, loc, rfl, rfl, kinds, [], [], u, el, by rw [List.append_nil]; exact path_of_lands apart lands, rfl, type,
+    along, all⟩
 
 /-- Reference parameters that are runs use their own list of slots. No
 occupancy of the captured slots is required, even in the entry store. -/
@@ -99,30 +116,13 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
     have none_ : ({ rootLoc (keyedRef S x) t with mode := none } : HeaderLoc) = rootLoc (keyedRef S x) t := rfl
     rw [none_, trail_root]
     simp [trail, directLoc, empty, SPath.shape, HeaderLoc.storage, shapeStorage, lastOf]
-  refine ⟨d, loc, rfl, rfl, [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_, ?_⟩
-  · intro v hv w hw r j s eq
-    obtain ⟨_, rfl⟩ := contents v hv
-    obtain ⟨_, rfl⟩ := contents w hw
-    cases r with
-    | nil => rfl
-    | cons _ _ => simp at eq
-  intro v hv
-  obtain ⟨s, rfl⟩ := contents v hv
-  have lt : i < (projectSlots s es).length := by
-    rw [projectSlots_length]
-    exact (List.getElem?_eq_some_iff.1 hi).1
-  refine ⟨_, rfl, ?_, ?_⟩
-  · rw [along]
-    change ([i], el) ∈ wildParts σ true (some (projectRange s es)) u [.index "*"]
-    have slots : (some (projectRange s es)).bind (·.at? (slotsBelow σ true u)) = some (projectRange s es) := rfl
-    rw [wildParts, StateSetting.wild_of_element element, slots]
-    exact List.mem_flatMap.2 ⟨i, List.mem_range.2 lt, by simp [wildParts, slotsBelow]⟩
-  · intro r j rest eq
-    cases r with
-    | nil =>
-      cases eq
-      exact ⟨false, 0, projectSlots s es, rfl, lt⟩
-    | cons _ _ => simp at eq
+  refine ⟨d, loc, rfl, rfl, [], [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_, ?_⟩
+  · intro r hr
+    rw [along]
+    exact slot_steps (k := i) (StateSetting.wild_of_element element) "*" r (by simpa [slotsBelow] using hr)
+  · intro v hv
+    obtain ⟨s, rfl⟩ := contents v hv
+    exact ⟨rfl, has_nil _⟩
 
 /-- A run taken of a run keeps exactly the witnesses for the selected
 elements. The child may have a different reference type. -/
@@ -135,23 +135,21 @@ theorem NamesHeld.sliced (wf : S.WellFormed = true) (hx : S.has x = true)
   intro p hp
   have mem : p ∈ es := List.mem_of_mem_drop (List.mem_of_mem_take
     (show p ∈ (es.drop l).take k from hp))
-  obtain ⟨d, hd, root, run, q, T, u, el, path, hty, type, tags, all⟩ := n p mem
-  refine ⟨_, locations_slice wf hx ht cap hd root, ?_, ?_, q, T, u, el, path, hty, same.trans type, tags, ?_⟩
+  obtain ⟨d, hd, root, run, q, s, T, u, el, path, hty, type, steps, all⟩ := n p mem
+  refine ⟨_, locations_slice wf hx ht cap hd root, ?_, ?_, q, s, T, u, el, path, hty, same.trans type,
+    steps.same (trail_slice run _ _ _), all⟩
   · unfold runLoc
     split <;> exact root
   · unfold runLoc
     split <;> rfl
-  · intro v hv
-    obtain ⟨w, rfl, named⟩ := all v hv
-    exact ⟨w, rfl, named.slice run _ _⟩
 
 /-- The part of the path *after* the parent place. For a run, selection
-of its element is already accounted for by the parent's location. -/
+of its element is already accounted for by the parent's location. One content has
+the parts, and the others have values of the same kinds above the last one. -/
 def Below (σ : StateSetting) (projection : Option String) (q : Path) (el : σ.Ty)
     (rest : SPath) (r : Path) (e : σ.Ty) (cs : List (Option Owned)) : Prop :=
-  ∀ w, some w ∈ cs →
-    (r, e) ∈ wildParts σ (projection.isSome && q.isEmpty) (w.at? q) el rest ∧
-    Stands (w.at? q) r
+  ∃ c0 ∈ cs, TagSteps σ (projection.isSome && q.isEmpty) el rest (tagsTo (c0.bind fun w => w.at? q) r) e ∧
+    (r ≠ [] → PartsAbove c0 (q ++ r) ∧ ∀ c ∈ cs, KindsKept c0 c (q ++ r))
 
 /-- Every target admitted by the selected target's filter is itself
 selected. Thus uniqueness lets us unpack a location at this very
@@ -227,116 +225,114 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
       | _ => way = rest)
     (apart : Apart projection parent) {r : Path} {e : σ.Ty} (type : newTy.bind σ.referent = some e)
     (walk : ∀ q el, LandsFrom projection base parent p q → placeType σ refTy g = some el →
-      Below σ projection q el rest r e cs)
-    (tags : ∀ q, LandsFrom projection base parent p q → TagsAgree cs (q ++ r)) :
+      Below σ projection q el rest r e cs) :
     NamesHeld σ more rootName projection base parent ty newTy (.ref (p.below r) keys) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p.below r] from hz)
-  obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, _, all⟩ := n p mem
+  obtain ⟨d, hd, root, kind, kinds, s, T, u, el, path, hty, old, steps, all⟩ := n p mem
   have h : Way d way rest := by
     cases g with
     | range _ _ _ => exact .inl ⟨kind, step⟩
     | _ => exact .inr ⟨Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind), step⟩
   obtain ⟨counted, listed⟩ := extend d hd root
-  refine ⟨_, listed, ?_, ?_, q ++ r, T, u, e,
-    path_below apart path r, hty, type, tags q (versionPath_lands path), ?_⟩
-  · unfold childLoc
+  have rootEq : (childLoc d way number counted).root = rootName := by
+    unfold childLoc
     split <;> exact root
-  · unfold childLoc
+  have single : (childLoc d way number counted).mode.isSome = false := by
+    unfold childLoc
     split <;> rfl
-  · intro v hv
-    obtain ⟨w, rfl, named⟩ := all v hv
-    obtain ⟨along, stands⟩ := walk q el (versionPath_lands path) old w hv
-    exact ⟨w, rfl, named.child h along stands number counted⟩
+  have whole := path_below apart path r
+  have trailEq := trail_child h number counted T
+  obtain ⟨c0, in_, along, solid⟩ := walk _ el (versionPath_lands path) old
+  by_cases same : r = []
+  · subst r
+    refine ⟨_, listed, rootEq, single, kinds, s ++ [], T, u, e, by rw [whole, List.append_assoc], hty, type,
+      steps.append trailEq fun t ht => ?_, all⟩
+    obtain rfl := List.map_eq_nil_iff.1 ht
+    exact steps_stars along
+  · obtain ⟨parents, agree⟩ := solid same
+    obtain ⟨more, full, has⟩ := has_of_parents parents
+    refine ⟨_, listed, rootEq, single, more, [], T, u, e, by rw [whole, List.append_nil, full], hty, type,
+      steps.solid (all c0 in_).2 has full trailEq (steps_stars along), fun c hc => ?_⟩
+    exact ⟨(all c hc).1, has.kept (by rw [full]; exact agree c hc)⟩
 
-/-- The last part of a path of aggregates is one of the listed part
-numbers. This only uses the size of the sequence, never the slot's value. -/
-theorem slot_of_stands {a : Option Owned} {r : Path} {k : Nat} (h : Stands a (r ++ [k])) :
-    ∃ s, (a.bind (·.at? r)) = some s ∧ k ∈ s.partNumbers := by
-  obtain ⟨hp, t, ps, found, lt⟩ := h r k [] rfl
-  exact ⟨_, found, List.mem_range.2 lt⟩
+theorem single_root (steps : List RangeStep) (d : HeaderLoc) : (runLoc d steps (some mode)).root = d.root := by
+  unfold runLoc
+  split <;> rfl
 
-/-- A slot of a named place is named by the location of a run formed there. -/
-theorem slot_named {d : HeaderLoc} {p : Place} {q : Path} {w : Owned} {bt u el : σ.Ty} {T : SPath} {k : Nat}
-    (lands : LandsFrom projection base parent p q) (named : Named σ d projection.isSome w bt T u q)
-    (one : d.mode = none) (element : σ.element u = some el)
-    (stands : Stands (w.at? q) (σ.toRelSetting.slotPath u k)) (steps : List RangeStep) (mode : RangeMode) :
-    Named σ (runLoc d steps (some mode)) projection.isSome w bt T el (q ++ σ.toRelSetting.slotPath u k) := by
-  have ordinary : (projection.isSome && q.isEmpty) = false := by
-    cases projection with
-    | none => rfl
-    | some _ =>
-      obtain ⟨_, _, _, _, _, _, _, _, rfl, _⟩ := lands
-      rfl
-  obtain ⟨s, hs, mem⟩ := slot_of_stands (r := σ.slotsPath u) (k := k) stands
-  have same : slotsBelow σ (projection.isSome && q.isEmpty) u = σ.slotsPath u := by
-    rw [ordinary]
+theorem single_mode (steps : List RangeStep) (d : HeaderLoc) : (runLoc d steps (some mode)).mode.isSome = true := by
+  unfold runLoc
+  split <;> rfl
+
+/-- A path that leads to a place of a projected root is not empty. -/
+theorem lands_ordinary {p : Place} {q : Path} (lands : LandsFrom projection base parent p q) :
+    (projection.isSome && q.isEmpty) = false := by
+  cases projection with
+  | none => rfl
+  | some _ =>
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, _⟩ := lands
     rfl
-  rw [← same] at hs
-  have h := named.taken one element hs mem (by rw [same]; exact stands) steps mode
-  rw [same] at h
-  exact h
 
-/-- Form a run at a single place. `slots` is the physical part of
-`TakesSlots`. The size condition is needed in each content, even at
-an unobserved parameter. -/
+/-- A slot of a named place, or the entry of a key where the place is a map's, is
+named by the location of a run formed there. The steps do not say that the slot
+holds a value or that the map stores the key. -/
+theorem slot_named {d : HeaderLoc} {p : Place} {kinds : KindPath} {s : Path} {bt u el : σ.Ty} {T : SPath} {k : Nat}
+    (lands : LandsFrom projection base parent p (kinds.path ++ s))
+    (named : StepsAlong σ d projection.isSome bt T u kinds s)
+    (one : d.mode = none) (element : σ.wildElement u = some el) (steps : List RangeStep) (mode : RangeMode) :
+    StepsAlong σ (runLoc d steps (some mode)) projection.isSome bt T el kinds (s ++ (σ.slotsPath u ++ [k])) := by
+  refine named.append (trail_taken one steps mode T) fun t ht => slot_steps element "*" t ?_
+  rw [lands_ordinary lands]
+  exact ht
+
+/-- Form a run at a single place, of its slots or of the entries of keys. `slots` is the physical part of
+`TakesSlots`. Whether a slot is there is not asked. -/
+theorem NamesHeld.selected {locs more : List HeaderLoc} {root : String} {steps : List RangeStep} {at_ : Place}
+    (n : NamesHeld σ locs root projection base parent ty refTy (.ref at_ ks) cs)
+    (loc : ∀ d ∈ locs, d.root = root → runLoc d steps (some mode) ∈ more)
+    (apart : Apart projection parent) {u el : σ.Ty}
+    (referent : refTy.bind σ.referent = some u) (element : σ.wildElement u = some el)
+    (type : (newTy.bind σ.referent).bind σ.element = some el)
+    (slots : ∀ p ∈ es, ∃ k, p = at_.below (σ.slotsPath u ++ [k])) :
+    NamesHeld σ more root projection base parent ty newTy (.range b es keys) cs := by
+  intro p hp
+  obtain ⟨k, rfl⟩ := slots p hp
+  obtain ⟨d, hd, hr, kind, kinds, s, T, bt, e, path, hty, he, along, all⟩ := n at_ List.mem_cons_self
+  have one : d.mode = none := Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind)
+  have eq : e = u := Option.some.inj (he.symm.trans referent)
+  subst e
+  exact ⟨_, loc d hd hr, (single_root steps d).trans hr, single_mode steps d, kinds, _, T, bt, el,
+    by rw [path_below apart path, List.append_assoc], hty, type,
+    slot_named (k := k) (versionPath_lands path) along one element steps mode, all⟩
+
 theorem NamesHeld.taken {locs more : List HeaderLoc} {root : String} {steps : List RangeStep}
     (n : NamesHeld σ locs root projection base parent ty refTy (.ref b.toPlace ks) cs)
     (loc : ∀ d ∈ locs, d.root = root → runLoc d steps (some mode) ∈ more)
     (apart : Apart projection parent) {u el : σ.Ty}
     (referent : refTy.bind σ.referent = some u) (element : σ.element u = some el)
     (type : (newTy.bind σ.referent).bind σ.element = some el)
-    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k))
-    (size : ∀ q, LandsFrom projection base parent b.toPlace q →
-      ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es →
-        ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k))
-    (tags : ∀ q, LandsFrom projection base parent b.toPlace q →
-      ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es → TagsAgree cs (q ++ σ.toRelSetting.slotPath u k)) :
-    NamesHeld σ more root projection base parent ty newTy (.range b es keys) cs := by
-  intro p hp
-  obtain ⟨k, rfl⟩ := slots p hp
-  obtain ⟨d, hd, hr, kind, q, T, bt, e, path, hty, he, _, all⟩ := n b.toPlace List.mem_cons_self
-  have one : d.mode = none := Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind)
-  have eq : e = u := Option.some.inj (he.symm.trans referent)
-  subst e
-  have lands : LandsFrom projection base parent b.toPlace q := versionPath_lands path
-  refine ⟨_, loc d hd hr, ?_, ?_, _, T, bt, el, path_below apart path (σ.toRelSetting.slotPath u k),
-    hty, type, tags q lands k hp, ?_⟩
-  · unfold runLoc
-    split <;> exact hr
-  · unfold runLoc
-    split <;> rfl
-  · intro v hv
-    obtain ⟨w, rfl, named⟩ := all v hv
-    exact ⟨w, rfl, slot_named lands named one element (size q lands k hp w hv) steps mode⟩
+    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k)) :
+    NamesHeld σ more root projection base parent ty newTy (.range b es keys) cs :=
+  n.selected loc apart referent (StateSetting.wild_of_element element) type slots
 
 /-- Form a run at the end of a path of the root, with no reference to its
 base. The base needs no reference type of its own. -/
 theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep} {keyed : Bool}
     (loc : runLoc (rootLoc keyed t) steps (some mode) ∈ locs) (apart : Apart projection parent)
     {q : Path} {bt u el : σ.Ty} (lands : LandsFrom projection base parent b.toPlace q)
-    (walk : ∀ v ∈ cs, ∃ w, v = some w ∧ (q, u) ∈ wildParts σ projection.isSome (some w) bt t.path ∧
-      Stands (some w) q)
+    {c0 : Option Owned} (mem : c0 ∈ cs) (walk : TagSteps σ projection.isSome bt t.path (tagsTo c0 q) u)
+    (parents : PartsAbove c0 q) (agree : ∀ c ∈ cs, c.isSome = true ∧ KindsKept c0 c q)
     (element : σ.element u = some el) (type : (newTy.bind σ.referent).bind σ.element = some el)
-    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k))
-    (size : ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es →
-      ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k))
-    (tags : ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es → TagsAgree cs (q ++ σ.toRelSetting.slotPath u k)) :
+    (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k)) :
     NamesHeld σ locs t.root projection base parent (some bt) newTy (.range b es keys) cs := by
   intro p hp
   obtain ⟨k, rfl⟩ := slots p hp
-  refine ⟨_, loc, ?_, ?_, _, [], bt, el, path_below apart (path_of_lands apart lands) (σ.toRelSetting.slotPath u k),
-    rfl, type, tags k hp, ?_⟩
-  · unfold runLoc
-    split <;> rfl
-  · unfold runLoc
-    split <;> rfl
-  · intro v hv
-    obtain ⟨w, rfl, along, stands⟩ := walk v hv
-    have named : Named σ (rootLoc keyed t) projection.isSome w bt [] u q := by
-      refine ⟨?_, stands⟩
-      rw [trail_root]
-      simpa [trail, directLoc, HeaderLoc.storage, lastOf, storage_shape, wild_star] using along
-    exact ⟨w, rfl, slot_named lands named rfl element (size k hp w hv) steps mode⟩
+  obtain ⟨kinds, rfl, along, all⟩ := StepsAlong.direct mem (direct_steps keyed walk) parents agree
+  have lands : LandsFrom projection base parent b.toPlace (kinds.path ++ []) := by
+    rw [List.append_nil]
+    exact lands
+  exact ⟨_, loc, single_root steps _, single_mode steps _, kinds, _, [], bt, el,
+    by rw [← List.append_assoc]; exact path_below apart (path_of_lands apart lands) (σ.slotsPath u ++ [k]),
+    rfl, type, slot_named (k := k) lands along rfl (StateSetting.wild_of_element element) steps mode, all⟩
 
 end Kernel.StateProof.SavedInput

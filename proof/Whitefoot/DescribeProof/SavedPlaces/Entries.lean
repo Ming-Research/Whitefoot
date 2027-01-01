@@ -1,15 +1,12 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
-public import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
 public import Whitefoot.DescribeProof.SavedPlaces.Slice
-public import Whitefoot.StateProof.Header.SavedEntries
 
-/-! # The location inherited by a key-set selection [PRE-1, REF-1]
+/-! # The entries of a map a key set selects [PRE-1, REF-1]
 
-Keep the map path even when the selection is empty. The physical slot
-sequence must be present in each content used for the placement check.
--/
+Each entry is the map's slot sequence and the key's slot below the place the map's reference
+names. The step to a key asks nothing of the table, so an entry whose key is not stored is
+named as well as one that is, and an empty selection needs no name. -/
 
 @[expose] public section
 
@@ -33,13 +30,13 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
       (S.perform (.entries name len map set ty e)).nodes.length name)
     (sel : t.selected v (evalAll σ v S) = true) {g : Held}
     (given : t.given σ v (evalAll σ v S) S.tyOf name = some g) :
-    SelectedNames (S.perform (.entries name len map set ty e)) w a name t g := by
+    NamedTarget (S.perform (.entries name len map set ty e)) w a name t g := by
   have same := quiet_same (by rfl) taken
   subst b
   have parts := formed
   simp only [Act.formedIn, Bool.and_eq_true] at parts
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, _⟩, _⟩, _⟩, known⟩, _⟩, _⟩ := parts
-  obtain ⟨_, u, targetTy, el, p, ms, r, ss, keys, typed, refers, view, entry, elem, _, content, own, _, keyType, viewed⟩ :=
+  obtain ⟨_, u, targetTy, el, p, ms, r, ss, keys, typed, refers, view, entry, elem, layout, content, own, _, _, _⟩ :=
     entries_parts laws formed taken
   have node : (S.perform (.entries name len map set ty e)).node? name = some ⟨name, .val (.ref
       ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), ty⟩ :=
@@ -74,17 +71,39 @@ theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases entry
   obtain ⟨⟨ev, root, names⟩, _⟩ := parent.quiet wf wt.wellFormed quiet output.1
     (after.2.1.trans cover.2.1.symm) has
-  rw [projection_same (quiet.formal? _)] at names
-  refine ⟨p, keys, ms ++ ss ++ [r], el, targetTy, ev, rfl, ?_, viewed, elem, sourced_run rfl ?_, ?_⟩
-  · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
-    exact view
-  · refine under_slots (b := p) (way := [Layout.slots]) ?_
+  have slots : ∀ z ∈ keys.keys.map p.entry, ∃ k, z = p.below (σ.slotsPath u ++ [k]) := by
     intro z hz
-    obtain ⟨k, _, rfl⟩ := List.mem_map.1 (show z ∈ keys.keys.map p.entry from hz)
-    exact ⟨Sparse.index k, rfl⟩
-  · refine ⟨root, projection_same (quiet.formal? _), mapEntriesAt_there taken.2.2 content,
-      has_of_mem (node?_mem node).1, member, S.canon map, S.canon set, ms, u, rfl, ?_, keyType, names⟩
-    rw [tyOf_cases wf wt.wellFormed quiet.adds.nodes (.inl has)]
+    obtain ⟨k, _, rfl⟩ := List.mem_map.1 hz
+    exact ⟨Sparse.index k, by rw [layout]; rfl⟩
+  have wild : σ.wildElement u = some el := by
+    rw [StateSetting.wildElement, (laws.entry_alone u el entry).1]
+    exact entry
+  refine ⟨⟨ev, root, NamesHeld.selected (steps := [.entries]) (mode := .run) names ?_
+    (capture_apart laws after root) ?_ wild ?_ slots⟩, sourced_run rfl (under_slots slots)⟩
+  · intro d hd hr
+    exact Locations.locations_entries wt.wellFormed (has_of_mem (node?_mem node).1) member rfl hd hr
+  · rw [tyOf_cases wf wt.wellFormed quiet.adds.nodes (.inl has)]
     exact base
+  · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1, Option.bind_some, view]
+    exact elem
+
+/-- A borrow of the entries of a map keeps the places named, those of absent keys included. -/
+theorem entries_names (laws : StateLaws σ) (name len map set : String) (ty : σ.Ty) (e : Term) :
+    NamesAct S (.entries name len map set ty e) := by
+  intro made wf formed _ kept a b v w cover lasts was taken output after _ _
+  have same := quiet_same (by rfl) taken
+  subst b
+  have parts := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at parts
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := parts
+  have node : (S.perform (.entries name len map set ty e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), ty⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  refine was.named.formed laws wf formed rfl cover lasts taken output after (name := name) rfl node
+    (entriesTarget_ok (wellFormed_iff.1 wf) isMap isSet) ?_
+  intro t ht sel g given
+  refine was.named.entries laws wf formed kept cover lasts taken output after ?_ sel given
+  rw [ReadKey.targetsOf_node (perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl).2.wellFormed (node?_mem node).1]
+  exact ht
 
 end Kernel.DescribeProof.SavedPlaces

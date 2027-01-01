@@ -14,8 +14,7 @@ write is at a place the header does not list, and the valuation covers no
 arrival (`RefTarget.placed`). A loop that writes through a reference formed
 before it is the same: where its enum has another variant by then, the place
 is none the reference's location names (`RangeSource.within`). And a reference to
-an ordinary array names no slot of a table: a write goes into a map only through the
-entries a key set selected (`RangeSource.entryWithin`).
+an ordinary array names no slot of a table, as the steps to an entry are of a map's type.
 -/
 
 namespace StateCounter

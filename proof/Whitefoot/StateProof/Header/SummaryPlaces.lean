@@ -37,11 +37,10 @@ private theorem plain_storage (plain : l.plain = true) : l.path = l.storage := b
 theorem summary_location {B : State σ} (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : h.target B r l ∈ S.targetsOf S.nodes.length x) (T : SPath) :
     ∃ d ∈ S.locationsOf (h.target B r l) x, d.root = l.root ∧ d.mode = l.mode ∧
-      ∀ (pj : Bool) (o : Option Owned) (ty : σ.Ty),
-        wildParts σ pj o ty (trail d T) = wildParts σ pj o ty (trail l T) := by
+      (trail d T = trail l T ∨ trail d T = (trail l T).map star) := by
   cases plain : l.plain with
   | false =>
-    exact ⟨l, locations_saved wf hx ht (by simp [HeaderInfo.target, plain]), rfl, rfl, fun _ _ _ => rfl⟩
+    exact ⟨l, locations_saved wf hx ht (by simp [HeaderInfo.target, plain]), rfl, rfl, .inl rfl⟩
   | true =>
     have cap : (h.target B r l).capture = .plain := by simp [HeaderInfo.target, plain]
     have loc := locations_direct wf hx ht (by rw [cap]; rfl) (fun _ => by rw [cap]; simp)
@@ -50,10 +49,10 @@ theorem summary_location {B : State σ} (wf : S.WellFormed = true) (hx : S.has x
     have test := plain
     simp only [HeaderLoc.plain, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at test
     obtain ⟨⟨cover, mode⟩, _⟩ := test
-    refine ⟨_, loc, rfl, mode.symm, fun pj o ty => ?_⟩
-    change wildParts σ pj o ty (shapeStorage ((h.indexPath r l.root l.path).shape ++ []) ++ ([] ++ lastOf none)) = _
+    refine ⟨_, loc, rfl, mode.symm, .inr ?_⟩
+    change shapeStorage ((h.indexPath r l.root l.path).shape ++ []) ++ ([] ++ lastOf none) = _
     rw [List.append_nil, SavedPaths.indexPath_shape, storage_shape, plain_storage plain]
-    simpa [trail, cover, mode, lastOf] using wild_star (σ := σ) l.storage pj o ty
+    simp [trail, cover, mode, lastOf]
 
 theorem NamesHeld.summary {B : State σ} {ls : List HeaderLoc} {ver : String}
     {projection : Option String} {base : Option Place} {parent : Option Held}
@@ -64,13 +63,15 @@ theorem NamesHeld.summary {B : State σ} {ls : List HeaderLoc} {ver : String}
     (n : NamesHeld σ (I.allLocations ver) l.root projection base parent ty refTy g cs) :
     NamesHeld σ (S.locationsOf (h.target B r l) x) l.root projection base parent ty refTy g cs := by
   intro p hp
-  obtain ⟨d, hd, root, mode, q, T, t, el, path, typed, ref, tags, all⟩ := n p hp
-  obtain ⟨same, U, eq⟩ := trail_of_takes (takes_location describes hr hl hv hd root ordinary) empty T
-  obtain ⟨f, hf, fr, fm, wild⟩ := summary_location wf hx ht U
+  obtain ⟨d, hd, root, mode, ks, q, T, t, el, path, typed, ref, steps, all⟩ := n p hp
+  have takes := takes_location describes hr hl hv hd root ordinary
+  obtain ⟨same, _⟩ := trail_of_takes takes empty T
+  obtain ⟨U, wide⟩ := steps.takes takes empty
+  obtain ⟨f, hf, fr, fm, eq⟩ := summary_location wf hx ht U
   have modes := fm.trans same
-  refine ⟨f, hf, fr, by rw [modes]; exact mode, q, U, t, el, path, typed, ref, tags, ?_⟩
-  intro c hc
-  obtain ⟨w, value, named⟩ := all c hc
-  exact ⟨w, value, by rw [wild, eq]; exact named.along, named.stands⟩
+  refine ⟨f, hf, fr, by rw [modes]; exact mode, ks, q, U, t, el, path, typed, ref, ?_, all⟩
+  rcases eq with eq | eq
+  · exact wide.same eq
+  · exact wide.stars eq
 
 end Kernel.StateProof.SavedInput

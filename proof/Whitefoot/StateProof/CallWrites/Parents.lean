@@ -33,7 +33,9 @@ private theorem matching {a b : Owned} (eq : a.writeShape = b.writeShape) (ok : 
     all_goals cases eq
   case keyed =>
     cases b
-    case keyed => exact ⟨.keyed _ _, rfl⟩
+    case keyed =>
+      simp only [Owned.writeShape, Option.some.injEq, WriteShape.keyed.injEq] at eq
+      exact ⟨.keyed _ _ eq, rfl⟩
     all_goals cases eq
   all_goals cases ok
 

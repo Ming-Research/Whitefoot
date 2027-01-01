@@ -61,6 +61,18 @@ theorem head_eq {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
   | agg len => simp [Owned.tag?, Owned.partCount, len]
   | keyed => rfl
 
+/-- Nor does the rule for the entries a table does not store change. -/
+theorem head_kind {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
+    (ownedAt t d).map (fun w => (w.kind?, w.partCount)) =
+    (ownedAt s d).map (fun w => (w.kind?, w.partCount)) := by
+  unfold ownedAt
+  generalize s.get? d = x at same ⊢
+  generalize t.get? d = y at same ⊢
+  cases same with
+  | same => rfl
+  | agg len => simp [Owned.kind?, Owned.partCount, len]
+  | keyed numbers => simp [Owned.kind?, Owned.partCount, numbers]
+
 theorem HeadsKept.above (heads : HeadsKept s t h) {p : Place} {r : Path} {a b : Owned}
     (along : LiesAlong h (p.below r)) (here : ownedAt s p = some a) (there : ownedAt t p = some b) :
     HeadsAbove a b r := by

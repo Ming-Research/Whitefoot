@@ -92,13 +92,12 @@ def check (ks : Prelude.KeySet) : Option (List Bool) := do
       m.store.root? ref == some w.held && (ValidityDigest.ofTrace m.trace).valid ref
   let edges := (R.symbolic src).transfers (R.derives src)
   return [(← ms.getLast?).ended == some [.owned w.value], during, ms.reverse.all (intact w),
-    edges.all (fun e => e.2.2.all (!·.selectsEntries)),
     edges.any (fun e => e.2.1.any (fun S => !S.formsNoLength e.2.2)),
     (unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src))).isEmpty,
     (unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src))).isEmpty]
 
 #eval OwnFixture.expectEq "saved empty and nonempty lengths across a source call"
-  ([{}, MapMeasures.twoKeys].map check) (List.replicate 2 (some (List.replicate 7 true)))
+  ([{}, MapMeasures.twoKeys].map check) (List.replicate 2 (some (List.replicate 6 true)))
 
 end Review2268Tables
 

@@ -157,7 +157,7 @@ private theorem entry_after (laws : StateLaws σ) (entry : HasEntry S)
 
 private theorem saved_arguments (laws : StateLaws σ) (entry : HasEntry S)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
-    (ok : HeldReferences.NumberList S made acts) (plain : ∀ act ∈ acts, act.selectsEntries = false)
+    (ok : HeldReferences.NumberList S made acts)
     (taken : ActsTaken σ S acts a b prior out)
     (start : ∀ u, prior u → CoversUnder σ S a u → NumberLasts S u a made ∧ SavedWith S u a made) :
     ∀ u, out u → CoversUnder σ (S.applyAll acts) b u →
@@ -168,14 +168,14 @@ private theorem saved_arguments (laws : StateLaws σ) (entry : HasEntry S)
   subst acts
   have e := entry_after laws entry (actsKept_append (xs := pre) ok).1
   exact saved_step laws e (WithNumbers.typed_step laws (fun cover => e.params laws cover) op)
-    (act_names laws e op (plain op (List.mem_append_right _ List.mem_cons_self)))
+    (act_names laws e op)
 
 /-- Keep one additional argument independently of the temporary list.
 Use the predecessor that produced this valuation, including supplied inputs. -/
 theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
     {prior out : SValuation → Prop} (taken : TakenSparing h S acts a b prior out)
     (entry : HasEntry S) (ok : HeldReferences.NumberList S made acts) (args : Formed.ArgumentActs acts)
-    (plain : ∀ act ∈ acts, act.selectsEntries = false) (has : S.has x = true)
+    (has : S.has x = true)
     (start : ∀ u, prior u → CoversUnder σ S a u → contentIn (evalAll σ u S) x = some h →
       NumberLasts S u a made ∧ SavedWith S u a made ∧ TypedName S u a.store x ∧ NamedValue S u a x) :
     ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
@@ -188,7 +188,7 @@ theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
     have wf := entry.1
     obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) op formed
     refine ih (entry_after laws entry single) rest (fun y hy => args y (List.mem_cons_of_mem _ hy))
-      (fun y hy => plain y (List.mem_cons_of_mem _ hy)) (adds.kept.has has) ?_
+      (adds.kept.has has) ?_
     intro w hw after content
     obtain ⟨u, batch, hu, cover, fresh, took, gives⟩ := FormsProof.from_one head w hw
     have one : FromAct S op a c (fun z => z = u) w := ⟨u, batch, rfl, cover, fresh, took, gives⟩
@@ -198,7 +198,7 @@ theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
     have old := (contents x has).symm.trans content
     obtain ⟨lasts, saved, typed, named⟩ := start u hu cover old
     have step := saved_step laws entry (WithNumbers.typed_step laws (fun cv => entry.params laws cv) op)
-      (act_names laws entry op (plain op List.mem_cons_self))
+      (act_names laws entry op)
     have now := step made wf formed coded kept a c u w cover lasts saved one after
     obtain ⟨A, al, follows⟩ := lasts
     obtain ⟨B, alive, stay, makes, _⟩ := follow A al follows
@@ -228,14 +228,13 @@ argument consumes a different binding. -/
 theorem live_argument (laws : StateLaws σ) (entry : HasEntry S)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
     (ok : HeldReferences.NumberList S made acts) (args : Formed.ArgumentActs acts)
-    (plain : ∀ act ∈ acts, act.selectsEntries = false)
     (start : ∀ u, prior u → CoversUnder σ S a u → NumberLasts S u a made ∧ SavedWith S u a made)
     (taken : ActsTaken σ S acts a b prior out) (given : out v) (cover : CoversUnder σ (S.applyAll acts) b v)
     (live : LiveReference S a prior acts b out v x) :
     NamedValue (S.applyAll acts) v b ((S.applyAll acts).canon x) := by
   cases live with
   | held acts b out v ref valid held =>
-    obtain ⟨⟨_, al, _⟩, saved⟩ := saved_arguments laws entry ok plain taken start v given cover
+    obtain ⟨⟨_, al, _⟩, saved⟩ := saved_arguments laws entry ok taken start v given cover
     exact saved.named.1.held laws (kept_wf laws entry.1 ok) al valid held
   | made before since op b c d there after out v ref h first one gives old new _ content sparing =>
     obtain ⟨pre, formed, coded, kept, rest⟩ := actsKept_append ok
@@ -247,12 +246,10 @@ theorem live_argument (laws : StateLaws σ) (entry : HasEntry S)
     rw [split] at cover content old new ⊢
     refine spared_argument laws sparing e' rest
       (fun y hy => args y (List.mem_append_right _ (List.mem_cons_of_mem _ hy)))
-      (fun y hy => plain y (List.mem_append_right _ (List.mem_cons_of_mem _ hy))) new ?_ v given cover content
+      new ?_ v given cover content
     intro u hu cv _
-    have quiet : ∀ y ∈ [op], y.selectsEntries = false := fun y hy =>
-      List.mem_singleton.mp hy ▸ plain op (List.mem_append_right _ List.mem_cons_self)
-    obtain ⟨lasts, saved⟩ := saved_arguments laws e single quiet one
-      (saved_arguments laws entry pre (fun y hy => plain y (List.mem_append_left _ hy)) first start) u hu cv
+    obtain ⟨lasts, saved⟩ := saved_arguments laws e single one
+      (saved_arguments laws entry pre first start) u hu cv
     have member := fresh_argument (made := madeAfter S made before)
       (args op (List.mem_append_right _ List.mem_cons_self)) gives e'.1 old new
     exact ⟨lasts, saved, fun g tr ty here type r known => saved.typed.2 _ (member known) g tr ty here type r known,

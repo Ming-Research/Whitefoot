@@ -8,7 +8,7 @@ public import Whitefoot.StateProof.Follows
 /-!
 # Saved places across a write [REF-1, STATE-3]
 
-A write that ends no reference to a place changes no tag above it, and
+A write that ends no reference to a place changes no kind above it, and
 leaves a value there. So the location that named the place before the
 write names it afterwards, in the store and in the written version. The
 name need not be a binding, or even valid. Only the part about bindings
@@ -23,15 +23,6 @@ namespace Kernel.DescribeProof.SavedPlaces
 open StateProof StateProof.Growing StateProof.Extend StateProof.SavedInput HeldReferences
 
 variable {σ : StateSetting} {S T : State σ} {a b : ArrivalAt σ} {v w : SValuation}
-
-/-- Nothing above a place the write leaves has another tag. -/
-theorem above_put {s t : Store} {p z : Place} {y : Option Held} (put : s.put p y = some t)
-    (off : p.covers z = true → p = z) : Above s t z := by
-  intro d over ne
-  refine ReferencesSelect.tag_put put (Bool.eq_false_iff.2 fun high => ne ?_)
-  have eq := off (covers_through high over)
-  subst eq
-  exact covers_antisymm over high
 
 theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty} {tr : σ.Ty} {p0 p : Place}
     {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
@@ -58,7 +49,10 @@ theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty
   rw [proj, parent] at post
   rw [Writes.contentValue_eq, root_storeView cover caps ver] at names
   have stored := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there)
-    fun u hu => above_put put (spared.held g rfl u hu)
+    fun u hu d over ne => put_head put fun high => ne (by
+      have same := spared.held g rfl u hu (ov_covers_trans high over)
+      subst same
+      exact Kernel.covers_antisymm over high)
   have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (r, ev) (mem_of_lookup _ ver))
   have both : T.tyOf z = S.tyOf ev ∧ NamesHeld σ (S.locationsOf t x) r (S.projectionOf r) (w.place r)
       ((S.projectionOf r).bind (contentIn (evalAll σ w S))) (S.tyOf ev) (S.tyOf x) g

@@ -41,13 +41,4 @@ theorem wild_index {y : Owned} {u el e : σ.Ty} {i : String} {rest : SPath} {k :
   | agg _ _ ps => exact List.mem_range.2 inside
   | _ => exact absurd inside (Nat.not_lt_zero _)
 
-/-- A projected index can stop at the element itself. The location
-exists even if that element is vacant. -/
-theorem projected_element {w : Owned} {ty el : σ.Ty} {k : Nat} {i : String}
-    (inside : k < w.partCount) (element : σ.element ty = some el) :
-    ([k], el) ∈ wildParts σ true (some w) ty [.index i] ∧ Stands (some w) [k] := by
-  refine ⟨wild_index (r := []) inside element ?_, stands_part inside⟩
-  rw [wildParts]
-  exact List.mem_cons_self
-
 end Kernel.DescribeProof.SavedPlaces

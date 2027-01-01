@@ -186,7 +186,7 @@ theorem address_inside (laws : StateLaws σ) {src : RangeSource} {idx : String �
     rcases address_steps h with ⟨p0, ks, el, q0, tail, t, rfl, hel, hq, e, steps⟩ |
       ⟨b, es, ks, e', arr, el, i, x, rest, q0, tail, t, rfl, hi, _, harr, hel, hq, e, _⟩
     · obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 (e.symm.trans nil)
-      obtain ⟨_, l, root, c, hc, _, changed, names⟩ := within_loc within some_ changes
+      obtain ⟨l, root, c, hc, _, changed, names⟩ := within_loc within some_ changes
         hel hq
       have empty := steps.empty
       rw [tags_isEmpty] at empty
@@ -319,7 +319,7 @@ theorem row_inside (laws : StateLaws σ) {st : State σ} (wf : WF st) {u : SValu
         (show ((st.rangeSource t.root ref).versionPath (u.place t.root)
           ((st.projectionOf t.root).bind (contentIn (evalAll σ u st))) p0).bind w.at? = some target from selected)
       obtain ⟨rfl, whole⟩ := above hq0 (Option.some.inj place)
-      obtain ⟨_, l, root, c', hc', _, changed, names⟩ := within_loc within some_ changes
+      obtain ⟨l, root, c', hc', _, changed, names⟩ := within_loc within some_ changes
         hty hq0
       rw [(loc_root (names_steps laws names) changed).2 (parts_root laws mem sup whole)] at hc'
       exact inside hc'

@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
+public import Whitefoot.DescribeProof.SavedPlaces.StoreView
+public import Whitefoot.DescribeProof.Returns.PassedLocations
 
-/-! # The location of an argument at its evaluation [REF-1, STATE-5] -/
+/-! # What names the places a reference holds [REF-1, STATE-5] -/
 
 @[expose] public section
 
@@ -49,41 +50,20 @@ def NamedCase (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t
     t.writable = false ∧ t.capture ≠ .plain ∧ (S.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
       ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64
 
-/-- The captured selection and its map in the version and in the store.
-The path to the map is independent of the key list. -/
-def SelectedNames (S : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name : String) (t : RefTarget) (g : Held) : Prop :=
-  ∃ (p : Place) (keys : Prelude.KeySet) (selectors : List Place) (el view : σ.Ty) (ev : String),
-    g = .range p.keyedBase (keys.keys.map p.entry) selectors ∧
-    (S.tyOf name).bind σ.referent = some view ∧ σ.entryElement view = some el ∧ σ.element view = some el ∧
-    Sourced S v a t g ∧ SelectionOrigin S v a name t p el ev
-
-/-- Resolve the target against the root version at the argument cut.
-The separate length word has no place in the map's entry table. -/
-theorem NamedCase.argument (named : NamedCase S v a (S.canon r) t g)
+/-- At the call an argument's target is read against the root's version then. A separate
+length word has no place in the map's entry table. -/
+theorem NamedCase.within (named : NamedCase S v a (S.canon r) t g) (laws : StateLaws σ)
     (canon : S.canon (S.canon r) = S.canon r)
     (read : contentIn (evalAll σ v S) (S.canon r) = some g)
     (noLength : ∀ word : EntriesWord, contentIn (evalAll σ v S) (S.canon r) ≠ some word.held)
     (version : S.rootVer t.root = some ev) :
-    Returns.ArgumentLocation S v r t ev := by
+    Returns.SourceWithin S v (S.writeSource (S.locationsOf t) t.root (S.canon r)) ev := by
   obtain ⟨⟨ver, found, names⟩, _⟩ := named.resolve_right
     fun ⟨_, _, _, word, same, _⟩ => noLength word (read.trans (congrArg some same))
   rw [Option.some.inj (found.symm.trans version)] at names
-  exact .ordinary canon read names
-
-/-- The captured range fixes the order and selectors, including when
-no key was selected. Use the operand's own map for the layout check. -/
-theorem SelectedNames.argument (named : SelectedNames S v a (S.canon r) t g)
-    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
-    (read : contentIn (evalAll σ v S) (S.canon r) = some g)
-    (version : S.rootVer t.root = some ev)
-    (formal : ∀ p el, SelectionOrigin S v a (S.canon r) t p el ev →
-      ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d) :
-    Returns.ArgumentLocation S v r t ev := by
-  obtain ⟨p, keys, selectors, el, view, ver, rfl, href, viewed, elem, _, origin⟩ := named
-  have same := Option.some.inj (origin.1.symm.trans version)
-  subst ver
-  exact origin.argument (keys := keys) (selectors := selectors) laws wf cover read href viewed elem
-    (formal p el origin)
+  unfold Returns.SourceWithin
+  dsimp only [State.writeSource, State.rangeSource]
+  rw [canon, read]
+  exact names.within laws (S.canon r) List.mem_cons_self
 
 end Kernel.DescribeProof.SavedPlaces

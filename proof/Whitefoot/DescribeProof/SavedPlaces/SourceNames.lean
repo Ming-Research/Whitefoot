@@ -11,8 +11,8 @@ public import Whitefoot.StateProof.Follows
 # The run a part was taken of, across a write [REF-1, STATE-3]
 
 A write that ends no reference to a part of a run may be at another element of
-the run, and take its value away. The values above the part keep their tags and
-their numbers of parts, so the run's locations name its elements still.
+the run, and take its value away. The values above the part keep their kinds, so
+the run's locations name its elements still.
 -/
 
 @[expose] public section
@@ -32,11 +32,9 @@ theorem NamedReference.whole {x root : String} {g : Held} {locs : List HeaderLoc
     (ownedOf (contentIn (evalAll σ v S) ev)).isSome = true ∧ (ownedOf (rootContent S a root)).isSome = true := by
   obtain ⟨ev', ver', names⟩ := n
   obtain rfl := Option.some.inj (ver.symm.trans ver')
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all⟩ := names c mem
-  obtain ⟨u, one, _⟩ := all _ List.mem_cons_self
-  obtain ⟨z, two, _⟩ := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  rw [← Writes.contentValue_eq, one, two]
-  exact ⟨rfl, rfl⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, all⟩ := names c mem
+  rw [← Writes.contentValue_eq]
+  exact ⟨(all _ List.mem_cons_self).1, (all _ (List.mem_cons_of_mem _ List.mem_cons_self)).1⟩
 
 /-- A write that ends no reference to the part `c` keeps the names of the run
 `h` it was taken of, also where the write is at another element of the run. -/
@@ -64,7 +62,7 @@ theorem NamedReference.wrote_above {t : RefTarget} {x z r root old : String} {ty
       have same := spared (ov_covers_trans high over)
       subst same
       exact Kernel.covers_antisymm over high)
-  have kept := names.kept_above (List.mem_cons_of_mem _ List.mem_cons_self) stored heads
+  have kept := names.kept_above (List.mem_cons_of_mem _ List.mem_cons_self) (fun _ _ => stored) heads
   have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (r, ev) (mem_of_lookup _ ver))
   have both : T.tyOf e = S.tyOf ev ∧ NamesHeld σ (S.locationsOf t x) r (S.projectionOf r) (w.place r)
       ((S.projectionOf r).bind (contentIn (evalAll σ w S))) (S.tyOf ev) (S.tyOf x) h

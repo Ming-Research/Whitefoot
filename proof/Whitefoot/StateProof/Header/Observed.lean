@@ -37,11 +37,12 @@ variable {σ : StateSetting}
 /-! ## Contents that mix two others -/
 
 /-- Two contents with parts of one kind: sequences of one tag and one length,
-however each is stored, or two maps, which have an entry at every key. -/
+however each is stored, or two maps of one rule for absent keys, which have an
+entry at every key. -/
 inductive SameParts : Owned → Owned → Prop where
   | agg (hp hp' : Bool) (t : Nat) (ps qs : Parts) (h : ps.length = qs.length) :
       SameParts (.agg hp t ps) (.agg hp' t qs)
-  | keyed (m n : Sparse) : SameParts (.keyed m) (.keyed n)
+  | keyed (m n : Sparse) (h : m.numbers = n.numbers) : SameParts (.keyed m) (.keyed n)
 
 /-- Whether an aggregate's parts are in storage of their own, and none for a value
 that has no numbered parts. -/
@@ -93,9 +94,9 @@ theorem SameParts.trans {a b c : Owned} (h1 : SameParts a b) (h2 : SameParts b c
   | agg hp _ t ps qs hn =>
     cases h2 with
     | agg _ hp'' _ _ rs hm => exact .agg hp hp'' t ps rs (hn.trans hm)
-  | keyed m n =>
+  | keyed m n hn =>
     cases h2 with
-    | keyed _ k => exact .keyed m k
+    | keyed _ k hm => exact .keyed m k (hn.trans hm)
 
 theorem Mix.header {o x z : Owned} (h : Mix o x z) : SameHeader o z ∨ SameHeader x z := by
   cases h with
@@ -270,7 +271,7 @@ theorem Mix.setPart {o x z : Owned} {i : Nat} {v : Option Owned} (h : o.setAt [i
       rw [at_part, at_part, WinFacts.get?_set?_ne ps i v ps' j hs hj]
     case keyed m =>
       obtain ⟨m', rfl, reads⟩ := Sparse.set_spec (s := m) (i := i) (w := v) h
-      refine ⟨.keyed m m', rfl, fun j hj => ?_⟩
+      refine ⟨.keyed m m' (setAt_numbers h).symm, rfl, fun j hj => ?_⟩
       rw [at_entry, at_entry, reads, ite_eq_right hj]
     all_goals simp [Owned.setAt] at h
   refine .parts _ _ _ (.inl kind) (.inl heap) ?_ ?_ ?_

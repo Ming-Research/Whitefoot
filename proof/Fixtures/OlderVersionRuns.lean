@@ -9,8 +9,8 @@ import Fixtures.StateJudgments
 `f(x: &Array, r: &Array)` is entered with both at one array of two elements, and
 `set x^ = z;` replaces it by one of four, as in `StoreWays.lean`. The store has the
 elements 2 and 3 then, and the version of `r^` does not. A run of those slots,
-formed directly or through a reference to `r^`, must not be taken: no location could
-name its elements in the version (`runInVersion`).
+formed directly or through a reference to `r^`, is not taken: the act asks that the
+version has them (`runInVersion`).
 
 This is a test of an implication about acts, not of an accepted source
 program. In particular it supplies no proof of the upper bound [REF-4].
@@ -70,15 +70,18 @@ def versionHas (lo hi : Nat) : Option Bool := do
   return runInVersion σ (start.applyAll acts) w b "r^" (some (elements lo hi))
 
 /-- Whether a location that is only a prefix names each of three slots of an
-array of two whose second slot is vacant, and the array itself as an element. -/
-def vacated : Option (List Bool × Bool) := do
+array of two whose second slot is vacant, the array itself as an element, and a part
+of the array that is no slot. -/
+def vacated : Option (List Bool × List Bool) := do
   let w ← (arrV [5, 6]).setAt [Layout.slots, 1] none
   guard (w.at? [Layout.slots, 1]).isNone
   let l : HeaderLoc := { root := "r^", steps := [], cover := true }
-  return ((List.range 3).map fun i => l.names σ false w (T.arr u64) u64 [Layout.slots, i], l.names σ false w (T.arr u64) u64 [])
+  let names := l.names σ false w (T.arr u64) u64
+  return ((List.range 3).map fun i => names [Layout.slots, i], [names [], names [Layout.slots + 1, 0]])
 
--- A place need not hold a value, but it is one of the parts there are.
-#guard vacated == some ([true, true, false], false)
+-- A location names a slot by the steps of types, whether or not the array has it. A write
+-- there finds no room.
+#guard vacated == some ([true, true, true], [false, false])
 
 -- The first two slots are present in both contents. The last two are
 -- present only in the store, so no run of them is taken.
@@ -86,7 +89,7 @@ def vacated : Option (List Bool × Bool) := do
 #guard [false, true].all fun parent => judged parent 2 4 == none
 #guard versionHas 0 2 == some true && versionHas 2 4 == some false && versionHas 1 3 == some false
 
-/-! ## The tags above a place formed, and below a window a row gives -/
+/-! ## The kinds above a place formed, and below a window a row gives -/
 
 /-- The same parts under another tag. -/
 def retagged : Owned → Owned
@@ -117,9 +120,9 @@ def leads (old new out : Owned) : Option Bool := do
   return leadsBelow σ st w b "r^" (pl "obj") (some old) (some new) (some out)
 
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2]) == some true
-#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1]) == some false
--- It may not have a number of slots that neither of the two has.
-#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2, 3]) == some false
+-- The number of slots is not compared, as a name of a slot does not say that it is there.
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1]) == some true
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2, 3]) == some true
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some false
 #guard leads (retagged (arrV [5, 6])) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some true
 -- Nothing is asked where one of the two windows has no such place already.

@@ -62,17 +62,19 @@ theorem placed_of_named (laws : StateLaws σ)
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
     {ver : String} (hv : I.rootVer r = some ver) {d : HeaderLoc} (hd : d ∈ I.allLocations ver)
     (root : d.root = l.root) {t : RefTarget} {base : Option Place} {parent : Option Held}
-    {p : Place} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
-    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
-    (empty : l.suffix = []) (noLength : t.entriesLength = false) (ordinary : l.numbered = false) (named : Named σ d t.projection.isSome w ty tail_ el q) :
+    {p : Place} {ks : KindPath} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
+    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some (ks.path ++ q))
+    (empty : l.suffix = []) (noLength : t.entriesLength = false) (ordinary : l.numbered = false)
+    (named : StepsAlong σ d t.projection.isSome ty tail_ el ks q) (has : HasKinds (some w) ks) :
     t.placed σ l base parent (some ty) (some w) (some el) p = true := by
   unfold RefTarget.placed RangeSource.placed
   rw [noLength, ite_eq_right Bool.false_ne_true]
   dsimp only
-  rw [Bool.or_eq_true, Bool.or_eq_true]
-  refine .inl (.inl ?_)
+  rw [Bool.or_eq_true]
+  refine .inl ?_
   rw [path]
-  exact named.names laws (takes_location describes hr hl hv hd root ordinary) empty
+  obtain ⟨_, wide⟩ := named.takes (takes_location describes hr hl hv hd root ordinary) empty
+  exact wide.names laws has
 
 variable {locs : List HeaderLoc} {root : String} {projection : Option String} {base : Option Place}
   {parent : Option Held} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
@@ -83,20 +85,15 @@ theorem NamesHeld.mixed {x y z : Option Owned}
     (n : NamesHeld σ locs root projection base parent ty refTy g cs)
     (hx : x ∈ cs) (hy : y ∈ cs) (mix : OMix x y z) :
     NamesHeld σ locs root projection base parent ty refTy g (z :: cs) := by
-  intro p hp
-  obtain ⟨d, hd, e, mode, q, T, t, el, path, ht, he, tags, all⟩ := n p hp
-  refine ⟨d, hd, e, mode, q, T, t, el, path, ht, he,
-    tags.cons hx ((tags_mixed mix q).agree (.refl _ _) (tags x hx y hy)), fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with rfl | old
-  · rcases mix with rfl | rfl | ⟨a, b, w, rfl, rfl, rfl, m⟩
-    · exact all _ hx
-    · exact all _ hy
-    · obtain ⟨_, eq, ha⟩ := all _ hx
-      cases eq
-      obtain ⟨_, eq, hb⟩ := all _ hy
-      cases eq
-      exact ⟨w, rfl, Named.mixed m ha hb⟩
-  · exact all _ old
+  refine n.add (fun p hp => ?_) fun p hp q way r i s eq k each => ?_
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, all⟩ := n p hp
+    rcases mix with rfl | rfl | ⟨_, _, _, _, _, rfl, _⟩
+    · exact (all _ hx).1
+    · exact (all _ hy).1
+    · rfl
+  · rcases kinds_mixed mix r with same | same
+    · exact same.trans (each _ hx)
+    · exact same.trans (each _ hy)
 
 /-- What the run induction has to supply after the header's root versions
 are computed. Its locations still belong to the input, before summarizing
@@ -136,8 +133,10 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   obtain ⟨ver, hv, _⟩ := (Option.any_eq_true _ _).1 check
   obtain ⟨short, at_⟩ := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg
   rw [root] at at_
-  obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
-  obtain ⟨c, hc, named⟩ := ns _ (List.mem_singleton_self _)
+  obtain ⟨d, hd, dr, _, ks, q, T, bt, el, path, hbt, type, named, ns⟩ := at_ p hp
+  obtain ⟨whole, has⟩ := ns _ (List.mem_singleton_self _)
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 whole
+  rw [hc] at has
   obtain ⟨rt, hrt⟩ := (ok.typed r ls hr).1
   have key : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   have choice : t.choice.bind S.tyOf = E.versionType r [] := by
@@ -150,6 +149,6 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   rw [choice, type, hbt', hc']
   have none_ := short l hl root.symm number.symm
   exact placed_of_named (t := t) laws describes hr hl hv hd dr path (empty r ls hr l hl) none_
-    (SavedPaths.numbered_none none_) named
+    (SavedPaths.numbered_none none_) named has
 
 end Kernel.StateProof.SavedInput

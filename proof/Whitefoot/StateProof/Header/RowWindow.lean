@@ -132,7 +132,7 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
   refine localDiff.mono ?_ ?_
   · rintro s ⟨c0, mem, first, rest, split, n⟩
     obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
-    obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
+    obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
       ref path
     unfold FromEach at n
     rw [changed_above h0] at n
@@ -144,7 +144,7 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
     exact listed_named ok listed ⟨c, hc, loc_named laws (versionPath_flag path) names changed own⟩
   · rintro s ⟨c0, mem, room⟩
     obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
-    obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
+    obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
       ref path
     unfold FromEach at room
     rw [changed_above h0] at room

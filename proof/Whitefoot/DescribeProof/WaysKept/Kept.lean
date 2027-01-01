@@ -216,7 +216,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
   have heads := return_heads h covered formed free so.execution ended into state taken hv cover returned mem place
     holds before still
   refine ⟨fun known tg listed chosen ty at_ => ?_, fun known t ty typed refers => (kept t ty known typed refers).2,
-    fun x hx d over ne => head_eq (heads x d over (.inl ⟨hx, ne⟩))⟩
+    fun x hx d over ne => head_kind (heads x d over (.inl ⟨hx, ne⟩))⟩
   have wf := (call_continues know h.accepts into state).2.2.1
   have call := (call_transfer h.accepts h.reads into state).2.2
   obtain ⟨T, u, state', hu, cu⟩ := know.covered p a inputs (traced_run trace)

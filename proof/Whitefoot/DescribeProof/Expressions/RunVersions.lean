@@ -47,14 +47,14 @@ private theorem slot_in_version {w : Owned} {q : Path} (stood : Stands (some w) 
     rw [List.dropLast_concat, agg, List.getLast?_append]
     exact decide_eq_true inside
 
-private theorem prefix_tags {x y : Option Owned} {q : Path} (tags : TagsKept x y q) :
+private theorem prefix_kinds {x y : Option Owned} {q : Path} (kinds : KindsKept x y q) :
     (List.range q.length).all (fun i =>
-      (y.bind (·.at? (q.take i))).bind Owned.tag? == (x.bind (·.at? (q.take i))).bind Owned.tag?) = true := by
+      decide ((y.bind (·.at? (q.take i))).bind Owned.kind? = (x.bind (·.at? (q.take i))).bind Owned.kind?)) = true := by
   refine List.all_eq_true.2 fun i mem => ?_
   have lt := List.mem_range.1 mem
   have split : q = q.take i ++ q[i] :: q.drop (i + 1) :=
     (List.take_append_drop i q).symm.trans (congrArg (q.take i ++ ·) (List.drop_eq_getElem_cons lt))
-  exact beq_iff_eq.2 (tags _ _ _ split)
+  exact decide_eq_true (kinds _ _ _ split)
 
 /-- Apply the length bound to the version itself. This needs no
 equality between its elements and those in the current store. -/
@@ -82,7 +82,7 @@ theorem storage_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v
     (base : Stands (some w) q)
     (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath ty k) ∧
       Stands (w.at? q) (σ.toRelSetting.slotPath ty k) ∧
-      TagsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty k)) :
+      KindsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty k)) :
     runInVersion σ st v a root (some (.range b es keys)) = true := by
   let src : RangeSource := ⟨root, "", st.projectionOf root, []⟩
   have path : ∀ k, src.versionPath (v.place root) (src.projection.bind (contentIn (evalAll σ v st)))
@@ -102,7 +102,7 @@ theorem storage_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v
   · refine List.all_eq_true.2 fun p mem => ?_
     obtain ⟨k, rfl, _, same⟩ := slots p mem
     rw [path k, Option.all_some]
-    exact prefix_tags same
+    exact prefix_kinds same
 
 /-- The offsets come from this execution. Only the storage reached
 in the version needs a second length comparison. -/
@@ -118,7 +118,7 @@ theorem made_run_version (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     (typed : σ.typed y ty = true)
     (within : ∀ n, σ.measure ty "len" y = some n → (u.toNat : Int) ≤ n)
     (tags : ∀ j ∈ offsets z.toNat u.toNat,
-      TagsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty j)) :
+      KindsKept (ownedOf (rootContent st a root)) (some w) (q ++ σ.toRelSetting.slotPath ty j)) :
     runInVersion σ st v a root (some run) = true := by
   rw [made_slots laws cells kind made]
   refine storage_run_version (ty := ty) laws cover current value lands base ?_

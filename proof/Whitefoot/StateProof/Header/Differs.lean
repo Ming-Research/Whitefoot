@@ -29,11 +29,6 @@ payload step names a part only of its own variant.
 namespace Kernel
 namespace StateProof
 
-/-- The steps of a path, each with the tag of the value it steps into. -/
-def tagsTo : Option Owned → Path → List (Option Nat × Nat)
-  | _, [] => []
-  | w, i :: p => (w.bind Owned.tag?, i) :: tagsTo (w.bind fun a => a.at? [i]) p
-
 /-- A set of places, each by the steps that lead to it (`tagsTo`). -/
 abbrev PlaceSet := List (Option Nat × Nat) → Prop
 

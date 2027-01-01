@@ -118,8 +118,7 @@ reference (`HeaderInfo.describesInput`), which follow what it was taken of
 (`State.allLocations`). The places must be named in the header version,
 including below a parameter where that version may differ from the store.
 `HeadersLedAlike` concerns only plain locations.
-`DescribeProof/SavedPlaces/Whole.lean` proves it of a program with
-`Reader.NoEntrySelections` and preservation of the fixed table during active calls. -/
+`DescribeProof/SavedPlaces/Whole.lean` proves it given preservation of the fixed table during active calls. -/
 def SavedPlacesNamed : Prop :=
   RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior

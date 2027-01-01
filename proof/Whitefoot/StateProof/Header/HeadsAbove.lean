@@ -7,9 +7,9 @@ public import Whitefoot.StateProof.Header.WrittenPlaces
 /-!
 # Places named by what lies above them [REF-1, STATE-3]
 
-Whether a location names a place depends on the values above the place: their
-tags, and that each has the part the path goes through. What is at the place
-itself does not matter, so a run's locations name its elements still after one
+Whether a location names a place depends on the values above the place: that
+each has parts, and its tag or the rule of a map's table (`kindAt`). What is at the
+place itself does not matter, so a run's locations name its elements still after one
 of them was taken away. The run need not be valid then, nor held.
 
 `HeadsAbove` states what a change of store keeps of one place. The first step
@@ -27,43 +27,41 @@ What keeps the values above such a place keeps those above the whole run.
 
 namespace Kernel.StateProof
 
-open HeaderPlaces NamedPlaces Kernel.StateProof.CallWrites
+open HeaderPlaces NamedPlaces
 
 variable {σ : StateSetting}
 
-/-- What a walk reads of a value above a place: its tag and its number of parts. -/
-def headOf (w : Option Owned) : Option (Option Nat × Nat) :=
-  w.map fun x => (x.tag?, x.partCount)
+/-- A place has a value of the same kind in both stores. -/
+def SameHead (s t : Store) (d : Place) : Prop := (ownedAt t d).bind Owned.kind? = (ownedAt s d).bind Owned.kind?
 
-/-- A place has the same tag and number of parts in both stores. -/
-def SameHead (s t : Store) (d : Place) : Prop := headOf (ownedAt t d) = headOf (ownedAt s d)
+theorem SameHead.tag {s t : Store} {d : Place} (h : SameHead s t d) : tagAt t d = tagAt s d := by
+  have read : ∀ x : Option Owned, (x.bind Owned.kind?).bind PartsKind.tag? = x.bind Owned.tag? := by
+    intro x
+    cases x with
+    | none => rfl
+    | some w => exact Owned.kind_tag w
+  unfold SameHead at h
+  unfold tagAt
+  rw [← read, ← read, h]
 
-theorem headOf_tag {x y : Option Owned} (h : headOf x = headOf y) : x.bind Owned.tag? = y.bind Owned.tag? := by
+/-- What a call keeps of a value above a reference's place. -/
+theorem SameHead.of_call {s t : Store} {d : Place}
+    (same : (ownedAt t d).map (fun w => (w.kind?, w.partCount)) =
+      (ownedAt s d).map (fun w => (w.kind?, w.partCount))) : SameHead s t d := by
+  unfold SameHead
+  generalize ownedAt t d = x at same ⊢
+  generalize ownedAt s d = y at same ⊢
   cases x with
   | none =>
     cases y with
     | none => rfl
-    | some _ => cases h
-  | some _ =>
+    | some => simp at same
+  | some =>
     cases y with
-    | none => cases h
-    | some _ => exact (Prod.mk.inj (Option.some.inj h)).1
+    | none => simp at same
+    | some => exact congrArg Prod.fst (Option.some.inj same)
 
-/-- An aggregate stays one of the same tag and size where the head is the same. -/
-theorem head_agg {x y : Option Owned} {hp : Bool} {t : Nat} {ps : Parts} (old : x = some (.agg hp t ps))
-    (same : headOf y = headOf x) : ∃ k ys, y = some (.agg k t ys) ∧ ps.length = ys.length := by
-  subst old
-  cases y with
-  | none => cases same
-  | some v =>
-    have h : (v.tag?, v.partCount) = (some t, ps.length) := Option.some.inj same
-    obtain ⟨tag, count⟩ := Prod.mk.inj h
-    obtain ⟨k, ys, rfl, len⟩ := header_agg (show SameHeader (.agg hp t ps) v from ⟨tag.symm, count.symm⟩)
-    exact ⟨k, ys, rfl, len⟩
-
-theorem SameHead.tag {s t : Store} {d : Place} (h : SameHead s t d) : tagAt t d = tagAt s d := headOf_tag h
-
-/-- A write changes the head only of what it covers. -/
+/-- A write changes the kind only of what it covers. -/
 theorem put_head {s t : Store} {p d : Place} {y : Option Held} (put : s.put p y = some t)
     (off : p.covers d ≠ true) : SameHead s t d := by
   have same := RowKept.Edit.head (.inr ⟨y, put⟩) off
@@ -72,30 +70,26 @@ theorem put_head {s t : Store} {p d : Place} {y : Option Held} (put : s.put p y 
   generalize t.get? d = z at same ⊢
   cases same with
   | same => rfl
-  | agg len => simp [headOf, Owned.tag?, Owned.partCount, len]
-  | keyed => rfl
+  | agg => rfl
+  | keyed numbers => exact congrArg (fun n => some (PartsKind.table n)) numbers
 
-/-- Equal heads above a place are enough for its locations. -/
-theorem NamedPlaces.Named.of_heads {l : HeaderLoc} {projected : Bool} {o y : Owned} {ty el : σ.Ty} {T : SPath}
-    {q : Path} (n : Named σ l projected o ty T el q)
-    (same : ∀ r i s, q = r ++ i :: s → headOf (y.at? r) = headOf (o.at? r)) :
-    Named σ l projected y ty T el q := by
-  have found : ∀ r i s, q = r ++ i :: s → ∃ hp t ps, y.at? r = some (.agg hp t ps) ∧ i < ps.length ∧
-      (y.at? r).bind Owned.tag? = (o.at? r).bind Owned.tag? := by
-    intro r i s eq
-    obtain ⟨hp, t, ps, old, lt⟩ := n.stands r i s eq
-    change o.at? r = some (.agg hp t ps) at old
-    obtain ⟨k, ys, now, len⟩ := head_agg old (same r i s eq)
-    exact ⟨k, t, ys, now, len ▸ lt, headOf_tag (same r i s eq)⟩
-  have stands : Stands (some y) q := by
-    intro r i s eq
-    obtain ⟨hp, t, ps, at_, lt, _⟩ := found r i s eq
-    exact ⟨hp, t, ps, at_, lt⟩
-  have tags : TagsKept (some o) (some y) q := by
-    intro r i s eq
-    obtain ⟨_, _, _, _, _, tag⟩ := found r i s eq
-    exact tag
-  exact ⟨wild_kept _ tags stands n.along, stands⟩
+theorem present_of_there {s : Store} {g : Held} {ty : σ.Ty} (there : ReferentThere σ s ty g) :
+    ∀ p ∈ heldPlaces g, (ownedAt s p).isSome = true := by
+  obtain ⟨w, held, facts⟩ := there
+  cases g with
+  | owned _ => cases held
+  | ref a _ =>
+    intro p hp
+    obtain rfl := List.mem_singleton.1 (show p ∈ [a] from hp)
+    change ownedAt s p = some w at held
+    rw [held]
+    rfl
+  | range b es ks =>
+    intro p hp
+    obtain ⟨_, _, _, _, values⟩ := facts
+    obtain ⟨v, hv, _⟩ := values p hp
+    rw [hv]
+    rfl
 
 namespace SavedInput
 
@@ -110,10 +104,11 @@ def HeadsAbove (projection : Option String) (base : Option Place) (parent : Opti
     ∀ d, LandsFrom projection base parent d r → SameHead s t d
 
 theorem landed_heads (lands : LandsFrom projection base parent p q)
-    (same : HeadsAbove projection base parent s t p) {r tail_ : Path} {i : Nat} (eq : q = r ++ i :: tail_) :
-    headOf ((storeView projection base parent t).bind (·.at? r)) =
-      headOf ((storeView projection base parent s).bind (·.at? r)) := by
+    (same : HeadsAbove projection base parent s t p) :
+    KindsKept (storeView projection base parent s) (storeView projection base parent t) q := by
+  intro r i tail_ eq
   have way := lands
+  unfold kindAt
   cases projection with
   | none =>
     obtain ⟨a, rfl, _⟩ := lands
@@ -123,9 +118,7 @@ theorem landed_heads (lands : LandsFrom projection base parent p q)
   | some c =>
     obtain ⟨b, es, ks, j, e, rest, rfl, he, step, _⟩ := lands
     cases r with
-    | nil =>
-      change some (some 0, (projectRange t es).partCount) = some (some 0, (projectRange s es).partCount)
-      rw [projectRange_count, projectRange_count]
+    | nil => rfl
     | cons k r =>
       obtain ⟨eqk, _⟩ := List.cons.inj (step.symm.trans eq)
       subst eqk
@@ -134,54 +127,39 @@ theorem landed_heads (lands : LandsFrom projection base parent p q)
       rw [landed_content at_ t, landed_content at_ s]
       exact same q way (j :: r) i tail_ eq _ at_
 
+/-- A place that holds a value shows that its root does. -/
+theorem view_of_there (lands : LandsFrom projection base parent p q) (there : (ownedAt t p).isSome = true) :
+    (storeView projection base parent t).isSome = true := by
+  rw [← landed_content lands t] at there
+  cases view : storeView projection base parent t with
+  | none => rw [view] at there; cases there
+  | some _ => rfl
+
 variable {locs : List HeaderLoc} {root : String} {ty refTy : Option σ.Ty} {cs : List (Option Owned)}
 
-/-- The names pass to a store that keeps the heads above each place, whatever
+/-- The names pass to a store that keeps the kinds above each place, whatever
 is at the places themselves. -/
 theorem NamesHeld.kept_above (n : NamesHeld σ locs root projection base parent ty refTy g cs)
-    (old : storeView projection base parent s ∈ cs) (whole : (storeView projection base parent t).isSome = true)
+    (old : storeView projection base parent s ∈ cs)
+    (whole : ∀ p ∈ heldPlaces g, (storeView projection base parent t).isSome = true)
     (same : ∀ p ∈ heldPlaces g, HeadsAbove projection base parent s t p) :
-    NamesHeld σ locs root projection base parent ty refTy g (storeView projection base parent t :: cs) := by
-  obtain ⟨z, post⟩ := Option.isSome_iff_exists.1 whole
-  intro p hp
-  obtain ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, agree, all⟩ := n p hp
-  have lands : LandsFrom projection base parent p q := versionPath_lands path
-  refine ⟨d, hd, hr, mode, q, T, u, el, path, hty, type,
-    agree.cons old fun r i s' eq => headOf_tag (landed_heads lands (same p hp) eq), fun v hv => ?_⟩
-  rcases List.mem_cons.1 hv with rfl | mem
-  · obtain ⟨w, hw, named⟩ := all _ old
-    refine ⟨z, post, named.of_heads fun r i s' eq => ?_⟩
-    have heads := landed_heads lands (same p hp) eq
-    rw [post, hw] at heads
-    exact heads
-  · exact all _ mem
+    NamesHeld σ locs root projection base parent ty refTy g (storeView projection base parent t :: cs) :=
+  n.add whole fun z hz _ lands r i tail_ eq _ each =>
+    (landed_heads lands (same z hz) r i tail_ eq).trans (each _ old)
 
-/-- The names pass to a written version where the write is not above any of the
-places. It may be at one of them and leave nothing there. -/
-theorem NamesHeld.put_above {old new x : Option Held}
-    (n : NamesHeld σ locs root projection base parent ty refTy g cs) (before : ownedOf old ∈ cs)
-    (wrote : Writes.Written q x old new) (whole : (ownedOf new).isSome = true)
-    (off : ∀ z ∈ heldPlaces g, ∀ u, LandsFrom projection base parent z u → q <+: u → q = u) :
-    NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
-  intro z hz
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n z hz
-  have after : (∃ m, ownedOf new = some m ∧ Named σ d projection.isSome m u T el r) ∧
-      TagsKept (ownedOf old) (ownedOf new) r := by
-    have way : LandsFrom projection base parent z r := versionPath_lands path
-    obtain ⟨w, value, named⟩ := all _ before
-    rcases wrote with ⟨nil, _⟩ | ⟨a, b, _, rfl, rfl, set⟩
-    · subst nil
-      obtain rfl := off z hz r way List.nil_prefix
-      obtain ⟨m, eq⟩ := Option.isSome_iff_exists.1 whole
-      refine ⟨⟨m, eq, named.of_above ?_⟩, ?_⟩ <;>
-        exact fun r i s none_ => absurd none_.symm (by simp)
-    · cases value
-      have shapes := put_shapes set (off z hz r way)
-      exact ⟨⟨b, rfl, named.of_above shapes⟩, shapes.tags named.stands⟩
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons before after.2, fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with rfl | mem
-  · exact after.1
-  · exact all c mem
+/-- The store after a call can replace the former store in the list of
+contents, without inspecting the binding of any intermediate reference. -/
+theorem NamesHeld.kept (n : NamesHeld σ locs root projection base parent ty refTy g cs)
+    (old : storeView projection base parent s ∈ cs)
+    (present : ∀ p ∈ heldPlaces g, (ownedAt t p).isSome = true)
+    (same : ∀ p ∈ heldPlaces g, ∀ d : Place, d.covers p = true → d ≠ p → SameHead s t d) :
+    NamesHeld σ locs root projection base parent ty refTy g (storeView projection base parent t :: cs) := by
+  refine n.kept_above old (fun p hp => ?_) fun p hp q lands r i tail_ eq d at_ => ?_
+  · obtain ⟨_, _, _, _, _, _, _, _, _, path, _⟩ := n p hp
+    exact view_of_there (versionPath_lands path) (present p hp)
+  · subst eq
+    obtain ⟨over, strict⟩ := lands_below at_ lands
+    exact same p hp d over fun e => List.cons_ne_nil _ _ (strict e)
 
 /-! ## What lies above the elements of a run -/
 

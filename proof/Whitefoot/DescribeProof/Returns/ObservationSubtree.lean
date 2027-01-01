@@ -26,9 +26,9 @@ private theorem parent_equal (same : SameParent s t z)
     (children : ∀ i, ownedAt s (z.below [i]) = ownedAt t (z.below [i])) :
     ownedAt s z = ownedAt t z := by
   have parts : ∃ a b, ownedAt s z = some a ∧ ownedAt t z = some b ∧ SameParts a b ∧ a.heap? = b.heap? := by
-    rcases same with ⟨hp, tag, ps, qs, left, right, len⟩ | ⟨m, n, left, right, _⟩
+    rcases same with ⟨hp, tag, ps, qs, left, right, len⟩ | ⟨m, n, left, right, rule⟩
     · exact ⟨_, _, left, right, .agg hp hp tag ps qs len, rfl⟩
-    · exact ⟨_, _, left, right, .keyed m n, rfl⟩
+    · exact ⟨_, _, left, right, .keyed m n rule.symm, rfl⟩
   obtain ⟨a, b, left, right, alike, heap⟩ := parts
   rw [left, right]
   exact congrArg some (alike.ext heap fun i => by rw [← owned_below left, ← owned_below right, children])

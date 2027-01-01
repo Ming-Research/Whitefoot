@@ -5,15 +5,15 @@ public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.Fits
 public import Whitefoot.DescribeProof.SavedPlaces.Captures
 public import Whitefoot.DescribeProof.HeldReferences.Settle
-public import Whitefoot.DescribeProof.SavedPlaces.SlotsPresent
-public import Whitefoot.StateProof.Header.KeptPlaces
+public import Whitefoot.StateProof.Header.HeadsAbove
 
 /-!
-# Reading a slot below a saved place [REF-4]
+# The version and the store above a saved place [REF-4]
 
 The store uses physical addresses. A projected parameter starts instead
-with an index into its entry capture. Relate the two before asking for
-space at a slot, so only the formal's version can need a separate bound.
+with an index into its entry capture. Above a place formed in the store the
+two contents have values of the same kinds (`tagsAlike`), so the steps read
+in one of them name the place in the other.
 -/
 
 @[expose] public section
@@ -52,36 +52,16 @@ theorem stands_of_present {o : Option Owned} {path : Path}
         | some y => exact get?_lt ps i y get
       | _ => cases present
 
-/-- Capture checks supply the occupied slots of the store. They do
-not read a parameter's older version. -/
-theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
-    {s : Store} {mode : RangeMode}
-    (typed : captureTyped σ target (some mode) s base.toPlace (.range base es ks) = true)
-    (clear : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-      ∀ w, ownedAt s base.toPlace = some w → w.unmapped (σ.toRelSetting.slotPath ty k) = true) :
-    ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-      Stands (ownedAt s base.toPlace) (σ.toRelSetting.slotPath ty k) := by
-  intro k mem
-  refine stands_of_present (clear k mem) ?_
-  simp only [captureTyped, Bool.and_eq_true] at typed
-  obtain ⟨_, _, slots⟩ := (Option.any_eq_true _ _).1 typed.2
-  have held := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 slots _ mem)).2
-  obtain ⟨y, value, _⟩ := (Option.any_eq_true _ _).1 held
-  rw [← ownedAt_suffix]
-  exact Option.isSome_iff_exists.2 ⟨y, value⟩
-
 /-- What the check of the tags says of a path in the two contents of a root. -/
-theorem tags_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S.rootVer root = some ev) {g : Held}
+theorem kinds_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S.rootVer root = some ev) {g : Held}
     (alike : tagsAlike σ S v a root (some g) = true) {p : Place} (mem : p ∈ heldPlaces g) {q : Path}
     (lands : LandsFrom (S.projectionOf root) (v.place root)
       ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p q) :
-    TagsAgree [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a root)] q := by
+    KindsKept (ownedOf (rootContent S a root)) (contentValue (evalAll σ v S) ev) q := by
   cases formal : S.formal? root with
   | none =>
-    refine .same (c := ownedOf (rootContent S a root)) (fun d hd => ?_) q
-    rcases List.mem_cons.1 hd with eq | hd
-    · exact eq.trans (ordinary_content cover ver formal)
-    · exact List.mem_singleton.1 hd
+    rw [ordinary_content cover ver formal]
+    exact .refl _ _
   | some d =>
     unfold tagsAlike at alike
     dsimp only at alike
@@ -90,43 +70,18 @@ theorem tags_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S
     have one := List.all_eq_true.1 alike p (List.mem_flatMap.2 ⟨g, List.mem_cons_self, mem⟩)
     have path := path_of_lands (src := ⟨root, "", S.projectionOf root, []⟩) (capture_apart laws cover ver) lands
     rw [path, Option.all_some] at one
-    have same : TagsKept (ownedOf (rootContent S a root)) (contentValue (evalAll σ v S) ev) q := by
-      intro r i s eq
-      have at_ := List.all_eq_true.1 one r.length (List.mem_range.2 (by rw [eq]; simp))
-      rw [eq, List.take_left] at at_
-      exact beq_iff_eq.1 at_
-    exact (TagsAgree.same (c := ownedOf (rootContent S a root)) (fun d hd => List.mem_singleton.1 hd) q).cons
-      List.mem_cons_self same
+    intro r i s eq
+    have at_ := List.all_eq_true.1 one r.length (List.mem_range.2 (by rw [eq]; simp))
+    rw [eq, List.take_left] at at_
+    exact of_decide_eq_true at_
 
-theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (caps : Captured S v a)
-    {base : RunBase} {es : List Place} {ty : σ.Ty}
-    (physical : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-      Stands (ownedAt a.store base.toPlace) (σ.toRelSetting.slotPath ty k))
-    (older : ∀ d, S.formal? root = some d → ∀ x, S.rootVer root = some x → ∀ q,
-      LandsFrom (S.projectionOf root) (v.place root)
-        ((S.projectionOf root).bind (contentIn (evalAll σ v S))) base.toPlace q →
-      ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-      ∀ y, contentValue (evalAll σ v S) x = some y →
-        Stands (y.at? q) (σ.toRelSetting.slotPath ty k))
-    (tags : ∀ x, S.rootVer root = some x → ∀ q,
-      LandsFrom (S.projectionOf root) (v.place root)
-        ((S.projectionOf root).bind (contentIn (evalAll σ v S))) base.toPlace q →
-      ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-        TagsAgree [contentValue (evalAll σ v S) x, ownedOf (rootContent S a root)]
-          (q ++ σ.toRelSetting.slotPath ty k)) :
-    SlotsPresent S v a root base es ty := by
-  intro x ver q lands k mem
-  refine ⟨tags x ver q lands k mem, fun y hy => ?_⟩
-  have store : some y = ownedOf (rootContent S a root) → Stands (y.at? q) (σ.toRelSetting.slotPath ty k) := by
-    intro same
-    have h := landed_content lands a.store
-    rw [← root_storeView cover caps ver, ← same, Option.bind_some] at h
-    rw [h]
-    exact physical k mem
-  rcases List.mem_cons.1 hy with now | actual
-  · cases formal : S.formal? root with
-    | none => exact store (now.trans (ordinary_content cover ver formal))
-    | some d => exact older d formal x ver q lands k mem y now.symm
-  · exact store (List.mem_singleton.1 actual)
+/-- The version and the store have a value of the same kinds above a place the check names. -/
+theorem agree_of {store version : Option Owned} {q : Path} (stored : store.isSome = true) (whole : version.isSome = true)
+    (same : KindsKept store version q) : ∀ c ∈ [version, store], c.isSome = true ∧ KindsKept store c q := by
+  intro c hc
+  rcases List.mem_cons.1 hc with rfl | hc
+  · exact ⟨whole, same⟩
+  · rw [List.mem_singleton.1 hc]
+    exact ⟨stored, .refl _ _⟩
 
 end Kernel.DescribeProof.SavedPlaces

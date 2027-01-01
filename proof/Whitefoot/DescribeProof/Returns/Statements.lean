@@ -518,8 +518,8 @@ def AtTransferReturns (S : ∀ {R : Reader} {src : SourceProgram} {env : Env} {s
 
 def SuppliedCallsKept : Prop := AtBodyReturns BodyReturn.SuppliedKept
 
-/-- `argumentPlaces_of` (`ArgumentPlaces.lean`) proves it of a program with
-`Reader.NoEntrySelections`, given the active table comparison. -/
+/-- `argumentPlaces_of` (`ArgumentPlaces.lean`) proves it given the
+active table comparison. -/
 def ArgumentPlacesNamed : Prop := AtBodyReturns BodyReturn.ArgumentsWithin
 
 def WrittenPartsResolve : Prop :=

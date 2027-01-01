@@ -9,8 +9,8 @@ public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 
 The parent has a name for each place it holds, and the walk to the part starts at one
 of them. `part_facts` says of each kind of the parent's target which place the new
-target gives, of which type, and that the walk below the parent's place is the same in
-the version as in the store. No binding of the parent is needed after that.
+target gives, and of which type. The walk is the store's; the version has values of the
+same kinds above the part (`tagsAlike`). No binding of the parent is needed after that.
 -/
 
 @[expose] public section
@@ -19,21 +19,11 @@ the version as in the store. No binding of the parent is needed after that.
 namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
-open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ClauseReads ReferencesSelect
+open StateProof.HeaderPlaces StateProof.NamedPlaces StateProof.SavedInput HeldReferences ClauseReads ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a : ArrivalAt σ}
 
-/-- What a version of the root has on the way from a place held by `g` to `p`, for a
-path whose walk in the store ends there. -/
-def SameWalk (S : State σ) (v : SValuation) (root : String) (p : Place) (path : SPath) (g : Held) (ty : σ.Ty) : Prop :=
-  ∀ way rest el, path = way ++ rest → StartsAt g way → pathTy σ ty way = some el →
-    ∀ (p0 : Place) (q r : Path) (e : σ.Ty) (o : Option Owned) (y : Owned) ev, S.rootVer root = some ev →
-      contentValue (evalAll σ v S) ev = some y →
-      LandsFrom (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p0 q →
-      p = p0.below r → (r, e) ∈ wildParts σ false o el rest →
-      (r, e) ∈ wildParts σ false (y.at? q) el rest ∧ Stands (y.at? q) r
-
-theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) {name ref : String}
+theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) {name ref : String}
     {path : SPath} {ty tr ty0 : σ.Ty} {tg t : RefTarget} {g g' : Held} {p : Place} (isRef : S.readsVal ref = true)
     (mem : tg ∈ S.targetsOf S.nodes.length ref)
     (formed : ((S.partTarget (S.canon ref) path tg).any fun part => S.placeFormed part ty) = true)
@@ -42,8 +32,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
     (refers : σ.referent tr = some ty0) {A : Place → σ.Ty → Prop} (settled : HeldReferences.Settled σ S v a.store A tg g ty0)
     (through : throughPlace σ S v a.store ref tg path = some p)
     (given : t.given σ v (evalAll σ v S) S.tyOf name = some g') :
-    (∃ ks, g' = .ref p ks) ∧ (∃ s, σ.referent ty = some s ∧ pathTy σ ty0 (path.canonical S.canon) = some s) ∧
-      SameWalk S v tg.root p (path.canonical S.canon) g ty0 := by
+    (∃ ks, g' = .ref p ks) ∧ ∃ s, σ.referent ty = some s ∧ pathTy σ ty0 (path.canonical S.canon) = some s := by
   have canon : S.canon (S.canon ref) = S.canon ref := canon_of_has wf (has_of_isVal isRef)
   have source : (S.tyOf (S.canon ref)).bind σ.referent = some ty0 := by rw [typed0, Option.bind_some, refers]
   have at_ := Writes.throughPlace_at through
@@ -85,7 +74,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
       · rw [cap] at elem
         cases elem
     refine ⟨given_place (t := { tg with ver := ver, path := tg.path ++ path.canonical S.canon, capture := .plain })
-      wf rfl own hr at_ given, ?_, ?_⟩
+      wf rfl own hr at_ given, ?_⟩
     · have ok : S.referencePath tg.root (tg.path ++ path) ty = true := by
         unfold State.placeFormed at placed
         dsimp only at placed
@@ -96,27 +85,6 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
       obtain rfl := laws.same_ty _ _ same
       rw [RootTypes.pathTy_append, base] at hs
       exact ⟨_, hreferent, by rw [pathTy_canonical]; exact hs⟩
-    · intro w1 rest el cut starts typedWay p0 q r e o y ev hev value lands eq other
-      obtain rfl := Option.some.inj (hr.symm.trans hev)
-      obtain rfl : w1 = [] := starts
-      have kind : ty0 = el := Option.some.inj typedWay
-      rw [← kind] at other ⊢
-      have cut : path.canonical S.canon = rest := cut
-      rw [cut] at at_
-      by_cases empty : rest = []
-      · rw [empty] at other ⊢
-        exact walk_end other
-      cases proj : S.projectionOf tg.root with
-      | none => exact root_walk proj at_ empty hty base hr value lands eq other
-      | some c =>
-        obtain ⟨canonC, typeC⟩ := capture_type laws wf cover proj hr
-        unfold placeAtPath at at_
-        simp only [hp, hr, proj] at at_
-        obtain ⟨⟨_, q1⟩, addr, same⟩ := Option.map_eq_some_iff.1 at_
-        cases same
-        rw [proj] at hparent
-        exact address_walk laws cover addr (by rw [canonC]; exact hparent) (by rw [canonC, typeC]; exact hty) base
-          (selected_starts sel) hr value lands eq other
   | element par below =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
@@ -151,7 +119,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
         obtain ⟨rfl, rfl⟩ := Capture.element.inj elem
         exact ⟨sourceTy, g1, hrt, held, sameTy_some laws typed1, sel⟩
     refine ⟨given_part (t := { tg with ver := ver, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
-      canonPar addr given, ?_, ?_⟩
+      canonPar addr given, ?_⟩
     · unfold State.placeFormed at placed
       dsimp only at placed
       rw [Bool.and_eq_true] at placed
@@ -161,15 +129,6 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
       obtain rfl := laws.same_ty _ _ same
       rw [RootTypes.pathTy_append, base] at full
       exact ⟨_, hreferent, by rw [pathTy_canonical]; exact full⟩
-    · intro w1 rest el cut starts typedWay p0 q r e o y ev hev value lands eq other
-      obtain rfl := Option.some.inj (hr.symm.trans hev)
-      obtain rfl : w1 = [] := starts
-      have kind : ty0 = el := Option.some.inj typedWay
-      rw [← kind] at other ⊢
-      have cut : path.canonical S.canon = rest := cut
-      rw [cut] at addr
-      exact address_walk laws cover addr (by rw [canonPar]; exact held) (by rw [canonPar]; exact hrt) base
-        (selected_starts sel) hr value lands eq other
   | _ =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
@@ -184,7 +143,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
     refine ⟨given_part (t := { tg with
           ver := ver, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root,
           entriesLength := _ })
-        rfl rfl hr canon addr given, ?_, ?_⟩
+        rfl rfl hr canon addr given, ?_⟩
     · unfold State.placeFormed at placed
       dsimp only at placed
       rw [Bool.and_eq_true] at placed
@@ -193,13 +152,6 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
       obtain ⟨s', hreferent, same⟩ := (Option.any_eq_true _ _).1 one
       obtain rfl := laws.same_ty _ _ same
       exact ⟨_, hreferent, by rw [pathTy_canonical]; exact full⟩
-    · intro w1 rest el cut starts typedWay p0 q r e o y ev hev value lands eq other
-      rw [cut] at addr
-      refine address_walk laws cover addr (by rw [canon]; exact content) (by rw [canon]; exact source) typedWay ?_ hev
-        value lands eq other
-      rintro rfl _ _ _ rfl
-      obtain ⟨_, none_⟩ := starts
-      cases none_
 
 /-- A name formed over the contents before a quiet act is one after it: the act adds
 nodes and changes no content. -/
@@ -395,20 +347,13 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     · exact was.typed.2 _ mem g tr ty0 content typed0 refers known'
   have formedOne := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each _ memT)).2
   have facts : (∃ ks, g' = .ref p ks) ∧
-      (∃ s, σ.referent ty = some s ∧ pathTy σ ty0 (path.canonical S.canon) = some s) ∧
-      SameWalk S v u.root p (path.canonical S.canon) g ty0 := by
+      ∃ s, σ.referent ty = some s ∧ pathTy σ ty0 (path.canonical S.canon) = some s := by
     rcases origin with through | ⟨rfl, ne, nil, zs, _, _, val, type, ref⟩
-    · exact part_facts laws wf cover isRef memT formedOne isPart content typed0 refers settled through given
+    · exact part_facts laws wf isRef memT formedOne isPart content typed0 refers settled through given
     obtain rfl := Option.some.inj (content.symm.trans val)
     have h := alias_facts laws formedOne isPart content typed0 refers settled ne nil given
-    refine ⟨h.1, ⟨_, h.2, rfl⟩, ?_⟩
-    intro way rest el cut _ _ p0 q r e o y ev _ _ _ _ other
-    obtain ⟨_, rfl⟩ := List.append_eq_nil_iff.mp cut.symm
-    simp only [wildParts, List.mem_singleton, Prod.mk.injEq] at other
-    rw [other.1]
-    rw [other.2]
-    exact ⟨List.mem_cons_self, stands_nil _⟩
-  obtain ⟨⟨ks, rfl⟩, ⟨s, refersNew, typeNew⟩, walks⟩ := facts
+    exact ⟨h.1, _, h.2, rfl⟩
+  obtain ⟨⟨ks, rfl⟩, s, refersNew, typeNew⟩ := facts
   obtain ⟨p0, mem0, way, rest, r, el, e, eq, cut, starts, heldTy, typedWay, typedAll, along, stands⟩ :=
     store_part laws selected there
   obtain rfl : s = e := Option.some.inj (typeNew.symm.trans typedAll)
@@ -438,20 +383,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   rw [root, eq]
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) ver ?_
   refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) (number := t.entriesLength) ?_ names mem0 ?_
-    (capture_apart laws cover ver) ?_ ?_ fun q1 lands => by
-      rcases origin with through | ⟨rfl, _, _, _, _, _, val, _⟩
-      · obtain ⟨_, _, _, _, _, sel0, place, _, tagged, _⟩ := taken
-        obtain rfl := List.singleton_inj.mp (sel0.symm.trans (by rw [targetsOf_canon _ canon] at one; exact one))
-        unfold throughReadPlace at place
-        rw [through] at place
-        cases place
-        exact tags_alike laws cover ver (tagged through) List.mem_cons_self (by rw [eq]; exact lands.append r)
-      obtain rfl := Option.some.inj (content.symm.trans val)
-      obtain rfl : p0 = p := List.mem_singleton.mp mem0
-      obtain ⟨_, _, _, _, q2, _, _, _, path2, _, _, tags, _⟩ := names p0 mem0
-      rw [← lands_path (capture_apart laws cover ver) (versionPath_lands path2)
-        (show LandsFrom _ _ _ p0 (q1 ++ r) from by rw [eq]; exact lands.append r)]
-      exact tags
+    (capture_apart laws cover ver) ?_ ?_
   · intro d hd eq
     have hd : d ∈ (S.perform (.refPart name ref path ty)).locationsOf u (S.canon ref) := by
       rw [Locations.locations_in u wf wt q.adds.nodes hasC]
@@ -469,24 +401,34 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
       exact cut
   · rw [tyOf_of_mem (wf_parts wt).1 mem]
     exact refersNew
-  · intro q1 el1 lands old y hy
+  · intro q1 el1 lands old
     have kind : el1 = el := by
       refine Option.some.inj (old.symm.trans (Eq.trans ?_ heldTy))
       cases g <;> simp [placeType, heldType, typed0, refers]
-    rw [kind]
-    have flag : ((S.projectionOf u.root).isSome && q1.isEmpty) = false := by
-      cases proj : S.projectionOf u.root with
-      | none => rfl
-      | some _ =>
-        rw [proj] at lands
-        obtain ⟨_, _, _, _, _, _, _, _, rfl, _⟩ := lands
-        rfl
-    rw [flag]
-    rcases List.mem_cons.1 hy with now | actual
-    · exact walks way rest el cut starts typedWay p0 q1 r s _ y ev ver now.symm lands eq along
-    · have view := landed_content lands a.store
-      rw [← root_storeView cover was.captured ver, ← List.mem_singleton.1 actual, Option.bind_some] at view
+    have view : (ownedOf (rootContent S a u.root)).bind (·.at? q1) = ownedAt a.store p0 := by
+      rw [root_storeView cover was.captured ver]
+      exact landed_content lands a.store
+    refine ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, ?_, fun ne => ⟨?_, ?_⟩⟩
+    · rw [lands_ordinary lands, view, kind]
+      exact wildParts_tags rest false _ el (r, s) along
+    · refine PartsAbove.join (parents_of_some (by rw [view]; exact present_of_there there p0 mem0)) ?_
       rw [view]
-      exact ⟨along, stands⟩
+      exact stands.parents
+    · have same : KindsKept (ownedOf (rootContent S a u.root)) (contentValue (evalAll σ v S) ev) (q1 ++ r) := by
+        rcases origin with through | ⟨rfl, _, _, _, _, _, _, _⟩
+        · obtain ⟨_, _, _, _, _, sel0, place, _, tagged, _⟩ := taken
+          obtain rfl := List.singleton_inj.mp (sel0.symm.trans (by rw [targetsOf_canon _ canon] at one; exact one))
+          unfold throughReadPlace at place
+          rw [through] at place
+          cases place
+          exact kinds_alike laws cover ver (tagged through) List.mem_cons_self (by rw [eq]; exact lands.append r)
+        · obtain ⟨_, rfl⟩ := List.append_eq_nil_iff.mp cut.symm
+          simp only [wildParts, List.mem_singleton, Prod.mk.injEq] at along
+          exact absurd along.1 ne
+      intro c hc
+      rcases List.mem_cons.1 hc with rfl | hc
+      · exact same
+      · rw [List.mem_singleton.1 hc]
+        exact .refl _ _
 
 end Kernel.DescribeProof.SavedPlaces

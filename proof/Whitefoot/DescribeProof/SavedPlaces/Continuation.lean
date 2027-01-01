@@ -86,10 +86,10 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
     have kept := numbers_survive (.of_ways ways) trace ended into at_ taken returned hv cv binding al written startAt.2
     have above : ReturnedHeads (S.applyAll pre) v a1 a2 := by
-      intro r x z g root formal own place before still content
+      intro r x z g root formal own place before still content y hy d over ne
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
-      exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post S into at_ taken params result view
-        returned v hv cv r x g root place ((ordinary_held cv root formal place).1.trans content) before still content).2.2
+      exact .of_call ((ways.returns s act p q a a1 a2 inputs args trace ended pre info post S into at_ taken params result view
+        returned v hv cv r x g root place ((ordinary_held cv root formal place).1.trans content) before still content).2.2 y hy d over ne)
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
       typed_call laws grown call keeps (WithNumbers.survives_typed kept cv al callBack.1.2.1 valid trivial), ?_⟩

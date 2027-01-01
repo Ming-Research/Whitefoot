@@ -53,8 +53,8 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
       LandsFrom (S.projectionOf root) (w.place root) ((S.projectionOf root).bind (contentIn (evalAll σ w S))) z q →
       (ownedOf (rootContent S b root)).bind (·.at? q) = some wk →
       leadsBelow σ S w b root z ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') = true →
-      ∀ p ∈ heldPlaces g, ∀ s, RangeSource.versionPath ⟨root, "", S.projectionOf root, []⟩ (w.place root)
-        ((S.projectionOf root).bind (contentIn (evalAll σ w S))) p = some (q ++ s) →
+      ∀ p ∈ heldPlaces g, ∀ s, LandsFrom (S.projectionOf root) (w.place root)
+        ((S.projectionOf root).bind (contentIn (evalAll σ w S))) p (q ++ s) →
           LeadsOn ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') s)
     (n : NamesHeld σ locs root (S.projectionOf root) (w.place root)
       ((S.projectionOf root).bind (contentIn (evalAll σ w S))) (S.tyOf ev) refTy g
@@ -184,7 +184,6 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     unfold RefTarget.selected SValuation.holds
     rw [took]
   have cw : CoversUnder σ S a w := FollowsProof.coversUnder_same memo took place cover
-  have apart := capture_apart laws cw hroot
   have underW : SourceUnder S w t.root h g := by
     unfold SourceUnder
     rw [memo, place]
@@ -192,8 +191,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
   rw [← memo] at content names namesY
   rw [← place] at names namesY
   rw [Writes.contentValue_eq, root_storeView cw (captured_rooted cw rooted) hroot] at names namesY
-  have own := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there)
-    fun c hc d over ne => (heads c hc d over ne).tag
+  have own := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there) heads
   have all : NamesHeld σ (S.locationsOf t y) t.root (S.projectionOf t.root) (w.place t.root)
       ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) (S.tyOf ev) (S.tyOf y) h
       (storeView (S.projectionOf t.root) (w.place t.root)
@@ -203,9 +201,8 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
             ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) a.store]) := by
     intro q hq
     obtain ⟨c, hc⟩ := some_ q hq
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, each⟩ := own c hc
-    obtain ⟨u, whole, _⟩ := each _ List.mem_cons_self
-    exact namesY.kept_above (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [whole]; rfl)
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, each⟩ := own c hc
+    exact namesY.kept_above (List.mem_cons_of_mem _ List.mem_cons_self) (fun _ _ => (each _ List.mem_cons_self).1)
       (Under.heads underW hc (heads c hc)) q hq
   have two : ∀ d ∈ [ownedOf (rootContent S b t.root), contentValue (evalAll σ w S) ev],
       d ∈ (storeView (S.projectionOf t.root) (w.place t.root)
@@ -219,21 +216,20 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
       exact List.mem_cons_self
     · rw [List.mem_singleton.1 hd, Writes.contentValue_eq]
       exact List.mem_cons_of_mem _ List.mem_cons_self
-  have own := own.weaken (fun _ h => h) two
   have leads : ∀ z q wk w',
       LandsFrom (S.projectionOf t.root) (w.place t.root)
         ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) z q →
       (ownedOf (rootContent S b t.root)).bind (·.at? q) = some wk →
       leadsBelow σ S w b t.root z ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') = true →
-      ∀ p ∈ heldPlaces h, ∀ s, RangeSource.versionPath ⟨t.root, "", S.projectionOf t.root, []⟩ (w.place t.root)
-        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) p = some (q ++ s) →
+      ∀ p ∈ heldPlaces h, ∀ s, LandsFrom (S.projectionOf t.root) (w.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) p (q ++ s) →
           LeadsOn ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') s := by
     intro z q wk w' lands stored below e he s path
     obtain ⟨c, hc⟩ := some_ e he
     rw [← stored]
-    refine Under.leads underW apart hc own (List.mem_cons_of_mem _ List.mem_cons_self) List.mem_cons_self lands ?_ he path
+    refine Under.leads underW hc lands ?_ he path
     intro s' pathC
-    have eq : c = ⟨z.root, z.path ++ s'⟩ := lands_unique (versionPath_lands pathC) (lands.append s')
+    have eq : c = ⟨z.root, z.path ++ s'⟩ := lands_unique pathC (lands.append s')
     rw [stored]
     exact Kernel.StateProof.NamedPlaces.leads_on below mem known at_ still listed sel content (eq ▸ hc)
   obtain ⟨z, now, type, held⟩ :=

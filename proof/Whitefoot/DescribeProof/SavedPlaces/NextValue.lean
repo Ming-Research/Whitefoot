@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
+public import Whitefoot.DescribeProof.SavedPlaces.EnteringVersion
 public import Whitefoot.DescribeProof.SavedPlaces.StoreView
 
 /-! # The version computed for an owned root on a back edge [STATE-5] -/
