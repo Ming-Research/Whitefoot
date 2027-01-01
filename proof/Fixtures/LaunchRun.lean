@@ -1740,6 +1740,14 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.R
     SymCode.Ordered c :=
   SiteSteps.liveOrder accepts read sites listed
 
+/-- Even a back edge witnesses a reachable initial entrance. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) {q : SPos}
+    (loop : entryLoop fn.body e.dst.pos e.dst.phase = some q) :
+    ∃ first ∈ liveEdges prm sp src fn, entersOwn first q = true ∧
+      DescribeProof.Formed.headerOf first.passed = some q :=
+  SiteSteps.liveOwn prm sp src fn live loop
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
