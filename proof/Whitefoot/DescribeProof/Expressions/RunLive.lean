@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Forms.ReferencesHome
 public import Whitefoot.DescribeProof.HeldReferences.Entry
 public import Whitefoot.DescribeProof.HeldReferences.Header
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenOperands
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.StateProof.Header.Iterations
 
@@ -56,16 +57,56 @@ def StrictBindings (S : State σ) (v : SValuation) : Prop :=
     S.placesKnown ver = true →
     ∀ g, contentIn (evalAll σ v S) ver = some g → StrictRun g
 
+/-- Track the canonical source of a whole binding update until the
+declaration or assignment consumes it. -/
+def StrictName (S : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ t ty, S.tyOf x = some t → σ.referent t = some ty → S.placesKnown x = true →
+    ∀ g, contentIn (evalAll σ v S) x = some g → StrictRun g
+
+theorem StrictName.move {T : State σ} {v w : SValuation} {x : String}
+    (was : StrictName S v x) (wf : WF S) (wt : WF T)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w)
+    (has : S.has x = true) : StrictName T w x := by
+  intro t ty typed ref known g content
+  rw [tyOf_cases wf.wellFormed wt.wellFormed sub (.inl has)] at typed
+  rw [known_in wf.wellFormed wt.wellFormed sub has] at known
+  rw [content_kept wf.wellFormed wt.wellFormed sub keeps has] at content
+  exact was t ty typed ref known g content
+
+/-- A new version with known targets copies the value of the operand
+that this edge prepared. Conditional writes have no known targets. -/
+theorem StrictBindings.after {T : State σ} {v w : SValuation} {act : Act σ} {made : List String}
+    (was : StrictBindings S v) (wf : WF S) (wt : WF T)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w)
+    (temps : ∀ x ∈ made, StrictName S v x) (kept : ActKept S made act)
+    (change : ∀ r x, (r, x) ∈ T.roots → ReferentVersions.BindingChange S T act r x) :
+    StrictBindings T w := by
+  intro r x t ty mem typed ref known g content
+  rcases change r x mem with before | ⟨n, node, nothing⟩ | ⟨y, tp, binds, ht, node⟩
+  · have old : StrictName S v x := fun t ty => was r x t ty before
+    exact old.move wf wt sub keeps (has_of_isVer (wf_rootVer wf.wellFormed _ before))
+      t ty typed ref known g content
+  · obtain ⟨among, named⟩ := node?_mem node
+    exact absurd known (by rw [← named, unknown_of_kind wt.wellFormed among nothing]; decide)
+  · have eq : tp = t := Option.some.inj ((Extend.tyOf_of_node? node).symm.trans typed)
+    subst t
+    have temp := temps _ (kept.binds y binds (by rw [ht, Option.bind_some, ref]; rfl))
+    have among := (node?_mem node).1
+    have same : contentIn (evalAll σ w T) x = contentIn (evalAll σ w T) (S.canon y) :=
+      node_content wt.wellFormed w among
+    rw [(passes_on wt.wellFormed among (.inr (.inl rfl))).2] at known
+    have type : T.tyOf (S.canon y) = some tp := by
+      rw [tyOf_cases wf.wellFormed wt.wellFormed sub (.inl (has_of_tyOf ht)), ht]
+    exact temp.move wf wt sub keeps (has_of_tyOf ht) tp ty type ref known g (same.symm.trans content)
+
 theorem StrictBindings.quiet {T : State σ} {v w : SValuation}
     (was : StrictBindings S v) (wf : WF S) (wt : WF T)
     (q : Quiet S T) (keeps : KeepsInputs S v w) : StrictBindings T w := by
   intro r ver t ty mem typed ref known g content
   rw [q.roots] at mem
-  have has := has_of_isVer (wf_rootVer wf.wellFormed _ mem)
-  rw [tyOf_cases wf.wellFormed wt.wellFormed q.adds.nodes (.inl has)] at typed
-  rw [known_in wf.wellFormed wt.wellFormed q.adds.nodes has] at known
-  rw [content_kept wf.wellFormed wt.wellFormed q.adds.nodes keeps has] at content
-  exact was r ver t ty mem typed ref known g content
+  have old : StrictName S v ver := fun t ty => was r ver t ty mem
+  exact old.move wf wt q.adds.nodes keeps (has_of_isVer (wf_rootVer wf.wellFormed _ mem))
+    t ty typed ref known g content
 
 theorem StrictBindings.at_entry (laws : StateLaws σ) {sig : EntrySig σ} {v : SValuation}
     (arrival : EntryArrival σ sig a) (led : ArgumentsLed σ sig a)
@@ -276,7 +317,8 @@ theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : Ru
     refine StrictRun.interval laws took value ?_
     intro x parent g got
     rw [evalAll_supply v S batch fresh] at got
-    refine prior x parent v hv cv (PassedLive.parent_valid (Option.mem_toList.mpr parent) fresh took) g got ?_
+    refine prior x parent v hv cv (PassedLive.parent_valid ?_ fresh took) g got ?_
+    · exact Option.mem_toList.mpr parent
     have ok := (RootTypes.formed_cons formed).1
     rw [parent] at ok took
     exact interval_parent_type laws ok took

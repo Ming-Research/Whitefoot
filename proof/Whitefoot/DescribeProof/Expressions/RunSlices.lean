@@ -1437,6 +1437,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms RunForm.live_input
 #print axioms StrictBindings.at_entry
 #print axioms StrictBindings.held
+#print axioms StrictBindings.after
 #print axioms StrictBindings.atHeader
 #print axioms StrictBindings.atJoin
 #print axioms StrictRun.argument
