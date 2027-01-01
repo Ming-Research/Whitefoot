@@ -1,0 +1,14 @@
+struct Holder1 {
+  inner: Array<u8, 1>;
+}
+
+fn fill(value: &Holder1, out: &Array<u8, 1>) -> result: unit reads(value), writes(out) contract {
+  ensures forall filled(k in 0_u64..out^.len): out^[k] == value^.inner[k];
+} {
+  set out^[0_u64] = value^.inner[0_u64];
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}

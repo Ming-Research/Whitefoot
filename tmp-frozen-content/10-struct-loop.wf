@@ -1,3 +1,7 @@
+struct Byte {
+  inner: u8;
+}
+
 fn require_byte(value: u8) -> result: u8 pure contract {
   requires value >= 1_u8;
 } {
@@ -5,7 +9,7 @@ fn require_byte(value: u8) -> result: u8 pure contract {
 }
 
 fn looped(v: u8) -> result: u8 pure {
-  let k = frozen_new::<u8>(value: v);
+  let k = Byte(inner: v);
   let out = 1_u8;
   if k.inner >= 1_u8 {
     for (i in 0_u64..4_u64) {
@@ -13,4 +17,8 @@ fn looped(v: u8) -> result: u8 pure {
     }
   }
   return out;
+}
+
+fn main() -> result: unit pure {
+  return unit;
 }

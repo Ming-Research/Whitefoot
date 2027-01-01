@@ -5,9 +5,13 @@ fn require_byte(value: u8) -> result: u8 pure contract {
 }
 
 fn joined(c: Bool) -> result: u8 pure {
-  let k = frozen_new::<u8>(value: 7_u8);
+  let k = 7_u8;
   if c {
-    set k = frozen_new::<u8>(value: 0_u8);
+    set k = 9_u8;
   }
-  return require_byte(value: k.inner);
+  return require_byte(value: k);
+}
+
+fn main() -> result: unit pure {
+  return unit;
 }

@@ -11,7 +11,11 @@ fn require_byte(value: u8) -> result: u8 pure contract {
 fn joined(c: Bool) -> result: u8 pure {
   let k = Byte(inner: 7_u8);
   if c {
-    set k = Byte(inner: 9_u8);
+    set k = Byte(inner: 0_u8);
   }
   return require_byte(value: k.inner);
+}
+
+fn main() -> result: unit pure {
+  return unit;
 }
