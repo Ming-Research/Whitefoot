@@ -9,7 +9,8 @@ import Whitefoot.SafetyProof.RowDeliveries
 /-! # Contrasts for the order of a borrowed use [EXEC-4, PAR-1]
 
 `ConcurrencyProof/BorrowOrder.lean` proves the comparison. These cases
-withhold one input, or project the events of a take before and after a join.
+withhold one input, compare event projections, and execute the turns of
+a nested release and a member join.
 -/
 
 namespace Kernel.FrozenBorrow.Order
@@ -134,6 +135,105 @@ theorem delayedSelector :
   refine ⟨keptSupport, ?_⟩
   unfold HappensBefore
   decide +kernel
+
+/-! These machine scripts exercise the order of actual steps. They do
+not assert acceptance of the scripts as source programs. Each get
+requires stepAt to produce a successor for the specified strand. -/
+
+namespace Turns
+
+private def throughRef (a : ActId) (next : Row Probe.Pt) : Row Probe.Pt :=
+  .read (Probe.v a "r") fun h => match h with
+    | .ref p _ => .read p fun _ => next
+    | _ => .outside "expected a borrowed value"
+
+private def cleanup : Probe.Script := ⟨[[
+  fun a => throughRef a <|
+    .consume (callerLink "k").place fun h =>
+      .write (Probe.v a "moved") h
+        (.finish (.scopeExit [] [(Probe.v a "moved", Owned.handles)] (0, 1))),
+  fun _ => .finish (.ret []) ]]⟩
+
+private def start : Machine Probe.Pt := Machine.startAt (0, 0) [] (nestedStart inside)
+private def advance (m : Machine Probe.Pt) := stepAt cleanup {} m (.strand [])
+private def moved := (advance start).get (by decide +kernel)
+private def dropped := (advance moved).get (by decide +kernel)
+private def expiredOuter := (advance dropped).get (by decide +kernel)
+private def cleaned := (advance expiredOuter).get (by decide +kernel)
+
+/-- The entry reference leads through both handles. The row reads
+the inner value before moving the outer handle to its release slot. -/
+theorem sameTurn :
+    Checked (nested inside) inherited innerId ∧
+    start.trace.size = 3 ∧ moved.trace[3]? = some (event param) ∧
+    moved.trace[4]? = some (event { kind := .read, place := inside }) ∧
+    moved.trace[5]? = some (take "k") ∧
+    start.heldAt zero (.place (callerLink "k").place) = true ∧
+    start.takes moved (.strand []) zero (.place (callerLink "k").place) = true ∧
+    HappensBefore moved.trace 4 5 := by
+  refine ⟨inheritedBoth, ?_⟩
+  unfold HappensBefore
+  decide +kernel
+
+/-- Moving and then dropping the outer handle leaves the nested slot
+untaken. Only the pending release after the outer lifetime ends takes it. -/
+theorem nestedCleanup :
+    start.takes expiredOuter (.strand []) innerId (.place innerLink.place) = false ∧
+    expiredOuter.heldAt innerId (.place innerLink.place) = true ∧
+    expiredOuter.trace[9]? = some ⟨[], .endOfLife zero false, [], false⟩ ∧
+    expiredOuter.trace.size = 10 ∧
+    cleaned.trace[10]? = some (event { kind := .consume, place := innerLink.place }) ∧
+    expiredOuter.takes cleaned (.strand []) innerId (.place innerLink.place) = true ∧
+    HappensBefore cleaned.trace 4 9 ∧ HappensBefore cleaned.trace 9 10 ∧
+    HappensBefore cleaned.trace 4 10 := by
+  unfold HappensBefore
+  decide +kernel
+
+private def members : Probe.Script := ⟨[
+  [fun a => .read (Probe.v a "r") fun h =>
+     .finish (.overlap [((1, 0), [("r", h)]), ((2, 0), [])] [] (0, 1)),
+   fun _ => .finish (.scopeExit [] [(keyLink.place, Owned.handles)] (0, 2)),
+   fun _ => .finish (.ret [])],
+  [fun a => throughRef a (.finish (.ret []))],
+  [fun _ => .finish (.ret [])]]⟩
+
+private def entry : Machine Probe.Pt := Machine.startAt (0, 0) []
+  { args := [("r", keyed)], caller := [("k", .handle zero), ("keys", .handle innerId)]
+    objects := [⟨.frozen, 1, OwnFixture.u 5, Owned.handles⟩,
+      ⟨.frozen, 1, OwnFixture.u 7, Owned.handles⟩] }
+
+private def runAt (m : Machine Probe.Pt) (s : StrandId) :=
+  stepAt members Probe.overlapAll m (.strand s)
+
+private def launched := (runAt entry []).get (by decide +kernel)
+private def used := (runAt launched [0]).get (by decide +kernel)
+private def ready := (runAt used [1]).get (by decide +kernel)
+private def joined := (runAt ready []).get (by decide +kernel)
+private def queued := (runAt joined []).get (by decide +kernel)
+private def taken := (runAt queued []).get (by decide +kernel)
+
+/-- The reader returns first. The starter cannot join until the
+second member returns, then releases only the selector's handle. -/
+theorem executableJoin :
+    launched.store.get? incoming.place = some keyed ∧
+    used.trace[7]? = some ⟨[0], .access incoming, [0], false⟩ ∧
+    used.trace[8]? = some ⟨[0], .access value, [0], false⟩ ∧
+    (match stepStrand members Probe.overlapAll used [] with
+      | .stop (.waits (.join [1])) => true
+      | _ => false) = true ∧
+    joined.trace[9]? = some ⟨[], .join [0], [], false⟩ ∧
+    joined.trace[10]? = some ⟨[], .join [1], [], false⟩ ∧
+    launched.takes queued (.strand []) innerId (.place keyLink.place) = false ∧
+    queued.heldAt innerId (.place keyLink.place) = true ∧
+    taken.trace[queued.trace.size]? = some eraseKey ∧
+    queued.takes taken (.strand []) innerId (.place keyLink.place) = true ∧
+    launched.takes taken (.strand []) zero (.place (callerLink "k").place) = false ∧
+    HappensBefore taken.trace 8 9 ∧ HappensBefore taken.trace 9 queued.trace.size ∧
+    HappensBefore taken.trace 8 queued.trace.size := by
+  unfold HappensBefore
+  decide +kernel
+
+end Turns
 
 end RowPlaces.Frozen.Review
 
