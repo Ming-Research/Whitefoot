@@ -287,6 +287,84 @@ theorem entryPosition (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (
     rw [stmtAt, List.getElem?_eq_getElem lt]
   exact ⟨_, List.mem_filterMap.mpr ⟨[j], mem_bodyPositions found, by rw [found]; rfl⟩⟩
 
+private theorem entryPart {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (fn : SourceFn) (settled : List (SPt × HeaderInfo))
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) :
+    let rows := (buildFn prm sp src fn settled).table
+    let a := entryChain (σ := σ) (sp.localInvariant fn) fn
+    ∀ x ∈ a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)],
+      x ∈ rows ∧ ∀ d ∈ x.2.deps, d ∈ rows.map (·.1) := by
+  intro rows a
+  let first : SPt := { fn := fn.name, pos := [], tag := "entry" }
+  have part : ∀ x ∈ ((first, Into.entry sig) :: a.1) ++
+      [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)], x ∈ rows := by
+    intro x mem
+    unfold rows
+    rw [buildFn_table prm sp src fn settled entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ mem)))
+  have initial : first ∈ rows.map (·.1) := List.mem_map.mpr
+    ⟨(first, .entry sig), part _ (List.mem_append_left _ List.mem_cons_self), rfl⟩
+  obtain ⟨new, eq, _, _, _, fed⟩ :=
+    passChain_facts (σ := σ) fn (sp.localInvariant fn) first "entry" (entryWith fn).2 (first, []) 0 []
+  have same : a.1 = new := eq
+  have maximal : Maximal (rows.map (·.1)) rows :=
+    fun x mem _ => List.mem_map.mpr ⟨x, mem, rfl⟩
+  obtain ⟨deps, last⟩ := fed _ _ maximal (fun x mem =>
+    part x (List.mem_append_left _ (List.mem_cons_of_mem _ (same ▸ mem)))) initial
+  intro x mem
+  refine ⟨part x (List.mem_cons_of_mem _ mem), ?_⟩
+  rcases List.mem_append.mp mem with inside | finalRow
+  · exact deps x (same ▸ inside)
+  · rw [List.mem_singleton.mp finalRow]
+    intro d dep
+    have key : d = a.2.1.1 := List.mem_singleton.mp dep
+    rw [key]
+    exact last
+
+/-- Discharge the dependency test for every passed entry invariant and
+the step into the first machine point in the actual two tables. -/
+theorem entryTable {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let c := siteSym (R.params src) (R.source src) fn
+    let a := entryChain (σ := siteStateSetting (R.source src))
+      ((siteStateParams (R.source src) (R.params src)).localInvariant fn) fn
+    ∀ x ∈ a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)],
+      x ∈ c.table ∧ ∀ d ∈ x.2.deps, d ∈ c.table.map (·.1) ∧
+        ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps := by
+  intro c a x mem
+  let sp := siteStateParams (R.source src) (R.params src)
+  let b := entryChain (σ := R.setting src) ((R.stateParams src).localInvariant fn) fn
+  obtain ⟨sig, atEntry, _⟩ := sites.entry fn listed
+  have found : sp.entry fn = some sig := atEntry
+  obtain ⟨settled, table, _⟩ := settledFn_built (R.params src) sp (R.source src) (stepBound fn) fn
+  change c.table = (buildFn (R.params src) sp (R.source src) fn settled).table at table
+  obtain ⟨inTable, deps⟩ := entryPart (R.params src) sp (R.source src) fn settled found x mem
+  rw [← table] at inTable deps
+  refine ⟨inTable, fun d dep => ⟨deps d dep, ?_⟩⟩
+  have equal :
+      (a.1 ++ [(SPt.of (entryOf fn), Into.step a.2.1.1 a.2.1.2)]).map (fun t => (t.1, t.2.deps)) =
+      (b.1 ++ [(SPt.of (entryOf fn), Into.step b.2.1.1 b.2.1.2)]).map (fun t => (t.1, t.2.deps)) := by
+    have same := entryDependencies read sites listed (entryPosition fn)
+    have prefixEq : a.1.map (fun t => (t.1, t.2.deps)) = b.1.map (fun t => (t.1, t.2.deps)) := same.1
+    rw [List.map_append, List.map_append, prefixEq]
+    have last : a.2.1.1 = b.2.1.1 := same.2.1
+    rw [last]
+    rfl
+  have mapped := List.mem_map_of_mem
+    (f := fun t : SPt × Into (siteStateSetting (R.source src)) SPt => (t.1, t.2.deps)) mem
+  rw [equal] at mapped
+  obtain ⟨⟨q, i⟩, row, eq⟩ := List.mem_map.mp mapped
+  have pair : q = x.1 ∧ i.deps = x.2.deps := Prod.mk.inj eq
+  obtain ⟨other, _, entry, built, _⟩ := part_built R src read fn listed
+  refine ⟨i, ?_, pair.2.symm ▸ dep⟩
+  rw [symbolic_table]
+  refine List.mem_flatMap.mpr ⟨fn, listed, ?_⟩
+  rw [built, ← pair.1]
+  exact (entryPart (R.params src) (R.stateParams src) (R.source src) fn other entry (q, i) row).1
+
+#print axioms entryTable
+
 #print axioms entryPosition
 #print axioms passDependencies
 #print axioms entryDependencies
