@@ -221,7 +221,10 @@ private def schedule (record taken early : Bool) (initial : Int) : Option Bool :
     observed.store.get? (v ([], 0) "time") == some (.owned (u8 6)))
   let ended := drain c env observed []
   return ended.ended == some [status 1] && ended.record == record && ended.hostDone == 2 &&
-    ended.objects.length == 2 && ended.objects.all (fun o => !o.2.live)
+    ended.objects.length == 2 && ended.objects.all (fun o => !o.2.live) &&
+    -- The writer's block and the guard read one state. Neither a failed
+    -- attempt nor the one that succeeds may race with it [EXEC-4, SHARE-3].
+    !races ended.trace
 
 #guard [false, true].all fun record => [false, true].all fun taken =>
   schedule record taken false 0 == some true
