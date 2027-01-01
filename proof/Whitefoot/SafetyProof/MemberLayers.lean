@@ -813,6 +813,82 @@ theorem continuationKeys {σ : StateSetting} (prm : RowParams) (sp : SourceState
 #print axioms reachableKey
 #print axioms continuationKeys
 
+private theorem callRow {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (fn : SourceFn) {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn)
+    (yes : e.call.isSome = true) :
+    ∃ i, (e.callPoint, i) ∈ fnPointsOnEdges prm sp src fn ∧ SPt.of e.src ∈ i.deps := by
+  cases called : e.call with
+  | none => simp [called] at yes
+  | some c =>
+    let inv := sp.localInvariant fn
+    obtain ⟨leaves, after, shape⟩ : ∃ leaves after, chainOf fn inv e =
+        (e, passChain fn inv (SPt.of e.src) s!"edge {e.k}" (e.callPoint, leaves) e.passed 0
+          [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]) :=
+      ⟨_, _, by unfold chainOf; rw [called]⟩
+    let i := Into.continuation (SPt.of e.src) e.acts c.info after
+    obtain ⟨new, rows, _⟩ := passChain_facts fn inv (SPt.of e.src) s!"edge {e.k}" e.passed
+      (e.callPoint, leaves) 0 [(e.callPoint, i)]
+    refine ⟨i, List.mem_filterMap.mpr ⟨(e.callPoint, i), ?_, rfl⟩, List.mem_cons_self⟩
+    refine List.mem_flatMap.mpr ⟨chainOf fn inv e, List.mem_map.mpr ⟨e, live, rfl⟩, ?_⟩
+    rw [shape]
+    change (e.callPoint, i) ∈ (passChain fn inv (SPt.of e.src) s!"edge {e.k}" e.passed
+      (e.callPoint, leaves) 0 [(e.callPoint, i)]).1
+    rw [rows]
+    exact List.mem_append_left _ List.mem_cons_self
+
+/-- A matching live call suffices even if the invariant reads after the call differ. -/
+theorem continuationTable {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        (∀ e ∈ liveEdges prm sp source fn, e.call.isSome = true → e.callPoint = x.1 →
+          ∃ b ∈ liveEdges prm (R.stateParams src) source fn,
+            b.src = e.src ∧ b.k = e.k ∧ b.call.isSome = true) →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps := by
+  intro prm source sp settled core table x mem p before info after call matched d dep
+  obtain ⟨sig, entry, _⟩ := sites.entry fn listed
+  have found : sp.entry fn = some sig := entry
+  refine ⟨continuationKeys prm sp source fn found settled core table mem call d dep, ?_⟩
+  obtain ⟨e, live, raw⟩ := continuation_origin found mem call
+  have origin : e.call.isSome = true ∧ e.callPoint = x.1 ∧ d = SPt.of e.src := by
+    unfold chainOf at raw
+    cases called : e.call with
+    | none =>
+      rw [called] at raw
+      rcases chain_kinds fn (sp.localInvariant fn) _ _ _ _ _ _ x raw with empty | ⟨_, _, _, _, inv⟩
+      · cases empty
+      · rw [call] at inv
+        cases inv
+    | some c =>
+      rw [called] at raw
+      rcases chain_kinds fn (sp.localInvariant fn) _ _ _ _ _ _ x raw with first | ⟨_, _, _, _, inv⟩
+      · rw [List.mem_singleton.mp first] at dep ⊢
+        exact ⟨rfl, rfl, List.mem_singleton.mp dep⟩
+      · rw [call] at inv
+        cases inv
+  obtain ⟨b, used, same, ordinal, yes⟩ := matched e live origin.1 origin.2.1
+  obtain ⟨i, row, uses⟩ := callRow prm (R.stateParams src) source fn used yes
+  have point : b.callPoint = x.1 := by
+    rw [← origin.2.1]
+    simp only [SymEdge.callPoint, same, ordinal]
+  obtain ⟨other, _, first, built, _⟩ := part_built R src read fn listed
+  refine ⟨i, ?_, by rw [origin.2.2, ← same]; exact uses⟩
+  rw [symbolic_table]
+  refine List.mem_flatMap.mpr ⟨fn, listed, ?_⟩
+  rw [built, buildFn_table _ _ _ _ other first, ← point]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_right _ row)))
+
+#print axioms continuationTable
+
 /-- Only loop records and internal dependencies are supplied. -/
 theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
     {bound : List (String × Owned)} {fn : SourceFn}
