@@ -3119,6 +3119,7 @@ public import Whitefoot.DescribeProof.SiteHistory
 public import Whitefoot.DescribeProof.SiteBegins
 public import Whitefoot.DescribeProof.ViewedArrivals
 public import Whitefoot.DescribeProof.RunLaunches
+public import Whitefoot.ArrivalRows
 public import Whitefoot.ArrivalDemands
 public import Whitefoot.ArrivalValues
 public import Whitefoot.QueryReads

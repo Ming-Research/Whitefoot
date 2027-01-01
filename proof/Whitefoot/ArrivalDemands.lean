@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ArrivalRows
 public import Whitefoot.OwnProofs.TargetIdentities
 public import Whitefoot.OwnProofs.CaptureOther
 public import Whitefoot.OwnProofs.StepSharesWaits
@@ -519,14 +520,21 @@ def WaitTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) 
         (k.act = owner.act → ∃ fn j b t, run.nodeOf k.point = some (fn, j) ∧
           run.prog[fn]? = some b ∧ b.decl? name = some (t, .ref))))
 
+/-- A turn that preserves the named binding, classified from its execution. -/
+def BindingTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
+  RowTurn run.code run.env m u f.readAct name ∨ WaitTurn run name m f u
+
 def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
-  links run.toRealized m f u g i ∧ WaitTurn run name m f u
+  links run.toRealized m f u g i ∧ BindingTurn run name m f u
 
 theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
     Compatible (waitLinks run name) (rangeDemand run.tc name n lo hi) := by
   apply rangeCompatible
   intro m f u g i edge
   obtain ⟨link, turn⟩ := edge
+  rcases turn with row | turn
+  · rw [links_activation link]
+    exact row.binding.symm
   rcases turn with other | ⟨s, y, look, empty, step, mode⟩
   · exact otherBinding (run := run) (i := i) ⟨link, other⟩ name
   rw [links_activation link]
@@ -583,7 +591,7 @@ def headerNeeds (run : SeqRun C P T) : Demand P := fun m f i n =>
 equalities remain in force and the assignment defaults them to zero. -/
 def headerEdges (run : SeqRun C P T) : Links P := fun m f u g i =>
   links run.toRealized m f u g i ∧
-    ∀ j name root e, i = .header j name root [.range] e → WaitTurn run name m f u
+    ∀ j name root e, i = .header j name root [.range] e → BindingTurn run name m f u
 
 theorem headerCompatible (run : SeqRun C P T) :
     Compatible (headerEdges run) (headerNeeds run) := by
@@ -721,13 +729,13 @@ theorem waitLandings (run : SeqRun C P T) :
       (∀ m f u g next rb a, Landing run.toRealized m f u g next rb a →
         (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb → DirectTargets h) →
         (∀ j name root e, Retained rb a (.header j name root [.range] e) →
-          WaitTurn run name m f u) →
+          BindingTurn run name m f u) →
         CapturesCarried run.tc rb a (v m f) (v u g) u.store g.readAct ∧
           ∀ rt, HeaderLayouts run.tc rb a (v u g) u.store rt g.readAct) ∧
       (∀ m f u g st next, Edge run.toRealized m f u g st next →
         ∀ h rest k tail, speakers st.frames = h :: rest → f ∈ rest →
           speakers next.frames = k :: tail → g ∈ tail →
-          (∀ name, WaitTurn run name m f u) → v u g = v m f) := by
+          (∀ name, BindingTurn run name m f u) → v u g = v m f) := by
   obtain ⟨v, same, renew⟩ := headerRenewals run
   refine ⟨v, ?_, ?_⟩
   · intro m f u g next rb a land direct turns
@@ -754,15 +762,15 @@ theorem callerJoinTurn {run : SeqRun C P T} {m u : Machine P} {f k owner : Frame
     (step : stepBy run.code run.env m s = some u) (mode : y.mode = .joining ids [] p)
     (stack : y.frames = k :: rest) (caller : owner ∈ rest)
     (act : owner.act = f.readAct) (before : Reaches run.code run.env (Machine.start run.code) m) :
-    ∀ name, WaitTurn run name m f u := by
+    ∀ name, BindingTurn run name m f u := by
   intro name
   have nd : (y.frames.map Frame.act).Nodup :=
     (List.nodup_append.mp (StrandOrigins.everyone before _ _ look).nodup).1
   rw [stack, List.map_cons, List.nodup_cons] at nd
   have apart : k.act ≠ owner.act := fun eq => nd.1 (List.mem_map.mpr ⟨owner, caller, eq.symm⟩)
   have present : owner ∈ y.frames := by rw [stack]; exact List.mem_cons_of_mem _ caller
-  exact .inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
-    present, act, fun eq => (apart eq).elim⟩⟩
+  exact .inr (.inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
+    present, act, fun eq => (apart eq).elim⟩⟩)
 
 #print axioms waitLandings
 #print axioms callerJoinTurn

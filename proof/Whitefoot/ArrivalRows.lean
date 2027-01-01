@@ -1,0 +1,131 @@
+module
+
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+
+/-! # Preserving a captured binding through row and cleanup turns -/
+
+@[expose] public section
+
+namespace Kernel.ArrivalValues.Histories
+
+open ControlSame RootKept StoreSame
+
+variable {C P : Type}
+
+/-- Inspect destinations separately from the row access list. A scope
+exit schedules work, which is checked when the machine performs it. -/
+def controlAway (m : Machine P) (st : Strand P) (k : Frame P) (a : ActId) (x : String) :
+    Control P → Prop
+  | .goto .. | .scopeExit .. | .join .. | .joinOne .. | .atomicBegin .. | .atomicEnd ..
+  | .endExecution .. => True
+  | .call .. | .tail .. => a ≠ (k.origin, (m.counts k.origin).acts)
+  | .start .. => a ≠ (k.origin ++ [(m.counts k.origin).started], 0)
+  | .ret .. => st.redirect = [] ∧ a ≠ k.act ∧ ∀ q ∈ k.dests, q.root ≠ .binding a x
+  | .create _ _ _ d _ | .share _ d _ | .close d _ _ | .input d _ =>
+    st.redirect = [] ∧ d.root ≠ .binding a x
+  | .host _ _ _ d writes _ => st.redirect = [] ∧ ∀ q ∈ d :: writes, q.root ≠ .binding a x
+  | .overlap .. => False
+
+private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k : Frame P}
+    {fs : List (Frame P)} {ctl : Control P} {store : Store} {evs : List RowEvent}
+    {stamp : WindowStamp} {accs : List Access} {eff e : List Effect} {a : ActId} {x : String}
+    (away : controlAway m st k a x ctl)
+    (step : applyControl env (m.afterStampedRow st.id store evs stamp) st k fs ctl accs eff = .next u e) :
+    Same (.binding a x) (m.afterStampedRow st.id store evs stamp).store u.store := by
+  cases ctl with
+  | goto => exact .of_eq (goto_store step)
+  | scopeExit => exact .of_eq (scopeExit_store step)
+  | join => exact .of_eq (join_store step)
+  | joinOne => exact .of_eq (joinOne_store step)
+  | atomicBegin => exact .of_eq (atomicBegin_store step)
+  | atomicEnd => exact .of_eq (atomicEnd_store step)
+  | call =>
+    apply call_same step
+    rw [ReplaySteps.stamped_counts]
+    exact fun _ eq => away (Root.binding.inj eq).1
+  | tail =>
+    apply tail_same step
+    rw [ReplaySteps.stamped_counts]
+    exact fun _ eq => away (Root.binding.inj eq).1
+  | start =>
+    apply start_same step
+    rw [ReplaySteps.stamped_counts]
+    exact fun _ eq => away (Root.binding.inj eq).1
+  | ret => exact ret_same step away.1 (fun _ eq => away.2.1 (Root.binding.inj eq).1)
+      (fun q h => .other (away.2.2 q h))
+  | create kind =>
+    refine create_ctl_same step ?_ away.1 (.other away.2)
+    cases kind <;> exact fun eq => nomatch eq
+  | share => exact share_ctl_same step away.1 (.other away.2)
+  | close => exact close_ctl_same step away.1 (.other away.2)
+  | input => exact input_ctl_same step away.1 (.other away.2)
+  | host => exact host_ctl_same step away.1 (fun q h => .other (away.2 q h))
+  | endExecution =>
+    simp only [applyControl] at step
+    split at step
+    · cases step
+    · cases step
+      exact .of_eq (by simp only [ControlSame.setCounts_store, Machine.emit_store])
+  | overlap => exact False.elim away
+
+def pendingAway (a : ActId) (x : String) : Pending → Prop
+  | .release q _ => q.root ≠ .binding a x
+  | .endOfLife _ dest => ∀ q, dest = some q → q.root ≠ .binding a x
+  | .drop b => a ≠ b
+
+private theorem pendingBinding {m u : Machine P} {st : Strand P} {a : ActId} {x : String}
+    {p : Pending} {e : List Effect} (away : pendingAway a x p)
+    (step : pendingStep m st p = .next u e) : Same (.binding a x) m.store u.store := by
+  cases p with
+  | release =>
+    simp only [pendingStep] at step
+    split at step
+    · rename_i w ps done
+      cases step
+      exact release_same done (.other away)
+    · cases step
+  | endOfLife =>
+    simp only [pendingStep] at step
+    split at step
+    · rename_i w ps done
+      cases step
+      exact endOfLife_same done (fun q hit =>
+        ⟨by intro eq; cases eq, by intro eq; cases eq, by intro eq; cases eq, (away q hit).symm⟩)
+    · cases step
+  | drop b =>
+    simp only [pendingStep] at step
+    split at step
+    · cases step
+    · cases step
+      have kept := dropActivation_same m.store b (r := .binding a x) (fun _ eq => away (Root.binding.inj eq).1)
+      simpa only [ControlSame.setStrand_store, Machine.dropActivation_store, Machine.emit_store] using kept
+
+variable [Code C P]
+
+def RowTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=
+  ∃ s st, stepBy c env m s = some u ∧ m.strand? s = some st ∧
+    ((∃ p ps, st.pending = p :: ps ∧ pendingAway a x p) ∨
+      (st.pending = [] ∧ st.mode = .run ∧ ∃ k fs store evs ctl, st.frames = k :: fs ∧
+        execRow st.reach (Code.rowAt c k.point k.act) m.store [] = .ok store evs ctl ∧
+        (∀ access ∈ RowEvent.accesses evs, access.kind ≠ .read → access.place.root ≠ .binding a x) ∧
+        controlAway m st k a x ctl))
+
+theorem RowTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
+    (turn : RowTurn c env m u a x) : u.store.root? (.binding a x) = m.store.root? (.binding a x) := by
+  obtain ⟨s, st, step, look, kind⟩ := turn
+  rcases kind with ⟨p, ps, owes, away⟩ | ⟨empty, mode, k, fs, store, evs, ctl, stack, row, reads, away⟩
+  · obtain ⟨w, e, taken, rfl⟩ := ReplaySteps.pendingNext step look owes
+    exact pendingBinding (u := w) away taken
+  · obtain ⟨stamp, windows, w, e, taken, rfl⟩ :=
+      ReplaySteps.rowNextOfWith step look empty mode stack row
+    have before := execRow_same _ _ row (.binding a x) reads
+    let next := { st with steps := st.steps + 1, windows }
+    have safe : controlAway m next k a x ctl := by cases ctl <;> exact away
+    have after := controlBinding (st := next) (stamp := stamp) (store := store) (evs := evs) safe taken
+    rw [ReplaySteps.stamped_store] at after
+    exact before.trans after
+
+#print axioms RowTurn.binding
+
+end Kernel.ArrivalValues.Histories
