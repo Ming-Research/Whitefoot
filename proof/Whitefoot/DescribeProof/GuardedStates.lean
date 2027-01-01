@@ -210,10 +210,12 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, key⟩
   · -- One of the start.
     obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.1 began
-    obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
+    obtain ⟨y, read, kind⟩ := shared
+    have shared : ob.kind = .shared :=
+      (kind_along (newest_reached so.execution) (OtherStep.Inv.start _) found read).symm.trans kind
+    obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some found
     have get : start.objects[i]? = some x := get
     obtain ⟨objectTy, gives, meets⟩ := h.started
-    have shared := ((StartState.realized (R := (w.realized src env start received).run) h.landed.arrived.1).objects i x get).1
     refine .brought objectTy i x rfl get shared (fun m1 mem s1 g i1 brought waits => ?_) meets ?_
     · obtain ⟨st1, callers, primary, hd, seen, next, look, _, mode, frames, _⟩ := waits
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
