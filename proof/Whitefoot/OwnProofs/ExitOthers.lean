@@ -282,7 +282,7 @@ theorem ExitOthers.stackAgrees_roots {C P Ty : Type} [Code C P] [DecidableEq Ty]
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
     exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame
-      ⟨still.kept, still.lands, still.apart⟩ hg wf0.2.1 single hwalk
+      ⟨still.lent, still.kept, still.lands, still.apart⟩ hg wf0.2.1 single hwalk
       hframes hg (hz g hg) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
   · intro g hg above habove hw
     exact waitsHeldAt_local (R := { R with val := v }) hSame (hframes g hg) (hframes above habove) hw
@@ -351,7 +351,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
     hrangeOld hrange hnew old
 
 namespace SharesKept
-variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
   {g : Frame P}
 
 /-- The store of a reached machine whose strand has a frame holds only range

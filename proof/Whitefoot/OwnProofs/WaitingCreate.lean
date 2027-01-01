@@ -357,7 +357,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     callers [d] f (by rw [hfr]; exact List.mem_cons_self) (fun _ hg => hg) old
   · intro g hg holes rel agree
     refine frameAgreesAt_local (R := R.valuedAt m) (holding := st.holding) same
-      ⟨still.kept, still.lands, still.apart⟩ hg nd nd' walk
+      ⟨still.lent, still.kept, still.lands, still.apart⟩ hg nd nd' walk
       (fun g' hg' _ => ids g' hg') (sub g hg) (readable_of_accessible (ids g (sub g hg)))
       (rangesNew.trans rangesRow.symm) ?_ ?_ ?_ (fun _ _ _ _ _ _ _ => .inl rfl) agree
     · intro _ _ b _ _ _ _

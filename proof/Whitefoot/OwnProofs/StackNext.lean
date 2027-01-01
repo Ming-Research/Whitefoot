@@ -31,7 +31,7 @@ variable {C P Ty : Type}
 
 /-! ## The strands a frame started are read by no clause -/
 
-theorem suspendedAgree_children [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)}
+theorem suspendedAgree_children [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)}
     {f : Frame P} {cs : List StrandId} {holes : List Place} {callers : List (Frame P)}
     (h : R.SuspendedAgree m frames holes f callers) :
     R.SuspendedAgree m frames holes { f with children := cs } callers := by
