@@ -319,7 +319,7 @@ def Nested (available : List (SPt × HeldProducts)) : List (OpenLoop src) → Pr
 value there**, at every valuation the run leaves that covers the arrival. Of a
 run that begins at a member it asks the same of the member's first arrival. -/
 theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
-    (sound : DerivesSound (siteStateSetting src) derive) (table : ProductTable c derive available)
+    (checks : RunChecks c derive) (table : ProductTable c derive available)
     {region : SPt → Prop} (ok : TableFormed c derive region)
     (reached : ∀ q ∈ c.order, (∀ m, base = some m → m.region q) → region q)
     (begun : ∀ m, base = some m → SiteSteps.siteAt c derive m.point = some m.state ∧
@@ -345,7 +345,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
     · exact start m eq z mem v input cover
     · cases mem
   | step p q acts st a b prior out loops listed edge look before taken ih =>
-    obtain ⟨v, point, _⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, _⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨_, next, _, _⟩ := point.acts rules taken
     have wf := next.measured.wf.wellFormed
     refine fun s at_ => ⟨fun z mem v input cover => ?_, (ih st look).2⟩
@@ -362,7 +362,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
     · exact .inl ((ih st look).1 z (.inr outer))
   | join q j fork fs inputs sts i p acts st a b prior out loops listed edge atFork states formed wfs rooted selected
       look fresh within before taken ih =>
-    obtain ⟨v, point, _⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, _⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨_, next, _, _⟩ := point.acts rules taken
     have wf := next.measured.wf.wellFormed
     have joined := (joinExtends _ laws j fs sts formed wfs).1
@@ -397,7 +397,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
           (closed laws joined).1 node (.inr ⟨rfl, rfl⟩)
     · exact along z (.inl ((ih st look).1 z (.inr outer)))
   | invariant p q acts inv site st a b prior out loops listed edge look before taken _ _ _ _ ih =>
-    obtain ⟨v, point, _⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, _⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨_, next, _, _⟩ := point.acts rules taken
     have wf := next.measured.wf.wellFormed
     obtain ⟨quiet, after⟩ := FormsProof.invariant_quiet laws derive (siteActs st acts) inv site wf
@@ -417,7 +417,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
     · exact .inl ((ih st look).1 z (.inr outer))
   | returned p q acts info after st a a1 a2 b prior args out params result loops listed edge look before taken formed
       back res posts invs finish ih =>
-    obtain ⟨v, point, _⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, _⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨u, called, _, _⟩ := point.acts rules taken
     obtain ⟨done, passed, cuts⟩ := back u called.measured.input called.measured.covered
     obtain ⟨_, resumed, _, into⟩ := called.returned rules formed done passed res posts invs cuts
@@ -445,7 +445,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
         through z ((made_origin mem).imp_left fun old => (ih st look).1 z (.inl old)) v input
     · exact .inl fun v input _ => through z (.inl ((ih st look).1 z (.inr outer))) v input
   | enter p q acts info st a b prior out loops listed edge look before taken formed _ _ _ ih =>
-    obtain ⟨v, point, _⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, _⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨u, next, _, _⟩ := point.acts rules taken
     have wf := next.measured.wf.wellFormed
     obtain ⟨_, _, _, _, more, after⟩ := headerExtends _ derive laws (siteActs st acts) info _ wf formed.formed
@@ -475,7 +475,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
     exact ((along z inside v left_ covered).kept wf after more.1.1 keeps).kept after (closed laws after).1
       (closed laws after).2 fun _ _ => rfl
   | next p acts st a b prior out loop loops mem look before taken _ _ _ _ _ ih =>
-    obtain ⟨v, point, open_⟩ := run_covered rules once sound before begun st look
+    obtain ⟨v, point, open_⟩ := run_covered_at rules once checks before begun st look
     obtain ⟨_, next, _, sub⟩ := point.acts rules taken
     obtain ⟨_, _, _, _, _, _, entered, formed, found, inside, _, _⟩ := open_
     have wf := next.measured.wf.wellFormed
@@ -517,7 +517,7 @@ theorem run_products (rules : SiteRules src) (once : c.order.Nodup)
 /-- So at each arrival of a run the products saved there are those of what their
 operands hold. -/
 theorem run_valid (rules : SiteRules src) (once : c.order.Nodup)
-    (sound : DerivesSound (siteStateSetting src) derive) (table : ProductTable c derive available)
+    (checks : RunChecks c derive) (table : ProductTable c derive available)
     {region : SPt → Prop} (ok : TableFormed c derive region)
     (reached : ∀ q ∈ c.order, (∀ m, base = some m → m.region q) → region q)
     (begun : ∀ m, base = some m → SiteSteps.siteAt c derive m.point = some m.state ∧
@@ -528,9 +528,9 @@ theorem run_valid (rules : SiteRules src) (once : c.order.Nodup)
     (run : RunFrom c derive row alive id base p a prior loops) {s : SiteState src}
     (look : SiteSteps.siteAt c derive p = some s) {v : SValuation} (input : prior v) (cover : CoversUnder _ s a v) :
     ValidProducts (contentIndex (evalAll _ v s)) (savedAt available p) := by
-  obtain ⟨_, point, _⟩ := run_covered rules once sound run begun s look
+  obtain ⟨_, point, _⟩ := run_covered_at rules once checks run begun s look
   exact valid_of_saved point.measured.wf.wellFormed fun z mem =>
-    (run_products rules once sound table ok reached begun start run s look).1 z (.inl mem) v input cover
+    (run_products rules once checks table ok reached begun start run s look).1 z (.inl mem) v input cover
 
 #print axioms made_nodes
 #print axioms run_products

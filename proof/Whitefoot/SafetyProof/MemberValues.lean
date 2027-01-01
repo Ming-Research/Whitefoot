@@ -524,13 +524,13 @@ theorem MemberRun.nested {prm : RowParams} {src : Source} {f : SourceFn} {ms : L
           RunGround prm src f ms derive D row alive (some child) bound ∧
           MemberRun prm src f ms derive D row alive (y,0) (some child) q child.at_ child.prior [] := by
   obtain ⟨v, wf, covered, visits, entries⟩ :=
-    iteration_entries_from G.rules G.formed.listed.once G.sound stated into look parent.run G.begun taken range
+    iteration_entries_from G.rules G.formed.listed.once G.checks stated into look parent.run G.begun taken range
   refine ⟨v, covered, fun y z fresh low high zero limit => ?_⟩
   obtain ⟨w, _, _, kept, point, sub⟩ := entries y z fresh low high zero limit
   let child : Entered src :=
     ⟨q, start, launchedAt b y n.root z, FromLaunch (siteActs st acts) b out, w, region⟩
   have ground : RunGround prm src f ms derive D row alive (some child) bound := by
-    refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩
+    refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.checks, ?_⟩
     intro m eq
     cases Option.some.inj eq
     exact ⟨stated, point⟩

@@ -110,7 +110,7 @@ family is traced**: to a point of the member, or to the state the member's code
 is entered from. The valuation is one for all of them, and gives what the member
 was launched with the contents it had. -/
 theorem instance_traced (rules : SiteRules src) (once : c.order.Nodup)
-    (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
+    (checks : RunChecks c derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     {m : Entered src} (look : siteAt c derive m.point = some m.state)
     (enters : SitePoint row alive m.state m.at_ m.prior m.value) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
@@ -127,7 +127,7 @@ theorem instance_traced (rules : SiteRules src) (once : c.order.Nodup)
               rowFamily original = some (clause, x, q)) ∨
             ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
               rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond }) := by
-  obtain ⟨v, point, _, keeps⟩ := member_covered rules once sound look enters run stated
+  obtain ⟨v, point, _, keeps⟩ := member_covered rules once checks look enters run stated
   refine ⟨v, point.measured.covered, keeps, fun view o picked g rows problem mem new => ?_⟩
   obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds⟩ :=
     instance_true published rows problem mem new point.measured.covered

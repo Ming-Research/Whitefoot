@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunch
 
 /-! # A run up to a launch, of a real program
 
-`SiteSteps.run_covered`, `statement_entries` and `iteration_entries` take a
+`SiteSteps.run_covered_at`, `statement_entries` and `iteration_entries` take a
 `SiteRun`, whose premises speak of every valuation that reaches a step. Here
 the machine runs a program from its start to the launch of a counted loop, and
 `run_sound` makes the `SiteRun` of that execution: the entry of `main`, the
@@ -505,14 +505,14 @@ theorem launched {x : Found} {lower upper : Int} (h : ok x lower upper = true) (
 /-- So each index of the range enters its iteration from the machine's store
 at the launch, under a valuation that covers it there. -/
 theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
-    (once : x.code.order.Nodup) (sound : DerivesSound _ x.derive) {start : SiteState source}
+    (once : x.code.order.Nodup) (checks : RunChecks x.code x.derive) {start : SiteState source}
     (stated : siteAt x.code x.derive x.loop = some start) :
     ∃ enter b n, b.store = x.last.store ∧
       ∀ (y : StrandId) (z : Int), FreshPlacement enter b (.binding (y, 0) n) →
         lower ≤ z → z < upper → 0 ≤ z → z < 2 ^ 64 →
         ∃ w, CoversUnder (siteStateSetting source) start (launchedAt b y n z) w := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
-  obtain ⟨_, _, _, each⟩ := iteration_entries rules once sound stated l.into l.look l.run l.edge l.range
+  obtain ⟨_, _, _, each⟩ := iteration_entries rules once checks stated l.into l.look l.run l.edge l.range
   refine ⟨siteActs st acts, b, n.root, l.store, fun y z fresh low high zero bound => ?_⟩
   obtain ⟨w, cover, _⟩ := each y z fresh low high zero bound
   exact ⟨w, cover⟩
@@ -521,7 +521,7 @@ theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (r
 arrivals, one on each path, both states are covered and give one content to
 each value computed before the loop. -/
 theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
-    (once : x.code.order.Nodup) (sound : DerivesSound _ x.derive) {start : SiteState source}
+    (once : x.code.order.Nodup) (checks : RunChecks x.code x.derive) {start : SiteState source}
     (stated : siteAt x.code x.derive x.loop = some start) (region : SPt → Prop) :
     ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
       ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
@@ -538,7 +538,7 @@ theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (ru
               ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
   exact ⟨siteActs st acts, b, n.root, l.store,
-    iterations_share rules once sound stated l.into l.look l.run l.edge l.range region⟩
+    iterations_share rules once checks stated l.into l.look l.run l.edge l.range region⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true

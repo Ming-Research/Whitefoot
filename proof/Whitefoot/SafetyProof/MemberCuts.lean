@@ -102,7 +102,7 @@ theorem CutSteps.advance {xs ys : List (ActiveCut src)}
       obtain ⟨v, point, visits⟩ := MemberRun.point G run look
       let child : Entered src := ⟨parent.cut.point, st, parent.cut.arrival, parent.cut.prior, v, region⟩
       refine ⟨child, rfl, through_entry first visits.begun, ?_, MemberRun.begin_ (m := child) rfl⟩
-      refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩
+      refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.checks, ?_⟩
       intro m eq
       cases Option.some.inj eq
       exact ⟨look, point⟩

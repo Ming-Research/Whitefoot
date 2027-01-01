@@ -67,7 +67,7 @@ structure RunGround (prm : RowParams) (src : Source) (f : SourceFn) (ms : List S
   starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true
   runs : Runs ms
   formed : PointsFormed (soloCode prm src f ms) derive D
-  sound : DerivesSound (siteStateSetting src) derive
+  checks : RunChecks (soloCode prm src f ms) derive
   begun : ∀ m, base = some m → codeAt prm src f ms derive m.point = some m.state ∧
     SitePoint row alive m.state m.at_ m.prior m.value
 
@@ -107,7 +107,7 @@ include G h
 /-- **The state the code has at a point covers each arrival of the run there.** -/
 theorem point (look : codeAt prm src f ms derive p = some st) : ∃ v, SitePoint row alive st a prior v ∧
     Visited (soloCode prm src f ms) derive row alive base loops st v :=
-  run_covered G.rules G.formed.listed.once G.sound h.run G.begun st look
+  run_covered_at G.rules G.formed.listed.once G.checks h.run G.begun st look
 
 /-- A step of the code. -/
 theorem step (inside : r ∈ (soloCode prm src f ms).order)
@@ -429,7 +429,7 @@ end Kernel.SiteEdges
 
 namespace Kernel.SiteEdges
 
-open StateProof SiteSteps
+open StateProof StateProof.SourceEdges DescribeProof.Formed SiteSteps
 
 variable {src : Source} {c : SrcCode (siteStateSetting src)}
 
@@ -600,7 +600,7 @@ theorem plain_run_checks (rules : SiteRules src) (named : NamedCode c) {D : SPt 
       D q ∧ inv.certificate = none)
     (headers : ∀ p q acts info, q ∈ c.order → SymCode.into c q = .header p acts info →
       D q ∧ ∀ x ∈ SymCode.nextInputs c q, ∀ s, SiteSteps.siteAt c (siteDerivationFor src c) x.1 = some s →
-        D x.1 ∧ Judged s x.2) :
+        D x.1 ∧ EdgeFormed s x.2) :
     RunChecks c (siteDerivationFor src c) := by
   constructor
   · intro p q acts inv site st listed edge look
@@ -622,7 +622,12 @@ theorem plain_run_checks (rules : SiteRules src) (named : NamedCode c) {D : SPt 
     obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 found
     obtain ⟨from_, one⟩ := backs (r, back) hit s at_
     have prev : siteTable c (siteDerivationFor src c) D r = some s := siteTable_some.mpr ⟨from_, at_⟩
-    exact edge_published rules.laws one.edge one.shaped (siteTable_wf rules.laws named F prev)
+    have batch : Batch back := by
+      rcases edge_listed (c := c) (q := q) (p := r) (acts := back)
+        (states := siteStatesOf c (siteDerivationFor src c)) (List.mem_append_right _ hit) with rfl | listedEdge
+      · exact fun _ mem => by cases mem
+      · exact named.edge listedEdge
+    exact edge_published rules.laws one batch (siteTable_wf rules.laws named F prev)
       (states_free named at_) (states_published rules.laws named F prev)
 
 #print axioms plain_run_checks

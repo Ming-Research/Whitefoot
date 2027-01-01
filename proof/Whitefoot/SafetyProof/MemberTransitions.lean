@@ -391,10 +391,46 @@ theorem RunGround.before {src : Source} {prm : RowParams} {f : SourceFn} {p : Si
     (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
     (runs : Runs p.path) (ok : member.owesNothing prm src f (soloCode prm src f p.path) = true)
     (launch : LaunchFormed prm src f p.path member B)
-    (sound : DerivesSound (siteStateSetting src) (siteJudge prm src f p.path)) :
+    (checks : RunChecks (soloCode prm src f p.path) (siteJudge prm src f p.path)) :
     RunGround prm src f p.path (siteJudge prm src f p.path)
       (fun pt => B pt ∨ member.holds f.name pt = true) row alive none bound :=
-  ⟨reads, rules, List.mem_of_find?_eq_some found, flat, starts, runs, member_points ok launch, sound, nofun⟩
+  ⟨reads, rules, List.mem_of_find?_eq_some found, flat, starts, runs, member_points ok launch, checks, nofun⟩
+
+/-- When every questioning point belongs to the launch prefix or
+the body, ordinary invariants and internal back edges require no
+external soundness evidence. Only back edges crossing that boundary
+or running outside the body need separate formation. -/
+theorem RunGround.before_plain {src : Source} {prm : RowParams} {f : SourceFn} {p : SitePlace}
+    {B : SPt → Prop} {member : SoloMember} {bound : List (String × Owned)}
+    (row : List RowEntry) (alive : String → Prop)
+    (reads : SiteReads src prm bound) (rules : SiteRules src) (found : src.fn? p.fn = some f)
+    (flat : Flat f.body)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (runs : Runs p.path) (ok : member.owesNothing prm src f (soloCode prm src f p.path) = true)
+    (launch : LaunchFormed prm src f p.path member B)
+    (local_ : ∀ e q acts inv site, q ∈ (soloCode prm src f p.path).order →
+      SymCode.into (soloCode prm src f p.path) q = .invariant e acts inv site →
+      (B q ∨ member.holds f.name q = true) ∧ inv.certificate = none)
+    (headers : ∀ e q acts info, q ∈ (soloCode prm src f p.path).order →
+      SymCode.into (soloCode prm src f p.path) q = .header e acts info →
+      (B q ∨ member.holds f.name q = true) ∧
+      ∀ x ∈ SymCode.nextInputs (soloCode prm src f p.path) q, ∀ s,
+        codeAt prm src f p.path (siteJudge prm src f p.path) x.1 = some s →
+        ¬ (member.holds f.name x.1 = true ∧ member.holds f.name q = true) →
+        (B x.1 ∨ member.holds f.name x.1 = true) ∧ EdgeFormed s x.2) :
+    RunGround prm src f p.path (siteJudge prm src f p.path)
+      (fun pt => B pt ∨ member.holds f.name pt = true) row alive none bound := by
+  refine RunGround.before row alive reads rules found flat starts runs ok launch
+    (plain_run_checks rules (solo_named prm src f p.path) (member_points ok launch) local_ ?_)
+  intro e q acts info listed edge
+  obtain ⟨domain, outside⟩ := headers e q acts info listed edge
+  refine ⟨domain, ?_⟩
+  rintro ⟨r, back⟩ mem s look
+  by_cases both : member.holds f.name r = true ∧ member.holds f.name q = true
+  · exact ⟨.inr both.1, (judged_edge ok both.1 both.2 listed (List.mem_append_right _ mem) look).edge⟩
+  · exact outside (r, back) mem s look both
+
+#print axioms RunGround.before_plain
 
 /-- Choose the interpretation before selecting either child. The same
 valuation covers the post-endpoint state for all indices. -/
@@ -410,7 +446,7 @@ theorem RunGround.entering {src : Source} {prm : RowParams} {f : SourceFn}
     (edge : SiteSteps.SiteEdge row id s acts a b prior out) :
     ∃ u v, SitePoint row alive s a prior u ∧ SitePoint row alive (siteActs s acts) b out v ∧
       KeepsInputs s u v ∧ ∀ n ∈ s.nodes, n ∈ (siteActs s acts).nodes := by
-  obtain ⟨u, point, _⟩ := run_covered G.rules G.formed.listed.once G.sound before G.begun s look
+  obtain ⟨u, point, _⟩ := run_covered_at G.rules G.formed.listed.once G.checks before G.begun s look
   obtain ⟨v, next, kept, nodes⟩ := point.acts G.rules edge
   exact ⟨u, v, point, next, kept, nodes⟩
 
@@ -470,7 +506,7 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
     launchedAt b y n.root (lo + k.index), FromLaunch (siteActs s acts) b out, value,
     fun pt => (SoloMember.iteration site.first).holds f.name pt = true⟩
   refine ⟨root, .counted (k := k.index) loop member caller before look into edge ends fresh,
-    ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩,
+    ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.checks, ?_⟩,
     keeps, nodes, rfl, ?_⟩
   · intro other eq
     cases Option.some.inj eq
