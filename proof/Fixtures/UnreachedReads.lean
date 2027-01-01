@@ -227,7 +227,10 @@ node is valid at the machine that runs the node's row, up to the first taken
 launch. -/
 
 theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
-    {start : EntryStart} {received : start.Formed} (accepts : R.Accepts src)
+    {start : EntryStart} {received : start.Formed}
+    (real : RealizesProgram (R.started src start received) env (R.cells src) (R.answers src)
+      (R.bodies src) w.nodeOf w.ownVal)
+    (answers : ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal)
     (h : OwnershipPremises w src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {fn j : Nat}
@@ -236,8 +239,10 @@ theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env 
     (valid : staticValid an j r = true) : refValid m.trace (.binding f.readAct r) = true :=
   staticValidityIsRefValid (Started SiteCode) SourcePt R.BodyTy
     (w.realized src env start received) m st f fn j
-    ⟨premises_of_realizes (R := w.realized src env start received) (codeRealizes accepts h free) (h.holds free) h.constants
-      (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.contents accepts free)
+    ⟨premises_of_realizes (R := w.realized src env start received) real answers h.constants
+      (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits
+      (InOrder.stateContentsFit_of_realizes (R := w.realized src env start received) real answers h.constants
+        (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.types free) h.literals)
       (h.types free) h.literals m ⟨run.1.1, run.2⟩ (free m run.1.1), ⟨s, run.1⟩, node⟩ an r here valid
 
 /-! ## The roots an edge reads, against chapter 7's state at its node -/

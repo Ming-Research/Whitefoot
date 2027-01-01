@@ -157,6 +157,7 @@ local instance : DecidableEq Ty := Ty.decEq
 /-- Of the types, `rowApart` reads the invariants they carry; the descriptions
 declare none. -/
 local instance : TypeSys Ty where
+  rangeReferent t := t matches .run ..
   intRange _ := none
   variants _ := none
   resultParts _ := none

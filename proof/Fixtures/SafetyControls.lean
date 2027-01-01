@@ -57,6 +57,7 @@ open ReadyArrivalsProof
 
 /-- Chapter 9 reads no type here, since no function is given to it. -/
 local instance : TypeSys String where
+  rangeReferent _ := false
   intRange _ := none
   variants _ := none
   resultParts _ := none

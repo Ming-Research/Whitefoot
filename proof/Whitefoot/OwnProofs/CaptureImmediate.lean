@@ -28,6 +28,12 @@ inductive Immediate (d : RowDone C P Ty) (p : P) : Prop where
   | close {handle dest} (eq : d.ctl = .close handle dest p)
   | host {name args waits dest writes} (eq : d.ctl = .host name args waits dest writes p)
 
+theorem Immediate.leaves (kind : Immediate d p) : GoesOn d.ctl p := by
+  cases kind with
+  | jump eq | leave eq | endBlock eq | input eq | create eq | share eq | close eq | host eq =>
+    rw [eq]
+    exact ⟨List.mem_singleton_self _, not_halts nofun nofun nofun⟩
+
 theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f :: rest)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f rest)
     (step : stepBy d.R.code d.R.env d.m d.strand = some n) :
@@ -226,9 +232,9 @@ theorem Direct.landings [PointReading P]
       exact (reading y (List.mem_of_find?_eq_some found) _ top
         (List.ne_nil_of_mem mem)).2.2 _ _ _ point d.body i z mem
     rcases edits with edit | ⟨host, wf⟩
-    · exact LocalEdit.frames accounts values free before after goes stack found frames edge edit other
+    · exact LocalEdit.frames accounts values free before after goes stack found frames edge kind.leaves edit other
         (shape _ _ d.body) fresh same silent
-    · exact host_frames accounts values free before after goes stack found frames edge host wf
+    · exact host_frames accounts values free before after goes stack found frames edge kind.leaves host wf
         (shape _ _ d.body) fresh same silent
   | @call entry args dests q ctl =>
     obtain ⟨u, e, control, done⟩ := actual_control d stack step
@@ -255,6 +261,7 @@ theorem Direct.landings [PointReading P]
       exact waiting_below (f := callee) (rest := { d.f with point := q } :: rest) found
         (speakers_plain plain) List.mem_cons_self
     refine move.land accounts values free before after goes stack found edge.2.2
+      (by rw [ctl]; exact ⟨List.mem_singleton_self _, not_halts nofun nofun nofun⟩)
       (shape _ _ d.body) ?_ same silent ?_
     · rw [silent _ waits]
       simp

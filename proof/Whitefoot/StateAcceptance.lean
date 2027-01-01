@@ -228,12 +228,6 @@ def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
       (view, arg :: args)
     | none => (view, .name ("%unpassed " ++ x) :: args)) (st, [])
 
-/-- The callee's signature as its caller reads it: a parameter is a reference
-where its type has a referent. -/
-def CallInfo.sig (info : CallInfo σ) : EntrySig σ :=
-  { fn := info.callee, contract := info.contract, ctx := info.ctx,
-    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
-
 /-- What a call owes, in REL-3's order: the callee's written requirements,
 then the type invariants its parameters carry. -/
 def CallInfo.owed (info : CallInfo σ) (args : List Term) : List Obligation :=

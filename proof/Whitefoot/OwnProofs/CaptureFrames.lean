@@ -110,7 +110,9 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
     (silent : h.act ∈ waitingActs (commit m1 e) → reads = []) :
     ∃ next, Account R.toRealized (commit m1 e) h.act tracks reads next ∧
       Advances R.toRealized m (commit m1 e) h.act (R.val m h) next ∧
-      (h.act ∈ waitingActs m → h.act ∈ waitingActs (commit m1 e) → next = R.val m h) := by
+      (h.act ∈ waitingActs m → h.act ∈ waitingActs (commit m1 e) → next = R.val m h) ∧
+      Resumes R.toRealized (commit m1 e) h.act (R.val m h) next ∧
+      CaptureFresh.Draws reads (R.val m h) next := by
   obtain ⟨G, paths⟩ := account.at_frame (R := R) free before run.2.2.1
     (by rw [stack]; exact List.mem_cons_of_mem _ mem) point body state
   have returned := Paths.return_step reach prior run stack res step mem point body state paths
@@ -119,10 +121,11 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
   · have no := silent waits
     have both := Paths.account (R := R) (m := m) (reads := reads) (old := R.val m h)
       returned free after found mem point body state (by simp [no]) (.inl rfl)
-    exact ⟨_, both.1, both.2, fun _ _ => rfl⟩
+    exact ⟨_, both.1, both.2, fun _ _ => rfl, .inl rfl, .same _ _⟩
   · obtain ⟨frame, operands, renewed⟩ := returned.resume (Realized.ins_of_stateAt body state) shape fresh same
     have both := Paths.account (R := R) (m := m) renewed free after found mem point body state operands frame.update
-    exact ⟨_, both.1, both.2, fun _ w => (waits w).elim⟩
+    exact ⟨_, both.1, both.2, fun _ w => (waits w).elim, .inr ⟨s, dest, h, fn, j, b, reads, found, mem, rfl,
+      point, body, shape, CaptureFresh.compatible_of_reads fresh same, rfl⟩, CaptureFresh.renew_draws _ _ _ _⟩
 
 
 omit [DecidableEq Ty] in
@@ -158,6 +161,48 @@ theorem running_active {rest : List (Frame P)}
     subst y
     rw [running] at mode
     contradiction
+
+section Idle
+
+variable {act : ActId} {src : StepSource} {t : StrandId}
+
+omit [DecidableEq Ty] in
+/-- A caller below the top frame is not moved. -/
+theorem Idle.below {rest : List (Frame P)} {g : Frame P}
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (look : m.strand? t = some st)
+    (stack : st.frames = f :: rest) (mem : g ∈ rest) : Idle m n src g.act := by
+  intro s y h tail _ found top same _ _ _ _ _
+  have inside : g ∈ st.frames := by rw [stack]; exact List.mem_cons_of_mem _ mem
+  have eq := (same_frame reach found look (by rw [top]; exact List.mem_cons_self) inside same).1
+  subst eq
+  have nd : (y.frames.map Frame.act).Nodup :=
+    (List.nodup_append.mp (StrandOrigins.everyone reach _ _ found).nodup).1
+  rw [top] at stack nd
+  obtain ⟨rfl, rfl⟩ := List.cons.inj stack
+  rw [List.map_cons, List.nodup_cons] at nd
+  exact (nd.1 (same ▸ List.mem_map_of_mem mem)).elim
+
+/-- A strand that took no turn moved no frame. -/
+theorem Idle.other {c : C} {env : Env} {g : Frame P} (reach : Reaches c env (Machine.start c) m)
+    (look : m.strand? t = some st) (mem : g ∈ st.frames) (ne : ∀ s, src = .strand s → s ≠ t) :
+    Idle m n src g.act := by
+  intro s y h tail turn found top same _ _ _ _ _
+  have eq := (same_frame reach found look (by rw [top]; exact List.mem_cons_self) mem same).1
+  subst eq
+  exact (ne s turn ((ExitOthers.strand_id found).symm.trans (ExitOthers.strand_id look))).elim
+
+omit [DecidableEq Ty] in
+/-- The activations of a halted stack stand where they stood. -/
+theorem Idle.halted {g : Frame P} (free : R.toRealized.MemberFree)
+    (after : Reaches R.code R.env (Machine.start R.code) n) (look : n.strand? t = some st)
+    (stands : Halted st) (mem : g ∈ st.frames) : Idle m n src g.act := by
+  intro s _ _ _ _ _ _ _ _ _ y found ⟨h, here, same⟩
+  have plain := free.stack after found
+  rw [speakers_plain plain] at here
+  rw [(same_frame after found look here mem ((plain h here).symm.trans same)).1]
+  exact stands
+
+end Idle
 
 /-- The two stack changes that take the caller directly from the
 row-end store or add a fresh frame and its arguments there. -/
@@ -235,11 +280,12 @@ theorem Account.continue_row (d : RowDone C P Ty) {rest : List (Frame P)}
     ∃ k G next, d.R.nodeOf p = some (d.fn, k) ∧
       Account d.R.toRealized n d.f.act (Arrived d k G tracks next) reads next ∧
       Advances d.R.toRealized d.m n d.f.act (d.R.val d.m d.f) next ∧
-      (d.f.act ∈ waitingActs d.m → d.f.act ∈ waitingActs n → next = d.R.val d.m d.f) := by
+      (d.f.act ∈ waitingActs d.m → d.f.act ∈ waitingActs n → next = d.R.val d.m d.f) ∧
+      CaptureFresh.Renews d.b k reads (d.R.val d.m d.f) next := by
   have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
   obtain ⟨G, paths⟩ := account.at_frame (R := d.R) free before d.running.2.2.1 top d.point d.body d.state
   obtain ⟨k, a, point, edge, state, _⟩ := HostSites.onward d goes
-  obtain ⟨next, frame, _, _, operands, out⟩ :=
+  obtain ⟨next, frame, _, _, operands, renews, out⟩ :=
     selected_row_values d edge state shape (fresh k point) same paths.choices
   let caller := { d.f with point := p }
   have landed := move.transfer (g := d.f) step stack found point top out
@@ -250,7 +296,7 @@ theorem Account.continue_row (d : RowDone C P Ty) {rest : List (Frame P)}
   have both := Paths.account (R := d.R) (m := d.m) (f := caller) landed free after found
     member point d.body state operands frame.update
   have active := running_active (R := d.R) free before d.running.2.2.1 d.running.2.2.2.2.1 stack
-  exact ⟨k, G, next, point, both.1, both.2, fun wait => (active wait).elim⟩
+  exact ⟨k, G, next, point, both.1, both.2, fun wait => (active wait).elim, renews⟩
 
 /-- A new callee has no predecessor frame of its activation. Its
 ordinary reads are installed once, using the actual argument bindings. -/
@@ -271,7 +317,8 @@ theorem callee_account (d : RowDone C P Ty) {entry resume : P} {args : List (Str
     ∃ i c next, d.R.nodeOf entry = some (i, 0) ∧ d.R.prog[i]? = some c ∧
       Account d.R.toRealized n callee.act (FromArgument c n.store callee.act) reads next ∧
       Advances d.R.toRealized d.m n callee.act prior next ∧
-      (callee.act ∈ waitingActs d.m → callee.act ∈ waitingActs n → next = prior) := by
+      (callee.act ∈ waitingActs d.m → callee.act ∈ waitingActs n → next = prior) ∧
+      CaptureFresh.Draws reads prior next := by
   let next := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) reads prior
   obtain ⟨i, c, a, point, body, state, paths⟩ :=
     call_paths d ctl stack step (List.mem_of_find?_eq_some found) frames act stored starts next
@@ -287,7 +334,7 @@ theorem callee_account (d : RowDone C P Ty) {entry resume : P} {args : List (Str
       g.readAct ≠ callee.act := by
     rw [free.acts _ before y hy g hg, act]
     exact Hold.act_ne_called d.reached hy hg _
-  refine ⟨i, c, next, point, body, account, ?_, ?_⟩
+  refine ⟨i, c, next, point, body, account, ?_, ?_, CaptureFresh.renew_draws 0 _ reads prior⟩
   · intro t y g look member eq
     rw [speakers_plain (free.stack before look)] at member
     exact (absent y (List.mem_of_find?_eq_some look) g member eq).elim

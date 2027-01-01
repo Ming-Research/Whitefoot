@@ -63,7 +63,7 @@ theorem members_of {c : Rows} {prog : Prog FTy Clause} {l : List (Pt × String �
     have hg : classIn fn ends pt = some g := hg
     obtain ⟨hm, _⟩ := classIn_mem hg
     obtain ⟨hs, hi, hr⟩ := hends pt hm
-    exact ⟨hs, rfl, hi, hr⟩
+    exact ⟨hs, rfl, hi, fun act => MemberEndRow.empty (hr act)⟩
   · intro pt g hg
     have hg : classIn fn inside pt = some g := hg
     obtain ⟨hm, he⟩ := classIn_mem hg
@@ -465,9 +465,10 @@ example (env : Env) : ¬ RealizesCalls (callsG [fun _ => .finish (.ret [])]) env
 /-- A member that returns a value. -/
 example : ¬ MembersRealized (oneMember [u8 0]) progU (realMembers layoutU [("main", (0, 0))] "main" [] [(0, 1)]) := by
   intro h
-  have row : (Row.finish (.ret [u8 0]) : Row Pt) = .finish (.ret []) :=
+  have row : MemberEndRow ([], 0) (Row.finish (.ret [u8 0]) : Row Pt) :=
     (h.1 (0, 1) "main" (by layout_fact)).2.2.2 ([], 0)
-  cases row
+  obtain ⟨owner, names, eq⟩ := row
+  cases names <;> cases eq
 
 /-- `g` goes on, after its statement, at a point marked as a member's end. -/
 def intoEnd : Rows := callsG [fun _ => .finish (.goto (1, 1)), fun _ => .finish (.ret [])]

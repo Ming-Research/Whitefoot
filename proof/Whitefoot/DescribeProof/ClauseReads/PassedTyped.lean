@@ -114,7 +114,7 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
       ∀ early, PassedThere (R.setting src) initial final hist early e := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 inputs args
     params v into undeclared state given hv covers ret k rs atEnd ends e he through refers initial final hist history old same early
-  obtain ⟨c, tag, hs, u, hu, root, sel⟩ := through
+  obtain ⟨c, tag, hs, u, hu, root, sel, physical⟩ := through
   have name := root.symm
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
   have formed := continuation_formed code into state
@@ -144,7 +144,7 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
   obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
     read_passed h code ex direct row into
       source state ends hs hu sel
-      param referent mem
+      param referent mem physical
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
@@ -169,8 +169,8 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
     PassedAtReturn R src (fun pt fn => R.InSource src pt ∨ R.declaration src fn = none) prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
-  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
+    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel physical e he name refers
+  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
   refine passed_in_stores h code ex direct s act made earlier g strand store events entry passed dests resume row
     q before after info st a1 inputs args params v into undeclared state given hv covers ret k rs atEnd ends
     e he through refers a1.store a2.store a2.history ?_ (fun _ _ => rfl) (same e he through) early
