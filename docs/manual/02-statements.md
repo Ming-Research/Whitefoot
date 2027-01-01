@@ -629,14 +629,15 @@ fn test(a: &Array<u8, 4>, i: u64) -> r: u8 writes(a) contract {
 
 ## 只要一边定了结果，就不能再分支
 
-条件可以用 `band`、`bor` 合成为数据。结果已定时，仍可直接返回它。
+`band`、`bor` 的结果可以存下或返回。
 
 能过：
 
 ```whitefoot
 fn both(p: Bool, q: Bool) -> r: Bool pure {
   let ok = band(p, q);
-  if band(ok, p) {
+  let enabled = p;
+  if band(ok, enabled) {
     return True();
   }
   return ok;
@@ -648,7 +649,8 @@ fn both(p: Bool, q: Bool) -> r: Bool pure {
 ```whitefoot reject OP-5
 fn both(p: Bool, q: Bool) -> r: Bool pure {
   let ok = band(p, q);
-  if band(ok, False()) {
+  let enabled = False();
+  if band(ok, enabled) {
     return True();
   }
   return ok;
