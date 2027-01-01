@@ -2204,6 +2204,7 @@ public import Whitefoot.SafetyProof.LaunchHeader
 public import Whitefoot.SafetyProof.HeaderValues
 public import Whitefoot.SafetyProof.HeaderAttempts
 public import Whitefoot.SafetyProof.HeaderCopies
+public import Whitefoot.SafetyProof.HeaderFrames
 public import Whitefoot.SafetyProof.HeaderProjection
 public import Whitefoot.SafetyProof.LaunchInputs
 public import Whitefoot.SafetyProof.LaunchValues
