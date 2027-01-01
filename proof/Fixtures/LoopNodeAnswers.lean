@@ -79,8 +79,9 @@ structure Row where
   used : List String
   deriving Repr, DecidableEq
 
-def rows (r : Parallel) : List Row := Id.run do
+def rows (r : Parallel) : List Row :=
   letI := r.built.typeSys
+  Id.run do
   let ps := r.calls.points
   let bodies := ps.bodies.prog
   let name := fun k => (ps.bodies.parts[k]?.map Prod.fst).getD ""
