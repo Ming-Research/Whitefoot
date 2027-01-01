@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.QuotientPublication
+public import Whitefoot.StateProof.Extend.Checked
 
 /-! # Only an operation introduces a row fact [STATE-2]
 
@@ -270,6 +271,23 @@ private theorem readBack (s : State σ) (info : CallInfo σ) : RowsFrom s (callR
     · exact selections _ _ _ _ _ _ _ _
     · exact alternatives _ _ _ _ _
 
+private theorem prepared (s : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    RowsFrom s (ContractMeasures.prepare s m versions uses).1 := by
+  refine Extend.prepare_rel (R := RowsFrom) refl trans ?_ s m versions uses
+  intro st hint kind ty _
+  unfold State.privateNode
+  split
+  · exact refl _
+  · exact same (addNode_facts _ _ _ _)
+
+private theorem post (s : State σ) (bs : List ContractMeasures.Binding) (id : String) (body : Stated)
+    (m : ReadMap) (route : Option (String × String)) :
+    RowsFrom s (ContractMeasures.addPost s bs id body m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact readRow _ _ _ _ .call (by decide) _
+  · exact refl _
+
 /-- A call's continuation has the row facts of the state before the call. -/
 theorem callContinuation (s : State σ) (info : CallInfo σ) : RowsFrom s (callContinuation σ s info) := by
   have read := readBack s info
@@ -277,11 +295,13 @@ theorem callContinuation (s : State σ) (info : CallInfo σ) : RowsFrom s (callC
   generalize callReadMap σ s info = pair at read ⊢
   obtain ⟨u, m⟩ := pair
   dsimp only at read ⊢
-  refine (read.trans (fold ?_ _ _)).trans (fold ?_ _ _)
+  unfold ContractMeasures.posts
+  refine ((read.trans (prepared u m s.rootVer (info.returnClauses.flatMap fun p => p.1.readUses))).trans
+    (fold ?_ _ _)).trans (fold ?_ _ _)
   · rintro s ⟨e, k⟩
-    exact mapped _ _ _ _ _ (by decide) _
+    exact post _ _ _ _ _ _
   · rintro s ⟨body, k⟩
-    exact mapped _ _ _ _ _ (by decide) _
+    exact post _ _ _ _ _ _
 
 #print axioms perform
 #print axioms header

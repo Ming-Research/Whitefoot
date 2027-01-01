@@ -334,13 +334,13 @@ theorem before_fold {α : Type} {step : State σ → α → State σ}
   | nil => exact hit
   | cons x xs ih => exact prior st x (ih (st := step st x) hit)
 
-theorem before_measure_read {st : State σ} {name x m : String} {linked : Bool}
-    (row : f.source = .row) (hit : f ∈ (st.measureRead name x m linked).facts) :
+theorem before_measure_read {st : State σ} {name x m base : String} {linked : Bool}
+    (row : f.source = .row) (hit : f ∈ (st.measureRead name x m linked base).facts) :
     f ∈ st.facts := by
   unfold State.measureRead at hit
   dsimp only at hit
   split at hit
-  · apply before_value st name (.measure (st.canon x) m) (σ.int 64 false) row
+  · apply before_value st name (.measure base m) (σ.int 64 false) row
     refine before_fold ?_ hit
     rintro s ⟨r, i⟩ mem
     rcases added mem with old | rfl
