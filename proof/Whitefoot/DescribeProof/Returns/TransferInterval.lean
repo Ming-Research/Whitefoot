@@ -341,57 +341,67 @@ private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row
 /-- Only an earlier descriptor write needs an explanation for a
 changed layout. A crossed slot must have its own earlier edit. -/
 structure PrefixLayout {T : Type} (tc : TypeCells T) (s now : Store) (evs : List RowEvent)
-    (i : Nat) (q : Place) (step : StepR T) : Prop where
+    (i : Nat) (target q : Place) (step : StepR T) : Prop where
   words : ∀ t, step.baseTy? = some t →
     ∀ n ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q n ≠ wordAt now q n → EarlierWrite evs i (q.below [n]) →
-      CrossedSlots (tc.subscript t) evs i q s now
+      ∀ len head cap, descriptor now q = some (len, head, cap) →
+        ∃ old, descriptor s q = some (old, head, cap) ∧ ∀ o, min len old ≤ o → o < max len old →
+          (q.below (Layout.slotPath ((tc.subscript t).slot head cap o))).covers target = false
   segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
     ∃ u, s.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n
 
-/-- A descriptor edit needs the same physical indexing in the two
-views of the row. Unchanged descriptors need no address typing. -/
+/-- Check the row input's physical storage only for a changed descriptor
+that is still readable at the cut. The two types only need to agree
+on crossed slots covering the first write. -/
 structure PrefixStorage {T : Type} (tc : TypeCells T) (rt : Root → Option T)
-    (s now : Store) (q : Place) (step : StepR T) : Prop where
+    (s now : Store) (evs : List RowEvent) (i : Nat) (target q : Place) (step : StepR T) : Prop where
   typed : ∀ t, step.baseTy? = some t →
     ∀ n ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q n ≠ wordAt now q n →
-      RowEdit.storageAt tc now rt q = some t
+    EarlierWrite evs i (q.below [n]) → ∀ len head cap, descriptor now q = some (len, head, cap) →
+      ∃ u, RowEdit.storageAt tc s rt q = some u ∧
+        ∀ old, descriptor s q = some (old, head, cap) → ∀ o, min len old ≤ o → o < max len old →
+          (q.below (Layout.slotPath ((tc.subscript t).slot head cap o))).covers target = true →
+          (q.below (Layout.slotPath ((tc.subscript u).slot head cap o))).covers target = true
   segments : ∀ t j, step = .segment t j → ¬ SegmentExtents (tc.segmentExtent t) q s now →
-    RowEdit.storageAt tc now rt q = some t ∧ tc.segmented t = true
+    ∃ u, RowEdit.storageAt tc s rt q = some u ∧ tc.segmented u = true ∧
+      tc.segmentExtent t = tc.segmentExtent u
 
-/-- At a selected storage the type determines the physical subscript.
-The first-write condition rules out replacement of that storage in the
-prefix, including by a write above it. -/
+/-- Use the actual prefix edits for the physical type. Only the resulting
+slot addresses and segment extents are transported to the named path. -/
 theorem PrefixLayout.of_row {C P Ty : Type} [Code C P] [DecidableEq Ty]
     {q target : Place} {step : StepR Ty} {now : Store}
     {idx start finish : Nat} {ms : Nat → Machine P} (d : RowInput C P Ty)
     (first : FirstRowWrite ms start finish d.events idx target) (above : q.covers target = true)
     (noBegin : d.node.beginsAtomic = false)
     (bound : idx ≤ (RowEvent.accesses d.events).length) (atEnd : d.snapshot idx = some now)
-    (storage : PrefixStorage d.R.tc (d.R.rootTy d.st.frames now) d.m.store now q step) :
-    PrefixLayout d.R.tc d.m.store now d.events idx q step := by
+    (storage : PrefixStorage d.R.tc (d.R.rootTy d.st.frames d.m.store) d.m.store now d.events idx target q step) :
+    PrefixLayout d.R.tc d.m.store now d.events idx target q step := by
   have quiet : ∀ p, EarlierWrite d.events idx p → p.covers q ≠ true := by
     rintro p ⟨k, lt, a, at_, wr, rfl⟩ over
     exact first.2 ⟨k, lt, a, at_, wr, ov_covers_trans over above⟩
-  have same := prefix_storage_at d noBegin quiet bound (Nat.le_refl idx) atEnd
   constructor
-  · intro t base n mem changed _
-    have typed := same.symm.trans (storage.typed t base n mem changed)
-    exact (CrossedSlots.prefix d noBegin typed quiet bound atEnd).1
+  · intro t base n mem changed earlier len head cap desc
+    obtain ⟨u, typed, slots⟩ := storage.typed t base n mem changed earlier len head cap desc
+    obtain ⟨old, startAt, crossed⟩ := (CrossedSlots.prefix d noBegin typed quiet bound atEnd).1 len head cap desc
+    refine ⟨old, startAt, fun o lo hi => ?_⟩
+    apply Bool.eq_false_iff.mpr
+    intro hit
+    obtain ⟨p, ⟨k, earlier, a, at_, writes, rfl⟩, over⟩ := crossed o lo hi
+    exact first.2 ⟨k, earlier, a, at_, writes, ov_covers_trans over (slots old startAt o lo hi hit)⟩
   · intro t j v eq get
     by_cases kept : SegmentExtents (d.R.tc.segmentExtent t) q d.m.store now
     · exact kept v get
-    obtain ⟨typed, seg⟩ := storage.segments t j eq kept
-    exact (CrossedSlots.prefix d noBegin (same.symm.trans typed) quiet bound atEnd).2 seg v get
+    obtain ⟨u, typed, seg, extent⟩ := storage.segments t j eq kept
+    rw [extent]
+    exact (CrossedSlots.prefix d noBegin typed quiet bound atEnd).2 seg v get
 
 private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     {prog : Prog T K} {r : Realization T P} {M : Machine P} {fr : Frame P} {now : Store}
     {fn : String} {i : Nat} {b : BodyView T} {d : Place} {evs : List RowEvent} {idx : Nat}
-    {ms : Nat → Machine P} {start finish : Nat}
-    (first : FirstRowWrite ms start finish evs idx d)
     (heads : ∀ q : Place, q.covers d = true → RowKept.SameHead (M.store.get? q) (now.get? q))
     (changed : ∀ q : Place, q.covers d = true → ∀ n, wordAt M.store q n ≠ wordAt now q n →
       EarlierWrite evs idx (q.below [n]))
-    (layouts : AtCutStorage prog r M fr now fn i b d (PrefixLayout (r.states fn i).tc M.store now evs idx)) :
+    (layouts : AtCutStorage prog r M fr now fn i b d (PrefixLayout (r.states fn i).tc M.store now evs idx d)) :
     AtCutStorage prog r M fr now fn i b d
       (StorageAlike (r.states fn i).tc M.store now (fun z => z.covers d = false)) := by
   intro X mem rooted m small l res pre step tail inside q above atBase
@@ -406,12 +416,7 @@ private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
       exact desc
     obtain ⟨n, bad⟩ := Classical.not_forall.mp same
     obtain ⟨member, diff⟩ := Classical.not_imp.mp bad
-    obtain ⟨old, before, crossed⟩ := layout.words t base n member diff (changed q above n diff) len head cap desc
-    refine ⟨old, before, fun o lo hi => ?_⟩
-    obtain ⟨p, ⟨k, earlier, a, at_, writes, rfl⟩, over⟩ := crossed o lo hi
-    cases hit : (q.below (Layout.slotPath (((r.states fn i).tc.subscript t).slot head cap o))).covers d with
-    | false => rfl
-    | true => exact (first.2 ⟨k, earlier, a, at_, writes, ov_covers_trans over hit⟩).elim
+    exact layout.words t base n member diff (changed q above n diff) len head cap desc
   · intro k t ps agg
     have same := heads q above
     rw [agg] at same
@@ -884,7 +889,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
       FillsVacancy (ms first).store now x ∧
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
-          (PrefixStorage model.tc (model.rootTy st.frames now) (ms e).store now) →
+          (PrefixStorage model.tc (model.rootTy st.frames (ms e).store) (ms e).store now evs i x.place) →
         RowCovers c env (R.functions src) r ms e A (ms first).store true x.place ∧
           (∃ strand y g f b, RunningFrame c env (ms first) strand y g ∧ g.act = A ∧
             AtNode (R.functions src) r g.point name (w.views.node fn 0) f b ∧
@@ -1037,7 +1042,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
             (i := i) (q := x.place) (by
               rintro p ⟨k, lt, a, ha, wr, rfl⟩ over
               exact untouched.2 ⟨k, lt, a, ha, wr, over⟩) (fun quiet => same (root quiet))
-          refine F.premises.node_reached_over node reaches (cuts_of_heads untouched heads changed ?_)
+          refine F.premises.node_reached_over node reaches (cuts_of_heads heads changed ?_)
           intro X mem rooted m' small l res pre step tail inside q above atBase
           have cells : ((w.realization src).states (w.views.name W.call.fn)
               (w.views.node W.call.fn j)).tc = D.R.tc := h.ownership.views.agree.cells W.call.fn j
