@@ -5,7 +5,10 @@ public import Whitefoot.DescribeProof.MeasureCells
 public import Whitefoot.ReadProgram.Aggregates
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.ParallelLaws
-public import Whitefoot.SitePoints
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.SiteRuns
+public import Whitefoot.SiteSeparation
+public import Whitefoot.SoloTable
 public import Whitefoot.SafetyProof.LaunchPositions
 public import Whitefoot.SafetyProof.SourceBirth
 public import Whitefoot.SiteStates
@@ -23,7 +26,81 @@ theorem SiteRules.ofLaws {src : Source} (laws : StateLaws (siteStateSetting src)
   have cells : SourceCells (siteStateSetting src) := chapterCells (siteInput src)
   exact ⟨laws, cells, cells.sources⟩
 
+/-- Read the window records from the program used to build this code.
+The inventory's declaration conditions are checked on that same source. -/
+theorem SiteRules.ofParallel {given : ReadProgram.Given} {src : SourceProgram}
+    {r : ReadProgram.Parallel} {code : SiteCode}
+    (read : ReadProgram.readParallel given src = .ok r) (same : code = r.code)
+    (plain : (siteInput code.base.source).StructsPlain)
+    (names : ReadProgram.Laws.DistinctNames (siteInput code.base.source)) :
+    SiteRules code.base.source := by
+  have source : code.base.source = ReadProgram.sourceOf given src := by
+    rw [same]
+    exact (ReadProgram.parallelSource read).2.2.1
+  rw [source] at plain names ⊢
+  exact SiteRules.ofLaws (siteStateLaws (ReadProgram.siteLawful _ plain names.variantNames
+    names.fieldNames (ReadProgram.sourceRecords given src)))
+
 #print axioms SiteRules.ofLaws
+#print axioms SiteRules.ofParallel
+
+open DescribeProof.Formed
+
+/-- For the source function, state lookups at invariant inputs and
+machine arrivals suffice to order all intermediate symbolic points.
+Use the site's own transfers even at dependencies of a join. -/
+theorem siteOrdered {prm : RowParams} {source : Source} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : SiteReads source prm bound) (listed : fn ∈ source.fns) :
+    let c := siteSym prm source fn
+    let atPoint := siteAt c (siteDerivationFor source c)
+    (∀ q p acts inv label, (q, Into.invariant p acts inv label) ∈ c.table →
+      ∃ s, atPoint p = some s) →
+    (∀ m, (m = entryOf fn ∨ ∃ a ∈ c.arrivals, a.1.2 = m) → ∃ s, atPoint (SPt.of m) = some s) →
+    SymCode.Ordered c := by
+  intro c atPoint invariants machine
+  let sp := siteStateParams source prm
+  obtain ⟨sig, entry, _⟩ := reads.entry fn listed
+  have found : sp.entry fn = some sig := entry
+  obtain ⟨settled, table, arrivals, _⟩ := settledFn_built prm sp source (stepBound fn) fn
+  change c.table = (buildFn prm sp source fn settled).table at table
+  change c.arrivals = (buildFn prm sp source fn settled).arrivals at arrivals
+  have keys : (c.table.map (·.1)).Nodup := by
+    rw [table]
+    exact (fn_nodup prm sp source fn settled found).1
+  have topoFacts := topo_spec c.table keys
+  have atDeps : ∀ p, (∃ s, atPoint p = some s) →
+      p ∈ c.order ∧ ∀ i, (p, i) ∈ c.table → ∀ d ∈ i.deps,
+        d ∈ c.order ∧ ∃ s, atPoint d = some s := by
+    rintro p ⟨s, look⟩
+    obtain ⟨mem, _, deps⟩ := SoloTable.stated_at c (siteDerivationFor source c) topoFacts.1 look
+    obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
+    refine ⟨mem, ?_⟩
+    intro i hit d uses
+    rw [← into_entry (c := c) keys hit] at uses
+    obtain ⟨earlier, state⟩ := deps pre post eq d uses
+    exact ⟨by rw [eq]; exact List.mem_append_left _ earlier, state⟩
+  apply ordered_of (c := c) rfl keys
+  have maximal : Maximal c.order (buildFn prm sp source fn settled).table := by
+    rw [← table]
+    exact topoFacts.2.2.2
+  change ∀ x ∈ c.table, ∀ d ∈ x.2.deps, d ∈ c.order
+  rw [table]
+  apply fn_fed prm sp source fn settled found c.order maximal
+  · intro q p acts inv label hit
+    rw [← table] at hit
+    have facts := atDeps p (invariants q p acts inv label hit)
+    rw [← table]
+    exact ⟨facts.1, fun i mem d dep => (facts.2 i mem d dep).1⟩
+  · intro m reached
+    rw [← arrivals] at reached
+    have facts := atDeps _ (machine m reached)
+    rw [← table]
+    refine ⟨facts.1, ?_⟩
+    intro i mem d dep
+    obtain ⟨inside, lookup⟩ := facts.2 i mem d dep
+    exact ⟨inside, fun j hit u used => ((atDeps d lookup).2 j hit u used).1⟩
+
+#print axioms siteOrdered
 
 end Kernel.SiteSteps
 
