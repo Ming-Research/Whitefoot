@@ -3,14 +3,14 @@ import Whitefoot.SafetyProof.SiteResults
 /-! # The type the source gives an operation is the one its row gives [OP-17] -/
 
 namespace Kernel.SiteResults
-open DescribeProof.RootTypes (Derived Each exprNames)
+open DescribeProof.RootTypes (exprNames)
 
 /-- The reading of a site types an expression that applies an operation, checked
 ones among them, by the row its operands select. No run is given. -/
 example {d : SiteTypes} {prm : RowParams} {src : Source} {caller : String} {env : List (String × MT)}
     (undeclared : ∀ path row, prm.callee src path = .operation row →
       ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared src row = none)
-    {ks : List Tree} (derived : ∀ k ∈ ks, k.prod ∈ exprNames → Each Derived k)
+    {ks : List Tree} (derived : ∀ k ∈ ks, k.prod ∈ exprNames → DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived k)
     (keys : ∀ ck row, ks = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck))
     {r : String} {args : List Tree} (applied : rowApplied prm src (.node "expr" ks) = some (r, args))
