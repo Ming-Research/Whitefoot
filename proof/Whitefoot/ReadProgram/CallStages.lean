@@ -57,17 +57,16 @@ theorem written_list_call {prm : RowParams} {src : Source} {f : SourceFn} {pos :
     (DescribeProof.EntryCalls.stage_facts start).2.1.symm
   subst xs
   obtain ⟨e, item, source⟩ := Option.bind_eq_some_iff.mp source
-  dsimp only at source
   obtain ⟨phase, eq⟩ := Option.ite_none_right_eq_some.mp source
   cases eq
   have prod : e.prod = "expr" := by
     have inside := List.mem_of_getElem? item
     rw [(DescribeProof.EntryCalls.stage_facts start).2.1] at inside
-    exact eq_of_beq (List.mem_filter.mp inside).2
+    have valid := (List.mem_filter.mp inside).2
+    exact eq_of_beq valid
   have one : rowExprs (.node "return_stmt" [e]) = [e] := by
     change [e].filter (·.prod == "expr") = [e]
     simp [prod]
-  dsimp only at found
   simp only [one] at found
   obtain ⟨evaluated, sameWritten⟩ := Option.ite_none_right_eq_some.mp found
   cases sameWritten
@@ -101,12 +100,48 @@ theorem written_list_call {prm : RowParams} {src : Source} {f : SourceFn} {pos :
         subst key
         have move := held_item here start item (List.mem_of_find?_eq_some got)
         rw [moved] at move
-        cases move
+        have identical : m = part := Option.some.inj move
+        subst part
         simp only [Option.any_some] at test
         split at test <;> try contradiction
         rename_i generated single
         obtain ⟨sameExpr, restored⟩ := Bool.and_eq_true.mp test
         cases sameTree_eq sameExpr
         exact .inr ⟨yes, when_, m, moved, single, sameTree_eq restored⟩
+
+/-- Collection has no operand. This applies even when the whole
+statement would have a part move outside a result list. -/
+theorem collection_no_call {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos}
+    {s : Tree} {es : List Tree} (here : stmtAt f.body pos = some s)
+    (start : listStage? prm src f.name s.stmt 0 = some (es, 0, false)) (expr : Tree) :
+    writtenCallAt prm src f pos 17 expr = none := by
+  cases found : writtenCallAt prm src f pos 17 expr with
+  | none => rfl
+  | some written =>
+    obtain ⟨_, _, _, _, ne, _⟩ := written_list_call here start found
+    exact (ne rfl).elim
+
+/-- A saving row cannot serve as the evaluation row of the next
+item, even if both expressions read the same offsets. -/
+theorem saving_no_call {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos}
+    {s e : Tree} {es : List Tree} {ph i : Nat} {m : PartMove}
+    (here : stmtAt f.body pos = some s)
+    (start : listStage? prm src f.name s.stmt 0 = some (es, 0, false))
+    (saving : listStage? prm src f.name s.stmt ph = some (es, i, false))
+    (item : es[i]? = some e)
+    (held : partMove? (scopeAt f pos) (.node "return_stmt" [e]) = some m) (expr : Tree) :
+    writtenCallAt prm src f pos ph expr = none := by
+  cases found : writtenCallAt prm src f pos ph expr with
+  | none => rfl
+  | some written =>
+    obtain ⟨k, second, active, atK, _, cases_⟩ := written_list_call here start found
+    rw [saving] at active
+    cases active
+    rw [item] at atK
+    cases atK
+    rcases cases_ with ⟨_, _, plain, _⟩ | ⟨bad, _⟩
+    · rw [held] at plain
+      cases plain
+    · cases bad
 
 end Kernel
