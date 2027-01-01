@@ -1,7 +1,0 @@
-fn main() -> result: unit pure {
-  let r = slots_new::<u64, 4>();
-  place_back(window: &r, value: 5_u64);
-  let rows = &r;
-  invariant five: rows^[0_u64] == 5_u64;
-  return unit;
-}

@@ -1,7 +1,7 @@
 fn main() -> result: unit pure {
   let r = array_filled::<u64, 4>(value: 5_u64);
   set r[0_u64] = 6_u64;
-  let k = frozen_new::<Array<u64, 4>>(value: move r);
+  let k = box_new::<Array<u64, 4>>(value: r);
   let rows = &k.inner;
   invariant six: rows^[0_u64] == 6_u64;
   return unit;
