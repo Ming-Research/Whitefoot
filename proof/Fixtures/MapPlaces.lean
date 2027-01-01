@@ -4,6 +4,7 @@ import Whitefoot.Interpreter
 import Whitefoot.Prelude.MapRows
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.Realize
+import Whitefoot.StartTyped
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -441,9 +442,55 @@ private theorem sparseSlots (n : Nat) :
     obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
     exact ⟨rfl, rfl⟩
 
--- Both the argument and its entry copy pass the argument checks,
--- even though their length cannot be represented in a word.
+private theorem sparseBinding {es : List Place} {a : String × Held}
+    (mem : a ∈ (sparseStart es).args) : a.2 = sparseArg es := by
+  rcases List.mem_cons.mp mem with direct | copy
+  · exact congrArg Prod.snd direct
+  · exact congrArg Prod.snd (List.mem_singleton.mp copy)
+
+private theorem sparseFormed {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    (sparseStart es).Formed where
+  args := by
+    change ["view", entryName "view"].Nodup
+    decide
+  caller := by simp [sparseStart]
+  refs a mem p hit := by
+    rw [sparseBinding mem] at hit
+    have root : p.root = localMap.root := by
+      rcases hit with slot | support
+      · obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 p slot
+        rfl
+      · have eq : p = localMap := List.mem_singleton.mp support
+        rw [eq]
+    rw [root]
+    exact ⟨rfl, List.mem_cons_self⟩
+  known o mem := by
+    change o ∈ ([] : List ObjId) at mem
+    cases mem
+  counted i x hit := by simp [sparseStart] at hit
+
+private theorem sparseTyped {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    StartTyped tc (some viewBody) [] (sparseStart es) (fun _ => mapOf Ty.u8) (fun _ => Ty.unit) where
+  objects i x hit := by simp [sparseStart] at hit
+  caller x v mem := by
+    obtain ⟨rfl, rfl⟩ : x = "table" ∧ v = Owned.emptyMap 0 := by simpa [sparseStart] using mem
+    exact ⟨rfl, rfl, by decide +kernel⟩
+  args b eq := by cases eq; simp [viewBody]
+  refs b eq x t param h mem := by
+    cases eq
+    obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
+    have same : h = sparseArg es := sparseBinding mem
+    rw [same]
+    unfold startSelects
+    exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inl ok), rfl⟩
+
+-- The typed start and both argument bindings pass their checks,
+-- even though the selection length cannot be represented in a word.
 example : ∃ es : List Place,
+    (sparseStart es).Formed ∧
+    StartTyped tc (some viewBody) [] (sparseStart es) (fun _ => mapOf Ty.u8) (fun _ => Ty.unit) ∧
     EntryArguments tc (callerStore es) (callerRoots es) viewBody
       (sparseStart es).act (sparseStart es).args ∧ ¬ (sparseArg es).counted := by
   obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
@@ -462,10 +509,8 @@ example : ∃ es : List Place,
       ∀ v, (x, v) ∈ (sparseStart es).args → t = viewTy ∧ v = sparseArg es := by
     intro x t param v mem
     obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
-    rcases List.mem_cons.mp mem with direct | copy
-    · exact ⟨rfl, congrArg Prod.snd direct⟩
-    · exact ⟨rfl, congrArg Prod.snd (List.mem_singleton.mp copy)⟩
-  refine ⟨es, ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
+    exact ⟨rfl, sparseBinding mem⟩
+  refine ⟨es, sparseFormed ok, sparseTyped ok, ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
     Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
   · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
   · intro x t param v mem
