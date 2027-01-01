@@ -1,3 +1,5 @@
+import Fixtures.HostSteps
+import Whitefoot.Host
 import Fixtures.ProgramSource
 import Whitefoot.Interpreter
 import Whitefoot.ReadProgram.RowInputs
@@ -249,3 +251,48 @@ def gapTime := gap (include_str "../../tests/conformance/cases/systime-run-deadl
     throw <| IO.userError (gapRead ++ " / " ++ gapTime)
 
 end Kernel.ReadProgram.Fixtures.HostProbe
+
+namespace HostReplayProbe
+open Kernel Probe
+
+def steps : Script := ⟨[[
+  fun a => .write (v a "slot") (.owned (u8 0)) (.finish (.host "first" [] false (v a "x") [v a "slot"] (0,1))),
+  fun a => .finish (.host "second" [] true (v a "y") [v a "slot"] (0,2)),
+  fun a => .read (v a "slot") fun h => match h with
+    | .owned x => .finish (.ret [x])
+    | _ => .outside "slot"
+]]⟩
+
+abbrev Answer := StrandId × Nat × List Held
+def replies : List Answer := [([],0,[.owned (u8 65)]), ([],1,[.owned (u8 66)])]
+def schedule : List StepSource := [.strand [], .strand [], .host [], .strand [], .strand []]
+def order : List StrandId := List.replicate 5 []
+
+def replay (rows : List Answer) (origins : List StrandId) : Option (Machine Pt) := do
+  let env : Env := { inputs := { hostOrder := origins, hostWrites := fun o k =>
+    ((rows.find? fun r => r.1 == o && r.2.1 == k).map (·.2.2)).getD [] } }
+  let ms ← HostSteps.alongFrom steps env schedule [Machine.start steps]
+  ms.head?
+
+def consumed (rows : List Answer) (origins : List StrandId) : Bool := Id.run do
+  let some m := replay rows origins | return false
+  let es := history m.trace
+  let used := es.filterMap fun e => match e.kind with
+    | .hostNow _ _ k _ ws _ | .hostProduce k _ ws => some (e.origin, k, ws)
+    | _ => none
+  return m.ended == some [.owned (u8 66)] && wellFormedFrom [] [] [] false es &&
+    es.map (·.origin) == origins && used == rows
+
+def extra := replies.map fun r => (r.1, r.2.1, r.2.2 ++ [.owned (u8 88)])
+#guard consumed replies order
+#guard !consumed replies.reverse order
+#guard !consumed replies.tail order
+#guard !consumed (([1],0,[.owned (u8 65)]) :: replies.tail) order
+#guard !consumed (([],2,[.owned (u8 65)]) :: replies.tail) order
+#guard !consumed replies order.tail
+#guard !consumed extra order
+#guard match replay replies order, replay extra order.tail with
+  | some a, some b => a.trace == b.trace && a.ended == b.ended
+  | _, _ => false
+
+end HostReplayProbe
