@@ -532,7 +532,10 @@ impl<'f> Layers<'_, 'f> {
                 let early = early
                     .iter()
                     .map(|listed| listed.early(judged.state))
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>();
                 let answered = self.cells(judged, *counted, &early, summaries)?;
                 for write in answered.shared {
                     if !shared.contains(&write) {
@@ -572,7 +575,10 @@ impl<'f> Layers<'_, 'f> {
                         .early
                         .iter()
                         .map(|listed| listed.early(judged.state))
-                        .collect::<Result<Vec<_>, _>>()?;
+                        .collect::<Result<Vec<_>, _>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>();
                     for conflict in judge::early_beside(
                         self.alone.tree,
                         judged.state,

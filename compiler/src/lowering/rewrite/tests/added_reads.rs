@@ -79,6 +79,10 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ("own_row", 1),
         ("window_row", 1),
         ("field_row", 1),
+        ("gated_row", 1),
+        ("callee_records", 0),
+        ("held_row", 1),
+        ("callee_boxes", 0),
     ] {
         assert_eq!(
             splits(&program, name),
@@ -241,9 +245,154 @@ fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() 
     assert_eq!(groups(&elements, "append_beside_split"), [2]);
 }
 
+/// A copy made in a callee keeps a length or pointer of every element, where
+/// the callee's row names it of one: an iteration or statement that writes it
+/// of another element does not overlap the call.
+#[test]
+fn a_copy_in_a_callee_reads_every_element() {
+    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+    let certified = changed(&[(
+        "  for (i in 0_u64..16_u64) {\n    append_gate(t: &t, i: i);\n",
+        "  for (\n    i in 0_u64..16_u64,\n    apart(a, b) {\n    }\n  ) {\n    append_gate(t: &t, i: i);\n",
+    )]);
+    for (program, name, call, write) in [
+        (
+            &program,
+            "callee_records",
+            "`gated_row(t: &t, i: i)`",
+            "`append_gate(t: &t, i: i)`",
+        ),
+        (
+            &certified,
+            "callee_records",
+            "`gated_row(t: &t, i: i)`",
+            "`append_gate(t: &t, i: i)`",
+        ),
+        (
+            &program,
+            "callee_boxes",
+            "`held_row(t: &t, i: i)`",
+            "`renew_held(t: &t, i: i)`",
+        ),
+    ] {
+        assert_eq!(splits(program, name), 0, "{:?}", program.actualization);
+        let line = line(
+            program,
+            &[&format!("PAR split       {name}  "), "  declined: "],
+        );
+        for part in [
+            "reached by",
+            call,
+            "first reads a length or pointer of every element of what it copies",
+            write,
+        ] {
+            assert!(line.contains(part), "{part:?}: {line}");
+        }
+    }
+    assert_eq!(splits(&certified, "gated_row"), 1);
+    assert_eq!(groups(&program, "beside_records"), [0_usize; 0]);
+    // Nothing writes a length: both layers stay.
+    let unwritten = changed(&[(
+        "    append_gate(t: &t, i: i);\n    gated_row(t: &t, i: i);\n    append_gate(t: &t, i: i);\n",
+        "    gated_row(t: &t, i: i);\n",
+    )]);
+    assert_eq!(
+        splits(&unwritten, "callee_records"),
+        1,
+        "{:?}",
+        unwritten.actualization
+    );
+}
+
 /// Shapes near the ones above whose splits read nothing another layer writes.
 const KEPT: &str = r#"struct Bin {
   cells: Array<u64, 16>;
+}
+
+struct Rec {
+  flags: u64;
+  gate: Slots<u64, 64>;
+}
+
+fn append_gate(t: &Slots<Rec, 16>, i: u64) -> result: unit writes(t[i].gate) contract {
+  requires i < t^.len;
+} {
+  if t^[i].gate.len < t^[i].gate.cap {
+    place_back(window: &t^[i].gate, value: 0_u64);
+  }
+  return unit;
+}
+
+fn add_own(r: &Rec, x: u64) -> result: unit reads(r.gate.len), writes(r.flags) {
+  if 0_u64 < r^.gate.len {
+    set r^.flags = r^.flags +wrap x;
+  }
+  return unit;
+}
+
+fn own_row(r: &Rec) -> result: unit reads(r.gate.len), writes(r.flags) {
+  for (j in 0_u64..200000_u64) {
+    add_own(r: r, x: j);
+  }
+  return unit;
+}
+
+fn indexed_row(t: &Slots<Rec, 16>, i: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  let r = &t^[i];
+  for (j in 0_u64..200000_u64) {
+    add_own(r: r, x: j);
+  }
+  return unit;
+}
+
+fn add_flags(t: &Slots<Rec, 16>, i: u64, x: u64) -> result: unit writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  set t^[i].flags = t^[i].flags +wrap x;
+  return unit;
+}
+
+fn outside_row(t: &Slots<Rec, 16>, i: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  let most = t^[i].gate.len;
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap most;
+    add_flags(t: t, i: i, x: x);
+  }
+  return unit;
+}
+
+fn own_records(t: &Slots<Rec, 16>) -> result: unit writes(t) contract {
+  requires t^.len == 16_u64;
+} {
+  for (i in 0_u64..16_u64) {
+    append_gate(t: t, i: i);
+    own_row(r: &t^[i]);
+  }
+  return unit;
+}
+
+fn indexed_records(t: &Slots<Rec, 16>) -> result: unit writes(t) contract {
+  requires t^.len == 16_u64;
+} {
+  for (i in 0_u64..16_u64) {
+    append_gate(t: t, i: i);
+    indexed_row(t: t, i: i);
+  }
+  return unit;
+}
+
+fn outside_records(t: &Slots<Rec, 16>) -> result: unit writes(t) contract {
+  requires t^.len == 16_u64;
+} {
+  for (i in 0_u64..16_u64) {
+    append_gate(t: t, i: i);
+    outside_row(t: t, i: i);
+  }
+  return unit;
 }
 
 fn window_row(w: &Slots<u64, 64>, i: u64) -> result: unit writes(w[i]) contract {
@@ -327,8 +476,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 /// The append is to another window; to the run of records whose inline array
-/// alone the callee's leaves get private cells for; and the other iteration
-/// writes an element behind the pointer, not the pointer.
+/// alone the callee's leaves get private cells for; to the iteration's own
+/// record, the only one the callee copies; or to one whose length the callee
+/// reads itself and copies for no leaf. The other iteration writes an element
+/// behind the pointer, not the pointer.
 #[test]
 fn a_split_beside_a_write_of_something_else_overlaps_as_before() {
     let program = assert_rewritten(KEPT.as_bytes(), &["main"]);
@@ -344,6 +495,10 @@ fn a_split_beside_a_write_of_something_else_overlaps_as_before() {
         ("window_row", 1),
         ("bin_row", 1),
         ("written_element", 2),
+        ("own_records", 1),
+        ("indexed_records", 1),
+        ("outside_row", 1),
+        ("outside_records", 1),
         // The permission refuses this one: that `i` is in range rests on
         // the loop's invariant, which the iteration that appends keeps.
         ("appended", 0),

@@ -166,6 +166,58 @@ pub(crate) fn run_path(steps: &[CheckedEffectStep]) -> Vec<KeptStep> {
     path
 }
 
+/// One word a copy keeps, or several: the steps that lead to it, and which it
+/// is of what they name.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct CopiedWord {
+    pub(crate) steps: Vec<KeptStep>,
+    pub(crate) end: CopiedEnd,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum CopiedEnd {
+    Measure(CheckedMeasure),
+    /// The pointer of the `Box` there.
+    Pointer,
+    /// Any word there or below, where they are not told apart.
+    Below,
+}
+
+impl CopiedWord {
+    /// Whether a copy that keeps `end` at the end of the path `steps` may
+    /// keep this word: along the path, at its end, or below it.
+    fn kept_by(&self, steps: &[KeptStep], end: KeptEnd) -> bool {
+        if let Some(rest) = steps.strip_prefix(self.steps.as_slice())
+            && let Some(next) = rest.first()
+        {
+            return match self.end {
+                CopiedEnd::Measure(_) => *next == KeptStep::Element,
+                CopiedEnd::Pointer => *next == KeptStep::Deref,
+                CopiedEnd::Below => true,
+            };
+        }
+        let Some(below) = self.steps.strip_prefix(steps) else {
+            return false;
+        };
+        match end {
+            KeptEnd::Below => true,
+            _ if !below.is_empty() => false,
+            KeptEnd::Measure(measure) => {
+                matches!(self.end, CopiedEnd::Below) || self.end == CopiedEnd::Measure(measure)
+            }
+            KeptEnd::Header => self.end != CopiedEnd::Pointer,
+        }
+    }
+}
+
+/// How many of `steps` select elements.
+fn subscripts(steps: &[KeptStep]) -> usize {
+    steps
+        .iter()
+        .filter(|step| **step == KeptStep::Element)
+        .count()
+}
+
 /// A word, or the words, an overlapped execution reads early.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum AddedRead {
@@ -184,6 +236,17 @@ pub(crate) enum AddedRead {
         call: NodePath,
         argument: usize,
         run: Vec<KeptStep>,
+    },
+    /// A word below what an argument of the call names that a copy made for a
+    /// leaf in the callee may keep. The copy keeps it of every element below
+    /// the argument it is made for, where the row names it of one: the first
+    /// `exact` subscripts of the word are above that argument and as the row
+    /// has them, and each later one stands for every element.
+    Copy {
+        call: NodePath,
+        argument: usize,
+        exact: usize,
+        word: CopiedWord,
     },
 }
 
@@ -269,31 +332,129 @@ impl<'f> Readers<'f> {
                 })
                 .map(|counted| counted.statement.clone()),
             AddedRead::Formation(_) => layer.cloned(),
+            // A call this body does not hold is not known to read nothing.
             AddedRead::Call {
                 call,
                 argument,
                 run,
-            } => {
-                let body = self.functions.get(function)?.body.as_deref()?;
-                let target = calls(body)
-                    .into_iter()
-                    .find(|made| made.call == call)
-                    .map(|made| made.target.0);
-                match target {
-                    Some(target) => {
-                        self.reader(target, *argument, run.clone(), &mut HashSet::new())
-                    }
-                    // A call this body does not hold is not known to read
-                    // nothing.
-                    None => Some(call.clone()),
+            } => match self.target(function, call)? {
+                Some(target) => self.reader(target, *argument, run.clone(), &mut HashSet::new()),
+                None => Some(call.clone()),
+            },
+            AddedRead::Copy {
+                call,
+                argument,
+                exact,
+                word,
+            } => match self.target(function, call)? {
+                Some(target) => {
+                    self.copier(target, *argument, (*exact, word.clone()), &mut HashSet::new())
                 }
-            }
+                None => Some(call.clone()),
+            },
         }?;
         Some(AddedRefusal {
             conflict,
             reader,
             ledger: String::new(),
         })
+    }
+
+    /// The function the call at `call` of the function numbered `function`
+    /// enters; none inside where its body holds no such call.
+    fn target(&self, function: usize, call: &NodePath) -> Option<Option<u32>> {
+        let body = self.functions.get(function)?.body.as_deref()?;
+        Some(
+            calls(body)
+                .into_iter()
+                .find(|made| made.call == call)
+                .map(|made| made.target.0),
+        )
+    }
+
+    /// A loop whose split copies `word`, below what the parameter `parameter`
+    /// of `function` names, for a leaf's helper: in it or in what it calls.
+    /// The first `exact` subscripts of the word are above what the helper is
+    /// given.
+    fn copier(
+        &mut self,
+        function: u32,
+        parameter: usize,
+        (exact, word): (usize, CopiedWord),
+        asked: &mut HashSet<(u32, usize, usize, CopiedWord)>,
+    ) -> Option<NodePath> {
+        if !asked.insert((function, parameter, exact, word.clone())) {
+            return None;
+        }
+        let functions = self.functions;
+        let checked = functions.get(function as usize)?;
+        let body = checked.body.as_deref()?;
+        let root = PlaceRoot::Binding(checked.parameters.get(parameter)?.binding);
+        for counted in &self.overlaps.get(function as usize)?.loops {
+            let Split::Described { indexed, .. } = &counted.split else {
+                continue;
+            };
+            let copied = indexed
+                .iter()
+                .flat_map(|family| &family.calls)
+                .filter(|call| call.actual.root == root)
+                .any(|call| {
+                    let Some(given) = Given::of(&call.actual.path) else {
+                        return true;
+                    };
+                    (word.end == CopiedEnd::Below || given.exact == exact)
+                        && call.kept.iter().any(|kept| {
+                            names(&call.actual.path, &kept.steps)
+                                .is_none_or(|steps| word.kept_by(&steps, kept.end))
+                        })
+                });
+            if copied {
+                return Some(counted.statement.clone());
+            }
+        }
+        let places = self
+            .places
+            .entry(function)
+            .or_insert_with(|| PlaceMap::for_function(checked));
+        let mut below = Vec::new();
+        for call in calls(body) {
+            let Some(callee) = functions.get(call.target.0 as usize) else {
+                continue;
+            };
+            for (argument, formal) in callee.parameters.iter().enumerate() {
+                if !formal.mode.is_reference() {
+                    continue;
+                }
+                let named = call
+                    .arguments
+                    .get(argument)
+                    .and_then(|actual| argument_places(places, actual));
+                let any = || {
+                    (
+                        0,
+                        CopiedWord {
+                            steps: Vec::new(),
+                            end: CopiedEnd::Below,
+                        },
+                    )
+                };
+                let inner = match named {
+                    None => vec![any()],
+                    Some(named) => named
+                        .iter()
+                        .filter(|place| place.root == root)
+                        .filter_map(|place| match Given::of(&place.path) {
+                            Some(given) => given.below((exact, &word)),
+                            None => Some(any()),
+                        })
+                        .collect(),
+                };
+                below.extend(inner.into_iter().map(|word| (call.target.0, argument, word)));
+            }
+        }
+        below
+            .into_iter()
+            .find_map(|(callee, argument, word)| self.copier(callee, argument, word, asked))
     }
 
     /// A loop whose split updates elements of the run at `run` below what the
@@ -376,22 +537,80 @@ impl<'f> Readers<'f> {
     }
 }
 
+/// What an argument names, as a path: what a copy made for it starts at.
+struct Given {
+    steps: Vec<KeptStep>,
+    /// How many of its subscripts select one element.
+    exact: usize,
+    /// Whether it is a range, whose elements its last step selects.
+    range: bool,
+}
+
+impl Given {
+    fn of(path: &[PlaceStep]) -> Option<Self> {
+        let steps = names(path, &[])?;
+        let range = path.last().is_some_and(selects_several);
+        Some(Self {
+            exact: subscripts(&steps) - usize::from(range),
+            steps,
+            range,
+        })
+    }
+
+    /// `word`, whose first `exact` subscripts are as a row has them, below
+    /// this argument; none where a copy made for it or below it keeps no
+    /// such word.
+    fn below(&self, (exact, word): (usize, &CopiedWord)) -> Option<(usize, CopiedWord)> {
+        let Some(rest) = word.steps.strip_prefix(self.steps.as_slice()) else {
+            // The argument is below what the word stands for.
+            return (word.end == CopiedEnd::Below && self.steps.starts_with(&word.steps)).then(
+                || {
+                    (
+                        0,
+                        CopiedWord {
+                            steps: Vec::new(),
+                            end: CopiedEnd::Below,
+                        },
+                    )
+                },
+            );
+        };
+        let exact = if word.end == CopiedEnd::Below {
+            exact.saturating_sub(self.exact)
+        } else {
+            exact.checked_sub(self.exact)?
+        };
+        let mut steps = Vec::with_capacity(rest.len() + 1);
+        if self.range {
+            steps.push(KeptStep::Element);
+        }
+        steps.extend_from_slice(rest);
+        Some((
+            exact,
+            CopiedWord {
+                steps,
+                end: word.end,
+            },
+        ))
+    }
+}
+
+/// Whether `step` selects several elements, one of which a subscript after it
+/// selects.
+const fn selects_several(step: &PlaceStep) -> bool {
+    matches!(
+        step,
+        PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_) | PlaceStep::Entries(_)
+    )
+}
+
 /// The path a place's steps and then `below` take, its subscripts left out;
 /// none where one of them is not known.
 fn names(path: &[PlaceStep], below: &[KeptStep]) -> Option<Vec<KeptStep>> {
     let mut steps = Vec::with_capacity(path.len() + below.len());
     let mut several = false;
     for step in path {
-        let within = std::mem::replace(
-            &mut several,
-            matches!(
-                step,
-                PlaceStep::Page(_)
-                    | PlaceStep::Range(_)
-                    | PlaceStep::Part(_)
-                    | PlaceStep::Entries(_)
-            ),
-        );
+        let within = std::mem::replace(&mut several, selects_several(step));
         steps.push(match step {
             PlaceStep::Field(field) => KeptStep::Field(*field),
             PlaceStep::Payload { variant, field } => KeptStep::Payload {
@@ -487,6 +706,10 @@ pub(super) fn ledger<Source: LedgerSource>(
         ),
         AddedRead::Call { call, .. } => format!(
             "the split of the loop at {path}:{line}, reached by {}, first reads the length of what it updates",
+            cited(call)?
+        ),
+        AddedRead::Copy { call, .. } => format!(
+            "the split of the loop at {path}:{line}, reached by {}, first reads a length or pointer of every element of what it copies",
             cited(call)?
         ),
     };

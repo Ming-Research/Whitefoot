@@ -13,7 +13,7 @@ use crate::semantic::calls::Entries;
 use crate::semantic::model::{
     CheckedMeasure, CheckedNominalKind, CheckedType, MeasureCell, WindowShape,
 };
-use crate::semantic::overlap::added::{KeptEnd, KeptPath, KeptStep};
+use crate::semantic::overlap::added::{CopiedEnd, CopiedWord, KeptEnd, KeptPath, KeptStep};
 use crate::semantic::place_graph::PlaceId;
 
 /// A word, or one word of each of several places.
@@ -32,18 +32,35 @@ const WORDS: usize = 64;
 /// The words found so far, each reached through `pages`.
 struct Words {
     found: Vec<Word>,
+    /// What each of `found` is, below where the walk of the paths began.
+    named: Vec<CopiedWord>,
+    /// The steps the walk has taken from there.
+    steps: Vec<KeptStep>,
     pages: Pages,
 }
 
 impl Words {
-    fn push(&mut self, node: PlaceId, pointer: bool) {
+    fn new(pages: Pages) -> Self {
+        Self {
+            found: Vec::new(),
+            named: Vec::new(),
+            steps: Vec::new(),
+            pages,
+        }
+    }
+
+    fn push(&mut self, node: PlaceId, end: CopiedEnd) {
         self.found.push(Word {
             side: Side {
                 node,
                 pages: self.pages.clone(),
                 leaf: false,
             },
-            pointer,
+            pointer: end == CopiedEnd::Pointer,
+        });
+        self.named.push(CopiedWord {
+            steps: self.steps.clone(),
+            end,
         });
     }
 }
@@ -64,12 +81,9 @@ impl State<'_> {
         let Some((node, named)) = self.whole_node(&naming)? else {
             return Ok(None);
         };
-        let mut words = Words {
-            found: Vec::new(),
-            pages,
-        };
+        let mut words = Words::new(pages);
         for slot in self.slots_above(node) {
-            words.push(slot, true);
+            words.push(slot, CopiedEnd::Pointer);
         }
         for path in paths {
             if !self.path_words((node, named), path, &mut words)? {
@@ -77,6 +91,49 @@ impl State<'_> {
             }
         }
         Ok(Some(words.found))
+    }
+
+    /// The words `path` names below where the first `at` steps of the entry
+    /// `entry` of the row `row` of `call` lead to, below the argument at
+    /// `position`, each with what it is below there; `None` where a place is
+    /// not known.
+    pub(crate) fn copied_words(
+        &mut self,
+        call: &IrAnalysisCall,
+        position: usize,
+        (row, entry, at): (Entries, usize, usize),
+        path: &KeptPath,
+    ) -> Result<Option<Vec<(Word, CopiedWord)>>, StateFailure> {
+        let Some((from, pages)) = self.entry_node(call, position, (row, entry, at))? else {
+            return Ok(None);
+        };
+        let mut words = Words::new(pages);
+        Ok(self
+            .path_words(from, path, &mut words)?
+            .then(|| words.found.into_iter().zip(words.named).collect()))
+    }
+
+    /// Where the first `at` steps of the entry `entry` of the row `row` of
+    /// `call` lead to, below the argument at `position`.
+    fn entry_node(
+        &mut self,
+        call: &IrAnalysisCall,
+        position: usize,
+        (row, entry, at): (Entries, usize, usize),
+    ) -> Result<Option<((PlaceId, Named), Pages)>, StateFailure> {
+        let Some((mut naming, pages)) = self.argument_named(call, position)? else {
+            return Ok(None);
+        };
+        let Some(mut below) = self
+            .row_entries(call, position, row)?
+            .filter(|entries| entry < entries.len())
+            .map(|mut entries| entries.swap_remove(entry))
+        else {
+            return Ok(None);
+        };
+        below.truncate(at);
+        naming.below.extend(below);
+        Ok(self.whole_node(&naming)?.map(|node| (node, pages)))
     }
 
     /// The length of the window that the first `at` steps of the entry
@@ -89,19 +146,9 @@ impl State<'_> {
         position: usize,
         (entry, at): (usize, usize),
     ) -> Result<Option<Vec<Word>>, StateFailure> {
-        let Some((mut naming, pages)) = self.argument_named(call, position)? else {
-            return Ok(None);
-        };
-        let Some(mut below) = self
-            .row_entries(call, position)?
-            .filter(|entries| entry < entries.len())
-            .map(|mut entries| entries.swap_remove(entry))
+        let Some(((node, named), pages)) =
+            self.entry_node(call, position, (Entries::Writes, entry, at))?
         else {
-            return Ok(None);
-        };
-        below.truncate(at);
-        naming.below.extend(below);
-        let Some((node, named)) = self.whole_node(&naming)? else {
             return Ok(None);
         };
         let window = matches!(
@@ -111,15 +158,12 @@ impl State<'_> {
                 ..
             })
         );
-        let mut words = Words {
-            found: Vec::new(),
-            pages,
-        };
+        let mut words = Words::new(pages);
         if window {
             let length = self
                 .places
                 .step(node, Step::Measure(CheckedMeasure::Length));
-            words.push(length, false);
+            words.push(length, CopiedEnd::Measure(CheckedMeasure::Length));
         }
         Ok(Some(words.found))
     }
@@ -170,12 +214,9 @@ impl State<'_> {
         let Some((node, named)) = self.whole_node(&naming)? else {
             return Ok(None);
         };
-        let mut words = Words {
-            found: Vec::new(),
-            pages: self.pages(Through::Place(place, at))?,
-        };
+        let mut words = Words::new(self.pages(Through::Place(place, at))?);
         for slot in self.slots_above(node) {
-            words.push(slot, true);
+            words.push(slot, CopiedEnd::Pointer);
         }
         self.measure_words((node, named), &mut words);
         Ok(Some(words.found))
@@ -266,7 +307,7 @@ impl State<'_> {
         });
         if stored {
             let word = self.places.step(node, Step::Measure(measure));
-            words.push(word, false);
+            words.push(word, CopiedEnd::Measure(measure));
         }
     }
 
@@ -278,12 +319,13 @@ impl State<'_> {
         words: &mut Words,
     ) -> Result<bool, StateFailure> {
         let (mut node, mut named) = from;
-        for step in &path.steps {
-            let step = match *step {
+        words.steps.clear();
+        for kept in &path.steps {
+            let step = match *kept {
                 KeptStep::Field(field) => Step::Field(field),
                 KeptStep::Payload { variant, field } => Step::Payload { variant, field },
                 KeptStep::Deref => {
-                    words.push(node, true);
+                    words.push(node, CopiedEnd::Pointer);
                     Step::Deref
                 }
                 KeptStep::Element => {
@@ -295,6 +337,7 @@ impl State<'_> {
                 return Ok(false);
             };
             (node, named) = (self.places.step(node, step), under);
+            words.steps.push(*kept);
         }
         match path.end {
             KeptEnd::Measure(measure) => self.measure_word((node, named), measure, words),
@@ -304,7 +347,9 @@ impl State<'_> {
                 let before = words.found.len();
                 if !self.words_below((node, named), &mut Vec::new(), most, words)? {
                     words.found.truncate(before);
-                    words.push(node, false);
+                    words.named.truncate(before);
+                    words.steps.truncate(path.steps.len());
+                    words.push(node, CopiedEnd::Below);
                 }
             }
         }
@@ -334,7 +379,10 @@ impl State<'_> {
             let step = Step::Index(self.unspecified());
             let under = self.types.step(named, &step, |_| None)?;
             let node = self.places.step(node, step);
-            return self.words_below((node, under), boxes, most, words);
+            words.steps.push(KeptStep::Element);
+            let known = self.words_below((node, under), boxes, most, words)?;
+            words.steps.pop();
+            return Ok(known);
         }
         let Named::Value(ty) = named else {
             return Ok(true);
@@ -342,28 +390,32 @@ impl State<'_> {
         let parts = match self.types.nominal(ty) {
             Some(CheckedNominalKind::Struct { fields }) => (0..)
                 .zip(fields)
-                .map(|(field, declared)| (Step::Field(field), declared.ty))
+                .map(|(field, declared)| (field, declared.ty))
                 .collect::<Vec<_>>(),
             Some(CheckedNominalKind::Box { content, .. }) => {
                 let content = content.read();
-                words.push(node, true);
+                words.push(node, CopiedEnd::Pointer);
                 if boxes.contains(&ty) {
                     return Ok(false);
                 }
                 boxes.push(ty);
                 let inside = self.places.step(node, Step::Deref);
+                words.steps.push(KeptStep::Deref);
                 let known =
                     self.words_below((inside, Named::Value(content)), boxes, most, words)?;
+                words.steps.pop();
                 boxes.pop();
                 return Ok(known);
             }
             _ => Vec::new(),
         };
-        for (step, ty) in parts {
-            let part = self.places.step(node, step);
+        for (field, ty) in parts {
+            let part = self.places.step(node, Step::Field(field));
+            words.steps.push(KeptStep::Field(field));
             if !self.words_below((part, Named::Value(ty)), boxes, most, words)? {
                 return Ok(false);
             }
+            words.steps.pop();
         }
         Ok(true)
     }

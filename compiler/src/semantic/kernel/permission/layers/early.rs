@@ -12,7 +12,9 @@ use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRegionId, IrStep,
 };
 use crate::semantic::calls::Entries;
-use crate::semantic::overlap::added::{run_path, run_positions};
+use crate::semantic::overlap::added::{
+    CopiedEnd, CopiedWord, KeptPath, kept, run_path, run_positions,
+};
 use crate::semantic::overlap::{AddedRead, SharedWrite};
 
 /// An added read, before the state it is asked of says which words it is of.
@@ -23,7 +25,6 @@ pub(super) struct Listed {
     of: Of,
 }
 
-#[derive(Clone, Copy)]
 enum Of {
     /// The run whose element the `set` at this point writes.
     Run(Point, IrPlaceId),
@@ -32,33 +33,82 @@ enum Of {
     /// The length of the run that the first steps of an entry of the written
     /// row lead to, by the entry and the number of steps.
     Length(usize, (usize, usize)),
+    /// The words this path names below where the first steps of an entry of a
+    /// row lead to, by the row, the entry and the number of steps.
+    Copied((Entries, usize, usize), KeptPath),
     /// The pointers loaded to form the reference.
     Formation(IrPlaceId),
 }
 
 impl Listed {
-    /// The read with the words `state` says it is of.
-    pub(super) fn early(&self, state: &mut State<'_>) -> Result<Early, StateFailure> {
+    /// The reads `state` says it is, with the words of each.
+    pub(super) fn early(&self, state: &mut State<'_>) -> Result<Vec<Early>, StateFailure> {
         let form = state.form();
         let call = |at: Point| match &form.blocks[at.block.index()].instructions[at.index] {
             IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Ok(call),
             _ => Err(StateFailure(format!("no call at {at:?}"))),
         };
-        let words: Option<Vec<Word>> = match self.of {
-            Of::Run(at, place) => state.run_words(place, at)?,
+        let words: Option<Vec<Word>> = match &self.of {
+            Of::Run(at, place) => state.run_words(*place, *at)?,
             Of::Kept(at, argument) => {
+                let (at, argument) = (*at, *argument);
                 let call = call(at)?;
                 let paths = state.kept_paths(call, argument);
                 state.kept_words(call, argument, &paths)?
             }
-            Of::Length(argument, run) => state.run_length_word(call(self.at)?, argument, run)?,
-            Of::Formation(place) => state.formation_words(place, self.at)?,
+            Of::Length(argument, run) => state.run_length_word(call(self.at)?, *argument, *run)?,
+            Of::Formation(place) => state.formation_words(*place, self.at)?,
+            Of::Copied(from, path) => return self.copied(state, call(self.at)?, *from, path),
         };
-        Ok(Early {
+        Ok(vec![Early {
             read: self.read.clone(),
             at: self.at,
             words,
-        })
+        }])
+    }
+
+    /// Each word a copy in the callee may keep as a read of its own: which
+    /// split keeps it is known only later.
+    fn copied(
+        &self,
+        state: &mut State<'_>,
+        call: &IrAnalysisCall,
+        from: (Entries, usize, usize),
+        path: &KeptPath,
+    ) -> Result<Vec<Early>, StateFailure> {
+        let AddedRead::Copy {
+            call: node,
+            argument,
+            exact,
+            word: whole,
+        } = &self.read
+        else {
+            return Err(StateFailure("words of a copy for another read".to_owned()));
+        };
+        let Some(words) = state.copied_words(call, *argument, from, path)? else {
+            return Ok(vec![Early {
+                read: self.read.clone(),
+                at: self.at,
+                words: None,
+            }]);
+        };
+        let above = &whole.steps[..whole.steps.len() - path.steps.len()];
+        Ok(words
+            .into_iter()
+            .map(|(word, below)| Early {
+                read: AddedRead::Copy {
+                    call: node.clone(),
+                    argument: *argument,
+                    exact: *exact,
+                    word: CopiedWord {
+                        steps: above.iter().copied().chain(below.steps).collect(),
+                        end: below.end,
+                    },
+                },
+                at: self.at,
+                words: Some(vec![word]),
+            })
+            .collect())
     }
 }
 
@@ -133,8 +183,9 @@ impl Layers<'_, '_> {
         listed
     }
 
-    /// The lengths that splits in the callees of the calls at `points` may
-    /// take, which no row names: of each run a written entry goes into.
+    /// The words that splits in the callees of the calls at `points` may read
+    /// and no row names: the length of each run a written entry goes into, and
+    /// what a copy keeps of every element where an entry names it of one.
     pub(super) fn listed_calls(&self, points: &[Point]) -> Vec<Listed> {
         let mut listed = Vec::new();
         for at in points.iter().copied() {
@@ -147,6 +198,29 @@ impl Layers<'_, '_> {
                 continue;
             };
             for argument in written(call) {
+                for row in [Entries::Reads, Entries::Writes] {
+                    let entries = call.row(callee, argument, row).unwrap_or_default();
+                    for (entry, steps) in entries.iter().enumerate() {
+                        for (exact, keep) in run_positions(steps).into_iter().enumerate() {
+                            let path = kept(&steps[keep..]);
+                            let mut whole = run_path(&steps[..keep]);
+                            whole.extend_from_slice(&path.steps);
+                            listed.push(Listed {
+                                read: AddedRead::Copy {
+                                    call: self.alone.tree.origin(at),
+                                    argument,
+                                    exact,
+                                    word: CopiedWord {
+                                        steps: whole,
+                                        end: CopiedEnd::Below,
+                                    },
+                                },
+                                at,
+                                of: Of::Copied((row, entry, keep), path),
+                            });
+                        }
+                    }
+                }
                 let entries = call
                     .row(callee, argument, Entries::Writes)
                     .unwrap_or_default();

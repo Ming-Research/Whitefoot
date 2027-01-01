@@ -23,8 +23,9 @@ use crate::semantic::kernel::permission::{
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::model::{
-    CheckedConst, CheckedElement, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
+    CheckedConst, CheckedElement, CheckedMeasure, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
 };
+use crate::semantic::overlap::added::{CopiedEnd, CopiedWord};
 use crate::semantic::overlap::storage::{
     CallStorageConflict, CallStoragePair, ConflictEnd, End, EndKind, PairSide,
 };
@@ -279,6 +280,20 @@ recorded_enum!(AddedRead {
     0 => Loop { inner, update },
     1 => Formation(node),
     2 => Call { call, argument, run },
+    3 => Copy { call, argument, exact, word },
+});
+recorded_struct!(CopiedWord { steps, end });
+recorded_enum!(CopiedEnd {
+    0 => Measure(measure),
+    1 => Pointer,
+    2 => Below,
+});
+recorded_enum!(CheckedMeasure {
+    0 => Length,
+    1 => Capacity,
+    2 => Head,
+    3 => Pages,
+    4 => Bytes,
 });
 recorded_enum!(KeptStep {
     0 => Field(field),
@@ -744,6 +759,18 @@ mod tests {
                         AddedConflict {
                             read: AddedRead::Formation(at(item, &[11])),
                             write: None,
+                        },
+                        AddedConflict {
+                            read: AddedRead::Copy {
+                                call: at(item, &[12]),
+                                argument: 0,
+                                exact: 1,
+                                word: CopiedWord {
+                                    steps: vec![KeptStep::Element, KeptStep::Field(1)],
+                                    end: CopiedEnd::Measure(CheckedMeasure::Length),
+                                },
+                            },
+                            write: Some(at(item, &[10])),
                         },
                     ],
                     apart: Some(Apart::Holds),

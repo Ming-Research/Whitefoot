@@ -13,6 +13,11 @@ struct Owned {
   cells: Box<Array<u64>>;
 }
 
+struct Held {
+  flags: u64;
+  cells: Box<Array<u64>>;
+}
+
 struct Own {
   list: Slots<u64, 64>;
 }
@@ -386,6 +391,115 @@ fn own_windows() -> wrong: Bool pure {
   return own_wrong(t: &t);
 }
 
+fn append_gate(t: &Slots<Rec, 16>, i: u64) -> result: unit writes(t[i].gate) contract {
+  requires i < t^.len;
+} {
+  if t^[i].gate.len < t^[i].gate.cap {
+    place_back(window: &t^[i].gate, value: 0_u64);
+  }
+  return unit;
+}
+
+fn add_gated(t: &Slots<Rec, 16>, i: u64, x: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  if 0_u64 < t^[i].gate.len {
+    set t^[i].flags = t^[i].flags +wrap x;
+  }
+  return unit;
+}
+
+fn gated_row(t: &Slots<Rec, 16>, i: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add_gated(t: t, i: i, x: x);
+  }
+  return unit;
+}
+
+fn callee_records() -> wrong: Bool pure {
+  doc "The accumulating loop is in a callee, whose row names the length of its own record's window alone.";
+  let t = records_made();
+  for (i in 0_u64..16_u64) {
+    append_gate(t: &t, i: i);
+    gated_row(t: &t, i: i);
+    append_gate(t: &t, i: i);
+  }
+  return records_wrong(t: &t);
+}
+
+fn add_held(t: &Slots<Held, 16>, i: u64, x: u64) -> result: unit reads(t[i].cells.inner.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  if 1_u64 < t^[i].cells.inner.len {
+    set t^[i].flags = t^[i].flags +wrap x;
+  }
+  return unit;
+}
+
+fn held_row(t: &Slots<Held, 16>, i: u64) -> result: unit reads(t[i].cells.inner.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add_held(t: t, i: i, x: x);
+  }
+  return unit;
+}
+
+fn renew_held(t: &Slots<Held, 16>, i: u64) -> result: unit writes(t[i].cells) contract {
+  requires i < t^.len;
+} {
+  let fresh = box_array_filled::<u64>(count: 2_u64, value: 0_u64);
+  set t^[i].cells = move fresh;
+  return unit;
+}
+
+fn callee_boxes() -> wrong: Bool pure {
+  doc "Each iteration replaces its own record's box, and a callee's loop reads its length.";
+  let t = slots_new::<Held, 16>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 16_u64
+  ) {
+    let cells = box_array_filled::<u64>(count: 1_u64, value: 0_u64);
+    let made = Held(flags: 0_u64, cells: move cells);
+    place_back(window: &t, value: move made);
+  }
+  for (i in 0_u64..16_u64) {
+    renew_held(t: &t, i: i);
+    held_row(t: &t, i: i);
+    renew_held(t: &t, i: i);
+  }
+  let wrong = False();
+  for (i in 0_u64..t.len) {
+    if t[i].flags != 11050005041069808864_u64 {
+      set wrong = True();
+    }
+  }
+  return wrong;
+}
+
+fn beside_records() -> wrong: Bool pure {
+  doc "A statement appends to the window of a record its neighbours' rows do not name.";
+  let t = records_made();
+  append_gate(t: &t, i: 0_u64);
+  append_gate(t: &t, i: 2_u64);
+  for (k in 0_u64..4_u64) {
+    gated_row(t: &t, i: 0_u64);
+    append_gate(t: &t, i: 1_u64);
+    gated_row(t: &t, i: 2_u64);
+  }
+  let first = t[0_u64].flags != 7306532016860132224_u64;
+  let second = t[2_u64].flags != 7306532016860132224_u64;
+  let third = t[1_u64].gate.len != 4_u64;
+  let sums = bor(first, second);
+  return bor(sums, third);
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   if append_beside_split() {
     return std::process::exit_status(code: 1_u8);
@@ -419,6 +533,15 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   if own_windows() {
     return std::process::exit_status(code: 11_u8);
+  }
+  if callee_records() {
+    return std::process::exit_status(code: 12_u8);
+  }
+  if callee_boxes() {
+    return std::process::exit_status(code: 13_u8);
+  }
+  if beside_records() {
+    return std::process::exit_status(code: 14_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }

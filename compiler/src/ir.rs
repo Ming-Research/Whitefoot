@@ -1268,7 +1268,6 @@ pub enum IrOperation {
     /// A Paged window instead produces a Run's directory, zero origin and
     /// initialized length; slicing changes its origin and count without
     /// assuming that its elements occupy one contiguous allocation.
-    ///
     SliceFromRun {
         run: IrValueId,
         length: IrRunLength,
