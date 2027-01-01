@@ -1008,3 +1008,80 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   MemberEntry.guardReads inputs run L atSite loop found lookup counter caller
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof Kernel.SiteSteps Kernel.StateProof
+
+/-- An intervening turn of another strand does not change the selected guard. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) :
+    stepBy code env (ms i.val) st.id = some (ms (i.val+1)) ∧
+    let read := fun x => (ms i.val).store.get? (parent.reached (Place.binding (homeIn inside g.act x) x))
+    read n.root = some (.owned (.int 64 false lo)) ∧
+    read (hiddenName "upper" site.first) = some (.owned (.int 64 false hi)) ∧
+    lo < hi ∧ refs.map Prod.fst = usedRefs fn [site.first] ∧
+    ∀ x v, (x,v) ∈ refs → read x = some v :=
+  MemberEntry.guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable
+
+/-- Match the guard arrival by its store and two placements. There are
+no value assumptions about either word or the saved references. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : MemberEntry.BirthValues witness src start received run L)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered c →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    ∀ (i : Fin j) (parent : Strand SourcePt),
+    (ms i.val).strand? st.id = some parent → parent ≠ st →
+    (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) →
+    b.store = (ms i.val).store →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first], b.place x =
+      some (parent.reached (Place.binding (homeIn inside g.act x) x))) →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, b.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
+    let z := lower + k.index
+    (∀ x v, (x,v) ∈ refs → b.store.get?
+      (parent.reached (Place.binding (homeIn inside g.act x) x)) = some v) ∧
+    SymCode.nextInputs c pt = [] ∧
+    (ms (j+1)).store.root? (.binding (y,0) n.root) = some (.owned (.int 64 false z)) ∧
+    ∃ start u w, SiteSteps.siteAt c derive pt = some start ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+      KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ start.nodes :=
+  MemberEntry.guardHeader values inputs atSite loop found lookup caller counter
+
+end LaunchRun
