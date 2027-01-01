@@ -1,24 +1,31 @@
 //! The code of a split that reads nothing the permission has not compared:
-//! what a leaf's copy takes from the original, and what the sequential clone
-//! of a splitting function leaves out.
+//! what a leaf's copy takes from the original, what the sequential clone of a
+//! splitting function leaves out, and that the copies hold every word the
+//! leaves read.
 
-use super::{emit_with_overlap, emitted_body};
+use super::indexed_reductions::{observed_executable, run_observed};
+use super::{emit_with_overlap, test_directory};
 
 const PROGRAM: &[u8] = include_bytes!("../../../../tests/programs/parallel/added_reads.wf");
 
-/// The text of `body` from each block whose label holds `label` up to the
-/// next block that belongs to no such one.
-fn blocks<'b>(body: &'b str, label: &str) -> Vec<&'b str> {
-    let mut found = Vec::new();
-    let mut within = false;
-    for line in body.lines() {
-        if !line.starts_with(' ') && line.ends_with(':') {
-            within = line.contains(label);
-        } else if within {
-            found.push(line);
-        }
-    }
-    found
+/// The definitions of `module` whose symbol holds `name`.
+fn definitions<'m>(module: &'m str, name: &str) -> Vec<&'m str> {
+    module
+        .split("\ndefine ")
+        .skip(1)
+        .filter(|text| {
+            text.split_once('(')
+                .is_some_and(|(head, _)| head.contains(name))
+        })
+        .map(|text| text.split_once("\n}").map_or(text, |(body, _)| body))
+        .collect()
+}
+
+/// The `i64` loads of `body`.
+fn loads(body: &str) -> Vec<&str> {
+    body.lines()
+        .filter(|line| line.contains(" = load i64"))
+        .collect()
 }
 
 /// A leaf's copy of a window of records takes the window's own length and
@@ -26,39 +33,187 @@ fn blocks<'b>(body: &'b str, label: &str) -> Vec<&'b str> {
 #[test]
 fn a_leaf_copies_no_word_the_helper_does_not_read() {
     let module = emit_with_overlap(PROGRAM);
-    let chunk = module
-        .split("\ndefine ")
-        .find(|function| {
-            function.contains("@wf__par_chunk_records.") && function.contains(".zero.done:")
-        })
-        .expect("the outer loop's chunk prepares the inner loop's blocks");
-    let prepared = blocks(chunk, ".zero.done");
-    let loads = prepared
-        .iter()
-        .filter(|line| line.contains(" = load "))
+    let copies = definitions(&module, "_par_chunk_records.")
+        .into_iter()
+        .filter(|body| body.contains(".measures."))
         .collect::<Vec<_>>();
-    assert_eq!(loads.len(), 1, "{prepared:#?}");
-    assert!(loads[0].contains(".measures.word.0 = load i64"), "{loads:?}");
-    assert!(
-        !chunk.contains(".measures.element"),
-        "no record's own window is looked at:\n{chunk}"
-    );
+    assert_eq!(copies.len(), 1, "one chunk of `records` copies a length");
+    for body in copies {
+        let copied = loads(body)
+            .into_iter()
+            .filter(|line| line.contains(".measures."))
+            .collect::<Vec<_>>();
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        assert!(
+            copied[0].contains(".measures.word.0 = load i64"),
+            "{copied:?}"
+        );
+        assert!(!body.contains(".measures.body:"), "no record is visited");
+    }
 }
 
-/// A helper that reads a length beside the cells it updates has it in the
-/// copy, and the box it goes through keeps no scalar around it.
+/// The struct around a box of cells is rebuilt for a leaf with the pointer
+/// alone: another iteration may be setting the number beside it.
 #[test]
-fn a_leaf_copies_what_the_helper_s_row_names() {
+fn a_rebuilt_ancestor_holds_no_scalar() {
     let module = emit_with_overlap(PROGRAM);
-    let body = emitted_body(&module, "ancestor_scalar");
-    assert!(!body.is_empty());
-    for function in module.split("\ndefine ").filter(|function| {
-        function.contains("@wf__par_chunk_ancestor_scalar.")
-    }) {
-        // The struct that holds the tag and the box is rebuilt in a slot: the
-        // pointer alone is stored into it.
-        for line in function.lines().filter(|line| line.contains("indexed.reference")) {
-            assert!(!line.contains(" = load i64"), "{line}\n{function}");
-        }
+    let chunks = definitions(&module, "_par_chunk_ancestor_scalar.");
+    assert!(
+        chunks.iter().any(|body| body.contains("store ptr %")),
+        "a leaf's block is stored into the struct around it"
+    );
+    for body in chunks {
+        let copied = loads(body)
+            .into_iter()
+            .filter(|line| line.contains("%ancestor."))
+            .collect::<Vec<_>>();
+        assert!(copied.is_empty(), "{copied:?}");
+    }
+}
+
+/// Loops whose leaves run a function that splits again over the leaf's own
+/// copy, and one whose helper reads a length of an entry it computes in the
+/// body. Each total is the sum of the indices the iterations added.
+const FORCED: &str = r#"struct Rec {
+  flags: u64;
+  gate: Slots<u64, 8>;
+}
+
+fn inline_row(w: &Slots<u64, 8>, i: u64) -> result: unit writes(w[i]) contract {
+  requires i < w^.len;
+} {
+  for (j in 0_u64..256_u64) {
+    set w^[i] = w^[i] +wrap j;
+  }
+  return unit;
+}
+
+fn buffer_row(w: &Array<u64>, i: u64) -> result: unit writes(w[i]) contract {
+  requires i < w^.len;
+} {
+  for (j in 0_u64..256_u64) {
+    set w^[i] = w^[i] +wrap j;
+  }
+  return unit;
+}
+
+fn add_gated(t: &Slots<Rec, 4>, k: u64) -> result: unit reads(t[k].gate.len), writes(t[k].flags) contract {
+  requires k < t^.len;
+} {
+  let by = t^[k].gate.len;
+  set t^[k].flags = t^[k].flags +wrap by;
+  return unit;
+}
+
+fn inline_outer() -> sum: u64 pure {
+  let w = slots_new::<u64, 8>();
+  place_back(window: &w, value: 0_u64);
+  place_back(window: &w, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    inline_row(w: &w, i: 1_u64);
+  }
+  return w[1_u64];
+}
+
+fn buffer_outer() -> sum: u64 pure {
+  let b = box_array_filled::<u64>(count: 8_u64, value: 0_u64);
+  for (i in 0_u64..64_u64) {
+    buffer_row(w: &b.inner, i: 1_u64);
+  }
+  return b.inner[1_u64];
+}
+
+fn gated_fill(t: &Slots<Rec, 4>) -> result: unit writes(t) contract {
+  requires t^.len == 4_u64;
+} {
+  for (i in 0_u64..4096_u64) {
+    let k = i % 4_u64;
+    add_gated(t: t, k: k);
+  }
+  return unit;
+}
+
+fn gated_wrong() -> wrong: Bool pure {
+  let t = slots_new::<Rec, 4>();
+  for (
+    k in 0_u64..4_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 4_u64
+  ) {
+    let gate = slots_new::<u64, 8>();
+    if k == 2_u64 {
+      place_back(window: &gate, value: 0_u64);
+    }
+    place_back(window: &gate, value: 0_u64);
+    let made = Rec(flags: 0_u64, gate: move gate);
+    place_back(window: &t, value: move made);
+  }
+  gated_fill(t: &t);
+  let first = t[1_u64].flags != 1024_u64;
+  let second = t[2_u64].flags != 2048_u64;
+  return bor(first, second);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  if inline_outer() != 2088960_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if buffer_outer() != 2088960_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if gated_wrong() {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [PAR-2, PAR-4] the callee's own split reads the length of the window it is
+/// given, which its row does not name, and here that window is a leaf's
+/// block: a block without the length fails its bounds. The observer fills
+/// each block with noise first.
+#[test]
+fn a_leaf_s_copy_holds_every_length_its_body_reads() {
+    let directory = test_directory();
+    let executable = observed_executable(
+        FORCED,
+        &[
+            "inline_outer",
+            "buffer_outer",
+            "gated_fill",
+            "inline_row",
+            "buffer_row",
+        ],
+        &directory,
+    );
+    let report = run_observed(&executable, false);
+    assert!(
+        report.contains("indexed loops=4,4,4,256,256,"),
+        "each loop runs in four leaves, and so does each loop it calls: {report}"
+    );
+    run_observed(&executable, true);
+    std::fs::remove_dir_all(directory).expect("remove forced-split artifacts");
+}
+
+/// The sequential clone of a splitting function runs its loop as it is
+/// written: it reads no length for a split, and rebuilds no struct for a leaf.
+#[test]
+fn a_sequential_clone_reads_only_what_its_source_reads() {
+    let module = emit_with_overlap(FORCED.as_bytes());
+    let clones = definitions(&module, "_par_seq_");
+    let rows = clones
+        .iter()
+        .filter(|body| body.lines().next().is_some_and(|head| head.contains("inline_row")))
+        .collect::<Vec<_>>();
+    assert!(!rows.is_empty(), "`inline_row` has a sequential clone");
+    let read = rows.iter().flat_map(|body| loads(body)).collect::<Vec<_>>();
+    assert_eq!(
+        read.len(),
+        1,
+        "the element alone is read: {read:?}\n{rows:#?}"
+    );
+    for body in clones {
+        assert!(!body.contains("%ancestor."), "{body}");
+        assert!(!body.contains(".measures."), "{body}");
     }
 }

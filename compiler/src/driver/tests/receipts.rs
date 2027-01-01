@@ -891,6 +891,44 @@ fn a_stride_edit_revokes_permission_then_invalidates_the_bound() {
     assert!(cache.receipt_counts().0 > used);
 }
 
+/// [MOD-8, PAR-1] only the body of `row` changes, and its row stays: once its
+/// loop is a sum that splits, which reads the length of `w` first, a call of
+/// it no longer overlaps the append beside it. A compile through the records
+/// of the other body gives what one without records gives, each way.
+#[test]
+fn an_edit_that_makes_a_callee_s_loop_split_changes_what_its_call_overlaps() {
+    let source = |update: &str| {
+        format!(
+            "fn row(w: &Slots<u64, 64>, i: u64) -> result: unit writes(w[i]) contract {{\n  requires i < w^.len;\n}} {{\n  for (j in 0_u64..4096_u64) {{\n    {update}\n  }}\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let w = slots_new::<u64, 64>();\n  place_back(window: &w, value: 0_u64);\n  row(w: &w, i: 0_u64);\n  place_back(window: &w, value: 0_u64);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    let split = source("set w^[i] = w^[i] +wrap j;");
+    let ordered = source("let twice = w^[i] *wrap 2_u64;\n    set w^[i] = twice +wrap j;");
+    let compiled = |source: &str, cache: Option<&driver::BuildCache>| {
+        emitted_program("row", "row.wf", source, OverlapLowering::On, cache)
+    };
+    let narrowed = |(_, ledger): &(String, Vec<String>)| {
+        ledger
+            .iter()
+            .any(|line| line.contains("narrowed: ") && line.contains("first reads the length"))
+    };
+    let [fresh_split, fresh_ordered] = [&split, &ordered].map(|source| compiled(source, None));
+    assert!(narrowed(&fresh_split), "{:?}", fresh_split.1);
+    assert!(!narrowed(&fresh_ordered), "{:?}", fresh_ordered.1);
+    let directory = CacheDirectory::new("callee-split-edit");
+    let cache = directory.open();
+    for (source, fresh) in [
+        (&ordered, &fresh_ordered),
+        (&split, &fresh_split),
+        (&ordered, &fresh_ordered),
+    ] {
+        assert!(
+            compiled(source, Some(&cache)) == *fresh,
+            "a compile from records is one without them"
+        );
+    }
+}
+
 /// [REL-5, MOD-8] A cached proof cannot supply the omitted variant test.
 #[test]
 fn dropping_a_truth_variant_invalidates_an_admitted_contract() {

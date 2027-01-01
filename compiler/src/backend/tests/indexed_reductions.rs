@@ -886,7 +886,7 @@ fn operations_source() -> String {
 }
 
 /// Instrument `source` with the forced-allowance observer and link it.
-fn observed_executable(source: &str, names: &[&str], directory: &Path) -> PathBuf {
+pub(super) fn observed_executable(source: &str, names: &[&str], directory: &Path) -> PathBuf {
     let module = observed_with(&emit_with_overlap(source.as_bytes()), names);
     build_linked_executable(&module, Some(OBSERVER), &[], directory)
 }
@@ -894,7 +894,7 @@ fn observed_executable(source: &str, names: &[&str], directory: &Path) -> PathBu
 /// Run an observed program with four workers and return the observer's
 /// report. A nonzero exit is the program's own failing comparison or the
 /// observer's accounting failure (leaked or unmatched private storage).
-fn run_observed(executable: &Path, zero: bool) -> String {
+pub(super) fn run_observed(executable: &Path, zero: bool) -> String {
     let mut command = Command::new(executable);
     command.env("WF_WORKERS", "4");
     if zero {
