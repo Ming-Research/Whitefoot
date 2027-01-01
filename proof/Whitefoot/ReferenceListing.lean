@@ -821,6 +821,7 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       have kept : (L.step c.code m (.strand t.id) n).refs f.act r = L.refs f.act r := by
         rw [(unused.record (by rw [readEq]; exact stands)).1]
         simp only [Ledger.step, Ledger.stepIn, live, frame, initial, alive, ↓reduceIte, crosses, Ledger.leave]
+        rfl
       obtain ⟨member, v, input, inherited, copy⟩ := unused
       obtain ⟨role, within⟩ := inner ends v copy.inside
       exact ⟨member, v, input, inherited.keep (src := .strand t.id) step kept,
