@@ -16,32 +16,12 @@ pub(super) const BINDINGS: &[RepairPair] = &[
             "\n  instance: s.x == s.y\n",
             "\n  atom: s.x == s.y\n",
             "\n  disposition: OverAtoms\n",
-            "\n  mechanical_fix: split `invariant same(s): s.x == s.y;` (line 16) into smaller invariants on the parts it relates so each can be proved when binding `take_back` to `take`\n",
+            "\n  mechanical_fix: restate `invariant same(s): s.x == s.y;` (line 16) over a smaller representation of the type so it can be proved when binding `take_back` to `take`\n",
         ],
-        repaired: &[br#"struct Part {
-  p0: Array<u64, 500>;
-  p1: Array<u64, 500>;
-  p2: Array<u64, 500>;
-  p3: Array<u64, 500>;
-  p4: Array<u64, 500>;
-  p5: Array<u64, 500>;
-  p6: Array<u64, 500>;
-  p7: Array<u64, 500>;
-  p8: Array<u64, 500>;
-}
-
-struct Span {
-  x: Part;
-  y: Part;
-  invariant same0(s): s.x.p0 == s.y.p0;
-  invariant same1(s): s.x.p1 == s.y.p1;
-  invariant same2(s): s.x.p2 == s.y.p2;
-  invariant same3(s): s.x.p3 == s.y.p3;
-  invariant same4(s): s.x.p4 == s.y.p4;
-  invariant same5(s): s.x.p5 == s.y.p5;
-  invariant same6(s): s.x.p6 == s.y.p6;
-  invariant same7(s): s.x.p7 == s.y.p7;
-  invariant same8(s): s.x.p8 == s.y.p8;
+        repaired: &[br#"struct Span {
+  x: u64;
+  y: u64;
+  invariant same(s): s.x == s.y;
 }
 
 interface Take {
