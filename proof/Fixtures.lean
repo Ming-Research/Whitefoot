@@ -861,5 +861,7 @@ import Fixtures.HostDeadlineTesting
 import Fixtures.HostSleepTesting
 import Fixtures.HostExitTesting
 import Fixtures.HostFileTesting
+import Fixtures.HostReplaceTesting
+import Fixtures.HostCalendarTesting
 import Fixtures.HostIdentityTesting
 import Fixtures.HostTcpTesting
