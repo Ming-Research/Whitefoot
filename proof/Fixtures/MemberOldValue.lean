@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.FirstMarks
 import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.SafetyProof.MemberOperands
 import Fixtures.AccumulatedForms
@@ -398,5 +399,77 @@ example {c : MemberCtx} {i : Nat} {p q : SPos} {states : HeldStates} {σ : HeldS
     ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
   have written := passedCellWrite stmt inside call fn decl effect write whole arg passed referred cell
   exact spoiledAtNext checked atP written.2 temp other go arrive
+
+end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- A statement that marks its cell never reads a value, so the empty copy it
+starts with is not observed. Only the launch and the source statement are
+given; nothing is assumed about the accesses of the row. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {member : MemberAt} (inside : f.point.inside = some member)
+    (nested : code.code.siteAt f.point = none)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer
+                  (.statement site.first f.point.pos)
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {dest : Place} {next : Held → Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read dest next) t events) :
+    False := by
+  rcases statementMarkRow L batch lookup top atSite run found inside nested listed plain how assigned path with
+    ⟨_, stops⟩ | ⟨_, ends, ⟨before, _⟩ | ⟨after, _⟩⟩
+  · cases stops
+  · cases before
+  · rcases ends with ⟨_, eq⟩ | ⟨_, eq, _⟩ <;> cases after.trans eq
+
+/-- The same of an iteration whose first statement marks a cell. The header
+step is the recorded one and says which references the launch saved. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {member : MemberAt} (inside : f.point.inside = some member) (zero : f.point.phase = 0)
+    (nested : code.code.siteAt f.point = none)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {n : Fin j} {parent : Strand SourcePt} {frame : Frame SourcePt}
+    (starter : (ms n.val).strand? st.id = some parent) (head : parent.frames.head? = some frame)
+    (pos : frame.point.pos = site.first)
+    (header : Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+      frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act))
+    {before : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store before (.goto g.point))
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer
+                  (.iteration site.first)
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {dest : Place} {next : Held → Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read dest next) t events) :
+    False := by
+  rcases iterationMarkRow L batch lookup top atSite loop found inside zero nested listed info counts counter plain
+      (n := n) starter head pos header ran how assigned path with
+    ⟨_, stops⟩ | ⟨_, ends, ⟨before, _⟩ | ⟨after, _⟩⟩
+  · cases stops
+  · cases before
+  · rcases ends with ⟨_, eq⟩ | ⟨_, eq, _⟩ <;> cases after.trans eq
 
 end Probe.MemberOldValue

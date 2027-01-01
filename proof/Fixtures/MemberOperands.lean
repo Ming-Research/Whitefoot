@@ -242,7 +242,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     {y : StrandId} {k : MemberKey} (w : Witness R)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (words : WordsThere (R.cells src) (R.bodies src) w.nodeOf (ms j))
+    (words : StarterWords w src (ms j) st)
     {place : Place} {o : ObjId} {ty : R.BodyTy}
     (handle : (ms j).store.get? place = some (.owned (.handle o)))
     (address : RowEdit.addressTy (R.cells src) (ms j).store
@@ -270,7 +270,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     {y : StrandId} {k : MemberKey} (w : Witness R)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (words : WordsThere (R.cells src) (R.bodies src) w.nodeOf (ms j))
+    (words : StarterWords w src (ms j) st)
     {place : Place} {o : ObjId} {ty : R.BodyTy}
     (handle : (ms j).store.get? place = some (.owned (.handle o)))
     (address : RowEdit.addressTy (R.cells src) (ms j).store

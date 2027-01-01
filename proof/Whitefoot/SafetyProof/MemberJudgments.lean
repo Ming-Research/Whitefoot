@@ -142,6 +142,17 @@ private theorem inputAt {a : Act (siteStateSetting src)}
     | nil => exact ih (st := siteAct st b)
     | cons d ds => exact ih (st := siteAct st b)
 
+/-- An edge without a fault has none at any of its operations. -/
+theorem rowFaultsAt {sp : SourceStateParams (siteStateSetting src)}
+    {derives : SiteState src → Obligation → Bool} {name r : String} {args : List String}
+    {ty : (siteStateSetting src).Ty}
+    (clean : siteFaults sp derives (some st) (before ++ .row name r args ty :: after) = []) :
+    siteRowFaults sp derives (siteActs st before) r args = [] := by
+  unfold siteFaults at clean
+  have h := List.flatMap_eq_nil_iff.mp clean _
+    (inputAt (before := before) (a := .row name r args ty) rfl)
+  exact (List.append_eq_nil_iff.mp h).2
+
 theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .row name r args ty :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
@@ -242,7 +253,7 @@ theorem Instances.ofPlain {σ : StateSetting} {s : State σ}
 
 /-- Restrict the callback in the proof to interpreted views. Its value on
 those views is exactly the one used by the judgment. -/
-private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
+theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     ∃ d, DerivesSound σ d ∧ ∀ s, Instances s → d s = rowDerives s := by
   classical
   refine ⟨fun s => if Instances s then rowDerives s else fun _ => false, ?_, fun _ hs => ite_eq_left hs⟩
@@ -255,11 +266,11 @@ private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     · subst t
       exact ObligationProblem.derives_sound laws s o fr v proof model reads sources constants
     have facts := valid o t selected same fr v model
-    obtain ⟨fs, rfl⟩ := CertifiedAt.selected_facts selected
+    obtain ⟨fs, rfl⟩ := QuotientProof.selected_facts selected
     obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
     exact ObligationProblem.derives_sound laws { s with facts := fs } o fr v proof
       ⟨choices, bound, names, typed, roots, agree, facts⟩ reads
-      (CertifiedAt.sources_facts fs sources) constants
+      (QuotientProof.sources_facts fs sources) constants
   · simp [valid] at yes
 
 theorem siteOccurrence_domain {st : SiteState src} {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
@@ -515,7 +526,7 @@ theorem actionAt (h : BirthJudgment r pt k s f m)
     (List.mem_flatMap.mpr ⟨(q,j),mem,List.mem_append_left _ ?_⟩))⟩
   exact List.mem_map.mpr ⟨(p,xs),got,rfl⟩
 
-private theorem splitAtIndex {α : Type} {xs : List α} {n : Nat} {x : α} (pos : xs[n]? = some x) :
+theorem splitAtIndex {α : Type} {xs : List α} {n : Nat} {x : α} (pos : xs[n]? = some x) :
     ∃ pre post, xs = pre ++ x :: post ∧ pre.length = n := by
   induction xs generalizing n with
   | nil => simp at pos

@@ -184,15 +184,15 @@ theorem stops_nowhere {α : Type} {st : State σ} {acts : List (Act σ)} {a : Ar
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- So a walk that stops at an offset past a run's elements has its acts say so
 (`ElementPast`), where the places a later act uses start in that run at each cut of the
 offset's acts. -/
-theorem element_past (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem element_past (given : EdgePremises W K fn rd q written)
     {es : List Place} {before acts later : List (Act (R.setting src))} {path : SPath} {st : State (R.setting src)}
     {b0 b : ArrivalAt (R.setting src)} {held0 held : SValuation → Prop} {target : List ActPath}
     (edge : K.Edge (before ++ (acts ++ later)) st b0 held0)
@@ -201,14 +201,14 @@ theorem element_past (given : OperandPremises env start received m prior s f K f
     (runs : ∀ p ∈ target, RunsAt (st.applyAll before) acts b held es p.base) :
     ElementPast rd (TypedAt fn q written) es acts path (st.applyAll before) b held target := by
   intro ak name' fuel'' as bs i tail z c out gives typed split_ is taken value past
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   subst split_
   have edge1 := given.edge edge
-  obtain ⟨wf, formed⟩ := edge1.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := edge1.formed h
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append _ (as ++ bs), Bool.and_eq_true, Bool.and_eq_true] at formed
-  obtain ⟨t, expr, type⟩ := OnEdge.given_after (pre := before) (acts := as) (later := bs ++ later) h.accepts h.reads h.laws
-    given.fn_ (by simpa only [List.append_assoc] using edge1) listed typed (exprActs_atom.trans gives)
+  obtain ⟨t, expr, type⟩ := EdgeSource.At.given_after (pre := before) (acts := as) (later := bs ++ later)
+    (by simpa only [List.append_assoc] using edge1) h listed typed (exprActs_atom.trans gives)
   refine offset_past h.laws gives
     (acts_wellFormed h.laws wf formed.1) formed.2.1 taken type (fun v holds covers => ?_) past some_ (fun p hp => ?_) bases
     (fun p hp pre rest c out same => runs p hp pre (rest ++ bs) c out (by rw [same, List.append_assoc])) _

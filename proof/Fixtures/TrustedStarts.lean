@@ -734,6 +734,30 @@ private def definitionRows (l : Linked) (ms : List (Machine SourcePt)) (child : 
       | _ => false
     | _ => false
 
+/-- Three consecutive machines on the creation schedule, before any
+child starts. Inspect the linked points before projection to SourcePt. -/
+private def creationReturn (l : Linked) (parent : StrandId) (act : ActId) (i : Nat)
+    (window : List (Machine LP)) : Bool := Id.run do
+  let [entry, resumed, returned] := window | return false
+  let some d := l.code.definitions[i]? | return false
+  let some initial := entry.strand? parent | return false
+  let f :: caller :: _ := initial.frames | return false
+  let some current := resumed.strand? parent | return false
+  let g :: saved :: _ := current.frames | return false
+  let some back := (returned.strand? parent).bind (·.frames.head?) | return false
+  let .ok _ _ (.create .shared _ v dest next) :=
+    execRow initial.reach (Code.rowAt l.code f.point f.act) entry.store [] | return false
+  let .ok _ _ (.ret [result]) :=
+    execRow current.reach (Code.rowAt l.code g.point g.act) resumed.store [] | return false
+  let [target] := f.dests | return false
+  return d.fn.name == "shared_new#0" && d.after.isSome &&
+    f.point == .enter i && f.act == act && v == codeV 5 && dest == resultPlace act &&
+    next == .resume i && g.point == next && g.act == act &&
+    resumed.store.get? dest == some (.owned (.handle ([], 0))) && result == .handle ([], 0) &&
+    saved.point == caller.point && saved.act == caller.act &&
+    back.point == caller.point && back.act == caller.act && g.dests == [target] &&
+    returned.store.get? target == some (.owned result)
+
 /-- Check the first missing definition on the source machine, and the
 same source linked with the actual supplied definitions. -/
 private def inspectClose (direct : Bool) : Bool := Id.run do
@@ -749,11 +773,18 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
   unless bare.head?.any (sourceEntry p l input) do return false
-  let linked := (traceFrom l.code p.env input).map machineOf
+  let machines := traceFrom l.code p.env input
+  let linked := machines.map machineOf
   if !direct then
     let [((start,parent,creator), (_,_,[result]))] := SuppliedCallConditions.definitionRuns l linked 0
       | return false
     let some d := p.declared l.src "shared_new#0" | return false
+    let window := (machines.dropWhile fun m =>
+      !((m.strand? parent).any fun st => st.frames.head?.any (·.point == .enter 0))).take 3
+    let check := creationReturn l parent
+    unless check creator.act 0 window && !check input.act 0 window &&
+        !check creator.act 1 window && !check creator.act 0 (window.take 2) &&
+        !check creator.act 0 (window.take 1 ++ window.drop 2 ++ (window.drop 1).take 1) do return false
     unless parent.isEmpty && layout.entry "shared_new#0" == some creator.point &&
         meetsAt p l "shared_new#0" start parent creator &&
         definitionRows l linked parent creator.act "shared_new#0" &&

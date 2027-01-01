@@ -10,7 +10,8 @@ public import Whitefoot.RowStops
 A statement that evaluates an operation goes on in the same row with its
 result. Except where it assigns the result, whose target may have subscripts,
 or returns it, nothing after the operation stops for an operation's reason
-(`stmtRow_operates_rests`).
+(`stmtRow_operates_rests`). The same holds of any expression the row
+evaluates itself (`stmtRow_applies_rests`).
 -/
 
 @[expose] public section
@@ -80,25 +81,24 @@ local macro "rests" : tactic => `(tactic|
     | split
     | dsimp only)
 
-set_option maxHeartbeats 8000000 in
-/-- `stmtRow_operates`, with what is said of the rest of the row where the
-statement neither returns the result nor propagates it. -/
-theorem stmtRow_operates_rests {mk : SourcePt → List Passed → Q} {info : PosLookup}
-    {name : String} {pos : SPos} {caller : Option SiteCaller} {act : ActId} {f : SourceFn} {pi : PosInfo}
-    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
-    (at_ : RowCall pi.stmt e) (kids : e.kids = [.node "call" ck])
-    (resolved : resolveCall prm src (.node "call" ck) = .operation op)
-    (stays : pi.stmt.prod ≠ "return_stmt") (settles : propagated? pi.stmt = none) :
-    Leads (fun row => ∃ k, row = withExpr prm src act pi.scope pi.fuel e k ∧
-        (pi.stmt.prod ≠ "set_stmt" → ∀ h, Rests (k h)))
-      (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
-  have call : callOf prm src e = none := by simp [callOf, kids, resolved]
-  have obj : objectOf prm src e = none := by simp [objectOf, kids, resolved]
-  have inst : ∀ mark, instanceOf? prm src name mark e = none := by
+/-- An expression the row evaluates itself: it enters no function, starts no
+context, makes no object and forms no reference to match on. -/
+structure Applied (prm : RowParams) (src : Source) (caller : String) (e : Tree) : Prop where
+  call : callOf prm src e = none
+  object : objectOf prm src e = none
+  instance_ : ∀ mark, instanceOf? prm src caller mark e = none
+  through : scrutineeThrough? e = none
+  spawn : spawnOf prm src e = none
+
+theorem Applied.of_operation {caller : String} (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall prm src (.node "call" ck) = .operation op) : Applied prm src caller e where
+  call := by simp [callOf, kids, resolved]
+  object := by simp [objectOf, kids, resolved]
+  instance_ := by
     intro mark
     simp [instanceOf?, kids, resolved]
-  have through : scrutineeThrough? e = none := by simp [scrutineeThrough?, kids]
-  have spawn : spawnOf prm src e = none := by
+  through := by simp [scrutineeThrough?, kids]
+  spawn := by
     unfold spawnOf
     split
     · next cs h =>
@@ -106,6 +106,21 @@ theorem stmtRow_operates_rests {mk : SourcePt → List Passed → Q} {info : Pos
       subst cs
       rw [resolved]
     · rfl
+
+set_option maxHeartbeats 8000000 in
+/-- Where a statement's first expression is evaluated by the row itself, the
+row evaluates it first. Nothing said of the rest of the row allows an
+operation's reason, where the statement neither returns nor propagates the
+value and assigns none. -/
+theorem stmtRow_applies_rests {mk : SourcePt → List Passed → Q} {info : PosLookup}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {act : ActId} {f : SourceFn} {pi : PosInfo}
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (at_ : RowCall pi.stmt e) (applied : Applied prm src name e)
+    (stays : pi.stmt.prod ≠ "return_stmt") (settles : propagated? pi.stmt = none) :
+    Leads (fun row => ∃ k, row = withExpr prm src act pi.scope pi.fuel e k ∧
+        (pi.stmt.prod ≠ "set_stmt" → ∀ h, Rests (k h)))
+      (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
+  obtain ⟨call, obj, inst, through, spawn⟩ := applied
   by_cases kind : pi.stmt.prod = "let_stmt"
   · have same : ∀ {y}, RowCall pi.stmt y → y = e := fun here => rowCall_same one here at_
     simp only [stmtRow, Formed.early0, kind, BEq.rfl, ↓reduceIte]
@@ -160,6 +175,19 @@ theorem stmtRow_operates_rests {mk : SourcePt → List Passed → Q} {info : Pos
       refine .inl ⟨_, rfl, fun _ h => ?_⟩
       rests
     | returned other _ => exact absurd other stays
+
+/-- `stmtRow_operates`, with what is said of the rest of the row where the
+statement neither returns the result nor propagates it. -/
+theorem stmtRow_operates_rests {mk : SourcePt → List Passed → Q} {info : PosLookup}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {act : ActId} {f : SourceFn} {pi : PosInfo}
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (at_ : RowCall pi.stmt e) (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall prm src (.node "call" ck) = .operation op)
+    (stays : pi.stmt.prod ≠ "return_stmt") (settles : propagated? pi.stmt = none) :
+    Leads (fun row => ∃ k, row = withExpr prm src act pi.scope pi.fuel e k ∧
+        (pi.stmt.prod ≠ "set_stmt" → ∀ h, Rests (k h)))
+      (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) :=
+  stmtRow_applies_rests one at_ (.of_operation kids resolved) stays settles
 
 #print axioms stmtRow_operates_rests
 

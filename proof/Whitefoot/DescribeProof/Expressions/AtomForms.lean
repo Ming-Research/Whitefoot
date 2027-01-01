@@ -12,7 +12,7 @@ Two of the atoms, whatever walks them. A literal's token is
 one of a declaration (`literal_token`), so its value has the type the reading
 gives it (`literal_taken`). A `move` has acts only where its place is a name
 (`moved_name`), which stands for an ordinary root of the function's own
-(`OnEdge.named`); the move takes the binding whole (`move_taken`).
+(`EdgeSource.At.named`); the move takes the binding whole (`move_taken`).
 -/
 
 @[expose] public section
@@ -241,23 +241,20 @@ end Moves
 
 /-! ## The two atoms -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
-theorem literal_taken (given : OperandPremises env start received m prior s f K fn rd q
-    written) {fuel : Nat} {t : Tok}
+theorem literal_taken (given : EdgePremises W K fn rd q written) {fuel : Nat} {t : Tok}
     (typed : (q, written (atomExpr (.node "atom" [.leaf t]))) ∈ typedExprs fn) :
     AtomTaken K rd fuel (.node "atom" [.leaf t]) := by
   intro fuel' name acts x gives later st b held acc k edge _ stands
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, n, listed⟩ := given.reads
   have along := (given.edge edge).next
-  have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
+  have type := along.typed h listed typed (exprActs_atom.trans gives)
   obtain ⟨litTy, is⟩ := reading_literal listed t
   rw [is] at typed
-  obtain ⟨d, decl, mem⟩ := literal_token h.reads (List.mem_of_find?_eq_some given.fn_) typed
+  obtain ⟨d, decl, mem⟩ := literal_token h.reads h.mem typed
   cases fuel with
   | zero =>
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names 0 (.node "atom" [.leaf t]) :
@@ -273,24 +270,23 @@ theorem literal_taken (given : OperandPremises env start received m prior s f K 
       cases gives
     | succ fuel' =>
       have kids : (Tree.node "atom" [.leaf t]).kids = [.leaf t] := rfl
-      exact .inr (literal_evaluated h.laws (along.formed h.accepts h.reads h.laws).1 kids type
+      exact .inr (literal_evaluated h.laws (along.formed h).1 kids type
         (fun v ty value given =>
           have typed := h.reads.literals d decl t mem v ty value (by rw [← litTy]; exact given)
           Bool.and_eq_true_iff.2 ⟨StateProof.inTypeRange_of_typed h.laws typed, typed⟩) gives
-        (along.formed h.accepts h.reads h.laws).2 stands)
+        (along.formed h).2 stands)
 
-theorem move_taken (given : OperandPremises env start received m prior s f K fn rd q
-    written) {fuel : Nat} {o : Tok} {p : Tree}
+theorem move_taken (given : EdgePremises W K fn rd q written) {fuel : Nat} {o : Tok} {p : Tree}
     (typed : (q, written (atomExpr (.node "atom" [.leaf o, p]))) ∈ typedExprs fn) :
     AtomTaken K rd fuel (.node "atom" [.leaf o, p]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, n, listed⟩ := given.reads
   obtain ⟨pr, t, r, less, rfl, rfl, scope⟩ := moved_name gives
   have along := (given.edge edge).next
-  have formed := along.formed h.accepts h.reads h.laws
-  have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
-  obtain ⟨own, named⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+  have formed := along.formed h
+  have type := along.typed h listed typed (exprActs_atom.trans gives)
+  obtain ⟨own, named⟩ := along.named h listed scope
   have kids : (Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]]).kids =
     [.leaf o, .node pr [.node "pbase" [.leaf t]]] := rfl
   generalize Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]] = a at type gives stands kids ⊢

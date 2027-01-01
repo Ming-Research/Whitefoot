@@ -258,7 +258,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
         (fun _ {_ _ _} stands => by
           obtain ⟨u, path, _⟩ := RowAt.stands stands
           exact H.whole s f strand ready found u _ path)
-      have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+      have walked := arguments_evaluated given.cut (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
         (later := []) (fuel := fuel') (k := fin q y) (st := st.applyAll head.2.1) (b := b)
         (held := out) (acc := acc) more rest origins (by rw [List.append_nil]; exact edge.after quiet first)
         ((placed edge).after first quiet) next present

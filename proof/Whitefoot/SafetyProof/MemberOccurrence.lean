@@ -259,4 +259,27 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
   · rw [kind] at no
     contradiction
 
+/-- Attribute each new trace access to the very same execution, even
+when the row and the control write indistinguishable accesses. -/
+theorem FirstRun.originAt (run : FirstRun c env m n y st f)
+    {t evs raw effects} (exec : Executed c env m n st f t evs ctl raw effects)
+    {i : Nat} {e : Event} {a : Access}
+    (fresh : m.trace.size ≤ i) (seen : n.trace[i]? = some e) (kind : e.kind = .access a) :
+    e.strand = y ∧ e.origin = y ∧
+    (accessesOf (stepEvents m n))[ordinal m n i]? = some a ∧
+    (RowCause st.reach (Code.rowAt c f.point f.act) m.store evs (ordinal m n i) a ∨
+      ((RowEvent.accesses evs).length ≤ ordinal m n i ∧
+        ControlCause env.solo (m.afterRow st.id t evs) raw (tick st) f ctl
+          (ordinal m n i - (RowEvent.accesses evs).length) a)) := by
+  obtain ⟨strand,origin,t',evs',ctl',raw',effects',other,cause⟩ :=
+    run.occurrences i e a fresh seen kind
+  have atStep : (stepEvents m n)[i - m.trace.size]? = some e := by
+    rw [stepEvents, List.getElem?_drop, Array.getElem?_toList, Nat.add_sub_of_le fresh, seen]
+  refine ⟨strand,origin,atOrdinal atStep kind,?_⟩
+  obtain ⟨rfl,rfl,rfl⟩ := RowResult.ok.inj (exec.row.symm.trans other.row)
+  obtain ⟨rfl,rfl⟩ := StrandStep.next.inj (exec.control.symm.trans other.control)
+  exact cause
+
 end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.FirstRun.originAt

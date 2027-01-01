@@ -167,8 +167,8 @@ theorem open_written {tc : TypeCells Ty} {b : Body Ty} {j : Nat} {x : String} (h
 
 /-- The target of the statement a frame has open is the first object its strand
 holds, the one the strand may write (`StrandReach.writeHolding`). -/
-theorem WritableAt.first {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P} {s : StrandId} {st : Strand P}
-    {g : Frame P} {o : ObjId} (reach : R.ReachedWith K m) (live : m.ended = none) (at_ : m.strand? s = some st)
+theorem WritableAt.first {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m : Machine P} {s : StrandId}
+    {st : Strand P} {g : Frame P} {o : ObjId} (reach : R.ReachedOver now K m) (live : m.ended = none) (at_ : m.strand? s = some st)
     (hg : g ∈ st.frames) (h : WritableAt R m.trace g o) : st.holding.head? = some o := by
   obtain ⟨fn, j, b, x, point, body, label, _, k, support, last⟩ := h
   obtain ⟨younger, older, split⟩ := List.append_of_mem hg

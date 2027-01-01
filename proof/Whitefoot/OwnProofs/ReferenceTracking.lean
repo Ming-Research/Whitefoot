@@ -487,6 +487,61 @@ theorem held_before {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P 
 end ReferenceKinds
 
 open ReferenceKinds CutRow in
+/-- What `ReferencesKinded` says of one frame at one machine, from what holds
+at that machine and at those on a way to it. -/
+theorem referencesKindedAt {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {runs : Nat → String → Option Bool} (attempts : R.RowsAttemptTheirNode)
+    (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {fn j : Nat} {b : Body Ty}
+    (reach : R.Reached m) (counted : ∀ u, R.UpTo m u → ∀ p h, u.store.get? p = some h → h.counted)
+    (live : m.ended = none) (found : m.strand? s = some st) (stack : st.frames = f :: callers)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (running : st.mode = .run → R.Running m s st f) :
+    RefsKinded R.tc b (runs fn) m.store f.act ∧
+      (st.mode = .run → ∀ (input : AState Ty) (node : Node Ty) (pre post : List (Ev Ty)) (e : Ev Ty) (row : Row P)
+        (u : Store) (acc : List RowEvent),
+        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) →
+        node.evs = pre ++ e :: post → RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
+        (RowEvent.accesses acc).length =
+          (nodeAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input pre).length →
+        RefsKinded R.tc b (runs fn) u f.act) := by
+  have here := counted m (.inr ⟨trivial, rfl⟩)
+  have held := held_before (R := R) named formed counted reach live found stack fn j b point body
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  refine ⟨?_, ?_⟩
+  · intro x κ h sel kind ref get hs
+    obtain ⟨is, t, decl⟩ := kind_slot kind ref
+    have small : Small sel := by
+      have few := here ⟨.binding f.act x, []⟩ h get
+      cases h with
+      | owned v => simp [Held.sel?] at hs
+      | ref q ks =>
+        obtain rfl := Option.some.inj hs
+        trivial
+      | range q es ks =>
+        obtain rfl := Option.some.inj hs
+        exact few
+    exact kind_admits law is hs (held x t decl h sel get hs) small
+  · intro mode input node pre post e row u acc at_ split path count
+    obtain ⟨b', body', ins, atNode, _⟩ := nodeAt?_some at_
+    have same : b = b' := Option.some.inj (body.symm.trans body')
+    subst same
+    let d : RowPart C P Ty := RowPart.ofPrefix reach attempts (running mode) point body atNode
+      (Realized.stateAt_of body ins) path
+    obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
+    have last : EndShaped h.row.toInput := by
+      refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
+      change pre.length < node.evs.length
+      rw [split, List.length_append, List.length_cons]
+      omega
+    have ends := final h.row last named (runs := runs) (events_formed formed body atNode)
+      (kinds_of h.row here held)
+    intro x κ held' sel kind ref get hs
+    obtain ⟨is, t, decl⟩ := kind_slot kind ref
+    obtain ⟨same, small⟩ := ends x t decl held' sel get hs
+    exact kind_admits law is hs same small
+
 /-- Each reference variable holds a run exactly where the table says so, at
 every machine a realized run reaches and before every event of its rows, where
 the table passes the check of the program's formations and arguments
@@ -502,41 +557,8 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableE
   have counts : ReferenceKinds.Counted R.run :=
     fun u at_ => counted u (Realized.run_at.mp at_)
   have reach := reached m reach
-  have held := held_before (R := R.run) named formed
-    (fun u at_ => counts u (at_.elim (fun before => before.1) fun now => now.2 ▸ reach.2.2.1)) reach live found stack fn j b point body
-  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  refine ⟨?_, ?_⟩
-  · intro x κ h sel kind ref get hs
-    obtain ⟨is, t, decl⟩ := kind_slot kind ref
-    have small : Small sel := by
-      have few := counts m reach.2.2.1 ⟨.binding f.act x, []⟩ h get
-      cases h with
-      | owned v => simp [Held.sel?] at hs
-      | ref q ks =>
-        obtain rfl := Option.some.inj hs
-        trivial
-      | range q es ks =>
-        obtain rfl := Option.some.inj hs
-        exact few
-    exact kind_admits law is hs (held x t decl h sel get hs) small
-  · intro mode input node pre post e row u acc at_ split path count
-    obtain ⟨b', body', ins, atNode, _⟩ := nodeAt?_some at_
-    have same : b = b' := Option.some.inj (body.symm.trans body')
-    subst same
-    have run : RunningFrame R.code R.env m s st f := ⟨Realized.run_at.mp reach.2.2.1, live, found, idle, mode, callers, stack⟩
-    let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts free attempts)
-      (Realized.run_running.mpr run) point body atNode (Realized.stateAt_of body ins) path
-    obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
-    have last : EndShaped h.row.toInput := by
-      refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
-      change pre.length < node.evs.length
-      rw [split, List.length_append, List.length_cons]
-      omega
-    have ends := final h.row last named (runs := runs) (events_formed formed body atNode)
-      (kinds_of h.row (counts h.row.m h.row.reached.2.2.1) held)
-    intro x κ held' sel kind ref get hs
-    obtain ⟨is, t, decl⟩ := kind_slot kind ref
-    obtain ⟨same, small⟩ := ends x t decl held' sel get hs
-    exact kind_admits law is hs same small
+  exact referencesKindedAt (R := R.run) (Realized.run_attempts free attempts) named formed reach
+    (fun u at_ => counts u (at_.elim (fun before => before.1) fun now => now.2 ▸ reach.2.2.1)) live found stack point body
+    fun mode => Realized.run_running.mpr ⟨Realized.run_at.mp reach.2.2.1, live, found, idle, mode, callers, stack⟩
 
 end Kernel

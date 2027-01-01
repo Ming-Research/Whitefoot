@@ -37,8 +37,9 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
-/-- Recover the forming row or the actual entry argument from the
-public result, keeping both original and copied selections. -/
+/-- Recover the forming row, the begin of an atomic statement or the actual
+entry argument from the public result, keeping both original and copied
+selections. -/
 theorem installedCapture {start : EntryStart} {received : start.Formed}
     {run : RunTo (R.started src start received) env ms p}
     {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
@@ -57,6 +58,7 @@ theorem installedCapture {start : EntryStart} {received : start.Formed}
         ∃ now sel reads, ∃ b : RefCapture R.BodyTy, b.name = first.name ∧ b.targets = first.targets ∧
           b.formed = some (now,sel,reads) ∧ v = sel.capture b.selectors ∧
           (ms (j+1)).store.root? (.binding (y,0) x) = some (sel.capture b.selectors)) ∨
+       Opening w src (R.started src start received) env ms bound root v ts i first state ∨
        (Parameter w src (R.started src start received) env ms bound root v ts i first state ∧
         ∃ step entry act args t s o prior rest, step ≤ bound ∧
           ParameterSite (R.started src start received) env ms step entry act args t s o ∧
@@ -66,7 +68,7 @@ theorem installedCapture {start : EntryStart} {received : start.Formed}
   obtain ⟨root,i,ts,targets,path,old,installed,fresh⟩ := values.reference x v prior rest saved last c a place use
   obtain ⟨n,r,bound,first,state,read,chain,source⟩ := path
   refine ⟨root,i,ts,n,r,bound,first,state,read,chain,old,installed,fresh,?_⟩
-  rcases source with form | param
+  rcases source with form | opened | param
   · left
     refine ⟨form,?_⟩
     obtain ⟨n₀,st₀,fr,ctx,input,evs,_,_,store,rows,ctl,_,_,_,record,e,_,_,_,records⟩ := form
@@ -75,7 +77,8 @@ theorem installedCapture {start : EntryStart} {received : start.Formed}
     have hit := matchAt matched record slot
     obtain ⟨now,sel,reads,atSlot,value,_⟩ := capturedValue targets hit
     exact ⟨now,sel,reads,b,name,locs,atSlot,value,installed.trans (congrArg some value)⟩
-  · exact .inr ⟨param,param.received⟩
+  · exact .inr (.inl opened)
+  · exact .inr (.inr ⟨param,param.received⟩)
 
 /-- A matching operation is consumed by the same edit list as the
 physical event. The result retains the selected location, its bound

@@ -58,10 +58,11 @@ theorem headerOf_counts {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       · cases h
   · cases h
 
-/-- The headers of a function's code count what the source does. -/
-theorem headers_count (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+/-- Each header a function's code opens is what the source gives its loop. -/
+theorem headers_opened (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) :
-    ∀ x ∈ (buildFn prm sp src f settled).headers, Counts f x.1.pos x.2.info := by
+    ∀ x ∈ (buildFn prm sp src f settled).headers, ∃ head,
+      Kernel.headerOf prm sp src f x.1.pos head (liveEdges prm sp src f) = some x.2 := by
   intro x hx
   cases entry : sp.entry f with
   | none =>
@@ -87,19 +88,39 @@ theorem headers_count (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         rw [o] at h
         simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
         subst h
-        exact headerOf_counts o
+        exact ⟨e0.dst, o⟩
     · cases h
 
-theorem round_counts {f : SourceFn} (c : FnCode σ) (gone : List (SPt × String)) {hs : List (SPt × HeaderInfo)}
-    (h : AllCount f hs) : AllCount f (c.joinRound gone hs) := by
+/-- The headers of a function's code count what the source does. -/
+theorem headers_count (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) :
+    ∀ x ∈ (buildFn prm sp src f settled).headers, Counts f x.1.pos x.2.info := by
+  intro x hx
+  obtain ⟨_, o⟩ := headers_opened prm sp src f settled x hx
+  exact headerOf_counts o
+
+/-! The rounds that settle the headers add summaries and places. What holds of
+a header's name and counted binder still does. -/
+
+section Settling
+
+variable (P : SPt → String → Option Counted → Prop)
+
+/-- `P` holds of each header's point, name and counted binder. -/
+def Heads (hs : List (SPt × HeaderInfo)) : Prop := ∀ x ∈ hs, P x.1 x.2.name x.2.counted
+
+variable {P}
+
+theorem round_heads (c : FnCode σ) (gone : List (SPt × String)) {hs : List (SPt × HeaderInfo)}
+    (h : Heads P hs) : Heads P (c.joinRound gone hs) := by
   intro x hx
   unfold FnCode.joinRound at hx
   dsimp only at hx
   obtain ⟨⟨H, info⟩, hy, rfl⟩ := List.mem_map.1 hx
   exact h (H, info) hy
 
-theorem rounds_count {f : SourceFn} (c : FnCode σ) (gone : List (SPt × String)) :
-    ∀ (n : Nat) (hs hs' : List (SPt × HeaderInfo)), AllCount f hs → c.rounds gone n hs = some hs' → AllCount f hs'
+theorem rounds_heads (c : FnCode σ) (gone : List (SPt × String)) :
+    ∀ (n : Nat) (hs hs' : List (SPt × HeaderInfo)), Heads P hs → c.rounds gone n hs = some hs' → Heads P hs'
   | 0, _, _, _, h => by cases h
   | n + 1, hs, hs', all, h => by
     unfold FnCode.rounds at h
@@ -107,19 +128,19 @@ theorem rounds_count {f : SourceFn} (c : FnCode σ) (gone : List (SPt × String)
     split at h
     · cases h
       exact all
-    · exact rounds_count c gone n _ hs' (round_counts c gone all) h
+    · exact rounds_heads c gone n _ hs' (round_heads c gone all) h
 
-theorem settle_go_count {f : SourceFn} (c : FnCode σ) (start : List (SPt × HeaderInfo)) (enough : Nat)
-    (all : AllCount f start) : ∀ (n : Nat) (gone : List (SPt × String)) (hs : List (SPt × HeaderInfo)),
-      FnCode.settle.go c start enough n gone = some hs → AllCount f hs
+theorem settle_go_heads (c : FnCode σ) (start : List (SPt × HeaderInfo)) (enough : Nat)
+    (all : Heads P start) : ∀ (n : Nat) (gone : List (SPt × String)) (hs : List (SPt × HeaderInfo)),
+      FnCode.settle.go c start enough n gone = some hs → Heads P hs
   | 0, _, _, h => by cases h
   | n + 1, gone, hs, h => by
     unfold FnCode.settle.go at h
     obtain ⟨hs1, h1, h⟩ := Option.bind_eq_some_iff.1 h
     split at h
     · cases h
-      exact rounds_count c gone _ _ _ all h1
-    · exact settle_go_count c start enough all n _ hs h
+      exact rounds_heads c gone _ _ _ all h1
+    · exact settle_go_heads c start enough all n _ hs h
 
 theorem lookup_mem {β : Type} {p : SPt} {b : β} : ∀ {l : List (SPt × β)}, l.lookup p = some b → (p, b) ∈ l
   | [], h => by cases h
@@ -132,9 +153,9 @@ theorem lookup_mem {β : Type} {p : SPt} {b : β} : ∀ {l : List (SPt × β)}, 
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_mem h)
 
-theorem settle_counts {f : SourceFn} {c : FnCode σ} (headers : ∀ x ∈ c.headers, Counts f x.1.pos x.2.info) {s : Nat}
-    {hs : List (SPt × HeaderInfo)} (h : c.settle s = some hs) : AllCount f hs := by
-  have start : AllCount f (c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)) := by
+theorem settle_heads {c : FnCode σ} (headers : ∀ x ∈ c.headers, P x.1 x.2.info.name x.2.info.counted) {s : Nat}
+    {hs : List (SPt × HeaderInfo)} (h : c.settle s = some hs) : Heads P hs := by
+  have start : Heads P (c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)) := by
     intro x hx
     obtain ⟨⟨H, o⟩, hy, rfl⟩ := List.mem_map.1 hx
     exact headers _ hy
@@ -144,7 +165,7 @@ theorem settle_counts {f : SourceFn} {c : FnCode σ} (headers : ∀ x ∈ c.head
   · cases h
     exact start
   · obtain ⟨hs1, h1, rfl⟩ := Option.map_eq_some_iff.1 h
-    have all := settle_go_count c _ _ start _ _ _ h1
+    have all := settle_go_heads c _ _ start _ _ _ h1
     intro x hx
     obtain ⟨⟨H, info⟩, hy, rfl⟩ := List.mem_map.1 hx
     dsimp only
@@ -152,6 +173,12 @@ theorem settle_counts {f : SourceFn} {c : FnCode σ} (headers : ∀ x ∈ c.head
     · rename_i o found
       exact headers (H, o) (lookup_mem found)
     · exact all _ hy
+
+end Settling
+
+theorem settle_counts {f : SourceFn} {c : FnCode σ} (headers : ∀ x ∈ c.headers, Counts f x.1.pos x.2.info) {s : Nat}
+    {hs : List (SPt × HeaderInfo)} (h : c.settle s = some hs) : AllCount f hs :=
+  settle_heads (P := fun H _ counted => Counts f H.pos { name := "", writes := [], counted }) headers h
 
 /-! ## The code of a function -/
 

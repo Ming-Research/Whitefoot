@@ -64,8 +64,8 @@ theorem withRun_owned {Q : Type} (sub? : Option Subscript) (o o' : Owned) (l h :
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
@@ -73,14 +73,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The endpoints of a run whose borrow the reading types are atoms walked with less
 fuel, and borrow no place. -/
-theorem ends_atoms (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem ends_atoms (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {e : Tree} {run : RunBorrow}
     (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) :
     (AtomTaken K rd fuel run.lo ∧ borrowedOutright (atomExpr run.lo) = none) ∧
       AtomTaken K rd fuel run.hi ∧ borrowedOutright (atomExpr run.hi) = none := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   rw [back] at mem
   obtain ⟨⟨lo, loTyped, loPlain⟩, hi, hiTyped, hiPlain⟩ := run_ends h.reads hf held_ is borrowed mem
@@ -89,7 +89,7 @@ theorem ends_atoms (given : OperandPremises env start received m prior s f K fn 
 
 /-- A run's endpoints are evaluated and the run is formed, of a base found already, and a
 walk goes on from it. -/
-theorem formed_run (given : OperandPremises env start received m prior s f K fn rd q written) {fuel : Nat}
+theorem formed_run (given : EdgePremises W K fn rd q written) {fuel : Nat}
     {run : RunBorrow} (lower : AtomTaken K rd fuel run.lo ∧ borrowedOutright (atomExpr run.lo) = none)
     (upper : AtomTaken K rd fuel run.hi ∧ borrowedOutright (atomExpr run.hi) = none) {nlo nhi lo hi name : String}
     {fl fu : Nat} {ls us form ys later : List (Act (R.setting src))} (one : atomActs rd nlo fl run.lo = some (ls, lo))
@@ -212,7 +212,7 @@ structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads 
 /-! ## Places -/
 
 /-- A place below what its binding refers to. -/
-theorem referent_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem referent_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {x r name : String}
     (scope : List.lookup x rd.names = some r) {k0 : Tree} {t : Tok} {mid : List Tree} (kids : k0.kids = [.leaf t])
     {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
@@ -227,7 +227,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
     Evaluated K (withSteps (R.params src) (R.source src) f.readAct rd.names fuel
       { place := Place.binding f.readAct r } (k0 :: mid)) k (.read (name ++ " reference") r [] :: as)
       (Reached (R.params src) (R.source src) f.readAct at_ mid) Eq target acc st b held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   cases fuel with
   | zero =>
     have walk : (withSteps (R.params src) (R.source src) f.readAct rd.names 0 { place := Place.binding f.readAct r }
@@ -251,7 +251,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
   intro evs y y' c out taken left value alike stands1
   have edge1 := K.edge_after rootless edge_ taken
   have placed1 := placed.after taken rootless
-  obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
+  obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
   cases y with
   | owned o =>
     have walk : more (.owned o) = fun _ => .outside "a referent step of a value that is no reference" := rfl
@@ -282,7 +282,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
         rootless_kept prem.laws taken1 wf formed rootless' value v holds covers, says⟩⟩
 
 /-- A place is found where its acts say (`Reached`). -/
-theorem place_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem place_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
     (walked : WalkedOn R src f fn rd q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel' p = some (acts, at_)) {later st b held acc} {k : KeyedPlace → Row Q}
@@ -440,8 +440,8 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
         refine (element_taken given atoms (by omega) typedRest gives edge2 placed2 stands2
           (elements rb es h.selectors c0 out0 c out taken0 taken1 edge2 named)).says_of
           fun e last taken3 v kp holds covers says => ?_
-        obtain ⟨w, permits, prem⟩ := given.premises
-        obtain ⟨wf, formed⟩ := (given.edge edge2).next.formed prem.accepts prem.reads prem.laws
+        have prem := given.facts.toEdgeTyping
+        obtain ⟨wf, formed⟩ := (given.edge edge2).next.formed prem
         exact .inr ⟨_, through, .inr ⟨rb, es, h.selectors, rootless_kept prem.laws taken3 wf formed
           ((Formed.walks_rootless rd _).steps _ _ _ _ gives) named v holds covers, says⟩⟩
     cases h with
@@ -471,7 +471,7 @@ def RunHeld {σ : StateSetting} (name : String) : Says σ Held := fun st _ v h =
   (∃ b es ks, h = .range b es ks) ∧ contentIn (evalAll σ v st) (st.canon name) = some h
 
 /-- A run that a typed expression borrows is the one its acts name. -/
-theorem run_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem run_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {e : Tree} {run : RunBorrow}
     (borrowed : borrowedRun e = some run) (is : e.prod = "expr") (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {fuel' : Nat}
     {name : String} {bs ls us form : List (Act (R.setting src))} {at1 : PlaceAt} {lo hi : String} {ty : (R.setting src).Ty}
@@ -482,7 +482,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     (stands : K.Stands (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run k) acc st b) :
     Evaluated K (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run) k (bs ++ ls ++ us ++ form)
       (RunHeld name) Eq target acc st b held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   have split_ : bs ++ ls ++ us ++ form = bs ++ ((ls ++ us) ++ (form ++ [])) := by simp only [List.append_assoc, List.append_nil]
   rw [split_] at edge ⊢
   have edge0 : K.Edge (bs ++ ((ls ++ us) ++ ((form ++ []) ++ later))) st b held := by
@@ -531,7 +531,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
       ⟨range.imp fun _ => Exists.imp fun _ is_ => ⟨_, is_⟩, named v holds covers⟩
   obtain ⟨o, p, shape, found⟩ := borrowed_shape borrowed
   obtain ⟨last, ends, base_, holds⟩ := run_borrow_parts found
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨tree, top, listed⟩ := given.reads
   obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
   have seen := run_seen prem.reads hf held_ is borrowed (by rw [← back]; exact mem)

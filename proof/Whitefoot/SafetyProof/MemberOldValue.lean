@@ -635,6 +635,29 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
+/-- A statement of a site's member that gives one of the site's cells a
+constant marks the cell in the site's own code. -/
+theorem marksAt {code : SiteCode} {g pt : SourcePt} {site : SourceSite}
+    (atSite : code.siteAt g = some site) (same : pt.fn = site.fn)
+    {fn : SourceFn} (found : code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : m ∈ site.solo) (here : pt.pos ∈ m.positions fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.base.params code.base.source)[i]? = some x)
+    {w : Owned}
+    (assigned : let c := MemberCtx.of code.base.params code.base.source fn site.outer m
+                (c.stmt? pt.pos).bind (c.markAt pt.pos) = some (x.root, w)) :
+    code.marks pt.fn pt.pos = true := by
+  let c := MemberCtx.of code.base.params code.base.source fn site.outer m
+  have atPoint : (c.stmt? pt.pos).bind (c.markAt pt.pos) = some (x.root, w) := assigned
+  rw [same, SiteCode.marks, found]
+  refine List.any_eq_true.mpr ⟨site, List.mem_of_find?_eq_some atSite,
+    Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, ?_⟩⟩
+  refine List.any_eq_true.mpr ⟨m, member,
+    Bool.and_eq_true_iff.mpr ⟨(List.mem_filter.mp here).2, ?_⟩⟩
+  change ((c.stmt? pt.pos).bind (c.markAt pt.pos)).any
+    (fun (r, _) => (site.cells code.base.params code.base.source).any (·.root == r)) = true
+  rw [atPoint]
+  exact List.any_eq_true.mpr ⟨x, List.mem_of_getElem? listed, beq_self_eq_true _⟩
+
 /-- The same statement witness determines both the constant written to
 the member copy and the displaced-value choice of the marking row. -/
 theorem markingAt {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : SourceSite}
@@ -655,17 +678,7 @@ theorem markingAt {code : SiteCode} {g pt : SourcePt} {act : ActId} {site : Sour
     change ((c.stmt? pt.pos).bind (c.markAt pt.pos)).bind
       (fun (r, val) => if r == x.root then some val else none) = some w
     simp [atPoint]
-  · have marked : code.marks pt.fn pt.pos = true := by
-      rw [same, SiteCode.marks, found]
-      refine List.any_eq_true.mpr ⟨site, List.mem_of_find?_eq_some atSite,
-        Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, ?_⟩⟩
-      refine List.any_eq_true.mpr ⟨m, member,
-        Bool.and_eq_true_iff.mpr ⟨(List.mem_filter.mp here).2, ?_⟩⟩
-      change ((c.stmt? pt.pos).bind (c.markAt pt.pos)).any
-        (fun (r, _) => (site.cells code.base.params code.base.source).any (·.root == r)) = true
-      rw [atPoint]
-      exact List.any_eq_true.mpr ⟨x, List.mem_of_getElem? listed, beq_self_eq_true _⟩
-    simp [SiteCode.marking, marked]
+  · simp [SiteCode.marking, marksAt atSite same found member here listed assigned]
 
 #print axioms markingAt
 

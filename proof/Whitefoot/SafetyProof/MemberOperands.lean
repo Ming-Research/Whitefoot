@@ -412,6 +412,15 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof
 
+/-- The word of each cell a handle names is there, where the stack of the
+strand `st` gives the handle its type (`WordsThere`, of one strand). -/
+def StarterWords {R : Reader} (w : Witness R) (src : SourceProgram) (u : Machine SourcePt)
+    (st : Strand SourcePt) : Prop :=
+  ∀ (q : Place) (o : ObjId) (t : R.BodyTy), u.store.get? q = some (.owned (.handle o)) →
+    RowEdit.addressTy (R.cells src) u.store
+      (stackRootTy (R.bodies src) w.nodeOf (readFrames w.nodeOf st.frames) u.store) q = some t →
+    (R.cells src).namesWord t = true → (u.store.root? (.word o)).isSome = true
+
 /-- Use the starter's typed handle before launch. The child's row may
 already have claimed the word, even when the next access is a read. -/
 theorem launchedWord {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
@@ -420,7 +429,7 @@ theorem launchedWord {R : Reader} {src : SourceProgram} {start : EntryStart} {re
     {y : StrandId} {k : MemberKey} (w : Witness R)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (words : WordsThere (R.cells src) (R.bodies src) w.nodeOf (ms j))
+    (words : StarterWords w src (ms j) st)
     {place : Place} {o : ObjId} {ty : R.BodyTy}
     (handle : (ms j).store.get? place = some (.owned (.handle o)))
     (address : RowEdit.addressTy (R.cells src) (ms j).store
@@ -432,8 +441,7 @@ theorem launchedWord {R : Reader} {src : SourceProgram} {start : EntryStart} {re
       (ms (j+1)).store row t events) :
     f.point = (es[k.index]'L.index).1 ∧ f.act = (y,0) ∧ ∃ h, t.get? ⟨.word o, []⟩ = some h := by
   obtain ⟨_, _, _, ready⟩ := L.running
-  have present := words ready.live st (List.mem_of_find?_eq_some ready.lookup)
-    place o ty handle address names
+  have present := words place o ty handle address names
   have same : (ms j).store.root? (.word o) = (ms (j+1)).store.root? (.word o) := by
     have agree := batch.batch.installed.agrees ⟨.word o, []⟩ (by
       intro _ _ _ eq
@@ -529,7 +537,7 @@ theorem launchedClaim {R : Reader} {src : SourceProgram} {start : EntryStart} {r
     {y : StrandId} {k : MemberKey} (w : Witness R)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (words : WordsThere (R.cells src) (R.bodies src) w.nodeOf (ms j))
+    (words : StarterWords w src (ms j) st)
     {place : Place} {o : ObjId} {ty : R.BodyTy}
     (handle : (ms j).store.get? place = some (.owned (.handle o)))
     (address : RowEdit.addressTy (R.cells src) (ms j).store

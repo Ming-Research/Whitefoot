@@ -220,7 +220,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
     rw [row]
     exact .entry
-  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present
+  have walked := arguments_evaluated given.cut atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present
   rw [row]
   cases walked with
   | stops why walk undefined =>

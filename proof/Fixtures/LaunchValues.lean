@@ -392,7 +392,7 @@ example {R : Reader} {w : Witness R} {src : SourceProgram}
   simp only [bindEvents, List.filterMap_nil, Creation.append_nil] at record trace
   have path : Trail w src code env ms j root ps v t.size n h (ms n).trace (entryState body) := by
     rw [trace]
-    exact .start (.inr source) rfl rfl
+    exact .start (.inr (.inr source)) rfl rfl
   exact ⟨.original record, path, (path.selection rfl (by rw [holders]; exact List.mem_cons_self)).1⟩
 
 end Probe.LaunchValues

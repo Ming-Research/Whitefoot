@@ -272,22 +272,18 @@ theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Option Bool} 
   unfold tapeOf
   by_cases write : sa.kind = .write <;> simp [write]
 
-/-- From every cut on, what a row's reads give is of the kinds of its node's
-accesses from there on. -/
-theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : RowKinded d runs) :
-    ∀ (row : Row P) (s : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
-      RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
-        ((nodeAccesses d.widths d.context d.input d.node.evs).drop (RowEvent.accesses acc).length)) s := by
-  have each : ∀ {row : Row P} {s : Store} {acc : List RowEvent},
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
-      ∀ {a : Access} {value : Option Held}, row.attempt d.st.reach = .access a value →
-        ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
-        a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
-          s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
-    fun path => read_typed (d.cut path) boundaries named refs
+/-- What a row's reads give is of the kinds of a list of accesses, in order,
+from every cut on, where at each cut the next access is the list's next. The
+row and the store it starts from are any. -/
+theorem answers_of_cuts {tc : TypeCells Ty} {c : Ctx Ty} {runs : String → Option Bool} {accs : List (SAccess Ty)}
+    {r : StrandReach} {first : Row P} {store : Store}
+    (each : ∀ {row : Row P} {s : Store} {acc : List RowEvent}, RowPrefix r first store row s acc →
+      ∀ {a : Access} {value : Option Held}, row.attempt r = .access a value →
+        ∃ sa, accs[(RowEvent.accesses acc).length]? = some sa ∧ a.kind = sa.kind ∧
+          (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
+            s.get? a.place = some h → Kind.admitsAt tc (accessKind c runs sa) h)) :
+    ∀ (row : Row P) (s : Store) (acc : List RowEvent), RowPrefix r first store row s acc →
+      RowAnswers tc r row (tapeOf c runs (accs.drop (RowEvent.accesses acc).length)) s := by
   intro row
   induction row with
   | read p k ih =>
@@ -297,7 +293,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h defined got
-    have move : RowAdvance d.st.reach (.read p k) s _ _ (k h) s := .read rfl defined got
+    have move : RowAdvance r (.read p k) s _ _ (k h) s := .read rfl defined got
     have rest := ih h s _ (path.step move)
     rw [count_step acc move] at rest
     exact ⟨typed reads _ h defined got, rest⟩
@@ -308,7 +304,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
     intro h t defined got put
-    have move : RowAdvance d.st.reach (.consume p k mark) s _ _ (k h) t := .consume rfl defined got put
+    have move : RowAdvance r (.consume p k mark) s _ _ (k h) t := .consume rfl defined got put
     have rest := ih h t _ (path.step move)
     rw [count_step acc move] at rest
     exact ⟨typed reads _ h defined got, rest⟩
@@ -319,7 +315,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [tape_step index, ite_eq_left writes, List.nil_append]
     unfold RowAnswers
     intro t defined put
-    have move : RowAdvance d.st.reach (.write p v next) s _ _ next t := .write rfl defined put
+    have move : RowAdvance r (.write p v next) s _ _ next t := .write rfl defined put
     have rest := ih t _ (path.step move)
     rw [count_step acc move] at rest
     exact rest
@@ -335,6 +331,17 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     intro _ _ _
     unfold RowAnswers
     trivial
+
+/-- From every cut on, what a row's reads give is of the kinds of its node's
+accesses from there on. -/
+theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
+    (refs : RowKinded d runs) :
+    ∀ (row : Row P) (s : Store) (acc : List RowEvent),
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
+      RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
+        ((nodeAccesses d.widths d.context d.input d.node.evs).drop (RowEvent.accesses acc).length)) s :=
+  answers_of_cuts fun path => read_typed (d.cut path) boundaries named refs
 
 /-! ## Guards -/
 
@@ -382,6 +389,30 @@ end Run
 end ReadsTyped
 
 open ReadsTyped in
+/-- The reads of one row give values of the kinds of its node's accesses, from
+what holds at its machine and at those on a way to it. -/
+theorem rowTypedAt (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {runs : Nat → String → Option Bool} {m : Machine P} {s : StrandId} {x : Strand P} {f : Frame P}
+    (reached : R.Reached m) (attempts : R.RowsAttemptTheirNode) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (running : R.Running m s x f)
+    (refs : ∀ (fn j : Nat) (b : Body Ty), R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+      ∀ (input : AState Ty) (node : Node Ty) (pre post : List (Ev Ty)) (e : Ev Ty) (row : Row P) (u : Store)
+        (acc : List RowEvent),
+        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) →
+        node.evs = pre ++ e :: post → RowPrefix x.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
+        (RowEvent.accesses acc).length =
+          (nodeAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input pre).length →
+        RefsKinded R.tc b (runs fn) u f.act) :
+    ∃ fn j cx a node, R.nodeOf f.point = some (fn, j) ∧ nodeAt? R.tc R.prog R.pr fn j = some (cx, a, node) ∧
+      RowAnswers R.tc x.reach (Code.rowAt R.code f.point f.act)
+        (nodeTape (keyWidths (R.val m f)).key cx (runs fn) a node) m.store := by
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached running
+  let d := RowPart.ofPrefix reached attempts running point body atNode state .entry
+  exact ⟨fn, j, d.context, input, node, point, d.nodeAtRow, row_answers d boundaries named
+    (fun pre post e row u acc split path count =>
+      refs fn j b point body input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
+
+open ReadsTyped in
 /-- OWN-1, OWN-17, REF-4 and TYPE-1: in a realized run whose rows attempt what
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
@@ -395,12 +426,8 @@ theorem flatReadsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Cod
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
   · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
-    obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
-    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts free attempts) running point body atNode state .entry
-    obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
-    exact ⟨fn, j, d.context, input, node, point, d.nodeAtRow, row_answers d boundaries named
-      (fun pre post e row u acc split path count =>
-        along run input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
+    exact rowTypedAt (R := R.run) boundaries (reached m reach) (Realized.run_attempts free attempts) named running
+      fun fn j b point body => (refs m s x f fs fn j b reach live look none_ frames point body).2 run
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
     obtain ⟨fn, j, b, node, a, G, y, p, guard, _, point, body, atNode, state, only, agree, shared, bound⟩ :=

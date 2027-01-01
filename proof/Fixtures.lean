@@ -747,9 +747,10 @@ import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
-import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
 import Fixtures.SelectionCuts
+import Fixtures.MemberComposition
+import Fixtures.OverlapAttempts
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.WriteOccurrences

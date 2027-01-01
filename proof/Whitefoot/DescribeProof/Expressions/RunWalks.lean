@@ -244,8 +244,8 @@ end Shapes
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
@@ -260,7 +260,7 @@ theorem plain_atom_evaluated {fuel : Nat} {a : Tree} (atom : AtomTaken K rd fuel
 
 /-- Two atoms one after the other, as a range step has its endpoints. Both names stand
 for the values found in the state after both. -/
-theorem ends_taken (given : OperandPremises env start received m prior s f K fn rd q written) {fuel : Nat} {lo hi : Tree}
+theorem ends_taken (given : EdgePremises W K fn rd q written) {fuel : Nat} {lo hi : Tree}
     (loTaken : AtomTaken K rd fuel lo) (loPlain : borrowedOutright (atomExpr lo) = none)
     (hiTaken : AtomTaken K rd fuel hi) (hiPlain : borrowedOutright (atomExpr hi) = none)
     {nlo nhi : String} {fl fu : Nat} {ls us : List (Act (R.setting src))} {i j : String}
@@ -280,7 +280,7 @@ theorem ends_taken (given : OperandPremises env start received m prior s f K fn 
     Evaluated K (fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel lo fun l =>
       withAtom (R.params src) (R.source src) f.readAct rd.names fuel hi fun h => V l h k) k ((ls ++ us) ++ ys) says like
         target acc st b held := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   have rootless := Formed.atom_rootless one
   have rootless' := Formed.atom_rootless two
   rw [List.append_assoc]
@@ -292,7 +292,7 @@ theorem ends_taken (given : OperandPremises env start received m prior s f K fn 
     (V := fun h k => V l h k) ?_
   intro e2 x x' c out taken2 _ value2 alike2 stands2
   have edge2 := K.edge_after rootless' edge1 taken2
-  obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed h
   have kept : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll ls).applyAll us) c v →
       StandsFor rd ((st.applyAll ls).applyAll us) (atomExpr lo) i v l := by
     intro v holds covers
@@ -315,7 +315,7 @@ def ElementSays (prm : RowParams) (source : Source) (es keys : List Place) (step
 
 /-- The walk of a place's steps after a run. Where the offset is past the run the whole
 walk stops, which `past` says of its acts. -/
-theorem element_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem element_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {steps : List Tree}
     (typed : ∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
     {base : RunBase} {es keys : List Place} {name : String} {j fuel' : Nat} {acts : List (Act (R.setting src))}
@@ -332,7 +332,7 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
         (.stops "a subscript past the elements of a range reference")) :
     Evaluated K (withElement (R.params src) (R.source src) f.readAct rd.names fuel (.range base es keys) steps) k acts
       (ElementSays (R.params src) (R.source src) es keys steps path) Eq target acc st b held := by
-  obtain ⟨w, permits, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   cases fuel with
   | zero =>
     have walk : (withElement (R.params src) (R.source src) f.readAct rd.names 0 (.range base es keys) steps :
@@ -404,9 +404,9 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
         refine .inr ((steps_taken given atoms fuel (by omega) rest
           (fun s hs => typed s (List.mem_cons_of_mem _ hs)) _ name (j + 1) fuel' bs tail two later _ _ _ _ k target
           edge1 placed1 stands1).says_of fun e last taken1 v found holds covers says => ?_)
-        obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
+        obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
         obtain ⟨tree, top, listed⟩ := given.reads
-        obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
+        obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem listed
           (e := atomExpr (.node "atom" ak)) (typed t List.mem_cons_self _ (by
             rw [kids]
             exact List.mem_cons_of_mem _ List.mem_cons_self) rfl).1 (exprActs_atom.trans one)

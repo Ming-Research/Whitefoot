@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.Released
 public import Whitefoot.SafetyProof.MemberIteration
-public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.MemberJudgments
 public import Whitefoot.SafetyProof.FirstPhysical
 public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof.FirstCopies
@@ -531,6 +531,22 @@ structure FirstCut.Judged (c : FirstCut w src start received env m b y k row)
       ∃ body idx, blockAt fn.body (s.first ++ [0]) = some body ∧
         firstRunnable body 0 = some idx ∧ c.f.point.pos = s.first ++ [0,idx] ∧ c.f.point.phase = 0)
 
+/-- The indexed judgment applies at every prefix, including a return
+from an empty body where there is no executable statement to select. -/
+theorem FirstCut.birthContext (c : FirstCut w src start received env m b y k row)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true) :
+    ∃ s fn member, Indexed r.code c.g.point s k.index fn member ∧
+      (context r.code s fn member).proved = true := by
+  have agrees := c.values.permitted.trans (permission c.values.permitted).symm
+  obtain ⟨s,fn,member,h⟩ := atBirth c.values read complete same agrees
+  refine ⟨s,fn,member,h.indexed,?_⟩
+  simp only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true]
+  exact ⟨h.ready,h.judged⟩
+
 theorem FirstCut.judged (c : FirstCut w src start received env m b y k row)
     {given : ReadProgram.Given} {r : ReadProgram.Parallel}
     (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
@@ -539,11 +555,7 @@ theorem FirstCut.judged (c : FirstCut w src start received env m b y k row)
       (r.views c.g.point).permits r.judges = true)
     (formed : SitesFormed (R.code src)) (more : ∀ ctl, row ≠ .finish ctl) :
     ∃ s fn member, c.Judged s fn member := by
-  obtain ⟨s,fn,member,idx,_,ready,branch⟩ :=
-    ReadProgram.atLaunch read complete same c.launch (permission c.values.permitted)
-  have proved : (context r.code s fn member).proved = true := by
-    simp only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true]
-    exact ⟨ready, branch⟩
+  obtain ⟨s,fn,member,idx,proved⟩ := c.birthContext read complete same permission
   rw [← same] at idx proved
   have lookup := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
   have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
@@ -640,7 +652,7 @@ def ClaimHandles (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
   ∀ p update next, ∀ c : FirstCut w src start received env m b y k (.claim p update next),
     let u := c.ms c.j
-    WordsThere (R.cells src) (R.bodies src) w.nodeOf u ∧
+    StarterWords w src u c.st ∧
     ∃ o place ty, p = ⟨.word o, []⟩ ∧ u.store.get? place = some (.owned (.handle o)) ∧
       RowEdit.addressTy (R.cells src) u.store
         (stackRootTy (R.bodies src) w.nodeOf (readFrames w.nodeOf c.st.frames) u.store) place = some ty ∧
@@ -678,6 +690,34 @@ def ExpressionReading (w : Witness R) (src : SourceProgram) (start : EntryStart)
         (R.params src).operation (rowKeyParts d.r).1 (rowKeyParts d.r).2 d.ws = .error why ∧
         stuckOwner why = some .operations
 
+open StateProof in
+/-- Only queries on the view with these operands bound can contribute
+to this occurrence. Changed quotient instances need their own facts. -/
+def OperationInput.LocalModel {ctx : MemberCtx} (d : OperationInput ctx) (v : SValuation) : Prop :=
+  let σ := siteStateSetting ctx.src
+  StateLaws σ ∧ SoloMember.Instances (d.here.bindOperands d.args).1 ∧
+  d.here.WellFormed = true ∧ ∃ a, CoversUnder σ d.here a v ∧ StoresFold a
+
+open StateProof in
+theorem OperationInput.localDomain {ctx : MemberCtx} (d : OperationInput ctx)
+    {v : SValuation} (model : ctx.owesNothing = false → d.LocalModel v)
+    (held : ∀ u x, (u, x) ∈ d.args.zip d.ws → OperandHolds (siteStateSetting ctx.src) d.here v u (.owned x))
+    (ok : ctx.proved = true) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false := by
+  by_cases free : ctx.owesNothing = true
+  · exact domainAt_total (d.syntaxAt.total free (readOccurrence_spec d.read).1) _ _
+  have owed := Bool.eq_false_iff.mpr free
+  simp only [MemberCtx.proved, owed, Bool.and_false, Bool.false_or, Bool.and_eq_true] at ok
+  obtain ⟨laws, valid, wf, a, cover, fold⟩ := model owed
+  have clean := cleanRow ok.2 d.mine d.edge d.input
+  apply SoloMember.siteOccurrence_domain (prm := ctx.prm) laws
+    (ReadProgram.Laws.queries (siteInput ctx.src)) wf cover fold d.read
+    (occurrenceReading d.read) valid d.len held
+  unfold judgeRowAct at clean ⊢
+  exact clean
+
+#print axioms OperationInput.localDomain
+
 /-- Interpret actual operand lists whether or not the operation failed. -/
 def OperandModels (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey)
@@ -685,7 +725,7 @@ def OperandModels (w : Witness R) (src : SourceProgram) (start : EntryStart)
   ∀ row, ∀ c : FirstCut w src start received env m b y k row,
     ∀ s fn member, c.Judged s fn member →
       ∀ d : OperationInput (context (R.code src) s fn member), c.argumentsAt val d →
-        (context (R.code src) s fn member).owesNothing = false → d.Interpreted (val _ c d.point)
+        (context (R.code src) s fn member).owesNothing = false → d.LocalModel (val _ c d.point)
 
 theorem prefixOfJudgments
     {given : ReadProgram.Given} {r : ReadProgram.Parallel}
@@ -716,7 +756,7 @@ theorem prefixOfJudgments
       rfl
     rw [table] at failed
     obtain ⟨spelled,types,_⟩ := readOccurrence_spec d.read
-    exact d.domain (models _ c s fn member judged d atArgs) atArgs.1 judged.proved
+    exact d.localDomain (models _ c s fn member judged d atArgs) atArgs.1 judged.proved
       (DescribeProof.table_undefined failed owner _ _ spelled types)
   | read p next =>
     have got := c.value sources p (.inl ⟨next,rfl⟩)
@@ -803,3 +843,5 @@ end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.firstInputsOfCuts
 #print axioms Kernel.MemberEntry.sourceFirstFromCuts
+
+#print axioms Kernel.MemberEntry.FirstCut.birthContext

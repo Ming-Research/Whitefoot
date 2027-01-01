@@ -358,14 +358,13 @@ end Kinds
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-  {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
 /-- The arguments of a call, in order: their acts are taken, and after them each
 name stands for its argument's value, which the row has at its parameter. -/
-theorem arguments_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem arguments_evaluated (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)

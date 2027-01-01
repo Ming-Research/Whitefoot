@@ -30,7 +30,7 @@ theorem historyIff : BeforeLaunch w src start received env m b y k ↔
   · intro x v prior rest saved final c a place use ts eq
     obtain ⟨root,i,other,o⟩ := data.origins x v prior rest saved final c a place use
     cases Option.some.inj (o.targets.symm.trans eq)
-    exact ⟨root,i,o.live,o.history⟩
+    exact ⟨root,i,o.live,o.selected,o.history⟩
 
 example {giv : ReadProgram.Given} {r : ReadProgram.Parallel}
     (read : ReadProgram.readParallel giv src = .ok r) (same : R.code src = r.code) :

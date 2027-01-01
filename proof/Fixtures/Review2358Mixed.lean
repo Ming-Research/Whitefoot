@@ -84,3 +84,28 @@ example : Occurrence c supplies m n st f 0 a ∧ Occurrence c supplies m n st f 
     exact g
 
 end Probe.Review2358Mixed
+
+namespace Probe.Review2358Mixed
+open Kernel Kernel.MemberEntry Probe.MemberEntryCase
+
+/-- All four causes use one row result and one host transition. -/
+theorem sameExecution :
+    ∃ t evs k raw effects, Executed c supplies m n st f t evs k raw effects ∧
+      ∀ i ∈ [1,4,6,7],
+        (CallProof.accessesOf (stepEvents m n))[ordinal m n i]? = some a ∧
+        (RowCause st.reach (Code.rowAt c f.point f.act) m.store evs (ordinal m n i) a ∨
+          ((RowEvent.accesses evs).length ≤ ordinal m n i ∧
+            ControlCause supplies.solo (m.afterRow st.id t evs) raw (tick st) f k
+              (ordinal m n i - (RowEvent.accesses evs).length) a)) := by
+  obtain ⟨t,evs,k,raw,effects,exec,_⟩ := run.executed
+  refine ⟨t,evs,k,raw,effects,exec,?_⟩
+  intro i hi
+  have fresh : m.trace.size ≤ i := by
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hi
+    rcases hi with rfl|rfl|rfl|rfl <;> decide +kernel
+  have seen : n.trace[i]? = some {strand := b, origin := b, kind := .access a} := by
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at hi
+    rcases hi with rfl|rfl|rfl|rfl <;> decide +kernel
+  exact (run.originAt exec fresh seen (a := a) rfl).2.2
+
+end Probe.Review2358Mixed

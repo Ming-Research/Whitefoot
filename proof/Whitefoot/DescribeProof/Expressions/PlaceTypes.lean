@@ -161,7 +161,7 @@ end Scope
 
 /-! ## The steps from a root -/
 
-variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
   {f : Frame SourcePt} {fn : SourceFn} {acts : List (Act (R.setting src))} {st : State (R.setting src)}
   {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
 
@@ -339,9 +339,8 @@ version has, and the setting takes the place's steps from that type, or from tha
 referent, as the rows do. The steps `more` the source writes after the place's follow, unless
 the first of all is among them and goes to the binding's referent. A root the walk knows to be
 the binding's referent has the referent's type. -/
-theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (found : (R.source src).fn? f.point.fn = some fn)
-    (edge : OnEdge R src m prior s f acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+theorem EdgeSource.At.root_selects (T : EdgeTyping R src f fn W)
+    (edge : W.At acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -358,7 +357,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         ∃ on, ((steps = [] → (more.take 1).any isReferentStep = false) → on = more.map written) ∧
           StepsSelectedOn (R.params src) (R.source src) (R.setting src) t
             (if (steps.take 1).any isReferentStep = true then steps.drop 1 else steps) on := by
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  have hf : fn ∈ (R.source src).fns := T.mem
   rcases Classical.em ((q, written (placeExpr (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn) with typed | untyped
   case inr =>
     have bare := on.resolve_left untyped
@@ -382,7 +381,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     · rw [bare_steps kids bare]
       exact .nil
   case inl =>
-    obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope reads hf listed
+    obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope T.reads hf listed
     have whole : (Tree.node p.prod (p.kids ++ more)).kids = .node "pbase" [.leaf x] :: (steps ++ more) := by
       show p.kids ++ more = _
       rw [kids, List.cons_append]
@@ -392,11 +391,11 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr (written_single _))] at typed
       exact typed
     have fit : Each Fit (mv.written (.node p.prod (p.kids ++ more))) :=
-      ((typed_fit reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
+      ((typed_fit T.reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
         List.mem_cons_self).kid List.mem_cons_self
     obtain ⟨_, suffix, shape, word⟩ := place_shape atoms fit whole
     obtain ⟨here, bound⟩ := namesBound _ _ word scope
-    obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
+    obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read T.reads hf
     have kids' : (mv.written (.node p.prod (p.kids ++ more))).kids =
         .node "pbase" [.leaf x] :: (steps ++ more).map mv.written := by rw [shape] <;> rfl
     have selects := map.selects _ typed _ rfl _ _ _ (base_steps (f := fn) (q := q) kids' here)
@@ -404,15 +403,12 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     have same : ∀ k ∈ steps, (∀ idx w step part, TakesPart (R.params src) (R.source src) idx w k step part →
         TakesPart (R.params src) (R.source src) idx w (mv.written k) step part) ∧
           ∀ step, StepAs k step → StepAs (mv.written k) step := fun k mem =>
-      ⟨fun _ _ _ _ row => row.written atoms (origin.cell reads hf (by rw [kids]; exact List.mem_cons_of_mem _ mem) (own k mem)) (own k mem),
+      ⟨fun _ _ _ _ row => row.written atoms (origin.cell T.reads hf (by rw [kids]; exact List.mem_cons_of_mem _ mem) (own k mem)) (own k mem),
         fun _ as_ => as_.written atoms (own k mem)⟩
     have roots : ∃ phase, RootsTyped (R.params src) (R.stateParams src) (R.source src) fn rootTy f.point.pos phase st := by
       obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
-      have named : (SPt.of f.point).fn = fn.name :=
-        (eq_of_beq (by have is := List.find?_some found; exact is)).symm
-      obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
-        (List.append_assoc _ _ _)
-      exact ⟨_, roots_typed reads hf map.toMapGiven wf wanted⟩
+      obtain ⟨wf, wanted⟩ := T.typed (pre := before) (post := acts ++ after) transfer (List.append_assoc _ _ _)
+      exact ⟨_, roots_typed T.reads hf map.toMapGiven wf wanted⟩
     obtain ⟨_, roots⟩ := roots
     refine ⟨rootTy, fun ver at_ => roots.bindings r bound ver at_, fun _ u known ver at_ =>
       roots.referents r bound u (reading_referent listed known) ver at_, ?_, fun t base => ?_⟩
@@ -474,9 +470,8 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
 
 /-- The setting takes the steps of a place that the acts reach with no reference as the
 rows do, from the type of the version of the place's root. -/
-theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (found : (R.source src).fn? f.point.fn = some fn)
-    (edge : OnEdge R src m prior s f acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+theorem EdgeSource.At.own_selects (T : EdgeTyping R src f fn W)
+    (edge : W.At acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -497,7 +492,7 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
       ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, goes, _⟩⟩ := place_cases gives
     · rw [root] at root'
       cases root'
-      obtain ⟨rootTy, same, _, _, selects⟩ := edge.root_selects accepts reads laws found listed on origin kids scope
+      obtain ⟨rootTy, same, _, _, selects⟩ := edge.root_selects T listed on origin kids scope
       have as_ := steps_as _ _ _ _ _ walk
       obtain ⟨first, steps_⟩ := reached_own as_
       have below : reachedSteps (p.kids.drop 1) = steps := by
@@ -535,8 +530,7 @@ theorem steps_indexed {steps : List Tree} {i : String} {tail : SPath} (as_ : Ste
   | nil => exact False.elim as_
   | cons s rest => exact ⟨s, rest, rfl, as_.1⟩
 
-theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (found : (R.source src).fn? f.point.fn = some fn)
+theorem EdgeSource.At.ref_selects (T : EdgeTyping R src f fn W)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
@@ -545,11 +539,11 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
     (origin : RowOrigin R src f fn rd q written p)
     {name : String} {fuel' : Nat} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (acts, at_)) {later : List (Act (R.setting src))}
-    (edge : OnEdge R src m prior s f (acts ++ later) st a held) {ref : String} (goes : at_.through = some ref) :
+    (edge : W.At (acts ++ later) st a held) {ref : String} (goes : at_.through = some ref) :
     ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) (st.applyAll acts) ref
       (reachedSteps (p.kids.drop 1)) (more.map written) at_.path refTy := by
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨wf, formed⟩ := edge.next.formed accepts reads laws
+  have hf : fn ∈ (R.source src).fns := T.mem
+  obtain ⟨wf, formed⟩ := edge.next.formed T
   have wf := wellFormed_iff.1 wf
   cases fuel' with
   | zero =>
@@ -566,11 +560,11 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       have started : ((Act.read (name ++ " reference") r [] : Act (R.setting src)).formedIn st &&
         (st.perform (.read (name ++ " reference") r [])).actsFormed as) = true := formed
       rw [Bool.and_eq_true] at started
-      obtain ⟨t0, _, rooted, here, val⟩ := value_read laws wf started.1
+      obtain ⟨t0, _, rooted, here, val⟩ := value_read T.laws wf started.1
       cases here
       have val : valueTy (st.applyAll (.read (name ++ " reference") r [] :: as)) (name ++ " reference") = some t0 :=
-        (keeps_acts laws (perform_wf laws wf started.1) started.2).value val
-      obtain ⟨rootTy, same, _, some_, selects⟩ := edge.root_selects accepts reads laws found listed on origin kids scope
+        (keeps_acts T.laws (perform_wf T.laws wf started.1) started.2).value val
+      obtain ⟨rootTy, same, _, some_, selects⟩ := edge.root_selects T listed on origin kids scope
       have root : rootTy r = some t0 := by
         unfold State.rootTyOf at rooted
         obtain ⟨ver, at_ver, type⟩ := Option.bind_eq_some_iff.1 rooted
@@ -610,8 +604,8 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       rw [goes] at goes'
       cases goes'
       obtain ⟨formed1, formed2⟩ := formed_append formed
-      obtain ⟨ty, type, has⟩ := run_value laws runs wf formed1
-      have has := has.keep (keeps_acts laws (applyAll_wf laws wf formed1) formed2)
+      obtain ⟨ty, type, has⟩ := run_value T.laws runs wf formed1
+      have has := has.keep (keeps_acts T.laws (applyAll_wf T.laws wf formed1) formed2)
       rw [← applyAll_append] at has
       have below : reachedSteps (p.kids.drop 1) = rest := by
         rw [kids]
@@ -644,7 +638,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           | cons _ _ => cases (show false = true from bare)
           | nil => cases (show false = true from bare)
       case inl =>
-      obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope reads hf listed
+      obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope T.reads hf listed
       have whole : (Tree.node p.prod (p.kids ++ more)).kids =
           .node "pbase" [.leaf x] :: ((above ++ s1 :: rest) ++ more) := by
         show p.kids ++ more = _
@@ -655,11 +649,11 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           (written_expr (.node "atom" [.node p.prod (p.kids ++ more)])).trans (congrArg atomExpr (written_single _))] at typed
         exact typed
       have fit : Each Fit (mv.written (.node p.prod (p.kids ++ more))) :=
-        ((typed_fit reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
+        ((typed_fit T.reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
           List.mem_cons_self).kid List.mem_cons_self
       obtain ⟨own, suffix, shape, word⟩ := place_shape atoms fit whole
       obtain ⟨here, _⟩ := namesBound _ _ word scope
-      obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
+      obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read T.reads hf
       have prod : p.prod = "place" := congrArg Tree.prod own
       have isAbove : ∀ k ∈ above, k.prod = "psuffix" := fun k mem =>
         suffix k (List.mem_append_left _ (List.mem_append_left _ mem))
@@ -689,7 +683,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
             (R.params src).key (R.source src) (mv.written k) = none ∧ StepsSelect (R.params src) (R.source src) (R.setting src) el (rest'.map mv.written ++ more.map mv.written) := by
         intro i k rest' split_ step
         subst split_
-        refine run_steps reads laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
+        refine run_steps T.reads T.laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
           (next := mv.written k) (path := path') (run := run') (i := i) ?_ here ?_ ((range_written atoms isRun).trans range)
           (reach.written atoms isAbove) (by rw [prod']; exact forms')
           (step.written atoms (isRest k List.mem_cons_self)) (by rw [prod']; exact type)
@@ -700,7 +694,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
           exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       refine ⟨ty, has.1, .inr ?_, .inr has, fun t el i tail refers element path => ?_⟩
-      · refine run_refers reads hf typed (x := x) (above := above.map mv.written) (s := mv.written s1)
+      · refine run_refers T.reads hf typed (x := x) (above := above.map mv.written) (s := mv.written s1)
           (rest := (rest ++ more).map mv.written) (run := run') ?_ (fun k' mem => ?_)
           ((range_written atoms isRun).trans range) (by rw [prod']; exact forms') (by rw [prod']; exact type)
         · rw [shape]
@@ -716,7 +710,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         rw [element] at element'
         cases element'
         subst split_
-        exact ⟨mv.written, fun k' mem => ⟨fun _ _ _ _ row => row.written atoms (origin.cell reads hf (by
+        exact ⟨mv.written, fun k' mem => ⟨fun _ _ _ _ row => row.written atoms (origin.cell T.reads hf (by
           rw [kids]
           exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem))))
           (isRest k' (List.mem_cons_of_mem _ mem)))

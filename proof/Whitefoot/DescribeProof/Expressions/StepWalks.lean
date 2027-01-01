@@ -287,29 +287,29 @@ theorem part_get {s : Store} {p : Place} {w c : Owned} {d : Path} (here : s.get?
 
 section Walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- The acts of an operand leave the store as it was but for whole roots, on an edge. -/
-theorem OperandPremises.emptied (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem EdgePremises.emptied (given : EdgePremises W K fn rd q written)
     {acts later : List (Act (R.setting src))} {st : State (R.setting src)} {b c : ArrivalAt (R.setting src)}
     {held out : SValuation → Prop} (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (taken : ActsTaken (R.setting src) st acts b c held out) (each : EmptiesAll rd.names acts)
     (some_ : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll acts) c v) : Emptied b.store c.store := by
-  obtain ⟨w, permits, h⟩ := given.premises
+  have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   have next := (given.edge edge).next
-  obtain ⟨wf, formed⟩ := next.formed h.accepts h.reads h.laws
+  obtain ⟨wf, formed⟩ := next.formed h
   refine emptied_by_acts taken each (fun pre post split x r scope => ?_) placed some_
   subst split
   rw [actsFormed_append, Bool.and_eq_true] at formed
   rw [BindingKeys.formal_after h.laws r wf formed.1 fun act mem => (each act (List.mem_append_left _ mem)).1]
-  exact (next.named h.accepts h.reads h.laws given.fn_ listed scope).1
+  exact (next.named h listed scope).1
 
 /-- The walk of a place's steps. -/
-theorem steps_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+theorem steps_taken (given : EdgePremises W K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) : ∀ fuel ≤ n, ∀ (steps : List Tree),
     (∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a)) →
     ∀ (base : KeyedPlace) name j fuel' acts path, stepsActs rd name fuel' j steps = some (acts, path) →
@@ -400,10 +400,10 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
           refine (ih (by omega) rest others _ name (j + 1) fuel' bs tail two later _ _ _ _ k target edge1 placed1
             stands2).says_of fun e last taken1 v found holds covers says => ?_
           obtain ⟨keys, below, place, _, leads, offsets_⟩ := says
-          obtain ⟨w', permits, prem⟩ := given.premises
+          have prem := given.facts.toEdgeTyping
           obtain ⟨tree, top, listed⟩ := given.reads
-          obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
-          obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
+          obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
+          obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem listed
             (e := atomExpr (.node "atom" ak)) (offsets s List.mem_cons_self _ (by
               rw [kids]
               exact List.mem_cons_of_mem _ List.mem_cons_self) rfl).1 (exprActs_atom.trans one)

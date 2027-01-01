@@ -420,3 +420,118 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   formedIterationCut L batch lookup top atSite loop formed cut
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- The type lookup that admitted this numbered cell cannot also
+supply a reference, even when the candidate is in a different member. -/
+example {prm : RowParams} {src : Source} {site : SourceSite}
+    {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    {t : MT} (lookup : (siteBindings src fn prm).lookup x.root = some t) :
+    t.isRef = false := by
+  obtain ⟨u, typed, _, _⟩ := cellCandidate found listed
+  cases Option.some.inj (lookup.symm.trans typed)
+  rfl
+
+/-- For an iteration the source witness belongs to that very loop.
+Its position can be later than the first statement. -/
+example {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
+    ∃ p n name, (p,n) ∈ (SoloMember.iteration site.first).statementNodes fn ∧
+      name ∈ (MemberCtx.of prm src fn site.outer (.iteration site.first)).mayCell n ∧
+      (scopeAt fn p).lookup name = some x.root := by
+  obtain ⟨_, _, _, m, member, _, use⟩ := cellCandidate found listed
+  have solo : site.solo = [.iteration site.first] := by
+    unfold SourceSite.solo
+    cases h : site.form
+    · exact (loop h).elim
+    all_goals rfl
+  rw [solo, List.mem_singleton] at member
+  subst m
+  exact use
+
+end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- Both endpoint locations and the executable header come from the
+same earlier frame, even under a member's relocation. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (own : frame.act = g.act)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
+    (phase : frame.point.phase = 2)
+    (role : frame.point.caller = none ∨ ∃ w, frame.point.caller = some (.member w) ∧
+      code.code.hasMember w = true ∧ w.region.isPrefixOf frame.point.pos = true)
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (low : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (loopBinder pi.stmt site.first)) (loopBinder pi.stmt site.first))))
+    (high : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))) :
+    HeaderInput code env ms j st g ∧
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
+  obtain ⟨input, _, names, prep⟩ :=
+    guardInput atSite loop found info (n := n) starter frames own step name pos phase role ran low high
+  exact ⟨input, names, prep⟩
+
+end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The pre-read must precede this launch even if it launches on
+the last turn. Other strands can take any number of intervening steps. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∀ parent, (ms n.val).strand? st.id = some parent → parent.mode = .run →
+        stepBy code env (ms n.val) st.id = some (ms (n.val+1))) := by
+  obtain ⟨n, _, _, changed, stable, turn⟩ := launchPredecessor run L need
+  exact ⟨n, changed, stable, turn⟩
+
+end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- Locate the arrival even when the prior mode did not run a row.
+A nonzero step count excludes creation at this turn. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run)
+    (advanced : st.steps ≠ 0) :
+    ∃ n : Fin j, ∃ parent frame fs,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
+      st.steps = parent.steps + 1 ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      ∃ a ∈ stepArrivals (ms n.val) (ms (n.val+1)), a.strand = st.id ∧ a.frame = g := by
+  obtain ⟨n, _, stable, arrival, born | ⟨parent,frame,fs,old,stack,step,count,_⟩⟩ :=
+    launchArrival run L need
+  · exact (advanced born.1).elim
+  exact ⟨n,parent,frame,fs,old,stack,step,count,fun l lt h => stable l lt (Nat.le_of_lt h),arrival⟩
+
+end Probe.MemberArguments

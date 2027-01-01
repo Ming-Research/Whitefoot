@@ -159,6 +159,32 @@ def ReadAt {σ : StateSetting} (r : Realization T P) (m : Machine P) (fr : Frame
       CoverPaths r m fn i site actual formal o val choose (targetOf (σ := σ) params) fr ∧
       InternalPairs actual formal site sig m.store params)
 
+/-- The comparison in the store of the caller's own arrival. It uses the
+judgment of the call and the reading of its operands, and says nothing of
+the frame the call installs. -/
+theorem read_apart {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+    {params : List (RootEntry σ.toRelSetting)} {passed : List (String × Held)}
+    (typed : ∀ rt val, StateProof.EntryApart.ArgumentsTyped sig params actual o rt val m.store
+      (targetOf (σ := σ) params))
+    (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (captures : Captures sig m.store params)
+    (judged : ArgumentsApart r m fr fn i site formal passed)
+    (read : ReadAt r m fr fn i site actual formal sig tyOf o params) :
+    comparedApart σ sig m.store params = true := by
+  obtain ⟨rt, val, choose, positions, operands, paths, how⟩ := read
+  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
+    (typed rt val) lawful formed regions positions captures operands
+  unfold comparedApart
+  rcases how with rfl | ⟨agree, cuts, inside⟩
+  · exact direct_apart (σ := σ) (sig := sig) (params := params) judged.toComparedPathsApart paths parts
+  obtain ⟨ps, eq, origins⟩ := parts
+  rw [eq]
+  show ComparedPart.separated (ps ++ []) = true
+  rw [List.append_nil]
+  exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
+    (inside ps eq)
+
 /-- Derive the observations once in the caller's store, then move the
 entire optional result through argument evaluation and installation. -/
 theorem read_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}
@@ -175,19 +201,11 @@ theorem read_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.
     (installed : comparisonParts σ sig evaluated params =
       comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
-  obtain ⟨rt, val, choose, positions, operands, paths, how⟩ := read
-  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
-    (typed rt val) lawful formed regions positions captures operands
-  unfold comparedApart
+  have here := read_apart (σ := σ) (sig := sig) (params := params)
+    typed lawful formed regions captures judged read
+  unfold comparedApart at here ⊢
   rw [← installed, ← moves]
-  rcases how with rfl | ⟨agree, cuts, inside⟩
-  · exact direct_apart (σ := σ) (sig := sig) (params := params) judged.toComparedPathsApart paths parts
-  obtain ⟨ps, eq, origins⟩ := parts
-  rw [eq]
-  show ComparedPart.separated (ps ++ []) = true
-  rw [List.append_nil]
-  exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
-    (inside ps eq)
+  exact here
 
 /-- The general reader discharges local typing from the state laws. -/
 theorem read_installed_of_laws {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.Ty}

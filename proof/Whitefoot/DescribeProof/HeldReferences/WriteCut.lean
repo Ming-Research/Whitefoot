@@ -241,7 +241,7 @@ theorem capture_from_holder {σ : StateSetting} {T : State σ} {u : SValuation} 
       A x.1 x.2 ∨ Wordlike σ b.store A x.1 := by
   obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
   obtain ⟨wf, sig, hf, nodes, known⟩ := entry
-  have ref := (capture_types_of_entry laws hf wf cover nodes known root ver d base hr formal ht).2
+  have ref := (formal_type_at laws hf wf cover nodes known root ver d base hr formal ht).2
   obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.mp ref
   obtain ⟨r, k, p, mem, place, valid, places, same, content⟩ := holder
   have actual := capture_held cover rooted (StateProof.mem_of_lookup _ hr) formal

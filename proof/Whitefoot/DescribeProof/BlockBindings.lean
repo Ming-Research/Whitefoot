@@ -140,4 +140,13 @@ theorem before_under {f : SourceFn} {pos : SPos} (ne : p ≠ []) (even : p.lengt
     · simp
   · simpa [Function.comp_def] using local_
 
+/-- The same holds of the names a statement can look up. -/
+theorem scope_under {f : SourceFn} {pos : SPos} (ne : p ≠ []) (even : p.length % 2 = 0)
+    (local_ : binderName x p ∉ f.params) (mem : binderName x p ∈ (scopeAt f pos).map Prod.snd) : p <+: pos := by
+  unfold scopeAt at mem
+  refine (outer ne even _ ?_ pos f.body [] _ rfl mem).resolve_left ?_
+  · intro _ _ _
+    simp
+  · simpa [Function.comp_def] using local_
+
 end Kernel.DescribeProof.BlockBindings

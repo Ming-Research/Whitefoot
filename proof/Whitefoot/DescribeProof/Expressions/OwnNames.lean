@@ -11,7 +11,7 @@ public import Whitefoot.DescribeProof.RootTypes.Roots
 A name in scope denotes a parameter or a binding keyed by its position.
 Its root is distinct from the referents of reference parameters. These
 referents account for all the formals of a state (`referents_known`),
-so the root is ordinary throughout the edge (`OnEdge.named`).
+so the root is ordinary throughout an edge (`EdgeSource.At.named`).
 -/
 
 @[expose] public section
@@ -251,23 +251,6 @@ theorem _root_.Kernel.EdgeFrom.formals (accepts : R.Accepts src) (reads : R.Read
     have initial := Formed.accepted_wellFormed R src accepts reads laws _ _ state
     have args := applyAll_referents laws before initial formed (referents_known R src accepts reads laws _ _ state)
     exact ⟨well, args.of_known roots.known⟩
-
-/-- At any prefix of the edge, a name in scope gives an ordinary root
-whose name does not designate a parameter's referent. -/
-theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
-    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
-    (listed : (tree, rd, fuel, q, written) ∈
-      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {x r : String}
-    (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ referentBinding r = none := by
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  have root := reading_root reads hf listed scope
-  obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
-  have all := transfers_formed R src accepts reads _ st0 _ transfer
-  rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
-  obtain ⟨well, initial⟩ := origin.formals accepts reads laws
-  have known := applyAll_referents laws before well all.1.1 initial
-  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf⟩
 
 end DescribeProof
 end Kernel

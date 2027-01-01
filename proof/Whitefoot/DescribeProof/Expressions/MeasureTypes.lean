@@ -55,24 +55,24 @@ theorem last_token {pr : String} {ks : List Tree} {e : Tree} {o g : Tok} (kids :
     rw [List.getLast?_append]
     rfl
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+variable {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
+  {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
 /-- The setting has the measure the row reads at the type the base's steps lead to. -/
-theorem measure_selects (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+theorem measure_selects (given : EdgePremises W K fn rd q written) {ps : List Tree}
     {b : Tree} {how : MeasureRead} {t : Tok}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
     (last : (Tree.node "place" ps).tokens.getLast? = some t) {name : String} {act : Act (R.setting src)} {at_ : PlaceAt}
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out)
+    {out : SValuation → Prop} (cut : EdgeFound W f fn rd q written b at_ (act :: later) st c out)
     (measuring : at_.measuring name t.text = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty) :
     MeasureSelects (R.setting src) ty t.text how := by
-  obtain ⟨_, _, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨e, o, g, split_, kids, reads⟩ := measured_parts measure
   have split_ : ps = b.kids ++ [e] := split_
   subst split_
@@ -96,10 +96,10 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
     rw [no]
     rfl
   obtain ⟨name', fuel, acts, st0, b0, held, found, edge, placed, taken, is⟩ := cut.acts
-  have edge1 := onEdge_after edge taken
+  have edge1 := edge.after taken
   rw [← is] at edge1
   have as_ := reached_as found
-  obtain ⟨wf, formed⟩ := edge1.formed prem.accepts prem.reads prem.laws
+  obtain ⟨wf, formed⟩ := edge1.formed prem
   have formed : act.formedIn st = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
@@ -117,7 +117,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
     rw [versionType_at wf at_ver typed] at type
     cases through : at_.through with
     | none =>
-      obtain ⟨on, is_, selects⟩ := edge1.own_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) cut.walked.2
+      obtain ⟨on, is_, selects⟩ := edge1.own_selects prem listed (.inl typedPlace) cut.walked.2
         found through root at_ver typed
       cases is_ plain
       rw [self_] at selects
@@ -132,7 +132,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
         ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, none_, _⟩⟩ := place_cases found
       · rw [through] at none_
         cases none_
-      · obtain ⟨rootTy, _, known, _, selects⟩ := edge1.root_selects prem.accepts prem.reads prem.laws given.fn_ listed
+      · obtain ⟨rootTy, _, known, _, selects⟩ := edge1.root_selects prem listed
           (.inl typedPlace) cut.walked.2 kids' scope
         have held_ := steps_as _ _ _ _ _ walk
         have first := (reached_held word held_).1
@@ -150,7 +150,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
     rw [pathTy_canonical] at leads
     obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) st ref
         (reachedSteps (b.kids.drop 1)) [e] at_.path refTy := by
-      have selects := edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) cut.walked.2 found through
+      have selects := edge.ref_selects prem listed (.inl typedPlace) cut.walked.2 found through
       rw [self_, ← is] at selects
       exact selects
     rw [selects.type, Option.bind_some] at refers
@@ -182,15 +182,15 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
           exact StepsSelectedOn.measure next as_.2 leads kids reads
 
 /-- The reading types the borrow of a run whose length a typed place reads. -/
-theorem length_typed (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+theorem length_typed (given : EdgePremises W K fn rd q written) {ps : List Tree}
     {b : Tree} {how : MeasureRead}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {run : RunBorrow} (borrow : runBorrow? b = some run)
     {name : String} {fuel : Nat} {e : Tree} {acts : List (Act (R.setting src))} {made : RunSource}
     (ran : runActs rd name fuel run e = some (acts, made)) : (q, written (borrowOf b)) ∈ typedExprs fn := by
-  obtain ⟨_, _, prem⟩ := given.premises
+  have prem := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
   obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
   subst split_

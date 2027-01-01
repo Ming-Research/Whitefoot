@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
@@ -36,7 +37,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
   own := fun cut direct r root use v holds covers kp reached w here =>
     own_base given (measures_of_reading given) P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
-    ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
+    ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
     number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
   formal := by
@@ -51,7 +52,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
+      ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
         have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
@@ -61,13 +62,13 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
     elements_known given P.held is walked found goes makes edge placed taken content
 
 /-- A cut where a place was found is the row's own. -/
-theorem FoundCut.stand {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
+theorem EdgeFound.stand {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) :
+    (cut : EdgeFound (wholeEdge R src m prior s f) f fn rd q written p at_ later st c out) :
     StandCut R src m prior s f rd [] later st c out := by
   obtain ⟨name, fuel, acts, st0, b, held, _, edge, _, taken, rfl⟩ := cut.acts
   obtain ⟨recorded, row⟩ := cut.row
-  exact ⟨onEdge_after edge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩
+  exact ⟨onEdge_after edge.onEdge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩
 
 /-- The version a measure is read of holds a value of its type. -/
 theorem measure_based (parameters : ParametersHeld R src m prior s f rd)
@@ -110,7 +111,7 @@ theorem constant_present (given : OperandPremises env start received m prior s f
       · obtain ⟨empty, w, n⟩ := number
         exact ⟨w.value, by rw [(reached.number goes empty n).1]; exact number_stored n.table⟩
       obtain ⟨_, _, base⟩ :=
-        ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers
+        ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers
           (fun empty w n => number ⟨empty, w, n⟩) reached content
       exact (base.found prem.laws says).2
     rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩
@@ -121,6 +122,13 @@ theorem constant_present (given : OperandPremises env start received m prior s f
     · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)
     · exact by_ref ref _ goes content (.inr ⟨b', es, ks, rfl, says⟩)
   exact ⟨u, ownedAt_get here⟩
+
+/-- The operand walk supplies the count independently of the other
+premises of the place step, including validity and the entries word. -/
+theorem OperandPremises.lengths (given : OperandPremises env start received m prior s f K fn rd q written) :
+    LengthsCounted R src m prior s f := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  exact lengths_counted (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts given.storeCounts
 
 /-- What the walks of measures take at their cuts. -/
 theorem measure_facts (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -133,7 +141,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
     intro recorded name ref later st c out row v holds covers rb es ks content
     obtain ⟨_, _, prem⟩ := given.premises
     refine ⟨P.valid row v holds covers rb es ks content, prem.laws.count_words.whole _ ?_, fun p base u got => ?_⟩
-    · have few : es.length < 2 ^ 64 := P.counted row v holds covers rb es ks content
+    · have few : es.length < 2 ^ 64 := given.lengths row v holds covers rb es ks content
       have within : (0 : Int) ≤ (es.length : Int) ∧ (es.length : Int) < (2 : Int) ^ 64 := by omega
       simp only [inRange, Bool.false_eq_true, ite_false, decide_eq_true_eq]
       exact within
@@ -144,7 +152,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
+  places_of_facts given.cut (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of
