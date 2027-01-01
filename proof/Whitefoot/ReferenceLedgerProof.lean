@@ -276,7 +276,7 @@ theorem Closes.transfer (C : Closes w) {now : String → BoundTarget}
     obtain ⟨_, listed, rfl⟩ := lookup_mem row
     have all := List.all_eq_true.mp (Bool.and_eq_true_iff.mp C.closed).2 _ listed
     have there := List.all_eq_true.mp (List.all_eq_true.mp all _ edge) r (List.mem_of_elem_eq_true named)
-    exact of_decide_eq_true (List.all_eq_true.mp there _ mem)
+    exact of_decide_eq_true (List.all_eq_true.mp there _ (List.mem_append_left _ mem))
 
 theorem Closes.step_of_inputs (C : Closes w) {now : String → BoundTarget} {r : String}
     (h : (w.reads.stepAt w.names n).Inputs (through? w.reads.f n.1) (w.at_ n) now r)

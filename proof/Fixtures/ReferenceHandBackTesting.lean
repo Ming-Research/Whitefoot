@@ -256,30 +256,11 @@ def endingAlone : Program :=
     name := "the last statement of a block in no group hands back"
     sites := some [run [5, 0, 0] 2, run [7] 2] }
 
-def within : List Case := [
-  { program := exchange, returns := 2, launches := 2 },
-  { program := threeLayers, returns := 3, launches := 1 },
-  { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
-  { program := lastWriter, returns := 2, launches := 1 },
-  { program := twoWriters, returns := 2, launches := 2 },
-  { program := endingBare, returns := 2, launches := 1 },
-  { program := endingAlone, returns := 1, launches := 1 }]
-
-/-- A group that opens the body of a loop launches at the header of the loop.
-Its first member enters at the same node, so the table takes the edges of the
-header twice and has no target for what the body rebinds. -/
-def headed : List Case := [{ program := headerLaunch, returns := 5, launches := 2 }]
-
-/-! ## Groups that end their block with the writer
-
-The ledger follows them. The source checks refuse those whose block ends a
-binding. -/
+/-! ## Groups that end their block with the writer and end a binding -/
 
 /-- The inner group ends its block with the statement that binds `r`, and
 the block's end ends `k`. Control then resumes at that statement, to take its
-edge (`runLeavePhase`), a node the table reaches only from a statement that
-binds no reference declared outside it (`FnReads.keepsReferences`). The table
-has no target of `r` there, so `transfers` refuses the group. -/
+edge (`runLeavePhase`, `FnReads.completion`). -/
 def endingWriter : Program :=
   { name := "the last statement of a member's block hands back"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
@@ -294,12 +275,33 @@ def endingWriterAlone : Program :=
     name := "the last statement of a block in no group hands back and a binding ends"
     sites := some [run [4, 0, 0] 2, run [6] 2] }
 
-def ending : List Case := [
+def within : List Case := [
+  { program := exchange, returns := 2, launches := 2 },
+  { program := threeLayers, returns := 3, launches := 1 },
+  { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
+  { program := lastWriter, returns := 2, launches := 1 },
+  { program := twoWriters, returns := 2, launches := 2 },
+  { program := endingBare, returns := 2, launches := 1 },
+  { program := endingAlone, returns := 1, launches := 1 },
+  { program := headerLaunch, returns := 5, launches := 2 },
   { program := endingWriter, returns := 2, launches := 1 },
   { program := endingWriterAlone, returns := 1, launches := 1 }]
 
+/-- The same with the assignment in a conditional that ends the block. Where
+the group resumes the table has no target of `r` (`FnReads.completion`), so
+`transfers` refuses the group. -/
+def endingBranch : Program :=
+  { name := "a conditional that hands back ends a member's block"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    if z == 3_u64 {", "      set r = &a[i];", "    }", "  }",
+      "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+def ending : List Case := [{ program := endingBranch, returns := 2, launches := 1 }]
+
 #eval show IO Unit from do
-  let problems := (beside ++ within ++ ending ++ headed).flatMap Case.wrong
+  let problems := (beside ++ within ++ ending).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether a launch notices that the starter lacks the header records named
@@ -350,14 +352,13 @@ def refusals (c : SiteCode) : List String :=
     ("nestedResume", c.nestedResume)].filterMap fun (name, ok) => if ok then none else some name
 
 #guard (beside ++ within).all fun x => accepted x.program.code
-#guard (ending ++ headed).all fun x => !accepted x.program.code
+#guard ending.all fun x => !accepted x.program.code
 
 -- Each refused group fails the conditions named here and meets all the others.
 #eval show IO Unit from do
   let whole : List (Program × List String) := (beside ++ within).map fun x => (x.program, [])
   let one : List (Program × List String) :=
-    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]),
-      (headerLaunch, ["transfers", "entryCopies"])]
+    [(endingBranch, ["transfers"])]
   let problems := (whole ++ one).filterMap fun (p, expected) =>
     let got := refusals p.code
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
