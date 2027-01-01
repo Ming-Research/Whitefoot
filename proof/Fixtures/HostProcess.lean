@@ -53,6 +53,9 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
+  | "process.exit_share", [] =>
+    let _ ← refId "exit" "process::ProcessExit"
+    return fn
   | "process.exit_status", [Owned.int 8 false i] => return s!"{fn} {i}"
   | "fs.close_directory_write", [v] | "fs.close_directory", [v] =>
     let _ ← resource ids v (if name == "close_directory" then "fs::DirectoryRead" else "fs::DirectoryWrite")
@@ -169,6 +172,8 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
     let 'x' :: chars := encoded.toList | throw (IO.userError "missing string bytes")
     let data ← IO.ofExcept (Conformance.Arrangement.pairs chars)
     return make (pack [pack []] okTag) [item [0] "std::text::HostString" (.bytes data)]
+  | ["exit-capability"] =>
+    return make (pack []) [item [] "std::process::ProcessExit" (.resource serial)]
   | ["status", s] =>
     let n ← readNat s
     unless n < 256 do throw (IO.userError "invalid exit code")

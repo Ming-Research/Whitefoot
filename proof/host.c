@@ -361,6 +361,11 @@ static void dispatch(const char *fn) {
         fputs("string ", answers);
         send_bytes(buf, n);
         free(buf);
+    } else if (!strcmp(fn, "process.exit_share")) {
+        /* Every copy refers to this invocation's one exit latch. */
+        wf_value shared;
+        wf__body_exit_share(&shared, &inputs.exit);
+        fputs("exit-capability", answers);
     } else if (!strcmp(fn, "process.exit_status")) {
         wf_value status;
         uint64_t code = number();

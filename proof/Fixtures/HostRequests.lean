@@ -22,6 +22,7 @@ structure Request (P : Type) where
   args : List Argument
   waits : Bool
   ends : Bool
+  destination : Option Place
   targets : List Place
   cancellation : Option (ObjId × Bool) := none
   deriving DecidableEq
@@ -45,16 +46,16 @@ def request {C P : Type} [Code C P] (b : Built) (c probe : C) (targetName : P �
   let .run := st.mode | return none
   let f :: _ := st.frames | return none
   let .ok actual events ctl := execRow st.reach (Code.rowAt c f.point f.act) m.store [] | return none
-  let some (fn, values, waits, ends, writes) := (match ctl with
-    | .host fn vs waits _ ws _ => some (fn, vs, waits, false, ws)
-    | .endExecution fn vs _ _ => some (fn, vs, true, true, [])
+  let some (fn, values, waits, ends, dest, writes) := (match ctl with
+    | .host fn vs waits dest ws _ => some (fn, vs, waits, false, some dest, ws)
+    | .endExecution fn vs _ dest => some (fn, vs, true, true, dest, [])
     | _ => none) | return none
   let some decl := b.callable? fn | throw s!"missing declaration {fn}"
   let some boundary := b.boundary? decl | throw s!"missing boundary {fn}"
   if decl.bodied || waits != boundary.waits then throw s!"wrong host target {fn}"
-  let .ok store es (.call point bindings _ _) :=
+  let .ok store es (.call point bindings destinations _) :=
     execRow st.reach (Code.rowAt probe f.point f.act) m.store [] | throw s!"missing bindings {fn}"
-  unless targetName point == some fn && actual.roots == store.roots && actual.acts == store.acts &&
+  unless destinations == dest.toList && targetName point == some fn && actual.roots == store.roots && actual.acts == store.acts &&
       events.map rowRecord == es.map rowRecord do throw s!"observation changed row {fn}"
   let params := boundary.params.map fun p => (p.name, p.mode)
   let args ← passArgs params ((bindings.take params.length).map Prod.snd)
@@ -79,6 +80,6 @@ def request {C P : Type} [Code C P] (b : Built) (c probe : C) (targetName : P �
       unless flag == Owned.bool false || flag == Owned.bool true do throw "invalid cancellation flag"
       pure (some (obj, flag == Owned.bool true))
   return some ⟨f.point, s, st.origin, (m.counts st.origin).hostCalls, fn, snapshot,
-    waits, ends, writes.map st.reached, cancellation⟩
+    waits, ends, dest.map st.reached, writes.map st.reached, cancellation⟩
 
 end Kernel.HostReplay
