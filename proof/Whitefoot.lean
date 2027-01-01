@@ -792,6 +792,7 @@ public import Whitefoot.HandBack
 public import Whitefoot.MemberRows
 public import Whitefoot.MemberRowsProof
 public import Whitefoot.RootNames
+public import Whitefoot.SelectionNames
 public import Whitefoot.RowsAlong
 public import Whitefoot.MemberView
 public import Whitefoot.MemberSteps
@@ -1448,6 +1449,7 @@ public import Whitefoot.CallProof.MemberWalk
 public import Whitefoot.CallProof.MemberStart
 public import Whitefoot.CallProof.MemberTouches
 public import Whitefoot.CallProof.MemberLengths
+public import Whitefoot.CallProof.MixedArguments
 public import Whitefoot.CallProof.MemberReleases
 public import Whitefoot.CallProof.MemberOrigins
 public import Whitefoot.CallProof.MemberLive
@@ -1464,6 +1466,7 @@ public import Whitefoot.CallProof.MemberWindow
 public import Whitefoot.CallProof.MemberContributions
 public import Whitefoot.CallProof.MemberFull
 public import Whitefoot.CallProof.MemberWrites
+public import Whitefoot.CallProof.MemberWriteTypes
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.CallProof.MemberOperands
 public import Whitefoot.CallProof.MemberRoots
@@ -1485,6 +1488,12 @@ public import Whitefoot.CallProof.MemberBesideCall
 public import Whitefoot.CallProof.MemberHolderLayers
 public import Whitefoot.CallProof.MemberHolderStates
 public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.Allocated
+public import Whitefoot.CallProof.Renamings
+public import Whitefoot.CallProof.TouchNames
+public import Whitefoot.CallProof.FrameHomes
+public import Whitefoot.CallProof.SourceNaming
+public import Whitefoot.CallProof.HomeContexts
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.CallProof.MemberBases
 public import Whitefoot.CallProof.OtherAccesses
@@ -2007,6 +2016,12 @@ public import Whitefoot.SourceCellHandles
 public import Whitefoot.EntryHandleTypes
 public import Whitefoot.CreationTypes
 public import Whitefoot.RetainedHandles
+public import Whitefoot.CallProof.WriteConflicts
+public import Whitefoot.CallProof.WriteWriters
+public import Whitefoot.CallProof.WriteDerivation
+public import Whitefoot.CallProof.WriteInputs
+public import Whitefoot.CallProof.WriteLifetimes
+public import Whitefoot.CallProof.WriteEndpoints
 public import Whitefoot.LiveRootTypes
 public import Whitefoot.ConcurrencyProof.StandingFrames
 public import Whitefoot.ConcurrencyProof.WaitOrigins
@@ -2018,6 +2033,10 @@ public import Whitefoot.ConcurrencyProof.WaitSilent
 public import Whitefoot.ConcurrencyProof.WaitPoints
 public import Whitefoot.ConcurrencyProof.WaitLaunch
 public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.WordInputs
+public import Whitefoot.ConcurrencyProof.WordCalls
+public import Whitefoot.ConcurrencyProof.WordPrivacy
 public import Whitefoot.ConcurrencyProof.FlowRows
 public import Whitefoot.ReferenceLedgerProof
 public import Whitefoot.ReferenceDeliveryProof

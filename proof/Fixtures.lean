@@ -141,6 +141,21 @@ import Fixtures.AccumulatedForms
 import Fixtures.CopyValues
 import Fixtures.StateReach
 import Fixtures.CalleeCover
+import Fixtures.AskedOffsets
+import Fixtures.ExternalBindings
+import Fixtures.PendingProgram
+import Fixtures.PendingApplied
+import Fixtures.PendingContributions
+import Fixtures.PendingEntry
+import Fixtures.PendingLaunches
+import Fixtures.PendingNames
+import Fixtures.PendingOmitted
+import Fixtures.PendingPaths
+import Fixtures.PendingRealizes
+import Fixtures.PendingRun
+import Fixtures.PendingTerm
+import Fixtures.PendingViews
+import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.CopyDeclarations
@@ -159,6 +174,7 @@ import Fixtures.CellSiblings
 import Fixtures.CellSelection
 import Fixtures.VacantCell
 import Fixtures.FieldRows
+import Fixtures.FiniteRun
 import Fixtures.CopyChanges
 import Fixtures.SavedParts
 import Fixtures.SiteStates
@@ -408,6 +424,8 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.WordCalls
+import Fixtures.WordPrivacy
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.OverlapCounts
@@ -657,7 +675,8 @@ import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
 import Fixtures.CapturedReturn
 import Fixtures.CapturedFootprint
-import Fixtures.ScopedCountExit
+import Fixtures.RangePrefixes
+import Fixtures.RangePrefixesTesting
 import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
@@ -709,6 +728,8 @@ import Fixtures.RowCover
 import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
+import Fixtures.MemberWriteTypes
+import Fixtures.MemberWriteSources
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.CallPrefix

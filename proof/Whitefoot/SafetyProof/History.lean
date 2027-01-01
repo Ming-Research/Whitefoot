@@ -115,7 +115,8 @@ theorem SiteInputs.orderedSites (h : SiteInputs c env J r) (g : Grounds c env J 
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
   have free := (past u m src reach step (.refl _) xs prev).2.ordered.1
-  exact ⟨h.cells u m src reach free step, h.waits u m src reach free step, h.places u m src reach free step⟩
+  exact ⟨h.cells u m src reach free step,
+    h.waits u m src reach free step (past.project fun _ _ _ a => a.2.counted), h.places u m src reach free step⟩
 
 /-- The nine arguments of JointSteps.race at this edge. Only the final
 ordering step consumes the count. Launches precede m strictly. -/
