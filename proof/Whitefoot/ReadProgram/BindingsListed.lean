@@ -121,21 +121,21 @@ theorem actual_shape {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → 
     rw [List.map_map]
     change given.ctx.params = (c.params.zip given.ctx.params).map Prod.snd
     rw [List.map_snd_zip (Nat.le_of_eq len)]
-  cases actual
-  all_goals
+  cases actual with
+  | formal _ | declared _ =>
     obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
-    cases read
-    refine ⟨rfl, params, ?_, fields⟩
-  case formal | declared =>
     obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.1 target
     obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
     cases eq
-    exact (declared_params found).1
-  case supplied =>
+    cases read
+    exact ⟨rfl, params, (declared_params found).1, fields⟩
+  | supplied _ _ =>
+    obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
     obtain ⟨⟨_, _⟩, _, target⟩ := Option.bind_eq_some_iff.1 target
     obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
     cases eq
-    exact supplied_params found
+    cases read
+    exact ⟨rfl, params, supplied_params found, fields⟩
 
 /-- The remaining signature conditions are the FN-4 result type check
 and the formation and resolution of the formal's postconditions. -/
