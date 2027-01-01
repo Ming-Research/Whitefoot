@@ -3,8 +3,6 @@ import Whitefoot.DescribeProof.ReferentVersions.UseEvents
 import Whitefoot.DescribeProof.ReferentVersions.UseTraces
 import Whitefoot.DescribeProof.ReferentVersions.LocalEdits
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
-import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
-import Whitefoot.DescribeProof.ReferentVersions.SnapshotTargets
 import Fixtures.ReferentCombinations
 
 /-! # Direct uses and future uses through a copied reference (#2263) -/
@@ -13,10 +11,23 @@ namespace ParameterTargets
 
 open Kernel Kernel.ReferentVersions
 
+-- Both restrictions are on this program alone. No fact of another program, and none of
+-- its own calls or loops, is asked for.
+example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+    (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (lengths : R.NoLengthReferences src) (entries : R.NoEntrySelections src)
+    (so : DescribedSoFar (R := R) src env start received m prior) :
+    ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior ∧
+      TargetVersionsThere R src env start m prior :=
+  have both := source_versions covered roots ways selects refs h free lengths entries so
+  ⟨both.1, both.2.1, source_targets covered roots ways selects refs h free lengths entries so⟩
+
+#print axioms source_cuts
 #print axioms source_versions
-#print axioms OriginCases.trackedTargets
-#print axioms snapshot_targets
-#print axioms targets_of_changes
+#print axioms source_targets
 #print axioms ReferentVersionsAt.targets
 #print axioms FixedUse.valid
 
@@ -38,48 +49,6 @@ open Kernel Kernel.ReferentVersions
 #print axioms local_place
 #print axioms capture_local_edit
 #print axioms FixedUse.local_edits
-
--- A bare slice need not have an act.place? witness. The observation
--- and physical presence are both at the current prefix.
-section Observed
-
-variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
-    {r ver : String} {d : FormalReads} {z : Place} {ks : List Place}
-    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
-    (whole : [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
-
-include laws cover formal root whole in
-example (cap : contentIn (evalAll σ v st) d.capture = some (.ref z ks))
-    (present : (ownedAt a.store z).isSome = true) : ReferentContent st v r :=
-  observed_reference_content laws cover formal root whole cap present
-
-include laws cover formal root whole in
-example {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
-    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
-    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w)
-    (present : (ownedAt a.store z).isSome = true) : (w.at? [j]).isSome = true := by
-  rw [observed_original_slot laws cover formal root whole cap slot value]
-  exact present
-
--- One actual ordinal suffices to exclude a zero-sized keyed version.
--- The returned type covers every original element, even outside the slice.
-include laws cover formal root whole in
-example {base : RunBase} {es : List Place} {j : Nat}
-    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
-    (slot : es[j]? = some z) : ReferentContent st v r :=
-  observed_range_content laws cover formal root cap
-    (by intro empty; rw [empty] at slot; cases slot) (fun _ _ _ => Or.inl whole)
-
-include laws cover formal root in
-example {base : RunBase} {es : List Place} {j : Nat} {w : Owned}
-    (cap : contentIn (evalAll σ v st) d.capture = some (.range base es ks))
-    (slot : es[j]? = some z) (value : contentValue (evalAll σ v st) ver = some w)
-    (seen : [.index (Int.ofNat j)] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false) :
-    w.at? [j] = ownedAt a.store z :=
-  observed_indexed_slot laws cover formal root seen cap slot value
-
-end Observed
 
 private def slot : Place := .binding ([], 0) "slot"
 private def refRoot : Root := .binding ([], 1) "p"

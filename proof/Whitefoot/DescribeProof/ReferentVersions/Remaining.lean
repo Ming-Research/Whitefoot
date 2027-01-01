@@ -73,6 +73,30 @@ def ParameterUsesChecked : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed UsesChecked
 
+/-- The versions below the targets selected through references, for one source program
+whose writes find what they replace, from the cases of its runs. -/
+theorem targets_from_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : FilledAtSource R src env start received)
+    (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+      RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    TargetVersionsThere R src env start m prior := by
+  intro p st a inputs from_ acts pre post listed eq b out taken v given cover
+  subst eq
+  obtain ⟨s, id, origin⟩ := origin_of_start from_
+  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
+  have each : ∀ r d, (st.applyAll pre).formal? r = some d → DescribeProof.SliceVersion (st.applyAll pre) v r d :=
+    fun _ _ formal => slice_version h covered free so filled row hg (cuts s id g hg body row) origin name listed
+      taken given cover formal
+  constructor
+  · intro act mem ref path place t target selected _ known
+    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
+    exact (each _ d formal).content
+  · intro act mem ref path place t target selected _ i rest below more d formal mode b es ks cap j q slot ver x root value
+    exact (each _ d formal).filled ver root _ cap b es ks rfl j q slot x value
+
 section Held
 
 variable (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
@@ -125,22 +149,10 @@ theorem referentContentsHeld : EveryDescribed ReferentContentsHeld :=
 /-- At every cut, the version of each parameter's referent a later act goes below
 through a reference has content of its type, and each slot walked through is there,
 whatever became of the parameter. -/
-theorem targetVersionsThere : EveryDescribed TargetVersionsThere := by
-  intro R w permits src env start received h free m prior so p st a inputs from_ acts pre post listed eq b out taken v
-    given cover
-  subst eq
-  have filled := written covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free
-  obtain ⟨s, id, origin⟩ := origin_of_start from_
-  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
-  have cuts := run_cuts covered roots ways selects refs entries headers calls ended written h free so s id g hg body row
-  have each : ∀ r d, (st.applyAll pre).formal? r = some d → DescribeProof.SliceVersion (st.applyAll pre) v r d :=
-    fun _ _ formal => slice_version h covered free so filled row hg cuts origin name listed taken given cover formal
-  constructor
-  · intro act mem ref path place t target selected _ known
-    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
-    exact (each _ d formal).content
-  · intro act mem ref path place t target selected _ i rest below more d formal mode b es ks cap j q slot ver x root value
-    exact (each _ d formal).filled ver root _ cap b es ks rfl j q slot x value
+theorem targetVersionsThere : EveryDescribed TargetVersionsThere :=
+  fun R w permits src env start received h free _ _ so => targets_from_cuts h covered free so
+    (written covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free)
+    (run_cuts covered roots ways selects refs entries headers calls ended written h free so)
 
 variable (uses : ParameterUsesChecked)
 include uses

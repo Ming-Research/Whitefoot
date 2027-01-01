@@ -16,7 +16,7 @@ whether a body or the host wrote it (`return_spots`). So what the parameters a r
 writes refer to is typed at every arrival of the activation (`traced_spots`). What a
 valid parameter of the others refers to is typed by `ReferentsTyped`, at the
 parameter's own binding (`alive_there`). Both together give what a loop header needs of
-the store at each edge into it (`headersStored_of`).
+the store at each edge into it (`headersStored_at`).
 -/
 
 @[expose] public section
@@ -370,12 +370,15 @@ theorem called_there (h : DescribePremises w permits src env start received) (co
 
 /-- **At each edge into a loop header the store holds values of their types** at what the
 parameters refer to that the header lists and the run follows. -/
-theorem headersStored_of (written : WrittenReferentsThere) : EveryRun HeadersStored := by
-  intro covered formed roots ways selects refs R w permits src env start received h free m prior so s id g hg body row
-    L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge
+theorem headersStored_at (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+    (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : FilledAtSource R src env start received) (s : StrandId) (id : ActId) {g : SourceFn}
+    (hg : g ∈ (R.source src).fns) {body : Body R.BodyTy} (row : FnRow R w src g body) :
+    HeadersStored R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) := by
+  intro L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge
     alive lasting _ v given cover r d listedAt _ ty c type content tracked
   have trace := over.traced
-  have filled := written covered formed roots ways selects refs R w permits src env start received h free
   have own : e.fn = q.fn := ReferencesSelect.incoming_fn h.reads (by rw [into]; exact List.mem_cons_self)
   have same : p.fn = q.fn := by
     rcases edge with eq | next
@@ -408,7 +411,7 @@ theorem headersStored_of (written : WrittenReferentsThere) : EveryRun HeadersSto
   obtain ⟨n, later, rfl⟩ := traced_some trace
   rcases tracked with live | written
   · obtain ⟨used, valid⟩ := lasting r d live (S.formal formal)
-    exact alive_there h covered (refs covered formed roots ways selects R w permits src env start received h free n later
+    exact alive_there h covered (refs covered acceptedCodeFormed roots ways selects R w permits src env start received h free n later
       (so_at so within)) trace name state listed taken given cover used valid formal type content
   have spots := spots_prefix h row initial hg name listed taken
     (fills_at (filled n later (so_at so within)) h.accepts h.reads h.laws hg name
@@ -419,13 +422,21 @@ theorem headersStored_of (written : WrittenReferentsThere) : EveryRun HeadersSto
     (fun _ _ formal => transfer_versions h.accepts h.reads h.laws listed formal)
     (referent_of h hg listed name S) formal type content written
 
-/-- What a loop header lists of a referent is under the cuts of the row. -/
-theorem loopHeadersUnderCuts : LoopHeadersUnderCuts := by
-  intro written covered formed roots ways selects refs R w permits src env start received h free m prior so s id g hg
-    body row
-  exact headers_of_stored covered formed roots ways selects refs R w permits src env start received h free m prior so
-    s id g hg body row
-    (headersStored_of written covered formed roots ways selects refs R w permits src env start received h free m prior
-      so s id g hg body row)
+/-- What a loop header lists of a referent is under the cuts of the row, for one source
+program whose writes through references find what they replace. -/
+theorem headersUnderCuts_at (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+    (selects : ReferencesSelect) (refs : ReferentsTyped) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : FilledAtSource R src env start received) (s : StrandId) (id : ActId) {g : SourceFn}
+    (hg : g ∈ (R.source src).fns) {body : Body R.BodyTy} (row : FnRow R w src g body) :
+    HeadersUnderCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) :=
+  headers_of_stored covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free m prior
+    so s id g hg body row (headersStored_at covered roots ways selects refs h free so filled s id hg row)
+
+/-- The same for every source program. -/
+theorem loopHeadersUnderCuts : LoopHeadersUnderCuts :=
+  fun written covered formed roots ways selects refs R w permits src env start received h free _ _ so s id _ hg _ row =>
+    headersUnderCuts_at covered roots ways selects refs h free so
+      (written covered formed roots ways selects refs R w permits src env start received h free) s id hg row
 
 end Kernel.ReferentVersions

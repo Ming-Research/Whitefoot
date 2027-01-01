@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.HeldReferences.Returns
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentSpots
-public import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 public import Whitefoot.DescribeProof.WaysKept.BodyTarget
 public import Whitefoot.DescribeProof.WaysKept.ReturnedParts
 
@@ -151,6 +151,19 @@ holds a value in the store `t` if `u` holds one of its type there. -/
 def OnlyAt (σ : StateSetting) (t : Store) (A : Place → σ.Ty → Prop) (u : Place) (tu : σ.Ty) (x : Place) : Prop :=
   ∀ z tz, A z tz → x.covers z = true → x = z ∧
     (z = u ∨ ∀ c, ownedAt t u = some c → σ.typed c tu = true → (ownedAt t z).isSome = true)
+
+/-- A return keeps a selected write attributed to the root it names. -/
+theorem returned_attribution {r : String} {q : Place} (ret : CallReturned σ st info v a b params result)
+    (listed : (r, q) ∈ callPlaces σ st info v a.store) : attributedWrite st a r q = true := by
+  obtain ⟨w, mem, t, chosen, eq, found⟩ := mem_callPlaces.mp listed
+  have returned := returned_of (u := v) rfl rfl rfl ret
+  obtain ⟨target, ps, one, places⟩ := returned.one w mem
+  rw [one, List.mem_singleton] at chosen
+  subst t
+  rw [places] at found
+  have attr := returned.attributed w mem target ps one places q found
+  rw [eq] at attr
+  exact attr
 
 section Row
 

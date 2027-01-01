@@ -3167,12 +3167,8 @@ public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 public import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 public import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 public import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
-public import Whitefoot.DescribeProof.ReferentVersions.MeasureInterval
-public import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 public import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 public import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
-public import Whitefoot.DescribeProof.ReferentVersions.ChangedRanges
-public import Whitefoot.DescribeProof.ReferentVersions.OrdinaryReturns
 public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
@@ -3197,8 +3193,6 @@ public import Whitefoot.DescribeProof.ReferentVersions.LoopPassages
 public import Whitefoot.DescribeProof.ReferentVersions.LoopVisits
 public import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 public import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
-public import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
-public import Whitefoot.DescribeProof.ReferentVersions.SnapshotTargets
 public import Whitefoot.DescribeProof.ReferentVersions.Origins
 public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 public import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
