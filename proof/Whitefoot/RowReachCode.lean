@@ -153,7 +153,7 @@ theorem rowAt_reach {σ : StateSetting} {sp : SourceStateParams σ} {bound : Lis
         simp only [SiteCode.rowAt, site, role]
         exact source_outside role
 
-private theorem header_at {prm : RowParams} {src : Source} (S : Names T act N) (fns : SourceNames.Fns src)
+private theorem header_at {prm : RowParams} {src : Source} (S : Bindings T act N) (fns : SourceNames.Fns src)
     (point : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos) (vs : List Held) :
     TestReach T ((atomicHeaderAt prm src pt act).test vs) := by
   unfold atomicHeaderAt atomicHeaderBy
@@ -171,7 +171,7 @@ private theorem header_at {prm : RowParams} {src : Source} (S : Names T act N) (
 
 /-- **The guard of the atomic statement at a point outside any member reads only
 at places that lead from the names in scope there.** -/
-theorem headerAt_reach (fns : SourceNames.Fns c.base.source) (S : Names T act N)
+theorem headerAt_reach (fns : SourceNames.Fns c.base.source) (S : Bindings T act N)
     (point : ∀ f pi, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos)
     (other : ∀ w, pt.caller ≠ some (.member w)) (vs : List Held) :
     TestReach T ((c.headerAt pt act).test vs) := by

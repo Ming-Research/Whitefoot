@@ -708,10 +708,10 @@ private theorem reach_operands (cl : WalkReach T G) (S : Bindings T act N) (prm 
 
 variable {prm : RowParams} {src : Source} {scope : List (String × String)} {fuel : Nat} {fresh : Bool}
 
-theorem reach_withAtom (S : Names T act N) (hs : ScopeOf N scope) {n : Tree} {k : Held → Row P}
+theorem reach_withAtom (S : Bindings T act N) (hs : ScopeOf N scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, Within T h → RowReach T Got fresh (k h)) :
     RowReach T Got fresh (withAtom prm src act scope fuel n k) :=
-  (reach_operands reach_closed S.toBindings prm src fuel).1 n k (.of hs) hk
+  (reach_operands reach_closed S prm src fuel).1 n k (.of hs) hk
 
 theorem reach_withPlace (S : Names T act N) (hs : ScopeOf N scope) {n : Tree} {k : KeyedPlace → Row P}
     (hk : ∀ q : KeyedPlace, T q.place → Within T q.borrowed → RowReach T Got fresh (k q)) :
@@ -750,10 +750,10 @@ theorem reach_atomsAt (S : Bindings T act N) {ns : List Tree} {k : List Held →
     exact (reach_operands reach_closed S prm src fuel).1 _ _ (starts n List.mem_cons_self) fun v hv =>
       ih (fun m hm => starts m (List.mem_cons_of_mem _ hm)) fun vs hvs => hk (v :: vs) (consValues hv hvs)
 
-theorem reach_withAtoms (S : Names T act N) (hs : ScopeOf N scope) {ns : List Tree} {k : List Held → Row P}
+theorem reach_withAtoms (S : Bindings T act N) (hs : ScopeOf N scope) {ns : List Tree} {k : List Held → Row P}
     (hk : ∀ vs : List Held, (∀ v ∈ vs, Within T v) → RowReach T Got fresh (k vs)) :
     RowReach T Got fresh (withAtoms prm src act scope fuel ns k) :=
-  reach_atomsAt S.toBindings (fun _ _ => .of hs) hk
+  reach_atomsAt S (fun _ _ => .of hs) hk
 
 theorem reach_argsAt (S : Bindings T act N) {as : List (String × Tree)} (starts : AllStart N scope (as.map (·.2)))
     {k : List (String × Held) → Row P} (hk : ∀ args, ArgsWithin T args → RowReach T Got fresh (k args)) :
@@ -784,7 +784,7 @@ private theorem reach_fromResult {r : Except String Owned} {k : Held → Row P}
 
 /-- An expression may exchange two places, so what comes after it may follow a
 write. -/
-theorem reach_withExpr (S : Names T act N) (hs : ScopeOf N scope) {e : Tree} {k : Held → Row P}
+theorem reach_withExpr (S : Bindings T act N) (hs : ScopeOf N scope) {e : Tree} {k : Held → Row P}
     (hk : ∀ (after : Bool) (h : Held), Within T h → RowReach T Got after (k h)) :
     RowReach T Got fresh (withExpr prm src act scope fuel e k) := by
   simp only [withExpr]
@@ -806,7 +806,7 @@ theorem reach_withExprs (S : Names T act N) (hs : ScopeOf N scope) {es : List Tr
     exact hk _ [] noValues
   | cons e es ih =>
     rw [withExprs]
-    exact reach_withExpr S hs fun _ h hh => ih fun after vs hvs => hk after (h :: vs) (consValues hh hvs)
+    exact reach_withExpr S.toBindings hs fun _ h hh => ih fun after vs hvs => hk after (h :: vs) (consValues hh hvs)
 
 private theorem reach_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hp : T p)
     (hk : ∀ h : Held, Within T h → RowReach T Got fresh (k h)) : RowReach T Got fresh (takeOne p copy k) := by
@@ -954,19 +954,19 @@ private theorem reach_enterTarget {t : CallTarget} {hs : List Held} (values : �
 theorem reach_targetRow (S : Names T act N) (hs : ScopeOf N scope) {t : CallTarget} {as : List Tree} {dest : Place}
     (hd : T dest) {resume : Option P} :
     RowReach T Got fresh (targetRow mk prm src act scope fuel t as dest resume) :=
-  reach_withAtoms S hs fun _ values => reach_enterTarget values hd
+  reach_withAtoms S.toBindings hs fun _ values => reach_enterTarget values hd
 
 private theorem reach_targetUpdateRow (S : Names T act N) (hs : ScopeOf N scope) {u : TargetUpdate}
     {resume : Option P} : RowReach T Got fresh (targetUpdateRow mk prm src act scope fuel u resume) := by
   unfold targetUpdateRow
-  exact reach_takeUpdated S hs fun _ hq _ hv => reach_withAtoms S hs fun _ values =>
+  exact reach_takeUpdated S hs fun _ hq _ hv => reach_withAtoms S.toBindings hs fun _ values =>
     reach_enterTarget (consValues hv values) hq
 
 private theorem reach_startTargetRow (S : Names T act N) (hs : ScopeOf N scope) {t : CallTarget} {as : List Tree}
     {dest : Option Place} (hd : ∀ p, dest = some p → T p) {resume : Option P} :
     RowReach T Got fresh (startTargetRow mk prm src act scope fuel t as dest resume) := by
   unfold startTargetRow
-  refine reach_withAtoms S hs fun _ values => reach_withPassed values fun args ha => ?_
+  refine reach_withAtoms S.toBindings hs fun _ values => reach_withPassed values fun args ha => ?_
   repeat' first
     | exact .outside _
     | exact finishStart ha hd
@@ -1030,7 +1030,7 @@ private theorem reach_tailRow (S : Names T act N) (rd : ReleasesNamed prm) (hs :
     (here : PointNames N f pt.pos) {as : List Tree} :
     RowReach T Got fresh (tailRow mk prm src posInfo pt act scope fuel f as) := by
   unfold tailRow
-  exact reach_withAtoms S hs fun _ values => reach_withPassed values fun args ha =>
+  exact reach_withAtoms S.toBindings hs fun _ values => reach_withPassed values fun args ha =>
     finishTail ha (released S rd (here.point _))
 
 /-- The bindings an edge leaves are in scope where it starts, or are those it
@@ -1246,7 +1246,7 @@ private theorem stateWrites (S : Names T act N) {pos : SPos} (at_ : PointNames N
 
 /-- The guard of an atomic statement reads in the scope of the statement's
 block. -/
-theorem header_reach (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
+theorem header_reach (S : Bindings T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
     (hc : pi.stmt.Clean) (hs : ScopeOf N pi.scope) {readOnly : Bool} (vs : List Held) :
     TestReach T ((atomicHeader prm src pt act pi readOnly).test vs) := by
   have bound : ScopeOf N (boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope) := by
@@ -1273,7 +1273,7 @@ private theorem finishAtomic (S : Names T act N) {pt : SourcePt} {pi : PosInfo} 
     RowReach T Got fresh
       (.finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k } next)) := by
   refine finishBegin (os := os) (k := k) got at_k rfl rfl fun vs => ?_
-  exact header_reach (prm := prm) (src := src) (readOnly := readOnly) S at_ hc hs vs
+  exact header_reach (prm := prm) (src := src) (readOnly := readOnly) S.toBindings at_ hc hs vs
 
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : OpenName x := SourceNames.spawned h e
@@ -1395,8 +1395,8 @@ private theorem stmtRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
     | (with_reducible refine reach_withArgs S hs ?_; intro _ _)
     | (with_reducible refine reach_withHandles S hs ?_; intro _ _)
     | (with_reducible refine reach_withPlace S hs ?_; intro _ _ _)
-    | (with_reducible refine reach_withAtom S hs ?_; intro _ _)
-    | (with_reducible refine reach_withExpr S hs ?_; intro _ _ _)
+    | (with_reducible refine reach_withAtom S.toBindings hs ?_; intro _ _)
+    | (with_reducible refine reach_withExpr S.toBindings hs ?_; intro _ _ _)
     | (with_reducible refine reach_withExprs S hs ?_; intro _ _ _)
     | dsimp only
     | split
@@ -1424,7 +1424,7 @@ private theorem holdRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
-      exact reach_withAtom S hs fun v hv =>
+      exact reach_withAtom S.toBindings hs fun v hv =>
         .write (S.own (at_.here x (names (x, a) List.mem_cons_self))) hv
           (ih fun e he => names e (List.mem_cons_of_mem _ he))
 
@@ -1480,8 +1480,8 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         | with_reducible exact reach_targetRow S hs slot
         | exact reach_apply (by assumption) slot
         | exact .write slot (by assumption) (finishQuiet rfl rfl rfl trivial trivial)
-        | (refine reach_withAtom S hs ?_; intro _ _)
-        | (refine reach_withExpr S hs ?_; intro _ _ _)
+        | (refine reach_withAtom S.toBindings hs ?_; intro _ _)
+        | (refine reach_withExpr S.toBindings hs ?_; intro _ _ _)
         | split
     | some m =>
       have named := (SourceNames.partMove_plain plain (SourceNames.single (clean e (List.mem_of_getElem? found))) moves).2.1
@@ -1494,8 +1494,8 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         | exact holdRow_reach S rd at_ hs named (partMove_ended hs moves) _
         | exact reach_apply (by assumption) slot
         | exact .write slot (by assumption) (finishQuiet rfl rfl rfl trivial trivial)
-        | (refine reach_withAtom S inner ?_; intro _ _)
-        | (refine reach_withExpr S inner ?_; intro _ _ _)
+        | (refine reach_withAtom S.toBindings inner ?_; intro _ _)
+        | (refine reach_withExpr S.toBindings inner ?_; intro _ _ _)
         | split
 
 /-- Each row at a point of the source names only places that lead from the

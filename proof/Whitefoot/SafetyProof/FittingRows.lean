@@ -332,6 +332,15 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
       rw [none_]
       rfl }
 
+/-- Guard evaluation starts from the frame's bindings. It cannot open
+another state while computing the test. -/
+theorem header_bindings {T : Place → Prop} (fns : SourceNames.Fns c.base.source)
+    (plain : f.point.caller = none) (vs : List Held)
+    (bindings : Bindings T f.act (fun _ => True)) :
+    TestReach T ((c.headerAt f.point f.act).test vs) :=
+  headerAt_reach fns bindings (fun g _ _ _ => every_name (fun _ => trivial) g _)
+    (fun w is => by rw [plain] at is; cases is) vs
+
 /-- **The guard of an atomic statement outside any member reads at places that
 fit its frame.** -/
 theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.caller = none) (vs : List Held) :
@@ -340,15 +349,8 @@ theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.calle
     unfold Home
     rw [show f.point.inside = none by simp only [SourcePt.inside, plain]]
     rfl
-  refine headerAt_reach (N := fun _ => True) fns
-    { under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
-      own := ?_
-      state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
-        fun _ eq => (by cases eq)⟩
-      hidden := fun _ _ => trivial
-      slot := fun _ => trivial
-      displaced := trivial }
-    (fun g _ _ _ => every_name (fun _ => trivial) g _) (fun w is => by rw [plain] at is; cases is) vs
+  refine header_bindings fns plain vs ⟨fun {p} s fit =>
+    fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩), ?_⟩
   intro n _
   exact fit_binding (.inl rfl) fun _ => home n
 

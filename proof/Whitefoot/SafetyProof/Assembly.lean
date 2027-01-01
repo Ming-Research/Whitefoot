@@ -8,7 +8,8 @@ public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
-public import Whitefoot.OwnProofs.MemberFacts
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
@@ -73,45 +74,12 @@ private theorem initialStrand {st : Strand P} (mem : st ∈ (Machine.start c).st
   subst st
   exact ⟨rfl, rfl⟩
 
-/-- The first step either ends execution or advances the initial strand's
-count. There is no outstanding host request at entry. -/
-private theorem firstCannotReturn (step : stepAt c env (Machine.start c) src = some v)
-    (rest : Reaches c env v (Machine.start c)) : False := by
-  have past : v.ended.isSome = true ∨ ∃ st, v.strand? [] = some st ∧ 0 < st.steps := by
-    cases src with
-    | terminate => exact .inl (terminate_ended step)
-    | host s =>
-      simp only [stepAt] at step
-      split at step
-      · unfold produceStep at step
-        cases look : (Machine.start c : Machine P).strand? s with
-        | none => simp [look] at step
-        | some st =>
-          have mode := (initialStrand (c := c) (st := st) (List.mem_of_find?_eq_some look)).2
-          simp [look, mode] at step
-      · contradiction
-    | strand s =>
-      change stepBy c env (Machine.start c) s = some v at step
-      obtain ⟨_, _, next⟩ := stepBy_next step
-      obtain ⟨st, look, _⟩ := (stepStrand_next_shape next).2.1
-      have mem : st ∈ (Machine.start c).strands := List.mem_of_find?_eq_some look
-      have root := strand?_id look
-      simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
-      rw [mem] at root
-      change [] = s at root
-      subst s
-      rcases StrandSteps.ownCount (.refl _) step look with done | ⟨y, found, inc⟩
-      · exact .inl done
-      · exact .inr ⟨y, found, by omega⟩
-  rcases InOrder.counted_along ((Reaches.refl (Machine.start c)).tail step) rest past with done | ⟨st, look, pos⟩
-  · cases done
-  · exact (Nat.ne_of_gt pos) (initialStrand (c := c) (st := st) (List.mem_of_find?_eq_some look)).1
-
 private theorem noReturn (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some v) (rest : Reaches c env v (Machine.start c)) : False := by
-  cases reach with
-  | refl => exact firstCannotReturn step rest
-  | step _ _ _ _ first path => exact firstCannotReturn first (path.trans (.step _ _ _ src step rest))
+  have first := StrandSteps.taken_le (.refl _) reach
+  have next := StrandSteps.taken_lt reach step
+  have last := StrandSteps.taken_le (reach.tail step) rest
+  omega
 
 theorem rowsAtStart (c : C) (env : Env) : RowsStayLocalIn c env (Machine.start c : Machine P) := by
   have never {m : Machine P} {s : StrandId} (taken : StepTaken c env (Machine.start c) m s) : False := by
@@ -131,6 +99,14 @@ end
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
+
+/-- The entry body used by the ordered locality proof has the caller's
+frozen routes from the original entry conditions. -/
+theorem entryRoutes {b : Body R.BodyTy} (body : (i.real d).prog[0]? = some b) :
+    FrozenBorrow.EntryRoutes b (Code.entryStart (P := SourcePt) (i.real d).code) :=
+  FrozenBorrow.entryRoutes_of_kept (i.base.entry.2.kept b body)
+
+#print axioms entryRoutes
 
 /-- Where the reading marks a running frame's point as a member's end, the
 code ends a member of the same function there. The reading chooses its marks

@@ -4,6 +4,7 @@ public import Whitefoot.SafetyProof.FittingRows
 public import Whitefoot.SafetyProof.WaitingOutside
 public import Whitefoot.SafetyProof.BodyLoans
 public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.CallProof.StateReach
 
 /-!
 # Each step before the first taken permission names only its own places [PAR-1]
@@ -356,6 +357,57 @@ theorem local_before (P : Program c ty sp bound) (s : Supplies c env z) (none_ :
     exact ⟨none_ u w src from_ step (rest.trans way),
       ih u from_ (.step u w z src step (rest.trans way)) (by omega)⟩
 
+open CallProof.InputReach
+
+/-- A guard reads through the frame's existing bindings, including on a
+false test and at the endpoint where no next step is required. -/
+theorem guardHeld (P : Program c ty sp bound) (s : Supplies c env z) (none_ : Before c env NoneTaken z)
+    {callers : List (Frame SourcePt)} {o : ObjId} {h : Atomic} {seen : List (Held × Nat)}
+    {next : SourcePt} {b : Bool} {reads : List Access}
+    (onPath : PassesThrough c env z u) (mem : st ∈ u.strands)
+    (mode : st.mode = .atomic o h seen next) (frames : st.frames = f :: callers)
+    (len : seen.length = h.words.length)
+    (ran : evalTest (h.held o) (h.test (seen.map (·.1))) u.store [] = .ok (b, reads)) :
+    ∀ a ∈ reads, ∀ i, a.place.root = .state i → HeldBy u.store f.act a.place := by
+  obtain ⟨reach, way⟩ := id onPath
+  have past : Past c env u := by
+    intro m n src first step rest
+    have back := rest.trans way
+    have suffix : Reaches c env m z := .step _ _ _ src step back
+    exact ⟨none_ _ _ _ first step back, local_before P (s.earlier suffix)
+      (fun _ _ _ a e r => none_ _ _ _ a e (r.trans suffix)) first⟩
+  have refs : FrameReach.Refs c env u := by
+    obtain ⟨ms, t, run, eq⟩ := history reach
+    rw [← eq] at past way ⊢
+    exact (arrived P run past (s.earlier way)).refs
+  let T := fun p : Place => ∀ i, p.root = .state i → HeldBy u.store f.act p
+  have bindings : RowReaches.Bindings T f.act (fun _ => True) := by
+    constructor
+    · intro p path origin i root
+      obtain ⟨x, v, found, q, hq, cov⟩ := origin i root
+      exact ⟨x, v, found, q, hq, ov_covers_trans cov
+        (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)⟩
+    · intro x _ i root
+      cases root
+  have test : RowReaches.TestReach T (h.test (seen.map (·.1))) := by
+    rw [WaitingOutside.waiting_header reach mem mode frames]
+    exact header_bindings P.names (WaitingOutside.waiting_plain P.inputs reach mem mode frames) _ bindings
+  have outside := s.outer.test u st f callers o h seen next b reads onPath mem mode frames len ran
+  have values : ∀ p v, T p → p.path = [] → ReadIn reads p → u.store.root? p.root = some v →
+      RowReaches.Within T v := by
+    intro p v _ path read found q hq
+    have ne : v.places ≠ [] := fun empty => by rw [empty] at hq; cases hq
+    obtain ⟨a, x, root⟩ := refs.plain _ _ found ne
+    rw [root] at found
+    have whole : (⟨.binding a x, []⟩ : Place) = p :=
+      congr (congrArg Place.mk root.symm) path.symm
+    have own : a = f.act := Classical.byContradiction fun other =>
+      ne (outside a x v (by rw [whole]; exact read) other found)
+    rw [own] at found
+    exact fun _ _ => ⟨x, v, found, q, hq, ov_covers_refl q⟩
+  exact fun a ha => ((test.run values ran).2 a ha).resolve_left List.not_mem_nil
+
+#print axioms guardHeld
 #print axioms row_local
 #print axioms local_before
 
