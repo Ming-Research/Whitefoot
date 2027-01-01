@@ -179,7 +179,7 @@ def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRe
     x.2.places σ idx ty h (some target) = some ps ∧
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
     ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
-      ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
+      ∀ y : Path, y <+: q → y ≠ q → writeShapeAt (some w) y = writeShapeAt (some stored) y
 
 /-- For ordinary direct references, check the argument's ancestors
 and the physical row separately. Projected and saved captures still

@@ -382,6 +382,7 @@ private theorem entryPart_later (h : Later S T v w) (src : RangeSource)
     (known : ∀ y ∈ path.subscripts, S.has y = true) :
     src.entryPart σ (contentIndex (evalAll σ w T)) base parent capture ty path =
       src.entryPart σ (contentIndex (evalAll σ v S)) base parent capture ty path := by
+  funext content q
   cases path with
   | nil => cases capture with
     | none => rfl

@@ -618,18 +618,30 @@ value there. -/
 def shapeAt (w : Option Owned) (q : Path) : Option (Option (Bool × Nat × Nat)) :=
   (w.bind fun x => x.at? q).map Owned.shape
 
-/-- Whether a write of the part at `q` meets alike a root's version and what
-the store holds of the root: every value above the part is an aggregate, of
-one shape in both, and the version has the part, which may hold no value. A
-version agrees with the store only at what the state observes of the root, so
-without this the version could lack a part the store has. -/
+/-- A call can descend through matching aggregates or through sparse tables
+with the same rule for interpreting absent keys. Stored keys may differ. -/
+inductive WriteShape where
+  | agg (heap : Bool) (tag count : Nat)
+  | keyed (numbers : EntryDefault)
+  deriving DecidableEq
+
+def Owned.writeShape : Owned → Option WriteShape
+  | .agg h t ps => some (.agg h t ps.length)
+  | .keyed s => some (.keyed s.numbers)
+  | _ => none
+
+def writeShapeAt (w : Option Owned) (q : Path) : Option (Option WriteShape) :=
+  (w.bind fun x => x.at? q).map Owned.writeShape
+
+/-- Every strict parent has the same layout on both sides. The version
+must also have room for the final slot, which can be vacant. -/
 def writesAlike (w s : Owned) (q : Path) : Bool :=
   ((List.range q.length).all fun i =>
-    shapeAt (some w) (q.take i) == shapeAt (some s) (q.take i) && (shapeAt (some w) (q.take i)).join.isSome) &&
+    writeShapeAt (some w) (q.take i) == writeShapeAt (some s) (q.take i) && (writeShapeAt (some w) (q.take i)).join.isSome) &&
       (q.isEmpty || (w.setAt q none).isSome)
 
 /-- The version `w` with its part at `q` taken from `post`, where the two have
-aggregates of one shape above the part. One entry of a call's row can write a
+matching parents above the part. One entry of a call's row can write a
 part of an element that another entry's place contains, and the call can leave
 that element absent or of another shape. The part is then no place of `post`,
 and the version stays as it is: the entry of the element gives it what `post`
