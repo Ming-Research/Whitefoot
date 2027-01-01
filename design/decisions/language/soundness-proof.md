@@ -1151,3 +1151,7 @@ Literal, operator, order and BEq instances on built-ins in the Lean model must u
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
 - rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.
+
+### decision lean-permission-counts-the-joins-inside-a-member
+In the Lean model a site's permission counts the accesses that the join of each site inside its members makes of their places, under the conditions of reaching that inner site.
+- rejected: an agent proposed having the machine record whether any member contributed and leave the cell alone where none did; the overseer rejected it for the owner, because it would change the copying and joining every proof shares and need those proofs checked again.
