@@ -22,7 +22,6 @@
 //! two as the state after the row (`StorageRow::changes`); it keeps no slot
 //! for the third, since a header's subscript stands for any offset [STATE-5].
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::super::number::Num;
@@ -797,7 +796,7 @@ impl State<'_> {
         };
         let value = self.class(value)?;
         self.apply(
-            (content, root),
+            content,
             (previous, None),
             path,
             vec![(written, Written::Value(value))],
@@ -842,14 +841,10 @@ impl State<'_> {
 
     /// Whether `writes` give `path` a value that is nothing it held before,
     /// as [`Self::apply`] compares them.
-    fn renews(
-        &mut self,
-        root: IrRootId,
-        path: &[Step],
-        writes: &[(Path, Written)],
-    ) -> Result<bool, StateFailure> {
+    fn renews(&mut self, path: &[Step], writes: &[(Path, Written)]) -> Result<bool, StateFailure> {
         for (written, _) in writes {
-            let renewed = match self.beside(root, path, written)?.1 {
+            let read = self.read_beside(path, written)?;
+            let renewed = match compare(&read, written) {
                 Overlap::Disjoint => false,
                 Overlap::Possible => true,
                 Overlap::Meet { conditions, .. } => conditions.is_empty(),
@@ -861,36 +856,11 @@ impl State<'_> {
         Ok(false)
     }
 
-    /// `path`, a read's below `root`, as it is compared with `written`, and
-    /// how the two stand. Unknown steps of a written path are any path to a
-    /// place of the type they end at, so a read that no such place meets is
-    /// apart from it [STATE-3, STATE-5].
-    fn beside<'p>(
-        &mut self,
-        root: IrRootId,
-        path: &'p [Step],
-        written: &[Step],
-    ) -> Result<(Cow<'p, [Step]>, Overlap), StateFailure> {
-        let read = self.read_beside(path, written)?;
-        let mut overlap = compare(&read, written);
-        if overlap == Overlap::Possible && written.iter().any(|step| matches!(step, Step::Tail(_)))
-        {
-            let place = self.places.path(root, written);
-            for form in self.read_forms(path)? {
-                if self.kept_by(root, &form, place)? {
-                    overlap = Overlap::Disjoint;
-                    break;
-                }
-            }
-        }
-        Ok((read, overlap))
-    }
-
     /// Writes at exact paths, all reading what `path` held before them:
     /// `before` where it is given, and otherwise what `previous` holds there.
     fn apply(
         &mut self,
-        (content, root): (IrValueId, IrRootId),
+        content: IrValueId,
         (previous, before): (Option<IrValueId>, Option<ValueId>),
         path: &[Step],
         writes: Writes,
@@ -906,8 +876,8 @@ impl State<'_> {
         let mut outcomes = Vec::with_capacity(writes.len());
         let mut reads = Vec::with_capacity(writes.len());
         for (written, _) in &writes {
-            let (read, overlap) = self.beside(root, path, written)?;
-            outcomes.push(overlap);
+            let read = self.read_beside(path, written)?;
+            outcomes.push(compare(&read, written));
             reads.push(read);
         }
         if outcomes.iter().all(|outcome| *outcome == Overlap::Disjoint) {
@@ -1153,7 +1123,7 @@ impl State<'_> {
                     None => return Ok(Looked::Value(self.fresh(content, path)?)),
                 }
             }
-            return self.apply((content, root), (previous, None), path, writes);
+            return self.apply(content, (previous, None), path, writes);
         }
         // Each written argument names its place on its own, and what a row
         // path is written with is read as it stood before the call, so one
@@ -1227,7 +1197,7 @@ impl State<'_> {
                     }
                     _ => Vec::new(),
                 };
-                let held = if state.renews(root, path, &writes)? {
+                let held = if state.renews(path, &writes)? {
                     None
                 } else {
                     match state.after_arguments(of, (point, call), path, before, known)? {
@@ -1236,7 +1206,7 @@ impl State<'_> {
                         Looked::Over => return Ok(None),
                     }
                 };
-                match state.apply((content, root), (previous, held), path, writes)? {
+                match state.apply(content, (previous, held), path, writes)? {
                     Looked::Over => Ok(None),
                     looked => state.looked(looked, path).map(Some),
                 }
@@ -1672,7 +1642,7 @@ impl State<'_> {
                 if writes.is_empty() {
                     return Ok(None);
                 }
-                self.apply((content, root), (previous, None), path, writes)
+                self.apply(content, (previous, None), path, writes)
                     .map(Some)
             }
             StorageRow::PlaceBack
@@ -1726,7 +1696,7 @@ impl State<'_> {
                         writes
                     }
                 };
-                self.apply((content, root), (previous, None), path, writes)
+                self.apply(content, (previous, None), path, writes)
                     .map(Some)
             }
             StorageRow::InsertAt

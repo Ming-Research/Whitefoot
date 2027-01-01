@@ -1,0 +1,29 @@
+struct Pair {
+  lo: u64;
+  hi: u64;
+  invariant ordered(pair): pair.lo <= pair.hi;
+}
+
+fn bump(p: &Pair) -> result: unit writes(p.lo) {
+  set p^.lo = 0_u64;
+  return unit;
+}
+
+fn probe(ws: &[Pair], i: u64, k: u64, a: u64, b: u64) -> result: unit writes(ws) contract {
+  requires i < ws^.len;
+  requires k < ws^.len;
+  requires forall lows(j in 0_u64..ws^.len): ws^[j].lo <= 5_u64;
+  requires forall highs(j in 0_u64..ws^.len): ws^[j].hi <= 5_u64;
+} {
+  if a < 10_u64 {
+    bump(p: &ws^[i]);
+  }
+  if b < 10_u64 {
+    bump(p: &ws^[i]);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
