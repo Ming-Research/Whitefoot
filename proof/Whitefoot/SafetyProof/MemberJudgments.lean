@@ -162,15 +162,15 @@ theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src
   unfold judgeRowAct at h ⊢
   exact h
 
-theorem indexAt {act : Act (siteStateSetting src)}
-    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    (edge : (p, some st, before ++ act :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
+/-- Nor at any subscript of a place its acts use: the offset is below the length, asked where
+the base and the offset have been evaluated. -/
+theorem indexFaultsAt {act : Act (siteStateSetting src)} {sp : SourceStateParams (siteStateSetting src)}
+    (clean : siteFaults sp (siteDerivationFor src c) (some st) (before ++ act :: after) = [])
     {base : PathBase} {i : String} {front tl : SPath} (place : act.place? = some ⟨base, front ++ .index i :: tl⟩) :
     ∃ r, (siteActs st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) before)).lengthAt
         ⟨base, front⟩ = some r ∧
       askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
         (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
-  have clean := MemberEntry.cleanEdge ok here edge
   unfold siteFaults at clean
   have sub : (⟨base, front ++ .index i :: tl⟩ : ActPath).path.subscripts ≠ [] := by
     simp [SPath.subscripts, List.filterMap_append]
@@ -183,6 +183,16 @@ theorem indexAt {act : Act (siteStateSetting src)}
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using left
   obtain ⟨r, len, ask⟩ := DescribeProof.index_judged (front := front) (tl := tl) j
   exact ⟨r, len, ask⟩
+
+theorem indexAt {act : Act (siteStateSetting src)}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ act :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
+    {base : PathBase} {i : String} {front tl : SPath} (place : act.place? = some ⟨base, front ++ .index i :: tl⟩) :
+    ∃ r, (siteActs st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) before)).lengthAt
+        ⟨base, front⟩ = some r ∧
+      askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] :=
+  indexFaultsAt (MemberEntry.cleanEdge ok here edge) place
 
 theorem sliceAt {x len ref lo hi : String} {mode : RangeMode}
     {ty : (siteStateSetting src).Ty} {extent : Term}

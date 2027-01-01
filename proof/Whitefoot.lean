@@ -2934,6 +2934,8 @@ public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
 public import Whitefoot.SafetyProof.SiteReferents
+public import Whitefoot.SafetyProof.QuotientViews
+public import Whitefoot.SafetyProof.SiteSource
 public import Whitefoot.SafetyProof.SiteTaken
 public import Whitefoot.SafetyProof.SiteTyping
 public import Whitefoot.DescribeProof.Transfers
