@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadBodies.PlaceCuts
+public import Whitefoot.ReadBodies.RunCuts
 
 /-!
 # Places with operands inside
@@ -14,8 +14,12 @@ place. The offsets come first: each is evaluated before the descriptor words of
 its slot are read [GRAM-13, OP-4].
 
 What the store must hold at the cut is apart from what the trees name:
-`Supplies` gives the words an offset reads, the descriptor a subscript selects
-by and the reference a variable holds.
+`Supplies` gives the words an offset reads, the descriptor a subscript or a range
+step selects by, the reference a variable holds and the entry a map's key names.
+
+A range step, and a range reference read through, leave a run of elements, and
+the steps after it are `NamesRun`'s until a subscript takes one element
+[REF-4].
 -/
 
 @[expose] public section
@@ -27,7 +31,9 @@ variable {Ty Q : Type}
 /-- What a place of a node is read with: the row's tables, the body's records
 and the state its event is judged in. The predicates are the questions the
 place asks of the store: a slot taken of a place, a word read at a place for a
-symbol, the length of the run a variable names, and a variable read through. -/
+symbol, the length of the run a variable names, a variable that refers to one
+place, one that refers to a run, a run taken of a place, and a key a map's
+subscript reads through a variable. -/
 structure Naming (Ty : Type) where
   prm : RowParams
   src : Source
@@ -40,6 +46,9 @@ structure Naming (Ty : Type) where
   Word : RPlace Ty → Sym → Prop
   Count : String → Sym → Prop
   Through : String → Prop
+  Runs : String → Prop
+  Span : RPlace Ty → Ty → Sym → Sym → Prop
+  Bytes : RPlace Ty → String → Sym → Prop
 
 mutual
 /-- A `place` node and the path its event holds. -/
@@ -78,6 +87,44 @@ inductive NamesSteps (N : Naming Ty) : RPlace Ty → List Tree → List (StepR T
       (shape : s.kids = [.leaf up]) (ref : N.c.body.isRef b = true) (through : N.Through b)
       (tail : NamesSteps N ⟨.binding b, [.deref]⟩ rest es) :
       NamesSteps N ⟨.binding b, []⟩ (s :: rest) (.deref :: es)
+  | run {b : String} {s : Tree} {up : Tok} {rest : List Tree} {es : List (StepR Ty)}
+      (shape : s.kids = [.leaf up]) (ref : N.c.body.isRef b = true) (runs : N.Runs b)
+      (tail : NamesRun N ⟨.binding b, [.deref]⟩ rest es) :
+      NamesSteps N ⟨.binding b, []⟩ (s :: rest) (.deref :: es)
+  | slice {p : RPlace Ty} {s a b : Tree} {br : Tok} {an : String} {ak more : List Tree} {t : Ty} {lo hi : Sym}
+      {rest : List Tree} {es : List (StepR Ty)}
+      (shape : s.kids = .leaf br :: .node an ak :: more) (ranged : hasNode more "range_tail" = true)
+      (ends : rangeEnds? s = some (a, b)) (row : N.prm.subscript N.src s = some (N.c.tc.subscript t))
+      (whole : N.c.tc.segmented t = false)
+      (flat : (N.c.tc.subscript t).reads = false →
+        ∀ a b j, (N.c.tc.subscript t).slot a b j = (N.c.tc.subscript t).slot 0 0 j)
+      (one : (resolve N.st p).any Loc.elems = false) (span : N.Span p t lo hi)
+      (low : NamesOffset N a lo) (high : NamesOffset N b hi)
+      (tail : NamesRun N (p.extend [.range t lo hi]) rest es) :
+      NamesSteps N p (s :: rest) (.range t lo hi :: es)
+  | key {p : RPlace Ty} {s : Tree} {br : Tok} {name b : String} {ks more : List Tree} {i : Sym}
+      {rest : List Tree} {es : List (StepR Ty)}
+      (shape : s.kids = .leaf br :: .node name [.node "place" ks] :: more)
+      (single : hasNode more "range_tail" = false) (key : N.prm.key N.src s = some .bytes)
+      (plain : measured? N.prm N.src (.node "place" ks) = none)
+      (place : NamesPlace N (.node "place" ks) ⟨.binding b, []⟩) (sym : N.c.body.keyVar? i = some b)
+      (bytes : N.Bytes p b i) (tail : NamesSteps N (p.extend [.key i]) rest es) :
+      NamesSteps N p (s :: rest) (.key i :: es)
+
+/-- The steps after the run `p`: the first takes one element, or a run of it. -/
+inductive NamesRun (N : Naming Ty) : RPlace Ty → List Tree → List (StepR Ty) → Prop where
+  | element {p : RPlace Ty} {s : Tree} {br : Tok} {ak more : List Tree} {t : Ty} {i : Sym}
+      {rest : List Tree} {es : List (StepR Ty)}
+      (shape : s.kids = .leaf br :: .node "atom" ak :: more) (single : hasNode more "range_tail" = false)
+      (silent : (!(resolve N.st p).any Loc.elems && (N.c.tc.subscript t).reads) = false)
+      (offset : NamesOffset N (.node "atom" ak) i) (tail : NamesSteps N (p.extend [.index t i]) rest es) :
+      NamesRun N p (s :: rest) (.index t i :: es)
+  | slice {p : RPlace Ty} {s a b : Tree} {t : Ty} {lo hi : Sym} {rest : List Tree} {es : List (StepR Ty)}
+      (ranged : hasNode s.kids "range_tail" = true) (ends : rangeEnds? s = some (a, b))
+      (silent : (!(resolve N.st p).any Loc.elems && (N.c.tc.subscript t).reads) = false)
+      (low : NamesOffset N a lo) (high : NamesOffset N b hi)
+      (tail : NamesRun N (p.extend [.range t lo hi]) rest es) :
+      NamesRun N p (s :: rest) (.range t lo hi :: es)
 
 /-- The atom of an offset and the symbol that records it. -/
 inductive NamesOffset (N : Naming Ty) : Tree → Sym → Prop where
@@ -165,42 +212,72 @@ theorem resolveWith_deref {off : Sym → List (SAccess Ty)} {kw : ReadWidths} {c
   rw [held]
   rfl
 
-/-- The list of the whole place is that of its steps, in their order. -/
-theorem NamesSteps.list {off : Sym → List (SAccess Ty)} (h : NamesSteps N p steps es) (ends : Ends p) :
-    resolveWith off N.kw N.c N.st (p.extend es) =
-      resolveWith off N.kw N.c N.st p ++ moreReads off N.kw N.c N.st p es := by
+private theorem both_list {off : Sym → List (SAccess Ty)} :
+    (NamesSteps N p steps es → Ends p → resolveWith off N.kw N.c N.st (p.extend es) =
+      resolveWith off N.kw N.c N.st p ++ moreReads off N.kw N.c N.st p es) ∧
+    (NamesRun N p steps es → Ends p → resolveWith off N.kw N.c N.st (p.extend es) =
+      resolveWith off N.kw N.c N.st p ++ moreReads off N.kw N.c N.st p es) := by
   induction steps generalizing p es with
   | nil =>
+    refine ⟨fun h _ => ?_, fun h _ => by cases h⟩
     cases h
     rw [extend_nil, moreReads, List.append_nil]
   | cons s rest ih =>
-    cases h with
-    | field _ _ _ tail =>
-      rw [extend_cons, ih tail (ends_snoc (.inl rfl)), resolveWith_snoc rfl ends, List.append_assoc]
-      rfl
-    | payload _ _ tail =>
-      rw [extend_cons, ih tail (ends_snoc (.inl rfl)), resolveWith_snoc rfl ends, List.append_assoc]
-      rfl
-    | index _ _ _ _ _ _ _ _ _ tail =>
-      rw [extend_cons, ih tail (ends_snoc (.inl rfl)), resolveWith_snoc rfl ends, List.append_assoc]
-      rfl
-    | @deref b _ _ _ es _ ref _ tail =>
-      have whole := ih (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
-      rw [resolveWith_deref ref] at whole
-      exact whole
+    have more : ∀ {e : StepR Ty} {es : List (StepR Ty)}, goesOn e = true → Ends p →
+        (NamesSteps N (p.extend [e]) rest es ∨ NamesRun N (p.extend [e]) rest es) →
+        resolveWith off N.kw N.c N.st (p.extend (e :: es)) =
+          resolveWith off N.kw N.c N.st p ++ (stepReads off N.kw N.c N.st p e ++
+            moreReads off N.kw N.c N.st (p.extend [e]) es) := by
+      intro e es on ends tail
+      rw [extend_cons, tail.elim (fun h => ih.1 h (ends_snoc (.inl on))) (fun h => ih.2 h (ends_snoc (.inl on))),
+        resolveWith_snoc on ends, List.append_assoc]
+    refine ⟨fun h ends => ?_, fun h ends => ?_⟩
+    · cases h with
+      | field _ _ _ tail => exact more rfl ends (.inl tail)
+      | payload _ _ tail => exact more rfl ends (.inl tail)
+      | index _ _ _ _ _ _ _ _ _ tail => exact more rfl ends (.inl tail)
+      | slice _ _ _ _ _ _ _ _ _ _ tail => exact more rfl ends (.inr tail)
+      | key _ _ _ _ _ _ _ tail => exact more rfl ends (.inl tail)
+      | @deref b _ _ _ es _ ref _ tail =>
+        have whole := ih.1 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+        rw [resolveWith_deref ref] at whole
+        exact whole
+      | @run b _ _ _ es _ ref _ tail =>
+        have whole := ih.2 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+        rw [resolveWith_deref ref] at whole
+        exact whole
+    · cases h with
+      | element _ _ _ _ tail => exact more rfl ends (.inl tail)
+      | slice _ _ _ _ _ tail => exact more rfl ends (.inr tail)
 
-theorem NamesSteps.ends (h : NamesSteps N p steps es) (ends : Ends p) : Ends (p.extend es) := by
+/-- The list of the whole place is that of its steps, in their order. -/
+theorem NamesSteps.list {off : Sym → List (SAccess Ty)} (h : NamesSteps N p steps es) (ends : Ends p) :
+    resolveWith off N.kw N.c N.st (p.extend es) =
+      resolveWith off N.kw N.c N.st p ++ moreReads off N.kw N.c N.st p es := both_list.1 h ends
+
+private theorem both_ends : (NamesSteps N p steps es → Ends p → Ends (p.extend es)) ∧
+    (NamesRun N p steps es → Ends (p.extend es)) := by
   induction steps generalizing p es with
   | nil =>
+    refine ⟨fun h ends => ?_, fun h => by cases h⟩
     cases h
     rwa [extend_nil]
   | cons s rest ih =>
-    cases h with
-    | field _ _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
-    | payload _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
-    | index _ _ _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
-    | @deref b _ _ _ es _ _ _ tail =>
-      exact ih (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+    refine ⟨fun h ends => ?_, fun h => ?_⟩
+    · cases h with
+      | field _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
+      | payload _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
+      | index _ _ _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
+      | slice _ _ _ _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih.2 tail
+      | key _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
+      | @deref b _ _ _ es _ _ _ tail =>
+        exact ih.1 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+      | @run b _ _ _ es _ _ _ tail => exact ih.2 (p := ⟨.binding b, [.deref]⟩) (es := es) tail
+    · cases h with
+      | element _ _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
+      | slice _ _ _ _ _ tail => exact extend_cons ▸ ih.2 tail
+
+theorem NamesSteps.ends (h : NamesSteps N p steps es) (ends : Ends p) : Ends (p.extend es) := both_ends.1 h ends
 
 theorem NamesPlace.ends {m : Tree} (h : NamesPlace N m p) : Ends p := by
   cases h with
@@ -278,6 +355,16 @@ structure Supplies (N : Naming Ty) (entry s : Store) (act : ActId) : Prop where
     ∃ base es keys, v = .range base es keys ∧ es.length = N.val i
   leads : ∀ b v, N.Through b → s.get? (Place.binding act b) = some v →
     ∃ q keys, v = .ref q keys ∧ Stands N.c.tc N.val entry s act N.st ⟨.binding b, [.deref]⟩ q
+  runs : ∀ b v, N.Runs b → s.get? (Place.binding act b) = some v →
+    ∃ from_ els keys, v = .range from_ els keys ∧ from_.keyed = false ∧
+      Along N.c.tc N.val entry s act N.st ⟨.binding b, [.deref]⟩ (.elems from_ els)
+  span : ∀ p t i j q, N.Span p t i j → Stands N.c.tc N.val entry s act N.st p q →
+    ∃ n hd cp, descriptor s q = some (n, hd, cp) ∧ N.val j ≤ n ∧ n ≤ cp
+  bytes : ∀ p b i v, N.Bytes p b i → s.get? (Place.binding act b) = some v →
+    ∃ from_ els keys, v = .range from_ els keys ∧ els.length = N.kw.key i ∧
+      Along N.c.tc N.val entry s act N.st (keyPlace b) (.elems from_ els) ∧
+      ∀ q key, Stands N.c.tc N.val entry s act N.st p q → HoldsBytes s els key →
+        Stands N.c.tc N.val entry s act N.st (p.extend [.key i]) (q.entry key)
 
 omit [DecidableEq Ty] in
 theorem stands_binding {tc : TypeCells Ty} {val : Valuation} {st : AState Ty} {b : String} :
@@ -305,6 +392,20 @@ theorem readAt_straight (straight : r.redirect = []) (q : Place) : readAt r q = 
   rw [straight]
   rfl
 
+/-- What a range step is taken of, as the row has it and as the node names it:
+the storage at a place, or a run. -/
+inductive RunOf (N : Naming Ty) (entry s : Store) (act : ActId) (p : RPlace Ty) (step : Tree) (t : Ty) (i j : Sym) :
+    Held → Prop where
+  | storage {q : Place} {keys : List Place} (row : N.prm.subscript N.src step = some (N.c.tc.subscript t))
+      (whole : N.c.tc.segmented t = false)
+      (flat : (N.c.tc.subscript t).reads = false →
+        ∀ a b j, (N.c.tc.subscript t).slot a b j = (N.c.tc.subscript t).slot 0 0 j)
+      (one : (resolve N.st p).any Loc.elems = false) (span : N.Span p t i j)
+      (here : Stands N.c.tc N.val entry s act N.st p q) : RunOf N entry s act p step t i j (.ref q keys)
+  | run {b : RunBase} {els keys : List Place} (plain : b.keyed = false)
+      (silent : (!(resolve N.st p).any Loc.elems && (N.c.tc.subscript t).reads) = false)
+      (here : Along N.c.tc N.val entry s act N.st p (.elems b els)) : RunOf N entry s act p step t i j (.range b els keys)
+
 /-- The row through a place, its steps or an offset attempts what the static
 list names, in order, and goes on at the one place or with the one word. -/
 theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redirect = [])
@@ -322,20 +423,48 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
       Follows (Matches N.c N.val entry act) r
         (fun row now => now = s ∧ ∃ q', Stands N.c.tc N.val entry s act N.st (p.extend es) q'.place ∧ row = k q')
         (withSteps N.prm N.src act N.scope fuel q steps k) s
-        (moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st p es)) := by
+        (moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st p es)) ∧
+    (∀ steps p es b els keys (k : KeyedPlace → Row Q), NamesRun N p steps es →
+      Along N.c.tc N.val entry s act N.st p (.elems b els) →
+      Follows (Matches N.c N.val entry act) r
+        (fun row now => now = s ∧ ∃ q', Stands N.c.tc N.val entry s act N.st (p.extend es) q'.place ∧ row = k q')
+        (withElement N.prm N.src act N.scope fuel (.range b els keys) steps k) s
+        (moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st p es)) ∧
+    (∀ step steps p es t i j a b h (k : KeyedPlace → Row Q), rangeEnds? step = some (a, b) →
+      NamesOffset N a i → NamesOffset N b j → NamesRun N (p.extend [.range t i j]) steps es →
+      RunOf N entry s act p step t i j h →
+      Follows (Matches N.c N.val entry act) r
+        (fun row now => now = s ∧ ∃ q', Stands N.c.tc N.val entry s act N.st (p.extend (.range t i j :: es)) q'.place ∧
+          row = k q')
+        (withRangeStep N.prm N.src act N.scope fuel h step steps k) s
+        (moreReads (offsetReads N.kw N.c N.st) N.kw N.c N.st p (.range t i j :: es))) ∧
+    (∀ name ks b key (k : Held → Row Q), measured? N.prm N.src (.node "place" ks) = none →
+      NamesPlace N (.node "place" ks) ⟨.binding b, []⟩ →
+      Follows (Matches N.c N.val entry act) r
+        (fun row now => now = s ∧ ∃ v, s.get? (Place.binding act b) = some v ∧ row = k v)
+        (withAtom N.prm N.src act N.scope fuel (.node name [.node "place" ks]) k) s
+        [⟨.read, [bindingLoc b], false, none, some (.key key)⟩]) := by
   intro fuel
   induction fuel with
   | zero =>
-    refine ⟨fun a i k _ => ?_, fun m p k _ => ?_, fun steps p es q k _ _ => ?_⟩
+    refine ⟨fun a i k _ => ?_, fun m p k _ => ?_, fun steps p es q k _ _ => ?_, fun steps p es b els keys k _ _ => ?_,
+      fun step steps p es t i j a b h k _ _ _ _ _ => ?_, fun name ks b key k _ _ => ?_⟩
     · rw [withAtom]
       exact .stop
     · rw [withPlace]
       exact .stop
     · rw [withSteps]
       exact .stop
+    · rw [withElement]
+      exact .stop
+    · rw [withRangeStep]
+      exact .stop
+    · rw [withAtom]
+      exact .stop
   | succ fuel ih =>
-    obtain ⟨offsets, places, walks⟩ := ih
-    refine ⟨fun a i k h => ?_, fun m p k h => ?_, fun steps p es q k h here => ?_⟩
+    obtain ⟨offsets, places, walks, elements, slices, wholes⟩ := ih
+    refine ⟨fun a i k h => ?_, fun m p k h => ?_, fun steps p es q k h here => ?_, fun steps p es b els keys k h here => ?_,
+      fun step steps p es t i j a b h k ends low high tail here => ?_, fun name ks b key k plain place => ?_⟩
     · cases h with
       | @literal name t v _ value num slot sym =>
         rw [withAtom, offset_literal slot sym]
@@ -447,6 +576,113 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         rw [readAt_straight straight] at got
         obtain ⟨q', keys, rfl, next⟩ := sup.leads _ _ through got
         exact walks _ _ _ ⟨q', _⟩ k tail next
+      | @run b _ up rest es shape ref runs tail =>
+        simp only [withSteps, shape]
+        rw [here.at_binding]
+        refine .read (by rw [readAt_straight straight]; exact (stands_binding (st := N.st)).reads) fun v got => ?_
+        rw [readAt_straight straight] at got
+        obtain ⟨from_, els, keys, rfl, plain, next⟩ := sup.runs _ _ runs got
+        cases tail with
+        | @element _ s' br ak more t i rest es shape' single silent offset tail =>
+          have word : hasNode s'.kids "range_tail" = false := by
+            rw [shape']
+            exact single
+          simp only [word, Bool.false_eq_true, ↓reduceIte]
+          exact elements _ _ _ _ _ _ k (.element shape' single silent offset tail) next
+        | @slice _ s' a b' t lo hi rest es ranged ends silent low high tail =>
+          simp only [ranged, ↓reduceIte]
+          exact slices _ _ _ _ _ _ _ _ _ _ k ends low high tail (.run plain silent next)
+      | @slice _ _ a b br an ak more t lo hi rest es shape ranged ends row whole flat one span low high tail =>
+        simp only [withSteps, shape, ranged, ↓reduceIte]
+        exact slices _ _ _ _ _ _ _ _ _ _ k ends low high tail (.storage row whole flat one span here)
+      | @key _ _ br name b ks more i rest es shape single key plain place sym bytes tail =>
+        simp only [withSteps, shape, single, key, Bool.false_eq_true, ↓reduceIte]
+        rw [extend_cons]
+        show Follows _ _ _ _ _ (keyAccesses N.kw N.c.body N.st i ++ _)
+        unfold keyAccesses
+        rw [sym]
+        refine (wholes name ks b ⟨b, i, none⟩ _ plain place).append (L' := _) fun row' now at_ => ?_
+        obtain ⟨rfl, v, got, rfl⟩ := at_
+        obtain ⟨from_, els, keys, rfl, count, along, entry_⟩ := sup.bytes _ _ _ _ bytes got
+        refine (Follows.bytes (K := fun row now => now = s ∧ ∃ key, HoldsBytes s els key ∧
+            row = withSteps N.prm N.src act N.scope fuel { q with place := q.place.entry key } rest k)
+          straight (by simp [count]) (fun n p' sa at_ listed => ?_) fun key holds => ⟨rfl, key, holds, rfl⟩).append
+          fun row' now at_ => ?_
+        · obtain ⟨m, _, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? listed)
+          unfold Matches
+          rw [readAt_straight straight]
+          exact along.reads (List.mem_of_getElem? at_)
+        · obtain ⟨rfl, key, holds, rfl⟩ := at_
+          exact walks _ _ _ _ k tail (entry_ _ _ here holds)
+    · cases h with
+      | @element _ s' br ak more t i rest es shape single silent offset tail =>
+        rw [withElement]
+        simp only [shape, single, Tree.prod, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+        show Follows _ _ _ _ _ ((offsetReads N.kw N.c N.st i ++ _) ++ _)
+        rw [silent, extend_cons]
+        simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil]
+        refine (offsets _ _ _ offset).append fun row' now at_ => ?_
+        obtain ⟨rfl, n, num, rfl⟩ := at_
+        dsimp only
+        cases hit : els[n.toNat]? with
+        | none =>
+          simp only [derefStep, hit, Option.map_none]
+          exact .stop
+        | some q' =>
+          simp only [derefStep, hit, Option.map_some]
+          exact walks _ _ _ ⟨q', _⟩ k tail (here.element (num ▸ hit))
+      | @slice _ s' a b' t lo hi rest es ranged ends silent low high tail =>
+        rw [withElement]
+        split
+        · next l head_ more kids =>
+          split
+          · exact .stop
+          · next atom_ =>
+            split
+            · exact .stop
+            · next single =>
+              have name : head_.prod = "atom" := by simpa using atom_
+              rw [kids] at ranged
+              exact absurd (by simpa [hasNode, Tree.prod, name] using ranged) single
+        · exact .stop
+    · rw [withRangeStep, ends]
+      dsimp only
+      rw [extend_cons]
+      show Follows _ _ _ _ _ (((offsetReads N.kw N.c N.st i ++ offsetReads N.kw N.c N.st j) ++ _) ++ _)
+      rw [List.append_assoc, List.append_assoc]
+      refine (offsets _ _ _ low).append fun row' now at_ => ?_
+      obtain ⟨rfl, lo, numLo, rfl⟩ := at_
+      refine (offsets _ _ _ high).append fun row' now at_ => ?_
+      obtain ⟨rfl, hi, numHi, rfl⟩ := at_
+      cases here with
+      | @storage q keys row whole flat one span here =>
+        obtain ⟨len, hd, cp, desc, bound, fits⟩ := sup.span _ _ _ _ _ span here
+        rw [row]
+        refine (here.sliced numLo numHi straight sup.kept desc bound fits whole flat one).append fun row' now at_ => ?_
+        obtain ⟨rfl, from_, els, rfl, next⟩ := at_
+        exact elements _ _ _ _ _ _ k tail next
+      | @run from_ els keys plain silent here =>
+        rw [silent]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        refine (Follows.rerun (K := fun row now => now = s ∧ ∃ b es, row = withElement N.prm N.src act N.scope fuel
+            (.range b es keys) steps k ∧ Along N.c.tc N.val entry s act N.st (p.extend [.range t i j]) (.elems b es))
+          fun order bound => ?_).append fun row' now at_ => ?_
+        · rw [numLo, numHi] at order bound ⊢
+          exact ⟨rfl, _, _, rfl, here.slice plain order bound⟩
+        · obtain ⟨rfl, from_, els, rfl, next⟩ := at_
+          exact elements _ _ _ _ _ _ k tail next
+    · rw [withAtom_place plain]
+      have all := (places _ _ (fun q => .read q.place k) place).append
+        (L' := [⟨.read, [bindingLoc b], false, none, some (.key key)⟩])
+        (K' := fun row now => now = s ∧ ∃ v, s.get? (Place.binding act b) = some v ∧ row = k v)
+        fun row now at_ => by
+          obtain ⟨rfl, q, stands, rfl⟩ := at_
+          refine .read (by
+            rw [readAt_straight straight]
+            exact stands.along.reads (List.mem_singleton.mpr rfl)) fun v got => ?_
+          rw [readAt_straight straight, stands.at_binding] at got
+          exact .done ⟨rfl, v, got, rfl⟩
+      exact all
 
 /-- A place read by value, whatever its subscripts hold: the row makes the
 accesses its leaf lists, and goes on with the value found there. -/

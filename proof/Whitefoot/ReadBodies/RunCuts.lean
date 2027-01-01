@@ -192,6 +192,72 @@ theorem Follows.run {sub : Subscript} {keys : List Place} {lo hi : Int} {k : Hel
         · exact .stop
       · exact .stop
 
+/-- A run taken of another run: no word is read, and the row stops where an
+endpoint is past the elements [REF-4]. -/
+theorem Follows.rerun {sub? : Option Subscript} {keys : List Place} {lo hi : Int} {k : Held → Row Q}
+    (go : lo.toNat ≤ hi.toNat → hi.toNat ≤ es.length →
+      K (k (.range (b.advance lo.toNat) ((es.drop lo.toNat).take (hi.toNat - lo.toNat)) keys)) s) :
+    Follows ok r K (withRun sub? (.range b es keys) (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k) s
+      ([] : List (SAccess Ty)) := by
+  by_cases order : hi.toNat < lo.toNat
+  · simp only [withRun, ite_eq_left order]
+    exact .stop
+  · by_cases bound : es.length < hi.toNat
+    · simp only [withRun, ite_eq_right order, ite_eq_left bound]
+      exact .stop
+    · simp only [withRun, ite_eq_right order, ite_eq_right bound]
+      exact .done (go (Nat.le_of_not_lt order) (Nat.le_of_not_lt bound))
+
+/-- A range step over the storage at a place, after its endpoints: the row reads
+the words its slots depend on, if any, as the node lists them, and both go on to
+one run [REF-4]. -/
+theorem Stands.sliced [DecidableEq Ty] (h : Stands c.tc val entry s act st p q) {k : Held → Row Q}
+    {keys : List Place} {lo hi : Int} {n hd cp : Nat} (low : lo.toNat = val i) (high : hi.toNat = val j)
+    (straight : r.redirect = []) (kept : ∀ root q, (formationStore entry s act root).get? q = s.get? q)
+    (room : descriptor s q = some (n, hd, cp)) (bound : val j ≤ n) (fits : n ≤ cp)
+    (whole : c.tc.segmented t = false)
+    (flat : (c.tc.subscript t).reads = false → ∀ a b j, (c.tc.subscript t).slot a b j = (c.tc.subscript t).slot 0 0 j)
+    (one : (resolve st p).any Loc.elems = false) :
+    Follows (Matches c val entry act) r
+      (fun row now => now = s ∧ ∃ b es, row = k (.range b es keys) ∧
+        Along c.tc val entry s act st (p.extend [.range t i j]) (.elems b es))
+      (withRun (some (c.tc.subscript t)) (.ref q keys) (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k) s
+      (if !(resolve st p).any Loc.elems && (c.tc.subscript t).reads then
+        [wordRead (resolve st p) p Layout.head, wordRead (resolve st p) p Layout.cap] else []) := by
+  have same : ∀ p : Place, p.redirectBy r.redirect = p := fun p => by rw [straight]; rfl
+  have words : wordAt s q Layout.len = some n ∧ wordAt s q Layout.head = some hd ∧ wordAt s q Layout.cap = some cp := by
+    unfold descriptor at room
+    split at room
+    · next a b c => cases room; exact ⟨a, b, c⟩
+    · cases room
+  have list : (!(resolve st p).any Loc.elems && (c.tc.subscript t).reads) = (c.tc.subscript t).reads := by
+    rw [one]; rfl
+  rw [list]
+  refine Follows.run (fun _ => ⟨?_, ?_⟩) (fun a b _ order gotHead gotCap => ?_) fun reads order => ?_
+  · unfold Matches
+    simp only [readAt, same]
+    exact h.word _
+  · unfold Matches
+    simp only [readAt, same]
+    exact h.word _
+  · simp only [readAt, same] at gotHead gotCap
+    have ha : a.toNat = hd := by
+      have := words.2.1
+      simp only [wordAt, gotHead, Option.some.injEq] at this
+      exact this
+    have hb : b.toNat = cp := by
+      have := words.2.2
+      simp only [wordAt, gotCap, Option.some.injEq] at this
+      exact this
+    rw [low, high] at order ⊢
+    exact ⟨rfl, _, _, rfl, by rw [ha, hb]; exact h.range kept room order bound fits whole⟩
+  · rw [low, high] at order ⊢
+    have slots : slotPlaces (c.tc.subscript t) q 0 0 (offsets (val i) (val j)) =
+        slotPlaces (c.tc.subscript t) q hd cp (offsets (val i) (val j)) := by
+      unfold slotPlaces
+      simp only [flat reads hd cp]
+    exact ⟨rfl, _, _, rfl, by rw [slots]; exact h.range kept room order bound fits whole⟩
+
 /-- The store holds the bytes of `key` at the places `ps`, in order. -/
 def HoldsBytes (s : Store) : List Place → Prelude.MapKey → Prop
   | [], [] => True
@@ -232,6 +298,8 @@ theorem Follows.bytes {ps : List Place} {sas : List (SAccess Ty)} {k : Prelude.M
 #print axioms Stands.range
 #print axioms Along.reads
 #print axioms Follows.run
+#print axioms Follows.rerun
+#print axioms Stands.sliced
 #print axioms Follows.bytes
 
 end Kernel.ReadBodies
