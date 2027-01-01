@@ -346,7 +346,11 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
         let captured := (known.lookup l).getD ⟨.binding r, [.deref]⟩
         let subject := match target with
           | .path k =>
-            if rest.isEmpty && k.steps.getLast?.any StepR.isPage then captured else k
+            -- A segment or slice already held on entry has its own length.
+            -- A later binding or write still needs the recorded subject.
+            let held := st.boundWrites.isEmpty && (st.refSubjects.lookup r).isNone &&
+              (k.steps.getLast?.any fun s => s matches .segment .. | .range ..)
+            if rest.isEmpty && (held || k.steps.getLast?.any StepR.isPage) then captured else k
           | .cover .. => captured.extend rest
         (target, subject)
   | _, _ => [(.path p, p)]

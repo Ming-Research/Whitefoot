@@ -1625,4 +1625,19 @@ def transferMarks : List String :=
 the first free precedes that end. -/
 #guard (transferMarks.take 2 == ["free", "end"])
 
+/- REF-4 reads the length of the slice held on entry. A binding or
+write in this node prevents using that entry length for a new target. -/
+private def entryLengthSubject (step : StepR T) : Bool :=
+  let target := at_ "a" [step]
+  let loc := Loc.path target
+  let entry : AState T := { holders := [{ name := "r", targets := [loc], capturedRange := true }] }
+  let rebound := entry.bindRef "r" [loc]
+  let written := { entry with boundWrites := [.write [loc]] }
+  lengthSubjects entry (via "r" []) == [(loc, via "r" [])] &&
+    lengthSubjects rebound (via "r" []) == [(loc, target)] &&
+    lengthSubjects written (via "r" []) == [(loc, target)]
+
+#guard entryLengthSubject (.range "Array<u64>" 1 4)
+#guard entryLengthSubject (.segment "Segments<u64>" 0)
+
 end OwnFixture
