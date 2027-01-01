@@ -113,7 +113,7 @@ def siteRowReading (src : Source) := siteRowReadingIn (siteInput src)
 name. -/
 def scopedTy (prm : RowParams) (src : Source) (f : SourceFn) (scope : List (String × String)) : String → Option MT :=
   let tys := siteBindings src f prm
-  fun x => (scope.lookup x).bind tys.lookup
+  fun x => (scope.lookup x).bind fun r => tys.lookup r
 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
