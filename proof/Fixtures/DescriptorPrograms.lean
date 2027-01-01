@@ -7,6 +7,18 @@ open DescriptorTests (store binding segs sub)
 open ChapterSettingCases (input σ)
 open DescribeProof
 
+-- A reference with no declared reads can supply a type-fixed length.
+-- The same capacity on a window says nothing about its current length.
+private def unreadLength (base : Ty) (expected : Option Term) : Bool :=
+  let st := stateAtEntry σ
+    { fn := "probe", params := [("a", .ref (.one base), true)], ctx := {},
+      contract := { params := ["a"], result := "result", requires := [], ensures := [] } }
+  let p : ActPath := ⟨.through "&a", []⟩
+  (st.bindMeasured p "len").isNone && (st.lengthAt p).map Prod.snd == expected
+
+#guard unreadLength (Ty.prelude "Array" [Ty.u64] [.lit 2]) (some (.lit 64 false 2))
+#guard unreadLength (Ty.prelude "Slots" [Ty.u64] [.lit 2]) none
+
 def pastState (base : Ty) (idx : Nat) : State σ :=
   { roots := [("owner","v")]
     nodes := [⟨"v",.ver .base,.owned base⟩,⟨"i",.val (.lit (u64V idx)),.owned Ty.u64⟩] }
