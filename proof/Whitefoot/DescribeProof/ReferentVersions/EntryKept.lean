@@ -315,6 +315,9 @@ structure BeganWith (R : Reader) (src : SourceProgram) (s : StrandId) (act : Act
   way : ∃ b last to_, R.StepWay src (fun _ _ => True) e b (fun _ => True) (SPt.of f.point) last to_
   entry : a.entry = m.store
   read : (R.reading src m prior s f).entry = m.store
+  arrives : Reader.Arrives (m :: prior) s f
+  arrival : ∀ sig, SymCode.into (R.symbolic src) e = .entry sig →
+    EntryArrival (R.setting src) sig (R.reading src m prior s f)
 
 theorem way_fn (reads : R.Reads src) {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -349,7 +352,11 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     have here : (m :: prior) <:+ history := sub.trans within
     obtain ⟨entry, places⟩ := EntryRows.first_places (execution_suffix _ m prior ex here) arrives first
     refine ⟨⟨m, prior, f, p, here, ready, first, act_, way_fn know.reads way, ⟨sig, into⟩, ⟨_, _, _, way⟩,
-      by rw [eq]; exact entry, entry⟩, fun g hg _ e he => ?_⟩
+      by rw [eq]; exact entry, entry, arrives, fun sig' other => by
+        rw [into] at other
+        cases other
+        rw [← eq]
+        exact arrival⟩, fun g hg _ e he => ?_⟩
     obtain ⟨sig', entry', _⟩ := know.reads.entry g hg
     have names := KnownReferents.known_param know.reads hg entry' (EntryRows.entry_formed accepts know.reads hg entry') e he
     rw [eq, places, EntryRows.parameter_place (FormsProof.params_own know.reads hg _ names.1).1, act_]
@@ -363,7 +370,7 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     have formed := transfers_formed R src accepts know.reads _ _ _ (goes_listed know.reads at_ goes)
     have fn := ReferencesSelect.step_fn know.reads step
     refine ⟨⟨m, prior, f, e, began.sub, began.ready, began.first, began.act_, fn.symm.trans began.fn, began.into,
-      began.way, entry2.trans (entry1.trans began.entry), began.read⟩, fun g hg name x hx => ?_⟩
+      began.way, entry2.trans (entry1.trans began.entry), began.read, began.arrives, began.arrival⟩, fun g hg name x hx => ?_⟩
     have there := entries_there accepts know.reads know.laws at_ g hg (fn.trans name)
     rw [place2, place1 _ (unplaced_entries know.laws (Extend.wellFormed_iff.1 (know.states _ _ at_)) formed there x hx)]
     exact places g hg (fn.trans name) x hx
@@ -379,14 +386,14 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
       exact ⟨(return_places know accepts back run hg0 (fn.trans name0)).1, fun g hg name =>
         (return_places know accepts back run hg name).2⟩
     exact ⟨⟨m, prior, f, e, began.sub, began.ready, began.first, began.act_, fn.symm.trans began.fn, began.into,
-      began.way, entry.trans began.entry, began.read⟩, fun g hg name x hx =>
+      began.way, entry.trans began.entry, began.read, began.arrives, began.arrival⟩, fun g hg name x hx =>
         (kept g hg (fn.trans name) x hx).trans (places g hg (fn.trans name) x hx)⟩
   | later m ms p a inputs _ ih => exact fun within => ih ((List.suffix_cons _ _).trans within)
   | settles m prior f a inputs _ _ _ settle _ _ ih =>
     intro within
     obtain ⟨⟨m', prior', f', e, began⟩, places⟩ := ih within
     exact ⟨⟨m', prior', f', e, began.sub, began.ready, began.first, began.act_, began.fn, began.into, began.way,
-      settle.1.trans began.entry, began.read⟩, fun g hg name x hx => by rw [settle.2.1]; exact places g hg name x hx⟩
+      settle.1.trans began.entry, began.read, began.arrives, began.arrival⟩, fun g hg name x hx => by rw [settle.2.1]; exact places g hg name x hx⟩
 
 /-! ## What the activation was given -/
 
