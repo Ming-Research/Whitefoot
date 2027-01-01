@@ -443,7 +443,9 @@ private theorem own_turn (inputs : CalleeRows.Inputs code ty) {m n : Machine Sou
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at old
           exact .inl old
       · have free := free_of turn fun q eq => goes ⟨q, eq⟩
-        rcases control_ran (c := code) (st := { x with steps := x.steps + 1 }) (new := fun _ => True)
+        let advanced := { x with steps := x.steps + 1 }
+        let boundary := windowBoundary code m.store store advanced f fs ctl
+        rcases control_ran (c := code) (st := windowStrand advanced fs ctl boundary) (new := fun _ => True)
           frames run ⟨_, _, _, _, ran⟩ (fun _ _ => True.intro) raw t mem with old | ⟨moved, _⟩ | ⟨born, _⟩
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at old
           exact .inl old
