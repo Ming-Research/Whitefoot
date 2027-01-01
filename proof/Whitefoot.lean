@@ -3703,6 +3703,7 @@ public import Whitefoot.ReadRecords.InstanceNamesProof
 public import Whitefoot.ReadBodies.AtomicAuthority
 public import Whitefoot.ReadBodies.AtomicWrites
 public import Whitefoot.ReadBodies.Body
+public import Whitefoot.ReadBodies.ExitWalks
 public import Whitefoot.ReadBodies.Exprs
 public import Whitefoot.ReadBodies.FinishedBody
 public import Whitefoot.ReadBodies.Growth
