@@ -157,9 +157,10 @@ def relationFinding (f : Failure) : Finding :=
 def ownershipFindings {T : Type} [DecidableEq T] (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (prog : OwnProgram T) :
     List Finding :=
   (List.range prog.length).flatMap fun i =>
-    (match prog[i]? with
+    let of : List OwnRejection := match prog[i]? with
       | some b => bodyOwnership tc pr prog i b
-      | none => []).map fun r => { what := r.payload, rules := [r.rule], spot := .node i r.node }
+      | none => []
+    of.map fun r => { what := r.payload, rules := [r.rule], spot := .node i r.node }
 
 def functionFinding {T : Type} (fn : String) : L6Fail T → Finding
   | .fn1 f => { what := "the results a return gives", rules := ["FN-1"], spot := .nodeOf fn f.node }

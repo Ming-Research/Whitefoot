@@ -83,9 +83,12 @@ def readOnce (g : Given) (p : SourceProgram) (read : Except (List ReadBodies.Unr
 
 theorem readOnce_checks (g : Given) (p : SourceProgram) :
     readOnce g p (readParallel g p) = readerChecks (reader g p.stdRoot) p := by
+  have done : readDone (readParallel g p) = complete g p := rfl
   unfold readOnce
-  rw [readingOf_read]
-  rfl
+  rw [readingOf_read, done]
+  -- Both readers are opened before they are compared. They differ as
+  -- functions of a program, and agree at this one.
+  dsimp only [readerChecks, Reader.symbolic, readerOf, reader]
 
 /-! ## What was not read -/
 
