@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.QuotientPublication
+public import Whitefoot.RowTransfers
 public import Whitefoot.SiteLaunch
 
 /-!
@@ -56,7 +56,7 @@ theorem prefix_final (ordered : SymCode.Ordered c) {pre rest : List SPt} (order 
 entered from**, with the same clause and a shorter condition. -/
 theorem carried_from (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
     {pre : List SPt} {p : SPt} {s : SiteState src} {f original : Fact} {extra : Cond}
-    (path : RowPath c derive pre p s f original extra) :
+    (path : QuotientProof.RowPath c derive pre p s f original extra) :
     H p → (∃ q, H q ∧ RecordedAt c derive q original) ∨
       ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
         f = { old with cond := more ++ old.cond } := by
@@ -65,11 +65,12 @@ theorem carried_from (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} 
     exact fun here => .inl ⟨point, here, pre, rest, raw, order, made, mem, fresh⟩
   | @link pre point d rest raw s old g original suffix extra order made mem dep found present same prior ih =>
     intro here
-    rcases entered point here d dep with inner | rfl
+    rcases entered point here d dep with inner | outer
     · rcases ih inner with own | ⟨before, older, more, look, was, eq⟩
       · exact .inl own
       · exact .inr ⟨before, older, extra ++ more, look, was, by rw [same, eq, List.append_assoc]⟩
     · have early := ordered.2.1 pre point rest order d dep
+      rw [← outer]
       exact .inr ⟨s, old, extra, (prefix_final ordered order early).symm.trans found, present, same⟩
   | keep prior unchanged ih => exact ih
 
@@ -132,8 +133,105 @@ theorem instance_traced (rules : SiteRules src) (ordered : SymCode.Ordered c)
   · exact .inl ⟨q', original, own, recorded, same⟩
   · exact .inr ⟨before, old, more, at_, was, family, rfl⟩
 
+/-! ## A member with no operation -/
+
+/-- An act that is no operation. -/
+def calm : Act (siteStateSetting src) → Bool
+  | .row .. => false
+  | _ => true
+
+/-- The transfer is over edges with no operation, and is none of a call. -/
+def calmInto : Into (siteStateSetting src) SPt → Bool
+  | .step _ acts | .header _ acts _ | .invariant _ acts _ _ => acts.all calm
+  | .join _ _ inputs => inputs.all fun x => x.2.all calm
+  | _ => false
+
+/-- Acts with no operation record no row. -/
+theorem calm_rows {acts : List (Act (siteStateSetting src))} :
+    ∀ {st : SiteState src}, acts.all calm = true → RowsFrom st (siteActs st acts) := by
+  induction acts with
+  | nil => exact fun {st} _ => .refl st
+  | cons act acts ih =>
+    intro st quiet
+    rw [List.all_cons, Bool.and_eq_true] at quiet
+    have other : ∀ name r args ty, act ≠ .row name r args ty := by
+      rintro name r args ty rfl
+      cases quiet.1
+    have same : siteAct st act = st.perform act := by
+      cases act with
+      | row name r args ty => exact absurd rfl (other name r args ty)
+      | _ => rfl
+    have first : RowsFrom st (siteAct st act) := by
+      rw [same]
+      exact RowsFrom.perform st act other
+    exact first.trans (ih quiet.2)
+
+/-- So no family is recorded over such a transfer. -/
+theorem calm_unrecorded {q : SPt} (quiet : calmInto (SymCode.into c q) = true) {f : Fact} (row : f.source = .row) :
+    ¬ RecordedAt c derive q f := by
+  rintro ⟨pre, _, raw, _, made, mem, fresh⟩
+  apply fresh
+  unfold EarlierRow
+  generalize (SymCode.into c q : Into (siteStateSetting src) SPt) = into at quiet made ⊢
+  cases into with
+  | entry sig => cases quiet
+  | continuation p before info after => cases quiet
+  | step p acts =>
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.mp
+      (show ((SoloTable.prefixTable c derive pre).lookup p).map (fun s => siteActs s acts) = some raw from made)
+    exact ⟨p, List.mem_cons_self, s, at_, f, calm_rows quiet f mem row, [], rfl⟩
+  | header p acts info =>
+    obtain ⟨t, eq, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (((SoloTable.prefixTable c derive pre).lookup p).map fun s => siteActs s acts).map
+        (fun s => header _ derive s info) = some raw from made)
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.mp eq
+    exact ⟨p, List.mem_cons_self, s, at_, f,
+      calm_rows quiet f (RowsFrom.header derive _ info f mem row) row, [], rfl⟩
+  | invariant p acts inv site =>
+    obtain ⟨t, eq, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (((SoloTable.prefixTable c derive pre).lookup p).map fun s => siteActs s acts).map
+        (fun s => State.localInvariant derive s inv site) = some raw from made)
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.mp eq
+    exact ⟨p, List.mem_cons_self, s, at_, f,
+      calm_rows quiet f (RowsFrom.localInvariant derive _ inv site f mem row) row, [], rfl⟩
+  | join j fork inputs =>
+    obtain ⟨base, atFork, rest⟩ := Option.bind_eq_some_iff.mp
+      (show (((SoloTable.prefixTable c derive pre).lookup fork).bind fun base => (inputs.mapM fun x =>
+        ((SoloTable.prefixTable c derive pre).lookup x.1).map fun s => siteActs s x.2).bind fun states =>
+          some (join _ j base states)) = some raw from made)
+    obtain ⟨states, built, is⟩ := Option.bind_eq_some_iff.mp rest
+    cases is
+    rcases joined_origin j base states mem row with ⟨_, old⟩ | ⟨i, t, _, atInput, g, present, copy⟩
+    · exact ⟨fork, List.mem_cons_self, base, atFork, f, old, [], rfl⟩
+    obtain ⟨⟨p, acts⟩, atEdge, applied⟩ := Kernel.mapM_get built atInput
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.mp
+      (show ((SoloTable.prefixTable c derive pre).lookup p).map (fun s => siteActs s acts) = some t from applied)
+    have inside := List.mem_of_getElem? atEdge
+    have still := List.all_eq_true.mp quiet (p, acts) inside
+    have source : g.source = .row := by
+      rcases copy with rfl | rfl <;> exact row
+    refine ⟨p, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨_, inside, rfl⟩), s, at_, g,
+      calm_rows still g present source, ?_⟩
+    rcases copy with same | guarded
+    · exact ⟨[], same⟩
+    · exact ⟨[{ join := j, input := i }], guarded⟩
+
+/-- **In a member with no operation of its own, each instance picked comes of a
+quotient recorded before the launch.** -/
+theorem instance_before (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
+    (quiet : ∀ q, H q → calmInto (SymCode.into c q) = true) {p : SPt} (here : H p) {s : SiteState src}
+    (look : siteAt c derive p = some s) {f : Fact} (mem : f ∈ s.facts) {clause : RangeClause} {x : String} {q : Term}
+    (family : rowFamily f = some (clause, x, q)) :
+    ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
+      rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond } := by
+  obtain ⟨original, extra, path, same⟩ := family_path c derive look (.refl s) mem family
+  rcases carried_from ordered entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
+  · exact absurd recorded (calm_unrecorded (quiet q' own) (recognized same).1)
+  · exact ⟨before, old, more, at_, was, family, rfl⟩
+
 #print axioms carried_from
 #print axioms instance_true
 #print axioms instance_traced
+#print axioms instance_before
 
 end Kernel.SiteSteps
