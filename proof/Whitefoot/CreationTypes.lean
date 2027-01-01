@@ -309,20 +309,19 @@ def ActualCreationFacts (c : C) (env : Env) (last : Machine P) (tc : TypeCells T
         ∀ H, track m H → CreationTypesAt m H → GoodHeld tc H t (.owned v)
     | _ => True
 
-theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
+private theorem listsFromHistory [DecidableEq T] (law : LawfulCells tc)
     (agree : HandleTypeAgreement tc table number valid decision)
-    {meets : (Nat → T) → Prop} {entry : Option (Body T)}
-    {constants : List (String × T × Owned)}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
-    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
-      EntryCreationTypes (Code.entryStart c) nodes ot H ∧
-        EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
-        (∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
-          FrozenTypeCases table number valid (ot i)) ∧ CreationHistory c env last track H)
+    {entry : Option (Body T)} {constants : List (String × T × Owned)}
+    {ct : String → T} {ot : Nat → T}
+    (typed : StartTyped tc entry constants (Code.entryStart (P := P) c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot initial)
+    (held : EntryHandleTypes tc (Code.entryStart c) initial ct ot entry)
+    (checked : ∀ (i : Nat) (x : StartObject), (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+      (Machine.start c : Machine P).holdsShared (.owned x.value) = false)
+    (history : CreationHistory c env last track initial)
     (rows : ActualCreationFacts c env last tc nodes prog track table number valid) :
     CreationsListHandles c env last := by
-  obtain ⟨_, _, _, typed, _, types, held, checked, history⟩ := source
-  refine ⟨?_, HandleOrigin.chosen_lists law agree formed.formed typed types held checked⟩
+  refine ⟨?_, HandleOrigin.chosen_lists law agree (Code.entryStart_formed c) typed types held checked⟩
   intro m st f fs u es k walk v dest next taken mem mode pending stack result
   have facts := rows m st f fs u es _ taken mem mode pending stack result
   obtain ⟨t, _, rfl, fit, frozen, passed⟩ := facts
@@ -340,5 +339,37 @@ theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
     intro o l get shared
     obtain ⟨a, ty, handle⟩ := HandleOrigin.fit_path fit (by intro p h; cases h) get
     exact ⟨a, ty, kinds.shared objects good get ty handle shared⟩
+
+theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
+    (agree : HandleTypeAgreement tc table number valid decision)
+    {meets : (Nat → T) → Prop} {entry : Option (Body T)}
+    {constants : List (String × T × Owned)}
+    (_formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
+      EntryCreationTypes (Code.entryStart c) nodes ot H ∧
+        EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
+        (∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+          FrozenTypeCases table number valid (ot i)) ∧ CreationHistory c env last track H)
+    (rows : ActualCreationFacts c env last tc nodes prog track table number valid) :
+    CreationsListHandles c env last := by
+  obtain ⟨_, _, _, typed, _, types, held, checked, history⟩ := source
+  exact listsFromHistory law agree typed types held
+    (fun i x get kind => HandleOrigin.entry_frozen agree (checked i x get kind) (typed.objects i x get).1)
+    history rows
+
+/-- Start the actual trail with the object declarations used to type the
+caller. Later creations still need the checked type at their own site. -/
+theorem Realized.creationLists [DecidableEq T] (R : Realized C P T) (last : Machine P)
+    (law : LawfulCells R.tc) (agree : HandleTypeAgreement R.tc table number valid decision)
+    {entry : Option (Body T)} {constants : List (String × T × Owned)}
+    {ct : String → T} {ot : Nat → T}
+    (typed : StartTyped R.tc entry constants (Code.entryStart (P := P) R.code) ct ot)
+    (types : EntryCreationTypes (Code.entryStart R.code) R.nodeOf ot initial)
+    (held : EntryHandleTypes R.tc (Code.entryStart R.code) initial ct ot entry)
+    (safe : HandleOrigin.FrozenContents (Code.entryStart R.code))
+    (rows : ActualCreationFacts R.code R.env last R.tc R.nodeOf R.prog (Trail R.run) table number valid) :
+    CreationsListHandles R.code R.env last :=
+  listsFromHistory law agree typed (EntryCreationTypes.canonical types.read) (held.canonical types)
+    (fun _ _ get kind => safe.excludes get kind) (CreationHistory.of_run R last) rows
 
 end Kernel
