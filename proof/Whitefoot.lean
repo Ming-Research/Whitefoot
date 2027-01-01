@@ -314,6 +314,7 @@ public import Whitefoot.StateProof.Header.KeptPlaces
 public import Whitefoot.StateProof.Header.ReturnedPlaces
 public import Whitefoot.StateProof.Header.WindowPlaces
 public import Whitefoot.StateProof.Header.WrittenPlaces
+public import Whitefoot.StateProof.Lands
 public import Whitefoot.StateProof.CallWrites.Places
 public import Whitefoot.StateProof.CallWrites.Fold
 public import Whitefoot.StateProof.CallWrites.Roots
@@ -2516,6 +2517,8 @@ public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
 public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 public import Whitefoot.DescribeProof.HeldReferences.NumberPart
 public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
+public import Whitefoot.DescribeProof.HeldReferences.OrdinaryPaths
+public import Whitefoot.DescribeProof.HeldReferences.CapturedPaths
 public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
 public import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
 public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
@@ -2556,6 +2559,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.Argument
 public import Whitefoot.DescribeProof.SavedPlaces.Captures
 public import Whitefoot.DescribeProof.SavedPlaces.Part
 public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.SavedPlaces.CaptureType
 public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 public import Whitefoot.DescribeProof.SavedPlaces.Direct
 public import Whitefoot.DescribeProof.SavedPlaces.Ranges
@@ -3468,6 +3472,8 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeStore
 public import Whitefoot.DescribeProof.Expressions.ExchangeMark
 public import Whitefoot.DescribeProof.Expressions.ExchangeFinish
+public import Whitefoot.DescribeProof.Expressions.ExchangeTransfer
+public import Whitefoot.DescribeProof.Expressions.ExchangeEntryPart
 public import Whitefoot.DescribeProof.Expressions.ExchangeStops
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
