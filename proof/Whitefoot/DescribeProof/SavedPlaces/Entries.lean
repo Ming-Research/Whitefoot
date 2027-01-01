@@ -32,10 +32,7 @@ def SelectedNames (S : State σ) (v : SValuation) (a : ArrivalAt σ)
     let cs := [contentValue memo ev, ownedOf (rootContent S a t.root)]
     (∀ q, LandsFrom t.projection (v.place t.root) parent p q →
       ∀ u, some u ∈ cs → ∃ s, u.at? (q ++ [Layout.slots]) = some (.keyed s)) →
-    ∃ d ∈ S.locationsOf t name, d.root = t.root ∧ ∃ q T bt,
-      RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ (v.place t.root) parent p = some q ∧
-      S.tyOf ev = some bt ∧ TagsAgree cs q ∧
-      ∀ c ∈ cs, ∃ u, c = some u ∧ NamedMap σ d t.projection.isSome u bt T el q
+    NamesSelection S t name (v.place t.root) parent (S.tyOf ev) p el cs
 
 theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len map set : String} {ty : σ.Ty} {e : Term}
