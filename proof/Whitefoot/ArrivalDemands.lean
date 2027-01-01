@@ -522,7 +522,8 @@ def WaitTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) 
 
 /-- A turn that preserves the named binding, classified from its execution. -/
 def BindingTurn (run : SeqRun C P T) (name : String) (m : Machine P) (f : Frame P) (u : Machine P) : Prop :=
-  RowTurn run.code run.env m u f.readAct name ∨ WaitTurn run name m f u
+  RowTurn run.code run.env m u f.readAct name ∨ HostTurn run.code run.env m u f.readAct name ∨
+    WaitTurn run name m f u
 
 def waitLinks (run : SeqRun C P T) (name : String) : Links P := fun m f u g i =>
   links run.toRealized m f u g i ∧ BindingTurn run name m f u
@@ -532,9 +533,11 @@ theorem waitRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) 
   apply rangeCompatible
   intro m f u g i edge
   obtain ⟨link, turn⟩ := edge
-  rcases turn with row | turn
+  rcases turn with row | host | turn
   · rw [links_activation link]
     exact row.binding.symm
+  · rw [links_activation link]
+    exact host.binding.symm
   rcases turn with other | ⟨s, y, look, empty, step, mode⟩
   · exact otherBinding (run := run) (i := i) ⟨link, other⟩ name
   rw [links_activation link]
@@ -769,8 +772,8 @@ theorem callerJoinTurn {run : SeqRun C P T} {m u : Machine P} {f k owner : Frame
   rw [stack, List.map_cons, List.nodup_cons] at nd
   have apart : k.act ≠ owner.act := fun eq => nd.1 (List.mem_map.mpr ⟨owner, caller, eq.symm⟩)
   have present : owner ∈ y.frames := by rw [stack]; exact List.mem_cons_of_mem _ caller
-  exact .inr (.inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
-    present, act, fun eq => (apart eq).elim⟩⟩)
+  exact .inr (.inr (.inr ⟨s, y, look, empty, step, .inr ⟨reach, ids, p, k, rest, owner, mode, stack,
+    present, act, fun eq => (apart eq).elim⟩⟩))
 
 #print axioms waitLandings
 #print axioms callerJoinTurn

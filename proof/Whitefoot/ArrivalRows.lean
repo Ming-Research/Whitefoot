@@ -24,7 +24,8 @@ def controlAway (m : Machine P) (st : Strand P) (k : Frame P) (a : ActId) (x : S
   | .ret .. => st.redirect = [] ∧ a ≠ k.act ∧ ∀ q ∈ k.dests, q.root ≠ .binding a x
   | .create _ _ _ d _ | .share _ d _ | .close d _ _ | .input d _ =>
     st.redirect = [] ∧ d.root ≠ .binding a x
-  | .host _ _ _ d writes _ => st.redirect = [] ∧ ∀ q ∈ d :: writes, q.root ≠ .binding a x
+  | .host _ _ true .. => True
+  | .host _ _ false d writes _ => st.redirect = [] ∧ ∀ q ∈ d :: writes, q.root ≠ .binding a x
   | .overlap .. => False
 
 private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k : Frame P}
@@ -61,7 +62,15 @@ private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k 
   | share => exact share_ctl_same step away.1 (.other away.2)
   | close => exact close_ctl_same step away.1 (.other away.2)
   | input => exact input_ctl_same step away.1 (.other away.2)
-  | host => exact host_ctl_same step away.1 (fun q h => .other (away.2 q h))
+  | host fn args waits dest writes n =>
+    cases waits with
+    | false => exact host_ctl_same step away.1 (fun q h => .other (away.2 q h))
+    | true =>
+      simp only [applyControl, ↓reduceIte] at step
+      split at step
+      · cases step
+      · cases step
+        exact .of_eq (by simp only [ControlSame.setStrand_store, Machine.emit_store, ControlSame.setCounts_store])
   | endExecution =>
     simp only [applyControl] at step
     split at step
@@ -123,11 +132,50 @@ theorem RowTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : S
       ReplaySteps.rowNextOfWith step look empty mode stack row
     have before := execRow_same _ _ row (.binding a x) reads
     let next := { st with steps := st.steps + 1, windows }
-    have safe : controlAway m next k a x ctl := by cases ctl <;> exact away
+    have safe : controlAway m next k a x ctl := by
+      cases ctl with
+      | host _ _ waits => cases waits <;> exact away
+      | _ => exact away
     have after := controlBinding (st := next) (stamp := stamp) (store := store) (evs := evs) safe taken
     rw [ReplaySteps.stamped_store] at after
     exact before.trans after
 
 #print axioms RowTurn.binding
+
+/-- A waiting call writes the supplied prefix on production and the
+result on resumption. In both cases use the redirected addresses. -/
+def HostTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Prop :=
+  ∃ s st k dest writes next, m.strand? s = some st ∧
+    ((st.mode = .host k dest writes next none ∧ stepAt c env m (.host s) = some u ∧
+      ∀ pv ∈ (writes.map st.reached).zip (env.inputs.hostWrites st.origin k),
+        pv.1.root ≠ .binding a x) ∨
+     (∃ v, st.mode = .host k dest writes next (some v) ∧ st.pending = [] ∧
+       stepBy c env m s = some u ∧ (st.reached dest).root ≠ .binding a x))
+
+theorem HostTurn.binding {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
+    (turn : HostTurn c env m u a x) : u.store.root? (.binding a x) = m.store.root? (.binding a x) := by
+  obtain ⟨s, st, k, dest, writes, next, look, kind⟩ := turn
+  rcases kind with ⟨mode, step, away⟩ | ⟨v, mode, empty, step, away⟩
+  · obtain ⟨st', k', dest', writes', next', n, _, hit, _, host, produced, rfl⟩ :=
+      Strands.stepAt_host step
+    have eq := Option.some.inj (look.symm.trans hit)
+    subst st'
+    rw [mode] at host
+    cases host
+    obtain ⟨w, pairs, rfl⟩ := HostCalls.produce_step produced
+    have kept := writePairs_same (r := .binding a x) _ _ _ pairs (fun pv mem => .other (away pv mem))
+    rw [Machine.emit_store] at kept
+    exact kept
+  · obtain ⟨w, e, taken⟩ := stepBy_next step
+    rw [ReplaySteps.commitOf step taken]
+    obtain ⟨live, ⟨y, hit, running⟩, more⟩ := stepStrand_next_shape taken
+    have eq := Option.some.inj (look.symm.trans hit)
+    subst y
+    obtain ⟨_, out, _, write, rfl⟩ := HostCalls.resume_step live look running more empty mode taken
+    have kept := lifecycleWrite_same (r := .binding a x) write (.other away)
+    rw [Machine.emit_store] at kept
+    exact kept
+
+#print axioms HostTurn.binding
 
 end Kernel.ArrivalValues.Histories
