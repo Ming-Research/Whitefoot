@@ -1080,10 +1080,12 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
 #guard directSelection incomingEntries true == some true
 #guard callVerdicts incomingEntries == some []
 
+section
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- Execute the self transfer in a frame with incoming references.
 Compare its accesses with the generated ownership node at the same point. -/
 private def incomingAccesses : Except String Unit := do
-  letI : DecidableEq Ty := Ty.decEq
   let b := builtOf given incomingEntries
   let some data := readCalls b (outerOf b) [] | throw "missing calls"
   let some f := b.callables.find? (·.inst.fn.name == "walk") | throw "missing walk"
@@ -1123,6 +1125,8 @@ private def incomingAccesses : Except String Unit := do
 #eval Kernel.Modules.Fixtures.Forms.demand <| match incomingAccesses with
   | .ok _ => []
   | .error why => [why]
+
+end
 
 end Kernel.ReadProgram.Fixtures
 
