@@ -104,6 +104,7 @@ theorem continuation_contribution {R : Reader} {w : Witness R} {permits : HostPe
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
     (node : OwnWriteApart.NodeRow R w src made g i j body fn view n o)
+    (away : (R.code src).siteAt g.point = none)
     (at_ : ArgumentsAt R src made earlier s g q before info after initial inputs a1 args)
     {ref path kind ver} (cut : after = first ++ .through ref path kind ver :: rest)
     (atCut : state = (callContinuation (R.setting src) (initial.applyAll before) info).applyAll first)
@@ -115,7 +116,8 @@ theorem continuation_contribution {R : Reader} {w : Witness R} {permits : HostPe
       ∃ pair ∈ state.targetSteps t path, p.isAt pair.1 pair.2 = true := by
   subst state
   have transfer := continuation_transfer at_
-  obtain ⟨_, _, _, _, listed⟩ := h.writes _ _ _ transfer g.point rfl i j node.node
+  obtain ⟨k, same, _, _, _, _, _, listed⟩ := h.writes _ _ _ transfer g.point rfl i j node.node
+  obtain rfl : k = j := same (by rw [away]; rfl)
   unfold writtenPaths at listed
   rw [node.view, cut] at listed
   have one := listed_at_cut first listed
@@ -237,16 +239,14 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits}
   {o : OverlapAt R.BodyTy} {S : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {v : SValuation} {ref ver : String} {t : RefTarget} {d : FormalReads} {ty : (R.setting src).Ty}
 
-/-- Even at an argument cut with no physical writes, the listed
-transfer identifies a body node. Its row resolves every declaration. -/
-theorem node_declarations (h : DescribePremises w permits src env start received)
-    (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
-    {acts : List (Act (R.setting src))}
-    (transfer : (SPt.of f.point, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
+/-- At a node of a body the row resolves every declaration, even at an
+argument cut with no physical writes. -/
+theorem node_declarations (h : DescribePremises w permits src env start received) {b : Body R.BodyTy}
+    {here : Node R.BodyTy} (hb : (R.bodies src)[i]? = some b) (atNode : b.nodes[j]? = some here)
+    (seen : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, view, n, o)) :
     DeclaredAt fn.boundary o := by
   letI := R.bodyTypes src
-  obtain ⟨b, _, hb, atNode, _⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
-  obtain ⟨found, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
+  obtain ⟨found, _, rfl, rfl⟩ := ViewsProof.viewAt_some seen
   have rows := (ViewsProof.clauses h.ownership.views.agree.program).rows
   have all := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at rows hb found)).1
   have same := List.all_eq_true.mp all j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp atNode).1)
@@ -267,14 +267,16 @@ theorem edge_authority_at (h : DescribePremises w permits src env start received
   letI := R.bodyTypes src
   obtain ⟨initial, _, pre, post, _, transfer, rfl, _, _⟩ := edge
   rw [List.append_assoc, List.cons_append, List.nil_append] at transfer
-  obtain ⟨_, _, _, _, listed⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
+  obtain ⟨k, _, ⟨qt, stands, atPoint⟩, b, _, hb, atNode, listed⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
+  have seen := ViewsProof.viewAt_within node.view k
+  have bound := (ViewsProof.node_at h.ownership.views.agree hb atNode seen).bound
   unfold writtenPaths at listed
-  rw [node.view] at listed
+  rw [seen] at listed
   have one := listed_at_cut pre listed
   rw [Act.writeListed, Bool.and_eq_true] at one
-  obtain ⟨_, _, regions⟩ := h.regions _ initial pre _ transfer f.point rfl i j node.node body fn view n o
-    node.code node.view t.root ver d ty mem formal typed (h.ends _ initial pre _ transfer t.root d formal)
-  exact edge_authority node.eff2 node.bound regions one.2 only formal (node_declarations h node transfer)
+  obtain ⟨_, _, regions⟩ := h.regions _ initial pre _ transfer qt stands i k atPoint body fn view _ _
+    node.code seen t.root ver d ty mem formal typed (h.ends _ initial pre _ transfer t.root d formal)
+  exact edge_authority node.eff2 bound regions one.2 only formal (node_declarations h hb atNode seen)
 
 theorem call_authority_at (h : DescribePremises w permits src env start received)
     (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
@@ -297,12 +299,15 @@ theorem call_authority_at (h : DescribePremises w permits src env start received
     dsimp only
     rw [found]
     rfl
-  have listed := h.callWrites _ _ _ call f.point rfl i j node.node
+  obtain ⟨k, _, ⟨qt, stands, atPoint⟩, ⟨b, _, hb, atNode⟩, listed⟩ :=
+    h.callWrites _ _ _ call f.point rfl i j node.node
+  have seen := ViewsProof.viewAt_within node.view k
+  have bound := (ViewsProof.node_at h.ownership.views.agree hb atNode seen).bound
   unfold contributedPaths at listed
-  rw [node.view] at listed
-  obtain ⟨_, _, regions⟩ := h.regions _ S before [] transfer f.point rfl i j node.node body fn view n o
-    node.code node.view t.root ver d ty mem formal typed (h.ends _ S before [] transfer t.root d formal)
-  exact call_authority node.eff2 node.bound regions listed actual only formal (node_declarations h node transfer)
+  rw [seen] at listed
+  obtain ⟨_, _, regions⟩ := h.regions _ S before [] transfer qt stands i k atPoint body fn view _ _
+    node.code seen t.root ver d ty mem formal typed (h.ends _ S before [] transfer t.root d formal)
+  exact call_authority node.eff2 bound regions listed actual only formal (node_declarations h hb atNode seen)
 
 end AtTransfer
 

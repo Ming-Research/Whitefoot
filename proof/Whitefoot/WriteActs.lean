@@ -25,6 +25,10 @@ A call's row writes through references too, and no act of the caller says so:
 the continuation takes the callee's entries with the arguments in place of the
 parameters (`callWrites`). Chapter 9 substitutes them at the call's node.
 `CallWritesListed` says that each entry the continuation takes has its path there.
+
+The point that launches an overlap site and the first point of the site's first
+member are one point of the symbolic code, and two nodes of the body. The member
+makes the write, so there the two statements speak of its node (`ListedAt`).
 -/
 
 @[expose] public section
@@ -155,8 +159,16 @@ def writtenPaths {T K : Type} (prog : Prog T K) (states : String → Nat → Ove
   | some (_, b, n, _) => b.written n
   | none => []
 
+/-- What holds of the writes at each node a point `p` of the symbolic code stands at:
+at the node itself, or where the row there launches an overlap site (`launches`), which
+writes nothing, at a node of the same body that `p` stands at too [PAR-1]. -/
+def ListedAt (launches : SourcePt → Bool) (nodeOf : SourcePt → Option (Nat × Nat)) (p : SPt)
+    (listed : Nat → Nat → Prop) : Prop :=
+  ∀ pt : SourcePt, SPt.of pt = p → ∀ fn j, nodeOf pt = some (fn, j) →
+    ∃ k, (launches pt = false → k = j) ∧ (∃ qt : SourcePt, SPt.of qt = p ∧ nodeOf qt = some (fn, k)) ∧ listed fn k
+
 /-- The two views list what the acts of the symbolic code write through a
-reference: for each edge, at the node its source stands at (`nodeOf`), by
+reference: for each edge, at the node its source stands at (`ListedAt`), by
 `Act.writeListed` in the state before the act. An activation of an overlap
 member stands at the points of its function too, so this is of every point that
 `SPt.of` takes to the edge's source.
@@ -167,9 +179,9 @@ the views is a statement about a run, and no part of this one.
 #2170 gives it, which reads the two bodies and the symbolic code from one
 source. -/
 def WriteActsListed {σ : StateSetting} {Ty : Type}
-    (transfers : List (SPt × Option (State σ) × List (Act σ))) (nodeOf : SourcePt → Option (Nat × Nat))
-    (bodies : OwnProgram Ty) (written : Nat → Nat → List CodePath) : Prop :=
-  ∀ p st acts, (p, some st, acts) ∈ transfers → ∀ pt : SourcePt, SPt.of pt = p → ∀ fn j, nodeOf pt = some (fn, j) →
+    (transfers : List (SPt × Option (State σ) × List (Act σ))) (launches : SourcePt → Bool)
+    (nodeOf : SourcePt → Option (Nat × Nat)) (bodies : OwnProgram Ty) (written : Nat → Nat → List CodePath) : Prop :=
+  ∀ p st acts, (p, some st, acts) ∈ transfers → ListedAt launches nodeOf p fun fn j =>
     ∃ b node, bodies[fn]? = some b ∧ b.nodes[j]? = some node ∧ writesListed node.evs (written fn j) st acts = true
 
 /-! ## What a call writes -/
@@ -227,14 +239,15 @@ def contributedPaths {T K : Type} (prog : Prog T K) (states : String → Nat →
 
 /-- Chapter 9 lists what a call of the symbolic code writes through the
 references it is passed: for each call, at the node its point stands at
-(`nodeOf`), by `CallInfo.writesListed` in the state the call is made in.
+(`ListedAt`), by `CallInfo.writesListed` in the state the call is made in.
 Positions are compared by kind, as in `WriteActsListed`.
 
 #2170 gives it, which reads the row of a callee and the arguments of a call
 for the two from one source. -/
-def CallWritesListed {σ : StateSetting} (calls : List (SPt × Option (State σ) × CallInfo σ))
-    (nodeOf : SourcePt → Option (Nat × Nat)) (contributed : Nat → Nat → List CodePath) : Prop :=
-  ∀ p st info, (p, some st, info) ∈ calls → ∀ pt : SourcePt, SPt.of pt = p → ∀ fn j, nodeOf pt = some (fn, j) →
-    info.writesListed st (contributed fn j) = true
+def CallWritesListed {σ : StateSetting} {Ty : Type} (calls : List (SPt × Option (State σ) × CallInfo σ))
+    (launches : SourcePt → Bool) (nodeOf : SourcePt → Option (Nat × Nat)) (bodies : OwnProgram Ty)
+    (contributed : Nat → Nat → List CodePath) : Prop :=
+  ∀ p st info, (p, some st, info) ∈ calls → ListedAt launches nodeOf p fun fn j =>
+    (∃ b node, bodies[fn]? = some b ∧ b.nodes[j]? = some node) ∧ info.writesListed st (contributed fn j) = true
 
 end Kernel

@@ -96,10 +96,11 @@ theorem taken : Reaches [left, word] (s.below [0]) "d" ∧ EveryReaches [left, w
 where chapter 9 has the paths of the second case. The listing takes the state
 and the paths, and says nothing of the place an activation passes. -/
 theorem listed : CallWritesListed [(SPt.of WriteActs.AtNode.point, some WriteActs.AtNode.caller, WriteActs.AtNode.info)]
-    (fun _ => some (0, 1)) (fun _ _ => [⟨.refParam "p", [.field "left"]⟩, word]) := by
-  intro p st call mem _ _ fn j node
+    (fun _ => false) (fun _ => some (0, 1)) WriteActs.AtNode.bodies
+    (fun _ _ => [⟨.refParam "p", [.field "left"]⟩, word]) := by
+  intro p st call mem pt at_ fn j node
   cases List.mem_singleton.mp mem
   cases node
-  rfl
+  exact ⟨1, fun _ => rfl, ⟨pt, at_, rfl⟩, ⟨_, _, rfl, rfl⟩, rfl⟩
 
 end HostTargetRoots

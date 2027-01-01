@@ -104,12 +104,14 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
     ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
-  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
+  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src))
+    (fun pt => ((R.code src).siteAt pt).isSome) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
   tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
   tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
     (R.functions src) (R.nodeStates src) w.views
-  callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
+  callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src))
+    (fun pt => ((R.code src).siteAt pt).isSome) w.nodeOf.node (R.bodies src)
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node

@@ -315,10 +315,9 @@ they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `own` says it of the entries of one parameter that EFF-5
 compares (`OwnEntriesApartHoldsAt`; #1967, as `apart` and `ranges`). `writes` says that
 chapters 7 and 9 list each write the acts make through a reference (`WriteActsListed`;
-#2170), without which the row's entry for the write says nothing of the act. No proof
-takes it yet: #814 needs it for `ParametersReach.reached`. `callWrites` says that chapter 9
-lists the writes a call makes through a reference (`CallWritesListed`, #2170),
-which #814 needs for `ParametersReach.called`.
+#2170), without which the row's entry for the write says nothing of the act. `callWrites`
+says that chapter 9 lists the writes a call makes through a reference (`CallWritesListed`,
+#2170). Where an overlap site is launched both speak of the member's node (`ListedAt`).
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
@@ -428,12 +427,14 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   own : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
-  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
+  writes : WriteActsListed ((R.symbolic src).transfers (R.derives src))
+    (fun pt => ((R.code src).siteAt pt).isSome) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
   tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
   tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
     (R.functions src) (R.nodeStates src) w.views
-  callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
+  callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src))
+    (fun pt => ((R.code src).siteAt pt).isSome) w.nodeOf.node (R.bodies src)
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node

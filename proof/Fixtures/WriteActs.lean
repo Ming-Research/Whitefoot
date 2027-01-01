@@ -216,19 +216,23 @@ def info : CallInfo setting :=
   { callee := "mark", refs := [("slot", "&p")], values := [], result := "r", resultTy := RelProbe.u64,
     site := "call", contract := { params := ["slot"], result := "r", requires := [], ensures := [] } }
 
+/-- A body of two nodes, the second of which the call stands at. -/
+def bodies : OwnProgram Nat := [{ nodes := [{}, {}] }]
+
 def ListedAt (where_ : Nat) : Prop :=
-  CallWritesListed [(SPt.of point, some caller, info)] (fun _ => some (0, 1))
+  CallWritesListed [(SPt.of point, some caller, info)] (fun _ => false) (fun _ => some (0, 1)) bodies
     (fun _ j => if j == where_ then [path "p" "left"] else [])
 
 theorem here : ListedAt 1 := by
-  intro p st call mem _ _ fn j node
+  intro p st call mem pt at_ fn j node
   cases List.mem_singleton.mp mem
   cases node
-  rfl
+  exact ⟨1, fun _ => rfl, ⟨pt, at_, rfl⟩, ⟨_, _, rfl, rfl⟩, rfl⟩
 
 theorem elsewhere : ¬ ListedAt 2 := by
   intro listed
-  have ok := listed _ _ _ (List.mem_singleton_self _) point rfl 0 1 rfl
+  obtain ⟨k, same, _, _, ok⟩ := listed _ _ _ (List.mem_singleton_self _) point rfl 0 1 rfl
+  obtain rfl : k = 1 := same rfl
   change false = true at ok
   cases ok
 

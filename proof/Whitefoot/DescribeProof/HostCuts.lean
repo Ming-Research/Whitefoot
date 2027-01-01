@@ -176,9 +176,11 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     rw [key, boundaryOf, (ViewsProof.viewAt_some node.view).1]
     rfl
   have listed := continuation_listed at_.into at_.state
-  have all := h.callWrites _ _ _ listed g.point rfl i j node.node
+  obtain ⟨k, _, _, ⟨_, _, hb, atNode⟩, all⟩ := h.callWrites _ _ _ listed g.point rfl i j node.node
+  have seen := ViewsProof.viewAt_within node.view k
+  have bound := (ViewsProof.node_at h.ownership.views.agree hb atNode seen).bound
   unfold contributedPaths at all
-  rw [node.view] at all
+  rw [seen] at all
   obtain ⟨ref, region⟩ := x
   have per := List.all_eq_true.mp all (ref, region) write
   have each := List.all_eq_true.mp per t target
@@ -206,7 +208,7 @@ theorem host_writer (h : DescribePremises w permits src env start received)
   obtain ⟨contributes, writes⟩ := List.mem_filter.mp hy
   have root : y.path.root = .refParam d.parameter := beq_iff_eq.mp (Bool.and_eq_true_iff.mp aligned).1
   obtain ⟨a, ha, category, cuts⟩ :=
-    ViewsProof.exhibited_cut (self := fn.boundary) node.bound contributes root
+    ViewsProof.exhibited_cut (self := fn.boundary) bound contributes root
   obtain ⟨e, he, stated, len, path⟩ := ViewsProof.entry_states node.eff2 ha
   have param : e.root = d.parameter := SRoot.refParam.inj
     ((congrArg CodePath.root (path.symm.trans (cuts e.steps.length len).2)).trans root)
@@ -220,17 +222,17 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     unfold CodePath.isAt at matched
     obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp matched
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
-    have prefixPath : e.steps <+: b.rowSteps n y := List.prefix_iff_eq_take.mpr
+    have prefixPath : e.steps <+: b.rowSteps (w.views.node i k) y := List.prefix_iff_eq_take.mpr
       (congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2))
     have prefixStatic : staticSteps e.steps <+: staticSteps y.path.steps := by
-      rw [← ViewsProof.row_static b n y]
+      rw [← ViewsProof.row_static b (w.views.node i k) y]
       exact ViewsProof.takeWhile_prefix RStep.isStatic prefixPath
     exact ⟨r, hr, e.steps, written, prefixStatic.trans
       ((static_zip (steps := y.path.steps) (known := known ++ steps) pairs bound.1).trans pre)⟩
   intro force f hf fname callerBody row
-  obtain ⟨k, l, other, _, _, overlap, entry, _, view, same⟩ := row
-  have entryKey := (h.callees.functions (entryOf f) k l entry).source f hf (Formed.entry_point f).1
-  have eq : w.views.name k = w.views.name i :=
+  obtain ⟨m, l, other, _, _, overlap, entry, _, view, same⟩ := row
+  have entryKey := (h.callees.functions (entryOf f) m l entry).source f hf (Formed.entry_point f).1
+  have eq : w.views.name m = w.views.name i :=
     entryKey.symm.trans (fname.symm.trans (name.trans key))
   have lookup := (ViewsProof.viewAt_some view).1
   rw [eq] at lookup
@@ -240,9 +242,9 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     (known := if whole then known ++ steps else known) (whole := whole)
     (first force) (Bool.and_eq_true_iff.mp aligned).2
   have empty : staticSteps e.steps = [] := by
-    have prefixEq : e.steps = (b.rowSteps n y).take e.steps.length :=
+    have prefixEq : e.steps = (b.rowSteps (w.views.node i k) y).take e.steps.length :=
       congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2)
-    exact (congrArg staticSteps prefixEq).trans (static_prefix_nil ((ViewsProof.row_static b n y).trans anchor) _)
+    exact (congrArg staticSteps prefixEq).trans (static_prefix_nil ((ViewsProof.row_static b (w.views.node i k) y).trans anchor) _)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
   obtain ⟨c, hc, matches_⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp one).1

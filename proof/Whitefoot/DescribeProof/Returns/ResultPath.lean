@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Returns.Turns
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.CallProof.RowComposes
 public import Whitefoot.DescribeProof.Returns.Contribution
+public import Whitefoot.RowReasons.Sites
 
 /-!
 # The caller's own path for a saved result
@@ -99,6 +100,25 @@ theorem result_path {C P T K : Type} [Code C P] [PointReading P]
   have named := singleton_destination written (single_result single control)
   exact ⟨named, CallProof.result_cuts (r := r) accepts realizes.1 paths targets run site hf hb row member written named⟩
 
+/-- A row that gives one result launches no overlap site. -/
+private theorem call_away {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {dest : Place}
+    (row : CallRow R src prior s act made earlier g strand store events ctl)
+    (single : SingleDestination dest ctl) : (R.code src).siteAt g.point = none := by
+  cases site : (R.code src).siteAt g.point with
+  | none => rfl
+  | some z =>
+    have ran := row.row
+    have begins : (Code.rowAt (R.code src) g.point g.act : Row SourcePt) =
+        siteRow (R.code src).base.params (R.code src).base.source z g.point g.act := by
+      show (R.code src).rowAt g.point g.act = _
+      simp only [SiteCode.rowAt, site]
+    rw [begins] at ran
+    rcases own_execRow_finishes _ (RowReasons.siteRow_controls site g.act) ran with ⟨_, _, _, eq⟩ | ⟨_, eq, _⟩ <;>
+      · rw [eq] at single
+        exact False.elim single
+
 set_option maxHeartbeats 800000 in
 /-- Keep one and the same path for the parameter, the saved place
 and every anchored cut. The caller is strictly before the newest turn. -/
@@ -131,7 +151,7 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
         ∃ z ∈ (w.realization src).placesAt made g (w.views.name i) n (p.upTo k), z.covers dest = true := by
   letI := R.bodyTypes src
   have past := soFar_before so row.before
-  obtain ⟨p, written, root, pair⟩ := continuation_contribution h node at_ cut atCut only formal
+  obtain ⟨p, written, root, pair⟩ := continuation_contribution h node (call_away row single) at_ cut atCut only formal
   refine ⟨p, written, root, pair, ?_⟩
   have newest : turn m prior prior.length = m := turn_eq (List.suffix_refl _)
   have ordered : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder

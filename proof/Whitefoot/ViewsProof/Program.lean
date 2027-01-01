@@ -103,6 +103,21 @@ theorem evsAll_and {ok ok' : Nat → Body T → Ctx T → AState T → Ev T → 
 variable [TypeSys T] [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- Every node of a body is seen in the same function's view. -/
+theorem viewAt_within {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T}
+    (h : viewAt prog states vm fn j = some (f, v, n, o)) (k : Nat) :
+    viewAt prog states vm fn k = some (f, v, vm.node fn k, states (vm.name fn) (vm.node fn k)) := by
+  unfold viewAt at h ⊢
+  cases hf : prog.fn? (vm.name fn) with
+  | none => rw [hf] at h; cases h
+  | some g =>
+    rw [hf] at h
+    simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨w, hw, rfl, rfl, _⟩ := h
+    rw [Option.bind_some, hw]
+    rfl
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem viewAt_some {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T}
     (h : viewAt prog states vm fn j = some (f, v, n, o)) :
     prog.fn? (vm.name fn) = some f ∧ f.body = some v ∧ n = vm.node fn j ∧
