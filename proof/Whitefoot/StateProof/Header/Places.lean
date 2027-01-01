@@ -91,7 +91,7 @@ theorem wildParts_steps : ∀ (path : SPath) (projected : Bool) (o : Option Owne
     exact .payload hf (wildParts_steps rest false _ el y hy)
   | .index s :: rest, projected, o, ty, x, h => by
     rw [wildParts] at h
-    cases he : σ.element ty with
+    cases he : σ.wildElement ty with
     | none =>
       rw [he] at h
       cases h
@@ -112,7 +112,7 @@ names its parts. -/
 theorem partsFrom_slots {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {x : String}
     (hw : c.word = none) (hl : c.path.getLast? = some (.index x)) :
     c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun y =>
-      (σ.element y.2).map fun _ => y.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) y.2 := by
+      (σ.wildElement y.2).map fun _ => y.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) y.2 := by
   unfold ChangedPlace.partsFrom
   rw [hw, hl]
 
@@ -1092,7 +1092,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
         rw [e1] at hx
         rw [slotAt_eq, List.append_assoc] at hp
         refine ⟨(slotsBelow σ projected ty ++ k :: x.1, x.2), ?_, hp⟩
-        rw [wildParts, hel]
+        rw [wildParts, StateSetting.wild_of_element hel]
         have h1 : w.bind (·.at? (slotsBelow σ projected ty)) = some slots := h1
         rw [h1]
         exact List.mem_flatMap.2 ⟨k, hmem, List.mem_map.2 ⟨x, hx, rfl⟩⟩
@@ -1152,7 +1152,7 @@ theorem contents_covered (laws : StateLaws σ) {idx : String → Option Int} {S 
     obtain ⟨el, k, hel, hp⟩ := slot_step hs hp hn
     refine ⟨x.1 ++ slotsBelow σ (projected && P.dropLast.isEmpty) x.2, ?_, ?_⟩
     · rw [partsFrom_slots rfl hl]
-      exact List.mem_filterMap.2 ⟨x, hx, by rw [hel]; rfl⟩
+      exact List.mem_filterMap.2 ⟨x, hx, by rw [StateSetting.wild_of_element hel]; rfl⟩
     · have hb := observe_prefix idx tail _ el _ part hp
       rw [slotAt_eq, ← List.append_assoc] at hb
       rw [← List.append_assoc]
@@ -1343,7 +1343,7 @@ theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Ow
     constructor
     · intro h
       rw [wildParts] at h
-      cases he : σ.element ty with
+      cases he : σ.wildElement ty with
       | none =>
         rw [he] at h
         cases h
@@ -1368,7 +1368,7 @@ theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Ow
             rfl
     · rintro ⟨y, hy, z, hz, rfl⟩
       rw [wildParts] at hy
-      cases he : σ.element ty with
+      cases he : σ.wildElement ty with
       | none =>
         rw [he] at hy
         cases hy

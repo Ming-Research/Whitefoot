@@ -6,7 +6,7 @@ import Whitefoot.TypingStatements
 namespace Kernel.DescriptorTests.KeySelectors
 open PageSelectors (word)
 
-private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
+private def checkKey (ty expr : String) (i start : Nat) (want : Option (List Nat))
     (reads : List Nat) (tape : Tape MT) : Option (Bool × Bool × Bool) := do
   let src := readSource (.node "program" (judgedItems (linesBytes [
     "fn f(m: &ConcurrentHashMap<u8>, s: &" ++ ty ++ "<u8>, i: u64) -> result: unit reads(m), reads(s) {",
@@ -27,7 +27,7 @@ private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
   let places := (want.getD []).map fun j => owner.below (Layout.slotPath j)
   let index := if expr == "&s^.all" then [] else [binding "i"]
   let beforeBytes := [binding "s"] ++ index ++ reads.map fun j => owner.below [j]
-  let plain := evaluate prm st a == want.map fun _ => (Held.range owner.run places [], beforeBytes)
+  let plain := evaluate prm st a == want.map fun _ => (Held.range (owner.run.advance start) places [], beforeBytes)
   let scope := ("m","m") :: names
   let row : Row Place := withPlace prm src ([],0) scope 60 p fun q => .finish (.goto q.place)
   let inputs := row.keyInputs {} st
@@ -49,12 +49,12 @@ private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
   return (plain, keyed, typed)
 
 private def checks := [
-  checkKey "Segments" "&s^[i]" 2 (some [2,3,4]) [Layout.bounds] [w,none],
-  checkKey "Segments" "&s^[i]" 1 (some []) [Layout.bounds] [w,none],
-  checkKey "Segments" "&s^[i]" 3 none [Layout.bounds] [w,none],
-  checkKey "Segments" "&s^.all" 0 (some [0,1,2,3,4]) [Layout.cap] [w],
-  checkKey "Paged" "&s^.pages[i]" 1 (some [4,5]) [Layout.len,Layout.head,Layout.cap] [w,w,w,w],
-  checkKey "Paged" "&s^.pages[i]" 2 none [Layout.len] [w,w,w,w]]
+  checkKey "Segments" "&s^[i]" 2 2 (some [2,3,4]) [Layout.bounds] [w,none],
+  checkKey "Segments" "&s^[i]" 1 2 (some []) [Layout.bounds] [w,none],
+  checkKey "Segments" "&s^[i]" 3 0 none [Layout.bounds] [w,none],
+  checkKey "Segments" "&s^.all" 0 0 (some [0,1,2,3,4]) [Layout.cap] [w],
+  checkKey "Paged" "&s^.pages[i]" 1 4 (some [4,5]) [Layout.len,Layout.head,Layout.cap] [w,w,w,w],
+  checkKey "Paged" "&s^.pages[i]" 2 0 none [Layout.len] [w,w,w,w]]
 
 #eval show IO Unit from
   OwnFixture.expectEq "selector, key and replay" checks (List.replicate 6 (some (true,true,true)))

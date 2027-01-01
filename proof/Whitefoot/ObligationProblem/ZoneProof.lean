@@ -372,7 +372,7 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
           refine Hit.step ?_ (fun o' w' _ _ => ih.1 o' w') fun h0 => ⟨by rw [ih.2 h0]; rfl, rfl, rfl⟩
           by_cases ho : slotIsOffset σ ty = true
           · rw [ite_eq_left ho]
-            refine ⟨he, k, rfl, fun n hn => ?_⟩
+            refine ⟨StateSetting.wild_of_element he, k, rfl, fun n hn => ?_⟩
             have h1 := offset_slot laws ho hn
             have h2 := hidx x _ (hc ho)
             have h3 : ZBound.val L g { names := [x] } = g x [] + (0 + 0) := rfl
@@ -382,7 +382,7 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
             rw [h4]
             omega
           · rw [ite_eq_right ho]
-            exact ⟨he, k, rfl, fun _ _ => trivial⟩
+            exact ⟨StateSetting.wild_of_element he, k, rfl, fun _ _ => trivial⟩
         · cases h
 
 theorem val_plus (g : String → Mem) (b : ZBound) (x : String) :
@@ -445,20 +445,20 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
       by_cases ho : slotIsOffset σ cty = true
       · rw [ite_eq_left ho]
         cases hs : u.span with
-        | none => exact ⟨he, m, rfl, fun _ _ => trivial⟩
+        | none => exact ⟨StateSetting.wild_of_element he, m, rfl, fun _ _ => trivial⟩
         | some s =>
           obtain ⟨lo, hi⟩ := s
           obtain ⟨hlo, hhi⟩ := hspan _ hs
           dsimp only at hlo hhi ⊢
           cases k with
           | none =>
-            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            refine ⟨StateSetting.wild_of_element he, m, rfl, fun n hn => ?_⟩
             have h2 := offset_slot laws ho hn
             refine ⟨by omega, fun b hb => ?_⟩
             cases hb
             omega
           | some x =>
-            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            refine ⟨StateSetting.wild_of_element he, m, rfl, fun n hn => ?_⟩
             have h2 := offset_slot laws ho hn
             have h3 := hk x rfl
             have h4 := val_plus (L := L) g lo x
@@ -467,7 +467,7 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
             cases hb
             omega
       · rw [ite_eq_right ho]
-        exact ⟨he, m, rfl, fun _ _ => trivial⟩
+        exact ⟨StateSetting.wild_of_element he, m, rfl, fun _ _ => trivial⟩
   · intro h0
     simp at h0
 
@@ -522,7 +522,7 @@ theorem head_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Op
           rw [hsplit]
           simp
         rw [hp]
-        exact Hit.step (st := .elems fun _ => True) ⟨he, k, rfl, fun _ _ => trivial⟩
+        exact Hit.step (st := .elems fun _ => True) ⟨StateSetting.wild_of_element he, k, rfl, fun _ _ => trivial⟩
           (fun o' w' _ _ => .here o' w' e _) fun _ => ⟨rfl, rfl, rfl⟩
       · exact .here o w el _
   · intro h0
@@ -869,7 +869,7 @@ theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h 
       (fun s hs => ⟨_, hs, field_part hf⟩) hl.at_nil ih hw
   | @slot ty e el k n p he hl ih =>
     intro o w _ hw
-    refine step (st := .elems fun x => σ.slot ty o x = some k) (by simp) ⟨he, k, rfl, fun _ h => h⟩ he
+    refine step (st := .elems fun x => σ.slot ty o x = some k) (by simp) ⟨StateSetting.wild_of_element he, k, rfl, fun _ h => h⟩ he
       (fun s hs => ?_) hl.at_nil ih hw
     obtain ⟨x, rfl, hx⟩ := hs
     exact ⟨.index x, rfl, by simp only [ObservationStep.part, he, hx]; rfl⟩

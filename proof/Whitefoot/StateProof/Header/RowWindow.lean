@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.OverlayDiffers
 public import Whitefoot.StateProof.Header.Written
 
 /-!

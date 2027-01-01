@@ -130,6 +130,21 @@ private def selectedSlot : List Bool :=
 
 #eval OwnFixture.expectEq "a selected entry in a sparse version" selectedSlot [true, true, true, true, true]
 
+/-- An empty key has its own entry. A hole, a stored Some and the
+default None are distinct, and a raw byte is no entry value. -/
+private def entryWrites : List Bool :=
+  let m := Owned.emptyMap 0
+  let q := (table.entry []).path
+  let byte := Owned.int 8 false 7
+  let val := Owned.agg false 1 (.full byte .nil)
+  let put := m.writeAt q (some val)
+  [put.any fun w => w.at? q == some val && w.at? (table.entry [97]).path == some (.agg false 0 .nil),
+   put.any fun w => w.writeAt q (some (.agg false 0 .nil)) == some m,
+   put.any fun w => (w.writeAt q none).any fun h => (h.at? q).isNone,
+   (m.writeAt q (some byte)).isNone]
+
+#eval OwnFixture.expectEq "writes at the empty key" entryWrites [true, true, true, true]
+
 /-- The store with the set `keys` and the references `held`. -/
 private def store (keys : Owned) (held : List (String × Held)) : Store :=
   { acts := [act], roots := [(table.root, .owned (.emptyMap 0)), (chosen.root, .owned keys)] ++

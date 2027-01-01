@@ -396,6 +396,16 @@ theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryEl
         cases h
   | _ => rfl
 
+theorem keyed_slots {t : Ty} (keyed : I.cells.keyed t = true) :
+    I.chapterSetting.slotsPath (.owned t) = [Layout.slots] := by
+  show (if (MT.owned t).isRun then [] else [Layout.slots]) = [Layout.slots]
+  cases t with
+  | run p u =>
+    have no : I.cells.keyed (.run p u) = false := by cases p <;> rfl
+    rw [no] at keyed
+    cases keyed
+  | _ => rfl
+
 /-- A map and the entries selected in it have one element type. No map is the run
 of a reference, so its entries lie at `Layout.slots`. -/
 theorem entries_viewed (tc : TypeCells MT) (map view el e : MT) (h : I.chapterSetting.rangeCells = some tc)
@@ -424,13 +434,7 @@ theorem entries_viewed (tc : TypeCells MT) (map view el e : MT) (h : I.chapterSe
       · show (if I.cells.keyed t then (I.cells.elem t).bind partMode else none) = some e
         rw [keyed, held]
         exact mode
-      · show (if (MT.owned t).isRun then [] else [Layout.slots]) = [Layout.slots]
-        cases t with
-        | run p u =>
-          have no : I.cells.keyed (.run p u) = false := by cases p <;> rfl
-          rw [no] at keyed
-          cases keyed
-        | _ => rfl
+      · exact keyed_slots keyed
     | _ => exact nomatch (show (none : Option MT) = some el from viewed)
   | _ => exact nomatch (show false = true from keyed)
 

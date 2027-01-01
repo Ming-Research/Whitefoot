@@ -2753,17 +2753,11 @@ theorem unmapped_nil (w : Owned) : w.unmapped [] = true := rfl
 theorem partAt_unmapped {w : Owned} {q : Path} (h : w.partAt q = true) : w.unmapped q = true :=
   (Bool.and_eq_true_iff.1 h).2
 
-theorem writeAt_clear {w : Owned} {q : Path} (h : w.unmapped q = true) (x : Option Owned) :
-    w.writeAt q x = w.setAt q x := by
-  unfold Owned.writeAt
-  exact ite_eq_left h
+theorem writeAt_eq (w : Owned) (q : Path) (x : Option Owned) :
+    w.writeAt q x = w.setAt q x := rfl
 
 theorem writeAt_some {w z : Owned} {q : Path} {x : Option Owned} (h : w.writeAt q x = some z) :
-    w.unmapped q = true ∧ w.setAt q x = some z := by
-  unfold Owned.writeAt at h
-  split at h
-  · next hc => exact ⟨hc, h⟩
-  · cases h
+    w.setAt q x = some z := h
 
 /-- Where a path ends at a part of an aggregate, one content fits as another
 does. -/

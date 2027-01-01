@@ -309,15 +309,16 @@ def State.runBackingElement {σ : StateSetting} (st : State σ) (t : RefTarget)
     (backing : σ.Ty) : Option σ.Ty :=
   match t.capture with
   | .interval _ _ _ (some parent) => ((st.tyOf parent).bind σ.referent).bind σ.element
+  | .entries map _ => ((st.tyOf map).bind σ.referent).bind σ.entry
   | _ => σ.element backing
 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
 each of which begins with the call's site. No reference the callee writes through may
-name a length of selected entries (`RefTarget.writable`), or entries selected of a map:
-its type gives no element there, and a selection that a header saved is told by its
-target (`State.fromMap`). The state still has the parameters
+name a length of selected entries (`RefTarget.writable`). A saved selection
+takes its entry type from the choice that holds the run, since the header may
+retain only a prefix of the path to its map. The state still has the parameters
 its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
@@ -338,7 +339,9 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
             t.writable && (st.versionType t.root t.path).any fun backing =>
-              if t.capture.isSaved then !st.fromMap t
+              if t.capture.isSaved then
+                !st.fromMap t || ((t.choice.bind st.tyOf).bind σ.referent).any fun view =>
+                  (σ.entryElement view).any fun el => (σ.element ty).any (σ.sameTy el)
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (st.runBackingElement t backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&

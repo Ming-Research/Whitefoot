@@ -29,20 +29,18 @@ theorem exchange_run_formed (accepts : R.Accepts src) (reads : R.Reads src)
     {t : RefTarget}
     (mem : t ∈ (st.applyAll [i, j, c]).targetsOf (st.applyAll [i, j, c]).nodes.length ref)
     (run : t.capture.isRun = true) :
-    State.startsAtOffset path = true ∧ (st.applyAll [i, j, c]).fromMap t = false := by
+    State.startsAtOffset path = true ∧ t.writable = true := by
   have tail := (RootTypes.formed_append (xs := [i, j, c])
     (ys := .through ref path (.value left) ver :: rest) (edge.formed accepts reads laws).2).2
   rw [State.actsFormed, Bool.and_eq_true] at tail
   have write := tail.1
   simp only [Act.formedIn, Bool.and_eq_true] at write
-  have guard_ := (Bool.and_eq_true_iff.mp
-    (Bool.and_eq_true_iff.mp (List.all_eq_true.mp write.1.1.1.2 t mem)).2).1
-  simpa only [run, Bool.not_true, Bool.false_or, State.offsetHeld, Bool.and_eq_true,
-    Bool.not_eq_true'] using guard_
+  have guard_ := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp write.1.1.1.2 t mem)).2
+  simpa only [run, Bool.not_true, Bool.false_or, Bool.and_eq_true] using guard_
 
 variable {σ : StateSetting} {u : State σ} {t : RefTarget}
 
-/-- A local selection fails the run guard even for a singleton list. -/
+/-- A local selection always has map provenance, even for a singleton list. -/
 theorem exchange_local_excluded (allowed : u.fromMap t = false) {map set : String}
     (local_ : t.capture = .entries map set) : False := by
   simp [State.fromMap, local_] at allowed

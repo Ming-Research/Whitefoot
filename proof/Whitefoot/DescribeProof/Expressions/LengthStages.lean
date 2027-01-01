@@ -128,6 +128,7 @@ the contents of the exchanged bindings is needed at these lengths. -/
 theorem exchange_stages {fuel : Nat} {name x : String} {first second : Tree}
     (h : exchangeActs rd fuel name first second = some (xs, x)) : LengthStages rd st xs := by
   unfold exchangeActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨as, p⟩, left, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨bs, q⟩, right, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h

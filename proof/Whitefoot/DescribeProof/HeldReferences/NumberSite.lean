@@ -254,7 +254,13 @@ theorem after_depth {i : String → Option Int} {el endTy u : σ.Ty} {d q : Path
       split at read
       case isFalse => cases read
       exact Nat.succ_le_succ (ih read tail)
-    · next k he tail =>
+    · next k wild tail =>
+      obtain ⟨t, he⟩ : ∃ t, σ.element u = some t := by
+        cases he : σ.element u with
+        | none => simp [afterPath, he] at read
+        | some t => exact ⟨t, rfl⟩
+      rw [StateSetting.wild_of_element he] at wild
+      cases wild
       cases hk : slotUnder σ u d <;> simp only [afterPath, he, hk] at read
       · cases read
       split at read
@@ -302,7 +308,7 @@ theorem plain_not_number (laws : StateLaws σ) {st : State σ} {v : SValuation} 
         rw [List.cons_append] at steps
         cases steps with
         | index k same tail =>
-          obtain rfl := Option.some.inj (ht.symm.trans same)
+          obtain rfl := Option.some.inj ((StateSetting.wild_of_element ht).symm.trans same)
           dsimp only [Option.isSome_some, ↓reduceIte, List.nil_append, partPlace] at addr
           obtain ⟨y, hy, eq⟩ := Option.map_eq_some_iff.mp addr
           have over : y.covers word.place = true := by

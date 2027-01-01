@@ -222,13 +222,12 @@ private def swapHolders : Option (Bool × Bool × Bool × List Bool) := do
   let prefixActs := priorActs.take (priorActs.length - 1)
   return (beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
     afterWrite.rootVer "spare" != beforeWrite.rootVer "spare",
-    [target.capture.isRun, afterWrite.fromMap target, afterWrite.offsetHeld target path,
+    [target.capture.isRun, afterWrite.fromMap target, State.startsAtOffset path,
      selected.actsFormed prefixActs, second.formedIn (selected.applyAll prefixActs),
      first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs])
 
--- The local selection is a map run. Its element has no version offset.
--- The second read fails formation already. Performing unformed acts
--- above only inspects the holder names and does not establish an edge.
-#guard swapHolders == some (true, true, true, [true, true, false, true, false, false, false, false])
+-- Formation now accepts the captured offset. This checks each read and
+-- write as well as the whole list. It does not assert ActTaken.
+#guard swapHolders == some (true, true, true, [true, true, true, true, true, true, true, true])
 
 end Review2416Spare

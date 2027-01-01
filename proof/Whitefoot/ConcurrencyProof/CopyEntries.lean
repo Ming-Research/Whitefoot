@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.Sparse
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 public import Whitefoot.OwnProofs.Overlap
@@ -22,26 +23,12 @@ namespace CopyEntries
 
 /-! ## Keys -/
 
-/-- The keys of a component are the indices it stores an entry for. -/
-theorem mem_keys : ∀ {s : Sparse} {n : Nat}, n ∈ s.keys ↔ s.find? n ≠ none
-  | .nil _, n => by simp [Sparse.keys, Sparse.find?]
-  | .cell gap ps rest, n => by
-    simp only [Sparse.keys, List.mem_cons, List.mem_map, mem_keys (s := rest), Sparse.find?]
-    by_cases below : n < gap
-    · simp only [below, ↓reduceIte, ne_eq, not_true_eq_false, iff_false]
-      rintro (rfl | ⟨k, _, eq⟩) <;> omega
-    · by_cases here : n = gap
-      · simp [here]
-      · simp only [below, here, ↓reduceIte, false_or]
-        constructor
-        · rintro ⟨k, h, eq⟩
-          rwa [show n - (gap + 1) = k by omega]
-        · exact fun h => ⟨n - (gap + 1), h, by omega⟩
+theorem mem_keys {s : Sparse} {n : Nat} : n ∈ s.keys ↔ s.find? n ≠ none :=
+  Sparse.mem_keys
 
-/-- An index with no entry reads as the default. -/
 theorem get_unstored {s : Sparse} {n : Nat} (h : s.find? n = none) :
-    s.get n = some (Sparse.absent s.numbers n) := by
-  simp [Sparse.get, h, Sparse.unpack]
+    s.get n = some (Sparse.absent s.numbers n) :=
+  Sparse.get_unstored h
 
 /-- No entry under a filled default reads as the default does. -/
 theorem get_stored {s : Sparse} {n : Nat} {w : EntryFill} (default : s.numbers = .filled w)

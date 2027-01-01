@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateTypes
 public import Whitefoot.DescribeProof.OwnWriteTyped
 public import Whitefoot.DescribeProof.HeldReferences.Given
 
@@ -548,7 +549,7 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     subst empty
     rw [run] at starts
     cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
-      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) place
+      simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) place
   exact ⟨tg, p, one, through⟩
 
 /-! ## A run of what a reference refers to -/
@@ -680,7 +681,7 @@ theorem entries_parts (laws : StateLaws σ) {S : State σ} {name len map set : S
       σ.referent tr = some ty0 ∧ σ.referent t = some target ∧ σ.entry ty0 = some el ∧ σ.element target = some el ∧
       σ.slotsPath ty0 = [Layout.slots] ∧ contentIn (evalAll σ u S) (S.canon map) = some (.ref p ms) ∧
       u.own name = some (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ∧
-      placesApart (keys.keys.map p.entry) = true := by
+      placesApart (keys.keys.map p.entry) = true ∧ entryTy σ ty0 = some el := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨_, _, types⟩, _⟩ := formed
   unfold State.entriesFormed at types
@@ -696,9 +697,9 @@ theorem entries_parts (laws : StateLaws σ) {S : State σ} {name len map set : S
   obtain rfl := Option.some.inj (refers.symm.trans refers')
   simp only [captureTyped, Bool.and_eq_true] at captured
   obtain ⟨e0, element, _⟩ := (Option.any_eq_true _ _).1 captured.2
-  obtain ⟨entry, _, layout⟩ := laws.entries_viewed tc ty0 target _ e0 cells keyed elemMap viewed element
+  obtain ⟨entry, eq, layout⟩ := laws.entries_viewed tc ty0 target _ e0 cells keyed elemMap viewed element
   exact ⟨tr, ty0, target, e0, p, ms, q, ss, keys, typed0, refers0, refers, entry, element, layout, content, own,
-    captured.1.1.2⟩
+    captured.1.1.2, by simp [entryTy, cells, keyed, elemMap, eq]⟩
 
 /-- The entries selected in the map that a settled reference holds are settled, in the
 order of the set's keys. The map lies in the store also where there is no key. -/
@@ -715,7 +716,7 @@ theorem named_entries (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, known⟩, _⟩, each⟩ := formed'
-  obtain ⟨_, _, _, _, p, ms, q, ss, keys, typed0, refers0, refers, entry, element, layout, content, own, apart⟩ :=
+  obtain ⟨_, _, _, _, p, ms, q, ss, keys, typed0, refers0, refers, entry, element, layout, content, own, apart, _⟩ :=
     entries_parts laws formed taken
   have there := mapEntriesAt_there taken.2.2 content
   obtain ⟨tg, mem, one, settled⟩ := tracked_target wS isMap known made content typed0 refers0

@@ -424,9 +424,9 @@ def Parts.withRoom (n : Nat) : Parts → Parts
   | .full a r => .full a (r.withRoom n)
 
 /-- The value `w` with the part at `q` that a version's write leaves.
-This operation returns none for paths through keyed storage. -/
+At a keyed slot, setAt checks that the new value fits the sparse layout. -/
 def Owned.writeAt (w : Owned) (q : Path) (x : Option Owned) : Option Owned :=
-  if w.unmapped q then w.setAt q x else none
+  w.setAt q x
 
 /-- The value `w` with its part at `q` taken from `post`, all of it where `q`
 is the root's own path. -/
@@ -443,6 +443,29 @@ def Owned.partNumbers : Owned → List Nat
 own sequence. -/
 def slotsBelow (σ : StateSetting) (projected : Bool) (ty : σ.Ty) : Path :=
   if projected then [] else σ.slotsPath ty
+
+/-- A wildcard ranges over ordinary slots and map entries. It needs no
+operation for evaluating an ordinary offset on a map. -/
+def StateSetting.wildElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
+  σ.element ty <|> σ.entry ty
+
+theorem StateSetting.wild_of_element {σ : StateSetting} {ty el : σ.Ty}
+    (h : σ.element ty = some el) : σ.wildElement ty = some el := by
+  rw [wildElement, h]
+  rfl
+
+theorem StateSetting.wild_some {σ : StateSetting} {ty : σ.Ty}
+    (h : (σ.element ty).isSome = true) : (σ.wildElement ty).isSome = true := by
+  obtain ⟨_, he⟩ := Option.isSome_iff_exists.mp h
+  rw [wild_of_element he]
+  rfl
+
+theorem StateSetting.wild_cases {σ : StateSetting} {ty el : σ.Ty}
+    (h : σ.wildElement ty = some el) : σ.element ty = some el ∨ σ.entry ty = some el := by
+  unfold wildElement at h
+  cases he : σ.element ty with
+  | none => rw [he] at h; exact .inr h
+  | some e => rw [he] at h; exact .inl h
 
 /-- The parts of a content that a path names, with their types. A subscript, a
 constant one included, stands for any offset, so it names every slot, and no
@@ -465,7 +488,7 @@ def wildParts (σ : StateSetting) : Bool → Option Owned → σ.Ty → SPath �
       else []
     | _, _ => []
   | projected, o, ty, .index _ :: rest =>
-    match σ.element ty, o.bind (·.at? (slotsBelow σ projected ty)) with
+    match σ.wildElement ty, o.bind (·.at? (slotsBelow σ projected ty)) with
     | some el, some slots => slots.partNumbers.flatMap fun k =>
         (wildParts σ false (slots.at? [k]) el rest).map fun x => (slotsBelow σ projected ty ++ k :: x.1, x.2)
     | _, _ => []
@@ -503,7 +526,7 @@ def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (t
   | some m, _ => if projected && c.path.isEmpty then [] else (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList
   | none, some (.index _) => (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun x =>
-      (σ.element x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
+      (σ.wildElement x.2).map fun _ => x.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) x.2
   | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
 
 /-- The slot sequences of the windows whose measure a changed place's own path

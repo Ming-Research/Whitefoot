@@ -269,8 +269,11 @@ public import Whitefoot.StateProof.Header.Observed
 public import Whitefoot.StateProof.Header.SavedNames
 public import Whitefoot.StateProof.Header.SavedPaths
 public import Whitefoot.StateProof.Header.Differs
+public import Whitefoot.StateProof.Header.SparseOverlay
 public import Whitefoot.StateProof.Header.Names
+public import Whitefoot.StateProof.Header.KeyReach
 public import Whitefoot.StateProof.Header.Refill
+public import Whitefoot.StateProof.Header.OverlayDiffers
 public import Whitefoot.StateProof.Header.Overlaid
 public import Whitefoot.StateProof.Header.Followed
 public import Whitefoot.StateProof.Header.Written
@@ -297,6 +300,7 @@ public import Whitefoot.StateProof.Header.Locations
 public import Whitefoot.StateProof.Header.TargetLocations
 public import Whitefoot.StateProof.Header.JoinedLocations
 public import Whitefoot.StateProof.Header.SavedInput
+public import Whitefoot.StateProof.Header.NamedEntries
 public import Whitefoot.StateProof.Header.HeldPlaces
 public import Whitefoot.StateProof.Header.KeptPlaces
 public import Whitefoot.StateProof.Header.ReturnedPlaces
@@ -2473,6 +2477,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.Paths
 public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 public import Whitefoot.DescribeProof.SavedPlaces.Direct
 public import Whitefoot.DescribeProof.SavedPlaces.Ranges
+public import Whitefoot.DescribeProof.SavedPlaces.Entries
 public import Whitefoot.DescribeProof.SavedPlaces.Prefix
 public import Whitefoot.DescribeProof.SavedPlaces.Backedge
 public import Whitefoot.DescribeProof.SavedPlaces.Further

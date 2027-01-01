@@ -274,7 +274,7 @@ theorem rowPart_hit (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
           ((σ.slotsPath ty ++ [k]) ++ r') := by
       rintro st ⟨I, hI, hx⟩
       rw [hI]
-      exact Hit.step (st := .elems I) ⟨he, k, rfl, hx⟩ (fun o' z' _ _ => hb.1 o' z')
+      exact Hit.step (st := .elems I) ⟨StateSetting.wild_of_element he, k, rfl, hx⟩ (fun o' z' _ _ => hb.1 o' z')
         fun h0 => ⟨by rw [hb.2 h0]; rfl, rfl, rfl⟩
     have any : ∃ I, ZoneStep.any.sem val = .elems I ∧ ∀ x, σ.slot ty o x = some k → I x := ⟨_, rfl, fun _ _ => trivial⟩
     cases len with

@@ -240,6 +240,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   variants := ChapterInput.variants_law
   parts := chapterParts I L
   part_replaced := chapterPartReplaced I L
+  entry_slots := ChapterInput.entry_slots
   entry_alone := ChapterInput.entry_alone
   literal_measures := ChapterInput.measures_law
   measures ty m x y f w z hx read hy typed agree r hr :=
@@ -258,9 +259,9 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   steps_payloads := ChapterInput.steps_payloads
   measure_inside := chapterMeasureInside I L
   lookup_reads := ChapterInput.lookup_reads
-  slots_beside := ChapterInput.slots_beside
+  wild_slots_beside := ChapterInput.slots_beside
   layout_flat := ChapterInput.layout_flat
-  part_slots := ChapterInput.part_slots
+  wild_part_slots := ChapterInput.part_slots
   parts_unmapped := ChapterInput.parts_unmapped
   entries_no_field := ChapterInput.entries_no_field
   projection_row_slots := chapterProjectionRowSlots I L

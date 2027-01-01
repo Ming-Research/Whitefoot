@@ -298,6 +298,7 @@ theorem expr_lengths {prm : RowParams} {sp : SourceStateParams σ} {src : Source
     refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
     dsimp only
     unfold exchangeActs
+    refine gives_bind (gives_any _) fun _ _ => ?_
     refine gives_bind ((length_walks rd fuel).place _ _) fun ⟨_, _⟩ ha => ?_
     refine gives_bind ((length_walks rd fuel).place _ _) fun ⟨_, _⟩ hb => ?_
     refine gives_bind (gives_any _) fun _ _ => ?_

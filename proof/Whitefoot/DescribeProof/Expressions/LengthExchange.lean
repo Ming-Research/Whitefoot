@@ -115,6 +115,7 @@ theorem KeepsCounts.exchange (laws : StateLaws σ) (entry : HeldReferences.HasEn
     (h : exchangeActs rd fuel name first second = some (xs, x))
     (formed : st.actsFormed xs = true) : KeepsCounts st xs := by
   unfold exchangeActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨as, p⟩, left, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨bs, q⟩, right, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h

@@ -6,7 +6,8 @@ import Fixtures.MapMeasures
 import Fixtures.StatePlacesTesting
 import Whitefoot.RowActsStatements.Common
 import Whitefoot.Safety
-import Whitefoot.StateProof.Header.Differs
+import Fixtures.SparseWrites
+import Whitefoot.StateProof.Header.NamedEntries
 import Whitefoot.StateTypesProof
 
 /-!
@@ -28,60 +29,6 @@ caller's map and key sets. The smaller programs change one thing each. The case'
 namespace SelectionLoop
 
 open Kernel Fixture DeclaredPlaces
-
-/-! ## A payload write under a wildcard entry [STATE-3, STATE-5]
-
-As in eff1-pos-entries-indexed-payload-row-one-object, the selected
-entry holds Some(7), then Some(41). At the slot sequence the changed
-path has two steps, any key followed by the payload. It cannot name
-the slot sequence itself or the tag of the entry. -/
-
-section
-open StateProof
-
-private def cellsAt97 (v : Int) : Owned :=
-  .keyed (.cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false))
-
-example : (cellsAt97 7).setAt [Sparse.index [97], 0] (some (.int 8 false 41)) =
-    some (cellsAt97 41) := by rfl
-
-example : (cellsAt97 7).at? [Sparse.index [97]] ≠ (cellsAt97 41).at? [Sparse.index [97]] ∧
-    ((cellsAt97 7).at? [Sparse.index [97]]).bind Owned.tag? =
-    ((cellsAt97 41).at? [Sparse.index [97]]).bind Owned.tag? := by
-  constructor
-  · change some (Owned.agg false 1 (.full (.int 8 false 7) .nil)) ≠
-      some (Owned.agg false 1 (.full (.int 8 false 41) .nil))
-    intro eq
-    cases eq
-  · rfl
-
-/-- Even admitting every change below any entry cannot relate these
-two contents in the aggregate-only header comparison. -/
-example (N R : PlaceSet) (above : ¬ N []) :
-    ¬ DiffersAt N R (cellsAt97 7) (cellsAt97 41) := by
-  intro d
-  rcases d.plain (fun _ _ _ eq => by cases eq) with here | eq
-  · exact above here
-  · unfold cellsAt97 at eq
-    cases eq
-
-/-- The converse problem for the overlay. Even taking every listed
-part checks nothing below the keyed node when reach requires aggregates. -/
-example (N : PlaceSet) (above : ¬ N []) :
-    TakesAt N (cellsAt97 7) (cellsAt97 41) := by
-  intro p listed reaches _
-  cases p with
-  | nil => exact (above listed).elim
-  | cons i rest =>
-    obtain ⟨_, _, _, at_, _⟩ := reaches [] i ⟨rest, rfl⟩
-    change some (cellsAt97 7) = _ at at_
-    unfold cellsAt97 at at_
-    cases at_
-
-example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 7 := by
-  rfl
-
-end
 
 private def path : System.FilePath :=
   "../tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf"
@@ -228,6 +175,21 @@ private def spec (src : Source) : FactsSpec σ :=
 
 private def lent (x : String) : Place := .binding ([], 0) x
 private def table := lent "table"
+
+/- The same header path reaches an absent key and a stored one. Neither
+a slot in the lengths table nor the field below an entry is the entry. -/
+private def entryNames (cover : Bool) : List Bool :=
+  let loc : HeaderLoc := { root := "table", steps := [.run .entries], mode := some .run, cover }
+  let m := Owned.emptyMap 0
+  let q := (table.entry [97]).path
+  let names := fun w => loc.namesEntry σ false w (.owned mapT) (.owned entryT)
+  let put := m.setAt q (some (.agg false 1 (.full (.int 8 false 7) .nil)))
+  [names m q, names m (table.entry []).path, put.any (fun w => names w q),
+   names m [Layout.lengths, Sparse.index [97]], names m (q ++ [0]),
+   loc.namesEntry σ false m (.owned mapT) (.owned Ty.u8) q]
+
+#eval OwnFixture.expectEq "selected entry before and after a header cover"
+  ([false, true].map entryNames) (List.replicate 2 [true, true, true, false, false, false])
 
 /-- The caller holds two empty maps, a set `first` of two keys or of the keys given and a
 set of one, a `State` of two empty maps, and two bytes. `spare` is a set it gives away,
@@ -531,11 +493,12 @@ private def given (body : List String) : String :=
 #eval OwnFixture.expectEq "the references after a write of an entry"
   ((outcome (opened ++ ["  let slot = &before^[0_u64];", "  set slot^ = None<u8>();", "  return 0_u64;"])).map (·.1))
   (some (true, true))
--- The state has a place for an entry of a parameter's selection, and none for one of a map's.
+-- Both the incoming selection and a fresh selection must cover each access.
 #eval OwnFixture.expectEq "an entry of a parameter" ((uses "es").map fun s => problemsOf (given [s]))
   (List.replicate 3 (some ([], [])))
 #eval OwnFixture.expectEq "an entry selected of a map"
-  ((uses "before").map fun s => refusedBefore [4] (program (opened ++ [s, "  return 0_u64;"]))) [true, true, true]
+  ((uses "before").map fun s => problemsOf (program (opened ++ [s, "  return 0_u64;"])))
+  (List.replicate 3 (some ([], [])))
 
 /-! A loop's header saves the reference to an entry of one of two selections. -/
 
@@ -607,15 +570,14 @@ private def arguments (first : Prelude.KeySet) : Option (List Bool × String × 
   (["0", "1", "2"].map fun n => some ([true, true, true], n, []))
 #eval OwnFixture.expectEq "the code of the calls" (refusal calling) []
 
-/-! A callee may read a selection of a map. It may not write one, whether passed on directly or
-saved by a header, since the state has no place for its entries. -/
+/-! A callee may read or write a selection passed directly or saved by a header. -/
 
 private def direct (callee : String) : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet" "writes(m), reads(first)"
     ["  let picked = &m^[first^];", s!"  let third = {callee}(es: picked);", "  return 0_u64;"]
 
 #eval OwnFixture.expectEq "a selection read by a callee" (refusal (direct "size")) []
-#eval OwnFixture.expectEq "a selection written by a callee" (refusal (direct "fill")).isEmpty false
+#eval OwnFixture.expectEq "a selection written by a callee" (problemsOf (direct "fill")) (some ([], []))
 
 private def passing (callee : String) : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet" "writes(m), reads(first), reads(second)"
@@ -623,7 +585,7 @@ private def passing (callee : String) : String :=
      "    set picked = &m^[second^];", "  }", "  return 0_u64;"]
 
 #eval OwnFixture.expectEq "a saved selection read by a callee" (refusal (passing "size")) []
-#eval OwnFixture.expectEq "a saved selection written by a callee" (refusal (passing "fill")).isEmpty false
+#eval OwnFixture.expectEq "a saved selection written by a callee" (problemsOf (passing "fill")) (some ([], []))
 #eval OwnFixture.expectEq "a parameter's selection written by a callee"
   (refusal (helpers ++ given ["  let third = fill(es: es);"])) []
 

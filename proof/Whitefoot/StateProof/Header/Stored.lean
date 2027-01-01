@@ -75,8 +75,8 @@ theorem supplied_window (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyVal
       intro y r m eq ne hm
       apply Classical.byContradiction
       intro away
-      exact unmapped_iff.1 (show w.unmapped q = true from clear) y r eq ne m
-        ((before.map_at closed y away m).1 hm)
+      obtain ⟨s, hs⟩ := (before.map_at closed y away).1 ⟨m, hm⟩
+      exact unmapped_iff.1 (show w.unmapped q = true from clear) y r eq ne s hs
   · cases place
 
 /-- What is written back when the operand is selected. If the row can

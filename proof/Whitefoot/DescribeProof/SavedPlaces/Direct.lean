@@ -28,7 +28,7 @@ theorem wild_index {y : Owned} {u el e : σ.Ty} {i : String} {rest : SPath} {k :
     (below : (r, e) ∈ wildParts σ false (y.at? [k]) el rest) :
     ([k] ++ r, e) ∈ wildParts σ true (some y) u (.index i :: rest) := by
   have slots : (some y).bind (·.at? (slotsBelow σ true u)) = some y := Writes.at_nil y
-  rw [wildParts, element, slots]
+  rw [wildParts, StateSetting.wild_of_element element, slots]
   refine List.mem_flatMap.2 ⟨k, ?_, List.mem_map.2 ⟨(r, e), below, rfl⟩⟩
   cases y with
   | agg _ _ ps => exact List.mem_range.2 inside

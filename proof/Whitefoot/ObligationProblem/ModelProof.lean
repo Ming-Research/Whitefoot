@@ -1276,7 +1276,7 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
     · next t el y h3 h4 =>
       obtain ⟨w2, h5, h6⟩ := rel_map_some h'
       cases h6
-      refine ⟨o, ty', el, t, some y, h1, h2, h3, (writeAt_some h5).2, fun x hx => ?_⟩
+      refine ⟨o, ty', el, t, some y, h1, h2, h3, writeAt_some h5, fun x hx => ?_⟩
       subst hx
       exact ⟨y, rfl, Growing.contentValue_of h4⟩
     · next t el h3 h4 =>
@@ -1285,11 +1285,11 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
       | effect =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, writeAt_some h5, fun x hx => by cases hx⟩
       | consumed =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, writeAt_some h5, fun x hx => by cases hx⟩
     · cases h'
   · cases h'
 
@@ -2410,7 +2410,7 @@ theorem Base.row_lead (B : Base E v entry now hist) {ty : σ.Ty} {path : SPath} 
             exact h
         obtain ⟨k, el', r', he, rfl⟩ := rowPart_slots h4 hsel fun m' h => hm ⟨m', h⟩
         exact spares_lies path _ T _ hpast (lead_lies _ [.index ""] _ _ _ _ _ hl2
-          (.inl ⟨σ.slotsPath cty ++ [k], el', r', ⟨he, k, rfl⟩, rfl, trivial⟩))
+          (.inl ⟨σ.slotsPath cty ++ [k], el', r', ⟨StateSetting.wild_of_element he, k, rfl⟩, rfl, trivial⟩))
     · next old call k t =>
       simp only [Bool.and_eq_true] at h
       obtain ⟨⟨⟨⟨⟨hold, hbef⟩, hbes⟩, hel⟩, hls⟩, hmv⟩ := h
@@ -3986,7 +3986,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 rw [ite_eq_right h10] at h3
                 obtain ⟨out, hout, he⟩ := rel_map_some h3
                 cases he
-                replace hout := (writeAt_some hout).2
+                replace hout := writeAt_some hout
                 exact .set ⟨z', hz', hhit⟩ hne hout (.refl _)
         | _ => cases hwrite
     · cases hk
@@ -4146,7 +4146,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [ite_eq_right h14] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
-          replace hout := (writeAt_some hout).2
+          replace hout := writeAt_some hout
           rw [hyv] at hout
           rw [hold] at hty ⊢
           have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
@@ -4518,7 +4518,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
           rw [ite_eq_right h10] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
-          replace hout := (writeAt_some hout).2
+          replace hout := writeAt_some hout
           exact .set hat hne hout (.refl _)
       | _ => cases hwrite
   · cases hk3

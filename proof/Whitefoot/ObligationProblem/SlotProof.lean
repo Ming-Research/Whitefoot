@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ObligationProblem.LeftProof
 public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.Header.KeyReach
 
 /-!
 # Reads outside a conditional slot write
@@ -21,29 +22,6 @@ open Der (Interp PathVal)
 
 variable {σ : StateSetting} {E : Env σ} {v : SValuation}
 
-/-- A write through an unmapped path stays inside aggregate parts. -/
-private theorem reaches_write {o w : Owned} {p : Path} {y : Option Owned}
-    (h : o.writeAt p y = some w) : StateProof.Reaches o p := by
-  obtain ⟨plain, put⟩ := writeAt_some h
-  rintro q i ⟨r, eq⟩
-  rw [List.append_assoc, List.singleton_append] at eq
-  rw [← eq] at put
-  obtain ⟨a, b, ha, _, hab⟩ := setAt_above q i r o w y put
-  cases a
-  case keyed m => exact absurd ha (unmapped_iff.1 plain q _ eq.symm (List.cons_ne_nil _ _) m)
-  case agg hp t ps =>
-    refine ⟨hp, t, ps, ha, ?_⟩
-    cases r with
-    | nil =>
-      obtain ⟨_, hset, _⟩ := WinFacts.map_some (show (ps.set? i y).map (Owned.agg hp t) = some b from hab)
-      exact (set?_isSome ps i y).1 (by rw [hset]; rfl)
-    | cons j r =>
-      simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hab
-      split at hab
-      · next _ got => exact get?_lt _ _ _ got
-      · cases hab
-  all_goals cases hab
-
 private theorem beside_prefix {o w : Owned} {p t : Path} (h : Changed (· = p ++ t) o w) :
     Beside o w (· = p) (fun _ => False) := by
   have le := List.prefix_append p t
@@ -55,19 +33,16 @@ private theorem beside_prefix {o w : Owned} {p t : Path} (h : Changed (· = p ++
   all_goals rintro _ rfl hq; exact out p rfl (le.trans hq)
 
 private theorem slot_leaf (laws : StateLaws σ) {L : Labels} (labels : L.Nodup) {ty : σ.Ty}
-    (hs : SlotsBeside σ ty) {cs : List ChangedPlace} (ok : cs.any ChangedPlace.everyValue = false)
+    (hs : SlotsBeside σ ty) {cs : List ChangedPlace}
     {o w : Owned} {p : Path} (named : namedAt σ cs false ty (tagsTo (some o) p))
-    (reach : StateProof.Reaches o p) (change : Changed (· = p) o w) {q : List PathVal}
+    (change : Changed (· = p) o w) {q : List PathVal}
     (hq : (cs.flatMap (changedShapes σ L ty)).any (·.covers (q.map PathVal.shape)) = false) :
     leaf σ L q w ty = leaf σ L q o ty := by
   obtain ⟨c, hc, _, _, eq, names⟩ := named
   obtain ⟨a, b, rfl, rfl, _⟩ := tags_split eq
-  have good : c.everyValue = false := Bool.eq_false_iff.2 fun h =>
-    Bool.noConfusion (ok.symm.trans (List.any_eq_true.2 ⟨c, hc, h⟩))
-  have parts := named_partsIn laws good names (reach.above (List.prefix_append a b))
   refine leaf_beside laws q o w ty _ _ (beside_prefix change) hs ?_ fun _ h => h.elim
   rintro _ rfl
-  obtain ⟨_, hit⟩ := each_hit laws (fun _ z _ _ h1 h2 => parts_hit laws z h1 h2) hs parts w
+  obtain ⟨_, hit⟩ := named_hit (z := w) laws hs names
   refine ⟨_, _, hit, fun touches => ?_⟩
   obtain ⟨s, mem, covers⟩ := List.any_eq_true.1 (place_covered labels touches)
   exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨s, List.mem_flatMap.2 ⟨c, hc, mem⟩, covers⟩))
@@ -79,7 +54,7 @@ theorem Base.slot_outside (B : Base E v entry now hist) {chosen old : String}
     (hn : (⟨chosen, .ver (.slots old src path wk), ty⟩ : SNode σ) ∈ E.st.nodes)
     (ht : E.st.tyOf old = some ty) (proj : src.projection = none) (hs : SlotsBeside σ ty)
     {cs : List ChangedPlace} (changes : src.changes { path } = some cs)
-    (ok : cs.any ChangedPlace.everyValue = false) (q : List PathVal)
+    (q : List PathVal)
     (hq : (cs.flatMap (changedShapes σ E.labels ty)).any (·.covers (q.map PathVal.shape)) = false) :
     E.mem v (evalAll σ v E.st) chosen q = E.mem v (evalAll σ v E.st) old q := by
   cases hv : contentValue (evalAll σ v E.st) chosen with
@@ -101,13 +76,13 @@ theorem Base.slot_outside (B : Base E v entry now hist) {chosen old : String}
     dsimp only at got
     by_cases empty : p = []
     · subst p
-      exact slot_leaf B.laws B.labels hs ok named (StateProof.Reaches.nil o) (.whole rfl (.refl w)) hq
+      exact slot_leaf B.laws B.labels hs named (.whole rfl (.refl w)) hq
     · have ne : ¬ p.isEmpty = true := fun h => empty (List.isEmpty_iff.1 h)
       rw [ite_eq_right ne] at got
       obtain ⟨_, put, eq⟩ := rel_map_some got
       cases eq
-      exact slot_leaf B.laws B.labels hs ok named (reaches_write put)
-        (.set rfl empty (writeAt_some put).2 (.refl _)) hq
+      exact slot_leaf B.laws B.labels hs named
+        (.set rfl empty (writeAt_some put) (.refl _)) hq
 
 /-- The unselected arm already holds the common predecessor. The selected
 arm changes only a part named by the capture, independently of its offset. -/
@@ -146,7 +121,7 @@ theorem Base.slot_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
               · next cs changes =>
                 split at h
                 · cases h; cases hd
-                · next ok =>
+                · next _ =>
                   obtain ⟨self, hself, h⟩ := bind_ok h
                   obtain ⟨prior, hprior, h⟩ := bind_ok h
                   cases pure_ok h
@@ -166,7 +141,7 @@ theorem Base.slot_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
                     rw [tyOf_of_mem B.names mem] at same
                     cases Option.some.inj same
                     exact B.slot_outside mem (named_ty B.laws types.2) proj (beside_of layout)
-                      changes (Bool.eq_false_iff.2 ok) q hq
+                      changes q hq
                   · rfl
               · cases h; cases hd
             · cases h; cases hd

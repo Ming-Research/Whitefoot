@@ -1187,7 +1187,7 @@ theorem write_parts {s : State σ} (hw : s.WellFormed = true) (v : SValuation) {
         intro y h2
         obtain ⟨b, h3, h4⟩ := Option.map_eq_some_iff.1 h2
         cases h4
-        exact (writeAt_some h3).2
+        exact writeAt_some h3
       cases w with
       | value x =>
         dsimp only at h1
