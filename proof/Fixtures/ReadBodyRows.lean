@@ -332,22 +332,4 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
 
-#eval ("held at branch join", verdictOf heldInBranch)
-#eval ("borrowed payload", compared (withMain
-  ("enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) " ++
-    "{ match s^ { Dot() => { return 1_u64; } Rect(w: k, ..) => { return k^; } } }")
-  ("let d = Shape::Dot(); let e = Shape::Rect(w: 1_u64, h: 2_u64); " ++
-    "let x = f(s: &d); let y = f(s: &e);")))
-
-private def wordRead := withMain ""
-  "let v = array_filled::<u64, 3>(value: 6_u64); let n = &v.len; let x = n^;"
-
-#eval ("word in rows", compared wordRead)
-#eval ("word at descriptor offset", compared wordRead fun prm =>
-  { prm with
-    step := fun src s =>
-      match (prm.measure src s) with
-      | some (.word [i]) => some i
-      | _ => prm.step src s })
-
 end Kernel.ReadBodies.Fixtures
