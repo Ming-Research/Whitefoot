@@ -1,4 +1,6 @@
 import Whitefoot.ViewsAgree
+import Whitefoot.FirstCase
+import Whitefoot.ReadBodies.AtomicAuthority
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
@@ -569,6 +571,38 @@ def atomicControl : Option Bool := do
   return (fn11Check view).isNone && reads.contains (.binding "c") && reads.contains (.binding "n")
 
 #guard atomicControl == some true
+
+/-- Query the actual ownership body at the written ordinal, including
+the case where the binding exists and no write is recorded. -/
+def atomicSites (ro write : Bool) : Option Bool := do
+  letI : DecidableEq Ty := Ty.decEq
+  let handle := if ro then "SharedRead" else "Shared"
+  let body := if write then "set v^ = 1_u64;" else ""
+  let src := bundle ("fn main(c: " ++ handle ++ "<u64>) -> result: unit pure waits {\n" ++
+    "  atomic v = &c { " ++ body ++ " }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let inp ← bodyInputs b o prm (chapterInput b o prm)
+  let data ← readCalls b o []
+  let ps := data.points
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  let node ← ps.bodies.nodeAt "main" ([0], 0)
+  guard (ps.code.nodeOf ps.bodies pt == some node)
+  let pr := fun (_ _ : Nat) (_ : Query Ty) => false
+  let base := { firstCaseTyping with handle := fun _ _ _ => if ro then .sharedRead else .shared }
+  let ty ← ps.bodies.atomicTyping inp pr base
+  let (outside, sites) ← ps.bodies.bindingSites inp pr "main" [0] 0
+  guard (!outside && sites == ty.atomicWrites "main" [0] 0)
+  guard (sites.length == (if write then 1 else 0))
+  guard (ps.bodies.bindingSites inp pr "main" [0] 1).isNone
+  let wrong := { base with handle := fun _ _ _ => if ro then .shared else .sharedRead }
+  guard (ps.bodies.atomicTyping inp pr wrong).isNone
+  return (sourceRejections prm b.source ty).isEmpty == !(ro && write)
+
+#guard atomicSites false true == some true
+#guard atomicSites true false == some true
+#guard atomicSites true true == some true
 
 end Kernel.ReadProgram.Fixtures
 
