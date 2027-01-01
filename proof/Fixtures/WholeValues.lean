@@ -57,10 +57,10 @@ def full : List String := ["p.a >= 255_u8", "r.a >= 255_u8"]
 /-! The same tag compared in a range clause, by a guard or a conclusion that
 does not name the bound variable. -/
 
-def beside (pres posts body : List String) : String :=
-  fnProgram "same(p: Marked, r: Marked, a: Array<u64, 2>) -> made: u64 pure"
-    ("requires 1_u64 <= a.len" :: pres ++ posts) (body ++ ["return 0_u64;"]) single
-def first : List String := ["invariant first: a[0_u64] <= 3_u64;"]
+def beside (pres posts body : List String) (decls : String := single) (ty : String := "Marked") : String :=
+  fnProgram s!"same(p: {ty}, r: {ty}, a: Array<u64, 2>) -> made: u64 pure"
+    ("requires 1_u64 <= a.len" :: pres ++ posts) (body ++ ["return 0_u64;"]) decls
+def first : List String := ["invariant first: band(band(p.x >= 0_u64, r.x >= 0_u64), a[0_u64] <= 3_u64);"]
 def guarded : String := "requires forall low(k in 0_u64..a.len) when p == r: a[k] <= 3_u64"
 def joined : String := "requires forall low(k in 0_u64..a.len): bor(p != r, a[k] <= 3_u64)"
 def never : List String := ["ensures forall low(k in 0_u64..a.len) when p != r: a[k] <= 3_u64"]
@@ -71,6 +71,16 @@ def never : List String := ["ensures forall low(k in 0_u64..a.len) when p != r: 
 #eval check "an unknown conclusion" (beside [joined] [] first) { invariant := 1 }
 #eval check "a guard that never holds" (beside ["requires p.x == r.x"] never [])
 #eval check "a guard that may hold" (beside [] never []) { exit := 1 }
+
+/-! A limit (`LEAN-L9/1205.md`): an obligation that reads neither value does not
+know that they hold their type, so the guard has no translation and the clause
+is not used. This is so of a struct of integers too. -/
+
+def alone : List String := ["invariant first: a[0_u64] <= 3_u64;"]
+
+#eval check "a guard of values not read" (beside ["requires p.x == r.x", guarded] [] alone) { invariant := 1 }
+#eval check "a guard of integers not read"
+  (beside ["requires p.left == r.left", "requires p.right == r.right", guarded] [] alone pairOnly "Pair") { invariant := 1 }
 
 /-! A clause over the elements of two arrays, of a struct with 40 fields. Its
 conclusion reads 80 integers of its own. -/
