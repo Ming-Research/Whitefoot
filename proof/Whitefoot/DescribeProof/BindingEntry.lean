@@ -46,23 +46,28 @@ theorem read_root {st : State σ} {name root : String} (formed : (Act.read name 
     simp at capture
   | some ver => exact ⟨ver, rfl⟩
 
-/-- A name keeps its value over the read of another. -/
-theorem Stands.step (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name root : String}
-    (formed : (Act.read name root [] : Act σ).formedIn st = true) {u w : SValuation} (keeps : KeepsInputs st u w)
-    {x : String} {h : Held} (stands : Stands st u x h) : Stands (st.perform (.read name root [])) w x h := by
+/-- A name of a value stands for the same one after the read of another. -/
+theorem canon_step (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name root : String}
+    (formed : (Act.read name root [] : Act σ).formedIn st = true) {x : String} (has : st.has (st.canon x) = true) :
+    (st.perform (.read name root [])).canon x = st.canon x := by
   obtain ⟨new, alias_, made, _⟩ := fresh_parts (read_root formed).1
   have alias_ := Option.isNone_iff_eq_none.1 alias_
-  have quiet := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
-  have has := StateProof.has_of_isVal stands.value
   have other : x ≠ name := by
     intro same
     rw [same, ValueActs.canon_unaliased alias_, new] at has
     cases has
   have named := ValueActs.readPlace_named laws (ValueActs.readable_of_wf wf) new alias_ (ne_entry_of_made made) root []
-  have same : (st.perform (.read name root [])).canon x = st.canon x := by
-    show (st.readPlace name root []).canon x = _
-    unfold State.canon
-    rw [named.aliases x other]
+  show (st.readPlace name root []).canon x = _
+  unfold State.canon
+  rw [named.aliases x other]
+
+/-- A name keeps its value over the read of another. -/
+theorem Stands.step (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name root : String}
+    (formed : (Act.read name root [] : Act σ).formedIn st = true) {u w : SValuation} (keeps : KeepsInputs st u w)
+    {x : String} {h : Held} (stands : Stands st u x h) : Stands (st.perform (.read name root [])) w x h := by
+  have quiet := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
+  have has := StateProof.has_of_isVal stands.value
+  have same := canon_step laws wf formed has
   obtain ⟨t, type, typed⟩ := stands.typed
   refine ⟨?_, ?_, t, ?_, typed⟩
   · rw [same, HeldReferences.content_kept wf (wellFormed_iff.2 quiet.2) quiet.1.adds.nodes keeps has]
