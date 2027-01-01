@@ -1695,10 +1695,14 @@ def ownReads (tr : List Der.Read → Tr σ Schema) (k : Nat) : Nat → List Der.
     | .error (.loc v p) => ownReads tr k n (locals ++ [⟨localBase + k + locals.length, v, p⟩])
     | r => r
 
+/-- How often a clause of `k` binders is translated: once more than it can have
+reads of its own within the atoms' ceiling [DER-2]. -/
+def ownReadsMost (k : Nat) : Nat := 4097 - k
+
 /-- A range clause with its own reads. -/
 def clauseTr (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause)
     (parts : List Term := []) : Tr σ Schema :=
-  ownReads (clauseWith E cond goal shown route c parts) c.binders.length 64 []
+  ownReads (clauseWith E cond goal shown route c parts) c.binders.length (ownReadsMost c.binders.length) []
 
 /-- A clause's reads name only its bound variables and its earlier reads of
 the numbers that are a clause's own. -/
