@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
 import Whitefoot.DescribeProof.SavedPlaces.SelectionVisits

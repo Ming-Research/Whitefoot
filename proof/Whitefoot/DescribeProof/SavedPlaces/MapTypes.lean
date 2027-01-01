@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ChapterSettingProof.SelectionLayout
+public import Whitefoot.StateProof.Header.SelectionOverlay
 public import Whitefoot.DescribeProof.HeldReferences.TypedSteps
 public import Whitefoot.DescribeProof.ReferentVersions.TagWays
 
@@ -97,23 +97,27 @@ theorem SavedInput.selection_present {projection : Option String} {base : Option
 
 /-- Obtain the parent tags and selection from the version and storage
 read bases, without assuming a typed lookup at the map itself. -/
-theorem SavedInput.NamesHeld.selected_of_bases {I : ChapterInput} {S : State I.chapterSetting}
+theorem SavedInput.NamesHeld.selected_of_bases {S : State σ}
     {x y set : String} {t : RefTarget} {base : Option Place} {parent : Option Held}
-    {p : Place} {ks : List Place} {ty map el : MT} {refTy : Option MT} {cs : List (Option Owned)}
-    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true) (hx : S.has x = true)
+    {p : Place} {ks : List Place} {ty map el : σ.Ty} {refTy : Option σ.Ty} {cs : List (Option Owned)}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (cap : t.capture = .entries y set)
-    (n : NamesHeld I.chapterSetting (S.locationsOf t y) t.root t.projection base parent
+    (n : NamesHeld σ (S.locationsOf t y) t.root t.projection base parent
       (some ty) refTy (.ref p ks) cs)
-    (referent : refTy.bind I.chapterSetting.referent = some map)
-    (entry : entryTy I.chapterSetting map = some el) (apart : Apart t.projection parent)
-    (bases : ∀ w, some w ∈ cs → ReadBase I.chapterSetting ty (some w) t.projection.isSome)
+    (referent : refTy.bind σ.referent = some map)
+    (entry : entryTy σ map = some el) (apart : Apart t.projection parent)
+    (bases : ∀ w, some w ∈ cs → ReadBase σ ty (some w) t.projection.isSome)
     (present : ∀ q, LandsFrom t.projection base parent p q → ∀ w, some w ∈ cs → (w.at? q).isSome = true) :
     NamesSelection S t x base parent (some ty) p el cs ∧
       ∀ q, LandsFrom t.projection base parent p q → ∀ w, some w ∈ cs →
         (w.at? q).bind Owned.tag? = some 0 := by
-  refine NamesHeld.selected_typed (I := I) wf hx ht cap n referent entry ?_
-  intro q lands w mem
-  obtain ⟨m, found⟩ := Option.isSome_iff_exists.1 (present q lands w mem)
-  exact ⟨m, found, n.map_typed laws referent apart lands mem (bases w mem) found⟩
+  have layout (q : Path) (lands : LandsFrom t.projection base parent p q)
+      (w : Owned) (mem : some w ∈ cs) :
+      (w.at? q).bind Owned.tag? = some 0 ∧ ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s) := by
+    obtain ⟨m, found⟩ := Option.isSome_iff_exists.1 (present q lands w mem)
+    rw [rel_at?_append, found]
+    exact laws.typed_entry_layout map el m entry (n.map_typed laws referent apart lands mem (bases w mem) found)
+  exact ⟨NamesHeld.selected wf hx ht cap n referent entry (fun q path w mem => (layout q path w mem).2),
+    fun q path w mem => (layout q path w mem).1⟩
 
 end Kernel.StateProof

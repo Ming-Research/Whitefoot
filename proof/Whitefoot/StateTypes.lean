@@ -197,11 +197,6 @@ def PageTypes (pageTy : σ.Ty → Option σ.Ty) : Prop :=
 /-- The map that types no page, of a source that selects none. -/
 theorem PageTypes.none : PageTypes (σ := σ) fun _ => Option.none := fun _ _ h => absurd h (by simp)
 
-/-- The type of an entry a byte key selects of a map of the type, which the
-setting's paths do not go to (`σ.element`), or none for any other type [OP-4]. -/
-def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
-  σ.rangeCells.bind fun tc => if tc.keyed t then tc.elem t else none
-
 /-- The type one step reaches from a type: the setting's, or a map's entry where
 the step is a subscript. -/
 def reachTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=

@@ -2661,6 +2661,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- The map's physical slot sequence starts below its own root. -/
   entry_slots : ∀ (ty el : σ.Ty), σ.entry ty = some el →
     σ.slotsPath ty = [Layout.slots] := by exact fun _ _ h => nomatch h
+  /-- A typed map has a parent and a table even for an empty selection. -/
+  typed_entry_layout : ∀ (ty el : σ.Ty) (w : Owned), entryTy σ ty = some el → σ.typed w ty = true →
+    w.tag? = some 0 ∧ ∃ s, w.at? [Layout.slots] = some (.keyed s) := by
+      exact fun _ _ _ h => nomatch h
   literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →

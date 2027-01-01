@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ChapterSettingProof.SelectionLayout
 public import Whitefoot.ChapterSettingProof.RangeWords
 public import Whitefoot.ChapterSettingProof.CountWords
 public import Whitefoot.ChapterSettingProof.Rows
@@ -241,6 +242,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   parts := chapterParts I L
   part_replaced := chapterPartReplaced I L
   entry_slots := ChapterInput.entry_slots
+  typed_entry_layout := fun _ _ _ => ChapterInput.typed_entry_layout (I := I)
   entry_alone := ChapterInput.entry_alone
   literal_measures := ChapterInput.measures_law
   measures ty m x y f w z hx read hy typed agree r hr :=

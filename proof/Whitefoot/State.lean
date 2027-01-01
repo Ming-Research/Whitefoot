@@ -313,6 +313,11 @@ The base's other elements and its layout are absent from this value. -/
 def projectRange (s : Store) (es : List Place) : Owned :=
   .agg false 0 (projectSlots s es)
 
+/-- The type of an entry a byte key selects of a map of the type, which the
+setting's paths do not go to (`σ.element`), or none for any other type [OP-4]. -/
+def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
+  σ.rangeCells.bind fun tc => if tc.keyed t then tc.elem t else none
+
 /-- Element type for an existing capture. A keyed selection has no
 ordinary slot operation on the map [PRE-1]. -/
 def StateSetting.entryElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=

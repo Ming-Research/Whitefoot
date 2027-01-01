@@ -17,13 +17,13 @@ namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof StateProof.HeaderSummary StateProof.HeaderPlaces StateProof.Iterations
 
-variable {I : ChapterInput} {S E : State I.chapterSetting} {h : HeaderInfo}
-  {nexts : List (State I.chapterSetting)} {v w : SValuation} {a : ArrivalAt I.chapterSetting}
-  {t target : RefTarget} {p : Place} {el : MT} {r ver ev : String} {ls : List HeaderLoc} {l : HeaderLoc}
+variable {σ : StateSetting} {S E : State σ} {h : HeaderInfo}
+  {nexts : List (State σ)} {v w : SValuation} {a : ArrivalAt σ}
+  {t target : RefTarget} {p : Place} {el : σ.Ty} {r ver ev : String} {ls : List HeaderLoc} {l : HeaderLoc}
 
 theorem SelectionOrigin.apart (origin : SelectionOrigin S v a ver t p el ev)
-    (laws : StateLaws I.chapterSetting) (cover : CoversUnder I.chapterSetting S a v) :
-    ApartIn (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) := by
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) :
+    ApartIn (t.projection.bind (contentIn (evalAll σ v S))) := by
   have apart := capture_apart laws cover origin.1
   rw [origin.2.1] at apart
   intro b es ks held
@@ -32,10 +32,10 @@ theorem SelectionOrigin.apart (origin : SelectionOrigin S v a ver t p el ev)
   | some c => exact apart c hp b es ks held
 
 theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el ev)
-    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v)
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
-    (formed : h.formedIn S nexts = true) (inputs : HeaderInputs I.chapterSetting S h a v w)
+    (formed : h.formedIn S nexts = true) (inputs : HeaderInputs σ S h a v w)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
     (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
@@ -43,9 +43,9 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
     let T := headerSummaries S h
     let bv := ((headerBases S h).rootVer t.root).getD ""
     ∀ e ∈ heldPlaces ((Sel.entries p keys).capture selectors),
-      target.placed I.chapterSetting l (v.place t.root)
-        (t.projection.bind (contentIn (evalAll I.chapterSetting v S)))
-        (T.tyOf bv) (contentValue (evalAll I.chapterSetting w T) bv) (some el) e = true :=
+      target.placed σ l (v.place t.root)
+        (t.projection.bind (contentIn (evalAll σ v S)))
+        (T.tyOf bv) (contentValue (evalAll σ w T) bv) (some el) e = true :=
   selection_entering laws wf formed inputs describes origin.1 (origin.layout laws wf cover formal).1
     hr hl hv root empty projection ordinary (origin.apart laws cover) keys selectors
 
@@ -53,8 +53,8 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
 storage directly. For a partial overlay both map parents come from the
 same incoming capture. -/
 theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el ev)
-    (laws : StateLaws I.chapterSetting) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v)
+    (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
@@ -67,9 +67,9 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
     let bv := ((headerBases E h).rootVer t.root).getD ""
     let arrived := h.atArrival E S a v (h.indexValues S v)
     ∀ e ∈ heldPlaces ((Sel.entries p keys).capture selectors),
-      target.placed I.chapterSetting l (v.place t.root)
-        (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) (T.tyOf bv)
-        (contentValue (evalAll I.chapterSetting arrived T) bv) (some el) e = true := by
+      target.placed σ l (v.place t.root)
+        (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf bv)
+        (contentValue (evalAll σ arrived T) bv) (some el) e = true := by
   have ok := headerFormed_of formed
   obtain ⟨old, first⟩ := ok.located r ls hr l hl
   rw [← root] at first

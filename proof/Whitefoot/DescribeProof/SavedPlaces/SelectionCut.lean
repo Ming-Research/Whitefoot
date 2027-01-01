@@ -197,17 +197,17 @@ theorem SelectionOrigin.formal_of_values {σ : StateSetting} {S : State σ} {v :
   exact origin.formal_from_row laws cover caps formal capture typed (stored ty c entry read tracked)
     tracked value (fun diff => under diff ty c entry read)
 
-variable {I : ChapterInput} {S : State I.chapterSetting} {v : SValuation}
-  {a : ArrivalAt I.chapterSetting} {x ev : String} {t : RefTarget} {p : Place} {el : MT}
+variable {σ : StateSetting} {S : State σ} {v : SValuation}
+  {a : ArrivalAt σ} {x ev : String} {t : RefTarget} {p : Place} {el : σ.Ty}
 
 /-- Only a separate formal version can need a second occupancy proof.
 Ordinary roots use the actual map, not membership of a selected key. -/
 theorem SelectionOrigin.layout (origin : SelectionOrigin S v a x t p el ev)
-    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v)
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d) :
-    let parent := t.projection.bind (contentIn (evalAll I.chapterSetting v S))
-    let cs := [contentValue (evalAll I.chapterSetting v S) ev, ownedOf (rootContent S a t.root)]
+    let parent := t.projection.bind (contentIn (evalAll σ v S))
+    let cs := [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a t.root)]
     NamesSelection S t x (v.place t.root) parent (S.tyOf ev) p el cs ∧
       ∀ q, LandsFrom t.projection (v.place t.root) parent p q → ∀ w, some w ∈ cs →
         (w.at? q).bind Owned.tag? = some 0 := by
@@ -218,7 +218,7 @@ theorem SelectionOrigin.layout (origin : SelectionOrigin S v a x t p el ev)
   obtain ⟨_, _, _, _, _, _, ty, _, _, typed, _, _, all⟩ := names p List.mem_cons_self
   dsimp only
   rw [typed] at names ⊢
-  refine NamesHeld.selected_of_bases (I := I) laws wf has member cap names ref entry apart
+  refine NamesHeld.selected_of_bases laws wf has member cap names ref entry apart
     ?_ (selection_present view there ?_)
   · intro w mem
     cases h : S.formal? t.root with
@@ -238,13 +238,13 @@ theorem SelectionOrigin.layout (origin : SelectionOrigin S v a x t p el ev)
 
 /-- An argument retains its ordered keys and selectors. Its projected
 slot checks come from the same valuation as the map's version. -/
-theorem SelectionOrigin.argument {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : MT}
+theorem SelectionOrigin.argument {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : σ.Ty}
     (origin : SelectionOrigin S v a (S.canon r) t p el ev)
-    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v)
-    (read : contentIn (evalAll I.chapterSetting v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
-    (href : (S.tyOf (S.canon r)).bind I.chapterSetting.referent = some view)
-    (viewed : I.chapterSetting.entryElement view = some el) (elem : I.chapterSetting.element view = some el)
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
+    (read : contentIn (evalAll σ v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
+    (href : (S.tyOf (S.canon r)).bind σ.referent = some view)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d) :
     Returns.ArgumentLocation S v r t ev := by
   have named := (origin.layout laws wf cover formal).1
@@ -252,13 +252,13 @@ theorem SelectionOrigin.argument {r : String} {keys : Prelude.KeySet} {selectors
 
 /-- For a local map the argument check follows at the covered cut
 without any formal version or call-table comparison. -/
-theorem SelectionOrigin.ordinary_within {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : MT}
+theorem SelectionOrigin.ordinary_within {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : σ.Ty}
     (origin : SelectionOrigin S v a (S.canon r) t p el ev)
-    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v) (localRoot : S.formal? t.root = none)
-    (read : contentIn (evalAll I.chapterSetting v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
-    (href : (S.tyOf (S.canon r)).bind I.chapterSetting.referent = some view)
-    (viewed : I.chapterSetting.entryElement view = some el) (elem : I.chapterSetting.element view = some el) :
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (cover : CoversUnder σ S a v) (localRoot : S.formal? t.root = none)
+    (read : contentIn (evalAll σ v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
+    (href : (S.tyOf (S.canon r)).bind σ.referent = some view)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el) :
     Returns.SourceWithin S v (S.writeSource (S.locationsOf t) t.root (S.canon r)) ev := by
   have loc := origin.argument laws wf cover read href viewed elem (by
     intro d h
