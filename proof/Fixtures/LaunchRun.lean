@@ -1124,4 +1124,43 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     ∃ l ≤ j, (ms l).store.rootExists d.root = true :=
   MemberEntry.guardPast inputs run L atSite loop found lookup counter caller here changed stable
 
+/-- An empty range has no element whose read can witness its root. -/
+example {σ : StateSetting} {s : State σ} {d : FormalReads} {memo : List (String × Option Held)}
+    {entry now : Store} {root ver : String} {p : Place}
+    (agrees : formalAgreement s d memo entry now root ver p = true) :
+    (entry.root? p.root).isSome = true ∨
+    ∃ base keys, contentIn memo d.capture = some (.range base [] keys) ∧ p = base.toPlace :=
+  MemberEntry.formalEntryRoot agrees
+
+/-- Check only the remaining binding placements at the guard. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive s b prior v) (store : b.store = (ms i.val).store)
+    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ p, b.place r.1 = some p →
+      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
+      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      contentIn (evalAll _ v s) d.capture = some (.range base [] keys) →
+      ∀ act name, base.root = .binding act name →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ r ∈ s.roots, ∀ p, b.place r.1 = some p →
+      ∃ l ≤ j, (ms l).store.rootExists p.root = true :=
+  MemberEntry.guardPlacements inputs run L atSite loop found lookup counter caller here changed stable
+    point store earlier entry ordinary empty
+
 end LaunchRun
