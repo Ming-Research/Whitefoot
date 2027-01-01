@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberBirths
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.OwnProofs.Strands
@@ -114,28 +115,28 @@ def Keeps (y : StrandId) (current : Strand P) (x : Machine P) : Prop :=
 it pushes nested in-order frames. -/
 def MemberKeeps (y : StrandId) (current : Strand P) (x : Machine P) : Prop :=
   ∃ s, x.strand? y = some s ∧ s.mode = .run ∧ s.holding = current.holding ∧
-    s.readOnly = current.readOnly ∧ s.member = true
+    s.readOnly = current.readOnly ∧ s.member = true ∧ s.attempt = none
 
 /-- A step of the starter whose rows do not wait keeps its mode and its
 statement. -/
 theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandId}
     {current : Strand P} (keeps : MemberKeeps y current x) (rows : SoloRow c env x y)
     (step : stepBy c env.solo x y = some x') : MemberKeeps y current x' := by
-  obtain ⟨s, look, mode, holding, readOnly, member⟩ := keeps
+  obtain ⟨s, look, mode, holding, readOnly, member, clear⟩ := keeps
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨s', look', active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : s = s' := Option.some.inj (look.symm.trans look')
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
-      X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly → X.member = true →
+      X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly → X.member = true → X.attempt = s.attempt →
       MemberKeeps y current (commit n' e) :=
-    fun X eq id md hd ro marked => ⟨X, ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) eq,
-      md.trans mode, hd.trans holding, ro.trans readOnly, marked⟩
+    fun X eq id md hd ro marked same => ⟨X, ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) eq,
+      md.trans mode, hd.trans holding, ro.trans readOnly, marked, same.trans clear⟩
   cases hp : s.pending with
   | cons p ps =>
     rw [stepStrand_pending hend look active room hp] at raw
     rcases ReplaySteps.pending_strands raw with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
-    · exact done _ eq rfl rfl rfl rfl member
-    · exact done _ eq rfl rfl rfl rfl member
+    · exact done _ eq rfl rfl rfl rfl member rfl
+    · exact done _ eq rfl rfl rfl rfl member rfl
   | nil =>
     rw [stepStrand_row hend look active room hp mode] at raw
     unfold rowStep at raw
@@ -149,11 +150,11 @@ theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
         let running := windowStrand { s with steps := s.steps + 1 } fs ctl
           (windowBoundary c x.store store s f fs ctl)
         rcases ReplaySteps.controlKeeps (env := env.solo) (st := running) member now notEnd (fun _ _ => rfl) raw with
-          same | ⟨X, eq, id, md, hd, ro, marked⟩
+          same | ⟨X, eq, id, md, hd, ro, marked, saved⟩
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at same
-          exact ⟨s, (strand?_congr same y).trans look, mode, holding, readOnly, member⟩
+          exact ⟨s, (strand?_congr same y).trans look, mode, holding, readOnly, member, clear⟩
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at eq
-          exact done X eq id md hd ro marked
+          exact done X eq id md hd ro marked saved
 
 /-- The child's record on its run from its launch: a member with a frame
 until it completes, each frame an activation of its own origin in the
@@ -483,12 +484,27 @@ theorem memberKeepsAt
   rw [given.paused.id] at earlier running path ⊢
   have first : StepsAlone c env.solo y (fun _ => True) n after := .step _ _ _ trivial given.first (.refl _)
   have pre := first.trans (weaken earlier)
-  obtain ⟨t, look, ctrl, _⟩ := given.paused.control
-  obtain ⟨_, _, _, _, _, _, mode, _, _, member, _⟩ := ctrl
-  have initial : MemberKeeps y t n := ⟨t, look, mode, rfl, rfl, member⟩
-  obtain ⟨s, hs, _, _, _, marked⟩ := starterKeeps given pre given.paused.alone initial
-  have flag : current.member = true := (Option.some.inj (hs.symm.trans running)) ▸ marked
-  have atQ : MemberKeeps y current q := ⟨current, running, given.input.running.2.1, rfl, rfl, flag⟩
+  obtain ⟨before, src, reached, step, _, absent, present, taken⟩ := (starterBirth given).1
+  have move : stepAt c env before (.strand src) = some start := step
+  obtain ⟨t, look, id, _, _, mode, marked, _⟩ := Birth.bornInitial reached move present absent taken
+  have clear : t.attempt = none := by
+    cases active : t.attempt with
+    | none => rfl
+    | some g =>
+      have nd := strandIds_nodup reached
+      have prior := (OwnStep.keptWalk c env src).step
+        (.initial _ (FrameStep.inv_reaches reached (FrameStep.inv_start c)) nd) step
+      obtain ⟨x, mem, eq, _⟩ := prior.attempts t (List.mem_of_find?_eq_some look) g active
+      have old : before.strand? y = some x := by
+        rw [← id, eq]
+        exact OwnStep.find?_of_nodup nd mem
+      rw [Birth.bornAbsent reached move present absent taken] at old
+      cases old
+  have initial : MemberKeeps y t start := ⟨t, look, mode, rfl, rfl, marked, clear⟩
+  obtain ⟨s, hs, _, _, _, flag, plain⟩ :=
+    starterKeeps given (given.paused.alone.trans pre) (.refl _) initial
+  obtain rfl : s = current := Option.some.inj (hs.symm.trans running)
+  have atQ : MemberKeeps y current q := ⟨current, running, given.input.running.2.1, rfl, rfl, flag, plain⟩
   exact starterKeeps given (weaken path) (given.paused.alone.trans pre) atQ
 
 theorem keepsAt

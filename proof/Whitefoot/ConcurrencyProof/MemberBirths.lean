@@ -820,6 +820,19 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
   exact ⟨st, lookup, member, pending, frame⟩
 
 open Birth in
+/-- The record installed at the current launch, even when the id was reused. -/
+theorem Birth.bornInitial {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    Initial next y := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  exact ((source bound e).added y k mem new taken).2
+
+open Birth in
 /-- A taken member that a step of a reachable machine adds had no strand
 before it. -/
 theorem Birth.bornAbsent {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}

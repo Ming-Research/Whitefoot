@@ -1592,6 +1592,22 @@ inductive After (s : StrandId) (a : Machine P) : Machine P → Prop where
       g.canRetire m s = true → g.frames.map Frame.origin = x.frames.tail.map Frame.origin →
       After s a ((g.retire m).setStrand st)
 
+/-- A retirement always puts its own strand back at the atomic header. -/
+theorem After.of_running (h : After s a m) {t : Strand P} (look : m.strand? s = some t)
+    (run : t.mode = .run) : Rel s a m := by
+  cases h with
+  | ordinary rel => exact rel
+  | @retry u x st g _ _ _ id _ _ mode _ _ _ =>
+    have mem : t ∈ ((g.retire u).setStrand st).strands := List.mem_of_find?_eq_some look
+    have key : t.id = s := StepWalk.found_id look
+    obtain ⟨w, _, eq⟩ := List.mem_map.mp mem
+    change (if w.id == st.id then st else w) = t at eq
+    split at eq
+    · rw [← eq, mode] at run
+      cases run
+    · rename_i diff
+      exact (diff (beq_iff_eq.mpr ((congrArg Strand.id eq).trans (key.trans id.symm)))).elim
+
 /-- Retirement changes the counters but does not install storage.
 Every new activation was fresh at the beginning of this step. -/
 theorem After.numbered (h : After s a m) (act : ActId) (mem : act ∈ m.store.acts) :

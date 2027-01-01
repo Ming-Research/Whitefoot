@@ -1457,6 +1457,8 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
         | (cases ok
            exact ⟨_, same w hs active (calm_emit _ _ _) hid (held .run) (.refl _) active.symm (less_kids rfl)⟩)
         | (cases ok
+           exact ⟨_, resumes w hs active (.refl _) _ hid rfl rfl rfl active⟩)
+        | (cases ok
            exact ⟨_, resumes w hs active (calm_emit _ _ _) _ hid rfl hp.symm rfl rfl⟩)
 
 /-- The host's production of an outcome. -/
@@ -1900,7 +1902,8 @@ theorem SeqRun.Shift.framed (sh : R.Shift m s n) {y : Strand P} (mem : y ∈ m.s
 open FrameStep Lineage StrandOrigins in
 /-- A shift keeps what `StrandAt` says of every strand. -/
 theorem SeqRun.Shift.everyone (sh : R.Shift m s n) (inv : FrameStep.Inv m) (all : Everyone m) : Everyone n := by
-  have rel : FrameStep.Rel s m n := (SeqRun.Steps.shift sh).rel inv
+  have rel : FrameStep.Rel s m n :=
+    ((SeqRun.Steps.shift sh).rel inv).of_running sh.now sh.mode
   have now := sh.now
   have others := fun t (ne : t ≠ s) => sh.others ne
   have framed : ∀ t y, m.strand? t = some y → ∀ act ∈ heldOf y.frames y.pending, act ∈ m.store.acts →

@@ -177,16 +177,16 @@ theorem controlKeeps {ctl : Control P} (member : st.member = true)
     (order : ∀ o i, env.overlap o i = false)
     (h : applyControl env m1 st f callers ctl accs eff = .next m₂ e) :
     m₂.strands = m1.strands ∨ ∃ X : Strand P, m₂.strands = setL m1.strands X ∧ X.id = st.id ∧
-      X.mode = st.mode ∧ X.holding = st.holding ∧ X.readOnly = st.readOnly ∧ X.member = true := by
+      X.mode = st.mode ∧ X.holding = st.holding ∧ X.readOnly = st.readOnly ∧ X.member = true ∧ X.attempt = st.attempt := by
   cases ctl
-  case goto n => exact .inr ⟨_, Strands.goto_strands h, rfl, rfl, rfl, rfl, member⟩
-  case call entry args dests resume => exact .inr ⟨_, Strands.call_strands h, rfl, rfl, rfl, rfl, member⟩
+  case goto n => exact .inr ⟨_, Strands.goto_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
+  case call entry args dests resume => exact .inr ⟨_, Strands.call_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
   case ret results =>
     rcases ret_member member h with same | ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩
     · exact .inl same
-    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member⟩
-    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member⟩
-  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl, member⟩
+    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member, rfl⟩
+    · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl, member, rfl⟩
+  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
   case start => simp [Control.waits] at now
   case join => simp [Control.waits] at now
   case joinOne => simp [Control.waits] at now
@@ -195,14 +195,14 @@ theorem controlKeeps {ctl : Control P} (member : st.member = true)
   case endExecution => simp [Control.waits] at now
   case atomicEnd n => exact absurd rfl (notEnd n)
   case overlap members cells next =>
-    exact .inr ⟨_, inOrder_strands (order _ _) h, rfl, rfl, rfl, rfl, member⟩
+    exact .inr ⟨_, inOrder_strands (order _ _) h, rfl, rfl, rfl, rfl, member, rfl⟩
   case create kind walk value dest next =>
-    exact .inr ⟨_, Strands.ctlCreate_strands h, rfl, rfl, rfl, rfl, member⟩
-  case share o dest next => exact .inr ⟨_, Strands.ctlShare_strands h, rfl, rfl, rfl, rfl, member⟩
-  case scopeExit ends rel next => exact .inr ⟨_, scopeExit_exact h, rfl, rfl, rfl, rfl, member⟩
+    exact .inr ⟨_, Strands.ctlCreate_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
+  case share o dest next => exact .inr ⟨_, Strands.ctlShare_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
+  case scopeExit ends rel next => exact .inr ⟨_, scopeExit_exact h, rfl, rfl, rfl, rfl, member, rfl⟩
   case host fn args waits dest writes next =>
-    exact .inr ⟨_, hostNow_strands (waits := waits) now h, rfl, rfl, rfl, rfl, member⟩
-  case input dest next => exact .inr ⟨_, input_strands h, rfl, rfl, rfl, rfl, member⟩
+    exact .inr ⟨_, hostNow_strands (waits := waits) now h, rfl, rfl, rfl, rfl, member, rfl⟩
+  case input dest next => exact .inr ⟨_, input_strands h, rfl, rfl, rfl, rfl, member, rfl⟩
 
 end
 
