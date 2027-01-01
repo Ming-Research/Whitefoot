@@ -264,16 +264,13 @@ theorem parts_root (laws : StateLaws σ) {row : RowRegion} {idx : String → Opt
     {part : ObservedPart} (mem : part ∈ row.parts σ idx ty w false) (sup : part.support = false)
     (root : part.path = []) : row.changed [] = some { path := [] } := by
   have none_ := terminal_whole laws idx _ [] ty w part mem sup root
-  obtain ⟨path, selection, suffix⟩ := row
   unfold RowRegion.region at none_
-  dsimp only at none_
-  obtain ⟨h1, h3⟩ := List.append_eq_nil_iff.1 none_
-  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h1
-  obtain rfl := List.map_eq_nil_iff.1 h1
-  obtain rfl := List.map_eq_nil_iff.1 h3
-  cases selection <;> first
-    | rfl
-    | exact absurd h2 (List.cons_ne_nil _ _)
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 none_
+  have path : row.path = [] := List.map_eq_nil_iff.1 h1
+  have tail : row.tail = [] := List.map_eq_nil_iff.1 h2
+  unfold RowRegion.changed
+  rw [tail, path]
+  rfl
 
 /-- A run's elements have a type, by which a location names one. -/
 theorem range_element {src : RangeSource} {base : Option Place} {parent : Option Held} {b : RunBase}

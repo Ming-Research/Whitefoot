@@ -29,9 +29,10 @@ theorem written_slot {k : Nat} {ks : List Nat} {el : σ.Ty}
   unfold RowRegion.parts at h
   rw [RowRegion.region_window, StateProof.Writes.observe_group _ _ _ _ _ _ _ (fun _ _ e => by cases e), slots,
     show (some ks).bind (pickRun []) = some (ks, none) from rfl] at h
-  have stored : ({ path := [] ++ σ.toRelSetting.slotPath ty k, value := a.at? (σ.toRelSetting.slotPath ty k),
-      typed := (a.at? (σ.toRelSetting.slotPath ty k)).all fun x => typedHeld σ (.owned x) el } : ObservedPart) ∈
-        StateProof.storedParts σ (fun _ => none) [] [] ty (some a) false k := by
+  let whole : ObservedPart :=
+    { path := [] ++ σ.toRelSetting.slotPath ty k, value := a.at? (σ.toRelSetting.slotPath ty k)
+      typed := (a.at? (σ.toRelSetting.slotPath ty k)).all fun x => typedHeld σ (.owned x) el }
+  have stored : whole ∈ StateProof.storedParts σ (fun _ => none) [] [] ty (some a) false k := by
     rw [StateProof.stored_whole _ _ _ _ _ _ _ he, StateProof.observe_nil]
     exact List.mem_cons_of_mem _ List.mem_cons_self
   have part := List.all_eq_true.mp h _ (List.mem_append_right _ (List.mem_cons_of_mem _

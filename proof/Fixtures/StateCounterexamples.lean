@@ -2437,18 +2437,18 @@ end OverlaidTag
 /-! ## The overlay's agreement of observations: the elements of two groups
 
 A row may name one element through two selectors, with another path below it
-for each. The observation of a group of elements does not give their number,
-so in one list of both groups' parts an element of the first can stand for
-one of the second. Here a range formal's group `a` of the later content
-`after` selects element 5, which the range does not have, and element 0, and
-its group `b` nothing; the earlier content's groups select nothing and the
-same two elements in the other order. Each content's element shows the one
-part of its `hi` at the subscript the tag of that `hi` maps there, 0 or 1, so
-the joined lists are equal. The loop changes `hi`, so the overlay has the
-later one, whose tag maps subscript 0, and its group `b` asks for subscript 1,
-which it does not have. `formalAgreement` compares each region's
-observations with their own (`observedEach`), by which the two contents
-differ. -/
+for each. Here a range formal's group `a` of the later content `after` selects
+element 5, which the range does not have, and element 0, and its group `b`
+nothing; the earlier content's groups select nothing and the same two elements
+in the other order. Each content's element shows the one part of its `hi` at
+the subscript the tag of that `hi` maps there, 0 or 1. The loop changes `hi`,
+so the overlay has the later one, whose tag maps subscript 0, and its group `b`
+asks for subscript 1, which it does not have. Were the number of a group's
+elements left out of what is observed, the two contents would show equal joined
+lists, an element of one group standing for one of the other, and the overlay
+would differ from the later content. The observation of a group gives that
+number, so the joined lists differ as well as those of each region
+(`observedEach`), which `formalAgreement` compares. -/
 
 namespace UncountedGroup
 
@@ -2500,7 +2500,11 @@ def seen (w : Owned) : List (List ObservedPart) :=
 def over (e : Owned) : Owned := headerOverlay cxGroup true e after ty [{ path := [.index "i", .field "hi"] }]
 
 #guard over before == of 1 0 2
-#guard (seen before).flatten == (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
+private def uncounted (parts : List (List ObservedPart)) : List ObservedPart :=
+  parts.flatten.map fun x => { x with number := none }
+
+#guard (seen before).flatten != (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
+#guard uncounted (seen before) == uncounted (seen after)
 #guard seen before != seen after
 -- Contents whose groups select the same slots agree, and so does the overlay.
 #guard seen (of 0 0 2) == seen after && seen (over (of 0 0 2)) == seen after
@@ -8687,17 +8691,44 @@ private def relative (k : Nat) : Bool :=
 
 -- Substitution preserves which dimension the offset selects. Coverage of
 -- successive removals and appends is a separate question [WIN-2].
-private def windowCall : CallInfo cx :=
+private def windowCall (op : Option String) : CallInfo { cx with rowOp := fun _ => op } :=
   { callee := "edit", values := [("k", "zero")], refs := [("w", "actual")],
     contract := { params := ["w", "k"], result := "done", requires := [], ensures := [] },
     result := "out", resultTy := u64, site := "call edit" }
 
--- `edit` is no operation table row, so its call runs a body: a write to the last slot or to the
--- next one may move among the slots the body reaches [EFF-5, WIN-2].
-#guard [("last", "filled"), ("filled", "filled"), ("next", "free"), ("free", "free")].all fun (part, slots) =>
-  let entry : RowRegion := { path := [], selection := .window part, suffix := [.index "k"] }
-  windowCall.actualWrite id ("w", entry) ==
-    some ("actual", { path := [], selection := .window slots, suffix := [.index "zero"] })
+private def indexed (sel : SRowSelection) : RowRegion := { path := [], selection := sel, suffix := [.index "k"] }
+
+-- A call that runs a body reads `last` and `next` as each slot the body reaches, and an
+-- operation table row as one slot. Neither replaces anything of the entry but its positions
+-- [EFF-5, WIN-2].
+#guard ["last", "filled", "next", "free"].all fun part =>
+  let written := { indexed (.window part) with suffix := [.index "zero"] }
+  (windowCall none).actualWrite id ("w", indexed (.window part)) ==
+      some ("actual", { written with selection := (SRowSelection.window part).atBody }) &&
+    (windowCall (some "take_back")).actualWrite id ("w", indexed (.window part)) == some ("actual", written)
+#guard (SRowSelection.window "last").atBody == .reached "last" && (SRowSelection.window "filled").atBody == .window "filled"
+#guard (SRowSelection.window "next").atBody == .reached "next" && (SRowSelection.window "free").atBody == .window "free"
+
+-- Three filled slots of four, each an array of two.
+private def spareRows : Owned := .agg false 0 (Parts.ofList
+  [some (u 3), some (u 4), some (u 0),
+    some (.agg false 0 (Parts.ofList [some (arrV [1, 2]), some (arrV [3, 4]), some (arrV [5, 6]), none]))])
+private def groups : StateSetting :=
+  { cx with rowSlots := fun _ _ sel _ => match sel with
+      | .window "filled" => some [0, 1, 2]
+      | .window "last" => some [2]
+      | .window "next" | .window "free" => some [3]
+      | _ => none }
+private def selected (sel : SRowSelection) : Option (List Place) :=
+  RowRegion.places groups (indexed sel) (fun x => if x == "k" then some 0 else none) gridTy (.ref (pl "xs"))
+    (some spareRows)
+private def scalarAt (i : Nat) : Place := (at' i).below [Layout.slots, 0]
+
+#guard selected (.reached "last") == some [scalarAt 0, scalarAt 1, scalarAt 2]
+#guard selected (.window "last") == some [scalarAt 2]
+#guard selected (.window "filled") == some [at' 0]
+#guard selected (.reached "next") == some []
+#guard selected (.window "free") == some [at' 3]
 
 private def firstBelow (part : WinPart) : Option (List Place) := do
   let cells := { arrayCells with window := fun t => t == gridTy }

@@ -26,13 +26,27 @@ theorem SuppliedRegion.actual (shape : SuppliedRegion (σ.rowOp info.callee) row
     {canon : String → String} (actual : info.actualWrite canon (name, row) = some (r, region)) :
     region = row := by
   have eq := Positions.actual_write actual
+  dsimp only at eq
+  rw [eq]
   cases shape with
-  | whole | measure =>
-    simpa [Positions.substitute, Positions.selection, RowRegion.reached] using eq
+  | whole | measure => split <;> rfl
   | window part precise =>
-    rcases precise with table | fixed
-    · simpa [table, Positions.substitute, Positions.selection] using eq
-    · simpa [Positions.substitute, Positions.selection, RowRegion.reached, fixed] using eq
+    split
+    · rfl
+    · next body =>
+      have fixed := precise.resolve_left body
+      have kept : (SRowSelection.window part).atBody = .window part := by
+        unfold SRowSelection.atBody
+        dsimp only
+        split
+        · next either =>
+          rcases Bool.or_eq_true_iff.1 either with last | next_
+          · rw [beq_iff_eq.1 last] at fixed
+            simp [reachedPart] at fixed
+          · rw [beq_iff_eq.1 next_] at fixed
+            simp [reachedPart] at fixed
+        · rfl
+      exact congrArg (fun sel => ({ path := [], selection := sel } : RowRegion)) kept
 
 theorem SuppliedRegion.parts {op : Option String} (shape : SuppliedRegion op row)
     (slots : WindowSlotsFixed σ) (i j : String → Option Int) (ty : σ.Ty) (w : Option Owned) (proj : Bool) :
@@ -43,8 +57,7 @@ theorem SuppliedRegion.parts {op : Option String} (shape : SuppliedRegion op row
   | window part _ =>
     have same : ∀ t a, σ.rowSlots t a (.window part) i = σ.rowSlots t a (.window part) j :=
       fun t a => slots t a part i j
-    simp only [RowRegion.parts, RowRegion.region, List.map_nil, List.nil_append, List.append_nil,
-      observePath, LayoutQuery.group, same]
+    simp only [RowRegion.parts, RowRegion.region_window, observePath, LayoutQuery.group, same]
 
 /-- A comparison write made under the declaration signature selects
 a place listed by the caller under the actual reference. -/

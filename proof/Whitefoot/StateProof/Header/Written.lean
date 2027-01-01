@@ -50,54 +50,30 @@ theorem takes_same {c d : ChangedPlace} (path : c.path.anyOffsets = d.path.anyOf
 path before it. -/
 theorem changed_at {row : RowRegion} {c0 : ChangedPlace} (h : row.changed [] = some c0) (B : SPath) :
     row.changed B = some { c0 with path := B ++ c0.path } := by
-  obtain ⟨path, sel, suffix⟩ := row
-  cases sel with
-  | measure m =>
-    simp only [RowRegion.changed] at h ⊢
-    split at h
-    · next e =>
-      rw [ite_eq_left e, ← Option.some.inj h]
-      simp
-    · cases h
-  | _ =>
-    rw [← Option.some.inj h]
-    simp [RowRegion.changed]
+  obtain ⟨c, hc, e⟩ := Option.map_eq_some_iff.1 h
+  unfold RowRegion.changed
+  rw [hc, ← e]
+  simp
 
 theorem changed_root {row : RowRegion} {B : SPath} {c : ChangedPlace} (h : row.changed B = some c) :
     ∃ c0, row.changed [] = some c0 ∧ c = { c0 with path := B ++ c0.path } := by
   have some_ : ∃ c0, row.changed [] = some c0 := by
-    obtain ⟨path, sel, suffix⟩ := row
-    cases sel with
-    | measure m =>
-      simp only [RowRegion.changed] at h ⊢
-      split at h
-      · next e => exact ⟨_, ite_eq_left e⟩
-      · cases h
-    | _ => exact ⟨_, rfl⟩
+    obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 h
+    unfold RowRegion.changed
+    rw [hc]
+    exact ⟨_, rfl⟩
   obtain ⟨c0, h0⟩ := some_
   exact ⟨c0, h0, Option.some.inj (h.symm.trans (changed_at h0 B))⟩
 
 /-- An entry whose place has no step and no word writes the whole. -/
 theorem changed_nil {row : RowRegion} {c0 : ChangedPlace} (h : row.changed [] = some c0) (path : c0.path = [])
-    (word : c0.word = none) : row = { path := [] } := by
-  obtain ⟨p, sel, suffix⟩ := row
-  cases sel with
-  | whole =>
-    rw [← Option.some.inj h] at path
-    have path : [] ++ p ++ suffix = [] := path
-    obtain ⟨h1, rfl⟩ := List.append_eq_nil_iff.1 path
-    obtain rfl : p = [] := h1
-    rfl
-  | measure m =>
-    simp only [RowRegion.changed] at h
-    split at h
-    · rw [← Option.some.inj h] at word
-      cases word
-    · cases h
-  | _ =>
-    rw [← Option.some.inj h] at path
-    have path : [] ++ p ++ (SStep.index "*" :: suffix) = [] := path
-    exact absurd (List.append_eq_nil_iff.1 path).2 (List.cons_ne_nil _ _)
+    (word : c0.word = none) : row.changed [] = some { path := [] } := by
+  have above := changed_above h
+  obtain ⟨p, w, a⟩ := c0
+  obtain rfl : p = [] := path
+  obtain rfl : w = none := word
+  obtain rfl : a = none := above
+  exact h
 
 /-! ## What a place names below a value -/
 
@@ -168,7 +144,7 @@ theorem TagNames.afterRun (laws : StateLaws σ) {row : RowRegion} {c0 : ChangedP
   have full : s.isEmpty = false := by rw [h.empty]; simp
   have flags : ∀ x : Tagged, (projected && (s ++ x).isEmpty) = false := fun x => by
     rw [empty_append, full, Bool.false_and, Bool.and_false]
-  by_cases hr : row = { path := [] }
+  by_cases hr : row.changed [] = some { path := [] }
   · refine ⟨{ path := B ++ [.index "*"] }, ?_, ?_⟩
     · unfold ReferentPlace.changed
       simp [hr]
@@ -303,9 +279,11 @@ theorem base_named (laws : StateLaws σ) {l : HeaderLoc} {row : RowRegion} {c1 :
     rw [hm] at hc steps own
     rw [ite_eq_left (rfl : true = true)] at steps
     have some_ : (∃ c0, row.changed [] = some c0) ∧ c1.above = none := by
-      by_cases hr : row = { path := [] }
-      · subst hr
-        exact ⟨⟨_, rfl⟩, by rw [← Option.some.inj hc]⟩
+      by_cases hr : row.changed [] = some { path := [] }
+      · refine ⟨⟨_, hr⟩, ?_⟩
+        unfold ReferentPlace.changed at hc
+        rw [ite_eq_left (by simp [hr])] at hc
+        rw [← Option.some.inj hc]
       · unfold ReferentPlace.changed at hc
         rw [ite_eq_right (by simp [hr])] at hc
         obtain ⟨c0, h0, _⟩ := changed_root hc
@@ -768,7 +746,8 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
   · cases eq
 
 theorem changed_path (p : SPath) : ({ path := p } : RowRegion).changed [] = some { path := p } := by
-  simp [RowRegion.changed]
+  show some ({ path := [] ++ p ++ [] } : ChangedPlace) = _
+  rw [List.append_nil, List.nil_append]
 
 /-- The part of a root's version that a path below a reference leads to is at
 or below a place the path's changes name. A range formal's root, written along

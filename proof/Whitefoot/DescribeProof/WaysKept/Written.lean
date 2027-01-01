@@ -109,8 +109,12 @@ private theorem actual_whole {canon : String → String} {x : String} {u : Strin
     (eq : info.actualWrite canon (x, { path := [] }) = some u) : u.2 = { path := [] } := by
   unfold CallInfo.actualWrite at eq
   obtain ⟨r, _, eq⟩ := Option.bind_eq_some_iff.mp eq
-  have same : ((canon r, { path := [] }) : String × RowRegion) = u := Option.some.inj eq
-  exact congrArg Prod.snd same.symm
+  have same : ((canon r, if (σ.rowOp info.callee).isSome = true then { path := [] }
+      else RowRegion.reached { path := [] }) : String × RowRegion) = u := Option.some.inj eq
+  rw [← same]
+  show (if (σ.rowOp info.callee).isSome = true then ({ path := [] } : RowRegion)
+    else RowRegion.reached { path := [] }) = _
+  split <;> rfl
 
 /-- An actual write through this argument. A declared row that
 selects no places supplies no such witness. -/

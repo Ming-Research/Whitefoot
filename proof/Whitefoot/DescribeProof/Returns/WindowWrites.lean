@@ -33,9 +33,9 @@ private theorem terminal_part {row : RowRegion} {ty : σ.Ty} {idx : String → O
     (good : (row.parts σ idx ty w false).all (fun part => part.typed && part.backed) = true) :
     ∃ part ∈ row.parts σ idx ty w false, part.support = false := by
   rcases kind with rfl | rfl
-  · simp [wholeRow, RowRegion.parts, RowRegion.region, observePath]
-  · simp only [lengthRow, RowRegion.parts, RowRegion.region, List.map_nil, List.nil_append,
-      List.append_nil, observePath] at good ⊢
+  · have none_ : ∀ eval, wholeRow.region eval = [] := fun _ => rfl
+    simp [RowRegion.parts, none_, observePath]
+  · simp only [lengthRow, RowRegion.parts, RowRegion.region_measure, observePath] at good ⊢
     have last := List.all_eq_true.mp good _ (List.mem_append_right _ List.mem_cons_self)
     refine ⟨_, List.mem_append_right _ List.mem_cons_self, ?_⟩
     have backed : (w.bind fun z => σ.measurePath ty z "len").isSome = true :=

@@ -375,19 +375,8 @@ theorem ProjectedPaths.of_whole_write {σ : StateSetting} {T : State σ} {u : SV
   exact capture_from_whole_write laws parts.held atCut mem cat param whole
 
 private theorem plain_region_head {r : RowRegion} (plain : r.measured = false)
-    (m : String) (rest : ObservationPath) : r.region (fun _ => none) ≠ .measure m :: rest := by
-  cases r with
-  | mk path selection suffix =>
-    cases path with
-    | cons step tail => cases step <;> simp [RowRegion.region]
-    | nil =>
-      cases selection with
-      | measure => cases plain
-      | whole =>
-        cases suffix with
-        | nil => simp [RowRegion.region]
-        | cons step tail => cases step <;> simp [RowRegion.region]
-      | _ => simp [RowRegion.region]
+    (m : String) (rest : ObservationPath) : r.region (fun _ => none) ≠ .measure m :: rest := fun eq =>
+  StateProof.Writes.region_unmeasured plain (fun _ => none) m (by rw [eq]; exact List.mem_cons_self)
 
 private theorem whole_of_selected_write {σ : StateSetting} {ty : σ.Ty} {c : Held}
     {path : RowPath} {r : RowRegion} (plain : r.measured = false)

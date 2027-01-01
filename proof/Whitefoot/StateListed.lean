@@ -40,7 +40,7 @@ value that has them: the range may start at any offset [STATE-5], and no
 measure's word overlaps a slot [WIN-2]. An entry that goes on below the run
 starts with a subscript, so its place is an element's already. -/
 def ReferentPlace.changed (p : ReferentPlace) (row : RowRegion) : Option ChangedPlace :=
-  if p.elements && row == ({ path := [] } : RowRegion) then some { path := p.path ++ [.index "*"] }
+  if p.elements && row.changed [] == some { path := [] } then some { path := p.path ++ [.index "*"] }
   else row.changed p.path
 
 /-- A path with every subscript standing for any offset [STATE-5]. -/
