@@ -158,6 +158,74 @@ theorem acceptedOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   obtain ⟨localKey, i, hit, used⟩ := matchesDep x row d dep
   exact walk full.order [] rfl (by simp) d (table_fed R src accepts read (x.1, i) hit d used) localKey
 
+/-- Different actions and measured clauses still give the same predecessor list. -/
+theorem passDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
+    (base : SPt) (label : String) (ps : List Passed)
+    (same : ∀ p, Passed.invariant p ∈ ps → (left p).isSome = (right p).isSome)
+    (p : SPt) (xs : List (Act σ)) (ys : List (Act τ)) :
+    let a := passChain f left base label (p, xs) ps 0 []
+    let b := passChain f right base label (p, ys) ps 0 []
+    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
+  have walk : ∀ (rest : List Passed),
+      (∀ q, Passed.invariant q ∈ rest → (left q).isSome = (right q).isSome) →
+      ∀ (start : SPt) (as₁ : List (Act σ)) (as₂ : List (Act τ)) (j : Nat)
+        (rows₁ : List (SPt × Into σ SPt)) (rows₂ : List (SPt × Into τ SPt)),
+      rows₁.map (fun x => (x.1, x.2.deps)) = rows₂.map (fun x => (x.1, x.2.deps)) →
+      let a := passChain f left base label (start, as₁) rest j rows₁
+      let b := passChain f right base label (start, as₂) rest j rows₂
+      a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+        a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
+    intro rest
+    induction rest with
+    | nil => exact fun _ _ _ _ _ _ _ eq => ⟨eq, rfl, rfl⟩
+    | cons step tail ih =>
+      intro agrees start as₁ as₂ j rows₁ rows₂ eq
+      have next := ih (fun q mem => agrees q (List.mem_cons_of_mem _ mem))
+      cases step with
+      | header _ => exact ⟨eq, rfl, rfl⟩
+      | invariant q =>
+        have hit := agrees q List.mem_cons_self
+        cases a : left q <;> cases b : right q <;> simp only [a, b, Option.isSome] at hit
+        · simp only [passChain, a, b]
+          exact next start as₁ as₂ (j+1) rows₁ rows₂ eq
+        · contradiction
+        · contradiction
+        · simp only [passChain, a, b]
+          apply next
+          simp only [List.map_append, List.map_cons, List.map_nil, Into.deps, eq]
+  exact walk ps same p xs ys 0 [] [] rfl
+
+/-- Entry reads agree on the presence of each local invariant by the
+source statement, independently of the types used to measure it. -/
+theorem entryDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
+    (positions : ∀ p, Passed.invariant p ∈ (entryWith fn).2 → ∃ t, (p, t) ∈ statementsOf fn) :
+    let a := entryChain (σ := siteStateSetting (R.source src))
+      ((siteStateParams (R.source src) (R.params src)).localInvariant fn) fn
+    let b := entryChain (σ := R.setting src) ((R.stateParams src).localInvariant fn) fn
+    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
+  unfold entryChain
+  apply passDependencies
+  intro p mem
+  obtain ⟨t, found⟩ := positions p mem
+  have a := sites.locals fn listed (p, t) found
+  have b := read.locals fn listed (p, t) found
+  change ((siteSourceParams (R.source src) (R.params src)).localInvariant fn p).isSome = _
+  by_cases inv : t.stmt.prod = "invariant_stmt"
+  · simp only [inv, if_true] at a b
+    obtain ⟨_, _, ha⟩ := a
+    obtain ⟨_, _, hb⟩ := b
+    rw [ha, hb]
+    rfl
+  · simp only [inv, if_false] at a b
+    rw [a, b]
+
+#print axioms passDependencies
+#print axioms entryDependencies
+
 #print axioms acceptedOrder
 
 #print axioms siteOrdered
