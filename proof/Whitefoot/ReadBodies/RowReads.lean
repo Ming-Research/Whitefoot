@@ -1,119 +1,123 @@
 module
 
 public import Whitefoot.ReadBodies.PlainPlaces
-public import Whitefoot.RowPrefix
+public import Whitefoot.Attempts
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
-# The reads of an operand, one by one
+# The accesses of an operand, one by one
 
-`Follows` says that the reads a row makes until it goes on past an operand are
-those of a static list, in order. A row may stop on the way, for a reason it
-gives or at a read the store does not allow. The reads before that, and the one
-it stops at, are still those of the list. So the relation serves completed and
-stopped rows alike, and no premise says that the operand or the row succeeds.
-
-The reads leave the store as it is, and every one is judged in that store.
+`Follows` says that the accesses a row attempts until it goes on past an
+operand are those of a static list, in order, each judged in the store before
+it. A row may stop on the way, for a reason it gives or at an access the store
+does not allow. The accesses before that, and the one it stops at, are still
+those of the list. So the relation serves completed and stopped rows alike,
+and no premise says that the operand or the row succeeds.
 -/
 
 @[expose] public section
 
 namespace Kernel.ReadBodies
 
-variable {Q Ty : Type} {ok : Access → SAccess Ty → Prop} {r : StrandReach} {s : Store}
-  {K K' : Row Q → Prop} {row : Row Q} {L L' : List (SAccess Ty)}
+variable {Q Ty : Type} {ok : Store → Access → Option Held → SAccess Ty → Prop} {r : StrandReach}
+  {K K' : Row Q → Store → Prop} {row : Row Q} {s : Store} {L L' : List (SAccess Ty)}
+
+/-- From `row` in the store `s`, the accesses of `L` come next, each standing
+in `ok` to its static access, and then a row and a store in `K`. -/
+inductive Follows (ok : Store → Access → Option Held → SAccess Ty → Prop) (r : StrandReach)
+    (K : Row Q → Store → Prop) : Row Q → Store → List (SAccess Ty) → Prop where
+  | done {row : Row Q} {s : Store} : K row s → Follows ok r K row s []
+  | stop {why : String} {s : Store} {L : List (SAccess Ty)} : Follows ok r K (.outside why) s L
+  | step {row : Row Q} {s : Store} {a : Access} {value : Option Held} {sa : SAccess Ty}
+      {L : List (SAccess Ty)} :
+      row.attempt r = .access a value → ok s a value sa →
+      (∀ added next t, RowAdvance r row s a added next t → Follows ok r K next t L) →
+      Follows ok r K row s (sa :: L)
+
+/-- One operand after another, the later ones in the store the earlier leave. -/
+theorem Follows.append (h : Follows ok r K row s L)
+    (next : ∀ row' s', K row' s' → Follows ok r K' row' s' L') : Follows ok r K' row s (L ++ L') := by
+  induction h with
+  | done at_ => exact next _ _ at_
+  | stop => exact .stop
+  | step starts here _ ih => exact .step starts here fun added now t move => ih added now t move
+
+theorem Follows.mono (h : Follows ok r K row s L) (sub : ∀ row' s', K row' s' → K' row' s') :
+    Follows ok r K' row s L := by
+  have all := h.append (L' := []) fun row' s' at_ => .done (K := K') (sub row' s' at_)
+  rwa [List.append_nil] at all
+
+/-- The access a row attempts next is the list's next, completed or not. -/
+theorem Follows.attempts (h : Follows ok r K row s L) {a : Access} {value : Option Held}
+    (starts : row.attempt r = .access a value) :
+    (K row s ∧ L = []) ∨ ∃ sa rest, L = sa :: rest ∧ ok s a value sa := by
+  cases h with
+  | done at_ => exact .inl ⟨at_, rfl⟩
+  | stop => cases starts
+  | step own here _ =>
+    cases own.symm.trans starts
+    exact .inr ⟨_, _, rfl, here⟩
+
+/-- Every cut of the row is within the operand, after as many accesses as the
+list has before the next one, or it comes after the whole operand. -/
+theorem Follows.cut (h : Follows ok r K row s L) {now : Row Q} {t : Store} {acc : List RowEvent}
+    (path : RowPrefix r row s now t acc) :
+    (∃ L₁ L₂, L = L₁ ++ L₂ ∧ (RowEvent.accesses acc).length = L₁.length ∧ Follows ok r K now t L₂) ∨
+    ∃ mid u acc₁ acc₂, K mid u ∧ acc = acc₁ ++ acc₂ ∧ (RowEvent.accesses acc₁).length = L.length ∧
+      RowPrefix r row s mid u acc₁ ∧ RowPrefix r mid u now t acc₂ := by
+  induction path with
+  | entry => exact .inl ⟨[], L, rfl, rfl, h⟩
+  | @step at_ u acc a added next t before move ih =>
+    rcases ih with ⟨L₁, L₂, split, count, left⟩ | ⟨mid, v, acc₁, acc₂, reached, split, count, first, past⟩
+    · cases left with
+      | done reached =>
+        rw [List.append_nil] at split
+        exact .inr ⟨at_, u, acc, added, reached, rfl, split ▸ count, before, .step .entry move⟩
+      | stop => cases move
+      | @step _ _ b value sa rest starts here go =>
+        obtain ⟨_, attempted, _⟩ := move.attempted
+        cases starts.symm.trans attempted
+        refine .inl ⟨L₁ ++ [sa], rest, ?_, ?_, go _ _ _ move⟩
+        · rw [split, List.append_assoc, List.singleton_append]
+        · rw [RowEvent.accesses_append, move.one_access, List.length_append, List.length_append, count]
+          rfl
+    · refine .inr ⟨mid, v, acc₁, acc₂ ++ added, reached, ?_, count, first, past.step move⟩
+      rw [split, List.append_assoc]
 
 /-- The read a row makes at a place. -/
 def readAt (r : StrandReach) (p : Place) : Access := { kind := .read, place := p.redirectBy r.redirect }
 
-/-- From `row` in the store `s`, the reads of `L` come next, each standing in
-`ok` to its static access, and then a row in `K`. -/
-inductive Follows (ok : Access → SAccess Ty → Prop) (r : StrandReach) (s : Store) (K : Row Q → Prop) :
-    Row Q → List (SAccess Ty) → Prop where
-  | done {row : Row Q} : K row → Follows ok r s K row []
-  | stop {why : String} {L : List (SAccess Ty)} : Follows ok r s K (.outside why) L
-  | read {p : Place} {k : Held → Row Q} {sa : SAccess Ty} {L : List (SAccess Ty)} :
-      ok (readAt r p) sa → (∀ v, s.get? (readAt r p).place = some v → Follows ok r s K (k v) L) →
-      Follows ok r s K (.read p k) (sa :: L)
+theorem Follows.read {p : Place} {k : Held → Row Q} {sa : SAccess Ty} (here : ok s (readAt r p) none sa)
+    (go : ∀ v, s.get? (readAt r p).place = some v → Follows ok r K (k v) s L) :
+    Follows ok r K (.read p k) s (sa :: L) := by
+  refine .step rfl here fun added next t move => ?_
+  cases move with
+  | read ha hd hg =>
+    subst ha
+    exact go _ hg
 
-/-- One operand after another. -/
-theorem Follows.append (h : Follows ok r s K row L)
-    (next : ∀ row', K row' → Follows ok r s K' row' L') : Follows ok r s K' row (L ++ L') := by
-  induction h with
-  | done at_ => exact next _ at_
-  | stop => exact .stop
-  | read here _ ih => exact .read here fun v got => ih v got
-
-theorem Follows.mono (h : Follows ok r s K row L) (sub : ∀ row', K row' → K' row') :
-    Follows ok r s K' row L := by
-  have := h.append (L' := []) fun row' at_ => .done (K := K') (sub row' at_)
-  rwa [List.append_nil] at this
-
-/-- The access a row attempts next is the list's next, completed or not. -/
-theorem Follows.attempts (h : Follows ok r s K row L) {a : Access} {value : Option Held}
-    (starts : row.attempt r = .access a value) :
-    (K row ∧ L = []) ∨ ∃ sa rest, L = sa :: rest ∧ ok a sa := by
-  cases h with
-  | done at_ => exact .inl ⟨at_, rfl⟩
-  | stop => cases starts
-  | read here _ =>
-    cases starts
-    exact .inr ⟨_, _, rfl, here⟩
-
-/-- The accesses of a list against static ones, in order. -/
-inductive Paired (ok : Access → SAccess Ty → Prop) : List Access → List (SAccess Ty) → Prop where
-  | nil : Paired ok [] []
-  | cons {a : Access} {sa : SAccess Ty} {as : List Access} {L : List (SAccess Ty)} :
-      ok a sa → Paired ok as L → Paired ok (a :: as) (sa :: L)
-
-theorem Paired.snoc {as : List Access} {a : Access} {sa : SAccess Ty} (h : Paired ok as L) (last : ok a sa) :
-    Paired ok (as ++ [a]) (L ++ [sa]) := by
-  induction h with
-  | nil => exact .cons last .nil
-  | cons one _ ih => exact .cons one ih
-
-private theorem accesses_snoc (es : List RowEvent) (a : Access) :
-    RowEvent.accesses (es ++ [.access a none]) = RowEvent.accesses es ++ [a] := by
-  simp [RowEvent.accesses, List.filterMap_append]
-
-/-- Every cut of the row is within the operand, after a first part of its
-reads and in the same store, or it comes after the whole operand. -/
-theorem Follows.cut (h : Follows ok r s K row L) {now : Row Q} {t : Store} {acc : List RowEvent}
-    (path : RowPrefix r row s now t acc) :
-    (t = s ∧ ∃ L₁ L₂, L = L₁ ++ L₂ ∧ Paired ok (RowEvent.accesses acc) L₁ ∧ Follows ok r s K now L₂) ∨
-    ∃ mid acc₁ acc₂, K mid ∧ acc = acc₁ ++ acc₂ ∧ Paired ok (RowEvent.accesses acc₁) L ∧
-      RowPrefix r mid s now t acc₂ := by
-  induction path with
-  | entry => exact .inl ⟨rfl, [], L, rfl, .nil, h⟩
-  | @step at_ u acc a added next t _ move ih =>
-    rcases ih with ⟨rfl, L₁, L₂, split, before, left⟩ | ⟨mid, acc₁, acc₂, reached, split, before, past⟩
-    · cases left with
-      | done reached =>
-        refine .inr ⟨at_, acc, added, reached, rfl, ?_, ?_⟩
-        · rw [split, List.append_nil]
-          exact before
-        · exact RowPrefix.step .entry move
-      | stop => cases move
-      | @read p k sa rest here go =>
-        cases move with
-        | read ha hd hg =>
-          subst ha
-          refine .inl ⟨rfl, L₁ ++ [sa], rest, ?_, ?_, go _ hg⟩
-          · rw [split, List.append_assoc, List.singleton_append]
-          · rw [accesses_snoc]
-            exact before.snoc here
-    · refine .inr ⟨mid, acc₁, acc₂ ++ added, reached, ?_, before, past.step move⟩
-      rw [split, List.append_assoc]
+theorem Follows.consume {p : Place} {k : Held → Row Q} {sa : SAccess Ty} {mark : Bool}
+    (here : ok s { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } none sa)
+    (go : ∀ v t, s.get? (p.redirectBy r.redirect) = some v → s.put (p.redirectBy r.redirect) none = some t →
+      Follows ok r K (k v) t L) :
+    Follows ok r K (.consume p k mark) s (sa :: L) := by
+  refine .step rfl here fun added next t move => ?_
+  cases move with
+  | consume ha hd hg hp =>
+    subst ha
+    exact go _ _ hg hp
 
 /-- The descriptor words of a slot [WIN-1]: both are read where the storage's
 subscript depends on them, and the slot is computed from what they held. -/
 theorem Follows.slot {sub : Subscript} {p : Place} {i : Nat} {k : Place → Row Q} {hd cp : SAccess Ty}
-    (words : sub.reads = true → ok (readAt r (p.below [Layout.head])) hd ∧ ok (readAt r (p.below [Layout.cap])) cp)
+    (words : sub.reads = true →
+      ok s (readAt r (p.below [Layout.head])) none hd ∧ ok s (readAt r (p.below [Layout.cap])) none cp)
     (read : ∀ h c : Int, sub.reads = true →
       s.get? (readAt r (p.below [Layout.head])).place = some (.owned (.int 64 false h)) →
       s.get? (readAt r (p.below [Layout.cap])).place = some (.owned (.int 64 false c)) →
-      K (k (p.below (Layout.slotPath (sub.slot h.toNat c.toNat i)))))
-    (fixed : sub.reads = false → K (k (p.below (Layout.slotPath (sub.slot 0 0 i))))) :
-    Follows ok r s K (withSlot sub p i k) (if sub.reads then [hd, cp] else []) := by
+      K (k (p.below (Layout.slotPath (sub.slot h.toNat c.toNat i)))) s)
+    (fixed : sub.reads = false → K (k (p.below (Layout.slotPath (sub.slot 0 0 i)))) s) :
+    Follows ok r K (withSlot sub p i k) s (if sub.reads then [hd, cp] else []) := by
   unfold withSlot
   cases reads : sub.reads with
   | false =>
@@ -130,34 +134,91 @@ theorem Follows.slot {sub : Subscript} {p : Place} {i : Nat} {k : Place → Row 
     · exact .stop
 
 section
-variable {prm : RowParams} {src : Source} {at_ : At Ty} {steps : List Tree} {es : List (StepR Ty)}
-  {path : Path} {x : Tok} {b : String} {act : ActId} {scope : List (String × String)} {name : String}
-  {fuel : Nat} {k : Held → Row Q}
+variable [DecidableEq Ty] {prm : RowParams} {src : Source} {at_ : At Ty} {steps : List Tree}
+  {es : List (StepR Ty)} {path : Path} {x : Tok} {b : String} {act : ActId}
+  {scope : List (String × String)} {fuel : Nat} {k : Held → Row Q}
 
-/-- A place of fields read by value: one read, and then the value it found. -/
-theorem Fields.valueRead {atom : String} {sa : SAccess Ty}
-    (h : Fields prm src at_ (.node name (.node "pbase" [.leaf x] :: steps)) 0 steps es path)
+/-- An access and its static one agree on kind, mark, location and bounds. -/
+def Matches (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId) (now : Store) (a : Access)
+    (_ : Option Held) (sa : SAccess Ty) : Prop :=
+  accessMatches c.tc val entry now act [a.place] a sa = true
+
+private theorem notLength {prm : RowParams} {src : Source} {at_ : At Ty} {whole : Tree} {n : Nat}
+    (h : Fields prm src at_ whole n steps es path) (tc : TypeCells Ty) (body : Body Ty) :
+    isCapturedLength tc body ⟨.binding b, es⟩ = false := by
+  cases h <;> rfl
+
+/-- A place of fields read by value: the row makes the one read its leaf
+lists, and goes on with the value found there. -/
+theorem Fields.copies {atom : String} (kw : ReadWidths) (c : Ctx Ty) (val : Valuation) (entry : Store)
+    (st : AState Ty) (straight : r.redirect = [])
+    (h : Fields prm src at_ (.node "place" (.node "pbase" [.leaf x] :: steps)) 0 steps es path)
     (node : at_.scope.lookup x.text = some b) (inScope : scope.lookup x.text = some b)
-    (plain : measured? prm src (.node name (.node "pbase" [.leaf x] :: steps)) = none)
-    (enough : steps.length + 2 < fuel)
-    (here : ok (readAt r ((Place.binding act b).below path)) sa) :
-    Follows ok r s (fun row => ∃ v, s.get? (readAt r ((Place.binding act b).below path)).place = some v ∧ row = k v)
-      (withAtom prm src act scope fuel (.node atom [.node name (.node "pbase" [.leaf x] :: steps)]) k) [sa] := by
+    (plain : measured? prm src (.node "place" (.node "pbase" [.leaf x] :: steps)) = none)
+    (enough : steps.length + 2 < fuel) :
+    Follows (Matches c val entry act) r
+      (fun row t => t = s ∧ ∃ v, s.get? ((Place.binding act b).below path) = some v ∧ row = k v)
+      (withAtom prm src act scope fuel (.node atom [.node "place" (.node "pbase" [.leaf x] :: steps)]) k) s
+      (leafAccesses kw c st (.use ⟨.binding b, es⟩ .bare)) := by
+  have list : leafAccesses kw c st (.use ⟨.binding b, es⟩ .bare) =
+      [⟨.read, resolve st ⟨.binding b, es⟩, false, some ⟨.binding b, es⟩, none⟩] := by
+    simp only [leafAccesses, resolveAccesses, h.silent (fun _ e => by cases e), List.nil_append,
+      Kernel.valueRead, lengthOmitted, notLength h, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  have same : ∀ p : Place, p.redirectBy r.redirect = p := fun p => by rw [straight]; rfl
   cases fuel with
   | zero => cases enough
   | succ fuel =>
-    have walk : withAtom prm src act scope (fuel + 1) (.node atom [.node name (.node "pbase" [.leaf x] :: steps)]) k =
+    have walk : withAtom prm src act scope (fuel + 1)
+        (.node atom [.node "place" (.node "pbase" [.leaf x] :: steps)]) k =
         .read ((Place.binding act b).below path) k := by
       rw [withAtom]
       simp only [Tree.kids, plain]
       exact (h.place (m := {}) node inScope (Nat.lt_of_succ_lt_succ enough)).2
-    rw [walk]
-    exact .read here fun v got => .done ⟨v, got, rfl⟩
+    rw [walk, list]
+    refine .read ?_ fun v got => .done ⟨rfl, v, ?_, rfl⟩
+    · unfold Matches
+      simp only [readAt, same]
+      exact h.matched c.tc val entry s act _ st b .read
+    · simpa only [readAt, same] using got
+
+/-- The same place moved out of: one consumption, and the rest of the row in
+the store it leaves. -/
+theorem Fields.moves {atom : String} {mv : Tok} (kw : ReadWidths) (c : Ctx Ty) (val : Valuation) (entry : Store)
+    (st : AState Ty) (straight : r.redirect = [])
+    (h : Fields prm src at_ (.node "place" (.node "pbase" [.leaf x] :: steps)) 0 steps es path)
+    (node : at_.scope.lookup x.text = some b) (inScope : scope.lookup x.text = some b)
+    (enough : steps.length + 2 < fuel) :
+    Follows (Matches c val entry act) r
+      (fun row t => ∃ v, s.get? ((Place.binding act b).below path) = some v ∧
+        s.put ((Place.binding act b).below path) none = some t ∧ row = k v)
+      (withAtom prm src act scope fuel (.node atom [.leaf mv, .node "place" (.node "pbase" [.leaf x] :: steps)]) k) s
+      (leafAccesses kw c st (.use ⟨.binding b, es⟩ .move)) := by
+  have list : leafAccesses kw c st (.use ⟨.binding b, es⟩ .move) =
+      [⟨.consume, resolve st ⟨.binding b, es⟩, false, some ⟨.binding b, es⟩, none⟩] := by
+    simp only [leafAccesses, resolveAccesses, h.silent (fun _ e => by cases e), List.nil_append]
+  have same : ∀ p : Place, p.redirectBy r.redirect = p := fun p => by rw [straight]; rfl
+  cases fuel with
+  | zero => cases enough
+  | succ fuel =>
+    have walk : withAtom prm src act scope (fuel + 1)
+        (.node atom [.leaf mv, .node "place" (.node "pbase" [.leaf x] :: steps)]) k =
+        .consume ((Place.binding act b).below path) k := by
+      rw [withAtom]
+      simp only [Tree.kids]
+      exact (h.place (m := {}) node inScope (Nat.lt_of_succ_lt_succ enough)).2
+    rw [walk, list]
+    refine .consume ?_ fun v t got put => .done ⟨v, ?_, ?_, rfl⟩
+    · unfold Matches
+      simp only [same]
+      exact h.matched c.tc val entry s act _ st b .consume
+    · rwa [same] at got
+    · rwa [same] at put
 
 end
 
 #print axioms Follows.cut
 #print axioms Follows.slot
-#print axioms Fields.valueRead
+#print axioms Fields.copies
+#print axioms Fields.moves
 
 end Kernel.ReadBodies
