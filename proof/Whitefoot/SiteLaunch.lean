@@ -360,3 +360,28 @@ theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetti
 #print axioms iteration_entries
 
 end Kernel.SiteSteps
+
+namespace Kernel.MemberEntry
+open SiteSteps
+
+/-- At a shared prefix without scaled steps, each member computes the
+launch state by the same transfers, even when their later products differ. -/
+theorem sharedEntry {src : Source} {a b : SrcCode (siteStateSetting src)}
+    {pre post : List SPt} {p : SPt} (oa : SymCode.Ordered a) (ob : SymCode.Ordered b)
+    (cut : a.order = pre ++ p :: post)
+    (common : ∀ q ∈ pre ++ [p], q ∈ b.order ∧ SymCode.into a q = SymCode.into b q)
+    (plain : ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) :
+    siteAt a (siteDerivationFor src a) p = siteAt b (siteDerivationFor src b) p := by
+  apply SiteSteps.states_agree oa ob cut
+  intro q mem
+  obtain ⟨listed, same⟩ := common q mem
+  refine ⟨listed, ?_, ?_⟩
+  · rw [same]
+    exact fun _ h => h
+  · rw [← same]
+    exact (plainTransfer a _ _ (plain q mem)).trans (plainTransfer b _ _ (plain q mem)).symm
+
+#print axioms sharedEntry
+
+end Kernel.MemberEntry

@@ -216,7 +216,8 @@ theorem header_sound {derive : SiteState src → Obligation → Bool} {enter : S
     cases mem
   refine ⟨⟨formed, kept, List.all_eq_true.1 every, apart, accepted⟩, fun b mem => ?_, fun v _ => rfl, ?_⟩
   · cases mem
-  · refine ⟨fun v _ _ => ⟨fun _ => none, rfl⟩, ⟨fun s mem => ?_, ?_⟩, fun v _ => rfl, ?_, fun v _ _ => ⟨?_, ?_, ?_⟩, ?_⟩
+  · refine ⟨fun v _ _ => ⟨fun _ => none, rfl⟩, ⟨fun s mem => ?_, ?_⟩, fun v _ => rfl, ?_,
+      fun _ _ _ => { stored := ?_, cuts := ?_ }, ?_⟩
     · have mem : s ∈ ([] : List Stated) := mem
       cases mem
     · intro v _ _ u mem
@@ -225,8 +226,6 @@ theorem header_sound {derive : SiteState src → Obligation → Bool} {enter : S
     · intro v _ _ u mem
       have mem : u ∈ ([] : List ReadUse) := mem
       cases mem
-    · intro r d _ mem
-      exact (gone r mem).elim
     · intro r d _ mem
       exact (gone r mem).elim
     · intro r d _ mem
