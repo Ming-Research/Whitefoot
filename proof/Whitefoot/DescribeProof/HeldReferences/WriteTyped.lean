@@ -160,7 +160,8 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
             dsimp only at spot
             split at spot
             · next cond =>
-              rw [Bool.and_eq_true, Bool.and_eq_true] at cond
+              rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
+              obtain ⟨cond, _⟩ := cond
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               obtain ⟨w', hw', ok⟩ := there_value (was r ver p h' tv ty' root at_ still contentV typedV' refV cond.1.2) u spot
               obtain rfl := Option.some.inj (hw'.symm.trans hw)

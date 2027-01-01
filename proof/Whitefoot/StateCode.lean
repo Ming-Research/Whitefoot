@@ -1092,7 +1092,8 @@ def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : S
 /-- The places a reference with a target in the root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in
-`root` too. -/
+`root` too. No step leads on from a length of selected entries, so a reference to one is
+no such place. -/
 def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String) :
     List (Place × σ.Ty) :=
   let memo := evalAll σ v st
@@ -1103,7 +1104,8 @@ def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
     match contentIn memo ver, (st.tyOf ver).bind σ.referent,
         (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
     | some h, some ty, [t] =>
-      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root
+      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root &&
+          !t.entriesLength
       then h.typedPlaces ty else []
     | _, _, _ => []
 

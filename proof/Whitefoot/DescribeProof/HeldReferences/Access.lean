@@ -263,7 +263,8 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
             dsimp only at spot
             split at spot
             · next cond =>
-              rw [Bool.and_eq_true, Bool.and_eq_true] at cond
+              rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
+              obtain ⟨cond, _⟩ := cond
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               obtain ⟨tg, oneV', settled⟩ := al.held r ver p root at_ still h' tv ty' contentV typedV' refV cond.1.2
               have eq : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1

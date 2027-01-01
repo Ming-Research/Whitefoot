@@ -25,7 +25,7 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
   have canon := canon_of_has wf has
   intro unmarked y mem
   by_cases held : st.holdersOf ref = []
-  · obtain ⟨t', one', target, _, led⟩ := resolves held h tr ty content typed ref'
+  · obtain ⟨t', one', _, _, led⟩ := resolves held h tr ty content typed ref'
     obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
     obtain ⟨_, u, spot, way⟩ := led y mem
     suffices up : A u.1 u.2 ∨ (Wordlike σ a.store A u.1 ∧ ReadOnly st t.root) by
@@ -71,34 +71,14 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
             dsimp only at spot
             split at spot
             · next cond =>
-              rw [Bool.and_eq_true, Bool.and_eq_true] at cond
+              rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
+              obtain ⟨cond, unmarkedV⟩ := cond
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               have track := al.held r ver p root at_ still
-              have ordinary : Tracked σ st v a.store A ver := by
-                rcases track with ⟨ordinary, _⟩ | ⟨q, ks, value, number⟩
-                · exact ordinary
-                obtain rfl := Option.some.inj (contentV.symm.trans value)
-                have info := (number tv ty' typedV' refV cond.1.2).2 t''
-                  (by rw [oneV]; exact List.mem_cons_self)
-                obtain ⟨_, _, c, g, proj, capture, apart⟩ := info.1
-                have same : t''.root = t.root := eq_of_beq cond.2
-                rw [same] at proj
-                obtain ⟨base, k, bt, par, hp, hr, _, ht, hb, to_⟩ := targetAt_open target unmarked
-                have stand := stand_of cover hp hr ht hb
-                have inside : Inside st t base par y.1 := by
-                  cases h with
-                  | owned => cases mem
-                  | ref =>
-                    rw [List.mem_singleton.mp mem]
-                    exact way_inside stand to_
-                  | range => exact (to_.2.each y.1 (places_held mem)).2
-                obtain ⟨z, hz, above⟩ := (inside_iff stand).mp inside
-                rw [proj] at hb
-                obtain rfl := Option.some.inj (capture.symm.trans hb)
-                have down := ledFrom_covers way
-                rw [List.mem_singleton.mp spot] at down
-                have clash : z.overlaps q = true := Bool.or_eq_true_iff.mpr (covers_comparable above down)
-                cases (apart z hz).symm.trans clash
+              have ordinary : Tracked σ st v a.store A ver := track.ordinary fun tg eq => by
+                rw [oneV] at eq
+                cases eq
+                simpa using unmarkedV
               obtain ⟨tg, oneV', settled⟩ := ordinary h' tv ty' contentV typedV' refV cond.1.2
               have eq : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1
               have same : tg.root = t.root := by
