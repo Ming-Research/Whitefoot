@@ -1,0 +1,28 @@
+fn need(n: u64) -> result: unit pure contract {
+  requires n < 5_u64;
+} {
+  return unit;
+}
+
+fn act(n: u64) -> r: u64 pure contract {
+  ensures r <= 2_u64;
+} {
+  return 1_u64;
+}
+
+fn apply<fn op(n: u64) -> r: u64 pure contract {
+  ensures r <= 4_u64;
+}>() -> result: unit pure {
+  let x = 0_u64;
+  for i in 0_u64..3_u64 {
+    invariant bound: x <= 2_u64;
+    set x = op(n: x);
+  }
+  need(n: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = apply::<fn act>();
+  return std::process::exit_status(code: 0_u8);
+}

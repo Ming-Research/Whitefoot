@@ -1,0 +1,17 @@
+fn act(w: &Slots<u64, 4>) -> r: unit pure {
+  return unit;
+}
+
+fn apply<fn op(w: &Slots<u64, 4>) -> r: unit writes(w)>() -> result: u64 pure {
+  let w = slots_new::<u64, 4>();
+  place_back(window: &w, value: 7_u64);
+  let e = &w[0_u64];
+  op(w: &w);
+  let x = e^;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = apply::<fn act>();
+  return std::process::exit_status(code: 0_u8);
+}

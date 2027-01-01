@@ -1,0 +1,32 @@
+fn act(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  return 1_u64;
+}
+
+interface Stage {
+  fn op(n: u64) -> r: u64 pure contract {
+    ensures r <= 9_u64;
+  };
+}
+
+binding Acting : Stage {
+  op = act;
+}
+
+fn apply<fn op(n: u64) -> r: u64 pure contract {
+  ensures r <= 9_u64;
+}>() -> result: unit pure {
+  let x = op(n: 1_u64);
+  return unit;
+}
+
+fn outer<interface Stage>() -> result: unit pure {
+  let x = apply::<fn Stage::op>();
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = outer::<Acting>();
+  return std::process::exit_status(code: 0_u8);
+}

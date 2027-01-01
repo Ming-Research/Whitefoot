@@ -1,0 +1,24 @@
+# Temporary (W2267): the compiler's verdicts on the testing round's programs.
+name: tmp-formal-corners
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+          perl .github/run-check.pl build make -C compiler build
+      - shell: bash
+        run: |
+          for f in proof/Fixtures/FormalProbe/*.wf; do
+            status=0
+            out=$(compiler/target/gate/whitefootc --check "$f" 2>&1) || status=$?
+            echo "VERDICT $(basename "$f") exit $status $(head -c 400 <<<"$out" | tr '\n' ' ')"
+          done

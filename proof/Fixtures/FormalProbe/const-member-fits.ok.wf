@@ -1,0 +1,23 @@
+interface Cap<const k: u64> {
+  fn op(n: u64) -> r: u64 pure contract {
+    ensures r <= k;
+  };
+}
+
+fn act(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+} {
+  return 1_u64;
+}
+
+binding Five : Cap<5> {
+  op = act;
+}
+
+binding Nine : Cap<9> {
+  op = act;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,17 @@
+fn act<const m: u64>(n: u64) -> r: u64 pure contract {
+  ensures r <= m;
+} {
+  return 0_u64;
+}
+
+fn apply<fn op(n: u64) -> r: u64 pure contract {
+  ensures r <= 5_u64;
+}>() -> result: unit pure {
+  let y = op(n: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = apply::<fn act::<5>>();
+  return std::process::exit_status(code: 0_u8);
+}

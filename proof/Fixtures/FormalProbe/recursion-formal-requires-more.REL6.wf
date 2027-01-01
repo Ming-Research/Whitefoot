@@ -1,0 +1,24 @@
+fn act(n: u64) -> r: u64 pure contract {
+  requires n <= 8_u64;
+} {
+  return n;
+}
+
+fn down<fn op(n: u64) -> r: u64 pure contract {
+  requires n <= 7_u64;
+}>(n: u64) -> result: u64 pure contract {
+  requires n <= 8_u64;
+} {
+  if n == 0_u64 {
+    return 0_u64;
+  }
+  let x = op(n: n);
+  let m = n - 1_u64;
+  let y = down::<fn op>(n: m);
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let x = down::<fn act>(n: 8_u64);
+  return std::process::exit_status(code: 0_u8);
+}
