@@ -33,12 +33,13 @@ theorem argumentPlaces_of (rowsPass : RowsPassArguments) (covered : StepStaysCov
   have passes := rowsPass covered formed typed others rows R w permits src env start received h free
     b.made b.earlier (soFar_before so b.row.before)
   obtain ⟨_, owed, gives, _⟩ := continuation_arguments h covered free so passes b.row b.at_ b.given
+  have mem := EntryRows.owed_transfer h.reads owed b.at_.state
   obtain ⟨made, kept, unknown, init⟩ :=
-    number_transfer know h.accepts plain (EntryRows.owed_transfer h.reads owed b.at_.state)
+    number_transfer know h.accepts mem
   have suffix : b.made :: b.earlier <:+ m :: prior := b.row.before.trans (List.suffix_cons m prior)
   obtain ⟨_, args, _⟩ := b.given.2.2.2.2.2 v hv cover
   refine arguments_within know.laws (point_entry know _ _ b.at_.state) gives b.at_.taken kept
-    (Kernel.WaysKept.call_operands h.reads b.at_.into) ?_ hv cover
+    (Kernel.WaysKept.call_operands h.reads b.at_.into) (plain _ _ _ mem) ?_ hv cover
     (ClauseReads.continuation_formed (formed R src h.accepts h.reads) b.at_.into b.at_.state) args
   intro u hu cu
   have point := traced_keeps (live b.s b.g.readAct) b.at_.traced suffix b.st b.at_.state u hu cu

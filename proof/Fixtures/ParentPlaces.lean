@@ -315,7 +315,7 @@ open StateProof StateProof.Extend StateProof.Growing HeldReferences
 example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt (SPt.of f.point) (R.reading src m prior s f) inputs)
@@ -338,7 +338,7 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List 
       t.writable = true → t.capture ≠ .plain →
       heldWithin (R.setting src) S w t (t.capture.source (S.canon ref)) = true := by
   obtain ⟨made, _, within_⟩ :=
-    source_within_prefix know accepts plain types trace point step listed origin taken output cover
+    source_within_prefix know accepts types trace point step listed origin taken output cover
   exact ⟨made, fun _ _ _ available known refer one content writes _ => within_ available known refer one content writes⟩
 
 end Kernel.DescribeProof.SavedPlaces

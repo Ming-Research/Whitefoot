@@ -92,6 +92,45 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     settled.at_
   exact ⟨root.move (alike_symm back), safe.reached laws⟩
 
+theorem entries_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len map set : String} {e : Term}
+    (formed : (Act.entries name len map set t e : Act σ).formedIn S = true)
+    (cover : CoversUnder σ S a u) (al : Aligned σ a.store A)
+    (taken : ActTaken σ S u a b (.entries name len map set t e))
+    (output : ActOutput S (.entries name len map set t e) u w)
+    (after : CoversUnder σ (S.perform (.entries name len map set t e)) b w)
+    (old : Tracked σ S u a.store A (S.canon map))
+    (follows : Follows σ (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name)) :
+    TracksRun (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name) := by
+  have parts := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at parts
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, known⟩, _⟩, _⟩ := parts
+  obtain ⟨_, ty0, _, _, p, ms, _, _, _, typed, refers, _, entry, _, layout, content, own, _⟩ :=
+    entries_parts laws formed taken
+  have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  refine made_runs laws wf formed rfl cover taken output after (node?_mem node).1
+    (entriesTarget_ok (wellFormed_iff.mp wf) isMap isSet) follows ?_
+  intro tg mem chosen run m es ks ty given _
+  obtain ⟨parent, listed, made⟩ := List.mem_filterMap.mp mem
+  unfold State.entriesTarget at made
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+  have base := (Held.range.inj (given_run run own given)).1
+  have same : m = p := congrArg RunBase.toPlace base
+  rw [same]
+  obtain ⟨other, _, one, settled⟩ := tracked_target wf isMap known old content typed refers
+  have active : parent ∈ (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) :=
+    List.mem_filter.mpr ⟨listed, chosen⟩
+  rw [one] at active
+  obtain rfl := List.mem_singleton.mp active
+  have here : A p ty0 := by
+    rcases settled.places (p, ty0) List.mem_cons_self with one | word
+    · exact one
+    · exact (word.type none _ _ (.entry 0 _ entry)).elim
+  exact ⟨.inr (.ofMap laws cover settled entry rfl rfl rfl), mapSafe_of al here (map_steps laws entry layout)⟩
+
 theorem TracksEither.run {x : String} (old : TracksEither S u a.store A x) :
     TracksRun S u a.store A x := by
   rcases old with ⟨_, runs⟩ | ⟨_, _, value, _⟩ | here

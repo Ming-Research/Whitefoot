@@ -16,8 +16,7 @@ from the run up to the call, whose own calls ended before it (`return_points`,
 `run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
 activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
 The references a call writes through are live at the call (`arguments_held`), so
-`waysKept_of` takes the table comparisons at calls and waits, and the
-restriction on forming entry selections. The unrestricted statement stays open.
+`waysKept_of` takes the table comparisons at calls and waits. The unrestricted statement stays open.
 -/
 
 @[expose] public section
@@ -195,7 +194,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (tables : CallTables R src (m :: prior))
     (waits : HeldReferences.ActiveCallTables R src (m :: prior))
-    (plain : R.NoEntrySelections src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
+    (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
     KeepsWays R src env start m prior := by
   have know := FormalsApart.runsKnown covered formed h.static
   have noTail := EntryRows.noTransfer_before (h.lands free so.execution) covered so
@@ -204,15 +203,15 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     DescribeProof.WaysKept.enters h free so.execution noTail into arrived begins
   have keep := returns_keep_numbers h covered formed free so.execution direct tables
   have points := DescribeProof.HeldReferences.WithNumbers.return_points (P := False) h covered formed free so.execution keep
-    sources plain (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
+    sources (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
   refine ⟨entries, ?_⟩
   intro s act p q a a1 a2 inputs args trace ended pre info post S into state taken params result back v hv cover
     r ver held mem place holds before still content
-  have run := DescribeProof.HeldReferences.WithNumbers.run_points h free noTail so.execution know waits plain (fun no => no.elim)
+  have run := DescribeProof.HeldReferences.WithNumbers.run_points h free noTail so.execution know waits (fun no => no.elim)
     points s act
   have here := DescribeProof.HeldReferences.traced_keeps run trace (List.suffix_refl _)
   have returned := (back v hv cover).1
-  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.number_call_written know h.accepts plain into state taken
+  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.number_call_written know h.accepts into state taken
     (fun _ act _ _ => HeldReferences.number_act know.laws act)
     (fun u hu cu => (here S state u hu cu).2.1) hv cover returned
     (sources s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover)
@@ -245,9 +244,9 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
 theorem _root_.Kernel.waysKept_of : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped →
     EveryDescribed fun R src env start m prior => CallTables R src (m :: prior) →
-      HeldReferences.ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → KeepsWays R src env start m prior := by
-  intro covered formed _ R w permits src env start received h free m prior so tables waits plain
-  exact keeps_ways h covered formed free tables waits plain so
+      HeldReferences.ActiveCallTables R src (m :: prior) → KeepsWays R src env start m prior := by
+  intro covered formed _ R w permits src env start received h free m prior so tables waits
+  exact keeps_ways h covered formed free tables waits so
     (DescribeProof.HeldReferences.arguments_held h covered formed free so.execution)
 
 end Kernel.WaysKept

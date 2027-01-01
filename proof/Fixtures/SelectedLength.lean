@@ -423,7 +423,6 @@ example : ActsKeptWith (fun _ _ _ => True) (stateAtEntry (ctx true) (signature t
   apply actsKept_of
   · decide +kernel
   · rfl
-  · simp [project, Act.selectsEntries]
 
 private def headPt : SPt := { fn := "walk", pos := [1] }
 

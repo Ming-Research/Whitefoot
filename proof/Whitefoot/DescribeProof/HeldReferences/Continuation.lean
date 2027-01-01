@@ -93,17 +93,15 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 initialized from the roots alone. Even at a continuation the result node
 cannot denote a reference with a known target. -/
 theorem transfer_structure (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (noEntries : R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
     ∃ made, ActsKeptWith (fun _ _ _ => True) S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
-  have entries := noEntries p S acts mem
   obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
   rcases start with ⟨_, kept⟩ | ⟨T, before, info, at_, ok, call, rfl, kept⟩
-  · exact ⟨[], actsKept_of formed kept entries, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
+  · exact ⟨[], actsKept_of formed kept, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
   · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
-    refine ⟨_, actsKept_of formed kept entries, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
+    refine ⟨_, actsKept_of formed kept, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
     · intro x hx
       obtain rfl := List.mem_singleton.1 hx
       exact (result_unknown know.laws wf call).2
@@ -112,13 +110,13 @@ theorem transfer_structure (know : FormalsApart.RunsKnown R src) (accepts : R.Ac
     exact result_follows know.laws wf call v a.store A
 
 theorem Ordinary.transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
     ∃ made, ActsKept S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
-  obtain ⟨made, ok, unknown, init⟩ := transfer_structure know accepts plain.2 mem
-  exact ⟨made, ordinary_acts ok (plain.1 p S acts mem), unknown, init⟩
+  obtain ⟨made, ok, unknown, init⟩ := transfer_structure know accepts mem
+  exact ⟨made, ordinary_acts ok (plain p S acts mem), unknown, init⟩
 
 /-- Later operands either leave the arrival alone or consume a whole
 binding. The latter can clear madeNext even when the value survives. -/
@@ -211,7 +209,7 @@ theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List Strin
 /-- A single prefix induction gives the same set of aligned places
 for held arguments, listed temporaries and those spared by later events. -/
 theorem Ordinary.transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -244,7 +242,7 @@ theorem Ordinary.transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts
 
 /-- Stop at the actual read. The remaining acts need only be listed. -/
 theorem Ordinary.transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -395,7 +393,7 @@ After a call the valuation is recovered from the argument evaluation.
 Typing is passed on when available and is not needed for selection. -/
 theorem Ordinary.edge_origin (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -441,7 +439,7 @@ theorem Ordinary.edge_origin (env : Env) (start : EntryStart)
 the valuation and history come from the operation's continuation. -/
 theorem Ordinary.types_on_edge {env : Env} {start : EntryStart}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -462,7 +460,7 @@ No suffix of the transfer has to have run. -/
 theorem Ordinary.selects_on_edge {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →

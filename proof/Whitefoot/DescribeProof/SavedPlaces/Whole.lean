@@ -9,7 +9,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.Steps
 The invariant along a run is carried from the entry of an activation through its
 steps and returns. What it says of the input to a header gives both visits.
 `SavedPlacesNamed` speaks of every program. It is proved here given the call table comparisons
-and `Reader.NoEntrySelections`, as in the held-reference induction.
+and `Reader.NoEntrySelections`.
 -/
 
 @[expose] public section
@@ -33,12 +33,12 @@ theorem runs_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
   have validity := returning_validity h covered formed free so.execution
   have resume := returning_empty_tags h covered formed free so.execution
   have sources := arguments_held h covered formed free so.execution
-  have way := Kernel.WaysKept.keeps_ways h covered formed free tables waits plain so sources
-  have returns := WithNumbers.return_points (P := True) h covered formed free so.execution (.of_ways way) sources plain (fun _ => types) validity
+  have way := Kernel.WaysKept.keeps_ways h covered formed free tables waits so sources
+  have returns := WithNumbers.return_points (P := True) h covered formed free so.execution (.of_ways way) sources (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True) := fun s act =>
     WithNumbers.run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
-      know waits plain (fun _ => types) returns s act
-  exact ⟨live, runs_named know accepts way sources plain types (names_step know accepts) validity resume live⟩
+      know waits (fun _ => types) returns s act
+  exact ⟨live, runs_named know accepts way sources types (names_step know accepts plain) validity resume live⟩
 
 /-- What `SavedPlacesNamed` says for references including selected counts.
 The run that gives the names gives what each reference selects, so it takes
@@ -52,6 +52,6 @@ theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨live, named⟩ :=
     runs_saved covered formed R w permits src env start received h free m prior so tables waits plain
   exact visits h.static covered (namedInputs_of
-    (actsKeep_of know h.accepts plain (WithNumbers.typed_steps know h.accepts) live (names_step know h.accepts)) named)
+    (actsKeep_of know h.accepts (WithNumbers.typed_steps know h.accepts) live (names_step know h.accepts plain)) named)
 
 end Kernel.DescribeProof.SavedPlaces

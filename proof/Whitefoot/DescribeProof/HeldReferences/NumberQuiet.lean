@@ -78,6 +78,25 @@ theorem number_slice (laws : StateLaws σ) {ref name lo hi : String} {mode : Ran
       exact (number_no_slice run (value.trans (congrArg some eq.symm)) table).elim
   · cases sliced
 
+/-- A reference to a map is to no length. -/
+theorem number_map (laws : StateLaws σ) {tr ty0 el : σ.Ty} (typed : S.tyOf x = some tr) (refers : σ.referent tr = some ty0)
+    (entry : σ.entry ty0 = some el) (track : TracksEither S u a.store A x) : Tracked σ S u a.store A x := by
+  rcases track with ⟨ordinary, _⟩ | number
+  · exact ordinary
+  intro h t ty content typed' refers' known
+  obtain ⟨q, ks, tg, mark, other, hit⟩ : ∃ q ks tg, tg.entriesLength = true ∧ tg.capture ≠ .plain ∧
+      targetAt σ S u a.store tg (.ref q ks) ty = true := by
+    rcases number with ⟨q, ks, _, number⟩ | here
+    · obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number t ty typed' refers' known
+      exact ⟨q, ks, tg, mark, other, hit⟩
+    · obtain ⟨tg, _, was⟩ := here h t ty content typed' refers' known
+      obtain ⟨q, ks, rfl⟩ := was.ref
+      exact ⟨q, ks, tg, was.mark, was.other, was.hit⟩
+  obtain rfl := Option.some.inj (typed.symm.trans typed')
+  obtain rfl := Option.some.inj (refers.symm.trans refers')
+  rw [(length_word laws mark other hit).1, laws.int_no_entry] at entry
+  cases entry
+
 theorem number_quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : act.formedIn S = true) (quiet : act.quiet = true)
     (cover : CoversUnder σ S a u) (al : AliveNumbers S u a A)
@@ -153,6 +172,17 @@ theorem number_slice_act (laws : StateLaws σ) {name len ref lo hi : String} {mo
   exact number_made laws wf formed rfl cover al taken output after (name := name) rfl
     (named_slice laws wf formed cover taken output after (number_slice laws taken.2.2.1 old))
     (slice_runs laws wf formed cover taken output after old)
+
+theorem number_entries (laws : StateLaws σ) {name len map set : String} {t : σ.Ty} {e : Term} :
+    NumberAct S (.entries name len map set t e) := by
+  intro made wf formed coded kept u w a b A cover al tracked there taken output after
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, valid, _⟩ := mapEntriesAt_parts taken.2.2
+  obtain ⟨_, _, _, _, _, _, _, _, _, typed, refers, _, entry, _⟩ := entries_parts laws formed taken
+  have old := number_map laws typed refers entry (numbers_divided laws wf kept cover al tracked (ref := map)
+    List.mem_cons_self (fun held => referenceValid_held valid held))
+  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl
+    (named_entries laws wf formed cover taken output after old)
+    (entries_runs laws wf formed cover al.aligned taken output after old)
 
 theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPath} {t : σ.Ty}
     {sel : Capture} {e : Term} : NumberAct S (.formRange name len root path t sel e) := by

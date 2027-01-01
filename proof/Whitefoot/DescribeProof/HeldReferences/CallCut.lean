@@ -207,7 +207,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (at_ : ArgumentsAt R src m prior s f q pre info post S inputs a args)
@@ -234,17 +234,17 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
   have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps)
-    (arguments_held h covered formed free so.execution) plain types
+    (arguments_held h covered formed free so.execution) types
     (returning_validity h covered formed free so.execution)
   have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, at_.traced, .inl rfl⟩
-  have points := WithNumbers.standing_points h covered free so know waits plain types returns stands
+  have points := WithNumbers.standing_points h covered free so know waits types returns stands
   obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have wf := know.states _ _ at_.state
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact transfer
-  obtain ⟨made, ok, init, here⟩ := WithNumbers.prefix_with_names know h.accepts plain types (pre := pre) (post := [])
+  obtain ⟨made, ok, init, here⟩ := WithNumbers.prefix_with_names know h.accepts types (pre := pre) (post := [])
     listed wf at_.taken (points S at_.state)
   obtain ⟨A, al, tracked⟩ := WithNumbers.live_tracked h.laws wf ok init at_.taken given cover live
   have entry := transfer_entry know h.accepts (pre := pre) (post := []) listed
@@ -300,7 +300,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           rw [split] at cut value ⊢
           obtain ⟨mid, _, first, rest⟩ := FormsProof.taken_split before taken
           obtain ⟨nextArrival, _, origin, tail⟩ := FormsProof.taken_cons rest
-          obtain ⟨initial, allKept, unknown, begin_⟩ := number_transfer know h.accepts plain listedEarly
+          obtain ⟨initial, allKept, unknown, begin_⟩ := number_transfer know h.accepts listedEarly
           obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) allKept
           have well := kept_wf h.laws wf left
           have after := (perform_addsWF h.laws (wellFormed_iff.1 well) act formedAct).2.wellFormed

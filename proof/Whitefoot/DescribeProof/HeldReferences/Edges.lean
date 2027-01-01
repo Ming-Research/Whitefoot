@@ -28,8 +28,7 @@ variable {σ : StateSetting}
 
 /-! ## What the code says of an edge -/
 
-theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
-    (entries : act.selectsEntries = false) : CodedWith (fun _ _ _ => True) S act := by
+theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : CodedWith (fun _ _ _ => True) S act := by
   cases act with
   | write root place w ver =>
     cases w with
@@ -44,23 +43,21 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
     | effect => exact (Bool.false_ne_true h).elim
     | value _ => exact ⟨(fun e => nomatch e), fun e => nomatch e⟩
     | consumed => exact (Bool.false_ne_true h).elim
-  | entries => cases entries
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
-    S.temporariesKept made acts = true →
-    (∀ act ∈ acts, act.selectsEntries = false) → ActsKeptWith (fun _ _ _ => True) S made acts
-  | [], _, _, _, _, _ => trivial
-  | act :: acts, S, made, formed, kept, entries => by
+    S.temporariesKept made acts = true → ActsKeptWith (fun _ _ _ => True) S made acts
+  | [], _, _, _, _ => trivial
+  | act :: acts, S, made, formed, kept => by
     have formed := Bool.and_eq_true_iff.1 formed
     simp only [State.temporariesKept, Bool.and_eq_true] at kept
     obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
-    refine ⟨formed.1, coded_of edge (entries act List.mem_cons_self),
+    refine ⟨formed.1, coded_of edge,
       ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
-      actsKept_of formed.2 rest (fun a ha => entries a (List.mem_cons_of_mem _ ha))⟩
+      actsKept_of formed.2 rest⟩
     · rw [eq] at binds
       have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
       rw [refers] at one

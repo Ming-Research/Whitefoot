@@ -267,6 +267,35 @@ theorem run_within {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {m : Place
     cases none_
   · exact List.any_eq_true.mpr ⟨y.1, places_held hy, covers_through up over⟩
 
+/-- The entries selected in the map that a settled reference refers to have the root of that
+reference's target. -/
+theorem LocalRoot.ofMap (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {tg' : RefTarget}
+    {p : Place} {ms : List Place} {el : σ.Ty} (settled : Settled σ st v s A tg (.ref p ms) ty) (entry : σ.entry ty = some el)
+    (root : tg'.root = tg.root) (path : tg'.path = tg.path) (proj : tg'.projection = st.projectionOf tg.root) :
+    LocalRoot σ st v tg' p := by
+  obtain ⟨_, _, _, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
+  have stand := stand_of cover hp hr ht hb
+  have own : tg.projection = st.projectionOf tg.root := by
+    rcases settled.fixed.proj with ⟨⟨m, formal⟩, _⟩ | one
+    · rcases way with ⟨one, _⟩ | ⟨one, _⟩ | ⟨_, _, _, _, one, _⟩ <;> rw [formal] at one <;> cases one
+    · exact one
+  refine ⟨?_, by rw [proj, root], ?_⟩
+  · intro _ c found
+    rw [root] at found
+    obtain ⟨y, hy, over⟩ := (inside_iff stand).mp (way_inside stand way)
+    rw [found] at hb
+    refine ⟨parent, hb, ?_⟩
+    rcases stand.kind with ⟨none_, _⟩ | ⟨_, _, _, _, _, rfl, _⟩
+    · rw [found] at none_
+      cases none_
+    · exact List.any_eq_true.mpr ⟨y, hy, over⟩
+  · intro t r here
+    rcases settled.fixed.sunk p ms rfl t r ((past_alike root path (proj.trans own.symm) p).symm.trans here) with
+      ⟨_, same⟩ | ⟨_, one⟩
+    · rw [same]
+      exact .inl (laws.entry_alone _ _ entry).1
+    · exact one
+
 /-- The target of the length of a run of entries that `par` has. -/
 def lengthPart (st : State σ) (par ver : String) (tg : RefTarget) : RefTarget :=
   { tg with ver, capture := .element par [.field "len"], projection := st.projectionOf tg.root, entriesLength := true }

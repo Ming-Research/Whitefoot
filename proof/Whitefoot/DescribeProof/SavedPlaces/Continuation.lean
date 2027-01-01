@@ -27,7 +27,7 @@ def NamesStep (R : Reader) (src : SourceProgram) : Prop :=
     NamesAct (S.applyAll pre) act
 
 theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
+    (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -35,13 +35,12 @@ theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (initial : ∀ v, inputs v → CoversUnder (R.setting src) S a v → SavedAt S v a) :
     ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → SavedAt (S.applyAll acts) w b := by
   intro w hw cw
-  obtain ⟨_, _, ⟨A, al, _⟩, saved⟩ := named_with_prefix (post := []) know accepts plain types
+  obtain ⟨_, _, ⟨A, al, _⟩, saved⟩ := named_with_prefix (post := []) know accepts types
     (by rw [List.append_nil]; exact mem) wf (fun xs op ys eq => step p S xs op ys (eq ▸ mem)) taken initial w hw cw
   exact ⟨⟨A, al⟩, saved.captured, saved.typed.1, saved.named.1⟩
 
 theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoEntrySelections src)
     (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     {s : StrandId} {act : ActId}
@@ -70,19 +69,19 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     have before := FormsProof.covers_down laws well cw
     refine PlacesNamed.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) rfl rfl
-      (transfer_saved know accepts plain types step (continuation_listed into at_) called rest ?_ w hw before).named
+      (transfer_saved know accepts types step (continuation_listed into at_) called rest ?_ w hw before).named
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
     have point := traced_keeps live trace (List.suffix_refl _) S at_
     have listed := (call_transfer accepts know.reads into at_).1
-    have saved := transfer_saved know accepts plain types step listed wf taken
+    have saved := transfer_saved know accepts types step listed wf taken
       (fun x hx cx => saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)) v hv cv
     have named := saved.named
     have startAt : NumberPoint True (S.applyAll pre) v a1 := ⟨saved.alive, fun _ => saved.typed⟩
     have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
       fun _ own => call_binding know.reads ended into taken ⟨v, hv, cv⟩ own
     obtain ⟨callBack, given⟩ := returned v hv cv
-    obtain ⟨A, al, written⟩ := number_call_written know accepts plain into at_ taken (fun _ act _ _ => number_act laws act)
+    obtain ⟨A, al, written⟩ := number_call_written know accepts into at_ taken (fun _ act _ _ => number_act laws act)
       (fun x hx cx => (saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)).alive) hv cv
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
     have kept := numbers_survive (.of_ways ways) trace ended into at_ taken returned hv cv binding al written startAt.2
@@ -106,7 +105,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 /-- A previously visited header has coverage. Recover the live input
 from the transfer ending there and use the actual summary choices. -/
 theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
     HeaderNames R src (m :: prior) := by
   intro s act q e eacts h est p acts st a b before out into entering input state trace taken named
@@ -135,7 +134,7 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     exact .headerNext e eacts h into next
   have start : HoldsInState R src (NumberPoint True) p a before :=
     fun S hs u hu cu => (traced_keeps (live s act) trace (List.suffix_refl _) S hs u hu cu).2
-  obtain ⟨A, alive⟩ := (WithNumbers.incoming_points know accepts plain (fun _ => types) transfer state taken start v hv cover).1
+  obtain ⟨A, alive⟩ := (WithNumbers.incoming_points know accepts (fun _ => types) transfer state taken start v hv cover).1
   rcases input with eq | next
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     obtain rfl := Option.some.inj (state.symm.trans entering)
@@ -154,14 +153,13 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 transfer, before choosing any valuation for the new header. -/
 theorem runs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoEntrySelections src)
     (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
     ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => PlacesNamed) := by
   intro s act
-  refine run_named know (actsKeep_of know accepts plain types live step) (live s act)
-    (header_names know accepts plain types live) ?_
-  exact return_named know accepts ways sources plain types step validity resume (live s act)
+  refine run_named know (actsKeep_of know accepts types live step) (live s act)
+    (header_names know accepts types live) ?_
+  exact return_named know accepts ways sources types step validity resume (live s act)
 
 end Kernel.DescribeProof.SavedPlaces
