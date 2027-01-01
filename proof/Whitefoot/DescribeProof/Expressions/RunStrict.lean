@@ -77,19 +77,6 @@ theorem StrictAt.measured (was : StrictAt S a prior) (laws : StateLaws σ) (wf :
   exact (was u hu (FormsProof.covers_down laws wf.wellFormed cv)).quiet wf more.wf
     more.quiet (fun _ _ => rfl)
 
-theorem StrictAt.incoming (was : StrictAt S a prior) (h : StaticPremises w permits src env start received)
-    {q : SPt} (into : Formed.TransfersInto (R.symbolic src) p acts q)
-    (state : R.stateAt src p = some S) (plain : OperandsAt S a prior)
-    (taken : ActsTaken (R.setting src) S acts a b prior out) :
-    StrictAt (S.applyAll acts) b out := by
-  rcases Formed.enters_transfer (R.derives src) into with ⟨_, rfl⟩ | mem
-  · cases taken
-    exact was
-  change (p, R.stateAt src p, acts) ∈ _ at mem
-  rw [state] at mem
-  have well := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
-  exact was.transfer h (wellFormed_iff.mp well) plain mem taken
-
 end
 
 section
@@ -128,6 +115,19 @@ theorem StrictAt.transfer (was : StrictAt S a prior) (h : StaticPremises w permi
     (taken : ActsTaken (R.setting src) S acts a b prior out) :
     StrictAt (S.applyAll acts) b out :=
   was.prefix (p := p) (tail := []) h wf plain (by rw [List.append_nil]; exact listed) taken
+
+theorem StrictAt.incoming (was : StrictAt S a prior) (h : StaticPremises w permits src env start received)
+    {q : SPt} (into : Formed.TransfersInto (R.symbolic src) p acts q)
+    (state : R.stateAt src p = some S) (plain : OperandsAt S a prior)
+    (taken : ActsTaken (R.setting src) S acts a b prior out) :
+    StrictAt (S.applyAll acts) b out := by
+  rcases Formed.enters_transfer (R.derives src) into with ⟨_, rfl⟩ | mem
+  · cases taken
+    exact was
+  change (p, R.stateAt src p, acts) ∈ _ at mem
+  rw [state] at mem
+  have well := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+  exact was.transfer h (wellFormed_iff.mp well) plain mem taken
 
 end
 

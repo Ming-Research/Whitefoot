@@ -5,7 +5,7 @@ public import Whitefoot.DescribeProof.Expressions.FormedTargets
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 public import Whitefoot.DescribeProof.Expressions.ProjectedCuts
 public import Whitefoot.DescribeProof.Expressions.RunBounds
-public import Whitefoot.DescribeProof.Expressions.RunStrict
+public import Whitefoot.DescribeProof.Expressions.StrictPoints
 public import Whitefoot.DescribeProof.Expressions.RunTypes
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunsNamed
@@ -1252,8 +1252,7 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
       ∀ v, out v → CoversUnder (R.setting src) S a v → ∀ t,
         (S.targetsOf S.nodes.length parent).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
         ∀ d, S.formal? t.root = some d →
-          tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true)
-    (strict : StrictPoint R src m prior s f) :
+          tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1282,7 +1281,7 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
       | nil => exact (ne rfl).elim
       | cons act rest =>
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at atEdge hv cv
-        have bindings := given.strict_at strict atEdge v hv cv
+        have bindings := given.strict_at given.strict_point atEdge v hv cv
         exact bindings.held prem.laws (atEdge.formed prem.accepts prem.reads prem.laws).1
           ready.plain heldHere known got type)
     simp only [Act.formedIn, Bool.and_eq_true] at part

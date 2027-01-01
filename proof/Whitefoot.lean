@@ -3380,6 +3380,7 @@ public import Whitefoot.DescribeProof.Expressions.RunRanges
 public import Whitefoot.DescribeProof.Expressions.RunRoots
 public import Whitefoot.DescribeProof.Expressions.RunSlices
 public import Whitefoot.DescribeProof.Expressions.RunStrict
+public import Whitefoot.DescribeProof.Expressions.StrictPoints
 public import Whitefoot.DescribeProof.Expressions.RunParts
 public import Whitefoot.DescribeProof.Expressions.RunNames
 public import Whitefoot.DescribeProof.Expressions.RunsFormed
