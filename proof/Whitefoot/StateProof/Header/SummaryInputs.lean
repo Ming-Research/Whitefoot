@@ -456,22 +456,7 @@ theorem base_version (A : Arrived E I h nexts a0 a v0 v w) {root ev : String} {t
     (hr : E.rootVer root = some ev) (ht : E.tyOf ev = some ty) :
     ∃ bv, (headerBases E h).rootVer root = some bv ∧ (headerSummaries E h).tyOf bv = some ty ∧
       (h.summaries.any (·.1 == root) = false → (headerSummaries E h).rootVer root = some bv) := by
-  have sh := summariesShape A.ok
-  cases hs : h.summaries.any (·.1 == root) with
-  | true =>
-    have hm : root ∈ h.summaries.map (·.1) := by
-      obtain ⟨x, hx, he⟩ := List.any_eq_true.1 hs
-      exact List.mem_map.2 ⟨x, hx, beq_iff_eq.1 he⟩
-    exact ⟨ev, (sh.summarized root hm).trans hr,
-      (headerSummaries_made A.laws (wellFormed_iff.1 A.wf) (headerOk_of A.formed)).rooted.adds.kept.tyOf _ ht,
-      fun h => by cases h⟩
-  | false =>
-    obtain ⟨sv, h1, h2⟩ := summaries_typed A.laws A.wf A.formed hr ht
-    have hm : root ∉ h.summaries.map (·.1) := by
-      intro hm
-      obtain ⟨x, hx, he⟩ := List.mem_map.1 hm
-      exact List.any_eq_false.1 hs x hx (beq_iff_eq.2 he)
-    exact ⟨sv, (sh.others root hm).symm.trans h1, h2, fun _ => h1⟩
+  exact HeaderBinder.typed_base A.laws A.wf A.formed hr ht
 
 /-- A version of the header's of a root no parameter refers to and that it does
 not summarize holds what the store does. -/

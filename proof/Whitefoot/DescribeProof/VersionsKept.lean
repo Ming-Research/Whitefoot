@@ -250,14 +250,6 @@ theorem follows_root {S : State σ} {v : SValuation} {a : ArrivalAt σ} (h : ver
     rootFollows σ S a (evalAll σ v S) (capturesOf S (evalAll σ v S)) r e = true :=
   List.all_eq_true.1 h (r, e) mem
 
-/-- A larger state's contents under a valuation that keeps the smaller one's
-inputs are the smaller one's. -/
-theorem content_carried {S T : State σ} (hS : S.WellFormed = true) (hT : T.WellFormed = true)
-    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {v w : SValuation} (keeps : KeepsInputs S v w) {y : String}
-    (has : S.has y = true) : contentIn (evalAll σ w T) y = contentIn (evalAll σ v S) y := by
-  obtain ⟨n, mem, rfl⟩ := node_of_has has
-  rw [content_sub w hS hT sub n mem, keeps n mem]
-
 /-- A state with the nodes, the roots and the reference parameters of a smaller
 one follows the store as it does. -/
 theorem follows_same {S T : State σ} (hS : S.WellFormed = true) (hT : T.WellFormed = true)

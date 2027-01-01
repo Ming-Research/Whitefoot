@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Returns.PassedLocations
+import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
 import Whitefoot.StateProof.Header.SelectionOverlay
 import Whitefoot.StateProof.Header.KeyReach
@@ -19,6 +20,10 @@ section
 open StateProof
 
 open Addresses
+
+#print axioms DescribeProof.SavedPlaces.selection_entering
+#print axioms SavedInput.NamesSelection.backedge_placed
+#print axioms DescribeProof.Returns.passedWithin_of_locations
 
 /-- A successful lookup in the captured keys suffices even when the
 table has never had a stored entry. -/
