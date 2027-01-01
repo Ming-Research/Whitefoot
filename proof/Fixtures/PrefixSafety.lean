@@ -8,7 +8,7 @@ namespace Kernel
 open PrefixInduction
 
 -- Neither the count at the destination nor its outgoing launch is
--- needed to assemble the nine inputs of the race step.
+-- needed to assemble the inputs of the race step.
 example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt} {src : StepSource}
     (choice : PermittedLaunches c env J r.views (Machine.start c))

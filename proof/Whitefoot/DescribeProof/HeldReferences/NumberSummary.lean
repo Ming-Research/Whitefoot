@@ -157,6 +157,7 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
       by rw [one]; exact List.mem_cons_self)).1
   obtain ⟨l, hl, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
   have fits : l.describes tg = true := (Bool.and_eq_true_iff.1 both).1
+  have number : l.numbered = tg.numbered := beq_iff_eq.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 both).2).2
   have root : l.root = tg.root := by
     unfold HeaderLoc.describes at fits
     exact beq_iff_eq.1 ((Bool.and_eq_true _ _).mp fits).1
@@ -177,10 +178,10 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   obtain ⟨listed, chosen⟩ := List.mem_filter.1 hit
   obtain ⟨l', hl', rfl⟩ := List.mem_map.1 listed
   have root' := choice_root formed wf hr hl' from_ at_ valid (HeaderArrived.incoming_one hy one) chosen
-  have equal := SavedPaths.one_location ok hr hl' hl (root'.trans root.symm)
+  have equal := SavedPaths.one_location ok hr hl' hl (root'.1.trans root.symm) (root'.2.trans number.symm)
   subst l'
   exact ⟨l, hl, tg, HeaderArrived.incoming_one hy one, fits, settled, fun plain =>
-    projected_exact formed described hr hl plain hy (HeaderArrived.incoming_one hy one) root.symm,
+    projected_exact formed described hr hl plain hy (HeaderArrived.incoming_one hy one) root.symm number.symm,
     selected, good, counts⟩
 
 end WithNumbers

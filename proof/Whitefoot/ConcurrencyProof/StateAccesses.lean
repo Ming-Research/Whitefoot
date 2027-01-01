@@ -691,10 +691,14 @@ theorem context_back (reach : Reaches c env (Machine.start c) m₀) (path : Reac
   cases Option.some.inj (hw.symm.trans hw')
   exact ⟨v, hv, same.symm.trans no⟩
 
-/-- The uses of a step of a strand that reaches an object's state are in the
-statement of the strand that holds the object. -/
-theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
-    (active : x.completed = false) (holds : o ∈ x.reach.holding) : AllIn n m₀ m₁ o := by
+/-- A state already held at entry to the turn covers even a leading
+use before the first access, including a turn with no state access. -/
+theorem held_uses (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
+    (active : x.completed = false) (holds : o ∈ x.reach.holding) :
+    ∃ t z, t < m₀.trace.size ∧
+      ∀ k d, m₀.trace.size ≤ k → m₁.trace[k]? = some d → d.kind.isUse = true →
+        (∀ l w, m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some w → ∀ o', w.kind ≠ .atomicEnd o') →
+        InStatement n o t k z d := by
   have reach := on.before
   have log := StrandTrace.logged reach
   have path := Reaches.step _ _ _ _ on.step on.after
@@ -703,7 +707,7 @@ theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.
     (List.mem_of_find?_eq_some look) active o holds
   rw [show x.id = src.concerns from StepWalk.found_id look] at under
   obtain ⟨t, z, ht, kind, strand, open'⟩ := (statements reach o).held h hh own
-  refine ⟨t, z, fun i e a low _ _ => Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), fun k d low hk use _ no => ?_⟩
+  refine ⟨t, z, inside ht, fun k d low hk use no => ?_⟩
   have same : d.strand = src.concerns := (own_use on.step low hk use).1
   refine ⟨at_longer pre ht, kind, Nat.le_of_lt (Nat.lt_of_lt_of_le (inside ht) low), at_longer (StepOn.pre on) hk,
     fun l w le less hl ends => ?_, ?_, fun y context above => ?_⟩
@@ -715,6 +719,14 @@ theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.
   · rw [same] at above
     rw [strand]
     exact under.above log (context_back reach path look context above) above
+
+/-- The uses of a step of a strand that reaches an object's state are in the
+statement of the strand that holds the object. -/
+theorem reached_in (on : StepOn c env n m₀ m₁ src) (look : m₀.strand? src.concerns = some x)
+    (active : x.completed = false) (holds : o ∈ x.reach.holding) : AllIn n m₀ m₁ o := by
+  obtain ⟨t, z, early, all⟩ := held_uses on look active holds
+  exact ⟨t, z, fun _ _ _ low _ _ => Nat.le_of_lt (Nat.lt_of_lt_of_le early low),
+    fun k d low hk use _ => all k d low hk use⟩
 
 /-- The uses of the step at which a statement takes effect are in it from its
 effect on the object on. -/

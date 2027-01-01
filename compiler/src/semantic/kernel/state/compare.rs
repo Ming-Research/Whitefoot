@@ -34,6 +34,9 @@ pub(crate) enum Overlap {
     Disjoint,
     /// The read path may overlap the written one, and nothing says where.
     Possible,
+    /// An unknown target may change the read under any one of these
+    /// conjunctions, one per possible alignment of its suffix [STATE-3].
+    Alternatives(Vec<Vec<Condition>>),
     /// Where every condition holds, the two paths meet as `meet` says, and
     /// elsewhere they are disjoint.
     Meet {
@@ -578,8 +581,8 @@ pub(crate) fn above(
     })
 }
 
-/// Where the unknown steps of a loop's written places may lead beside a read
-/// path [STATE-5].
+/// Where the unknown steps of a written place may lead beside a read
+/// path [STATE-3, STATE-5].
 pub(crate) struct Tails {
     /// For each identity of unknown steps, the positions of the read path at
     /// which the place they end at may stand: those of its type.

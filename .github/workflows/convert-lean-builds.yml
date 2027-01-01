@@ -1,0 +1,200 @@
+# Dispatch on main after checks started before the merge have ended.
+# Dispatch again if needed. Whole builds stay usable throughout.
+name: Convert whole Lean work builds
+on: workflow_dispatch
+concurrency: convert-lean-builds
+permissions:
+  actions: read
+  contents: read
+jobs:
+  list:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      anchors: ${{ steps.list.outputs.anchors }}
+      builds: ${{ steps.list.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git rev-list HEAD | sed 's/$/:proof/' | git cat-file --batch-check='%(objectname)' > trees
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&ref=refs/heads/main" > caches
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, sys
+
+          trees = set(open('trees').read().splitlines())
+          entries = sorted((e for page in json.load(open('caches')) for e in page['actions_caches']
+                            if e['ref'] == 'refs/heads/main'), key=lambda e: (e['created_at'], e['id']))
+          generation = 'a' + os.environ['GITHUB_RUN_ID'] + '.' + os.environ['GITHUB_RUN_ATTEMPT'] + '-'
+          cfg = r'(Linux-[0-9a-f]{64})-'
+          tree = r'([0-9a-f]{40})'
+          old, current = {}, {}
+          for e in entries:
+              m = re.fullmatch('proof-lake-v2-' + cfg + r'(a\d+\.\d+-)?' + tree, e['key'])
+              if m and m[3] in trees:
+                  (current if m[2] else old)[m[1]] = e['key']
+
+          anchors, builds = {}, []
+          occupied = {e['key'] for e in entries}
+          for e in sorted(entries, key=lambda e: e['last_accessed_at']):
+              m = re.fullmatch('fast-proof-v3-' + cfg + tree + r'(-partial-\d+)?(-[0-9a-f]{8}(?:\.[0-9a-f]{8})*)?', e['key'])
+              if not m:
+                  continue
+              config, target, partial, roots = m.groups('')
+              source = current.get(config) or old.get(config)
+              if not source:
+                  print('Leaving whole', e['key'], file=sys.stderr)
+                  continue
+              prefix = 'proof-lake-v2-' + config + '-'
+              anchor = current.get(config) or prefix + generation + source[len(prefix):]
+              key = 'fast-proof-v3-' + config + '-on-' + anchor[len(prefix):] + '-' + target + partial
+              if len(key + roots) <= 512:
+                  key += roots
+              # Dropping long root lists can give two partial builds the same key.
+              if key in occupied:
+                  print('Target taken, leaving whole', e['key'], file=sys.stderr)
+                  continue
+              occupied.add(key)
+              anchors[config] = dict(source=source, key=anchor, attempt=os.environ['GITHUB_RUN_ATTEMPT'])
+              builds.append(dict(old=e['key'], id=e['id'], anchor=anchor, key=key))
+          print('anchors=' + json.dumps(list(anchors.values())))
+          print('builds=' + json.dumps(builds))
+          PY
+
+  publish:
+    needs: list
+    if: needs.list.outputs.anchors != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        anchor: ${{ fromJSON(needs.list.outputs.anchors) }}
+    steps:
+      - uses: actions/checkout@v7
+        if: matrix.anchor.source != matrix.anchor.key
+        with: &scripts
+          sparse-checkout: .github/actions/proof-restore
+          persist-credentials: false
+      - id: source
+        if: matrix.anchor.source != matrix.anchor.key
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.anchor.source }}
+          fail-on-cache-miss: true
+      # A retry of just this job must never refill a lost generation.
+      - if: matrix.anchor.source != matrix.anchor.key
+        env:
+          KEY: ${{ matrix.anchor.key }}
+        run: |
+          test "${{ steps.source.outputs.cache-hit }}" = true
+          test "${{ matrix.anchor.attempt }}" = "$GITHUB_RUN_ATTEMPT"
+          bash .github/actions/proof-restore/lake.sh pack
+      - if: matrix.anchor.source != matrix.anchor.key
+        uses: actions/cache/save@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.anchor.key }}
+
+  convert:
+    needs: [list, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      max-parallel: 6
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.list.outputs.builds) }}
+    env:
+      KEY: ${{ matrix.build.key }}
+    steps:
+      - uses: actions/checkout@v7
+        with: *scripts
+      - id: anchor
+        uses: actions/cache/restore@v6
+        with: &anchor
+          path: proof/.lake
+          key: ${{ matrix.build.anchor }}
+          fail-on-cache-miss: true
+      - name: Record the anchor
+        run: |
+          test "${{ steps.anchor.outputs.cache-hit }}" = true
+          bash .github/actions/proof-restore/lake.sh record
+          rm -rf proof/.lake
+      - id: old
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.build.old }}
+      - name: Pack the difference
+        shell: bash
+        run: |
+          if [ "${{ steps.old.outputs.cache-hit }}" != true ]; then
+            echo "The original ${{ matrix.build.old }} is gone. Skipping conversion."
+            exit 0
+          fi
+          bash .github/actions/proof-restore/lake.sh convert
+          rm -rf proof/.lake
+      - id: base
+        if: steps.old.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v6
+        with: *anchor
+      - name: Check the local difference before saving
+        if: steps.old.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          test "${{ steps.base.outputs.cache-hit }}" = true
+          bash .github/actions/proof-restore/lake.sh verify
+          rm -rf proof/.lake
+      - id: existing
+        if: steps.old.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+          lookup-only: true
+      - id: save
+        if: steps.existing.outcome == 'success' && steps.existing.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+      # A concurrent save can win the key while the save action only warns.
+      - if: steps.save.outcome == 'success'
+        run: mv proof-difference verified
+      - id: difference
+        if: steps.save.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof-difference
+          key: ${{ matrix.build.key }}
+          fail-on-cache-miss: true
+      - id: kept
+        if: steps.save.outcome == 'success'
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ matrix.build.anchor }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Delete only the listed whole work entry
+        if: steps.save.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_ID: ${{ matrix.build.id }}
+          ANCHOR: ${{ matrix.build.anchor }}
+        run: |
+          test "${{ steps.difference.outputs.cache-hit }}" = true
+          test "${{ steps.kept.outputs.cache-hit }}" = true
+          diff -r verified proof-difference
+          # Checks start from differences on the two newest anchors only.
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&ref=$GITHUB_REF&key=${ANCHOR%-a*}-a&sort=created_at&direction=desc" --jq '.actions_caches[:2][].key' | grep -Fxq "$ANCHOR"
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$OLD_ID"

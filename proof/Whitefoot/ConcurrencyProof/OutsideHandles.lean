@@ -488,7 +488,7 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
   obtain rfl : x = x' := Option.some.inj (turn.look.symm.trans here)
   have sources := h.beside.rows.1 u x f fs s evs ctl ⟨turn.before.1, v, taken, turn.to⟩ turn.mem mode pending
     frames row
-  have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
+  have selects : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
     rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
@@ -559,7 +559,7 @@ theorem source (pre : y <+: x.id) (kind : KindIs u o .shared) {b b' : Obj} (look
           rw [← (turn.inner onSide).2]
           exact reach
     | ref | range => simp [Held.handleList] at has
-  | @frozen t p held _ _ _ root get has =>
+  | @frozen t p held _ _ _ root get has | @field t p held _ _ _ root get has =>
     cases held with
     | owned value =>
       obtain ⟨q, cover, leaf⟩ := below get has

@@ -771,17 +771,14 @@ theorem Refers.compute (h : Refers nt index ws fs) :
     intro memo ok
     exact ⟨memo, by rw [fnArgsOf] <;> rfl, ok⟩
   | ty _ ih | const _ ih =>
-    rw [fnArgsOf]
-    · exact ih
-    · intro _ eq; cases eq
-    · intro _ _ _ eq; cases eq
+    exact ih
   | formal _ ih =>
     intro memo ok
     obtain ⟨out, rest, valid⟩ := ih memo ok
-    exact ⟨out, by rw [fnArgsOf, bind_result rest] <;> rfl, valid⟩
+    exact ⟨out, by rw [fnArgsOf, fnArgOnto, bind_result rest] <;> rfl, valid⟩
   | @entry r ys origin xs gs fs agrees _ _ first tail =>
     intro memo ok
-    rw [fnArgsOf, read_first]
+    rw [fnArgsOf, fnArgOnto, read_first]
     cases origin with
     | none =>
       obtain ⟨mid, step, good⟩ := first memo ok

@@ -97,15 +97,10 @@ private theorem preparedNames {c : SiteCode} {q : SourcePt}
 /-- A pre-read uses the scope of the first statement of the site,
 even when the occurrence is in a later statement. -/
 theorem usedAtFirst {ps : List SPos} (used : n ∈ usedRefs fn ps) :
-    ∃ p rest x, ps = p :: rest ∧ (scopeAt fn p).lookup x = some n := by
+    ∃ p rest, ps = p :: rest ∧ ∃ e ∈ scopeAt fn p, e.2 = n := by
   cases ps with
   | nil => cases used
-  | cons p ps =>
-    have mem := List.mem_eraseDups.mp (List.mem_filter.mp used).1
-    obtain ⟨t, _, found⟩ := List.mem_filterMap.mp mem
-    split at found
-    · exact ⟨p, ps, _, rfl, found⟩
-    · cases found
+  | cons p ps => exact ⟨p, ps, rfl, usedRefs_in_scope used⟩
 
 theorem preparedRef {v : Held}
     (names : ReaderNames b.code.base.params b.code.base.source)
@@ -132,10 +127,10 @@ theorem preparedRef {v : Held}
     (fun pt act => SiteCode.rowAt_plain (c := b.code) names pt act) rows ⟨reach, .refl _⟩).store _ _ value
   have openAll : v.places.all Place.isOpen = true := List.all_eq_true.mpr (
     fun p hp => Place.isOpen_iff.mpr (plain p hp))
-  obtain ⟨p, _, _, _, lookup⟩ := usedAtFirst used
+  obtain ⟨p, _, _, e, inScope, named⟩ := usedAtFirst used
   have fnNames := names.source fn (List.mem_of_find?_eq_some body)
   have keyPlain : n.startsWith copyPrefix = false :=
-    ((SourceNames.scopeAt fnNames p).lookup lookup).plain
+    named ▸ (SourceNames.scopeAt fnNames p e inScope).plain
   unfold SourcePt.refs
   rw [role]
   exact List.mem_filter.mpr ⟨member, by simp [ref, keyPlain, openAll]⟩

@@ -318,6 +318,25 @@ private theorem declared_defined {_pr : Params} {p : Program} {supplied : DeclRe
       simpa using ok
     · cases here
 
+/-- The same closure argument works with all nongeneric definitions as
+roots. Their function arguments are empty at the start of the walk. -/
+theorem declared_closure {pr : Params} {p : Program} {u : BoundUnit}
+    (unit : boundUnit p = .ok u) (args : CallArgumentsDeclared p u.modules)
+    {seeds : List Inst} (roots : ∀ i ∈ seeds, FunctionDeclared p u.modules i.fn ∧ i.fns = [])
+    (fuel : Nat) (queue : List Nat) :
+    ∀ x ∈ (closureLoop pr p fuel queue (seeds.map (·,none))).1,
+      FunctionDeclared p u.modules x.1.fn := by
+  intro x hx
+  have good : Within (FunctionDeclared p u.modules) x.1 := by
+    refine closureLoop_all _ (fun i hi => call_within unit args hi) fuel queue _ (fun y hy => ?_) x hx
+    obtain ⟨i,mem,rfl⟩ := List.mem_map.mp hy
+    obtain ⟨own,empty⟩ := roots i mem
+    rcases i with ⟨fn,tys,fs⟩
+    change fs = [] at empty
+    subst fs
+    exact within_mk.mpr ⟨own,fun _ h => nomatch h⟩
+  exact (within_fns good).1
+
 theorem composedClosureDefined : ComposedClosureDefined := by
   intro α pr fuel sel others checks supplied p u e hs hu entry args accepted x hx
   obtain ⟨verdicts, _, quiet⟩ := composes_accept accepted

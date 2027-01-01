@@ -53,7 +53,7 @@ use crate::ir::IrFunction;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
-use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
+use crate::semantic::overlap::{AddedConflict, AddedPair, Permitted, PermittedLoop, SharedWrite};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
@@ -151,6 +151,8 @@ pub(crate) struct Permissions {
     pub(crate) storage: Vec<CallStoragePair>,
     /// How many ends of that storage the state named no place for.
     pub(crate) unplaced: usize,
+    /// As [`LoopPermission::added`], of two statements of `storage`.
+    pub(crate) added: Vec<AddedPair>,
 }
 
 impl Permissions {
@@ -166,6 +168,7 @@ impl Permissions {
                 .collect(),
             runs: self.runs.clone(),
             storage: self.storage.clone(),
+            added: self.added.clone(),
             loops: self
                 .loops
                 .iter()
@@ -175,6 +178,7 @@ impl Permissions {
                     shared: counted.shared.clone(),
                     outlives: counted.outlives,
                     entered: counted.entered.clone(),
+                    added: counted.added.clone(),
                 })
                 .collect(),
         }
@@ -207,6 +211,11 @@ pub(crate) struct LoopPermission {
     /// a map that another iteration may access too; also where nothing shows
     /// that none does.
     pub(crate) entered: Vec<NodePath>,
+    /// The reads an iteration would make early were each loop inside it that
+    /// may split to split, and those of the references it forms, that are not
+    /// shown apart from another iteration's writes. None of them is a read of
+    /// the source, so none bears on the verdict.
+    pub(crate) added: Vec<AddedConflict>,
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,

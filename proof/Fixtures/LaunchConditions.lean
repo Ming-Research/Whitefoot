@@ -466,10 +466,11 @@ open Kernel Kernel.PrefixInduction in
 example {c : Started SiteCode} {env : Env} {u m : Machine SourcePt} {s : StepSource}
     (h : SiteInputs c env c.code.judges (siteReading c env))
     (covered : MemberAccessesCovered c env (siteReading c env).views (launchDenotes (siteReading c env)))
+    (layered : RoutesLayered c env (siteReading c env).views (launchDenotes (siteReading c env)))
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u s = some m) (previous : Ordered u)
     (past : Before c env (AtLaunch c env c.code.judges (siteReading c env)) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m :=
-  h.step reach edge previous past (covered u m s reach previous.1 edge) counts now
+  h.step (layered u m s reach previous.1 edge _ (denotesAt_reads c env _ m)) reach edge previous past (covered u m s reach previous.1 edge) counts now
 
 open Kernel Kernel.PrefixInduction in
 -- Where launches run in order, a reader needs the readings of `m` and of the
