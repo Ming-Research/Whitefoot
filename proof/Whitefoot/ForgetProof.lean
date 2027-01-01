@@ -159,7 +159,7 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   retire h g := by
     refine ⟨?_, h.2⟩
     have eq := h.view (fun m => { g.retire m with retiredTaken := 0 })
-    simp only [GuardAttempt.retire, Machine.setCounts, Machine.forget, List.filter_map] at eq ⊢
+    simp only [GuardAttempt.retire, List.any_map, Machine.setCounts, Machine.forget, List.filter_map] at eq ⊢
     exact eq
   commits h es := ⟨h.view (fun m : Machine P => commit m es), h.2⟩
 

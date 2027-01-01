@@ -430,7 +430,7 @@ theorem leftCongr (t : List Event) (s : StrandId) :
   retire h g := by
     refine ⟨?_, h.trace⟩
     have eq := h.view (fun m => g.retire m)
-    simp only [GuardAttempt.retire, Machine.setCounts, Machine.unrecorded, List.filter_map, List.map_map] at eq ⊢
+    simp only [GuardAttempt.retire, List.any_map, Machine.setCounts, Machine.unrecorded, List.filter_map, List.map_map] at eq ⊢
     exact eq
   commits h es := ⟨h.view fun m : Machine P => commit m es, h.trace⟩
 
