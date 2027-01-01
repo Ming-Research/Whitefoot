@@ -1588,6 +1588,13 @@ example {bound : List (String × Owned)}
       (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
   MemberEntry.guardEndpoints inputs run L atSite loop found lookup counter caller here changed stable reads quiet
 
+example {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      ∃ ev ∈ stepEvents (ms i.val) (ms (i.val+1)), ev.strand = st.id ∧
+        ev.kind = .access {kind := .read, place := Place.binding (homeIn inside g.act x) x} :=
+  MemberEntry.guardLogged inputs run L atSite loop found lookup counter caller here changed stable reads
+
 end
 
 example

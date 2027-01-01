@@ -404,9 +404,10 @@ private theorem counterInside {fn : SourceFn} {pos : SPos} {h : HeaderInfo} {n :
     List.mem_filter.mpr ⟨mem_bodyPositions atPos, List.isPrefixOf_iff_prefix.mpr pre⟩
   have self : ∀ s : Tree, s.prod = "for_stmt" → s.stmt = s := by
     intro s form
+    have other : s.prod ≠ "stmt" := by rw [form]; decide
     unfold Tree.stmt
     split
-    · cases form
+    · exact absurd rfl other
     · rfl
   have names : bindsIn t 0 = [x] := by
     unfold bindsIn at binds ⊢
