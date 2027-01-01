@@ -523,6 +523,7 @@ import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
 import Fixtures.ExchangeWalks
 import Fixtures.Review2416Descriptors
+import Fixtures.Review2416Ended
 import Fixtures.Review2416Events
 import Fixtures.Review2416Origin
 import Fixtures.Review2416Proof

@@ -1,3 +1,4 @@
+import Fixtures.Review2416Ended
 import Fixtures.ChapterInput
 import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
@@ -156,23 +157,6 @@ private def swapHolders : Option Cuts := do
 -- Both reads and writes must form. The sole holder still names the
 -- reference at the second write, so it cannot be used as a temporary.
 #guard swapHolders.map (·.checks) == some (List.replicate 12 true)
-
-/-- At the intermediate cut no choice of valuation or final store
-can make an ordinary indirect write through this ended holder. -/
-theorem ended_write {st : State σ} {ref name ver : String} {a : ArrivalAt σ}
-    (only : st.holdersOf ref = [(name, ver)])
-    (bound : st.temporaryReference (st.canon ref) = false)
-    (placed : a.place name = some (at_ name))
-    (ended : σ.refValid a.history (at_ name).root = false)
-    (v : SValuation) (b : ArrivalAt σ) (path : SPath) (version : String) :
-    ¬ ActTaken σ st v a b (.through ref path (.value "swap operand 0") version) := by
-  rintro ⟨_, _, _, _, _, _, valid, _⟩
-  simp only [referenceValid, bound, Bool.false_and, Bool.or_false] at valid
-  obtain ⟨r, mem, p, found, live, _⟩ := heldReferenceValid_source valid (by simp [only])
-  rw [only, List.mem_singleton] at mem
-  subst r
-  cases Option.some.inj (placed.symm.trans found)
-  exact Bool.noConfusion (ended.symm.trans live)
 
 private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × Bool) := do
   let src ← swapSource
