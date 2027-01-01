@@ -33,7 +33,7 @@ def refusalDetail : Obligation → String
 `change` alters the setting's inputs, for a control. -/
 def refusalsWith (judge : Built → (I : ChapterInput) → State I.chapterSetting → Obligation → Bool)
     (src : SourceProgram) (change : ChapterInput → ChapterInput := id)
-    (detail : Bool := false) : List (String × Option Modules.Site) :=
+    (detail : Bool := false) (describe : Obligation → String := refusalDetail) : List (String × Option Modules.Site) :=
   let b := builtOf given src
   let o := outerOf b
   let sel := selectedOf b
@@ -56,7 +56,7 @@ def refusalsWith (judge : Built → (I : ChapterInput) → State I.chapterSettin
       (unformedSteps c derives states).map (fun p => ("unformed step", site p.fn p.pos)) ++
       c.owedCalls.filterMap (fun (p, before, info) =>
         (callRejection derives (stateAt c derives p) before info).map fun r =>
-          (if detail then refusalDetail r.obligation else "requirement", site p.fn p.pos)) ++
+          (if detail then describe r.obligation else "requirement", site p.fn p.pos)) ++
       c.table.filterMap (fun (q, into) =>
         match into with
         | .header e before h => (stateAt c derives e).bind fun st =>
@@ -64,7 +64,7 @@ def refusalsWith (judge : Built → (I : ChapterInput) → State I.chapterSettin
               ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts))).map
                 fun r =>
                   if !detail then ("header", site q.fn q.pos)
-                  else (refusalDetail r.obligation, do
+                  else (describe r.obligation, do
                     guard (r.site == s!"L{q.pos}")
                     let f ← b.source.fn? q.fn
                     let stmt ← stmtAt f.body q.pos
@@ -74,7 +74,7 @@ def refusalsWith (judge : Built → (I : ChapterInput) → State I.chapterSettin
         | _ => none) ++
       (stateRejections sp b.source c derives).map fun r =>
         let why := if !detail then "state" else match r.fault with
-          | .obligation o => refusalDetail o
+          | .obligation o => describe o
           | _ => "other state fault"
         (why,
         -- an edge passes an invariant statement, whose own position the entry names

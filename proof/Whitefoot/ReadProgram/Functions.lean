@@ -61,19 +61,44 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
   return .call site (destinations ps pt stmt site)
 
+/-- The settled reference analysis is available before reading call
+effects. In particular a rejected borrow can leave no target for a
+later call. Keep the actual node and function number of the analysis. -/
+structure FunctionInput (ps : Points) where
+  record : RecordBody
+  part : ReadBodies.ReadBody Ty
+  number : Nat
+  points : PointInputs
+
+def prepareFunction (ps : Points) (b : Built)
+    (inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs)
+    (f : SourceFn) : Option (FunctionInput ps) := do
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let part ← (ps.bodies.parts.lookup f.name).join
+  let fn ← ps.bodies.parts.findIdx? (·.1 == f.name)
+  let points := inputs r part self fn
+  guard points.flow.analysis.converged
+  return ⟨r, part, fn, points⟩
+
+def FunctionInput.failures {ps : Points} (a : FunctionInput ps) :
+    List (OwnRejection × Option SourcePt) :=
+  a.points.flow.analysis.rejections.map fun issue => (issue, ps.sourcePoint a.number issue.node)
+
+theorem FunctionInput.failure_origin {ps : Points} (a : FunctionInput ps) (issue : OwnRejection)
+    (pt : Option SourcePt) :
+    (issue, pt) ∈ a.failures ↔ issue ∈ a.points.flow.analysis.rejections ∧
+      ps.sourcePoint a.number issue.node = pt := by
+  simp [failures]
+
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from
 the ownership pass. A missing occurrence cannot erase a recorded call. -/
 def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     (inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs) (prog : Prog Ty RelClause)
     (f : SourceFn) : Option FunctionReading := do
-  let r ← recordBody b f
-  let self ← b.boundary? r.caller
-  let part ← (ps.bodies.parts.lookup f.name).join
-  let fn ← ps.bodies.parts.findIdx? (·.1 == f.name)
-  let points := inputs r part self fn
+  let ⟨r, part, _, points⟩ ← prepareFunction ps b inputs f
   let flow := points.flow
-  guard flow.analysis.converged
   let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
   let mut effects : List (Nat × List PathAccess) := []
   let mut aliases : List (Nat × List (String × String)) := []

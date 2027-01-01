@@ -3672,6 +3672,7 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
               have e3 : ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [l] } =
                   E.mem v (evalAll σ v E.st) l [] + (0 + 0) := rfl
               rw [e3, B.index hl, h11, e2, e1]
+              have hi : 0 ≤ Int.ofNat i := Int.natCast_nonneg i
               omega
             · show Int.ofNat m < ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [u] }
               have e1 : Int.ofNat u'.toNat = u' := Int.toNat_of_nonneg (Int.le_trans h6 h7)
