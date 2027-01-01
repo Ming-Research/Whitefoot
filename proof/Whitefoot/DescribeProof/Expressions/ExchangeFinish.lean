@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ActsRead
-public import Whitefoot.DescribeProof.Expressions.ExchangeOther
+public import Whitefoot.DescribeProof.Expressions.ExchangeChild
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.RowReads
@@ -90,7 +90,7 @@ def ExchangeBacking {σ : StateSetting} (e : ExchangeOrigin.Site σ) (v : SValua
       some e.q →
     ∃ A, Aligned σ e.atReads.store A ∧ HeldReferences.Reached σ e.atReads.store A e.p e.ty ∧
       ReferentThere σ e.atReads.store ty g ∧
-      (∀ x ∈ g.typedPlaces ty, HeldReferences.Placed σ e.atReads.store A x) ∧
+      HeldReferences.Settled σ e.read v e.atReads.store A tg g ty ∧
       Spares e.p (some (.owned e.y)) (some g) ∧
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
         TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2) ∧
@@ -137,13 +137,13 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     (version : ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
         (RefTarget.selected v (evalAll σ v e.read)) = [t] →
       throughPlace σ e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
-      ((t.capture == .plain) = true → t.path ++ e.right.path.canonical e.read.canon ≠ []) →
-      ExchangeVersion (e.read.perform e.put) z b.store e.ref t e.right.path e.q) :
+      ExchangeRangeFacts e.read (e.read.perform e.put) z root e.ref steps e.y t e.right.path e.q) :
     ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
   obtain ⟨tg, one, oldAddress⟩ := (captured.rightPlace.2 e.ref e.indirect).1
   obtain ⟨g, tr, ty, value, type, refers, sel⟩ := HeldReferences.through_parts oldAddress
-  obtain ⟨_, aligned, led, was, placed, spared, paths, formal⟩ :=
+  obtain ⟨_, aligned, led, was, settled, spared, paths, formal⟩ :=
     backing tg g tr ty one oldAddress value type refers sel
+  have placed := settled.places
   have replacement := saved _ _ captured.right captured.rightType
   have carry : Carried e.read (e.read.perform e.put) v z :=
     ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
@@ -165,18 +165,12 @@ theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : Exchang
     exact source_kept laws aligned led put sel (fun _ x mem _ => placed x mem) safe (fun h => nomatch h)
   have address : throughPlace σ (e.read.perform e.put) z b.store e.ref tg e.right.path = some e.q := by
     apply (exchange_selected (path := e.right.path) chosen content refer physical).2
-    by_cases sameRoot : tg.root = root
-    · by_cases whole : (tg.capture == .plain) = true ∧ tg.path ++ e.right.path.canonical e.read.canon = []
-      · rcases Writes.throughPlace_at oldAddress with ⟨plain, found⟩ | ⟨other, _⟩
-        · refine .inl ⟨plain, ?_⟩
-          rw [write.rooted.canon, whole.2]
-          rw [whole.2] at found
-          exact exchange_path_whole laws wf before places write found
-        · exact absurd whole.1 (by rw [other]; decide)
-      exact version tg one oldAddress sameRoot (fun plain empty => whole ⟨plain, empty⟩)
     have mem : tg ∈ e.read.targetsOf e.read.nodes.length e.ref :=
       (List.mem_filter.1 (show tg ∈ (e.read.targetsOf e.read.nodes.length e.ref).filter
         (RefTarget.selected v (evalAll σ v e.read)) by rw [one]; exact List.mem_singleton_self _)).1
+    by_cases sameRoot : tg.root = root
+    · exact exchange_same_version laws wf before write memo places took aligned led put safe sameRoot mem
+        oldAddress value type refers sel (ownedAt_some e.oldRight) settled (version tg one oldAddress sameRoot)
     exact exchange_other_version_at (b := b) wf write memo places took put safe sameRoot mem oldAddress
   refine ⟨⟨⟨tg, now, address⟩, temporary⟩, ?_⟩
   intro target selected
@@ -266,8 +260,7 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
           ∀ t, (e.read.targetsOf e.read.nodes.length e.ref).filter
               (RefTarget.selected v (evalAll (R.setting src) v e.read)) = [t] →
             throughPlace (R.setting src) e.read v e.atReads.store e.ref t e.right.path = some e.q → t.root = root →
-            ((t.capture == .plain) = true → t.path ++ e.right.path.canonical e.read.canon ≠ []) →
-            ExchangeVersion (e.read.perform e.put) z mid.store e.ref t e.right.path e.q)
+            ExchangeRangeFacts e.read (e.read.perform e.put) z root e.ref path e.y t e.right.path e.q)
     (put : middle.put e.q (some (.owned e.x)) = some store) :
     let acts := [e.i, e.j, e.put, e.last, Act.lit e.name .unit e.unitTy]
     let events := e.readEvents ++ (changeRecords e.p (some (.owned e.y)) ++ changeRecords e.q (some (.owned e.x)))

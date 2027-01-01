@@ -276,4 +276,78 @@ theorem exchange_plain_address (laws : StateLaws σ) (wf : S.WellFormed = true) 
     obtain ⟨_, _, _, _, _, _, _, _, bad, _⟩ := lands
     cases empty.symm.trans bad
 
+
+/-- Remaining facts about the captured root. A whole-root edit needs
+a replacement aggregate. A nonempty set of header locations must
+still contain the capture after the edit. -/
+def ExchangeRangeFacts (S T : State σ) (z : SValuation) (root ref : String)
+    (path : Path) (y : Owned) (t : RefTarget) (steps : SPath) (q : Place) : Prop :=
+  t.capture ≠ .plain →
+  heldWithin σ S z t (t.capture.source (S.canon ref)) = true →
+  ∀ k, rangeAddress σ S z (S.rangeSource root (t.capture.source (S.canon ref)))
+      (t.capture.below ++ steps.canonical S.canon) = some (q,k) →
+    (path = [] → y.partAt [] = true) ∧
+    ((T.writeSource (T.locationsOf t) t.root (t.capture.source (T.canon ref))).locs ≠ [] →
+      heldWithin σ T z t (t.capture.source (T.canon ref)) = true)
+
+open StateProof.Extend FormsProof in
+/-- Resolve a target sharing the first write's root from the original
+selection, without consulting holder liveness in the new store. -/
+theorem exchange_same_version (laws : StateLaws σ) (wf : S.WellFormed = true)
+    {ref : String} {steps : SPath} {store : Store} {tr : σ.Ty}
+    (cover : CoversUnder σ S a v)
+    (write : Wrote S T a z root old ty base p path (some (.owned y)))
+    (memo : evalAll σ z S = evalAll σ v S) (places : z.place = v.place) (took : z.took = v.took)
+    (al : Aligned σ a.store A) (led : HeldReferences.Reached σ a.store A p tp)
+    (put : a.store.put p (some (.owned y)) = some store) (safe : p.covers q = true → p = q)
+    (same : t.root = root) (mem : t ∈ S.targetsOf S.nodes.length ref)
+    (place : throughPlace σ S v a.store ref t steps = some q)
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
+    (typed : S.tyOf (S.canon ref) = some tr) (refer : σ.referent tr = some rty)
+    (sel : selectedPlace σ a.store (contentIndex (evalAll σ v S)) rty g (steps.canonical S.canon) = some q)
+    (got : ownedAt a.store q = some u) (settled : HeldReferences.Settled σ S v a.store A t g rty)
+    (facts : ExchangeRangeFacts S T z root ref path y t steps q) :
+    ExchangeVersion T z store ref t steps q := by
+  have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ mem
+  have loc : z.place root = some base := by rw [places,cover.2.1,write.place]
+  have indices := (known_subscripts (selectedPlace_indexed sel)).2
+  rcases Writes.throughPlace_at place with ⟨plain,was⟩ | ⟨other,_⟩
+  · refine .inl ⟨plain,?_⟩
+    rw [write.rooted.canon,same]
+    rw [same] at was
+    refine exchange_plain_address laws wf cover write memo places al led safe settled
+      (by simpa using plain) same sel got (fun x hx => ?_) was
+    rw [subscripts_append] at hx
+    exact (List.mem_append.1 hx).elim (ok.path x) (indices x)
+  have ne : t.capture ≠ .plain := by simpa using other
+  have holds : z.holds = v.holds := by funext x; unfold SValuation.holds; rw [took]
+  have prior := (Writes.throughPlace_val places holds memo a.store ref t steps).trans place
+  rcases Writes.throughPlace_backed prior with ⟨bad,_⟩ | ⟨_,inside,k,addr,backed⟩
+  · exact (ne (by simpa using bad)).elim
+  have source : S.has (t.capture.source (S.canon ref)) = true := by
+    cases capture : t.capture with
+    | element parent below =>
+      exact ok.operands parent (List.mem_append_left _ (List.mem_append_left _ (by
+        rw [capture]
+        exact List.mem_append_right _ List.mem_cons_self)))
+    | _ => exact has_of_tyOf typed
+  have subs : ∀ x ∈ SPath.subscripts (t.capture.below ++ steps.canonical S.canon), S.has x = true := by
+    intro x hx
+    rw [subscripts_append] at hx
+    rcases List.mem_append.1 hx with hx | hx
+    · cases capture : t.capture with
+      | element parent below =>
+        rw [capture] at hx
+        exact ok.operands x (List.mem_append_left _ (List.mem_append_left _ (by
+          rw [capture]
+          exact List.mem_append_left _ hx)))
+      | _ => rw [capture] at hx; cases hx
+    · exact indices x hx
+  rw [same] at addr backed
+  have off := exchange_lands write.lands (rangeAddress_lands loc addr) safe
+  obtain ⟨whole,within⟩ := facts ne inside k addr
+  exact exchange_range_version (ref := ref) (steps := steps) laws wf write loc safe put same other inside
+    source subs addr backed (fun _ _ => exchange_capture_types laws al led memo settled ne content
+      (by rw [typed]; exact refer) sel got loc write.lands addr off) whole within
+
 end Kernel.DescribeProof

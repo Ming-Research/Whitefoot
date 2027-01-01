@@ -121,6 +121,7 @@ theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
 #print axioms Kernel.DescribeProof.exchange_backed
 #print axioms Kernel.DescribeProof.exchange_other_version_at
 #print axioms Kernel.DescribeProof.exchange_selected
+#print axioms Kernel.DescribeProof.exchange_same_version
 #print axioms Kernel.DescribeProof.exchange_resolved
 #print axioms Kernel.DescribeProof.exchange_storage_paths
 #print axioms Kernel.DescribeProof.exchange_write
