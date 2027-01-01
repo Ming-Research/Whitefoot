@@ -1,0 +1,27 @@
+# TEMPORARY: where clang's time on the extended driver goes.
+name: tmp-extended
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked > build.log 2>&1 || { tail -c 4000 build.log; exit 1; }
+      - name: Measure
+        run: |
+          c=compiler/target/gate/whitefootc
+          for d in float_text extended_float; do
+            $c --emit-llvm tests/programs/$d/driver.wf -o $d.ll || $c --emit-llvm tests/programs/$d/driver.wf > $d.ll
+            wc $d.ll
+            awk '/^define/ {name=$0; n=0} {n++} /^}/ {print n, substr(name,1,140)}' $d.ll | sort -rn | head -12
+            grep -n 'x i8\]' $d.ll | grep -E '(load|store|insertvalue|extractvalue|phi|ret|call) ' | grep -oE '(load|store|insertvalue|extractvalue|phi|ret|call).{0,40}\[[0-9]+ x i8\]' | sort | uniq -c | sort -rn | head -20
+            time clang -O3 -ftime-report -c $d.ll -o $d.o 2> report; grep -E 'Total|^ +[0-9.]+ \(' report | sort -k1 -rn | awk '{print}' | head -0
+            sort -t'(' -k4 -rn report | grep -E '^ +[0-9]' | awk '$0 !~ /  0\.0[0-9]+ \(/' | head -25
+            size -A $d.o | sort -k2 -rn | head -4; nm -S --size-sort $d.o | tail -12
+          done
