@@ -21,15 +21,36 @@ jobs:
       - name: Build
         run: |
           cd proof
-          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build-runs lake build runs
+          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build-runs lake build +RunChecks.HostRuns
           make -C ../compiler -f ../proof/host.mk CC=clang COMPLETION_TMP="$RUNNER_TEMP" lean-host
+      # An evaluation uses the compiled modules, as the fixtures do. Linking an
+      # executable would build every fixture first.
+      - name: Profile
+        run: |
+          cd proof
+          cat > Survey.lean <<'LEAN'
+          import RunChecks.HostRuns
+          #eval show IO Unit from do
+            let ids := ((← IO.getEnv "CASES").getD "").splitOn " "
+            let _ ← RunChecks.HostRuns.main (ids.filter (!·.isEmpty))
+          LEAN
+          CASES=--list lake lean Survey.lean | sed 's/^.*info: *//; s/^Survey.lean:[0-9:]* *//' | grep -E '^[a-z0-9-]+$' > "$RUNNER_TEMP/ids"
+          wc -l "$RUNNER_TEMP/ids"
+          sudo apt-get install -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          for id in run-sysarg-count-and-get stor1-pos-empty-window-header; do
+            CASES="--host $RUNNER_TEMP/lean-host $id" perf record -q -F 99 -g -o "$RUNNER_TEMP/$id.perf" lake lean Survey.lean | cut -c1-900
+            echo "== $id, self"
+            perf report -i "$RUNNER_TEMP/$id.perf" --no-children -g none --percent-limit 0.7 --stdio 2> /dev/null | grep -v '^#' | cut -c1-170 | head -50
+            echo "== $id, with callees"
+            perf report -i "$RUNNER_TEMP/$id.perf" --children -g none --percent-limit 4 --stdio 2> /dev/null | grep -v '^#' | cut -c1-180 | head -120
+          done
       - name: Run
         run: |
           cd proof
-          exe=.lake/build/bin/runs
-          "$exe" --list > "$RUNNER_TEMP/ids"
-          wc -l "$RUNNER_TEMP/ids"
           awk 'NR % 32 == 1' "$RUNNER_TEMP/ids" > "$RUNNER_TEMP/some"
-          one() { timeout 600 .lake/build/bin/runs --host "$RUNNER_TEMP/lean-host" "$1" | cut -c1-900 || echo "$1 ended ${PIPESTATUS[0]}"; }
+          one() {
+            CASES="--host $RUNNER_TEMP/lean-host $1" timeout 900 lake lean Survey.lean 2>&1 | cut -c1-900 || echo "$1 ended ${PIPESTATUS[0]}"
+          }
           export -f one
           xargs -P 4 -I{} bash -c 'set -o pipefail; one {}' < "$RUNNER_TEMP/some" || true
