@@ -40,7 +40,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨e', a, expr, is, updated⟩ := updateOf_call update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
-  have origins := Arguments.call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
+  have origins := Arguments.call_origins (at_.rowOrigin _ ck call kids) kids
   have typed := Arguments.call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
@@ -52,7 +52,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     exact ⟨rfl, rfl⟩
   have made := CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
     ⟨(u.param, a), by rw [same.2]; exact List.mem_cons_self, _, updated⟩ read
-  obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
+  obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates) (at_.unguarded (by rw [kind]; decide))
   subst tree
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update

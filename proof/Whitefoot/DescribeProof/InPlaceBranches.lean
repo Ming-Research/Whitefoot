@@ -109,7 +109,7 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
   have edges := read.edges
   rw [(read.whole phase).1] at edges
   refine ⟨_, _, edges, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead_plain info (fun two => absurd (phase.symm.trans two) (by decide)), stmt, scope, listed, moved, fuels]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside

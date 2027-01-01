@@ -522,6 +522,11 @@ theorem started_sited {s e : Tree} {phase : Nat} {launch : String → String}
   cases eq
   rfl
 
+/-- The point at which the guard of an atomic statement makes its call. -/
+def AtGuard (pt : SourcePt) (s : Tree) : Prop := pt.phase = guardCallPhase ∧ s.prod = "atomic_stmt"
+
+instance (pt : SourcePt) (s : Tree) : Decidable (AtGuard pt s) := inferInstanceAs (Decidable (_ ∧ _))
+
 /-- A phase that any statement goes on at. -/
 theorem later_any {k : String} {ph n : Nat} (at_ : ph = n) (all : ∀ k, laterAt k n = true) : laterAt k ph = true := by
   rw [at_]
@@ -536,11 +541,13 @@ set_option maxHeartbeats 4000000 in
 /-- Every edge of a statement is at its first row, or at a phase it goes on
 at. -/
 theorem stmtEdges_later {s : Tree} (some_ : stmtEdges prm sp src f pt s rd fuel ≠ []) :
-    pt.phase = 0 ∨ pt.phase = 16 ∨ laterAt s.prod pt.phase = true := by
+    pt.phase = 0 ∨ pt.phase = 16 ∨ laterAt s.prod pt.phase = true ∨ AtGuard pt s := by
   refine Classical.byContradiction fun other => some_ ?_
   have notZero : pt.phase ≠ 0 := fun h => other (.inl h)
   have notJoined : pt.phase ≠ 16 := fun h => other (.inr (.inl h))
-  have early : laterAt s.prod pt.phase ≠ true := fun h => other (.inr (.inr h))
+  have early : laterAt s.prod pt.phase ≠ true := fun h => other (.inr (.inr (.inl h)))
+  have noGuard : pt.phase = 2 → (testKind? s).getD s.prod = "atomic_stmt" → False := fun phase kind =>
+    other (.inr (.inr (.inr ⟨phase, (kind_of kind (by decide) (by decide)).1⟩)))
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
@@ -558,6 +565,7 @@ theorem stmtEdges_later {s : Tree} (some_ : stmtEdges prm sp src f pt s rd fuel 
     | rfl
     | exact absurd (by assumption) notZero
     | exact absurd (by assumption) notJoined
+    | exact (noGuard (by assumption) (by assumption)).elim
     | exact absurd (later_any (by assumption) fun _ => rfl) early
     | exact absurd (later_kind (by assumption) (by assumption) (by decide) (by decide) (by decide)) early
 
@@ -606,8 +614,9 @@ theorem held_leaves (f : SourceFn) (pos : SPos) :
   exact ⟨root, rfl⟩
 
 set_option maxHeartbeats 16000000 in
-/-- A statement's edges carry a call or a start only as `Sited` says. -/
-theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
+/-- A statement's edges carry a call or a start only as `Sited` says, but at the
+call of an atomic statement's guard (`stmtEdges_guard`). -/
+theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) (off : ¬ AtGuard pt s) :
     ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel,
       Sited prm sp src f.name rd fuel s pt.phase ed ∨ TailSite prm sp src f pt rd fuel s ed := by
   unfold stmtEdges
@@ -719,6 +728,8 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
       ∀ ed ∈ edge k q [] call owns, Sited prm sp src f.name rd fuel s pt.phase ed := fun _ _ _ _ five => joining_sited five
   have distinct : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y :=
     argument_names pt
+  have noGuard : pt.phase = 2 → (testKind? s).getD s.prod = "atomic_stmt" → False := fun phase kind =>
+    off ⟨phase, (kind_of kind (by decide) (by decide)).1⟩
   have hUpdate : ∀ (k : Nat) q acts (info : CallInfo σ) after owns,
       (∃ dc, Making prm sp src f.name s dc ∧ ReadBy prm src f.name rd fuel s dc acts info) →
         Calling prm sp src f.name rd fuel s (edge k q acts (some { info, after }) owns) :=
@@ -733,6 +744,7 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
   split
   all_goals
     with_reducible repeat' first
+      | exact (noGuard (by assumption) (by assumption)).elim
       | (apply ordinary
          first
          | exact hNil
@@ -777,6 +789,30 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
           (Option.not_isSome_iff_eq_none.mp (by assumption)) (by rw [ite_eq_right (by assumption)]; assumption)
       | split
       | (dsimp only)
+
+theorem early2 : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+
+/-- At the call of an atomic statement's guard the edges carry that call, its
+arguments read in the scope of the statement's block. -/
+theorem stmtEdges_guard {s : Tree} (at_ : AtGuard pt s) {ed : SymEdge σ}
+    (mem : ed ∈ stmtEdges prm sp src f pt s rd fuel) :
+    ∃ g dc nm result site info, guardCall? prm src f.name s = some g ∧ declaredCall? prm sp src f.name g = some dc ∧
+      callInfoOf (guardReadsAt sp f pt.pos s rd) fuel dc nm result site = some (ed.acts, info) ∧
+      ed.call.map (·.info) = some info ∧ ed.start = none ∧ ed.exit = none := by
+  obtain ⟨phase, is⟩ := at_
+  have phase : pt.phase = 2 := phase
+  have test : testKind? s = none := by simp [testKind?, valueForm?, is]
+  simp only [stmtEdges, phase, early2, test, is, Option.getD_none, ↓reduceIte] at mem
+  split at mem
+  · rename_i dc bound
+    obtain ⟨g, call, declared⟩ := Option.bind_eq_some_iff.1 bound
+    split at mem
+    · rename_i acts info read
+      unfold mkEdge at mem
+      obtain ⟨⟨⟨_, _⟩, _⟩, _, rfl⟩ := List.mem_map.1 mem
+      exact ⟨g, dc, _, _, _, info, call, declared, read, rfl, rfl, rfl⟩
+    · cases mem
+  · cases mem
 
 end Statement
 
@@ -927,8 +963,71 @@ def Rewritten (fn : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
   partMove? (scopeAt fn pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
     ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ s = m.stmt
 
-theorem rewritten_of_row {s0 s : Tree} (h : Rowed f pt s0 s) : Rewritten f pt s0 s :=
-  Or.imp And.right And.right h
+/-- An edge at the call of a guard has the guard its statement calls. -/
+theorem symEdges_guard {s0 : Tree} {ed : SymEdge σ} (stands : stmtAt f.body pt.pos = some s0) (guard : AtGuard pt s0.stmt)
+    (h : ed ∈ symEdgesOf prm sp src f pt) : ∃ g, guardCall? prm src f.name s0.stmt = some g := by
+  have kind := guard.2
+  have stage : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have whole : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+    cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+    | none => rfl
+    | some m => exact (partMove_not_atomic moved ((partMove_prod moved).trans kind)).elim
+  unfold symEdgesOf at h
+  simp only [stands, stage, whole] at h
+  obtain ⟨g, _, _, _, _, _, call, _⟩ := stmtEdges_guard guard h
+  exact ⟨g, call⟩
+
+theorem rewritten_of_row {s0 s : Tree} (h : Rowed f pt s0 s) (other : pt.phase ≠ guardCallPhase) :
+    Rewritten f pt s0 s := by
+  rcases h with ⟨_, whole⟩ | ⟨_, moved⟩ | ⟨guard, _⟩
+  · exact .inl whole
+  · exact .inr moved
+  · exact (other guard).elim
+
+/-- The names a point's row reads its call by: those of the statement's trees,
+and for the guard of an atomic statement also its bindings. -/
+def callNames (f : SourceFn) (pt : SourcePt) (s0 : Tree) : List (String × String) :=
+  if AtGuard pt s0.stmt then boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos else rowNames f pt.pos s0
+
+/-- The places the references that row names stand for. -/
+def callPlaces (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s0 : Tree) (r : String) :
+    Option ReferentPlace :=
+  if AtGuard pt s0.stmt ∧ (boundIn s0.stmt 0 (pt.pos ++ [0])).any (·.2 == r) = true then some { root := referentName r }
+  else selectedReferent (prm.storage src) f pt.pos r
+
+/-- `NamedAt` at the row of a call, the guard's among them. -/
+def CallNamed (f : SourceFn) (pt : SourcePt) (s0 : Tree) (rd : ActReads σ) (written : Tree → Tree) : Prop :=
+  ¬ AtGuard pt s0.stmt ∧ NamedAt f pt s0 rd written ∨
+    AtGuard pt s0.stmt ∧ rd.names = boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos ∧ written = id
+
+theorem callNames_plain {s0 : Tree} (off : ¬ AtGuard pt s0.stmt) : callNames f pt s0 = rowNames f pt.pos s0 :=
+  ite_eq_right off
+
+theorem callNames_guard {s0 : Tree} (at_ : AtGuard pt s0.stmt) :
+    callNames f pt s0 = boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos := ite_eq_left at_
+
+theorem CallNamed.names {s0 : Tree} {rd : ActReads σ} {written : Tree → Tree} (h : CallNamed f pt s0 rd written) :
+    rd.names = callNames f pt s0 := by
+  unfold callNames
+  rcases h with ⟨off, named⟩ | ⟨at_, names, _⟩
+  · rw [ite_eq_right off]
+    exact named.names
+  · rw [ite_eq_left at_]
+    exact names
+
+theorem callPlaces_plain {prm : RowParams} {src : Source} {s0 : Tree} (off : ¬ AtGuard pt s0.stmt) :
+    callPlaces prm src f pt s0 = selectedReferent (prm.storage src) f pt.pos := by
+  funext r
+  exact ite_eq_right fun h => off h.1
+
+theorem rowed_plain {s0 s : Tree} (h : Rowed f pt s0 s) (off : ¬ AtGuard pt s0.stmt) : pt.phase ≠ guardCallPhase := by
+  intro guard
+  rcases h with ⟨first, _⟩ | ⟨second, _⟩ | ⟨_, kind, _⟩
+  · rw [guard] at first
+    exact absurd first (by decide)
+  · rw [guard] at second
+    exact absurd second (by decide)
+  · exact off ⟨guard, kind⟩
 
 theorem Rewritten.carries {s0 s : Tree} (h : Rewritten f pt s0 s) :
     SourceStarts.Carries (scopeAt f pt.pos) s0.stmt s := by
@@ -954,10 +1053,10 @@ theorem rewritten_same {q : SourcePt} {s0 s s' : Tree} (pos : q.pos = pt.pos) (h
 /-- The statement whose operands a transfer's row evaluates: the statement's
 first row, or the row past the join of its function's calls. -/
 def TransferRow (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
-  Rowed f pt s0 s ∨ pt.phase = 16 ∧ Rewritten f pt s0 s
+  (Rowed f pt s0 s ∧ pt.phase ≠ guardCallPhase) ∨ pt.phase = 16 ∧ Rewritten f pt s0 s
 
 theorem TransferRow.rewritten {s0 s : Tree} (h : TransferRow f pt s0 s) : Rewritten f pt s0 s :=
-  h.elim rewritten_of_row And.right
+  h.elim (fun first => rewritten_of_row first.1 first.2) And.right
 
 /-- The point is past the join a self-tail transfer waits for, and its
 statement is that transfer. -/
@@ -990,12 +1089,43 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
     TailEdge prm sp src f pt s0 ed ∨
     (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
-        (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
-          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = callPlaces prm src f pt s0 ∧ rd.measure = measured? prm src) ∧
+        (∃ written, CallNamed f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, evalPos pt, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts)) ∨
       ∃ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) := by
+  by_cases guard : AtGuard pt s0.stmt
+  · obtain ⟨phase, kind⟩ := id guard
+    have stage : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+    have whole : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+      cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+      | none => rfl
+      | some m => exact (partMove_not_atomic moved ((partMove_prod moved).trans kind)).elim
+    unfold symEdgesOf at h
+    simp only [stands, stage, whole] at h
+    obtain ⟨g, dc, nm, result, site, info, call, declared, read, called, noStart, _⟩ := stmtEdges_guard guard h
+    obtain ⟨found, expr, _⟩ := guardCall_facts call
+    have first : ([g] : List Tree).find? (·.prod == "expr") = some g := by simp [expr]
+    refine .inr (.inr (.inl ⟨rfl, guardTest g, _, _, .inr (.inr ⟨phase, kind, g, found, expr, rfl⟩),
+      ⟨?_, rfl⟩, ⟨id, .inr ⟨guard, rfl, rfl⟩, fun _ => ?_⟩, ed, ⟨?_, ?_⟩, rfl, rfl, fun _ => rfl⟩))
+    · funext r
+      unfold callPlaces
+      simp only [guard, true_and]
+      rfl
+    · unfold rowReads
+      rw [stands, evalPos_guard phase]
+      refine List.mem_append_right _ ?_
+      simp only [guardRead_call phase kind call]
+      exact List.mem_singleton.2 rfl
+    · intro c is
+      rw [is] at called
+      obtain rfl := Option.some.inj called
+      exact .inr ⟨rfl, dc, ⟨g, .tested (.inl rfl) first, declared⟩,
+        .inl ⟨fun is => absurd is (by decide), nm, result, site, read⟩⟩
+    · intro acts info is
+      rw [noStart] at is
+      cases is
   by_cases tail : TailEdge prm sp src f pt s0 ed
   · exact .inl tail
   right
@@ -1016,12 +1146,13 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src → NamedAt f pt s0 rd written →
       ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
       x.start = ed.start ∧ x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) →
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
-        (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
-          (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = callPlaces prm src f pt s0 ∧ rd.measure = measured? prm src) ∧
+        (∃ written, CallNamed f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
+          (s, rd, fuel, evalPos pt, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) :=
-    fun sited rowed read named listed same => ⟨_, _, _, rowed, read, ⟨_, named, listed⟩, _, sited, same⟩
+    fun sited rowed read named listed same => ⟨_, _, _, rowed, by rw [callPlaces_plain guard]; exact read,
+      ⟨_, .inl ⟨guard, named⟩, by rw [evalPos_plain (rowed_plain rowed guard)]; exact listed⟩, _, sited, same⟩
   unfold symEdgesOf at h
   simp only [stands] at h
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
@@ -1031,14 +1162,14 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
     cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
     | none =>
       simp only [moved] at h
-      have sited := (stmtEdges_sited (by exact rfl) ed h).resolve_right (by
+      have sited := (stmtEdges_sited (by exact rfl) guard ed h).resolve_right (by
         rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
         apply tail
         refine ⟨stage, s0.stmt, _, _, id, ?_, rfl, rfl, .inl ⟨moved, rfl, rfl⟩, ?_,
           kind, outside, ?_, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
         · split at phase
           · exact .inr ⟨phase, .inl ⟨moved, rfl⟩⟩
-          · exact .inl (.inl ⟨phase, moved, rfl⟩)
+          · exact .inl ⟨.inl ⟨phase, moved, rfl⟩, by rw [phase]; decide⟩
         · intro _
           unfold rowReads
           rw [stands]
@@ -1053,6 +1184,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         exact List.mem_append_left _ List.mem_cons_self
       · exact .inl five
     | some m =>
+      have whole : ∀ q : SourcePt, ¬ AtGuard q m.stmt := fun _ at_ => partMove_not_atomic moved at_.2
       simp only [moved] at h
       split at h
       · split at h
@@ -1063,7 +1195,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         split at h
         · rename_i eleven
           obtain ⟨x, hx, eq⟩ := List.mem_map.1 h
-          have sited := (stmtEdges_sited (by exact rfl) x hx).resolve_right (by
+          have sited := (stmtEdges_sited (by exact rfl) (whole _) x hx).resolve_right (by
             rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
             have join : startsWhole f.body = false := by
               cases join : startsWhole f.body
@@ -1073,7 +1205,8 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
             subst ed
             simp only [call]
             refine ⟨stage, m.stmt, _, _, m.written,
-              .inl (.inr ⟨eq_of_beq eleven, m, moved, rfl⟩), rfl, rfl, .inr ⟨m, moved, rfl, rfl⟩,
+              .inl ⟨.inr (.inl ⟨eq_of_beq eleven, m, moved, rfl⟩), by rw [eq_of_beq eleven]; decide⟩,
+              rfl, rfl, .inr ⟨m, moved, rfl, rfl⟩,
               ?_, kind, outside, ?_, quiet, e, dc, _, nm, result, site, sole, made, rfl, read, exit, ?_⟩
             · intro actual
               unfold rowReads
@@ -1089,7 +1222,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
               · exact leaves y mem
               · obtain ⟨z, _, rfl⟩ := List.mem_map.1 mem
                 exact ⟨_, rfl⟩)
-          refine .inr (.inl ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) ⟨rfl, rfl⟩
+          refine .inr (.inl ⟨rfl, give sited (.inr (.inl ⟨by simpa using eleven, m, moved, rfl⟩)) ⟨rfl, rfl⟩
             (.inr ⟨m, moved, rfl, rfl⟩) (fun phase => ?_) ?_⟩)
           · unfold rowReads
             rw [stands]
@@ -1102,7 +1235,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           cases called : x.call with
           | none => exact ⟨rfl, rfl, fun h => absurd rfl h⟩
           | some c => exact ⟨rfl, rfl, fun _ => rfl⟩
-        · have sited := (stmtEdges_sited (by exact rfl) ed h).resolve_right (by
+        · have sited := (stmtEdges_sited (by exact rfl) (whole _) ed h).resolve_right (by
             rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
             split at phase
             · rename_i join
@@ -1137,12 +1270,12 @@ theorem symEdges_stage {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {es
   exact listEdges_called (by exact rfl) ed h
 
 /-- A point with an edge is at its statement's first row, at the row of a
-transfer past its join, at the row after a part's owner ended, at a phase the statement goes on at, or at a stage of a
-result list. -/
+transfer past its join, at the row after a part's owner ended, at a phase the statement goes on at, at the call of an
+atomic statement's guard, or at a stage of a result list. -/
 theorem symEdges_later {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (some_ : symEdgesOf prm sp src f pt ≠ [])
     (stage : listStage? prm src f.name s0.stmt pt.phase = none) :
     (pt.phase = 0 ∨ TransferAt prm src f pt s0) ∨ laterAt s0.stmt.prod pt.phase = true ∨
-      pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true := by
+      pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true ∨ AtGuard pt s0.stmt := by
   unfold symEdgesOf at some_
   simp only [stands, stage] at some_
   have transfer : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat}, Rewritten f pt s0 s → pt.phase = 16 →
@@ -1153,20 +1286,22 @@ theorem symEdges_later {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (so
   cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
   | none =>
     simp only [moved] at some_
-    rcases stmtEdges_later some_ with zero | joined | later
+    rcases stmtEdges_later some_ with zero | joined | later | guard
     · exact .inl (.inl zero)
     · exact .inl (.inr (transfer (.inl ⟨moved, rfl⟩) joined some_))
     · exact .inr (.inl later)
+    · exact .inr (.inr (.inr guard))
   | some m =>
     simp only [moved] at some_
     split at some_
     · exact .inl (.inl (by simpa using ‹(pt.phase == 0) = true›))
     · split at some_
-      · exact .inr (.inr ⟨by simpa using ‹(pt.phase == afterPartMove) = true›, rfl⟩)
-      · rcases stmtEdges_later some_ with zero | joined | later
+      · exact .inr (.inr (.inl ⟨by simpa using ‹(pt.phase == afterPartMove) = true›, rfl⟩))
+      · rcases stmtEdges_later some_ with zero | joined | later | guard
         · exact .inl (.inl zero)
         · exact .inl (.inr (transfer (.inr ⟨m, moved, rfl⟩) joined some_))
         · exact .inr (.inl (partMove_prod moved ▸ later))
+        · exact (partMove_not_atomic moved guard.2).elim
 
 end Points
 

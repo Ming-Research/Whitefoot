@@ -259,7 +259,15 @@ theorem symEdges_shut {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0)
   intro e he
   unfold symEdgesOf at he
   simp only [stands, stage] at he
-  rcases rowed with ⟨zero, whole, rfl⟩ | ⟨eleven, m, moved, rfl⟩
+  rcases rowed with ⟨zero, whole, rfl⟩ | ⟨eleven, m, moved, rfl⟩ | ⟨guard, kind, _⟩
+  rotate_right
+  · have whole : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+      cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+      | none => rfl
+      | some m => exact (partMove_not_atomic moved ((Formed.partMove_prod moved).trans kind)).elim
+    simp only [whole] at he
+    obtain ⟨_, _, _, _, _, _, _, _, read, _⟩ := CallEdges.stmtEdges_guard ⟨guard, kind⟩ he
+    exact SiteEdges.closed_rootless (SiteEdges.call_rootless read)
   · simp only [whole] at he
     exact shut _ _ _ zero e he
   · simp only [moved] at he

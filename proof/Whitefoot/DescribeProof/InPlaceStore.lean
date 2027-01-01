@@ -406,7 +406,8 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
   have inRow : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
   refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
-  simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted, sc, moved]
+  rw [statementRead_plain info fun _ => by rw [st]; exact fun kind => partMove_not_atomic moved ((Formed.partMove_prod moved).trans kind)]
+  simp only [Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted, sc, moved]
   <;> rfl
 
 /-- At a rewritten list stage the names come from the original item's
@@ -437,7 +438,8 @@ private theorem listed_spent (h : DescribePremises w permits src env start recei
   have kids : RowKids x (.node "return_stmt" [x]) := .returns _ (by simp [W.prod])
   rw [trace, afterRow_events, last]
   refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded ?_
-  · simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, stage, found,
+  · rw [statementRead_plain info fun _ => by rw [st, returns]; decide]
+    simp only [Option.bind_eq_bind, Option.bind_some, here.named, st, stage, found,
       Option.map_some, sc, moved] <;> rfl
   · intro ev mem
     obtain rfl := List.mem_singleton.1 mem

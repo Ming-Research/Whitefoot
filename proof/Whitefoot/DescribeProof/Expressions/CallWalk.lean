@@ -110,15 +110,15 @@ theorem own (H : Known w permits src env start received m prior) (ready : Ready 
 
 /-- The first read of an update and the walk after a take use the same
 premises as the ordinary arguments. -/
-theorem for_reading (H : Known w permits src env start received m prior)
+theorem for_reading {q : SPos} (H : Known w permits src env start received m prior)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (listed : (tree, rd, fuel, f.point.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {E : Prop}
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {E : Prop}
     (K : Walking (R.setting src) SourcePt f.readAct E)
     (ready : Ready m s f)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
     (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a)
     (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
-    OperandPremises env start received m prior s f K fn rd f.point.pos written where
+    OperandPremises env start received m prior s f K fn rd q written where
   premises := ⟨w, permits, H.base.static⟩
   so := H.so
   storeCounts := H.runs.toLandsAt.countedAt

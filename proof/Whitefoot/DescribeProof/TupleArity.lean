@@ -171,9 +171,10 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   have derived := stmt_derived reads hf stands
   have R := root_of derived
   have same : s.prod = t.stmt.prod := by
-    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
     · rfl
     · exact Formed.partMove_prod moved
+    · exact absurd (show ("if_stmt" : String) = "let_stmt" from kind) (by decide)
   have kind0 : t.stmt.prod = "let_stmt" := same.symm.trans kind
   have stage : listStage? prm src f.name t.stmt pt.phase = none := by
     cases stage : listStage? prm src f.name t.stmt pt.phase with
@@ -187,7 +188,10 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     have is : o.2 = "tuple" := is
     rw [found, RootTypes.let_form kind found, is]
   have two : 2 ≤ (bindsAfter s).length := by
-    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩ | ⟨_, guard, _⟩
+    rotate_right
+    · rw [kind0] at guard
+      exact absurd guard (by decide)
     · have self : t.stmt.stmt = t.stmt := stmt_same (by rw [kind0]; decide)
       exact RootTypes.tuple_names (s0 := t.stmt) (by rw [self]; exact R) (by rw [self]; exact kind0)
         (by rw [self]; exact shape)
@@ -214,10 +218,16 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
     ⟨_, s', _, _, _, row, _, _, _, _, ret, _⟩ | ⟨five, _⟩ | ⟨_, s', _, _, rowed', ⟨_, measure⟩, _, x, sited, _, info, _⟩ |
       ⟨_, _, _, other⟩
-  · obtain rfl := rewritten_same rfl (rewritten_of_row rowed) row.rewritten
+  · obtain rfl := rewritten_same rfl (rewritten_of_row rowed (rowed_plain rowed fun guard => by
+      have atomic := guard.2
+      rw [kind0] at atomic
+      exact absurd atomic (by decide))) row.rewritten
     exact absurd (kind.symm.trans ret) (by decide)
   · have eleven : afterPartMove = 11 := rfl
-    rcases rowed with ⟨z, _⟩ | ⟨z, _⟩ <;> omega
+    rcases rowed with ⟨z, _⟩ | ⟨z, _⟩ | ⟨z, _⟩
+    · omega
+    · omega
+    · exact absurd (five.symm.trans z) (by decide)
   · obtain ⟨rfl, _⟩ := rowed_same rfl rowed rowed'
     have info : x.call.map (·.info) = some y.info := by rw [info, called]; rfl
     obtain ⟨x', cx, is⟩ := Option.map_eq_some_iff.1 info
@@ -245,9 +255,12 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
 
 /-- A landing at a list of names is a `let` with one, and names the function
 its call resolves to. -/
-theorem Landed.list {pos : SPos} {l : Landing} {g : SourceFn} {next : Option Arrival} (h : Landed prm src f pos s l)
+theorem LandedAt.list {l : Landing} {g : SourceFn} {next : Option Arrival} (h : LandedAt prm src f pt s l)
     (is : l = .listed g next) : ∃ c as, s.prod = "let_stmt" ∧ (formOf s).map (·.2) = some "tuple" ∧
       s.kids.find? (·.prod == "call") = some c ∧ callOf prm src (.node "expr" [c]) = some (g, as) := by
+  rcases h with ⟨_, h⟩ | ⟨_, rfl⟩
+  rotate_left
+  · exact nomatch is
   cases h with
   | tuple kind form call calls =>
     cases is

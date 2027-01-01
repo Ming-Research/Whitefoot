@@ -93,6 +93,15 @@ inductive Landed (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (s
       (none_ : prm.discarded { fn := f.name, pos := pos } g = none) :
       Landed prm src f pos s (.held [] (onward f pos))
 
+/-- At an atomic statement's guard the result waits in the same slot, and the
+point after the call tests it. -/
+def guardLanding (pos : SPos) : Landing := .held [hiddenName "result" pos] (some ((pos, guardTestPhase), []))
+
+/-- What becomes of the result of the call at `pt`, which its row reads as one of
+`s`: what the form of `s` says, or what the guard of an atomic statement does. -/
+def LandedAt (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree) (l : Landing) : Prop :=
+  pt.phase ≠ guardCallPhase ∧ Landed prm src f pt.pos s l ∨ pt.phase = guardCallPhase ∧ l = guardLanding pt.pos
+
 section Landed
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree}
@@ -425,6 +434,40 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
     | dsimp only
     | split
 
+/-- The row of a guard's call keeps the result in the statement's slot and
+resumes where it is tested. -/
+def GuardLands (f : SourceFn) (act : ActId) (pos : SPos) : Control SourcePt → Prop
+  | .call _ _ dests resume =>
+    dests = [Place.binding act (hiddenName "result" pos)] ∧ resume = pointOf f.name ((pos, guardTestPhase), [])
+  | .host _ _ _ dest _ resume =>
+    dest = Place.binding act (hiddenName "result" pos) ∧ resume = pointOf f.name ((pos, guardTestPhase), [])
+  | _ => True
+
+theorem guardRow_lands (named : pt.fn = f.name) (caller : pt.caller = none) (at_ : AtGuard pt pi.stmt) :
+    RowFinishes (GuardLands f act pt.pos) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+  obtain ⟨phase, kind⟩ := at_
+  obtain ⟨name, pos, ph, own⟩ := pt
+  have phase : ph = 2 := phase
+  dsimp only at named caller
+  subst named caller phase
+  simp only [stmtRow, kind, early2, ↓reduceIte]
+  split
+  · split
+    · exact callRow_ends_at fun _ _ _ _ _ is => by
+        cases is
+        exact ⟨rfl, rfl⟩
+    · refine RowFinishes.of_withAtoms fun _ => ?_
+      unfold enterTarget
+      refine RowFinishes.of_withPassed fun args => ?_
+      dsimp only
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | exact .finish _ ⟨rfl, rfl⟩
+        | split
+    · exact .outside _
+  · exact .outside _
+
 end Row
 
 /-! ## The edge -/
@@ -469,10 +512,11 @@ structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourceP
 
 /-- The edge's call is one of the statement's, and lands as the statement's
 form has it where it enters a function of the source. A transfer's lands
-nowhere here: its result is the activation's own. -/
+nowhere here: its result is the activation's own. The call of a guard has its
+own account (`stmtEdges_guarded`). -/
 def LandsAs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat) (f : SourceFn)
     (pt : SourcePt) (s : Tree) (es : List (SymEdge σ)) : Prop :=
-  ∀ ed ∈ es, ∀ c, ed.call = some c → pt.phase = 5 ∨
+  ∀ ed ∈ es, ∀ c, ed.call = some c → (pt.phase = 5 ∨ AtGuard pt s) ∨
     (s.prod = "return_stmt" ∧ ∃ e dc, s.kids.filter (·.prod == "expr") = [e] ∧
       declaredTail? prm sp src f e = some dc) ∨ ∃ dc, Making prm sp src f.name s dc ∧
     (dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ EdgeLands rd fuel f pt s l ed c)
@@ -743,7 +787,10 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     · cases h
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       LandsAs prm sp src rd fuel f pt s (edge k q acts call owns) :=
-    fun _ _ _ _ _ five _ _ _ _ => .inl five
+    fun _ _ _ _ _ five _ _ _ _ => .inl (.inl five)
+  have hGuard : ∀ es, pt.phase = 2 → (testKind? s).getD s.prod = "atomic_stmt" →
+      LandsAs prm sp src rd fuel f pt s es :=
+    fun _ phase kind _ _ _ _ => .inl (.inr ⟨phase, (kind_of kind (by decide) (by decide)).1⟩)
   have assigned : ∀ {expr dc}, (testKind? s).getD s.prod = "set_stmt" →
       declaredCall? prm sp src f.name expr = some dc →
       s.kids.find? (·.prod == "expr") = some expr → Making prm sp src f.name s dc :=
@@ -831,6 +878,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   split
   all_goals
     with_reducible repeat' first
+      | exact hGuard _ (by assumption) (by assumption)
       | exact as_nil
       | exact hEdge _ _ _ _
       | exact hBranches _ _
@@ -866,6 +914,61 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
          rintro ⟨⟨_, _⟩, _⟩)
       | split
       | (dsimp only)
+
+/-- No binding ends between the call of a guard and the test of its result. -/
+theorem guard_leaves {t : Tree} {pos : SPos} (stands : stmtAt f.body pos = some t) (kind : t.stmt.prod = "atomic_stmt") :
+    leavingRootsBy posInfo f pos 2 pos 3 [] = [] := by
+  obtain ⟨i, info, st⟩ : ∃ i, posInfo f pos = some i ∧ i.stmt = t.stmt := by
+    unfold posInfo
+    rw [stands]
+    exact ⟨_, rfl, rfl⟩
+  have value : valueForm? i.stmt = none := by simp [valueForm?, st, kind]
+  have give : i.stmt.prod ≠ "give_stmt" := by
+    rw [st, kind]
+    decide
+  have two : pointScopeBy posInfo f pos 2 = i.header := by simp [pointScopeBy, info, leavePhase]
+  have three : pointScopeBy posInfo f pos 3 = i.header := by simp [pointScopeBy, info, leavePhase]
+  simp [leavingRootsBy, info, two, three, value, give, leavePhase]
+
+/-- The edge of a guard's call keeps the result in the statement's slot, goes to
+the point that tests it, and ends no binding. -/
+theorem stmtEdges_guarded {t : Tree} (stands : stmtAt f.body pt.pos = some t) (at_ : AtGuard pt t.stmt) {ed : SymEdge σ}
+    (mem : ed ∈ stmtEdges prm sp src f pt t.stmt rd fuel) {c : SymCall σ} (called : ed.call = some c) :
+    ∃ g dc, guardCall? prm src f.name t.stmt = some g ∧ declaredCall? prm sp src f.name g = some dc ∧
+      ReadBy prm src f.name (guardReadsAt sp f pt.pos t.stmt rd) fuel (guardTest g) dc ed.acts c.info ∧
+      EdgeLands (guardReadsAt sp f pt.pos t.stmt rd) fuel f { pt with phase := 0 } (guardTest g) (guardLanding pt.pos) ed c := by
+  obtain ⟨phase, is⟩ := at_
+  have phase : pt.phase = 2 := phase
+  have test : testKind? t.stmt = none := by simp [testKind?, valueForm?, is]
+  have resultName : (toString pt.pos ++ ".0 " ++ "result" : String) = s!"{pt.pos}.0 result" := by
+    change (toString pt.pos ++ ".0 ") ++ "result" = toString pt.pos ++ ".0 result"
+    rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
+  simp only [stmtEdges, phase, early2, test, is, Option.getD_none, ↓reduceIte] at mem
+  split at mem
+  · rename_i dc bound
+    obtain ⟨g, call, declared⟩ := Option.bind_eq_some_iff.1 bound
+    split at mem
+    · rename_i acts info read
+      unfold mkEdge at mem
+      obtain ⟨⟨⟨_, _⟩, _⟩, there, rfl⟩ := List.mem_map.1 mem
+      cases called
+      obtain ⟨a, at_, eq⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 there)
+      obtain rfl := Option.some.inj at_
+      rw [Formed.stays_here stands] at eq
+      cases eq
+      refine ⟨g, dc, call, declared, .inl ⟨fun is => absurd is (by decide), _, _, _, read⟩,
+        (info_result read).trans resultName,
+        RootTypes.info_each (P := fun a => argumentAct a = true) (argument_walks _ fuel).atom read, rfl,
+        ⟨_, rfl, ?_, ?_⟩, [], _, rfl, fun x hx => ?_, rfl⟩
+      · show _ = pointOf pt.fn (throughCompletion f.body pt.pos 0 ((pt.pos, 3), []))
+        rw [Formed.stays_here stands]
+      · show _ = (throughCompletion f.body pt.pos 0 ((pt.pos, 3), [])).2
+        rw [Formed.stays_here stands]
+      · obtain ⟨root, mem, _⟩ := List.mem_map.1 hx
+        rw [phase, guard_leaves stands is] at mem
+        cases mem
+    · cases mem
+  · cases mem
 
 end Edge
 

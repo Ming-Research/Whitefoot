@@ -120,7 +120,8 @@ written where it names none.
 Operations executed directly by the rows owe a check here only if their
 declaration has requirements or type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee: a
-statement that moves a part calls from its second row, and a result list that
+statement that moves a part calls from its second row, an atomic statement
+calls its guard at the point after its begin, and a result list that
 holds a call has a phase for each of its expressions (`listStage?`). -/
 def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
@@ -142,7 +143,7 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>
-    pending.erase ({ p with phase := if p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase }, info.callee))
+    pending.erase ({ p with phase := if p.phase == guardCallPhase || p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase }, info.callee))
     written
 
 /-- Check the source projection against the targets that `callReadMap`

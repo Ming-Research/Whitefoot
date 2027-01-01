@@ -338,7 +338,7 @@ theorem propagating_source {s0 : Tree} (caller : pt.caller = none) (named : src.
   have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead_plain info (fun two => absurd (phase.symm.trans two) (by decide)), stmt, scope, listed, moved, fuels]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside

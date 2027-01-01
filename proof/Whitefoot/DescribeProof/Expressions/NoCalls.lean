@@ -64,6 +64,6 @@ theorem no_function {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
 /-- A guard that calls no function is tested by its statement's header. -/
 theorem no_guard_call {prm : RowParams} {src : Source} {caller : String} {s g : Tree} (guard : atomicGuard? s = some g)
     (plain : callsFunction prm src caller g = false) : guardCall? prm src caller s = none := by
-  simp [guardCall?, guard, Option.filter, plain]
+  simp [guardCall?, callsGuard, guard, Option.filter, plain]
 
 end Kernel.FormsProof

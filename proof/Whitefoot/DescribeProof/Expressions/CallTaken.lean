@@ -10,6 +10,7 @@ public import Whitefoot.OwnProofs.CallSteps
 public import Whitefoot.OwnProofs.EntryKeySets
 public import Whitefoot.OwnProofs.RowAgrees
 public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.FormedRows.Plain
 
 /-!
 # What the row of a call takes (part L8, #2154)
@@ -204,14 +205,14 @@ theorem for_walk (H : Known w permits src env start received m prior)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
     (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a)
     (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
-    OperandPremises env start received m prior s f K fn rd f.point.pos written :=
+    OperandPremises env start received m prior s f K fn rd (evalPos f.point) written :=
   H.for_reading at_.found at_.listed K ready edge valid sets
 
 /-- The premises of the operands' walk along the strand's own row. -/
 theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
     OperandPremises env start received m prior s f
-      (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
+      (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True) fn rd (evalPos f.point) written :=
   H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
 
 end Known
@@ -291,17 +292,17 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
 /-- A row that starts with the argument walk ends with their values, or stops
 at an undefined site of the edge. The reading may be the statement's own or
 the one of a stage of a result list. -/
-theorem arguments_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+theorem arguments_read {q : SPos} (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {dc : DeclaredCall (R.setting src)}
-    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd q written n)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {Q : List (String × Held) → Control SourcePt → Prop} {fuel' : Nat} {fin : List (String × Held) → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -351,7 +352,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
     exact arguments_read H ready ordinary found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
-      (fun n hn => call_origins ((at_.origin e ck call kids).origin at_.listed) kids n (sub n hn))
+      (fun n hn => call_origins (at_.rowOrigin e ck call kids) kids n (sub n hn))
       read row rest (present fuel' fin row rest)
   · rw [row]
     exact FormsProof.does_outside fun is => absurd is owner
@@ -470,23 +471,91 @@ theorem startRow_evaluates {r : StrandReach} {act : ActId} {fuel' : Nat} {g : So
     | none => exact FormsProof.does_outside fun is => absurd is FormsProof.normalExit_apart
     | some q => exact FormsProof.does_finish ⟨rfl, rfl, by rw [owned]; rfl, _, _, _, _, [], by rw [List.append_nil]⟩
 
-/-- The row of a point with no overlap site is that of the statement there. -/
+/-- The row of a point with no overlap site that makes a call is the source's. -/
+theorem row_source (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+    (site : (R.code src).siteAt f.point = none) : Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.readAct := by
+  rw [H.own ready found]
+  show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+  simp only [SiteCode.rowAt, site, Others.ready_plain H.runs ready]
+  have here : (R.code src).base.source.fn? f.point.fn = some fn := at_.found
+  have loop : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = false := by
+    refine Bool.eq_false_iff.2 fun header => ?_
+    obtain ⟨two, loop⟩ := Bool.and_eq_true_iff.1 header
+    obtain ⟨_, ⟨s0, stands, kind⟩, _⟩ := at_.guard (eq_of_beq two)
+    rw [at_.name] at loop here
+    have is := FormedRows.loop_kind (c := R.code src) H.base.static.contexts.sites here loop
+    simp [_root_.Kernel.DescribeProof.Formed.prodAt, stands, kind] at is
+  have launch : (f.point.phase == loopLaunchPhase) = false := by
+    rcases at_.phase with phase | phase | phase <;> rw [phase] <;> decide
+  have leave : (f.point.phase == runLeavePhase) = false := by
+    rcases at_.phase with phase | phase | phase <;> rw [phase] <;> decide
+  simp only [SiteCode.plainRow, here, loop, launch, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- The row of a point with no overlap site is that of the statement there,
+where the point makes no call of a guard. -/
 theorem row_stmt (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
-    (site : (R.code src).siteAt f.point = none) :
+    (site : (R.code src).siteAt f.point = none) (other : f.point.phase ≠ guardCallPhase) :
     ∃ pi : PosInfo, pi.stmt = tree ∧ pi.scope = rd.names ∧
       statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, pi.fuel) ∧ Code.rowAt (R.code src) f.point f.act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
-  obtain ⟨pi, st, sc, read, row⟩ := at_.row
-  refine ⟨pi, st, sc, read, ?_⟩
-  rw [H.own ready found]
-  refine Eq.trans ?_ (row f.act)
-  show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
-  simp only [SiteCode.rowAt, site, Others.ready_plain H.runs ready]
-  unfold SiteCode.plainRow
-  split
-  · rfl
-  · rcases at_.phase with phase | phase <;> simp [phase, afterPartMove, loopLaunchPhase, runLeavePhase]
+  obtain ⟨pi, st, sc, read, row⟩ := at_.row other
+  exact ⟨pi, st, sc, read, (row_source H ready found at_ site).trans (row f.readAct)⟩
+
+/-- The row of a point that calls the function `g` of the source is the row of
+that call, or stops for no operation. -/
+theorem row_calls (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+    (site : (R.code src).siteAt f.point = none) {e : Tree} (call : RowCall tree e) {g : SourceFn}
+    {as : List (String × Tree)} (is : callOf (R.params src) (R.source src) e = some (g, as))
+    (plain : tree.prod = "set_stmt" → updateOf (R.params src) (R.source src) tree = none) :
+    ∃ n, statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, n) ∧
+      ((∃ dests resume, Code.rowAt (R.code src) f.point f.act =
+        callRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names n g as dests resume) ∨
+      ∃ why, Code.rowAt (R.code src) f.point f.act = .outside why ∧ stuckOwner why ≠ some .operations) := by
+  by_cases phase : f.point.phase = guardCallPhase
+  · obtain ⟨_, _, g', n, rfl, _, _, read, row⟩ := at_.guard phase
+    obtain ⟨rfl, _⟩ := guardTest_only call
+    refine ⟨n, read, .inl ⟨_, _, (row_source H ready found at_ site).trans ((row f.readAct).trans ?_)⟩⟩
+    unfold CallPoints.guardRow
+    rw [is]
+  · obtain ⟨pi, st, sc, read, row⟩ := row_stmt H ready found at_ site phase
+    subst st
+    refine ⟨pi.fuel, read, ?_⟩
+    rw [row]
+    rcases CallShape.stmtRow_calls (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
+      (caller := none) (act := f.readAct) (f := fn) at_.one call is plain with ⟨dests, resume, eq⟩ | stops
+    · exact .inl ⟨dests, resume, eq.trans (by rw [sc])⟩
+    · exact .inr stops
+
+/-- The row of a point that calls the instance `t` is the row of that call, or
+stops for no operation. -/
+theorem row_instance (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+    (site : (R.code src).siteAt f.point = none) {e : Tree} (call : RowCall tree e) {t : CallTarget} {ts : List Tree}
+    (inst : instanceOf? (R.params src) (R.source src) fn.name none e = some (t, ts))
+    (plain : tree.prod = "set_stmt" → targetUpdateOf? (R.params src) (R.source src) fn.name tree = none) :
+    ∃ n, statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, n) ∧
+      ((∃ dest resume, Code.rowAt (R.code src) f.point f.act =
+        targetRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names n t ts dest resume) ∨
+      ∃ why, Code.rowAt (R.code src) f.point f.act = .outside why ∧ stuckOwner why ≠ some .operations) := by
+  by_cases phase : f.point.phase = guardCallPhase
+  · obtain ⟨_, _, g', n, rfl, _, _, read, row⟩ := at_.guard phase
+    obtain ⟨rfl, _⟩ := guardTest_only call
+    have own := CallShape.instance_call inst
+    refine ⟨n, read, .inl ⟨_, _, (row_source H ready found at_ site).trans ((row f.readAct).trans ?_)⟩⟩
+    unfold CallPoints.guardRow
+    rw [own, inst]
+  · obtain ⟨pi, st, sc, read, row⟩ := row_stmt H ready found at_ site phase
+    subst st
+    refine ⟨pi.fuel, read, ?_⟩
+    rw [row]
+    rcases CallShape.stmtRow_calls_target (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
+      (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | stops
+    · exact .inl ⟨dest, resume, eq.trans (by rw [sc])⟩
+    · exact .inr stops
 
 /-- A row that evaluates a call's arguments is at a point with no overlap site. -/
 theorem siteless {r : StrandReach}
@@ -514,12 +583,8 @@ theorem call_leads (H : Known w permits src env start received m prior) (ready :
     (plain : tree.prod = "set_stmt" → updateOf (R.params src) (R.source src) tree = none) :
     CallShape.Leads (Evaluates R src strand.reach rd f.readAct as (Entered g))
       (Code.rowAt (R.code src) f.point f.act) := by
-  obtain ⟨pi, st, sc, _, row⟩ := row_stmt H ready found at_ site
-  subst st
-  rw [row]
-  rcases CallShape.stmtRow_calls (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
-    (caller := none) (act := f.readAct) (f := fn) at_.one call is plain with ⟨dests, resume, eq⟩ | stops
-  · rw [eq, sc]
+  obtain ⟨_, _, ⟨dests, resume, eq⟩ | stops⟩ := row_calls H ready found at_ site call is plain
+  · rw [eq]
     exact .inl callRow_evaluates
   · exact .inr stops
 
@@ -530,7 +595,9 @@ theorem start_leads (H : Known w permits src env start received m prior) (ready 
     (plain : tree.prod = "let_stmt" → (formOf tree).any (·.2 == "tuple") = false) :
     CallShape.Leads (Evaluates R src strand.reach rd f.readAct as Started)
       (Code.rowAt (R.code src) f.point f.act) := by
-  obtain ⟨pi, st, sc, _, row⟩ := row_stmt H ready found at_ site
+  obtain ⟨pi, st, sc, _, row⟩ := row_stmt H ready found at_ site (at_.unguarded (by
+    cases call with
+    | bound kind | alone kind => rw [kind]; decide))
   subst st
   rw [row]
   rcases CallShape.stmtRow_starts (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)

@@ -124,7 +124,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll e.acts) c.info) v a2 = true)
     {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {l : CallLanding.Landing}
     (rowed : CallEdges.Rowed fn g.point t stmt)
-    (landed : CallLanding.Landed (R.params src) (R.source src) fn g.point.pos stmt l)
+    (landed : CallLanding.LandedAt (R.params src) (R.source src) fn g.point stmt l)
     (places : l.Dests g.act g.point.pos stmt dests) (next : l.next.map (pointOf fn.name) = some resume)
     (lands : CallLanding.EdgeLands rd fuel fn { g.point with phase := 0 } stmt l e c) :
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
@@ -214,7 +214,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         BoundRoots.returned_unreferred h free ex ready arrives row kept.ends only.reserved last sel)
       whole_ each follow (by
         rw [back.own, act, point]
-        rcases resumed with again | none_
+        rcases resumed with ⟨_, again⟩ | none_
         · cases again
         · exact none_)
   have simple : (∃ x root q, l = .bound x root q) ∨ (∃ names q, l = .held names q) ∨
@@ -250,6 +250,9 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     subst places
     have own : referentBinding root = none := by
       generalize lands_ : CallLanding.Landing.bound x root q = l at landed
+      rcases landed with ⟨_, landed⟩ | ⟨_, rfl⟩
+      rotate_left
+      · exact nomatch lands_
       cases landed with
       | bound | given =>
         rw [(CallLanding.Landing.bound.inj lands_).2.1]
@@ -260,7 +263,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     exact back.binds (prior := prior) h.validity h.laws before.wellFormed formed decl.1 named own post.typed
       kept.returned each follow (by
         rw [back.own, act, point]
-        rcases resumed with again | none_
+        rcases resumed with ⟨_, again⟩ | none_
         · cases again
         · exact none_)
   · have hidden := held_names landed is
@@ -296,11 +299,11 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         (hidden n hn).reserved (((BoundRoots.reached_plain h free reach).store (.binding g.act x) v get q mem).named g.act _ eq))
       each follow (fun out took v hv => by
         rw [back.own, act, point]
-        rcases resumed with again | none_
+        rcases resumed with ⟨ph, again⟩ | none_
         · obtain ⟨rfl, rfl⟩ := CallLanding.Landing.held.inj again
-          have at_ : resume = pointOf fn.name ((g.point.pos, 1), []) := (Option.some.inj next).symm
+          have at_ : resume = pointOf fn.name ((g.point.pos, ph), []) := (Option.some.inj next).symm
           subst at_
-          exact return_slots (pt := pointOf fn.name ((g.point.pos, 1), [])) (act := g.act)
+          exact return_slots (pt := pointOf fn.name ((g.point.pos, ph), [])) (act := g.act)
             (a := R.reading src m prior s f) h.laws before.wellFormed formed rfl lands.result
             post.typed kept.returned (back.size (List.cons_ne_nil _ _)) back.puts acted
             (fun x mem => all x (by rw [← whole]; exact List.mem_append_left _ mem)) took hv
@@ -326,7 +329,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
             quiet.2.wellFormed cov (ResultDeclaration.call_rooted h.laws before.wellFormed formed)⟩)
       each follow (by
         rw [back.own, act, point]
-        rcases resumed with again | none_
+        rcases resumed with ⟨_, again⟩ | none_
         · cases again
         · exact none_)
 

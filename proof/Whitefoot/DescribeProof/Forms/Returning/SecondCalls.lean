@@ -35,13 +35,15 @@ theorem Here.taking_second (h : Here R src m prior s f strand fn s0 st0 inputs)
     simp [listStage?, second, afterPartMove]
   refine ⟨stage, ?_⟩
   rcases CallEdges.symEdges_later h.stands (h.listed accepts reads).1 (by rw [← h.named]; exact stage) with
-    (first | joined) | later | ⟨_, moved⟩
+    (first | joined) | later | ⟨_, moved⟩ | guard
   · rw [second] at first
     cases first
   · have joined := joined.1
     rw [second] at joined
     cases joined
   · simp [laterAt, second, afterPartMove] at later
+  rotate_left
+  · exact absurd (second.symm.trans guard.1) (by decide)
   obtain ⟨move, moves⟩ := Option.isSome_iff_exists.1 moved
   refine ⟨move, moves, ?_⟩
   obtain ⟨pi, info, stmt, scope, _⟩ := position_info h.stands
@@ -65,7 +67,7 @@ theorem Here.second_call_stops (h : Here R src m prior s f strand fn s0 st0 inpu
   intro g tree rd fuel written at_
   obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
   obtain ⟨_, move, moves, opening⟩ := h.taking_second H.base.accepts H.base.reads group second
-  rw [← h.call_tree at_, RootTypes.rowStmt_some moves]
+  rw [← h.call_tree at_ (by rw [second]; decide), RootTypes.rowStmt_some moves]
   rcases opening with plain | taking
   · obtain ⟨_, passed, kinds⟩ := plain_opening plain
     refine ⟨?_, passed⟩

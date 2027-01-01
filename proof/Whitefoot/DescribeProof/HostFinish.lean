@@ -393,16 +393,16 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
         have act : f.act = g.act := by rw [frame]
         have point : f.point = next := by rw [frame]
         rw [own, act, point]
-        rcases resumed with again | none_
+        rcases resumed with ⟨ph, again⟩ | none_
         · obtain ⟨namesEq, qEq⟩ := CallLanding.Landing.held.inj again
           have nameEq := (List.cons.inj namesEq).1
           subst name
           subst q
-          have nextEq : next = pointOf caller.name ((g.point.pos, 1), []) := (Option.some.inj resume).symm
+          have nextEq : next = pointOf caller.name ((g.point.pos, ph), []) := (Option.some.inj resume).symm
           rw [nextEq]
           obtain ⟨value, held, _⟩ := post.typed.2.2
           rw [own, held] at write
-          exact return_slots (pt := pointOf caller.name ((g.point.pos, 1), [])) (act := g.act)
+          exact return_slots (pt := pointOf caller.name ((g.point.pos, ph), [])) (act := g.act)
             (a := R.reading src m prior s f) (rs := [value]) (store := after)
             h.laws wf.wellFormed formed rfl lands.result post.typed held rfl
             ⟨m.store, (fun _ eq => nomatch eq), write, rfl⟩ acted
@@ -413,7 +413,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
   have slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [] := by
     rw [own, frame]
-    rcases resumed with again | empty
+    rcases resumed with ⟨_, again⟩ | empty
     · rcases direct with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases again
     · exact empty
   obtain ⟨put, ver, rfl, shape⟩ : ∃ put ver, initial = [put] ∧
@@ -426,6 +426,9 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
       have eq : [dest] = [Place.binding g.act root] := places
       refine ⟨_, ver, rfl, .inl ⟨x, root, rfl, by rw [own]; exact (List.cons.inj eq).1, ?_⟩⟩
       generalize lands_ : CallLanding.Landing.bound x root q = l at landed
+      rcases landed with ⟨_, landed⟩ | ⟨_, rfl⟩
+      rotate_left
+      · exact nomatch lands_
       cases landed with
       | bound | given =>
         rw [(CallLanding.Landing.bound.inj lands_).2.1]

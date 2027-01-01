@@ -88,10 +88,10 @@ theorem rewritten_back (reads : StateReading source prm sp bound) (hf : fn ∈ s
 
 theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
+    (rowed : Rowed fn pt s0 s) (other : pt.phase ≠ guardCallPhase) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
     ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
       s0.stmt.kids = s.kids.map m.written :=
-  rewritten_back reads hf stands stage (rewritten_of_row rowed) named at_
+  rewritten_back reads hf stands stage (rewritten_of_row rowed other) named at_
 
 /-- The call an expression of a row is, is a node of the statement's own. -/
 theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms m.held) (prod : s.prod = s0.stmt.prod)
@@ -186,9 +186,22 @@ theorem rewritten_inside (reads : StateReading source prm sp bound) (hf : fn ∈
 
 theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
-    (call : e.kids = [.node "call" ck]) : (pt.pos, written e) ∈ typedExprs fn :=
-  rewritten_inside reads hf stands stage (rewritten_of_row rowed) named at_ call
+    (rowed : Rowed fn pt s0 s) (named : CallNamed fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
+    (call : e.kids = [.node "call" ck]) : (evalPos pt, written e) ∈ typedExprs fn := by
+  rcases named with ⟨off, named⟩ | ⟨⟨phase, kind⟩, _, rfl⟩
+  · have plain := rowed_plain rowed off
+    rw [evalPos_plain plain]
+    exact rewritten_inside reads hf stands stage (rewritten_of_row rowed plain) named at_ call
+  · rcases rowed with ⟨first, _⟩ | ⟨second, _⟩ | ⟨_, _, g, found, expr, rfl⟩
+    · exact absurd (phase.symm.trans first) (by decide)
+    · exact absurd (phase.symm.trans second) (by decide)
+    · obtain ⟨rfl, _⟩ := guardTest_only at_
+      rw [evalPos_guard phase]
+      have found : atomicGuard? s0 = some e := by
+        unfold atomicGuard? at found ⊢
+        rw [RootTypes.stmt_same (s := s0.stmt) (by rw [kind]; decide)] at found
+        exact found
+      exact Listed.guard_typed (mem_bodyPositions stands) stands found expr
 
 end Trees
 
@@ -203,11 +216,11 @@ variable {prm : RowParams} {src : Source} {fn : SourceFn} {p : SourcePt} {s0 s :
 or its part-move rewrite, including at the successor of a join. -/
 theorem read_rewritten {pi : PosInfo} {names : List (String × String)} {fuel : Nat}
     (stands : stmtAt fn.body p.pos = some s0) (info : posInfo fn p.pos = some pi)
-    (stage : listStage? prm src p.fn pi.stmt p.phase = none)
+    (stage : listStage? prm src p.fn pi.stmt p.phase = none) (other : p.phase = guardCallPhase → pi.stmt.prod ≠ "atomic_stmt")
     (reading : statementRead prm src fn p = some (s, names, fuel)) :
     listStage? prm src p.fn s0.stmt p.phase = none ∧ Rewritten fn p s0 s := by
-  unfold statementRead at reading
-  simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  rw [statementRead_plain info other] at reading
+  simp only [Option.bind_eq_bind, Option.bind_some, stage] at reading
   unfold posInfo at info
   rw [stands] at info
   have stmt : pi.stmt = s0.stmt := congrArg PosInfo.stmt (Option.some.inj info).symm
@@ -223,11 +236,58 @@ theorem read_rewritten {pi : PosInfo} {names : List (String × String)} {fuel : 
     simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
     exact .inr ⟨m, move, reading.1.symm⟩
 
+/-- The row that calls the guard `g` at the point `p`: the call, whose result
+waits in the slot of the statement until the next point tests it. -/
+def guardRow (prm : RowParams) (src : Source) (caller : String) (p : SourcePt) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (g : Tree) : Row SourcePt :=
+  let slot := Place.binding act (hiddenName "result" p.pos)
+  let resume : SourcePt := { fn := caller, pos := p.pos, phase := guardTestPhase }
+  match callOf prm src g, instanceOf? prm src caller none g with
+  | some (fn, args), _ => callRow (fun q _ => q) prm src act scope fuel fn args [slot] (some resume)
+  | none, some (t, args) => targetRow (fun q _ => q) prm src act scope fuel t args slot (some resume)
+  | none, none => .outside "no row at this point"
+
+/-- At the call of a guard the row is that call, over the names of the block. -/
+theorem guard_row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name : p.fn = fn.name)
+    (stands : stmtAt fn.body p.pos = some s0) (guard : AtGuard p s0.stmt) {g : Tree}
+    (call : guardCall? prm src fn.name s0.stmt = some g)
+    (names : rd.names = boundIn s0.stmt 0 (p.pos ++ [0]) ++ scopeAt fn p.pos) :
+    ∃ n, statementRead prm src fn p = some (guardTest g, rd.names, n) ∧ ∀ act, sourceRowOf prm src posInfo p act =
+      guardRow prm src fn.name p act rd.names n g := by
+  obtain ⟨phase, kind⟩ := guard
+  obtain ⟨n, pos, ph, c⟩ := p
+  have phase : ph = 2 := phase
+  cases (show c = none from caller)
+  cases (show n = fn.name from name)
+  subst phase
+  obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo fn pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pos := by
+    unfold posInfo
+    rw [show stmtAt fn.body pos = some s0 from stands]
+    exact ⟨_, rfl, rfl, rfl⟩
+  have kind' : pi.stmt.prod = "atomic_stmt" := by rw [st]; exact kind
+  have call' : guardCall? prm src fn.name pi.stmt = some g := by rw [st]; exact call
+  have stage : listStage? prm src fn.name pi.stmt 2 = none := by simp [listStage?, kind']
+  have whole : partMove? pi.scope pi.stmt = none := by
+    cases moved : partMove? pi.scope pi.stmt with
+    | none => rfl
+    | some m => exact (partMove_not_atomic moved ((Formed.partMove_prod moved).trans kind')).elim
+  have scope : guardScope pi ⟨fn.name, pos, 2, none⟩ = rd.names := by
+    unfold guardScope
+    rw [st, sc]
+    exact names.symm
+  have found : src.fn? fn.name = some fn := found
+  refine ⟨pi.fuel, ?_, fun act => ?_⟩
+  · rw [statementRead_guard (pt := ⟨fn.name, pos, 2, none⟩) info rfl kind' call', scope]
+  · unfold sourceRowOf sourceRowWith
+    simp only [found, info, stage, whole]
+    simp only [stmtRow, kind', early2, call', ↓reduceIte, scope]
+    rfl
+
 /-- The row at the point of a statement is the first row of the tree the edges
 read, over the names they read by. -/
 theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name : p.fn = fn.name)
     (stands : stmtAt fn.body p.pos = some s0) (stage : listStage? prm src fn.name s0.stmt p.phase = none)
-    (rowed : Rowed fn p s0 s) (named : NamedAt fn p s0 rd written) :
+    (rowed : Rowed fn p s0 s) (other : p.phase ≠ guardCallPhase) (named : NamedAt fn p s0 rd written) :
     ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
       statementRead prm src fn p = some (s, rd.names, pi.fuel) ∧ ∀ act, sourceRowOf prm src posInfo p act =
       stmtRow (fun q _ => q) prm src posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi := by
@@ -240,12 +300,16 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
     exact ⟨_, rfl, rfl, rfl⟩
   have stage : listStage? prm src fn.name pi.stmt phase = none := by rw [st]; exact stage
   have found : src.fn? fn.name = some fn := found
-  rcases rowed with ⟨zero, none_, rfl⟩ | ⟨eleven, m, moved, rfl⟩
+  have off : (⟨fn.name, pos, phase, none⟩ : SourcePt).phase = guardCallPhase → pi.stmt.prod ≠ "atomic_stmt" :=
+    fun two => absurd two other
+  rcases rowed with ⟨zero, none_, rfl⟩ | ⟨eleven, m, moved, rfl⟩ | ⟨two, _⟩
+  rotate_right
+  · exact absurd two other
   · rcases named with ⟨_, names, _⟩ | ⟨m, some_, _⟩
     · have noMove : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
       refine ⟨pi, st, sc.trans names.symm, ?_, fun act => ?_⟩
-      · unfold statementRead
-        simp only [info, Option.bind_eq_bind, Option.bind_some, stage, Option.pure_def, noMove]
+      · rw [statementRead_plain info off]
+        simp only [Option.bind_eq_bind, Option.bind_some, stage, Option.pure_def, noMove]
         rw [st, sc, names]
       have zero : phase = 0 := zero
       subst zero
@@ -259,8 +323,8 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
     · obtain rfl := Option.some.inj (some_.symm.trans moved)
       have hasMove : partMove? pi.scope pi.stmt = some m' := by rw [sc, st]; exact moved
       refine ⟨{ pi with stmt := m'.stmt, scope := m'.names pos ++ pi.scope }, rfl, by rw [names, sc], ?_, fun act => ?_⟩
-      · unfold statementRead
-        simp only [info, Option.bind_eq_bind, Option.bind_some, stage, Option.pure_def, hasMove]
+      · rw [statementRead_plain info off]
+        simp only [Option.bind_eq_bind, Option.bind_some, stage, Option.pure_def, hasMove]
         rw [sc, names]
       have eleven : phase = afterPartMove := eleven
       subst eleven
@@ -277,7 +341,8 @@ section Source
 variable {R : Reader} {src : SourceProgram}
 
 /-- The statement `s` whose first row the row at the point `p` is, over the names
-of the reading `rd` by which the point's edges read it. -/
+of the reading `rd` by which the point's edges read it. At the call of an atomic
+statement's guard, `s` is the test of the guard and the row is the call (`guardRow`). -/
 structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (s : Tree)
     (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop where
   mem : fn ∈ (R.source src).fns
@@ -285,23 +350,71 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
   name : p.fn = fn.name
   arity : ∀ {marked e t as}, (marked = none ∧ RowCall s e ∨ marked = some "spawn" ∧ RowStart s e) →
     instanceOf? (R.params src) (R.source src) fn.name marked e = some (t, as) → as.length = t.params.length
-  listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
-  phase : p.phase = 0 ∨ p.phase = afterPartMove
+  listed : (s, rd, fuel, evalPos p, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
+  phase : p.phase = 0 ∨ p.phase = afterPartMove ∨ p.phase = guardCallPhase
   unlisted : ∃ pi, posInfo fn p.pos = some pi ∧
     listStage? (R.params src) (R.source src) p.fn pi.stmt p.phase = none
   one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1
-  row : ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
+  guard : p.phase = guardCallPhase → written = id ∧ (∃ s0, stmtAt fn.body p.pos = some s0 ∧ s0.stmt.prod = "atomic_stmt") ∧ ∃ g n, s = guardTest g ∧ g.prod = "expr" ∧
+    callsFunction (R.params src) (R.source src) fn.name g = true ∧
+    statementRead (R.params src) (R.source src) fn p = some (s, rd.names, n) ∧ ∀ act,
+    sourceRowOf (R.params src) (R.source src) posInfo p act =
+      guardRow (R.params src) (R.source src) fn.name p act rd.names n g
+  row : p.phase ≠ guardCallPhase → ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
     statementRead (R.params src) (R.source src) fn p = some (s, rd.names, pi.fuel) ∧ ∀ act,
     sourceRowOf (R.params src) (R.source src) posInfo p act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, p.pos, 0, none⟩ act fn pi
   origin : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] →
     HeldOrigin.FromRow (R.params src) (R.source src) fn p s written e
-  inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (p.pos, written e) ∈ typedExprs fn
-  sourceKids : ∀ e, RowCall s e → ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧
+  inside : ∀ e ck, RowCall s e → e.kids = [.node "call" ck] → (evalPos p, written e) ∈ typedExprs fn
+  sourceKids : p.phase ≠ guardCallPhase → ∀ e, RowCall s e → ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧
     ∀ k ∈ s.kids, Each RootTypes.Derived (m.written k)
   opens : (∀ (pt : SourcePt) (rd' : ActReads (R.setting src)) (fuel' : Nat), pt.phase = 0 →
     CallCloses.Shut (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt s rd' fuel')) →
       (R.symbolic src).opens p = []
+
+namespace At
+
+variable {p : SourcePt} {fn : SourceFn} {s : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+
+/-- The row of a guard's call is that of an `if`. -/
+theorem unguarded (at_ : At R src p fn s rd fuel written) (kind : s.prod ≠ "if_stmt") : p.phase ≠ guardCallPhase := by
+  intro phase
+  obtain ⟨_, _, _, _, rfl, _⟩ := at_.guard phase
+  exact kind rfl
+
+/-- A guard at its own point calls a function, which no row applies in place. -/
+theorem unguarded_call (at_ : At R src p fn s rd fuel written) {e : Tree} (call : RowCall s e)
+    {dc : DeclaredCall (R.setting src)}
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (stays : dc.endsRow = false) : p.phase ≠ guardCallPhase := by
+  intro phase
+  obtain ⟨_, _, g, _, rfl, _, calls, _⟩ := at_.guard phase
+  obtain ⟨rfl, _⟩ := guardTest_only call
+  rw [declared_ends calls declared] at stays
+  cases stays
+
+/-- What the point's row evaluates is the statement the reading is of. -/
+theorem read (at_ : At R src p fn s rd fuel written) :
+    ∃ n, statementRead (R.params src) (R.source src) fn p = some (s, rd.names, n) := by
+  by_cases phase : p.phase = guardCallPhase
+  · obtain ⟨_, _, _, n, _, _, _, read, _⟩ := at_.guard phase
+    exact ⟨n, read⟩
+  · obtain ⟨_, _, _, read, _⟩ := at_.row phase
+    exact ⟨_, read⟩
+
+/-- Where the call of a point's row comes from. -/
+theorem rowOrigin {f : Frame SourcePt} (at_ : At R src f.point fn s rd fuel written) (e : Tree) (ck : List Tree)
+    (call : RowCall s e) (kids : e.kids = [.node "call" ck]) :
+    RowOrigin R src f fn rd (evalPos f.point) written e := by
+  by_cases phase : f.point.phase = guardCallPhase
+  · obtain ⟨rfl, _⟩ := at_.guard phase
+    exact .plain
+  · have listed := at_.listed
+    rw [evalPos_plain phase] at listed ⊢
+    exact (at_.origin e ck call kids).origin listed
+
+end At
 
 /-- A stage carries its own expression, even when an earlier stage held
 part of the result. Keep the exact edge, so its argument acts can be
@@ -343,7 +456,7 @@ theorem Transfer.no_operation {p : SourcePt} {fn : SourceFn} {s tree e x : Tree}
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x = some made) : False := by
   have same : tree = s := by
     rcases call.phase with ⟨at_, _⟩ | ⟨_, _, _, _, _, actual⟩
-    · obtain ⟨_, _, _, actual, _⟩ := at_.row
+    · obtain ⟨_, actual⟩ := at_.read
       exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
     · exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
   subst tree
@@ -355,9 +468,10 @@ theorem at_rowed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     (hf : f ∈ (R.source src).fns) (edgeFn : p.fn = f.name) {s0 s : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {written : Tree → Tree} (stands : stmtAt f.body p.pos = some s0)
     (stage : listStage? (R.params src) (R.source src) f.name s0.stmt p.phase = none) (rowed : Rowed f p s0 s)
-    (named : NamedAt f p s0 rd written)
+    (named : CallNamed f p s0 rd written)
+    (guarded : AtGuard p s0.stmt → ∃ g, guardCall? (R.params src) (R.source src) f.name s0.stmt = some g)
     (listed : (SPt.of p).phase = p.phase →
-      (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p) :
+      (s, rd, fuel, evalPos p, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p) :
     At R src p f s rd fuel written := by
   have found : (R.source src).fn? p.fn = some f := by
     rw [edgeFn]
@@ -374,18 +488,39 @@ theorem at_rowed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     rw [edgeFn, st, sc, stage]
     exact ⟨s, rowed, form⟩
   exact ⟨hf, found, edgeFn, count, listed (by rw [SPt.of_plain caller]),
-    Or.imp (fun h => h.1) (fun h => h.1) rowed,
+    Or.imp (fun h => h.1) (Or.imp (fun h => h.1) fun h => h.1) rowed,
     (by
       obtain ⟨pi, pos, st⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt := by
         unfold posInfo
         rw [stands]
         exact ⟨_, rfl, rfl⟩
       exact ⟨pi, pos, by rw [edgeFn, st]; exact stage⟩), rowed_side (stmt_derived reads hf stands) rowed,
-    row_at caller found edgeFn stands stage rowed named,
+    (fun phase => by
+      rcases rowed with ⟨first, _⟩ | ⟨second, _⟩ | ⟨_, kind, g, guard, expr, rfl⟩
+      · exact absurd (phase.symm.trans first) (by decide)
+      · exact absurd (phase.symm.trans second) (by decide)
+      obtain ⟨g', call⟩ := guarded ⟨phase, kind⟩
+      obtain ⟨guard', _, calls⟩ := guardCall_facts call
+      obtain rfl := Option.some.inj (guard'.symm.trans guard)
+      obtain ⟨names, back⟩ : rd.names = boundIn s0.stmt 0 (p.pos ++ [0]) ++ scopeAt f p.pos ∧ written = id := by
+        rcases named with ⟨off, _⟩ | ⟨_, both⟩
+        · exact absurd ⟨phase, kind⟩ off
+        · exact both
+      obtain ⟨n, read, row⟩ := guard_row_at (prm := R.params src) (src := R.source src) caller found edgeFn stands
+        ⟨phase, kind⟩ call names
+      exact ⟨back, ⟨s0, stands, kind⟩, g', n, rfl, expr, calls, read, row⟩),
+    (fun other => by
+      rcases named with ⟨_, named⟩ | ⟨at_, _⟩
+      · exact row_at caller found edgeFn stands stage rowed other named
+      · exact absurd at_.1 other),
     fun _ _ at_ call => HeldOrigin.call stands rowed named at_ call,
     fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
-    (fun _ at_ => by
-      obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_
+    (fun other _ at_ => by
+      have named : NamedAt f p s0 rd written := by
+        rcases named with ⟨_, named⟩ | ⟨at_, _⟩
+        · exact named
+        · exact absurd at_.1 other
+      obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed other named at_
       exact ⟨m, atoms, back, fun k hk => (stmt_derived reads hf stands).kid
         (by rw [kids]; exact List.mem_map.2 ⟨k, hk, rfl⟩)⟩),
     fun shut => SiteEdges.opens_none reads found (CallCloses.symEdges_shut stands stage rowed shut)⟩
@@ -401,11 +536,13 @@ theorem joined_shut {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     exact SiteEdges.closed_rootless (SiteEdges.call_rootless read)
   · rw [joined] at five
     exact absurd five (by decide)
-  · rcases rowed with ⟨zero, _⟩ | ⟨eleven, _⟩
+  · rcases rowed with ⟨zero, _⟩ | ⟨eleven, _⟩ | ⟨guard, _⟩
     · rw [joined] at zero
       exact absurd zero (by decide)
     · rw [joined] at eleven
       exact absurd eleven (by decide)
+    · rw [joined] at guard
+      exact absurd guard (by decide)
   · rw [stage_joined joined] at stage
     cases stage
 
@@ -431,13 +568,15 @@ theorem transfer_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
         rowed.rewritten stands joined
       rw [← named.names] at reading
       exact .inr ⟨joined, pi, pi.fuel, info, unlisted, reading⟩
-    · have first : Rowed f p s0 s := rowed.resolve_right fun h => joined h.1
-      exact .inl ⟨at_rowed reads caller hf edgeFn stands stage first named listed,
+    · obtain ⟨first, other⟩ := rowed.resolve_right fun h => joined h.1
+      exact .inl ⟨at_rowed reads caller hf edgeFn stands stage first (.inl ⟨fun at_ => other at_.1, named⟩)
+          (fun at_ => absurd at_.1 other) (by rw [evalPos_plain other]; exact listed),
         Bool.eq_false_iff.2 fun h => joined (iff.2 h)⟩
   · by_cases joined : p.phase = 16
     · exact SiteEdges.opens_none reads found (joined_shut stands joined)
-    · have first : Rowed f p s0 s := rowed.resolve_right fun h => joined h.1
-      exact (at_rowed reads caller hf edgeFn stands stage first named listed).opens
+    · obtain ⟨first, other⟩ := rowed.resolve_right fun h => joined h.1
+      exact (at_rowed reads caller hf edgeFn stands stage first (.inl ⟨fun at_ => other at_.1, named⟩)
+          (fun at_ => absurd at_.1 other) (by rw [evalPos_plain other]; exact listed)).opens
         fun _ _ _ zero => CallCloses.return_shut kind zero
 
 /-- What an edge of the point `p` with a call or a start says of its row. -/
@@ -468,7 +607,8 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ | ⟨es, i, second, stage⟩
   · exact .inl (transfer_at reads caller hf edgeFn stands tail)
   · exact .inr (.inl ⟨.inl five.1, five.2.1⟩)
-  · exact .inr (.inr ⟨s, rd, fuel, written, at_rowed reads caller hf edgeFn stands stage rowed named listed, x, sited⟩)
+  · exact .inr (.inr ⟨s, rd, fuel, written, at_rowed reads caller hf edgeFn stands stage rowed named
+      (fun guard => symEdges_guard stands guard here) listed, x, sited⟩)
   · exact .inr (.inl ⟨.inr ⟨edgeFn, here, s0, es, i, second, stands, stage⟩,
       (symEdges_stage stands stage here).1⟩)
 

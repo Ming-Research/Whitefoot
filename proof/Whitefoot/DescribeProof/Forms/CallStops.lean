@@ -63,16 +63,16 @@ theorem site_present (borrows : ArgumentBorrowsPresent) (H : Known w permits src
 
 /-- A row that starts with the arguments and stops for an operation stops at an
 undefined act of the edge, or after the arguments. -/
-theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem arguments_stuck {q : SPos} (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd q written n)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {stmt : Tree} {fuel' : Nat}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
@@ -167,10 +167,10 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
     (read : updateActs rd fuel dc param place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
-    (is : place.prod = "place") (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written place)
-    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (is : place.prod = "place") (typed : (evalPos f.point, written (placeExpr place)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd (evalPos f.point) written place)
+    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (evalPos f.point, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd (evalPos f.point) written n)
     {fuel' : Nat} (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, fuel'))
     (phase : ∀ t acc, ArgumentPhase R src fn f.point tree m.store (others.map (·.2)) t acc)
     {fin : Place → Held → List (String × Held) → Row SourcePt}
@@ -303,19 +303,19 @@ theorem operation_path {prm : RowParams} {source : Source} {call : Tree} {op : S
 
 /-- The operands of a declared operation each had a value, whose operation is
 total, so the row stops at an undefined act or after the result. -/
-theorem operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem operation_stops {q : SPos} (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
-    (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    (first : (rowExprs stmt).head? = some e) (inside : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
     (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation dc.callee)
@@ -382,7 +382,7 @@ theorem at_phase (at_ : At R src f.point fn tree rd fuel written) {ts : List Tre
   obtain ⟨pi, pos, stage⟩ := at_.unlisted
   refine ⟨pi, pos, ?_⟩
   rw [stage]
-  exact ⟨at_.phase.imp_right .inl, source⟩
+  exact ⟨at_.phase.imp_right (Or.imp_right .inr), source⟩
 
 theorem entered_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
@@ -400,37 +400,33 @@ theorem entered_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
   subst as
   obtain ⟨_, ck, kids, sub⟩ := callOf_args is
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-  have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
-  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone
-  subst tree
-  rcases stmtRow_calls (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
-    (caller := none) (act := f.readAct) (f := fn) at_.one call is plain with ⟨dests, resume, eq⟩ | ⟨why', eq, apart⟩
+  have origins := call_origins (at_.rowOrigin _ ck call kids) kids
+  obtain ⟨n, stmtRead, ⟨dests, resume, row⟩ | ⟨why', eq, apart⟩⟩ := row_calls H ready found at_ alone call is plain
   · obtain ⟨fin, walk, rests⟩ := callRow_ends (prm := R.params src) (source := R.source src) (act := f.readAct)
-      (names := pi.scope) (n := pi.fuel) (g := g) (as := dc.args) (dests := dests) (resume := resume)
-    have full := row.trans (eq.trans walk)
-    rw [sc] at full
+      (names := rd.names) (n := n) (g := g) (as := dc.args) (dests := dests) (resume := resume)
+    have full := row.trans walk
     rcases arguments_stuck borrows H described ready found at_.found at_.listed state stands listed
       (fun n hn => typed n (sub n hn)) (fun n hn => origins n (sub n hn)) read stmtRead (at_phase at_ (.call call (.body is))) full ran owner with
       reached | ⟨_, _, args, _, stop⟩
     · exact reached
     · exact absurd owner ((rests args).apart stop)
-  · rw [row, eq] at ran
+  · rw [eq] at ran
     have same : why' = why := RowResult.stuck.inj ran
     exact absurd owner (same ▸ apart)
 
 /-- A row that is the walk of an instance's operands, at a statement or at a
 stage of a result list. -/
-theorem instance_row_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem instance_row_stops {q : SPos} (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    (inside : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     {t : CallTarget} {ts : List Tree}
     (inst : instanceOf? (R.params src) (R.source src) fn.name none e = some (t, ts))
@@ -477,13 +473,10 @@ theorem instance_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits s
   have phase : ArgumentPhase R src fn f.point tree m.store ts m.store [] := at_phase at_ (.call call (by
     rw [at_.name]
     exact .target (instance_call inst) inst))
-  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone
-  subst tree
-  rcases stmtRow_calls_target (mk := fun q _ => q) (info := posInfo) (pos := f.point.pos)
-    (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why', eq, apart⟩
+  obtain ⟨_, stmtRead, ⟨dest, resume, row⟩ | ⟨why', eq, apart⟩⟩ := row_instance H ready found at_ alone call inst plain
   · exact instance_row_stops borrows H described ready found at_.mem at_.found at_.listed state stands listed
-      (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read stmtRead phase (row.trans (eq.trans (by rw [sc]))) ran owner
-  · rw [row, eq] at ran
+      (at_.inside e ck call kids) (at_.rowOrigin e ck call kids) declared inst count read stmtRead phase row ran owner
+  · rw [eq] at ran
     have same : why' = why := RowResult.stuck.inj ran
     exact absurd owner (same ▸ apart)
 
@@ -507,7 +500,7 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   obtain ⟨_, ck, kids, sub⟩ := callOf_args is
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
-  have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
+  have origins := call_origins (at_.rowOrigin _ ck call kids) kids
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
     (typed a (sub a List.mem_cons_self)) placed
@@ -518,7 +511,7 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
     rfl
   have phase : ∀ t acc, ArgumentPhase R src fn f.point tree m.store (u.rest.map (·.2)) t acc := fun _ _ =>
     at_phase at_ (.update kind update)
-  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone
+  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone (at_.unguarded (by rw [kind]; decide))
   subst tree
   obtain ⟨resume, eq⟩ := stmtRow_updates (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
@@ -560,7 +553,7 @@ theorem instance_update_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
-  have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
+  have origins := call_origins (at_.rowOrigin _ ck call kids) kids
   rw [← trees] at typed origins
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
@@ -569,7 +562,7 @@ theorem instance_update_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
   have phase : ∀ t acc, ArgumentPhase R src fn f.point tree m.store (others.map (·.2)) t acc := fun _ _ => by
     rw [values]
     exact at_phase at_ (.targetUpdate kind (by rw [at_.name]; exact update))
-  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone
+  obtain ⟨pi, stEq, sc, stmtRead, row⟩ := row_stmt H ready found at_ alone (at_.unguarded (by rw [kind]; decide))
   subst tree
   obtain ⟨resume, eq⟩ := stmtRow_updates_target (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind none_ update
@@ -602,6 +595,7 @@ theorem applied_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTarge
   have phase : ArgumentPhase R src fn f.point tree m.store ((callArgs ck).map (·.2)) m.store [] :=
     at_phase at_ (.call call (.operation kids resolved declared applies))
   obtain ⟨pi, stEq, scope, stmtRead, row⟩ := row_stmt H ready found at_ alone
+    (at_.unguarded_call call (by rw [← at_.name]; exact declared) runs)
   subst tree
   rcases stmtRow_operates_rests (mk := fun q _ => q) (info := posInfo) (name := fn.name) (pos := f.point.pos)
     (caller := none) (act := f.readAct) (f := fn) at_.one call kids resolved stays settles with
@@ -618,7 +612,7 @@ theorem applied_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTarge
       exact absurd owner (by decide +kernel))
     rw [scope] at expr
     refine operation_stops borrows H described ready found at_.mem at_.found at_.listed state stands listed stmtRead
-      first (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared runs kids resolved read phase (row.trans expr)
+      first (at_.inside e ck call kids) (at_.rowOrigin e ck call kids) declared runs kids resolved read phase (row.trans expr)
       (fun r u own walk stop => ?_) ran owner
     by_cases kind : pi.stmt.prod = "set_stmt"
     · exact targets described s f strand fn pi.stmt rd.names pi.fuel dc.callee (callTargs ck) u own r why ready source

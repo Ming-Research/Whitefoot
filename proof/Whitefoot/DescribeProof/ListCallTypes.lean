@@ -171,8 +171,8 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
         some (stmt, stageNames pi.scope pt.pos es i, pi.fuel) ∧
       (rowExprs stmt).head? = some value ∧ ScopePlain (stageNames pi.scope pt.pos es i) ∧
       declaredCall? prm sp src fn.name value = some dc' ∧ dc'.decl = dc.decl := by
-  unfold statementRead
-  simp only [pos, Option.bind_eq_bind, Option.bind_some, stage, item, Option.map_some, stageNames]
+  rw [statementRead_plain pos fun _ => by rw [(EntryCalls.stage_facts stage).1]; decide]
+  simp only [Option.bind_eq_bind, Option.bind_some, stage, item, Option.map_some, stageNames]
   simp only [listedExpr, item, Option.bind_some] at listed
   cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
   | none =>

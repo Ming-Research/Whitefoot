@@ -152,7 +152,9 @@ theorem started_given (H : Known w permits src env start received m prior) (read
       refine ⟨⟨ck, kids, ?_⟩, ?_⟩
       · rw [full, instance_values kids inst]
         exact fun _ h => h
-      obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
+      obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates) (at_.unguarded (by
+        cases call with
+        | bound kind | alone kind => rw [kind]; decide))
       subst tree
       rw [row]
       rcases CallShape.stmtRow_starts_target (mk := fun q _ => q) (info := posInfo) (name := fn.name)

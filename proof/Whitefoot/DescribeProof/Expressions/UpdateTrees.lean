@@ -242,11 +242,11 @@ theorem first_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : Sou
     (expr : s.kids.find? (·.prod == "expr") = some e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (first : ∀ label b more, callArgs ck = (label, b) :: more → a = b)
     (updated : updatedPlace? a = some (place, moves))
-    (typed : a.prod = "atom" ∧ (pt.pos, written (atomExpr a)) ∈ typedExprs fn)
+    (typed : a.prod = "atom" ∧ (evalPos pt, written (atomExpr a)) ∈ typedExprs fn)
     {name : String} {acts : List (Act (R.setting src))} {q : PlaceAt}
     (placed : placeActs rd name fuel place = some (acts, q)) :
-    place.prod = "place" ∧ (pt.pos, written (placeExpr place)) ∈ typedExprs fn := by
-  obtain ⟨m, atoms, back, source⟩ := at_.sourceKids e (.assigned kind expr)
+    place.prod = "place" ∧ (evalPos pt, written (placeExpr place)) ∈ typedExprs fn := by
+  obtain ⟨m, atoms, back, source⟩ := at_.sourceKids (at_.unguarded (by rw [kind]; decide)) e (.assigned kind expr)
   obtain ⟨target, b, p, _, lhs, pick, is, taken, words⟩ := target_tokens expr kids test
   obtain ⟨t, rest, starts, plain⟩ := target_word atoms (found_prod lhs) (source _ (List.mem_of_find?_eq_some lhs))
   have d := source e (List.mem_of_find?_eq_some expr)
@@ -281,10 +281,10 @@ theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : So
     (expr : s.kids.find? (·.prod == "expr") = some e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (call : callOf (R.params src) (R.source src) e = some (u.fn, (u.param, a) :: u.rest))
     (updated : updatedPlace? a = some (u.place, u.moves))
-    (typed : a.prod = "atom" ∧ (pt.pos, written (atomExpr a)) ∈ typedExprs fn)
+    (typed : a.prod = "atom" ∧ (evalPos pt, written (atomExpr a)) ∈ typedExprs fn)
     {name : String} {acts : List (Act (R.setting src))} {q : PlaceAt}
     (placed : placeActs rd name fuel u.place = some (acts, q)) :
-    u.place.prod = "place" ∧ (pt.pos, written (placeExpr u.place)) ∈ typedExprs fn :=
+    u.place.prod = "place" ∧ (evalPos pt, written (placeExpr u.place)) ∈ typedExprs fn :=
   first_typed reads at_ kind (update_test update) expr kids (fun _ _ _ head => call_head kids head call)
     updated typed placed
 

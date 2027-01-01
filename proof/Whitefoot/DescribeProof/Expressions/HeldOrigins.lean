@@ -147,10 +147,12 @@ theorem rewritten_call {σ : StateSetting} {rd : ActReads σ} (stands : stmtAt f
   exact ordinary stands moved at_ kids
 
 theorem call {σ : StateSetting} {rd : ActReads σ} (stands : stmtAt fn.body pt.pos = some s0)
-    (rowed : CallEdges.Rowed fn pt s0 s) (named : CallEdges.NamedAt fn pt s0 rd w)
+    (rowed : CallEdges.Rowed fn pt s0 s) (named : CallEdges.CallNamed fn pt s0 rd w)
     (at_ : RowCall s e) {ck : List Tree} (kids : e.kids = [.node "call" ck]) :
-    FromRow prm src fn pt s w e :=
-  rewritten_call stands (CallEdges.rewritten_of_row rowed) named at_ kids
+    FromRow prm src fn pt s w e := by
+  rcases named with ⟨off, named⟩ | ⟨_, _, rfl⟩
+  · exact rewritten_call stands (CallEdges.rewritten_of_row rowed (CallEdges.rowed_plain rowed off)) named at_ kids
+  · exact .inl rfl
 
 private theorem second_phase {ph i : Nat} {es : List Tree}
     (stage : listStage? prm src fn.name s ph = some (es, i, true)) : ph = 21 + 2 * i := by

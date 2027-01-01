@@ -180,10 +180,10 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
     (along : FormsProof.Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs)
     {head : Part (R.setting src)} {ps : List (Part (R.setting src))} {name : String} {a : Tree}
     (one : atomActs rd name (fuel + 1) (.node "atom" [place]) = some (head.2.1, head.2.2.1))
-    (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
+    (typed : (evalPos f.point, written (placeExpr place)) ∈ typedExprs fn)
     (more : PartsOf rd fuel (others.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
-    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (evalPos f.point, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd (evalPos f.point) written n)
     (transfer : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)))
     (edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs)
     (placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs)
@@ -285,10 +285,10 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
     (read : updateActs rd fuel dc param place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
-    (is : place.prod = "place") (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written place)
-    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (is : place.prod = "place") (typed : (evalPos f.point, written (placeExpr place)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd (evalPos f.point) written place)
+    (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (evalPos f.point, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd (evalPos f.point) written n)
     {fuel' : Nat} {fin : Place → Held → List (String × Held) → Row SourcePt}
     {Q : List (String × Held) → Control SourcePt → Prop}
     (row : Code.rowAt (R.code src) f.point f.act =

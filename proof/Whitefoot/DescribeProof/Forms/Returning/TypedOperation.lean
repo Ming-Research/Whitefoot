@@ -26,19 +26,19 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {inputs : SValuation → Prop} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
   {dc : DeclaredCall (R.setting src)} {why : String}
 
-theorem typed_operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem typed_operation_stops {q : SPos} (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
-    (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    (first : (rowExprs stmt).head? = some e) (inside : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
     (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation dc.callee)

@@ -36,17 +36,45 @@ variable {σ : StateSetting}
 
 /-- What the row of a statement evaluates at a point (`sourceRowWith`): the
 statement, restricted to the current expression at a result list's stage
-(`listRow`), over held values where it moved a part first. The scope and fuel
+(`listRow`), over held values where it moved a part first; and where it calls the guard of
+an atomic statement, the test of what the guard returns. The scope and fuel
 are those the row gives its walks. -/
 def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
     Option (Tree × List (String × String) × Nat) := do
   let pi ← posInfo f pt.pos
+  match if pt.phase = guardCallPhase ∧ pi.stmt.prod = "atomic_stmt" then guardCall? prm src pt.fn pi.stmt else none with
+  | some g => return (guardTest g, guardScope pi pt, pi.fuel)
+  | none =>
   let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
     | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
     | none => some pi.stmt
   match partMove? pi.scope stmt with
   | none => return (stmt, pi.scope, pi.fuel)
   | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+
+/-- Where a point's row calls no guard it evaluates the statement or the
+expression of its stage. -/
+theorem statementRead_plain {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {pi : PosInfo}
+    (info : posInfo f pt.pos = some pi) (other : pt.phase = guardCallPhase → pi.stmt.prod ≠ "atomic_stmt") :
+    statementRead prm src f pt = (do
+      let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
+        | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
+        | none => some pi.stmt
+      match partMove? pi.scope stmt with
+      | none => return (stmt, pi.scope, pi.fuel)
+      | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)) := by
+  have off : ¬ (pt.phase = guardCallPhase ∧ pi.stmt.prod = "atomic_stmt") := fun h => other h.1 h.2
+  unfold statementRead
+  rw [info, Option.bind_eq_bind, Option.bind_some, ite_eq_right off]
+
+/-- Where it calls a guard it evaluates the guard's test. -/
+theorem statementRead_guard {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {pi : PosInfo} {g : Tree}
+    (info : posInfo f pt.pos = some pi) (phase : pt.phase = guardCallPhase) (kind : pi.stmt.prod = "atomic_stmt")
+    (call : guardCall? prm src pt.fn pi.stmt = some g) :
+    statementRead prm src f pt = some (guardTest g, guardScope pi pt, pi.fuel) := by
+  unfold statementRead
+  rw [info, Option.bind_eq_bind, Option.bind_some, ite_eq_left ⟨phase, kind⟩, call]
+  rfl
 
 /-- The signature of a declared function, as a call of it reads it
 (`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a

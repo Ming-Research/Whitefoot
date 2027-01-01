@@ -689,7 +689,7 @@ theorem operation_match_row {pt : SourcePt} (caller : pt.caller = none) (named :
   rw [same] at edges
   refine ⟨_, _, edges, ?_, ?_⟩
   · obtain ⟨p, info, at_, scope, fuels, _⟩ := position_info stands
-    simp [statementRead, info, at_, scope, listed, moved, fuels]
+    simp [statementRead_plain info (fun two => absurd (phase.symm.trans two) (by decide)), at_, scope, listed, moved, fuels]
   have name : fn.name = pt.fn := by simpa using List.find?_some named
   rw [name] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside

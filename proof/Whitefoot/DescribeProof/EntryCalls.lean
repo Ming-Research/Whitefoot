@@ -225,7 +225,7 @@ def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : T
   | .joinOne .. => p.phase = 5
   | _ => True
 
-theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (first : ph = 0)
+theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (plain : p.phase ≠ guardCallPhase) (first : ph = 0)
     (c : Control SourcePt) (h : Called prm src f f.name ph s c) : Fired prm src f p s0 c := by
   have row : ∀ {e}, CallAt ph s e → RowCall s e := fun at_ => at_.row (by rw [first]; decide)
   cases c with
@@ -241,12 +241,36 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (first : ph 
   | tail entry args rel =>
     obtain ⟨point, kind, e, at_, waits, transfers⟩ := h
     have early : p.phase ≠ 16 := by
-      rcases rowed with ⟨at', _⟩ | ⟨at', _⟩ <;> rw [at'] <;> decide
+      rcases rowed with ⟨at', _⟩ | ⟨at', _⟩ | ⟨at', _⟩ <;> rw [at'] <;> decide
     have none_ : ¬ startsWhole f.body = true := waits.resolve_left (by omega)
-    exact ⟨point, s, e, .inl rowed, ⟨fun h => absurd h early, fun h => absurd h none_⟩, kind, at_, transfers⟩
+    exact ⟨point, s, e, .inl ⟨rowed, plain⟩, ⟨fun h => absurd h early, fun h => absurd h none_⟩, kind, at_, transfers⟩
   | joinOne dest next =>
     have five : ph = 5 := h
     omega
+  | _ => exact True.intro
+
+/-- At the call of an atomic statement's guard the row begins an activation or
+calls the host only by the guard. -/
+theorem fired_guard (at_ : AtGuard p s0.stmt) (c : Control SourcePt) (h : Called prm src f f.name p.phase s0.stmt c) :
+    Fired prm src f p s0 c := by
+  have placed : ∀ {e}, CallAt p.phase s0.stmt e → Placed prm src f p s0 e := by
+    rintro e (row | ⟨phase, kind, found, expr⟩)
+    · exact (rowCall_plain row at_.2).elim
+    · exact .inl ⟨guardTest e, .inr (.inr ⟨phase, kind, e, found, expr, rfl⟩), guardTest_call expr⟩
+  cases c with
+  | call entry args dests resume =>
+    obtain ⟨e, call, enters⟩ := h
+    exact ⟨e, enters, placed call⟩
+  | start entry args dest next walk =>
+    obtain ⟨e, start, _⟩ := h
+    exact (rowCall_plain start.call at_.2).elim
+  | host fn args waits dest writes next =>
+    obtain ⟨e, call, enters⟩ := h
+    exact ⟨e, enters.calls, placed call⟩
+  | tail entry args rel =>
+    obtain ⟨_, kind, _⟩ := h
+    exact absurd (at_.2.symm.trans kind) (by decide)
+  | joinOne dest next => exact h
   | _ => exact True.intro
 
 theorem fired_quiet {ph : Nat} (same : ph = 5 → p.phase = 5) (c : Control SourcePt) (h : BeginsNone ph c) :
@@ -274,7 +298,7 @@ it evaluates. -/
 theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? p.fn = some f) (named : p.fn = f.name)
     (stands : stmtAt f.body p.pos = some s0)
     (phase : listStage? prm src f.name s0.stmt p.phase = none → (p.phase = 0 ∨ TransferAt prm src f p s0) ∨ laterAt s0.stmt.prod p.phase = true ∨
-      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
+      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true ∨ AtGuard p s0.stmt) :
     RowFinishes (Fired prm src f p s0) (sourceRowOf prm src posInfo p act) := by
   by_cases joined : TransferAt prm src f p s0
   · obtain ⟨fuel, s, e, as, rewritten, kind, sole, args, row⟩ := joined.row caller fn_ stands act
@@ -322,18 +346,19 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       dsimp only
       have moved' := moved
       rw [sc, st] at moved'
-      rcases phase with zero | later | ⟨_, moves⟩
-      · exact (called rfl).mono (fired_called (.inl ⟨zero, moved', st⟩) zero)
+      rcases phase with zero | later | ⟨_, moves⟩ | guard
+      · exact (called rfl).mono (fired_called (.inl ⟨zero, moved', st⟩) (by rw [zero]; decide) zero)
       · exact (stmtRow_quiet (by rw [st]; exact later)).mono (fired_quiet id)
       · rw [moved'] at moves
         cases moves
+      · exact (called rfl).mono fun c h => fired_guard guard c (by rw [← st]; exact h)
     | some m =>
       dsimp only
       have moved' := moved
       rw [sc, st] at moved'
       refine RowFinishes.of_ite (fun _ => (holdRow_quiet (ph := 0)).mono
         (fired_quiet fun no => by cases no)) fun notZero => ?_
-      rcases phase with zero | later | ⟨eleven, _⟩
+      rcases phase with zero | later | ⟨eleven, _⟩ | guard
       · exact absurd zero notZero
       · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
         refine (stmtRow_quiet ?_).mono (fired_quiet moved_five)
@@ -342,16 +367,20 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
         exact later
       · refine (called ?_).mono ?_
         · rfl
-        · exact fired_called (.inr ⟨eleven, m, moved', rfl⟩) (ite_eq_left eleven)
+        · exact fired_called (.inr (.inl ⟨eleven, m, moved', rfl⟩)) (by rw [eleven]; decide) (ite_eq_left eleven)
+      · exact (Kernel.partMove_not_atomic moved' ((Formed.partMove_prod moved').trans guard.2)).elim
 
 /-- What the row at a point evaluates, a call, stands in the statement. -/
 theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (kids : e.kids = [.node "call" ck]) :
     ∃ ck0, Tree.node "call" ck0 ∈ s0.stmt.own ∧ SameCall ck ck0 := by
   rcases h with ⟨s, rowed, at_⟩ | ⟨es, i, second, stage, listed⟩
-  · refine rowCall_own (scope := scopeAt f p.pos) ?_ at_ kids
-    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
-    · exact .inl rfl
-    · exact .inr ⟨m, moved, rfl⟩
+  · rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩ | ⟨_, kind, g, found, expr, rfl⟩
+    · exact rowCall_own (scope := scopeAt f p.pos) (.inl rfl) at_ kids
+    · exact rowCall_own (scope := scopeAt f p.pos) (.inr ⟨m, moved, rfl⟩) at_ kids
+    · obtain ⟨rfl, _⟩ := guardTest_only at_
+      have kid := RootTypes.guard_kid found
+      rw [RootTypes.stmt_same (s := s0.stmt) (by rw [kind]; decide)] at kid
+      exact ⟨ck, expr_own kid expr kids, rfl, rfl⟩
   · obtain ⟨_, rfl, _⟩ := stage_facts stage
     exact listed_own listed kids
 
@@ -360,9 +389,10 @@ is read from. -/
 theorem rowed_side {s : Tree} (derived : Each RootTypes.Derived s0.stmt) (rowed : Rowed f p s0 s)
     (kind : s.prod = "let_stmt") : (among letParts s.kids).length ≤ 1 := by
   have carries : SourceStarts.Carries (scopeAt f p.pos) s0.stmt s := by
-    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩ | ⟨_, _, g, _, _, rfl⟩
     · exact .inl rfl
     · exact .inr ⟨m, moved, rfl⟩
+    · exact absurd (show ("if_stmt" : String) = "let_stmt" from kind) (by decide)
   have kind := carries.prod.symm.trans kind
   obtain ⟨ks, eq⟩ := node_of kind (by decide)
   have here := derived.self
@@ -402,14 +432,14 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     (named : (∃ n, resolveCall prm src (.node "call" ck) = .function n) ∨
       ∃ n, resolveCall prm src (.node "call" ck) = .external n) :
     ∃ p before info, (p, before, info) ∈ c.owedCalls ∧ p.fn = f.name ∧ p.pos = pos ∧
-      (p.phase = 0 ∨ (p.phase = afterPartMove ∨ p.phase = 16) ∨ 20 ≤ p.phase) := by
+      (p.phase = 0 ∨ ((p.phase = guardCallPhase ∨ p.phase = afterPartMove) ∨ p.phase = 16) ∨ 20 ≤ p.phase) := by
   unfold missingCalls at complete
   obtain ⟨n, listed⟩ : ∃ n : String, (match resolveCall prm src (.node "call" ck) with
       | .function g => g
       | .external g => ((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g
       | _ => "") = n := ⟨_, rfl⟩
   have written := erased_all (fun o : SPt × List (Act σ) × CallInfo σ =>
-      (({ o.1 with phase := if o.1.phase == afterPartMove || o.1.phase == 16 || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),
+      (({ o.1 with phase := if o.1.phase == guardCallPhase || o.1.phase == afterPartMove || o.1.phase == 16 || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),
         o.2.2.callee))
     (fun _ _ => rfl) _ _ complete (({ fn := f.name, pos } : SPt), n) (by
       refine List.mem_flatMap.2 ⟨f, hf, List.mem_flatMap.2 ⟨pos, mem_bodyPositions stands, ?_⟩⟩
@@ -420,12 +450,13 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   have eq := (Prod.mk.inj eq).1
   have fnEq : p.fn = f.name := congrArg SPt.fn eq
   have posEq : p.pos = pos := congrArg SPt.pos eq
-  have phaseEq : (if p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase) = 0 := congrArg SPt.phase eq
+  have phaseEq : (if p.phase == guardCallPhase || p.phase == afterPartMove || p.phase == 16 || 20 ≤ p.phase then 0 else p.phase) = 0 := congrArg SPt.phase eq
   refine ⟨p, before, info, listed, fnEq, posEq, ?_⟩
   split at phaseEq
   · rename_i either
     exact .inr ((Bool.or_eq_true_iff.1 either).imp
-      (fun h => (Bool.or_eq_true_iff.1 h).imp eq_of_beq eq_of_beq) of_decide_eq_true)
+      (fun h => (Bool.or_eq_true_iff.1 h).imp (fun h => (Bool.or_eq_true_iff.1 h).imp eq_of_beq eq_of_beq) eq_of_beq)
+      of_decide_eq_true)
   · exact .inl phaseEq
 
 /-! ## The row and its edge -/
@@ -544,25 +575,36 @@ theorem names_started (names : Names prm src caller marked e name) {callee : Str
 
 end Callee
 
+/-- The statement whose first row a position's row is and its phase are one,
+where neither is the whole of an atomic statement. -/
 theorem rowed_same {f : SourceFn} {p q : SourcePt} {s0 s s' : Tree} (pos : q.pos = p.pos) (h : Rowed f p s0 s)
-    (h' : Rowed f q s0 s') : s' = s ∧ q.phase = p.phase := by
+    (h' : Rowed f q s0 s') (plain : s.prod ≠ "atomic_stmt") (plain' : s'.prod ≠ "atomic_stmt") :
+    s' = s ∧ q.phase = p.phase := by
   unfold Rowed at h h'
   rw [pos] at h'
-  rcases h with ⟨ph, none_, rfl⟩ | ⟨ph, m, some_, rfl⟩ <;> rcases h' with ⟨ph', none_', rfl⟩ | ⟨ph', m', some_', rfl⟩
+  rcases h with ⟨ph, none_, rfl⟩ | ⟨ph, ⟨m, some_, rfl⟩⟩ | ⟨ph, kind, g, found, _, rfl⟩ <;>
+    rcases h' with ⟨ph', none_', rfl⟩ | ⟨ph', ⟨m', some_', rfl⟩⟩ | ⟨ph', kind', g', found', _, rfl⟩
   · exact ⟨rfl, ph'.trans ph.symm⟩
   · rw [none_] at some_'
     cases some_'
+  · exact (plain kind').elim
   · rw [some_] at none_'
     cases none_'
   · rw [some_] at some_'
     cases some_'
+    exact ⟨rfl, ph'.trans ph.symm⟩
+  · exact (plain ((Formed.partMove_prod some_).trans kind')).elim
+  · exact (plain' kind).elim
+  · exact (plain' ((Formed.partMove_prod some_').trans kind)).elim
+  · rw [found] at found'
+    cases found'
     exact ⟨rfl, ph'.trans ph.symm⟩
 
 /-- An expression a start evaluates is of no return. -/
 theorem start_ordinary {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 s e : Tree}
     (rowed : Rowed f p s0 s) (start : RowStart s e) : Ordinary prm src f p s0 e := by
   intro s' rowed' kind
-  obtain rfl := (rowed_same rfl rowed rowed').1
+  obtain rfl := (rowed_same rfl rowed rowed' (rowCall_plain start.call) (by rw [kind]; decide)).1
   cases start with
   | bound is => simp [kind] at is
   | alone is => simp [kind] at is
@@ -594,6 +636,12 @@ theorem stage_sole {prm : RowParams} {src : Source} {caller : String} {f : Sourc
     rw [only] at many
     exact absurd many (by simp)
 
+theorem stage_rowed {prm : RowParams} {src : Source} {caller : String} {f : SourceFn} {p : SourcePt} {s0 s e : Tree}
+    {ph i : Nat} {es : List Tree} {second : Bool} (rowed : Rowed f p s0 s) (at_ : RowCall s e)
+    (stage : listStage? prm src caller s0.stmt ph = some (es, i, second)) : False :=
+  stage_sole (rewritten_of_row rowed (rowed_plain rowed fun guard =>
+    absurd (guard.2.symm.trans (stage_facts stage).1) (by decide))) at_ stage
+
 /-- The row of a transfer's edge neither calls a function whose return resumes
 it nor calls the host. -/
 theorem tail_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
@@ -606,14 +654,20 @@ theorem tail_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
   have args := (declared_tail made).2.2.2
   have transfers := tail_transfers args
   have phase : (p.phase = 0 ∨ TransferAt prm src f p s0) ∨ laterAt s0.stmt.prod p.phase = true ∨
-      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true := by
-    rcases rowed with (⟨zero, _⟩ | ⟨eleven, m, moved, _⟩) | ⟨joined, rewritten⟩
+      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true ∨ AtGuard p s0.stmt := by
+    rcases rowed with ⟨⟨zero, _⟩ | ⟨eleven, m, moved, _⟩ | ⟨guard, _⟩, other⟩ | ⟨joined, rewritten⟩
     · exact .inl (.inl zero)
-    · exact .inr (.inr ⟨eleven, by rw [moved]; rfl⟩)
+    · exact .inr (.inr (.inl ⟨eleven, by rw [moved]; rfl⟩))
+    · exact (other guard).elim
     · exact .inl (.inr ⟨joined, outside, iff.1 joined, s, e, _, rewritten, kind, sole, args⟩)
+  have other : p.phase ≠ guardCallPhase := by
+    rcases rowed with ⟨_, other⟩ | ⟨joined, _⟩
+    · exact other
+    · rw [joined]
+      decide
   have placed : ∀ {e'}, Placed prm src f p s0 e' → e' = e := by
     rintro e' (⟨s', rowed', at_⟩ | ⟨es, i, second, stage', _⟩)
-    · obtain rfl := rewritten_same rfl rowed.rewritten (rewritten_of_row rowed')
+    · obtain rfl := rewritten_same rfl rowed.rewritten (rewritten_of_row rowed' other)
       exact rowCall_same (fun is => absurd (kind.symm.trans is) (by decide)) at_ (.returned kind sole)
     · rw [stage] at stage'
       cases stage'
@@ -688,7 +742,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     p' = SPt.of p ∧ ∃ s, Rowed f p s0 s ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
+          GivenBy (R.params src) (R.source src) (callNames f p s0) (callPlaces (R.params src) (R.source src) f p s0)
             (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
@@ -711,7 +765,9 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       ⟨stage, s', _, _, rowed', reading, ⟨_, names', _⟩, x, sited, startEq, callEq, actsEq⟩ |
       ⟨es, i, second, stage⟩
   · exfalso
-    obtain rfl := rewritten_same posEq (rewritten_of_row rowed) rowed'.rewritten
+    have kind0 : s0.stmt.prod = "return_stmt" := rowed'.rewritten.carries.prod.symm.trans kind'
+    obtain rfl := rewritten_same posEq (rewritten_of_row rowed (rowed_plain rowed fun guard =>
+      absurd (guard.2.symm.trans kind0) (by decide))) rowed'.rewritten
     obtain rfl : e = y := by simpa using (returned_sole kind' at_).symm.trans sole
     exact plain _ rowed kind' (tail_transfers (declared_tail made).2.2.2)
   · rcases kind with ⟨_, phase, _⟩ | ⟨_, started⟩
@@ -720,8 +776,8 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       cases started
   -- The edge's own call or start, as the edges of the statement's row say it.
   · have edgeCall : ∀ c, e'.call = some c → ∃ dc, Making (R.params src) (R.stateParams src) (R.source src) f'.name s' dc ∧
-        GivenBy (R.params src) (R.source src) (rowNames f' e'.src.pos s0)
-          (selectedReferent ((R.params src).storage (R.source src)) f' e'.src.pos) (R.stateParams src) dc e'.acts c.info := by
+        GivenBy (R.params src) (R.source src) (callNames f' e'.src s0)
+          (callPlaces (R.params src) (R.source src) f' e'.src s0) (R.stateParams src) dc e'.acts c.info := by
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -732,7 +788,13 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
         have made := given.given reading.2 ⟨e, at_, read⟩
         rw [names'.names, reading.1] at made
         exact ⟨dc, ⟨e, at_, read⟩, made⟩
-    obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
+    have plain' : s'.prod ≠ "atomic_stmt" := by
+      rcases kind with ⟨_, _, _, c, called, _⟩ | ⟨_, started⟩
+      · obtain ⟨_, ⟨y, aty, _⟩, _⟩ := edgeCall c called
+        exact rowCall_plain aty
+      · obtain ⟨_, _, _, _, y, _, aty, _⟩ := sited.2 before info (startEq.trans started)
+        exact rowCall_plain aty.call
+    obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed' (rowCall_plain at_) plain'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
     have one := rowed_side (stmt_derived reads hf stands) rowed
     have whole : p' = SPt.of p := by rw [← point, SPt.of_plain edgeCaller]; exact lies
@@ -740,13 +802,13 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     rcases kind with ⟨into, _, acts, c, called, given⟩ | ⟨starts, started⟩
     · obtain ⟨dc, ⟨y, aty, made⟩, givenBy⟩ := edgeCall c called
       obtain rfl := rowCall_same one aty at_
-      rw [← acts, ← given, posEq] at givenBy
+      rw [← acts, ← given, point] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
     · obtain ⟨_, given, _, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
       exact ⟨whole, _, rowed, .inr ⟨as, starts, given, aty, spawned⟩⟩
-  · exact (stage_sole (rewritten_of_row rowed) at_ stage).elim
+  · exact (stage_rowed rowed at_ stage).elim
 
 /-- The call a row at the point `p` evaluates is one the symbolic code owes
 there: the edge's call, which has no mark, or its start. -/
@@ -760,7 +822,7 @@ theorem placed_makes (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     ∃ s, Rowed f p s0 s ∧ ∃ before info, (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
+          GivenBy (R.params src) (R.source src) (callNames f p s0) (callPlaces (R.params src) (R.source src) f p s0)
             (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
@@ -897,7 +959,7 @@ theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
         · rw [same.2 starts, joins.2 starts]
         · have first := rowed.resolve_right fun h => starts (same.1 h.1)
           have first' := rowed'.resolve_right fun h => starts (joins.1 h.1)
-          exact (rowed_same posEq first first').2
+          exact (rowed_same posEq first.1 first'.1 (by rw [kind]; decide) (by rw [kind]; decide)).2
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
     have whole : p' = SPt.of p := by rw [← point, SPt.of_plain edgeCaller]; exact lies
     rcases kind' with ⟨into, _, acts, c', called', eq⟩ | ⟨_, started⟩
@@ -921,7 +983,9 @@ theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · rw [noStart] at started
       cases started
   · exfalso
-    obtain rfl := rewritten_same posEq rowed.rewritten (rewritten_of_row rowed')
+    have kind0 : s0.stmt.prod = "return_stmt" := rowed.rewritten.carries.prod.symm.trans kind
+    obtain rfl := rewritten_same posEq rowed.rewritten (rewritten_of_row rowed' (rowed_plain rowed' fun guard =>
+      absurd (guard.2.symm.trans kind0) (by decide)))
     rcases kind' with ⟨_, _, _, c, called, _⟩ | ⟨_, started⟩
     · rw [called] at callEq
       obtain ⟨c', called', _⟩ := Option.map_eq_some_iff.1 callEq

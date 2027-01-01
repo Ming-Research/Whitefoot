@@ -1319,7 +1319,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
     Taken.of_quiet (RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro)
   have guarded : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
       guardCall? prm src pt.fn pi.stmt = some g → CallMoves prm src (guardScope pi pt) root pt.fn g :=
-    fun kind two found => guard _ ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
+    fun kind two found => guard _ ⟨two, kind, (guardCall_facts found).1, (guardCall_facts found).2.1⟩
   simp only [stmtRow, routeReturn]
   refine Taken.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first

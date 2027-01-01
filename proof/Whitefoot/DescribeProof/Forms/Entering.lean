@@ -232,7 +232,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       unfold rowReads
       rw [stands, fuel]
       refine List.mem_append_right _ ?_
-      simp only [first, kind, targets, BEq.rfl, Bool.not_false, Bool.and_self, ↓reduceIte]
+      simp only [guardRead_entry first kind targets]
       exact List.mem_singleton.2 rfl
     have inside := Listed.guard_typed here stands (original.trans guard_)
       (KnownReferents.guard_seen reads mem stands kind guard_).2

@@ -34,8 +34,8 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
     (reading : statementRead prm src fn p = some (s, names, fuel)) :
     ∃ actual : PosInfo, actual.stmt = s ∧ actual.scope = names ∧ actual.fuel = fuel ∧
       ∀ act, sourceRowOf prm src posInfo p act = stmtRow (fun q _ => q) prm src posInfo p act fn actual := by
-  unfold statementRead at reading
-  simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  rw [statementRead_plain info fun two => absurd (phase.symm.trans two) (by decide)] at reading
+  simp only [Option.bind_eq_bind, Option.bind_some, stage] at reading
   cases move : partMove? pi.scope pi.stmt with
   | none =>
     simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
@@ -98,8 +98,8 @@ theorem rewritten_read {s : Tree} (rewritten : Rewritten f p s0 s) (stands : stm
     exact ⟨_, rfl, rfl, rfl⟩
   have stage : ∀ s : Tree, listStage? prm src p.fn s p.phase = none := fun _ => stage_joined joined
   refine ⟨pi, info, stage _, ?_⟩
-  unfold statementRead
-  simp only [info, Option.bind_eq_bind, Option.bind_some, stage, st, sc]
+  rw [statementRead_plain info fun two => absurd (joined.symm.trans two) (by decide)]
+  simp only [Option.bind_eq_bind, Option.bind_some, stage, st, sc]
   rcases rewritten with ⟨none_, rfl⟩ | ⟨m, some_, rfl⟩
   · simp only [none_, rowNames_whole none_, Option.pure_def]
   · simp only [some_, rowNames_moved some_, Option.pure_def]

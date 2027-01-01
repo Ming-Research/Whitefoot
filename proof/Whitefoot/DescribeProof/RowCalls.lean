@@ -148,7 +148,7 @@ def CanReturn (s : Tree) : Prop :=
 /-- The expression `e` is the guard of the atomic statement `s`, whose call the
 row at `ph` makes (`guardCallPhase`). -/
 def GuardCall (ph : Nat) (s e : Tree) : Prop :=
-  ph = guardCallPhase ∧ s.prod = "atomic_stmt" ∧ atomicGuard? s = some e
+  ph = guardCallPhase ∧ s.prod = "atomic_stmt" ∧ atomicGuard? s = some e ∧ e.prod = "expr"
 
 /-- The expression `e` is one whose call the row at `ph` of the statement `s`
 makes. -/
@@ -161,6 +161,17 @@ theorem rowCall_plain {s e : Tree} (h : RowCall s e) : s.prod ≠ "atomic_stmt" 
   | tested kind _ => rw [atomic] at kind; exact absurd kind (by decide)
   | tuple kind | value kind | bound kind | passed kind | assigned kind | given kind | alone kind | returned kind =>
     exact absurd (atomic.symm.trans kind) (by decide)
+
+theorem guardTest_call {g : Tree} (kind : g.prod = "expr") : RowCall (guardTest g) g :=
+  .tested (.inl rfl) (show ([g] : List Tree).find? (·.prod == "expr") = some g by simp [kind])
+
+theorem guardTest_only {g e : Tree} (h : RowCall (guardTest g) e) : e = g ∧ g.prod = "expr" := by
+  cases h with
+  | tested _ expr =>
+    have same : e = g := List.mem_singleton.1 (List.mem_of_find?_eq_some expr)
+    exact ⟨same, same ▸ eq_of_beq (List.find?_some expr)⟩
+  | tuple kind | value kind | bound kind | passed kind | assigned kind | given kind | alone kind | returned kind =>
+    exact absurd (show ("if_stmt" : String) = _ from kind) (by decide)
 
 /-- At another point than a guard's call a row makes that of its
 statement. -/
@@ -427,7 +438,7 @@ theorem stmtRow_called :
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
   have guard : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
       guardCall? prm src pt.fn pi.stmt = some g → CallAt pt.phase pi.stmt g :=
-    fun kind two found => Or.inr ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
+    fun kind two found => Or.inr ⟨two, kind, (guardCall_facts found).1, (guardCall_facts found).2.1⟩
   simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
@@ -519,7 +530,7 @@ first row. -/
 def laterAt (k : String) (ph : Nat) : Bool :=
   ph == 1 || (4 ≤ ph && ph ≤ 9) || ph == 12 || ph == 14 || 20 ≤ ph ||
     (ph == 13 && ["return_stmt", "let_stmt", "give_stmt", "break_stmt", "continue_stmt"].contains k) ||
-    (ph == 3 && ["expr_stmt", "for_stmt"].contains k) || (ph == 2 && k == "for_stmt") ||
+    (ph == 3 && ["expr_stmt", "for_stmt", "atomic_stmt"].contains k) || (ph == 2 && k == "for_stmt") ||
     (ph == 15 && k == "expr_stmt") || (ph == 17 && k == "return_stmt")
 
 theorem later_zero {k : String} {ph : Nat} (later : laterAt k ph = true) (h : (ph == 0) = true) : False := by

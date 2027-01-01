@@ -46,7 +46,7 @@ theorem placed_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f �
     (named : p.fn = f.name) (stands : stmtAt f.body p.pos = some s0)
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {s e : Tree}
     (rowed : Rowed f p s0 s) (at_ : RowCall s e) :
-    CallMoves (R.params src) (R.source src) (rowNames f p.pos s0) root f.name e := by
+    CallMoves (R.params src) (R.source src) (callNames f p s0) root f.name e := by
   by_cases transfers : Transfers (R.params src) (R.source src) f.name e
   · obtain ⟨ck, kids, marked, _⟩ := transfers
     refine ⟨fun g as call => ?_, fun t ts inst => ?_⟩
@@ -149,22 +149,34 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
       dsimp only
       have parts' := parts
       rw [sc, st] at parts'
-      rcases phase with zero | later | ⟨_, moves⟩
+      rcases phase with zero | later | ⟨_, moves⟩ | at_guard
       · refine stmtRow_taken (fun e at_ => ?_) ?_ fun _ guard => absurd (zero.symm.trans guard.1) (by decide)
         · rw [st] at at_
-          rw [sc, named, ← rowNames_whole parts']
+          rw [sc, named, ← rowNames_whole parts', ← callNames_plain (pt := p) fun guard => absurd (zero.symm.trans guard.1) (by decide)]
           exact placed_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩) at_
         rw [st, sc, ← rowNames_whole parts']
-        exact transfer_moves reads caller hf named stands listed moved (.inl (.inl ⟨zero, parts', rfl⟩))
+        exact transfer_moves reads caller hf named stands listed moved
+          (.inl ⟨.inl ⟨zero, parts', rfl⟩, by rw [zero]; decide⟩)
       · exact quiet (stmtRow_quiet (by rw [st]; exact later))
       · rw [parts'] at moves
         cases moves
+      · refine stmtRow_taken (fun e at_ => (rowCall_plain at_ (by rw [st]; exact at_guard.2)).elim)
+          (fun e as kind => absurd (at_guard.2.symm.trans ((congrArg Tree.prod st).symm.trans kind)) (by decide))
+          fun e guard => ?_
+        obtain ⟨phase, kind, found, expr⟩ := guard
+        rw [st] at kind found
+        have there := placed_moves reads caller hf named stands listed moved
+          (.inr (.inr ⟨phase, kind, e, found, expr, rfl⟩)) (guardTest_call expr)
+        rw [callNames_guard at_guard] at there
+        unfold guardScope
+        rw [st, sc, named]
+        exact there
     | some m =>
       dsimp only
       have parts' := parts
       rw [sc, st] at parts'
       refine MovedRows.Taken.of_ite (fun _ => quiet (holdRow_quiet (ph := 0))) fun notZero => ?_
-      rcases phase with zero | later | ⟨eleven, _⟩
+      rcases phase with zero | later | ⟨eleven, _⟩ | guard
       · exact absurd zero notZero
       · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
         refine quiet (stmtRow_quiet ?_)
@@ -173,13 +185,14 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
         exact later
       · refine stmtRow_taken (fun e at_ => ?_) ?_ fun _ guard =>
           absurd ((ite_eq_left eleven).symm.trans guard.1) (by decide)
-        · have there := placed_moves reads caller hf named stands listed moved (.inr ⟨eleven, m, parts', rfl⟩) at_
-          rw [rowNames_moved parts', ← sc, ← named] at there
+        · have there := placed_moves reads caller hf named stands listed moved (.inr (.inl ⟨eleven, m, parts', rfl⟩)) at_
+          rw [callNames_plain fun guard => absurd (eleven.symm.trans guard.1) (by decide), rowNames_moved parts', ← sc, ← named] at there
           exact there
         have there := transfer_moves reads caller hf named stands listed moved (s := m.stmt)
-          (.inl (.inr ⟨eleven, m, parts', rfl⟩))
+          (.inl ⟨.inr (.inl ⟨eleven, m, parts', rfl⟩), by rw [eleven]; decide⟩)
         rw [rowNames_moved parts', ← sc] at there
         exact there
+      · exact (Kernel.partMove_not_atomic parts' ((Formed.partMove_prod parts').trans guard.2)).elim
 
 /-- A run of that row that ends in a call has an access that consumes the
 binding. -/

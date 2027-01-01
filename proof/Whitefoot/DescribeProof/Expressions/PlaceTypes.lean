@@ -112,9 +112,8 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
         have scope : (scopeAt fn pt.pos).lookup x = some r := scope
         exact ⟨scope, scope_root here scope⟩
       · split at listed
-        · next guard =>
-          have is : s0.stmt.prod = "atomic_stmt" :=
-            eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
+        · next t guard =>
+          have is : s0.stmt.prod = "atomic_stmt" := (guardRead_cases guard).1
           cases List.mem_singleton.1 listed
           refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_⟩
           have scope : (boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos).lookup x = some r := scope

@@ -306,17 +306,17 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
 
 /-- A row that is the walk of an instance's operands gives it the arguments
 the edge records, at a statement or at a stage of a result list. -/
-theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
+theorem instance_read {q : SPos} (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    {e : Tree} (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    {e : Tree} (inside : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     {t : CallTarget} {ts : List Tree}
     (inst : instanceOf? (R.params src) (R.source src) fn.name none e = some (t, ts))
@@ -374,19 +374,17 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (matchHost : HostR
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
-  obtain ⟨pi, stEq, sc, source, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
   obtain ⟨pi0, pos0, stage0⟩ := at_.unlisted
-  subst tree
-  rcases CallShape.stmtRow_calls_target (mk := fun q _ => q) (info := posInfo) (pos := f.point.pos)
-    (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why, stop, _⟩
+  obtain ⟨_, source, ⟨dest, resume, row⟩ | ⟨why, stop, _⟩⟩ :=
+    row_instance H ready found at_ (siteless ran evaluates) call inst plain
   · refine instance_read borrows matchHost H described ready found at_.mem at_.found at_.listed state stands listed
-      (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read source ⟨pi0, pos0, ?_⟩
-      (row.trans (eq.trans (by rw [sc]))) ran evaluates
+      (at_.inside e ck call kids) (at_.rowOrigin e ck call kids) declared inst count read source ⟨pi0, pos0, ?_⟩
+      row ran evaluates
     rw [stage0]
-    refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
+    refine ⟨at_.phase.imp_right (Or.imp_right .inr), .call call ?_⟩
     rw [at_.name]
     exact .target (CallShape.instance_call inst) inst
-  · rw [row, stop] at ran
+  · rw [stop] at ran
     cases ran
 
 /-- An update by an instance takes the old value first and passes it with
@@ -419,13 +417,13 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
   obtain ⟨offset, target⟩ := instance_target inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-  have origins := call_origins ((at_.origin e ck call kids).origin (f := f) at_.listed) kids
+  have origins := call_origins (at_.rowOrigin e ck call kids) kids
   rw [← trees] at typed origins
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
     rw [head, List.map_cons] at trees
     exact (List.cons.inj trees).1) updated (typed a List.mem_cons_self) placed
-  obtain ⟨pi, stEq, sc, source, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
+  obtain ⟨pi, stEq, sc, source, row⟩ := row_stmt H ready found at_ (siteless ran evaluates) (at_.unguarded (by rw [kind]; decide))
   obtain ⟨pi0, pos0, stage0⟩ := at_.unlisted
   subst tree
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates_target (mk := fun q _ => q) (info := posInfo)
@@ -447,7 +445,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
       have phase : ArgumentPhase R src fn f.point pi.stmt m.store (others.map (·.2)) t acc := by
         refine ⟨pi0, pos0, ?_⟩
         rw [stage0]
-        refine ⟨at_.phase.imp_right .inl, ?_⟩
+        refine ⟨at_.phase.imp_right (Or.imp_right .inr), ?_⟩
         rw [values]
         exact .targetUpdate kind (by rw [at_.name]; exact update)
       refine instance_present borrows H described ready found (initial := initial)

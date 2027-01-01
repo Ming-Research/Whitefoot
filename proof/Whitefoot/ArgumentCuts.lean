@@ -103,7 +103,7 @@ def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : Sourc
     (tree : Tree) (entry : Store) (args : List Tree) (u : Store) (acc : List RowEvent) : Prop :=
   ∃ pi, posInfo fn pt.pos = some pi ∧
     match listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase with
-    | none => (pt.phase = 0 ∨ pt.phase = afterPartMove ∨ pt.phase = 16) ∧
+    | none => (pt.phase = 0 ∨ pt.phase = afterPartMove ∨ pt.phase = 16 ∨ pt.phase = guardCallPhase) ∧
         ArgumentSource R src fn pt.fn tree entry args u acc
     | some (es, i, second) => u = entry ∧ acc = [] ∧ ∃ e,
         listedExpr pi.scope es i second = some e ∧

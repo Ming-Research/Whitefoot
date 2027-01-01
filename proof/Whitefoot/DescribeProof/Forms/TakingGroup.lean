@@ -277,7 +277,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
           obtain ⟨_, ret, passed, _⟩ := taking_opening opening
           intro g tree rd fuel written at_
           have mem := at_.listed
-          rw [← same at_] at mem
+          rw [evalPos_plain (by rw [first]; decide), ← same at_] at mem
           have tree_ : tree = s0.stmt := by
             have none_ : heldMoves (R.params src) (R.source src) fn f.point.pos (SPt.of f.point).phase = [] := by
               have listed := listed
@@ -322,9 +322,10 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
         refine CallTaken.call_stops borrows targets H described h.ready inSource h.at_
           (EntryCalls.transfer_passes accepts reads h.caller h.state joined) (by rw [joined]; decide) h.state standing
           (fun g tree rd fuel written at_ => ?_) ran owner
-        rcases at_.phase with zero | eleven
+        rcases at_.phase with zero | eleven | two
         · exact absurd zero first
         · exact absurd eleven other
+        · exact absurd (joined.symm.trans two) (by decide)
       obtain ⟨pi, rd, fuel, written, is, read⟩ := h.past_read listed first other
       have later : laterAt s0.stmt.prod f.point.phase = true := by
         rcases CallEdges.symEdges_later h.stands (h.listed accepts reads).1 (by rw [← h.named]; exact listed) with

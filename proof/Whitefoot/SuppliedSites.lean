@@ -17,11 +17,13 @@ namespace Kernel.DescribeProof
 namespace CallEdges
 
 /-- The statement whose first row a point's row is, where it makes a call: the
-statement at the position, or the one its second row carries out where it
-moves a part. -/
+statement at the position, the one its second row carries out where it
+moves a part, or the test of an atomic statement's guard (`guardTest`). -/
 def Rowed (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
   pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
-    pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt
+    pt.phase = afterPartMove ∧ (∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt) ∨
+    pt.phase = guardCallPhase ∧ s0.stmt.prod = "atomic_stmt" ∧ ∃ g,
+      atomicGuard? s0.stmt = some g ∧ g.prod = "expr" ∧ s = guardTest g
 
 end CallEdges
 

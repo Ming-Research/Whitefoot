@@ -69,9 +69,10 @@ theorem opening_let_form {R : Reader} {src : SourceProgram} {fn : SourceFn}
     (inside : dc.endsRow = false)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none) : formOf stmt = none := by
-  obtain ⟨pi, rfl, _, _, row⟩ := point.row
+  have other := point.unguarded (by rw [kind]; decide)
+  obtain ⟨pi, rfl, _, _, row⟩ := point.row other
   have source := (here.row ran ordinary).resolve_right fun h => by
-    have phases := point.phase
+    have phases := point.phase.imp_right fun h => h.resolve_right other
     unfold afterPartMove at phases
     omega
   rw [source, row] at ran
@@ -121,7 +122,7 @@ theorem binding_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     rcases binds.kind with kind | kind <;> simp [listStage?, kind]
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead_plain info (fun two => absurd (phase.symm.trans two) (by decide)), stmt, scope, listed, moved, fuels]
   have same : fn.name = pt.fn := by simpa using List.find?_some named
   rw [same] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
@@ -232,7 +233,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
   have eq := Option.some.inj (point.found.symm.trans here.fn_)
   subst other
-  obtain ⟨_, _, _, read, _⟩ := point.row
+  obtain ⟨_, read⟩ := point.read
   obtain ⟨tree, scope, n, e, dc, targs, u, own, r, actual, first, decl, inside, op, typed⟩ :=
     continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
   have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))

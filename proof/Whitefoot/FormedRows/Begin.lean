@@ -34,7 +34,7 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
     have expr : Expression pi.fuel g := by
       rw [eq] at checked call
       exact guard_call checked call
-    have calls := (Option.filter_eq_some_iff.mp call).2
+    have calls := (guardCall_facts call).2.2
     have tests : ∀ q, some ({ fn := f.name, pos := pos, phase := guardTestPhase } : SourcePt) = some q →
         Next prm src f q := by
       intro q same

@@ -167,12 +167,64 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
     (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩) ∧
       (q.root = none → ∀ ref, q.through = some ref → st.placesKnown ref = true)
 
+/-- The tree of an atomic statement whose expressions a point reads in the scope
+of the statement's block: the statement at its entry, where its guard is a test of
+the header, and the test of the guard at the point of the guard's call. -/
+def guardRead? (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree) : Option Tree :=
+  if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then some s
+  else if pt.phase == guardCallPhase && s.prod == "atomic_stmt" then (guardCall? prm src f.name s).map guardTest
+  else none
+
+theorem guardRead_entry {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s : Tree} (first : pt.phase = 0)
+    (kind : s.prod = "atomic_stmt") (targets : (atomicTargets s).isEmpty = false) :
+    guardRead? prm src f pt s = some s := by
+  simp [guardRead?, first, kind, targets]
+
+theorem guardRead_call {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s g : Tree}
+    (phase : pt.phase = guardCallPhase) (kind : s.prod = "atomic_stmt") (call : guardCall? prm src f.name s = some g) :
+    guardRead? prm src f pt s = some (guardTest g) := by
+  simp [guardRead?, phase, kind, call, guardCallPhase]
+
+/-- The point and the tree of a reading in the scope of a statement's block. -/
+theorem guardRead_cases {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s t : Tree}
+    (h : guardRead? prm src f pt s = some t) : s.prod = "atomic_stmt" ∧
+      (pt.phase = 0 ∧ t = s ∨ pt.phase = guardCallPhase ∧ ∃ g, guardCall? prm src f.name s = some g ∧ t = guardTest g) := by
+  unfold guardRead? at h
+  split at h
+  · rename_i entry
+    have entry := (Bool.and_eq_true_iff.mp entry).1
+    cases h
+    exact ⟨eq_of_beq (Bool.and_eq_true_iff.mp entry).2, .inl ⟨eq_of_beq (Bool.and_eq_true_iff.mp entry).1, rfl⟩⟩
+  · split at h
+    · rename_i call
+      obtain ⟨g, found, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨eq_of_beq (Bool.and_eq_true_iff.mp call).2,
+        .inr ⟨eq_of_beq (Bool.and_eq_true_iff.mp call).1, g, found, rfl⟩⟩
+    · cases h
+
+/-- The position whose types a point's row reads its call by: the statement's, and for
+the guard of an atomic statement the first of the statement's block. -/
+def evalPos (pt : SourcePt) : SPos := if pt.phase = guardCallPhase then pt.pos ++ [0, 0] else pt.pos
+
+theorem evalPos_plain {pt : SourcePt} (other : pt.phase ≠ guardCallPhase) : evalPos pt = pt.pos := by
+  unfold evalPos
+  split
+  · contradiction
+  · rfl
+
+theorem evalPos_guard {pt : SourcePt} (phase : pt.phase = guardCallPhase) : evalPos pt = pt.pos ++ [0, 0] := by
+  unfold evalPos
+  split
+  · rfl
+  · contradiction
+
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
 moves a part (`heldMoves`), at the phase the symbolic code has the point at;
-and the guard at the entry of an atomic statement, which
-reads the bindings of its block before the block can reassign them. With each
+and the guard at the entry of an atomic statement, or where it calls a function
+at the point of that call, which
+reads the bindings of its block before the block can reassign them (`guardRead?`). With each
 are the position its types are read at and the tree the source wrote for one of
 its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
@@ -190,9 +242,9 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
-        [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
-      else []
+      match guardRead? prm src f pt s with
+      | some t => [(t, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
+      | none => []
 
 /-- A place that is a binding, or the referent of one, with no step below it.
 The rows walk such places that the source does not write: the held value a

@@ -107,7 +107,7 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
     · cases List.mem_singleton.mp other
       refine ⟨rfl, s, here, atomic, test, typed, ?_⟩
       intro act vs
-      simp only [atomicHeaderAt, atomicHeaderBy, fn_, posInfo, here, Option.map_some, selected, atomicHeader, test, plain,
+      simp only [atomicHeaderAt, atomicHeaderBy, fn_, posInfo, here, Option.map_some, selected, atomicHeader, test, callsGuard, plain, Bool.and_false,
         Bool.false_eq_true, ↓reduceIte] <;> rfl
     · cases other
 

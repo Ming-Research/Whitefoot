@@ -1044,7 +1044,7 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   | some pi =>
     match atomicGuard? pi.stmt with
     | some g =>
-      if callsFunction prm src pt.fn g then pure () else do
+      if callsGuard prm src pt.fn g then pure () else do
       let κ ← Walk.expr x tc prm src (guardScope pi pt) pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
     | none => pure ()

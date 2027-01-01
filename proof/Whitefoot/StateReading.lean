@@ -257,14 +257,17 @@ def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
 /-- The expression evaluated at this point of the source. A list stage
 uses its current item, including the rewrite after a part move. For an
 ordinary statement the held row itself only moves the owner, and the
-rewritten statement evaluates its call at `afterPartMove`. -/
+rewritten statement evaluates its call at `afterPartMove`. The guard of an
+atomic statement evaluates its own at `guardCallPhase`. -/
 def InstanceExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo)
     (marked : Option String) (e : Tree) : Prop :=
   match listStage? prm src pt.fn pi.stmt pt.phase with
   | some (es, i, second) => marked = none ∧ DescribeProof.listedExpr pi.scope es i second = some e
   | none =>
     ∃ stmt, (pt.phase = 0 ∧ partMove? pi.scope pi.stmt = none ∧ stmt = pi.stmt ∨
-      pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∧
+      pt.phase = afterPartMove ∧ (∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∨
+      pt.phase = guardCallPhase ∧ pi.stmt.prod = "atomic_stmt" ∧ ∃ g,
+        atomicGuard? pi.stmt = some g ∧ g.prod = "expr" ∧ stmt = guardTest g) ∧
       (marked = none ∧ DescribeProof.RowCall stmt e ∨ marked = some "spawn" ∧ DescribeProof.RowStart stmt e)
 
 /-- A call or start of a library or host instance writes one argument per

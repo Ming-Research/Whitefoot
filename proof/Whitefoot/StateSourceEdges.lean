@@ -47,7 +47,8 @@ root that holds each, but for what the call writes. Production by production:
   [WIN-3];
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
 * a counted loop's preheader, header and update;
-* an atomic statement's begin, its block's end and the edge after it; and
+* an atomic statement's begin and, where its guard calls a function, the call
+  and the edge on which what it returned is true; the end of its block and the edge after it; and
   for a statement that leaves the block before its end, the edge that ends
   the block's bindings, the statement's completion, and the leaving
   statement's own edge.
@@ -808,7 +809,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     -- The statement reads its handles; at each arrival the state of each
     -- object it names is a root of its own, the statement's binding a
     -- reference to it; the guard, read through those bindings, holds on the
-    -- edge into the block [STATE-3, SHARE-2, SHARE-3].
+    -- edge into the block [STATE-3, SHARE-2, SHARE-3]. A guard that calls a
+    -- function is evaluated at the two points after this one.
     let tag := fun (i : Nat) (t : String) => nm (if i = 0 then t else s!"{t} {i}")
     let targets := (atomicTargets s).map (·.2)
     let bound := atomicBindings s pt.pos
@@ -816,12 +818,36 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some g => (exprActs prm sp src (guardReadsAt sp f pt.pos s rd) σ.truth fuel (nm "guard") g).map fun (gs, c) =>
           gs ++ [.branch c true (nm "guard holds")]
       | none => some []
-    match bound, handleReads (guardReadsAt sp f pt.pos s rd).names rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
-      enterWith f.body pt.pos 0 with
-    | b :: bs, some reads, some binds, some gs, some entry =>
-      edge 0 (some entry) (reads ++ binds ++ gs) none
-        ((b :: bs).zipIdx.map fun (b, i) => (tag i "state", referentName b.2))
-    | _, _, _, _, _ => []
+    match guardCall? prm src f.name s with
+    | some _ =>
+      match bound, handleReads (guardReadsAt sp f pt.pos s rd).names rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx,
+        enterWith f.body pt.pos 0 with
+      | b :: bs, some reads, some binds, some _ =>
+        edge 0 (some ((pt.pos, 2), [])) (reads ++ binds) none
+          ((b :: bs).zipIdx.map fun (b, i) => (tag i "state", referentName b.2))
+      | _, _, _, _ => []
+    | none =>
+      match bound, handleReads (guardReadsAt sp f pt.pos s rd).names rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
+        enterWith f.body pt.pos 0 with
+      | b :: bs, some reads, some binds, some gs, some entry =>
+        edge 0 (some entry) (reads ++ binds ++ gs) none
+          ((b :: bs).zipIdx.map fun (b, i) => (tag i "state", referentName b.2))
+      | _, _, _, _, _ => []
+  | "atomic_stmt", 2 =>
+    -- The call of the guard, its arguments read through the statement's
+    -- bindings [SHARE-3].
+    match (guardCall? prm src f.name s).bind (declaredCall? prm sp src f.name) with
+    | some dc =>
+      match callInfoOf (guardReadsAt sp f pt.pos s rd) fuel dc nm (nm0 "result") (nm0 "call") with
+      | some (acts, info) => edge 0 (some ((pt.pos, 3), [])) acts (some { info, after := [], applies := dc.applies }) []
+      | none => []
+    | none => []
+  | "atomic_stmt", 3 =>
+    -- The block is entered where what the guard returned is true. Where it is
+    -- false the statement waits, and no edge leaves.
+    match guardCall? prm src f.name s with
+    | some _ => edge 0 (enterWith f.body pt.pos 0) [.branch (nm0 "result") true (nm "guard holds")] none []
+    | none => []
   | _, _ => []
 
 /-- The edge of one expression of a result list that makes a handle or calls a

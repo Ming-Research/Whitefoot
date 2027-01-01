@@ -135,7 +135,7 @@ private theorem release_begins (kind : pi.stmt.prod = "expr_stmt") (phase : pt.p
 of the statement that call's row ran. -/
 private theorem later_row {t s : Tree} {q : SourcePt} (plain : pt.caller = none) (found : src.fn? pt.fn = some f)
     (stands : stmtAt f.body pt.pos = some t) (here : q.pos = pt.pos) (rowed : Rowed f q t s)
-    (phase : pt.phase = 1 ∨ pt.phase = 3 ∨ pt.phase = 15) :
+    (other : q.phase ≠ guardCallPhase) (phase : pt.phase = 1 ∨ pt.phase = 3 ∨ pt.phase = 15) :
     ∃ pi : PosInfo, pi.stmt = s ∧
       sourceRowOf prm src posInfo pt act = stmtRow (fun q _ => q) prm src posInfo pt act f pi := by
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧ pi.scope = scopeAt f pt.pos := by
@@ -152,7 +152,9 @@ private theorem later_row {t s : Tree} {q : SourcePt} (plain : pt.caller = none)
   simp only [plain, found, info, stage]
   unfold Rowed at rowed
   rw [here, ← sc, ← st] at rowed
-  rcases rowed with ⟨_, none_, rfl⟩ | ⟨_, m, moved, rfl⟩
+  rcases rowed with ⟨_, none_, rfl⟩ | ⟨_, m, moved, rfl⟩ | ⟨two, _⟩
+  rotate_right
+  · exact absurd two other
   · refine ⟨pi, rfl, ?_⟩
     simp only [none_]
   · refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }, rfl, ?_⟩
@@ -191,14 +193,19 @@ result from the statement's own. -/
 theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name = some f)
     (stands : stmtAt f.body pt.pos = some t) (rowed : Rowed f pt t s)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
-    (landed : Landed (R.params src) (R.source src) f pt.pos s l) (next : l.next.map (pointOf f.name) = some d) :
-    l = again pt.pos ∨
+    (landed : LandedAt (R.params src) (R.source src) f pt s l) (next : l.next.map (pointOf f.name) = some d) :
+    (∃ ph, l = .held [hiddenName "result" pt.pos] (some ((pt.pos, ph), []))) ∨
       hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) d act) d
         act = [] := by
+  rcases landed with ⟨other, landed⟩ | ⟨_, rfl⟩
+  rotate_left
+  · exact .inl ⟨_, rfl⟩
+  refine Or.imp (fun (is : l = again pt.pos) => ⟨1, is⟩) id ?_
   have same : s.prod = t.stmt.prod := by
-    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩ | ⟨two, _⟩
     · rfl
     · exact partMove_prod moved
+    · exact absurd two other
   -- At a later phase of the statement itself.
   have own (ph : Nat) (at_ : d = pointOf f.name ((pt.pos, ph), [])) (late : ph = 1 ∨ ph = 3 ∨ ph = 15)
       (kind : s.prod ≠ "return_stmt")
@@ -212,7 +219,7 @@ theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name =
       (show ph ≠ 2 by omega) (show ph ≠ runLeavePhase by unfold runLeavePhase; omega)
       (show ph ≠ loopLaunchPhase by unfold loopLaunchPhase; omega) ?_
     obtain ⟨pi, st, eq⟩ := later_row (prm := R.params src) (act := act) (pt := pointOf f.name ((pt.pos, ph), []))
-      (q := pt) rfl found stands rfl rowed late
+      (q := pt) rfl found stands rfl rowed other late
     rw [eq]
     exact begins pi st
   -- At the statement after it, or at its own way out where bindings leave.

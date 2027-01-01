@@ -113,16 +113,54 @@ private theorem operation_caller {prm : RowParams} {sp : SourceStateParams σ} {
   rw [noInstance] at given ⊢
   exact given
 
+/-- A call of a function ends its row. -/
+theorem declared_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {e : Tree}
+    {dc : DeclaredCall σ} (calls : callsFunction prm src caller e = true)
+    (declared : declaredCall? prm sp src caller e = some dc) : dc.endsRow = true := by
+  unfold declaredCall? at declared
+  unfold callsFunction at calls
+  split at declared
+  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp declared
+    rfl
+  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp declared
+    rfl
+  · rename_i own external
+    simp [own, external] at calls
+
+/-- The expression of a row that calls a guard is a call of a function. -/
+theorem guard_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
+    {pi : PosInfo} {g stmt e : Tree} {scope : List (String × String)} {fuel : Nat} {dc : DeclaredCall σ}
+    (info : posInfo f pt.pos = some pi) (phase : pt.phase = guardCallPhase) (kind : pi.stmt.prod = "atomic_stmt")
+    (call : guardCall? prm src pt.fn pi.stmt = some g) (read : statementRead prm src f pt = some (stmt, scope, fuel))
+    (first : (rowExprs stmt).head? = some e) (declared : declaredCall? prm sp src pt.fn e = some dc) :
+    dc.endsRow = true := by
+  rw [statementRead_guard info phase kind call] at read
+  cases read
+  obtain rfl : g = e := by
+    cases at_ : ([g] : List Tree).find? (·.prod == "expr") with
+    | none => simp [guardTest, rowExprs, Tree.prod, Tree.kids, at_] at first
+    | some e' =>
+      have same : e' = g := List.mem_singleton.mp (List.mem_of_find?_eq_some at_)
+      simpa [guardTest, rowExprs, Tree.prod, Tree.kids, at_, same] using first
+  exact declared_ends (guardCall_facts call).2.2 declared
+
 private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt}
     {stmt : Tree} {scope : List (String × String)} {fuel : Nat}
     (read : statementRead prm src f pt = some (stmt, scope, fuel)) :
     ∃ pi, posInfo f pt.pos = some pi ∧
-      ∃ raw ∈ pi.stmt :: ((pi.stmt.kids.filter (·.prod == "expr")).map fun e => Tree.node "return_stmt" [e]),
-        ((partMove? pi.scope raw).map (·.stmt)).getD raw = stmt := by
+      ((∃ g, guardCall? prm src pt.fn pi.stmt = some g ∧ stmt = guardTest g) ∨ ∃ raw ∈ pi.stmt :: ((pi.stmt.kids.filter (·.prod == "expr")).map fun e => Tree.node "return_stmt" [e]),
+        ((partMove? pi.scope raw).map (·.stmt)).getD raw = stmt) := by
   unfold statementRead at read
   simp only [Option.bind_eq_bind] at read
   obtain ⟨pi, found, read⟩ := Option.bind_eq_some_iff.mp read
   refine ⟨pi, found, ?_⟩
+  split at read
+  · rename_i g call
+    split at call
+    · cases read
+      exact .inl ⟨g, call, rfl⟩
+    · cases call
+  refine .inr ?_
   split at read
   · rename_i es i second stage
     obtain ⟨raw, picked, read⟩ := Option.bind_eq_some_iff.mp read
@@ -320,7 +358,16 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
     obtain rfl : ck' = ck := by simpa using same.symm.trans kids
     obtain ⟨none_, formed, typed⟩ := operations _ _ _ resolved decl
     refine ⟨none_, formed, InPlaceOperands.of_check ?_, typed _⟩
-    obtain ⟨pi, found, raw, mem, eq⟩ := read_operand read
+    obtain ⟨pi, found, ⟨g, guard, rfl⟩ | ⟨raw, mem, eq⟩⟩ := read_operand read
+    · -- A guard whose call stands where it is evaluated is a test of its header.
+      obtain rfl : g = e := by
+        cases at_ : ([g] : List Tree).find? (·.prod == "expr") with
+        | none => simp [guardTest, rowExprs, Tree.prod, Tree.kids, at_] at first
+        | some e' =>
+          have same : e' = g := List.mem_singleton.mp (List.mem_of_find?_eq_some at_)
+          simpa [guardTest, rowExprs, Tree.prod, Tree.kids, at_, same] using first
+      rw [declared_ends (guardCall_facts guard).2.2 declared] at runs
+      cases runs
     have ok := List.all_eq_true.mp (List.all_eq_true.mp facts.operands f hf) pt.pos (mem_bodyPositions_of_info found)
     simp only [operandsAt, found, Option.all_some] at ok
     have checked := List.all_eq_true.mp ok raw mem

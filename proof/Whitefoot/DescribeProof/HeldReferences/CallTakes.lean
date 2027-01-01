@@ -44,8 +44,10 @@ structure StatementTakes (c : Taking SourcePt) (caller : String) (s : Tree) : Pr
 reads it in (`Rowed`). -/
 def RowedIn (f : SourceFn) (pt : SourcePt) (s0 s : Tree) (names : List (String × String)) : Prop :=
   pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∧ names = scopeAt f pt.pos ∨
-    pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt ∧
-      names = m.names pt.pos ++ scopeAt f pt.pos
+    pt.phase = afterPartMove ∧ (∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt ∧
+      names = m.names pt.pos ++ scopeAt f pt.pos) ∨
+    AtGuard pt s0.stmt ∧ ∃ g, atomicGuard? s0.stmt = some g ∧ g.prod = "expr" ∧ s = guardTest g ∧
+      names = boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos
 
 /-- The expression a stage of a result list evaluates (`listedExpr`), with the
 scope the row reads it in. -/
@@ -245,7 +247,8 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {act : 
 /-- `p` is the place of the root `r` where a statement's scope, or that of its
 second row, names it. Of a root neither names it says nothing. -/
 def RootAt (scope : List (String × String)) (pos : SPos) (act : ActId) (r : String) (p : Place) : Prop :=
-  ∀ names, (names = scope ∨ ∃ m : PartMove, names = m.names pos ++ scope) → ∀ x, List.lookup x names = some r →
+  ∀ names, (names = scope ∨ (∃ m : PartMove, names = m.names pos ++ scope) ∨
+    ∃ s, names = boundIn s 0 (pos ++ [0]) ++ scope) → ∀ x, List.lookup x names = some r →
     p = Place.binding act r
 
 /-- So does the call of a stage of a result list. -/
@@ -287,7 +290,7 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
     exact hValue _ _ _ measures keys (at_ _ (.inl rfl)) mem
   · simp only [whole, second_, ↓reduceIte] at mem
     exact hValue { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _ _
-      measures keys (at_ _ (.inr ⟨m, rfl⟩)) mem
+      measures keys (at_ _ (.inr (.inl ⟨m, rfl⟩))) mem
 
 /-- The call the row at a point makes takes the place whose root the acts of an
 edge of the point with a call consume. -/
@@ -304,9 +307,9 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
   simp only [stands] at h
   refine ⟨fun stage s names rowed => ?_, fun es i second stage e names listed => ?_⟩
   · simp only [stage] at h
-    rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
+    rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩ | ⟨guard, g, found, expr, rfl, rfl⟩
     · simp only [moved] at h
-      rcases stmtEdges_sited (by exact rfl) ed h with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
+      rcases stmtEdges_sited (by exact rfl) (fun guard => absurd (zero.symm.trans guard.1) (by decide)) ed h with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
       rotate_left
       · exact transfer_takes kind sole (tail_transfers (declared_tail made).2.2.2)
       rcases sited.1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
@@ -329,15 +332,27 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             simp only [hc] at eq
             subst eq
             have cons : Consumes r x.acts := cons
-            rcases stmtEdges_sited (by exact rfl) x hx with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
+            rcases stmtEdges_sited (by exact rfl) (fun guard => Kernel.partMove_not_atomic moved guard.2) x hx with sited | ⟨kind, _, _, _, e, dc, _, _, _, _, sole, made, _⟩
             rotate_left
             · exact transfer_takes kind sole (tail_transfers (declared_tail made).2.2.2)
             rcases sited.1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
             · rw [none_] at cons
               exact (still_nil cons).elim
-            · exact called_takes made rfl rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
+            · exact called_takes made rfl rfl rfl (at_ _ (.inr (.inl ⟨m, rfl⟩)))
+                (one _ (.inr (.inl ⟨eleven, m, moved, rfl⟩))) cons
         · rename_i other
           exact absurd (beq_iff_eq.2 eleven) other
+    · have whole : partMove? (scopeAt f pt.pos) s0.stmt = none := by
+        cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
+        | none => rfl
+        | some m =>
+          exact (Kernel.partMove_not_atomic moved ((Formed.partMove_prod moved).trans guard.2)).elim
+      simp only [whole] at h
+      obtain ⟨g', dc, nm, result, site, info, call, declared, read, _⟩ := stmtEdges_guard guard h
+      obtain rfl := Option.some.inj (found.symm.trans (guardCall_facts call).1)
+      exact called_takes ⟨dc, ⟨g, guardTest_call expr, declared⟩,
+          .inl ⟨fun is => absurd is (by decide), nm, result, site, read⟩⟩
+        rfl rfl rfl (at_ _ (.inr (.inr ⟨_, rfl⟩))) (fun is => absurd is (by decide)) cons
   · simp only [stage] at h
     exact listEdges_take rfl rfl h called cons at_ listed
 

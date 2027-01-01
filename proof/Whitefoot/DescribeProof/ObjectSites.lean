@@ -360,7 +360,7 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
       a := by
   obtain ⟨atom, typed⟩ := argument_typed here stands derived
     (back_second derived moves atoms fun is => let_side is at_) at_ object
-  have rowed : Rowed f p s0 m.stmt := .inr ⟨eleven, m, moves, rfl⟩
+  have rowed : Rowed f p s0 m.stmt := .inr (.inl ⟨eleven, m, moves, rfl⟩)
   have one := rowed_side derived rowed
   have mem : m ∈ heldMoves prm src f p.pos p.phase := by
     rw [unstaged_held stands stage, moves]
@@ -461,7 +461,8 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
     (stands : stmtAt f.body p.pos = some s0) (here : p.pos ∈ fnPositions f) (derived : Each RootTypes.Derived s0.stmt)
     (held : ∀ m ∈ heldMoves prm src f p.pos p.phase, HeldAtoms m.held)
     (phase : listStage? prm src f.name s0.stmt p.phase = none → (p.phase = 0 ∨ TransferAt prm src f p s0) ∨
-      laterAt s0.stmt.prod p.phase = true ∨ p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
+      laterAt s0.stmt.prod p.phase = true ∨ p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true ∨
+        AtGuard p s0.stmt) :
     Argues prm sp src f p act (sourceRowOf prm src posInfo p act) := by
   by_cases joined : TransferAt prm src f p s0
   · obtain ⟨_, _, _, _, _, _, _, _, row⟩ := joined.row caller fn_ stands act
@@ -512,12 +513,14 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
       dsimp only
       have moved' := moved
       rw [sc, st] at moved'
-      rcases phase with zero | later | ⟨_, moves⟩
+      rcases phase with zero | later | ⟨_, moves⟩ | guard
       · exact Single.argued (rd := scopeReads prm sp src f p.pos) (w := id) stmtRow_single sc fu
           fun e op a at_ object => argued_first here stands derived stage zero moved' (by rw [← st]; exact at_) object
       · exact Or.inl (stmtRow_uncreated (by rw [st]; exact later))
       · rw [moved'] at moves
         cases moves
+      · exact Single.argued (rd := scopeReads prm sp src f p.pos) (w := id) stmtRow_single sc fu
+          fun e op a at_ object => (rowCall_plain at_ (by rw [st]; exact guard.2)).elim
     | some m =>
       dsimp only
       have moved' := moved
@@ -526,7 +529,7 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
       · rw [ite_eq_left zero]
         exact Or.inl holdRow_uncreated
       · rw [ite_eq_right zero]
-        rcases phase with first | later | ⟨eleven, _⟩
+        rcases phase with first | later | ⟨eleven, _⟩ | guard
         · exact absurd first zero
         · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
           refine Or.inl (stmtRow_uncreated ?_)
@@ -538,6 +541,7 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
             fun e op a at_ object => argued_second here stands derived caller stage eleven moved' (held m ?_) at_ object
           rw [unstaged_held stands stage, moved']
           exact List.mem_singleton.2 rfl
+        · exact (Kernel.partMove_not_atomic moved' ((Formed.partMove_prod moved').trans guard.2)).elim
 
 end Row
 

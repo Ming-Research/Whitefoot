@@ -136,7 +136,7 @@ theorem transfer_row (H : Known w permits src env start received m prior) (ready
       Code.rowAt (R.code src) f.point f.act =
       tailRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct rd.names fuel' fn args := by
   rcases phase with ⟨at_, quiet⟩ | ⟨joined, pi, fuel', pos, stage, reading⟩
-  · obtain ⟨pi, stmt, scope, stmtRead, row⟩ := row_stmt H ready found at_ site
+  · obtain ⟨pi, stmt, scope, stmtRead, row⟩ := row_stmt H ready found at_ site (at_.unguarded (by rw [kind]; decide))
     refine ⟨⟨fn.name, f.point.pos, 0, none⟩, pi.fuel, stmtRead, ?_⟩
     rw [row, ← scope]
     exact stmtRow_tail (pi := pi) (by rw [stmt]; exact kind) (by rw [stmt]; exact sole) resolved outside rfl quiet
@@ -153,19 +153,19 @@ theorem transfer_row (H : Known w permits src env start received m prior) (ready
 
 /-- The actual row may be the first row or the row after a join. Its
 release list is computed at the machine point used by that row. -/
-theorem transfer_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
+theorem transfer_given {q : SPos} (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (hf : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (declared : (R.stateParams src).declared dc.callee = some dc.decl) (callee : dc.callee = fn.name)
     (order : dc.args.map (·.1) = fn.modes.map (·.1))
-    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ dc.args.map (·.2), RowOrigin R src f fn rd q written n)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     {pt : SourcePt} {fuel' : Nat}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -210,9 +210,11 @@ theorem transfer_inside (reads : R.Reads src) (fn_ : (R.source src).fn? f.point.
       NamedAt fn f.point s0 rd written) {ck : List Tree} (kids : e.kids = [.node "call" ck]) :
     (f.point.pos, written e) ∈ typedExprs fn := by
   rcases phase with ⟨at_, _⟩ | ⟨joined, pi, fuel', pos, stage, stmtRead⟩
-  · exact at_.inside e ck (.returned kind sole) kids
+  · have inside := at_.inside e ck (.returned kind sole) kids
+    rwa [evalPos_plain (at_.unguarded (by rw [kind]; decide))] at inside
   · obtain ⟨_, stmt, named⟩ := joinedRow joined
-    obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage stmtRead
+    obtain ⟨unstaged, rewritten⟩ := CallPoints.read_rewritten stmt pos stage
+      (fun two => absurd (joined.symm.trans two) (by decide)) stmtRead
     have name : fn.name = f.point.fn := by
       unfold Source.fn? at fn_
       have matchesName := List.find?_some fn_

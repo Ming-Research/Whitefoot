@@ -32,7 +32,7 @@ theorem opening_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (here : Here R src m prior s f strand fn s0 initial inputs)
     (passes : PassesCall (R.symbolic src) (SPt.of f.point))
-    (point : CallPoints.At R src f.point fn stmt rd fuel written) :
+    (point : CallPoints.At R src f.point fn stmt rd fuel written) (other : f.point.phase ≠ guardCallPhase) :
     (f.point.phase = 0 ∧ partMove? (scopeAt fn f.point.pos) s0.stmt = none ∧ stmt = s0.stmt) ∨
     (f.point.phase = afterPartMove ∧ ∃ move, partMove? (scopeAt fn f.point.pos) s0.stmt = some move ∧
       stmt = move.stmt ∧ (none, move) ∈ heldRows (R.params src) (R.source src) fn f.point.pos) := by
@@ -42,27 +42,29 @@ theorem opening_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     rw [here.stands] at info
     obtain rfl := Option.some.inj info
     exact ⟨rfl, rfl⟩
-  obtain ⟨_, _, _, read, _⟩ := point.row
-  unfold statementRead at read
-  simp only [info, Option.bind_eq_bind, Option.bind_some, unstaged, Option.pure_def] at read
+  obtain ⟨_, _, _, read, _⟩ := point.row other
+  rw [statementRead_plain info fun two => absurd two other] at read
+  simp only [Option.bind_eq_bind, Option.bind_some, unstaged, Option.pure_def] at read
   rw [scope, same] at read
   obtain ⟨ed, edge, c, called⟩ := operation_edge reads here passes
   have sited : f.point.phase = 5 ∨ (∃ s, CallEdges.Rowed fn f.point s0 s) ∨
       ∃ es i second, listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = some (es, i, second) := by
     rcases CallEdges.symEdges_sited here.stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨_, s, _, _, _, rowed | ⟨joined, _⟩, _⟩ | ⟨five, _⟩ | ⟨_, s, _, _, rowed, _⟩ | stage
+      ⟨_, s, _, _, _, ⟨rowed, _⟩ | ⟨joined, _⟩, _⟩ | ⟨five, _⟩ | ⟨_, s, _, _, rowed, _⟩ | stage
     · exact .inr (.inl ⟨s, rowed⟩)
-    · have phase := point.phase
+    · have phase := point.phase.imp_right fun h => h.resolve_right other
       unfold afterPartMove at phase
       omega
     · exact .inl five
     · exact .inr (.inl ⟨s, rowed⟩)
     · exact .inr (.inr stage)
   rcases sited with five | ⟨_, rowed⟩ | ⟨_, _, _, stage⟩
-  · have phase := point.phase
+  · have phase := point.phase.imp_right fun h => h.resolve_right other
     unfold afterPartMove at phase
     omega
-  · rcases rowed with ⟨zero, moved, _⟩ | ⟨second, move, moved, _⟩
+  · rcases rowed with ⟨zero, moved, _⟩ | ⟨second, move, moved, _⟩ | ⟨guard, _⟩
+    rotate_right
+    · exact absurd guard other
     · rw [moved] at read
       exact .inl ⟨zero, moved, (congrArg Prod.fst (Option.some.inj read)).symm⟩
     · rw [moved] at read

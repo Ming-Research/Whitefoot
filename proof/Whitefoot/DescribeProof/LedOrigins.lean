@@ -98,7 +98,7 @@ theorem direct_row {src : Source} {prm : RowParams} {sp : SourceStateParams σ} 
       obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 h
       exact ⟨x, pt.pos, rfl⟩
     split at mem
-    case isFalse => cases mem
+    case h_2 => cases mem
     cases List.mem_singleton.1 mem
     let locals := boundIn s.stmt 0 (pt.pos ++ [0])
     have local_ : ∀ p ∈ locals, ∃ x q, p.2 = binderName x q := by

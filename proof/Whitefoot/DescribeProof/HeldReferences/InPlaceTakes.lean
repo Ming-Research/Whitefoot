@@ -158,13 +158,22 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
   suffices takes : CallTakes ⟨prm, src, act, scope, p, ends⟩ f.name e from
     operation_take takes call found kids resolved m k
   have takes := edge_takes (act := act) (ends := ends) stands h called cons at_ one
-  unfold statementRead at read
-  obtain ⟨pi, info, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨pi, info⟩ : ∃ pi, posInfo f pt.pos = some pi := by
+    unfold posInfo
+    rw [stands]
+    exact ⟨_, rfl⟩
   obtain ⟨st, sc⟩ : pi.stmt = s0.stmt ∧ pi.scope = scopeAt f pt.pos := by
     unfold posInfo at info
     rw [stands] at info
     obtain rfl := Option.some.inj info
     exact ⟨rfl, rfl⟩
+  by_cases guard : AtGuard pt s0.stmt
+  · obtain ⟨g, guardCalls⟩ := symEdges_guard stands guard h
+    rw [← st, ← named] at guardCalls
+    have ends := guard_ends info guard.1 (by rw [st]; exact guard.2) guardCalls read first (by rw [named]; exact declared)
+    rw [stays] at ends
+    cases ends
+  rw [statementRead_plain info fun two kind => guard ⟨two, by rw [← st]; exact kind⟩] at read
   dsimp only at read
   rw [st, named, sc] at read
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
@@ -204,7 +213,9 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
       · rw [stage] at is
         cases is
     obtain ⟨rfl, within⟩ : stmt = s ∧ RowedIn f pt s0 s scope := by
-      rcases rowed with ⟨zero, moved, rfl⟩ | ⟨eleven, m', moved, rfl⟩
+      rcases rowed with ⟨zero, moved, rfl⟩ | ⟨eleven, m', moved, rfl⟩ | ⟨two, kind, _⟩
+      rotate_right
+      · exact absurd ⟨two, kind⟩ guard
       · rw [moved] at read
         have read : some (s0.stmt, scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
         cases read
@@ -212,7 +223,7 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
       · rw [moved] at read
         have read : some (m'.stmt, m'.names pt.pos ++ scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
         cases read
-        exact ⟨rfl, .inr ⟨eleven, m', moved, rfl, rfl⟩⟩
+        exact ⟨rfl, .inr (.inl ⟨eleven, m', moved, rfl, rfl⟩)⟩
     obtain rfl := row_first (one _ rowed) aty first kids
     refine (takes.1 stage _ _ within).calls _ aty fun kind => ?_
     have expr : stmt.kids.find? (·.prod == "expr") = some e := by

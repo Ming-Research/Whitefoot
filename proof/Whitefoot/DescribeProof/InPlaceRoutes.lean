@@ -60,7 +60,8 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     noCall noJoin noHost here passes others with done |
     ⟨ordinary, stmt, rd, fuel, written, e, dc, targs, u, own, r, point, called, item, decl, inside, op, typed, form⟩
   · exact .inl done
-  rcases opening_source h.accepts h.reads h.laws here passes point with ⟨phase, moved, rfl⟩ | second
+  rcases opening_source h.accepts h.reads h.laws here passes point
+    (point.unguarded_call called decl inside) with ⟨phase, moved, rfl⟩ | second
   · by_cases ret : s0.stmt.prod = "return_stmt"
     · refine .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
         .inr ⟨phase, moved, rfl, .inl ⟨ret, ?_⟩⟩⟩
@@ -398,7 +399,7 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
     (point : CallPoints.At R src f.point fn stmt rd fuel written) (called : RowCall stmt expr)
     (kind : stmt.prod = "return_stmt" ∨ ∃ rhs, propagated? stmt = some rhs) :
     R.EndsAt src m prior s f rs (m.afterRow s store events) := by
-  obtain ⟨_, _, _, read, _⟩ := point.row
+  obtain ⟨_, read⟩ := point.read
   obtain ⟨tree, scope, n, e, dc, ts, u, own, r, actual, item, decl, inside, op, typed⟩ :=
     return_operation h covered formed so.execution described walks here passes row
   have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
@@ -415,7 +416,8 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
       have eq : x = e := by simpa [rowExprs, ret, one] using item
       exact .inl ⟨ret, eq ▸ one⟩
     · exact .inr prop
-  rcases opening_source h.accepts h.reads h.laws here passes point with ⟨phase, moved, rfl⟩ |
+  rcases opening_source h.accepts h.reads h.laws here passes point
+    (point.unguarded_call called decl inside) with ⟨phase, moved, rfl⟩ |
     ⟨phase, move, moved, rfl, _⟩
   · rcases route with ⟨ret, one⟩ | ⟨rhs, passed⟩
     · exact ordinary_return_ends h covered formed known so.execution described walks here row phase

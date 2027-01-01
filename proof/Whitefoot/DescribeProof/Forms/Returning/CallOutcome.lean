@@ -51,8 +51,10 @@ theorem Here.propagation_stops (h : Here R src m prior s f strand fn s0 st0 inpu
   intro g tree rd fuel written before info y dc ck nm result site at_ alone listed call declared kids resolved applies read
   obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
   obtain ⟨pi, stmt, scope, stmtRead, row⟩ := CallTaken.row_stmt H h.ready h.at_ at_ alone
+    (at_.unguarded_call call (by rw [← at_.name]; exact declared) (by simp [DeclaredCall.endsRow, applies]))
   subst tree
   have statement := h.call_tree at_
+    (at_.unguarded_call call (by rw [← at_.name]; exact declared) (by simp [DeclaredCall.endsRow, applies]))
   have prop := passed
   rw [statement] at prop
   obtain ⟨k, x, o, rhs, shape, right, expr, form, noValue, _, exprs, _⟩ :=
@@ -75,7 +77,7 @@ theorem Here.propagation_stops (h : Here R src m prior s f strand fn s0 st0 inpu
     (by simp [objectOf, kids, resolved]) (by simp [instanceOf?, kids, resolved]), scope] at row
   refine CallTaken.typed_operation_stops argumentBorrowsPresent H now h.ready h.at_ h.mem h.fn_ at_.listed h.state
     h.walked.stands listed stmtRead (by rw [exprs]; rfl) (at_.inside e ck call kids)
-    ((at_.origin e ck call kids).origin at_.listed) declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
+    (at_.rowOrigin e ck call kids) declared (by simp [DeclaredCall.endsRow, applies]) kids resolved read
     (CallTaken.at_phase at_ (.call call (.operation kids resolved declared applies))) row h.wellFormed
     (h.formed _ (EntryRows.listed_transfer H.base.reads listed h.state)) ?_ ran owner
   exact fun v _ _ typed => settled_quiet (fn := fn) (outcome v typed) _ _ _ _ _

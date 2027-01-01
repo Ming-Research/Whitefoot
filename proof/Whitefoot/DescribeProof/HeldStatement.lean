@@ -63,13 +63,18 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
     rcases hv with rfl | rfl | rfl <;> exact absurd head (by decide +kernel)
 
 /-- Each slot in which a call leaves its results for a later row has one. -/
-theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree} {l : CallLanding.Landing}
-    (landed : CallLanding.Landed prm src f pos s l) {slots : List String} {next : Option Arrival}
+theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s : Tree} {l : CallLanding.Landing}
+    (landed : CallLanding.LandedAt prm src f pt s l) {slots : List String} {next : Option Arrival}
     (is : l = .held slots next) : ∀ x ∈ slots, ResultName x := by
   intro x mem
-  have one : ∀ y ∈ [hiddenName "result" pos], ResultName y := fun y hy => by
+  have one : ∀ y ∈ [hiddenName "result" pt.pos], ResultName y := fun y hy => by
     rw [List.mem_singleton.1 hy]
-    exact ⟨"result", pos, rfl, by decide +kernel⟩
+    exact ⟨"result", pt.pos, rfl, by decide +kernel⟩
+  rcases landed with ⟨_, landed⟩ | ⟨_, rfl⟩
+  rotate_left
+  · have eq := (CallLanding.Landing.held.inj is).1
+    rw [← eq] at mem
+    exact one x mem
   cases landed with
   | tuple | bound | updated | given => cases is
   | packed | value | passed | tested | returned | assigned | discarded =>
@@ -80,7 +85,7 @@ theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} 
     have eq := (CallLanding.Landing.held.inj is).1
     rw [← eq] at mem
     obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
-    refine ⟨s!"result{i}", pos, rfl, ?_⟩
+    refine ⟨s!"result{i}", pt.pos, rfl, ?_⟩
     rw [String.toList_append]
     show _ <+: "#".toList ++ ("result" ++ toString i).toList
     rw [String.toList_append, ← List.append_assoc,
@@ -114,9 +119,11 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.act (binderName y pos)) := by
   obtain ⟨t', move, stands, moved, name, mem⟩ := part
   obtain rfl := Option.some.inj (here.stands.symm.trans stands)
-  rcases rowed with ⟨_, none_, _⟩ | ⟨second, _⟩
+  rcases rowed with ⟨_, none_, _⟩ | ⟨second, _⟩ | ⟨_, kind, _⟩
   · rw [none_] at moved
     cases moved
+  rotate_left
+  · exact (partMove_not_atomic moved ((Formed.partMove_prod moved).trans kind)).elim
   have stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = none := by
     cases stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase with
     | none => rfl
@@ -136,7 +143,7 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
 second row whose moved operands have already been replaced. -/
 theorem single_landing (reads : R.Reads src) (here : Here R src made earlier s g strand fn t st inputs)
     {stmt : Tree} {l : CallLanding.Landing} (rowed : CallEdges.Rowed fn g.point t stmt)
-    (landed : CallLanding.Landed (R.params src) (R.source src) fn g.point.pos stmt l)
+    (landed : CallLanding.LandedAt (R.params src) (R.source src) fn g.point stmt l)
     {dest : Place} (places : l.Dests g.act g.point.pos stmt [dest])
     {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
     (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)

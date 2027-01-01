@@ -231,7 +231,7 @@ theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
     unfold heldMoves
     rw [stands]
     simp [SPt.of_plain caller, ← named, listed, moved]
-  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  · simp [statementRead_plain info (fun two => absurd (second.symm.trans two) (by decide)), stmt, scope, listed, moved, fuels]
 
 /-- A statement that moves a part is read so at its second row. -/
 theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)

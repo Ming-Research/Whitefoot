@@ -27,13 +27,13 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The prefix is empty for ordinary arguments and contains the target
 read for the remaining arguments of an update. A direct borrow before
 the stop needs a present target just as it does in a value walk. -/
-theorem arguments_stop_of_reading (H : Known w permits src env start received m prior) (ready : Ready m s f)
+theorem arguments_stop_of_reading {q : SPos} (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (listed : (tree, rd, fuel, f.point.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
     (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
-    (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (q, written (atomExpr x)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd q written n)
     {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
     {a b : ArrivalAt (R.setting src)} (first : ActsTaken (R.setting src) st pre a b inputs out)
     (edge : EdgeOf R src m prior s f (ps.flatMap (·.2.1)) (st.applyAll pre) b out)
@@ -106,8 +106,8 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
     (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
-    (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
-    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
+    (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (evalPos f.point, written (atomExpr x)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd (evalPos f.point) written n)
     {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
     {a b : ArrivalAt (R.setting src)} (first : ActsTaken (R.setting src) st pre a b inputs out)
     (edge : EdgeOf R src m prior s f (ps.flatMap (·.2.1)) (st.applyAll pre) b out)

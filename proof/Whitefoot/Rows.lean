@@ -2355,9 +2355,24 @@ def guardTestPhase : Nat := 3
 def guardScope (pi : PosInfo) (pt : SourcePt) : List (String × String) :=
   boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope
 
+/-- Whether an expression is a guard that calls a function. -/
+def callsGuard (prm : RowParams) (src : Source) (caller : String) (g : Tree) : Bool :=
+  g.prod == "expr" && callsFunction prm src caller g
+
 /-- The guard of a statement, when it calls a function. -/
 def guardCall? (prm : RowParams) (src : Source) (caller : String) (s : Tree) : Option Tree :=
-  (atomicGuard? s).filter (callsFunction prm src caller)
+  (atomicGuard? s).filter (callsGuard prm src caller)
+
+theorem guardCall_facts {prm : RowParams} {src : Source} {caller : String} {s g : Tree}
+    (h : guardCall? prm src caller s = some g) :
+    atomicGuard? s = some g ∧ g.prod = "expr" ∧ callsFunction prm src caller g = true := by
+  obtain ⟨found, calls⟩ := Option.filter_eq_some_iff.mp h
+  obtain ⟨kind, calls⟩ := Bool.and_eq_true_iff.mp calls
+  exact ⟨found, eq_of_beq kind, calls⟩
+
+/-- The statement whose first row the row that calls the guard `g` is: a test of
+what `g` returns, in the scope of the statement's block. -/
+def guardTest (g : Tree) : Tree := .node "if_stmt" [g]
 
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.
@@ -2368,7 +2383,7 @@ def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (readOnly : Bool) : Atomic :=
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
-      if callsFunction prm src pt.fn g then .result true
+      if callsGuard prm src pt.fn g then .result true
       else rowTest (withExpr prm src act (guardScope pi pt) pi.fuel g fun h =>
         match h with
         | .owned (.agg false 1 .nil) => .finish (.goto true)
@@ -2968,17 +2983,17 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       let resume := some (mk { pt with phase := guardTestPhase } [])
       match callOf prm src g, instanceOf? prm src pt.fn none g with
       | some (fn, args), _ =>
-        callRow mk prm src act (guardScope pi pt) fuel fn args [Place.binding act (hiddenName "guard" pt.pos)] resume
+        callRow mk prm src act (guardScope pi pt) fuel fn args [tmp] resume
       | none, some (t, args) =>
-        targetRow mk prm src act (guardScope pi pt) fuel t args (Place.binding act (hiddenName "guard" pt.pos)) resume
+        targetRow mk prm src act (guardScope pi pt) fuel t args tmp resume
       | none, none => .outside "no row at this point"
     | none => .outside "no row at this point"
   | "atomic_stmt", 3 =>
     match guardCall? prm src pt.fn s, enterWith f.body pt.pos 0 with
     | some _, some entry =>
-      .read (Place.binding act (hiddenName "guard" pt.pos)) fun h =>
+      .read tmp fun h =>
         match h with
-        | .owned (.agg false 1 .nil) => .finish (.goto (point entry))
+        | .owned (.agg false 1 .nil) => .finish (.scopeExit [hiddenName "result" pt.pos] [] (point entry))
         | .owned (.agg false 0 .nil) => .outside whyFalseGuard
         | _ => .outside "a guard that is no Bool"
     | _, _ => .outside "no row at this point"

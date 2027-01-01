@@ -54,19 +54,19 @@ private theorem completed {r : StrandReach} {row : Row SourcePt} {initial : Stor
 /-- Successful application of an operation gives one result on the same
 operands for every valuation, before the row goes on with the result. The
 reading may be the statement's own or the one of a stage of a result list. -/
-theorem operation_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+theorem operation_read {q : SPos} (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
-    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+    (reading : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
-    (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    (first : (rowExprs stmt).head? = some e) (inside : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
     (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
@@ -163,6 +163,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨ck, kids, resolved⟩ := CallShape.operation_of declared runs
   obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
+    (at_.unguarded_call call (by rw [← at_.name]; exact declared) runs)
   have ended := ran
   rw [row] at ended
   have ends := CallShape.operation_end at_.one call kids resolved ended
@@ -177,6 +178,6 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     cases ended)
   rw [scope] at expr
   exact operation_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_.mem at_.found at_.listed state stands listed stmt first
-    (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared runs kids resolved read (row.trans expr) ends ran
+    (at_.inside e ck call kids) (at_.rowOrigin e ck call kids) declared runs kids resolved read (row.trans expr) ends ran
 
 end Kernel.DescribeProof.CallTaken

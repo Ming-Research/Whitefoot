@@ -97,6 +97,33 @@ theorem stmtRow_remains {f : SourceFn} {pi : PosInfo} {pt : SourcePt} (first : p
     | dsimp only
     | split
 
+/-- The call of a guard returns nothing from the row's own activation. -/
+theorem guardRow_remains {caller : String} {p : SourcePt} {scope : List (String × String)} {fuel : Nat} {g : Tree} :
+    RowFinishes Remains (CallPoints.guardRow prm src caller p act scope fuel g) := by
+  unfold CallPoints.guardRow
+  dsimp only
+  split
+  · exact ListStage.of_callRow fun _ _ _ _ _ eq => nomatch eq
+  · exact RowFinishes.of_targetRow (fun _ _ _ _ _ eq => nomatch eq) (fun _ _ _ _ _ _ _ eq => nomatch eq)
+      (fun _ _ _ _ _ eq => nomatch eq)
+  · exact .outside _
+
+private theorem refs_remain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
+    (rest : ∀ refs, RowFinishes Remains (k refs)) : ∀ names read, RowFinishes Remains (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => refs_remain home rest names _
+
+theorem loopHeader_remains {f : SourceFn} {pt : SourcePt} : RowFinishes Remains (loopHeaderRow f pt act) := by
+  unfold loopHeaderRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun i => .read _ _ fun u => ?_
+    split
+    · split
+      · exact refs_remain _ (fun _ => .finish _ fun _ eq => nomatch eq) _ _
+      · exact .finish _ fun _ eq => nomatch eq
+    · exact .outside _
+
 end Row
 
 /-- A row that returns after an operation is a return's, or a propagation's
@@ -111,9 +138,17 @@ theorem returning_kind {R : Reader} {src : SourceProgram} {fn : SourceFn}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs)) :
     stmt.prod = "return_stmt" ∨ ∃ rhs, propagated? stmt = some rhs := by
   refine Classical.byContradiction fun other => ?_
-  obtain ⟨pi, rfl, _, _, row⟩ := point.row
+  by_cases guard : f.point.phase = guardCallPhase
+  · obtain ⟨_, _, _, _, _, _, _, _, row⟩ := point.guard guard
+    rcases here.shape with eq | ⟨zero, _⟩ | ⟨_, eq⟩
+    · rw [eq, row] at ran
+      exact own_execRow_finishes strand.reach guardRow_remains ran rs rfl
+    · exact absurd (guard.symm.trans zero) (by decide)
+    · rw [eq] at ran
+      exact own_execRow_finishes strand.reach loopHeader_remains ran rs rfl
+  obtain ⟨pi, rfl, _, _, row⟩ := point.row guard
   have source := (here.row ran (fun _ eq => nomatch eq)).resolve_right fun h => by
-    have phases := point.phase
+    have phases := point.phase.imp_right fun h => h.resolve_right guard
     unfold afterPartMove at phases
     omega
   rw [source, row] at ran

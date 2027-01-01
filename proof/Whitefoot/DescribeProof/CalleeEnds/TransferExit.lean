@@ -66,9 +66,10 @@ theorem transfer_forwards (accepts : R.Accepts src) (reads : R.Reads src) (laws 
   obtain ⟨mem, ending⟩ := Formed.exit_edge he
   have row := (Formed.edge_at _ _ _ _ mem).1
   have phase : e.src.phase = 0 ∨ e.src.phase = 11 ∨ e.src.phase = 16 := by
-    rcases rowed with (⟨at_, _⟩ | ⟨at_, _⟩) | ⟨at_, _⟩
+    rcases rowed with ⟨⟨at_, _⟩ | ⟨at_, _⟩ | ⟨at_, _⟩, other⟩ | ⟨at_, _⟩
     · exact .inl at_
     · exact .inr (.inl at_)
+    · exact absurd at_ other
     · exact .inr (.inr at_)
   have delivers := (edge_delivery (prior := fun _ => True) accepts reads laws hf (.inr he) state stands
     (row_exit stands e row ex exit) result (fun h => by rw [h] at exit; cases exit) (.inl ending)).2

@@ -168,7 +168,7 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
   have guarded : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
       guardCall? prm src pt.fn pi.stmt = some g →
       CallTakes ⟨prm, src, act, guardScope pi pt, p, Entering⟩ pt.fn g :=
-    fun kind two found => guard _ ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
+    fun kind two found => guard _ ⟨two, kind, (guardCall_facts found).1, (guardCall_facts found).2.1⟩
   simp only [stmtRow, routeReturn]
   refine past_ite jump ?_
   repeat' first
@@ -311,7 +311,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
     (named : pt.fn = f.name) (stands : stmtAt f.body pt.pos = some s0)
     (phase : listStage? prm src f.name s0.stmt pt.phase = none → (pt.phase = 0 ∨ CallEdges.TransferAt prm src f pt s0) ∨
       laterAt s0.stmt.prod pt.phase = true ∨
-        pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true)
+        pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true ∨ AtGuard pt s0.stmt)
     (row : listStage? prm src f.name s0.stmt pt.phase = none → ∀ s names, RowedIn f pt s0 s names →
       StatementTakes ⟨prm, src, act, names, p, Entering⟩ f.name s)
     (stage : ∀ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) →
@@ -346,13 +346,23 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
       dsimp only
       have moved' := moved
       rw [sc, st] at moved'
-      rcases phase with zero | later | ⟨_, moves⟩
+      rcases phase with zero | later | ⟨_, moves⟩ | at_guard
       · refine stmtRow_take ?_ fun _ guard => absurd (zero.symm.trans guard.1) (by decide)
         rw [named, st, sc]
         exact row _ _ (.inl ⟨zero, moved', rfl, rfl⟩)
       · exact quiet_take (stmtRow_quiet (by rw [st]; exact later))
       · rw [moved'] at moves
         cases moves
+      · have kind : pi.stmt.prod = "atomic_stmt" := by rw [st]; exact at_guard.2
+        refine stmtRow_take ⟨fun e at_ _ => (rowCall_plain at_ kind).elim,
+          fun is => absurd (kind.symm.trans is) (by decide), fun is => absurd (kind.symm.trans is) (by decide)⟩
+          fun e guard => ?_
+        obtain ⟨_, _, found, expr⟩ := guard
+        rw [st] at found
+        have takes := row _ _ (.inr (.inr ⟨at_guard, e, found, expr, rfl, rfl⟩))
+        unfold guardScope
+        rw [named, st, sc]
+        exact takes.calls e (guardTest_call expr) fun is => absurd is (by decide)
     | some m =>
       dsimp only
       have moved' := moved
@@ -360,7 +370,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
       split
       · exact quiet_take (holdRow_quiet (ph := 0))
       · next notZero =>
-        rcases phase with zero | later | ⟨eleven, _⟩
+        rcases phase with zero | later | ⟨eleven, _⟩ | guard
         · exact absurd zero notZero
         · have other : pt.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
           refine quiet_take (stmtRow_quiet ?_)
@@ -370,7 +380,8 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
         · refine stmtRow_take ?_ fun _ guard => absurd ((ite_eq_left eleven).symm.trans guard.1) (by decide)
           show StatementTakes ⟨prm, src, act, m.names pt.pos ++ pi.scope, p, Entering⟩ pt.fn m.stmt
           rw [named, sc]
-          exact row _ _ (.inr ⟨eleven, m, moved', rfl, rfl⟩)
+          exact row _ _ (.inr (.inl ⟨eleven, m, moved', rfl, rfl⟩))
+        · exact (Kernel.partMove_not_atomic moved' ((Formed.partMove_prod moved').trans guard.2)).elim
 
 end Rows
 
