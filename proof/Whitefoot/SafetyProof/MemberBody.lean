@@ -468,6 +468,75 @@ theorem body_carries (laws : StateLaws (siteStateSetting src)) {derive : SiteSta
   rw [same]
   exact raw.adds (readMeasures_more laws raw.wf).quiet.adds (readMeasures_more laws raw.wf).wf
 
+/-- The input taken at a join is live. Its records and facts need not
+survive verbatim, but adding the arm literal preserves every old name. -/
+theorem taken_names {σ : StateSetting} {j x : String} {fork s first J : State σ}
+    {inputs : List (State σ)} {i k : Nat} {v : SValuation}
+    (take : JoinCovered.Take j fork inputs i k s first J v) (named : s.namesJoin x = true) :
+    J.namesJoin x = true := by
+  cases free : J.namesJoin x with
+  | true => rfl
+  | false =>
+    have tail : ∀ (t : Took) (c : Cond), condNamesJoin (t :: c) x = false → condNamesJoin c x = false := by
+      intro t c h
+      simp only [condNamesJoin, List.any_cons, Bool.or_eq_false_iff] at h
+      exact h.2
+    obtain ⟨records, facts, nodes⟩ := namesJoin_parts free
+    rw [take.grows.joins, take.made.joins] at records
+    have baseFacts : ∀ f ∈ (JoinCovered.baseOf j fork inputs first).facts, condNamesJoin f.cond x = false := by
+      rw [← take.made.facts]
+      exact fun f mem => facts f (take.grows.facts.subset mem)
+    simp only [State.namesJoin, Bool.or_eq_true, List.any_eq_true] at named
+    rcases named with (⟨e, mem, used⟩ | ⟨f, mem, used⟩) | ⟨n, mem, used⟩
+    · obtain ⟨c, key, arms⟩ := e
+      cases common : (liveInputs σ inputs).all (fun p => p.2.joins.contains (c, key, arms)) with
+      | true =>
+        have atFirst := List.contains_iff_mem.1 (List.all_eq_true.1 common (k, first) take.live)
+        have no := records (c, key, arms) (List.mem_append_left _ (List.mem_cons_of_mem _
+          (List.mem_filter.2 ⟨atFirst, common⟩)))
+        rcases used with h | h
+        · exact Bool.false_ne_true (no.1.symm.trans h)
+        · exact Bool.false_ne_true (no.2.symm.trans h)
+      | false =>
+        have no := records ({ join := j, input := i } :: c, key, arms) (List.mem_append_right _
+          (List.mem_flatMap.2 ⟨(i, s), take.taken, List.mem_map.2
+            ⟨(c, key, arms), List.mem_filter.2 ⟨mem, congrArg Bool.not common⟩, rfl⟩⟩))
+        rcases used with h | h
+        · exact Bool.false_ne_true (no.1.symm.trans h)
+        · exact Bool.false_ne_true ((tail ⟨j, i⟩ c no.2).symm.trans h)
+    · cases common : (liveInputs σ inputs).all (fun p => p.2.facts.any (Fact.same f)) with
+      | true =>
+        have atFirst := JoinStages.mem_same_fact (List.all_eq_true.1 common (k, first) take.live)
+        have no := baseFacts f (List.mem_append_left _ (List.mem_filter.2 ⟨atFirst, common⟩))
+        exact Bool.false_ne_true (no.symm.trans used)
+      | false =>
+        have no := baseFacts { f with cond := { join := j, input := i } :: f.cond } (List.mem_append_right _
+          (List.mem_flatMap.2 ⟨(i, s), take.taken, List.mem_map.2
+            ⟨f, List.mem_filter.2 ⟨mem, congrArg Bool.not common⟩, rfl⟩⟩))
+        exact Bool.false_ne_true ((tail ⟨j, i⟩ f.cond no).symm.trans used)
+    · exact Bool.false_ne_true ((nodes n (take.sub n mem)).symm.trans used)
+
+/-- A name used by the actual input is still present after the join and
+the final measure reads, even when another input supplied the common facts. -/
+theorem joined_names {row : List RowEntry} {alive : String → Prop} {s fork : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    {j x : String} {i : Nat} {inputs : List (SiteState src)}
+    (rules : SiteRules src) (point : SitePoint row alive s a prior v)
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ st ∈ inputs, st.WellFormed = true)
+    (input : inputs[i]? = some s) (fresh : s.namesJoin j = false) (named : s.namesJoin x = true) :
+    (Kernel.join _ j fork inputs).readMeasures.namesJoin x = true := by
+  obtain ⟨facts, forms⟩ := fork_kept formed (List.mem_of_getElem? input)
+  obtain ⟨_, _, _, _, _, _, _, _, take⟩ := StateProof.join_input rules.laws formed wfs input fresh facts forms
+    point.measured.covered point.measured.holds (constantsInStore_stores point.measured.stores rfl rfl) rules.cells rfl
+    point.measured.typed point.measured.carried
+  have parts := join_parts_wf rules.laws (wellFormed_iff.1 take.jwf)
+  have more := parts.1.adds.trans (readMeasures_more rules.laws parts.2).quiet.adds
+  exact DescribeProof.Headers.names_join more.nodes ((DescribeProof.Headers.Records.refl _).adds more)
+    (taken_names take named)
+
+#print axioms taken_names
+#print axioms joined_names
+
 #print axioms member_body_edge
 #print axioms body_carries
 
