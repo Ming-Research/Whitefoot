@@ -1,11 +1,11 @@
 module
 
-public import Whitefoot.CallProof.KeptPaths
 public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Source
 public import Whitefoot.DescribeProof.Returns.TransferSlots
+public import Whitefoot.DescribeProof.Returns.TransferWindows
 public import Whitefoot.OwnProofs.WordPlaces
 
 /-!
@@ -632,7 +632,8 @@ def EntryWritePaths {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     ∀ ts, (r.states fn i).resolve ⟨.refParam en.root, en.steps⟩ =
       some (.path ⟨.refParam en.root, ts⟩) → RangeEnds (stepsDuringCall ts) ∧
         ∀ x, rootSel a.store g.act (.refParam en.root) = some x →
-          FitsAlong (r.states fn i).tc (r.val a g) a.store (RegionReads.Shaped (r.states fn i).tc) x (stepsDuringCall ts)
+          FitsAlong (r.states fn i).tc (r.val a g) a.store (RegionReads.Shaped (r.states fn i).tc) x (stepsDuringCall ts) ∧
+          EntryVacancies (r.states fn i).tc (r.val a g) a.store x (stepsDuringCall ts)
 
 /-- The first failed check is at a single place above the write.
 A captured index has to exist for the walk to succeed, and a
@@ -640,7 +641,7 @@ terminal slice of a capture already gives a clipped selection. -/
 def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st : Store)
     (x : Sel) (ss : List (StepR T)) (d : Place) : Prop :=
   ∃ pre step post q, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
-    StandsFrom tc v st x pre (.one q) ∧ q.covers d = true ∧
+    StandsFrom tc v st x pre (.one q) ∧ q.covers d = true ∧ SlotsVacant tc st q step ∧
     (¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
       Sel.stepShaped tc v st (.one q) step = false) ∧ FailedBase tc v st q d step
 
@@ -654,7 +655,7 @@ def NoStandingCover {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation
 theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
     {x y : Sel} {ss : List (StepR T)} {d : Place}
     (ends : RangeEnds ss) (fits : FitsAlong tc v st (RegionReads.Shaped tc) x ss)
-    (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
+    (vacant : EntryVacancies tc v st x ss) (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
     (walk : walkFrom tc v st (some x) ss = some y) (hit : ∃ p ∈ y.places, p.covers d = true)
     (cut : NoStandingCover tc v st x ss d) :
     FailedCut tc v st x ss d := by
@@ -680,7 +681,8 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
   cases z with
   | one q =>
     simp only [Over, Sel.reach, List.mem_singleton, exists_eq_left] at above
-    refine ⟨pre, step, post, q, rfl, tags, stood, above, failed,
+    have slots := vacant pre step post q rfl (fun mem => plain (List.mem_append_left _ mem)) tags stood
+    refine ⟨pre, step, post, q, rfl, tags, stood, above, slots, failed,
       failed_base (fits_at_step fits tags stood.2) ?_ atStep after failed⟩
     rintro t lo hi rfl other clipped
     obtain rfl := ends pre t lo hi post rfl
@@ -863,7 +865,8 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
             refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, noCut⟩
             · obtain ⟨terminal, fits⟩ := ends entryFn initial.fn en mem wr ts E.whole
               rw [← atA] at fits
-              refine FailedStep.locate terminal (fits base startAt) ?_
+              obtain ⟨shaped, vacant⟩ := fits base startAt
+              refine FailedStep.locate terminal shaped vacant ?_
                 (deref_during E.plain) walk hit noCut
               apply Or.resolve_left (checked_or_failed _ _ _ _ _)
               rintro ⟨tags, held⟩
@@ -1004,7 +1007,9 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
   case right =>
     intro x root
     rw [← Option.some.inj (E.root.symm.trans root)]
-    exact fits_of_cut (StateProof.TypedPath.cut_from lawful .none E.fit typed E.comes)
+    refine ⟨fits_of_cut (StateProof.TypedPath.cut_from lawful .none E.fit typed E.comes), ?_⟩
+    intro pre step post q eq nd tags stood
+    exact vacant_at_cut lawful E.fit typed E.comes eq nd tags stood
   unfold RegionReads.FromTyped at typed
   split at typed
   · exact rangeEnds_path typed

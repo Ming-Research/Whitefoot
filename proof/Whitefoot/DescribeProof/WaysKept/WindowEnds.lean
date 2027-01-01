@@ -82,7 +82,7 @@ theorem shaped_slots {u : T} {a : Owned} (shape : windowShaped tc u a = true) {h
 
 /-- The offset of a slot that holds a value is below the length, whatever the
 length was before. -/
-theorem held_offset (laws : LawfulCells tc) {u : T} (window : tc.window u = true)
+theorem held_offset_plain (laws : LawfulCells tc) {u : T} (single : tc.segmented u = false)
     (element : (tc.elem u).isSome = true) {b : Owned} (shape : windowShaped tc u b = true) {h c l j : Nat}
     (head : b.wordAt Layout.head = some h) (cap : b.wordAt Layout.cap = some c)
     (len : b.wordAt Layout.len = some l) (inside : j < c)
@@ -102,7 +102,14 @@ theorem held_offset (laws : LawfulCells tc) {u : T} (window : tc.window u = true
   have lt := (mem_offsets.mp mem).2
   have eq := laws.slot_inj u element h c i j (Nat.lt_of_lt_of_le lt bound) inside same
   rw [eq] at lt
-  simpa only [filledEnd, (laws.window_slots u window).2, Bool.false_eq_true, ↓reduceIte] using lt
+  simpa only [filledEnd, single, Bool.false_eq_true, ↓reduceIte] using lt
+
+theorem held_offset (laws : LawfulCells tc) {u : T} (window : tc.window u = true)
+    (element : (tc.elem u).isSome = true) {b : Owned} (shape : windowShaped tc u b = true) {h c l j : Nat}
+    (head : b.wordAt Layout.head = some h) (cap : b.wordAt Layout.cap = some c)
+    (len : b.wordAt Layout.len = some l) (inside : j < c)
+    (held : (b.at? [Layout.slots, (tc.subscript u).slot h c j]).isSome = true) : j < l :=
+  held_offset_plain laws (laws.window_slots u window).2 element shape head cap len inside held
 
 /-- A window holds a value at each offset below its length. -/
 theorem filled_slot (laws : LawfulCells tc) {u : T} (window : tc.window u = true)
