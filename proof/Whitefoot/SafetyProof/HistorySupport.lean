@@ -134,7 +134,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     intro r d used found
     exact BindingHistory.of_steps know accepts formed texts once (execution_suffix _ n ys ex sub)
       (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem))
-      validity (returns s f ready) (bindings s f ready r d used found)
+      validity ready (returns s f ready) (bindings s f ready r d used found)
 
 #print axioms HistoryRows.support
 

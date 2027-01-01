@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.SiteRows
-public import Whitefoot.DescribeProof.SiteTargets
+public import Whitefoot.SafetyProof.MemberResults
 public import Whitefoot.DescribeProof.Forms.Routes
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
@@ -60,43 +60,54 @@ theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : E
 
 open MemberStacks in
 theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
-    {g : Frame SourcePt} (below : Below (R.code src) act f.point g)
-    (frame : MemberFrame (R.code src) act f)
+    (formed : SitesFormed (R.code src)) (good : (R.code src).Good f.point)
+    (policy : ResultKept (R.code src) f.point)
     (member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some st)
     {q pre info post}
     (into : SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post) :
     post = [] := by
-  obtain ⟨site, h, s0, fn_, statement, kept⟩ :=
-    SiteTargets.member_source (R := R) (src := src) below frame
+  obtain ⟨called, phase⟩ := Bool.and_eq_true_iff.mp member
+  obtain ⟨a, role⟩ := Option.isSome_iff_exists.mp called
+  obtain ⟨k, ⟨h, t, c, rest, args, fn_, at_, kids, call⟩, keep⟩ :=
+    policy a role (beq_iff_eq.mp phase)
+  have fn_ : (R.source src).fn? f.point.fn = some h := fn_
   have hf : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
   have named : f.point.fn = h.name :=
     (beq_iff_eq.mp (List.find?_some (p := fun k : SourceFn => k.name == f.point.fn) fn_)).symm
+  simp only [SiteCode.Good, called_role role] at good
+  obtain ⟨run, held⟩ := Bool.and_eq_true_iff.mp good.2
+  have kind : t.stmt.prod = "expr_stmt" ∧ partMove? (scopeAt h f.point.pos) t.stmt = none := by
+    have lookup : (R.code src).base.source.fn? f.point.fn = some h := fn_
+    simp only [lookup, Option.bind_some, posInfo, at_, Option.map_some, Option.any_some,
+      callStatement, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at held
+    exact ⟨held.1.1, held.2⟩
+  obtain ⟨site, hs, placed⟩ := List.any_eq_true.mp run
+  simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at placed
+  have found : (R.code src).base.source.fn? site.fn = some h := by rw [placed.1.1]; exact fn_
+  obtain ⟨before, after, split⟩ := List.append_of_mem placed.2
   have follows : ∃ target, followingWith h.body f.point.pos = some target := by
-    cases below with
-    | starter _ h' target _ eq _ found next _ _ =>
-      have same : (R.source src).fn? f.point.fn = some h' := by rw [← eq]; exact found
-      obtain rfl := Option.some.inj (fn_.symm.trans same)
-      exact ⟨target, next⟩
-    | member s before after pos made eq split _ =>
-      obtain ⟨k, _, _, _, found, held⟩ := made f.point.pos (by
-        rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-      have same : (R.source src).fn? f.point.fn = some k := by rw [← eq]; exact found
-      obtain rfl := Option.some.inj (fn_.symm.trans same)
-      obtain ⟨_, stmt⟩ := SiteEdges.member_statement held rfl
-      obtain ⟨_, _, _, _, next⟩ := SiteTargets.leads_next split stmt.leads
-      exact ⟨_, next⟩
+    cases after with
+    | nil =>
+      obtain ⟨h', lookup, _, ok⟩ := formed site hs
+      obtain rfl := Option.some.inj (lookup.symm.trans found)
+      simp only [placed.1.2] at ok
+      have last : site.positions.getLast? = some f.point.pos := by simp [split]
+      have end_ := ok.2.2.2
+      rw [last, Option.bind_some] at end_
+      exact Option.isSome_iff_exists.mp end_
+    | cons next tail =>
+      obtain ⟨target, link, _⟩ := Option.map_eq_some_iff.mp
+        (run_leads formed hs placed.1.2 split found)
+      exact ⟨target, link⟩
   obtain ⟨target, next⟩ := follows
-  obtain ⟨c, rest, kids, calls⟩ := statement.call
-  obtain ⟨⟨k, args⟩, call⟩ := Option.isSome_iff_exists.mp calls
-  have keep := kept (beq_iff_eq.mp (Bool.and_eq_true_iff.mp member).2) c rest k args kids call
   have point : SPt.of f.point = { fn := h.name, pos := f.point.pos, tag := "call 0" } := by
     unfold SPt.of
     simp only [member, ite_true, named]
   rw [point] at state into
   rw [named] at keep
-  obtain ⟨e, he, made, i, given⟩ := SiteResume.call_point reads hf statement.at_ statement.kind
-    statement.whole kids call keep next state
+  obtain ⟨e, he, made, i, given⟩ := SiteResume.call_point reads hf at_ kind.1
+    kind.2 kids call keep next state
   have route := (call_route accepts reads hf he given).1
   unfold SymEdge.callPoint at route
   rw [made.src, made.k, SiteResume.call_zero] at route
@@ -110,8 +121,6 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
 return, independently of the parameters whose validity is needed. -/
 structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) : Prop where
-  stack : ∃ act g, MemberStacks.Below (R.code src) act f.point g ∧
-    MemberStacks.MemberFrame (R.code src) act f
   finish : ∀ u prior, u :: prior <:+ m :: xs →
     ∀ made earlier g strand store events ctl params atEnd,
     CallRow R src prior s f.readAct made earlier g strand store events ctl →
@@ -334,6 +343,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     (validity : ReadsTrace (R.setting src) (R.history src))
+    (readyNow : Ready m s f ∨ Reader.WaitsAtGuard m s f)
     (returns : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
       MemberReturns R src m xs s f)
     {x : String}
@@ -343,12 +353,21 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     have returned : R.Traced src s f.readAct ms (SPt.of f.point) c out :=
       .returned ms q _ b c before out a1 args a2 walk.traced ret ended
     obtain ⟨_, _, state, _⟩ := know.covered _ _ _ (traced_run returned)
-    obtain ⟨_, _, below, frame⟩ := (returns member).stack
+    obtain ⟨st, mem, fs, frames⟩ : ∃ st ∈ m.strands, ∃ fs, st.frames = f :: fs := by
+      rcases readyNow with ⟨_, st, found, _, _, _, fs, eq⟩ | ⟨st, fs, _, _, _, _, found, _, _, eq⟩
+      all_goals exact ⟨st, List.mem_of_find?_eq_some found, fs, eq⟩
+    have reach := newest_reached ex
+    have policy := MemberStacks.result_kept (b := R.started src start received)
+      accepts.contexts formed texts once reach none_ mem frames
+    have settle := siteCode_rowsSettle (c := R.started src start received)
+      accepts.contexts formed (sitesFollow_of_formed formed) texts once
+    have good : (R.code src).Good f.point := (SourceStops.settled settle reach st mem).1 f
+      (by rw [frames]; exact List.mem_cons_self)
     have same : c = a2 ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
         .continuation q pre info [] := by
       cases ret with
       | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
-        have empty := member_empty accepts know.reads below frame member state into
+        have empty := member_empty accepts know.reads formed good policy member state into
         subst post
         cases taken
         exact ⟨rfl, _, _, into⟩
