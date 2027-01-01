@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # Project the history of a member from its actual birth step -/
 
@@ -12,6 +13,100 @@ namespace Kernel.Lineage
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {last m u : Machine P}
   {x y : StrandId} {k : MemberKey} {st : Strand P}
+
+section Reservations
+
+variable {n : Machine P} {src : StepSource}
+
+/-- Track saved frame metadata against each state of the actual history,
+including the interval before a deciding return. -/
+structure Tracked (c : C) (env : Env) (last m : Machine P) : Prop where
+  state : State c env last m
+  ids : (m.strands.map (·.id)).Nodup
+  saved : ∀ t ∈ m.strands, ∀ a, t.attempt = some a → Saved m a
+
+theorem Tracked.initial (c : C) (env : Env) (last : Machine P) :
+    Tracked c env last (Machine.start c) := by
+  refine ⟨Lineage.initial c env last, by simp [Machine.start, Machine.startAt], ?_⟩
+  intro t mem a active
+  obtain rfl := List.mem_singleton.mp mem
+  cases active
+
+theorem Tracked.adjacent (h : Tracked c env last m)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) :
+    (n.strands.map (·.id)).Nodup ∧
+    ∀ t ∈ n.strands, ∀ a, t.attempt = some a → Saved m a := by
+  have kept : (n.strands.map (·.id)).Nodup ∧ OwnStep.AttemptsFrom m n := by
+    cases src with
+    | strand s =>
+      have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+      have result := (OwnStep.keptWalk c env s).step (.initial s inv h.ids) step
+      exact ⟨result.ids, result.attempts⟩
+    | host _ | terminate =>
+      obtain ⟨ids, prior⟩ := OwnStep.host_records (fun _ e => by cases e) step
+      exact ⟨by rw [ids]; exact h.ids, prior⟩
+  refine ⟨kept.1, ?_⟩
+  intro t mem a active
+  obtain ⟨p, old, _, prior⟩ := kept.2 t mem a active
+  rcases Saved.fromStep h.state (st := p) (OwnStep.find?_of_nodup h.ids old) prior active with
+    inherited | fresh
+  · exact h.saved p old a inherited
+  · exact fresh
+
+theorem Tracked.advance (h : Tracked c env last m)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (advance : Advance c env last m n src.concerns) : Tracked c env last n := by
+  obtain ⟨ids, prior⟩ := h.adjacent before step
+  refine ⟨advance.state, ids, ?_⟩
+  intro t mem a active
+  apply (prior t mem a active).retain
+  rintro x ⟨p, get⟩ _
+  obtain ⟨q, found, _⟩ := advance.strand x p get
+  exact ⟨q, found⟩
+
+theorem Tracked.interval (h : Tracked c env last m) (steps : Preserves c env last)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (after : Reaches c env n last) : Tracked c env last n := by
+  induction path with
+  | refl => exact h
+  | step a b d src step rest ih =>
+    have next := steps a b src before step (append rest after) h.state
+    exact ih (h.advance before step next) (append before (.step a b b src step (.refl b))) after
+
+theorem Tracked.decide (h : Tracked c env last m) (decision : Decides c env last m n st)
+    (outside : ∀ a, st.attempt = some a → ∀ e ∈ st.windows, a.child e.1.1 = false) :
+    State c env last n := by
+  obtain ⟨u, f, g, gs, results, eff, b, w, a, r, ret, q⟩ := decision
+  have saved := h.saved st (List.mem_of_find?_eq_some r.turn.get) a ret.active
+  refine r.guardState ret q (r.windowOwners b) saved ?_
+  have old := outside a ret.active
+  cases b with
+  | none => exact old
+  | some boundary =>
+    have pending : ∀ e ∈ st.windows.filter (·.1 != boundary.caller), a.child e.1.1 = false :=
+      fun e he => old e (List.mem_filter.mp he).1
+    cases gs with
+    | nil => exact pending
+    | cons parent tail =>
+      have kept : a.child parent.origin = false := by
+        have same := ret.origins
+        have mem : parent.origin ∈ a.frames.map Frame.origin := by
+          rw [← same]
+          simp
+        obtain ⟨p, hp, eq⟩ := List.mem_map.mp mem
+        rw [← eq]
+        exact saved.outside p hp
+      have ok : a.child parent.act.1 = false := by
+        rw [r.stack.tail.tail.head.origin, kept]
+      simp only [windowStrand, Control.returnsWindow, Lineage.running, ↓reduceIte]
+      split
+      · exact pending
+      · intro e he
+        rcases List.mem_cons.mp he with rfl | mem
+        · exact ok
+        · exact pending e (List.mem_filter.mp mem).1
+
+end Reservations
 
 section Installation
 

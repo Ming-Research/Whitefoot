@@ -648,6 +648,7 @@ theorem Turn.afterReturn (d : Turn c env last m n st)
 and its number will instead be recovered from the returning stack. -/
 structure Saved (m : Machine P) (a : GuardAttempt P) : Prop where
   head : ∃ f fs, a.frames = f :: fs ∧ a.origin = f.origin
+  outside : ∀ f ∈ a.frames, a.child f.origin = false
   origin : ∀ f ∈ a.frames, f.act.1 = f.origin
   dest : ∀ f ∈ a.frames, ∀ p ∈ f.dests, Local f.origin p
   children : ∀ f ∈ a.frames, ∀ y ∈ f.children, Child m f.origin y ∧ a.child y = false
@@ -659,21 +660,24 @@ theorem Saved.fromStep (state : State c env last m) (get : m.strand? st.id = som
   · exact .inl old
   right
   have stack : Stack m st.id a.frames := frames ▸ (state.sound st get).stack
-  refine ⟨⟨g, gs, head, origin⟩, fun f hf => (stack.frame f hf).origin,
+  have outside : ∀ y, Reserved m y → a.child y = false := by
+    intro y used
+    cases hit : a.child y with
+    | false => rfl
+    | true =>
+      obtain ⟨i, bound, pre⟩ := (StepWalk.child_iff a y).mp hit
+      rw [base] at bound
+      exact False.elim (Nat.not_lt_of_ge bound (used a.origin i pre))
+  refine ⟨⟨g, gs, head, origin⟩, fun f hf => outside _ (stack.frame f hf).owner.used,
+    fun f hf => (stack.frame f hf).origin,
     fun f hf => (stack.frame f hf).dest, ?_⟩
   intro f hf y hy
   have kid := (stack.frame f hf).children y hy
-  refine ⟨kid, ?_⟩
-  cases hit : a.child y with
-  | false => rfl
-  | true =>
-    obtain ⟨i, bound, pre⟩ := (StepWalk.child_iff a y).mp hit
-    rw [base] at bound
-    exact False.elim (Nat.not_lt_of_ge bound (state.used kid.1 a.origin i pre))
+  exact ⟨kid, outside y (state.used kid.1)⟩
 
 theorem Saved.retain (saved : Saved m a)
     (kept : ∀ y, Present m y → a.child y = false → Present n y) : Saved n a := by
-  refine ⟨saved.head, saved.origin, saved.dest, ?_⟩
+  refine ⟨saved.head, saved.outside, saved.origin, saved.dest, ?_⟩
   intro f hf y hy
   obtain ⟨kid, outside⟩ := saved.children f hf y hy
   exact ⟨⟨kept y kid.1 outside, kid.2⟩, outside⟩
@@ -723,7 +727,18 @@ theorem Sound.retryCaller {ws : List (ActId × List WindowExtent)}
   refine ⟨FrameStep.reserved_retire (growth.reserved ok.used) kept,
     fun e he => (growth.owner (owners e he)).retire (outside e he), ok.result, ok.redirects,
     ok.within, ?_, stack, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals simp [Lineage.retryCaller, resumeWith, running, Queue, frames, live, ctx]
+  · exact fun _ => rfl
+  · simp [Lineage.retryCaller, resumeWith, frames]
+  · intro done
+    exact False.elim (Bool.false_ne_true (live.symm.trans done))
+  · simp [Queue, Lineage.retryCaller, resumeWith, Lineage.running]
+  · intro _ _ _ _ _ mode
+    cases mode
+  · intro _ _ _ _ mode
+    cases mode
+    exact ⟨ctx, Nat.zero_le _⟩
+  · intro _ _ _ mode
+    cases mode
 
 theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
     {states : Option (List (Option Held))} {turn : Option Nat}
