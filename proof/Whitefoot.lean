@@ -2250,6 +2250,7 @@ public import Whitefoot.SafetyProof.HostOperands
 public import Whitefoot.SafetyProof.HostPosts
 public import Whitefoot.SafetyProof.HostSourceRow
 public import Whitefoot.SafetyProof.HostReplay
+public import Whitefoot.SafetyProof.HostCode
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.SafetyProof.LaunchBindings
 public import Whitefoot.SafetyProof.LaunchPositions
