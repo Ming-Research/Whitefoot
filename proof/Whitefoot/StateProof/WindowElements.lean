@@ -160,9 +160,8 @@ theorem read_at (laws : StateLaws σ) (wf : st.WellFormed = true) {x ver : Strin
     obtain ⟨member, name⟩ := node_of_node? hn
     change nm = x at name
     subst name
-    have own := tyOf_of_mem (wf_parts wf).1 member
-    rw [type] at own
-    cases own
+    have own : tx = ty := Option.some.inj ((tyOf_of_mem (wf_parts wf).1 member).symm.trans type)
+    rw [own] at member
     have kinds : st.nodeKinds = true := by
       have wf' := wf
       unfold State.WellFormed at wf'
@@ -217,9 +216,8 @@ theorem below_write (laws : StateLaws σ) (wf : st.WellFormed = true) {ver old :
       obtain ⟨member, name⟩ := node_of_node? hn
       change nm = ver at name
       subst name
-      have own := tyOf_of_mem (wf_parts wf).1 member
-      rw [type] at own
-      cases own
+      have own : t = T := Option.some.inj ((tyOf_of_mem (wf_parts wf).1 member).symm.trans type)
+      rw [own] at member same
       obtain ⟨m, hm, named, typed⟩ := node_of_type laws same
       have content := cond_content wf v member
       rw [ite_eq_left (show (v.holds [] && choiceHolds (evalAll σ v st) none) = true from rfl)] at content
@@ -234,9 +232,8 @@ theorem below_write (laws : StateLaws σ) (wf : st.WellFormed = true) {ver old :
       obtain ⟨member, name⟩ := node_of_node? hn
       change nm = ver at name
       subst name
-      have own := tyOf_of_mem (wf_parts wf).1 member
-      rw [type] at own
-      cases own
+      have own : t = T := Option.some.inj ((tyOf_of_mem (wf_parts wf).1 member).symm.trans type)
+      rw [own] at member same'
       have write : WriteNode st nm prior place (.value x) T := ⟨member, node_of_type laws same'⟩
       have before := (write.types (wf_parts wf).1).2
       split at found
@@ -495,7 +492,7 @@ theorem entry_depth {d : BackExit} {e : Nat × Bool} {entry exit : List Owned} {
   rcases step with ⟨x, y, put, value, eq⟩ | ⟨put, y, value, eq⟩
   · cases front : d.front with
     | false =>
-      simp only [front, Bool.false_eq_true, if_false] at eq
+      simp only [front, Bool.false_eq_true, ite_false] at eq
       have len : exit.length = entry.length + 1 := by rw [eq]; simp
       rw [front, put] at found
       cases depth with
@@ -511,7 +508,7 @@ theorem entry_depth {d : BackExit} {e : Nat × Bool} {entry exit : List Owned} {
         have at_ : exit.length - 1 - (k + 1) = entry.length - 1 - k := by omega
         rw [at_, eq, List.getElem?_append_left (by omega)]
     | true =>
-      simp only [front, if_true] at eq
+      simp only [front, ite_true] at eq
       have len : exit.length = entry.length + 1 := by rw [eq]; simp
       rw [front, put] at found
       dsimp only at found
@@ -533,7 +530,7 @@ theorem entry_depth {d : BackExit} {e : Nat × Bool} {entry exit : List Owned} {
         · cases found
   · cases front : d.front with
     | false =>
-      simp only [front, Bool.false_eq_true, if_false] at eq
+      simp only [front, Bool.false_eq_true, ite_false] at eq
       have len : entry.length = exit.length + 1 := by rw [eq]; simp
       rw [front, put] at found
       cases found
@@ -541,7 +538,7 @@ theorem entry_depth {d : BackExit} {e : Nat × Bool} {entry exit : List Owned} {
       have at_ : entry.length - 1 - (depth + 1) = exit.length - 1 - depth := by omega
       rw [at_, eq, List.getElem?_append_left (by omega)]
     | true =>
-      simp only [front, if_true] at eq
+      simp only [front, ite_true] at eq
       have len : entry.length = exit.length + 1 := by rw [eq]; simp
       rw [front, put] at found
       cases found
@@ -655,7 +652,7 @@ theorem Kernel.FactsHold.back_source {σ : Kernel.StateSetting} {st : Kernel.Sta
   rcases step with ⟨_, _, put, _⟩ | ⟨_, y, output, eq⟩
   · rw [unplaced] at put
     cases put
-  · simp only [back, Bool.false_eq_true, if_false] at eq
+  · simp only [back, Bool.false_eq_true, ite_false] at eq
     have size : (elems ty a).length = (elems ty b).length + 1 := by rw [eq]; simp
     obtain ⟨⟨ver, path⟩, reads, inner⟩ := Option.bind_eq_some_iff.mp next
     obtain ⟨w, value, element⟩ := Kernel.StateProof.WindowElements.back_element facts laws wf places takes _

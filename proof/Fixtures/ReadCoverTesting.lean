@@ -54,6 +54,7 @@ def segmentFormed (row : RowEntry) (row9 : EffRow) (seen : List PathAccess) : Vi
         nd [retStatus 0] []] },
       { params := [("s", "Segments<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
         locals := [("a", "Range<u64>", .ref)], row := [row], syms := [(.at 100, "i"), (.at 101, "j")],
+        offsetPlaces := [(.at 100, some (B "i")), (.at 101, some (B "j"))],
         nodes := [
           nd [.formRef "a" (via "s" [.segment "Segments<u64>" (.at 100)])] [1],
           nd [.scopeExit [["a", "i", "j"]]] [2],
@@ -204,7 +205,7 @@ def segmentPassed (seen : List PathAccess) : ViewsFixture.Both :=
       [{ params := [("a", "Range<u64>", .ref)], nodes := [nd [.scopeExit [["a"]]] [1], nd [retUnit] []] }] }
     prog := x.prog.take 1 ++ [
       fn 1 (bnd [refP "s" "Segments<u64>", valP "i" "u64", valP "j" "u64"] [ent .reads "s" [.index "i", .measure "len"]])
-        [(callTo 2 [.ref [par "s" [.index "i"]]], [1], seen), step 2, done],
+        [(.call { callee := fnName 2, args := [.ref [par "s" [.index "i"]]], borrowOffsets := [(0, own "i")] } 0, [1], seen), step 2, done],
       fn 2 (bnd [refP "a" "Range<u64>"] []) [step 1, done]]
     nodes := x.nodes ++ [[0, 1]] }
 

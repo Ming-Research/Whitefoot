@@ -146,7 +146,9 @@ private def atEnds (what : String) (ring : Bool) (cap : Nat) (rows body : List S
   let make := if ring then "ring_new" else "slots_new"
   { what, env := ends 0 code, picks := (make, [u8], [.lit cap]) :: rows.map ((·, [shape, u8], []))
     text := text [] ([s!"  let w = {make}::<u8, {cap}>();"] ++ body ++ [exits result])
-    tys := owned ["w"] shape ++ owned ["x", "y"] u8 }
+    tys := owned ["w"] shape ++ owned ["x", "y"] u8
+    -- A ring's offset reaches its slot through the head [TYPE-12].
+    typed := fun prm => if ring then { prm with subscript := fun _ _ => some (Kernel.siteSubscript "Ring") } else prm }
 
 private def frontOf (v : String) : String := s!"  place_front(window: &w, value: {v});"
 private def taking (x : String) (row : String := "take_back") : String := s!"  let {x} = {row}(window: &w);"

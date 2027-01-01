@@ -470,12 +470,12 @@ theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
         unfold BackExit.writesOk at writes
         cases front : d.front with
         | true =>
-          rw [front, if_pos rfl] at writes
+          rw [front, ite_eq_left rfl] at writes
           obtain ⟨c, member, kept⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp writes).2
           obtain ⟨unrouted, body⟩ := Bool.and_eq_true_iff.mp kept
           exact .inr ⟨c, member, Option.isNone_iff_eq_none.mp unrouted, JoinStages.stated_same_eq _ _ body⟩
         | false =>
-          rw [front, if_neg Bool.false_ne_true, h] at writes
+          rw [front, ite_eq_right Bool.false_ne_true, h] at writes
           refine .inl ⟨rfl, fun q hq => ⟨beq_iff_eq.mp (List.all_eq_true.mp whole q hq), ?_⟩⟩
           have region := List.all_eq_true.mp (Bool.and_eq_true_iff.mp writes).2 q.2
             (List.mem_map.mpr ⟨q, hq, rfl⟩)

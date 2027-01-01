@@ -1049,7 +1049,8 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
   let .path ⟨.refParam "m", [.keys selected]⟩ ← node.resolve path | none
   let callee ← boundaryOf data.functions site.callee
   let self ← b.boundary? r.caller
-  let empty := { site with selectors := [] }
+  -- Evaluating the subscript reads the key set, so the call lists that read with its offsets too.
+  let empty := { site with selectors := [], borrowOffsets := [] }
   let keys : CodePath := ⟨.refParam "keys", []⟩
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
@@ -1141,7 +1142,7 @@ private def listedOffsets (borrow part : String) (phase : Nat) :
   let site ← ((← data.readings.lookup "main").view.node j).callSite?
   let I := chapterInput b o data.points.code.base.params
   let st ← (data.points.inputs b o I r part self fn).flow.atOccurrence j prior
-  letI : DecidableEq Ty := Ty.decEq
+  let _ : DecidableEq Ty := Ty.decEq
   let c : Ctx Ty := { tc := I.cells, pr := fun _ _ => false, body := part.body, node := j }
   let (_, args, _) ← (← (← part.body.nodes[j]?).evs[prior]?).madeCall c
   let agree := fun reads => (data.nodeStates "main" j).sameOffsets c st args { site with borrowOffsets := reads }
