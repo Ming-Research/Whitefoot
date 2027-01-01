@@ -58,10 +58,11 @@ jobs:
           run('one-variant-unknown', two(ONE, 'Marked', [], whole), 1)
           run('full-bytes', two(BYTES, 'Bytes', ['p.a >= 255_u8', 'r.a >= 255_u8', 'p.b == r.b'], whole))
           run('full-bytes-one-not', two(BYTES, 'Bytes', ['r.a >= 255_u8', 'p.b == r.b'], whole), 1)
-          def beside(pres, posts, body):
-              return fn('same(p: Marked, r: Marked, a: Array<u64, 2>) -> made: u64 pure',
-                        ['requires 1_u64 <= a.len'] + pres + posts, body + ['return 0_u64;'], ONE)
-          first = ['invariant first: a[0_u64] <= 3_u64;']
+          def beside(pres, posts, body, decls=ONE, ty='Marked'):
+              return fn(f'same(p: {ty}, r: {ty}, a: Array<u64, 2>) -> made: u64 pure',
+                        ['requires 1_u64 <= a.len'] + pres + posts, body + ['return 0_u64;'], decls)
+          first = ['invariant first: band(band(p.x >= 0_u64, r.x >= 0_u64), a[0_u64] <= 3_u64);']
+          alone = ['invariant first: a[0_u64] <= 3_u64;']
           known = ['requires p.x == r.x']
           guarded = ['requires forall low(k in 0_u64..a.len) when p == r: a[k] <= 3_u64']
           joined = ['requires forall low(k in 0_u64..a.len): bor(p != r, a[k] <= 3_u64)']
@@ -72,6 +73,9 @@ jobs:
           run('conclusion-unknown', beside(joined, [], first), 1)
           run('guard-never', beside(known, never, []))
           run('guard-may-hold', beside([], never, []), 1)
+          run('guard-not-read', beside(known + guarded, [], alone))
+          run('guard-not-read-unknown', beside(guarded, [], alone), 1)
+          run('guard-not-read-integers', beside(['requires p.left == r.left', 'requires p.right == r.right'] + guarded, [], alone, PAIR, 'Pair'))
           WIDE = 'struct Wide {\n' + ''.join(f'  g{i}: u64;\n' for i in range(40)) + '}\n\n'
           def over(pres, posts, body):
               return fn('same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure',
