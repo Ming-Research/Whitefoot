@@ -61,6 +61,119 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
   return .call site (destinations ps pt stmt site)
 
+/-- Data common to the statements of one source function. -/
+structure FunctionReader where
+  ps : Points
+  b : Built
+  o : Outer
+  input : ChapterInput
+  prog : Prog Ty RelClause
+  f : SourceFn
+  r : RecordBody
+  part : ReadBodies.ReadBody Ty
+  points : PointInputs
+
+structure NodeReading where
+  nodes : List (NodeView Ty)
+  effects : List (Nat × List PathAccess) := []
+  aliases : List (Nat × List (String × String)) := []
+  answers : List (Nat × OverlapAt Ty) := []
+  sites : List (Nat × Modules.Site) := []
+
+structure StatementReader where
+  reader : FunctionReader
+  pos : SPos
+  i : Nat
+  stmt : Modules.StmtW
+  tree : Tree
+  delayed : Bool
+
+structure CallCursor where
+  out : NodeReading
+  remaining : List Modules.CallW
+  pending : Bool
+  began : Bool := false
+  last : Option Nat := none
+
+/-- A statement's subnodes in execution order, retaining the phase even
+when two return items call the same function. -/
+def FunctionReader.subnodes (d : FunctionReader) (pos : SPos) : Option (List (Nat × Nat)) := do
+  let phases := d.part.points.filterMap fun ((p, ph), _) => if p == pos then some ph else none
+  let groups ← phases.mapM fun ph => do
+    let (_, js) ← d.ps.bodies.nodesOf { fn := d.f.name, pos, phase := ph }
+    return js.map (ph, ·)
+  return groups.flatten
+
+def StatementReader.point (s : StatementReader) (phase : Nat) : SourcePt :=
+  { fn := s.reader.f.name, pos := s.pos, phase }
+
+def StatementReader.prior (s : StatementReader) (j : Nat) : Option (Option Nat) := do
+  let node ← s.reader.part.body.nodes[j]?
+  return node.evs.findIdx? fun
+    | .call .. | .update .. | .start .. => true
+    | _ => false
+
+def StatementReader.useAt (s : StatementReader) (j prior : Nat) : Option CallUse :=
+  let d := s.reader
+  let facts := d.points.facts j
+  d.r.atUse d.input d.points.flow s.pos s.i j prior facts.positions facts.captures (d.points.raw j)
+
+/-- Contributions of the first subnode and of a delayed assignment.
+An in-place call takes its destination at transfer. -/
+def StatementReader.accesses (s : StatementReader) (cur : CallCursor) (phase j : Nat)
+    (use : CallUse) : Option (List (Nat × List PathAccess)) := do
+  let mut effects := cur.out.effects
+  if phase == 0 && !cur.began then
+    let a ← s.reader.r.contributions use.places s.i s.stmt (!s.delayed) true
+    effects := (j, a) :: effects
+  if phase == 1 && cur.pending then
+    let a ← s.reader.r.contributions use.places s.i s.stmt true false
+    effects := (j, a) :: effects
+  return effects
+
+/-- Only an event-bearing subnode consumes a written boundary call. -/
+def StatementReader.visit (s : StatementReader) (cur : CallCursor) (atNode : Nat × Nat) :
+    Option CallCursor := do
+  let (phase, j) := atNode
+  let prior ← s.prior j
+  let use ← s.useAt j (prior.getD 0)
+  let effects ← s.accesses cur phase j use
+  let aliases := if use.env.aliases.isEmpty then cur.out.aliases else (j, use.env.aliases) :: cur.out.aliases
+  let out := { cur.out with effects, aliases, answers := (j, use.node) :: cur.out.answers }
+  let next := { cur with out, last := some j, began := cur.began || phase == 0,
+                 pending := cur.pending && phase != 1 }
+  match prior with
+  | none => return { next with out := { out with sites := (j, s.stmt.site) :: out.sites } }
+  | some _ =>
+    let c :: rest := cur.remaining | none
+    let d := s.reader
+    let kind ← d.r.callNode d.ps d.o d.prog d.input d.points.flow (s.point phase) s.i s.stmt s.tree c use
+    return { next with remaining := rest,
+             out := { out with nodes := out.nodes.set j kind, sites := (j, c.site) :: out.sites } }
+
+def NodeReading.finish (out : NodeReading) (j : Nat) (finish : NodeView Ty) : Option NodeReading :=
+  match finish, out.nodes[j]? with
+  | .other, _ | .ret _, some (.tail ..) => some out
+  | _, some .other => some { out with nodes := out.nodes.set j finish }
+  | _, _ => none
+
+def FunctionReader.statement (d : FunctionReader) (out : NodeReading) (pos : SPos) : Option NodeReading := do
+  let (i, stmt) ← d.r.statement pos
+  let tree ← stmtAt d.f.body pos
+  let calls ← d.r.boundaryCalls i stmt
+  let delayed := match stmt.kind with
+    | .assign .. => !calls.isEmpty &&
+        (updateOf d.ps.code.base.params d.b.source tree.stmt).isNone &&
+        (targetUpdateOf? d.ps.code.base.params d.b.source d.f.name tree.stmt).isNone
+    | _ => false
+  let s : StatementReader := ⟨d, pos, i, stmt, tree, delayed⟩
+  let js ← d.subnodes pos
+  let cur ← js.foldlM s.visit { out, remaining := calls, pending := delayed }
+  guard (cur.remaining.isEmpty && !cur.pending)
+  let j ← cur.last
+  let finish ← d.r.finishNode pos tree i stmt
+  cur.out.finish j finish
+
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from
 the ownership pass. A missing occurrence cannot erase a recorded call. -/
@@ -74,66 +187,12 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
   let points := inputs r part self fn
   let flow := points.flow
   guard flow.analysis.converged
-  let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
-  let mut effects : List (Nat × List PathAccess) := []
-  let mut aliases : List (Nat × List (String × String)) := []
-  let mut answers : List (Nat × OverlapAt Ty) := []
-  let mut sites : List (Nat × Modules.Site) := []
-  for pos in (part.points.map fun p => p.1.1).eraseDups do
-    let (i, stmt) ← r.statement pos
-    let tree ← stmtAt f.body pos
-    let calls ← r.boundaryCalls i stmt
-    -- An ordinary assignment locates its destination on resumption.
-    -- An in-place call already takes the destination at the transfer.
-    let delayed := match stmt.kind with
-      | .assign .. => !calls.isEmpty &&
-          (updateOf ps.code.base.params b.source tree.stmt).isNone &&
-          (targetUpdateOf? ps.code.base.params b.source f.name tree.stmt).isNone
-      | _ => false
-    let mut pending := delayed
-    let mut remaining := calls
-    let mut first : Option Nat := none
-    let mut last : Option Nat := none
-    for ((p, phase), _) in part.points do
-      if p != pos then continue
-      let pt : SourcePt := { fn := f.name, pos, phase }
-      let (_, js) ← ps.bodies.nodesOf pt
-      for j in js do
-        let node ← part.body.nodes[j]?
-        let prior := node.evs.findIdx? fun
-          | .call .. | .update .. | .start .. => true
-          | _ => false
-        let facts := points.facts j
-        let some use := r.atUse I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) | none
-        if !use.env.aliases.isEmpty then aliases := (j, use.env.aliases) :: aliases
-        answers := (j, use.node) :: answers
-        if phase == 0 && first.isNone then
-          first := some j
-          let accesses ← r.contributions use.places i stmt (!delayed) true
-          effects := (j, accesses) :: effects
-        if phase == 1 && pending then
-          pending := false
-          let accesses ← r.contributions use.places i stmt true false
-          effects := (j, accesses) :: effects
-        last := some j
-        if prior.isSome then
-          let c :: rest := remaining | none
-          remaining := rest
-          let kind ← r.callNode ps o prog I flow pt i stmt tree c use
-          nodes := nodes.set j kind
-          sites := (j, c.site) :: sites
-        else
-          sites := (j, stmt.site) :: sites
-    guard (remaining.isEmpty && !pending)
-    let j ← last
-    let finish ← r.finishNode pos tree i stmt
-    match finish, nodes[j]? with
-    | .other, _ | .ret _, some (.tail ..) => pure ()
-    | _, some .other => nodes := nodes.set j finish
-    | _, _ => none
-  let states ← (List.range nodes.length).mapM fun j => answers.lookup j
-  let (view, written) ← ps.control r nodes fun j => (effects.lookup j).getD []
-  return ⟨{ view with aliases }, states, sites ++ written, flow.analysis⟩
+  let reader : FunctionReader := ⟨ps, b, o, I, prog, f, r, part, points⟩
+  let positions := (part.points.map fun p => p.1.1).eraseDups
+  let out ← positions.foldlM reader.statement { nodes := List.replicate part.body.nodes.length .other }
+  let states ← (List.range out.nodes.length).mapM fun j => out.answers.lookup j
+  let (view, written) ← ps.control r out.nodes fun j => (out.effects.lookup j).getD []
+  return ⟨{ view with aliases := out.aliases }, states, out.sites ++ written, flow.analysis⟩
 
 /-- Number source bodies once. Supplied functions have boundaries and
 no source nodes. The preliminary program is used for signatures only. -/
