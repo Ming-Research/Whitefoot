@@ -98,10 +98,12 @@ abbrev M := Machine SourcePt
 abbrev F := Frame SourcePt
 abbrev start : M := Machine.start secondCaseCode
 
-/-- The result of the row that returned at `prev`, before its caller resumes. -/
-def returned (prev : M) (id : StrandId) : Option Owned := do
+/-- What the activation another one called returned at `prev`, before the
+caller `act` resumes. -/
+def returned (prev : M) (id : StrandId) (act : ActId) : Option Owned := do
   let strand ← prev.strand? id
   let f ← strand.frames.head?
+  if f.readAct = act then none else
   let .ok _ _ (.ret [v]) := execRow strand.reach (Code.rowAt secondCaseCode f.point f.act) prev.store [] | none
   return v
 
@@ -119,7 +121,7 @@ def trailOf (prev m : M) (records : ArrivalState SourcePt) (old : List Trail) (i
     Option Trail :=
   match trailFor old f with
   | none => newTrail m (arrivalAt m records id f) f.readAct (bodyOf f.point.fn) f.point
-  | some t => moveTrail m (arrivalAt m records id f) (returned prev id) f.point t
+  | some t => moveTrail m (arrivalAt m records id f) (returned prev id f.readAct) f.point t
 
 def moveTrails (prev m : M) (records : ArrivalState SourcePt) :
     List (StrandId × F) → List Trail → Option (List Trail)
@@ -134,11 +136,9 @@ def iterates (old : List Trail) (x : StrandId × F) : Bool :=
   (trailFor old x.2).any fun t => t.stand.visit.any fun v =>
     (route t.stand.point 8 (SPt.of x.2.point)).any fun q => decide (q = v.1)
 
-/-- Whether the frame's activation goes on after another, which it called,
-returned. -/
+/-- Whether the frame's activation goes on after one it called returned. -/
 def resumes (prev : M) (old : List Trail) (x : StrandId × F) : Bool :=
-  (trailFor old x.2).isSome && ((returned prev x.1).isSome &&
-    ((prev.strand? x.1).bind (·.frames.head?)).any fun f => decide (f.readAct ≠ x.2.readAct))
+  (trailFor old x.2).isSome && (returned prev x.1 x.2.readAct).isSome
 
 /-- The frame's trail stands at the arrival the records give it. -/
 def standsAt (m : M) (records : ArrivalState SourcePt) (trails : List Trail) (x : StrandId × F) : Bool :=
@@ -466,7 +466,7 @@ def edgeInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (z 
         let inp := st.applyAll input.2
         s!" no={hd.invariants.isEmpty} plain={hd.summaries.isEmpty} binder={binderB hd enter x.1 true} unwritten={unwrittenB enter hd prev x.1} next={nextB enter hd prev x.1} own={hd.counted.all fun k => (inp.formal? k.next).isNone} ends={endpointsB (nextBatchState inp hd) hd x.1} cuts={headerCutsB body.row enter inp hd x.1 x.2} pinned={headerPinned t enter hd x.1 x.2}"
     | _, _, _, _, _ => "missing"
-  | .continuation p before info after => s!"call from {sh p} result={(returned m ([])).isSome} before={before.map actName} after={after.map actName} ens={info.contract.ensures.length} carried={info.carriedPosts.length} own={(later.own info.result).isSome}" ++
+  | .continuation p before info after => s!"call from {sh p} before={before.map actName} after={after.map actName} ens={info.contract.ensures.length} carried={info.carriedPosts.length} own={(later.own info.result).isSome}" ++
     match at_ p, at_ q with
     | some st, some t =>
       actsInfo m later body act st before z ++
@@ -516,12 +516,12 @@ def info (k : Moment) (m : M) : String :=
         s!"\n  at {sh t.stand.point} last={sh (SPt.of t.wit.last)} path={path.map fun p => sh (SPt.of p)} arrive={(secondCaseSym.arrive t.wit.last f.point).length}" ++
         match path with
         | [] => " none"
-        | q :: _ => match LoweredWalk.edgeWitness a t.act (returned k.current id) t.wit q with
+        | q :: _ => match LoweredWalk.edgeWitness a t.act (returned k.current id f.readAct) t.wit q with
           | none => " no witness"
           | some w =>
             let rt := route t.stand.point 8 (SPt.of q)
             s!" route={rt.map sh}" ++
-              edgesInfo m (witnessValuation secondCaseSource a t.act q w) t.body t.act (returned k.current id) rt t.stand)
+              edgesInfo m (witnessValuation secondCaseSource a t.act q w) t.body t.act (returned k.current id f.readAct) rt t.stand)
 
 def trace : Nat → Moment → String
   | 0, _ => ""

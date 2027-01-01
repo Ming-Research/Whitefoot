@@ -63,6 +63,12 @@ def historyAt {P : Type} (m : Machine P) : StatementInstances.HistoryOf T := fun
   | .write _ _ .consumed _, some p => consumedAt p before
   | _, _ => ValidityDigest.ofTrace m.trace
 
+/-- The result of a call its row makes in place, which the edge's values hold. -/
+def inPlaceResult (later : SValuation) (info : CallInfo T) : Option Owned :=
+  match later.own info.result with
+  | some (.owned w) => some w
+  | _ => none
+
 /-- One edge, at the machine `m` it reaches, with what a call there returned. -/
 def edgeTo {P : Type} (later : SValuation) (body : Body String) (act : ActId) (m : Machine P) (result : Option Owned) (z : Stand T)
     (q : SPt) : Option (Stand T) :=
@@ -72,7 +78,7 @@ def edgeTo {P : Type} (later : SValuation) (body : Body String) (act : ActId) (m
     if z.visit.any fun x => decide (x.1 = q) then
       repeatTo (historyAt m) later secondCaseSym secondCaseDerives body act z q
     else enterTo (historyAt m) later secondCaseSym secondCaseDerives body act z q
-  | .continuation .. => result.bind fun w =>
+  | .continuation _ _ info _ => (result.orElse fun _ => inPlaceResult later info).bind fun w =>
     returnTo (historyAt m) later secondCaseSym secondCaseDerives body act z q m.store w
   | _ => none
 
