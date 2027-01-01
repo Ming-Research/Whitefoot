@@ -4,7 +4,7 @@ public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Source
-public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.DescribeProof.Returns.TransferSlots
 public import Whitefoot.OwnProofs.WordPlaces
 
 /-!
@@ -303,11 +303,6 @@ private theorem same_word {s now : Store} {q : Place} {k : Nat}
   generalize now.get? (q.below [k]) = b at h ⊢
   cases h <;> rfl
 
-/-- The position of a write is relative to this row, even when no
-step of this strand followed its input in the execution. -/
-def EarlierWrite (evs : List RowEvent) (i : Nat) (p : Place) : Prop :=
-  ∃ k < i, ∃ a : Access, (RowEvent.accesses evs)[k]? = some a ∧ a.writes = true ∧ a.place = p
-
 /-- At a first write on a path the ancestors retain their heads,
 even when a sibling has already changed. -/
 private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row : Row P}
@@ -353,10 +348,9 @@ private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row
 changed layout. A crossed slot must have its own earlier edit. -/
 structure PrefixLayout {T : Type} (tc : TypeCells T) (s now : Store) (evs : List RowEvent)
     (i : Nat) (q : Place) (step : StepR T) : Prop where
-  words : ∀ t, step.baseTy? = some t → ∀ len head cap, descriptor now q = some (len, head, cap) →
+  words : ∀ t, step.baseTy? = some t →
     ∀ n ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q n ≠ wordAt now q n → EarlierWrite evs i (q.below [n]) →
-      ∃ old, descriptor s q = some (old, head, cap) ∧ ∀ o, min len old ≤ o → o < max len old →
-        ∃ p, EarlierWrite evs i p ∧ p.covers (q.below (Layout.slotPath ((tc.subscript t).slot head cap o))) = true
+      CrossedSlots (tc.subscript t) evs i q s now
   segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
     ∃ u, s.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n
 
@@ -383,7 +377,7 @@ private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
       exact desc
     obtain ⟨n, bad⟩ := Classical.not_forall.mp same
     obtain ⟨member, diff⟩ := Classical.not_imp.mp bad
-    obtain ⟨old, before, crossed⟩ := layout.words t base len head cap desc n member diff (changed q above n diff)
+    obtain ⟨old, before, crossed⟩ := layout.words t base n member diff (changed q above n diff) len head cap desc
     refine ⟨old, before, fun o lo hi => ?_⟩
     obtain ⟨p, ⟨k, earlier, a, at_, writes, rfl⟩, over⟩ := crossed o lo hi
     cases hit : (q.below (Layout.slotPath (((r.states fn i).tc.subscript t).slot head cap o))).covers d with

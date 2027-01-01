@@ -30,11 +30,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 def Replaced (d : RowInput C P Ty) (p : Place) : Prop :=
   ∃ x : RowAccess d.toRowRun, x.access.kind ≠ .read ∧ x.access.place.covers p = true
 
-/-- A write of a row at a word of a storage is at its length. -/
-theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+/-- Retain the actual end take that accounts for a descriptor write. -/
+theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
-    (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) : i = Layout.len := by
+    (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) :
+    i = Layout.len ∧ ∃ pre op dest s prior, ∃ k : d.toRowRun.TakeAccesses pre op dest s prior,
+      p = k.window ∧ (RowEvent.accesses x.prior).length = k.start + 4 := by
   have untyped : ∀ {t : Ty},
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t → False := by
     intro t typed
@@ -58,7 +60,14 @@ theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acc
     · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
       have eq : p.below [i] = k.window.below [Layout.len] :=
         place.symm.trans ((congrArg Access.place access).trans k.shortenPlace)
-      exact (below_one_inj eq).2
+      exact ⟨(below_one_inj eq).2, pre, op, dest, s, prior, k, (below_one_inj eq).1, shorten⟩
+
+/-- A write of a row at a word of a storage is at its length. -/
+theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    {p : Place} {T : Ty} {i : Nat}
+    (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
+    (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) : i = Layout.len := by
+  exact (word_take d x nr storage word place).1
 
 /-- What a row has left of the word `i` of the storage at `p`, as far as it has
 replaced nothing at or above the storage. -/
