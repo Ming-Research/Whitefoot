@@ -1,4 +1,6 @@
 import Whitefoot.ViewsAgree
+import Whitefoot.Walk
+import Whitefoot.Unlaunched
 import Whitefoot.CallProof.MemberRecall
 import Whitefoot.MemberSelections
 import Whitefoot.EventReads
@@ -1037,6 +1039,69 @@ private def headerTapes (pos : SPos) (nested : Bool)
   let check := fun (n : Nat) => ([1, n, 2 + n, 2, 3], [false, true, true, false, false, true, true])
   unless found == [check 1, check 0, check 1, check 0] do
     throw (IO.userError s!"nested header walks: {found}")
+
+/-- Check the row even at an exhausted machine. A strand can be at a
+launch there without having performed the launch. -/
+private def noLaunchHere (code : SiteCode) (m : Machine SourcePt) : Bool :=
+  (m.members.all fun x => !x.2.taken) && m.strands.all fun st =>
+    match st.frames with
+    | [] => true
+    | f :: _ =>
+      match execRow st.reach (code.rowAt f.point f.act) m.store [] with
+      | .ok _ _ (.overlap ..) => false
+      | _ => true
+
+private def beforeLaunch (code : SiteCode) (env : Env) : Bool :=
+  walk code env (noLaunchHere code) (fun _ _ => ()) (fun _ _ => true) 100 () (Machine.start code)
+
+theorem beforeLaunch_sound {code : SiteCode} {env : Env} (ok : beforeLaunch code env = true) :
+    LaunchesNone code env ∧ ∀ m, Reaches code env (Machine.start code) m → NoneTaken m := by
+  unfold beforeLaunch at ok
+  constructor
+  · intro m s st f frame store events members cells next row
+    obtain ⟨reach, _, lookup, _, _, rest, frames⟩ := frame
+    have all := (Bool.and_eq_true_iff.mp (walk_reaches ok reach)).2
+    have found : m.strands.find? (·.id == s) = some st := lookup
+    have here := List.all_eq_true.mp all st (List.mem_of_find?_eq_some found)
+    change execRow st.reach (code.rowAt f.point f.act) m.store [] = _ at row
+    simp [frames, row] at here
+  · intro m reach x mem
+    have all := (Bool.and_eq_true_iff.mp (walk_reaches ok reach)).1
+    simpa using List.all_eq_true.mp all x mem
+
+#print axioms beforeLaunch_sound
+
+-- Replay from entry with the resource limit at the first counted header.
+-- The row comparisons inspect that machine without taking another step.
+private def stoppedHeader (range : String) (copies : Nat) : Except String Unit := do
+  let p ← sited (twoReferences range) twoSites
+  let first := fun (m : Machine SourcePt) => m.strands.find? fun st =>
+    runsHere m st && st.frames.head?.any fun f => f.point.pos == [4] && f.point.phase == 2
+  let some st := p.machines.findSome? first | throw "missing first header"
+  let env : Env := { exhaust := fun id n => id == st.id && n == st.steps }
+  let code := p.code.code
+  let ms := schedule code env (fun _ _ => 0) 100 (Machine.start code)
+  let some m := ms.getLast? | throw "empty execution"
+  let some last := first m | throw "the limit missed the header"
+  unless beforeLaunch code env && m.exhausted env && (nextMachines code env m).isEmpty do
+    throw "the exhausted prefix reaches a launch or has a successor"
+  match stepStrand code env m last.id with
+  | .stop .exhausted => pure ()
+  | _ => throw "wrong stop at the header"
+  let stopped := { p with machines := ms }
+  let comparisons := stopped.each fun R u strand =>
+    if u.exhausted env then (comparedRow { R with env } u strand).toList else []
+  let raw := copies == 0
+  unless comparisons == [⟨([4], 2), (raw, raw), (true, true, true)⟩] do
+    throw s!"unexpected comparisons at the resource limit: {comparisons}"
+  let tapes := stopped.each fun R u strand =>
+    if u.exhausted env then headerTapes [4] false { R with env } u strand else []
+  unless tapes == [([2, copies, 2 + copies, 2, 4], [false, true, true, false, false, true, true])] do
+    throw s!"wrong reads at the resource limit: {tapes}"
+
+#eval show IO Unit from do
+  for (range, copies) in [("0_u64 .. 4_u64", 2), ("2_u64 .. 2_u64", 0)] do
+    if let .error msg := stoppedHeader range copies then throw (IO.userError s!"{range}: {msg}")
 
 #print axioms rowsAttemptTheirStatement_iff
 #print axioms statementRealizes_plain
