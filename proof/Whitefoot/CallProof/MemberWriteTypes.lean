@@ -4,6 +4,7 @@ public import Whitefoot.CallProof.WriteInputs
 public import Whitefoot.CallProof.WriteEndpoints
 public import Whitefoot.CallProof.WriteLifetimes
 public import Whitefoot.CallProof.WriteWriters
+public import Whitefoot.ConcurrencyProof.WordCalls
 public import Whitefoot.SourceRowsProof
 
 /-! # External program writes of taken source members [PAR-1, PAR-4]
@@ -27,8 +28,8 @@ variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {external : Machine SourcePt → Root → Prop} {listed : Machine SourcePt → SitePlace → Place → Prop}
 
 /-- The caller chooses which facts of an endpoint (`H`) the local inputs
-may use. The theorem itself asks nothing about one-word cells beyond
-`WriteSources.words`. -/
+may use. `creations` gives the origin of each one-word cell a member
+accesses. That word calls are told is no input. -/
 theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : RedirectRows c env J view)
     (ends : AfterRaceFree c env H)
     (unordered : RowsNameTheirPlaces (P := SourcePt) c env.unordered)
@@ -36,6 +37,7 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
     (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
     (places : RowsNameTheirPlaces (P := SourcePt) c env)
     (counted : HandlesAreCounted (P := SourcePt) c env)
+    (creations : WordOrigins.WordInputs c env J view.views tc)
     (tails : FirstFramesMakeNoTail c env view.views)
     (launchFacts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
@@ -46,26 +48,36 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
     MemberWritesTyped c env view.views (physical c view.views (launchDenotes view)) tc typeOf outside rootTy := by
   have facts : AfterRaceFree c env (fun m => H m ∧ MemberRows c env J view m ∧ RowsStayLocalIn c env m ∧
       (∀ u, PassesThrough c env m u → HandlesCountedIn u) ∧
-      FirstFrameTailsIn c (viewsAt c view.views m) env m) :=
-    fun m n src reach free step => ⟨ends m n src reach free step, D.endpoint m n src reach free step,
-      places m n src reach free step, counted m n src reach free step, tails m n src reach free step⟩
+      FirstFrameTailsIn c (viewsAt c view.views m) env m ∧
+      ∃ decl, WordOrigins.History c env m tc decl ∧
+        WordOrigins.Regions c env J (viewsAt c view.views m) m tc decl) := by
+    intro m n src reach free step
+    obtain ⟨decl, _, _, _, _, _, history, regions, _⟩ :=
+      creations.historyAt reach free step (places m n src reach free step)
+        fun u _ _ on => counted m n src reach free step u ⟨on.before, .step _ _ _ _ on.step on.after⟩
+    exact ⟨ends m n src reach free step, D.endpoint m n src reach free step,
+      places m n src reach free step, counted m n src reach free step, tails m n src reach free step,
+      decl, history, regions⟩
   have compare : AccessComparison.Inputs c env :=
     ⟨siteCode_startArgsAreValues c.code, siteCode_guardsNameNoWord c.code, unordered⟩
   apply memberWrites_of_indexed compare live types facts
   intro ms p run here before last cut t i e a lt event kind write flag j st g xs cs pc y k L free under out
-  obtain ⟨chosen, end_, rows, counts, tail⟩ := here
+  obtain ⟨chosen, end_, rows, counts, tail, _, history, regions⟩ := here
+  have words : ∀ t n s x a, t < p → MadeAt ms t n s x a → WordOriginAt c env ms p t s a :=
+    fun _ _ _ _ _ lt made => WordOrigins.wordOriginAt run end_.1.1 end_.2.2 history regions lt made
   obtain ⟨data, sources⟩ := localFacts ms p run chosen before last cut
   have I : MemberInputs c env r J view ms p :=
     ⟨compare.values, rows, data.states, counts, D, grounds, spared, data.joint⟩
   have all := I.writeLayers data.row cut end_ tail
     (data.mixed.keeps cut end_ (run.launchFacts D.cells launchFacts) own7)
-    (I.copy_step data.row end_ data.reserved data.callCopies data.otherCopies) data.other data.calls data.returns sources.words
+    (I.copy_step data.row end_ data.reserved data.callCopies data.otherCopies) data.other data.calls data.returns
+    fun t n s x a lt made _ _ => words t n s x a lt made
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   have program := end_.program run counts L lt event kind under made flag
   obtain ⟨jt, below⟩ := L.before_access run lt event kind under
   have from_ := end_.actor run L jt lt below made
   have mutable := (external_kind_of_origin data.row lt made program from_ out
-    (sources.words t n e.strand x a lt made write program _ _ _ _ _ _ _ _ L jt free below)).resolve_left
+    (words t n e.strand x a lt made _ _ _ _ _ _ _ _ L jt free below)).resolve_left
       (fun immutable => Bool.noConfusion (write.symm.trans immutable.2))
   have far : OutsideWrite c env ms p j t n e.strand y x a := ⟨jt, lt, made, write, program, below, out, mutable⟩
   obtain ⟨ext, born⟩ := sources.roots _ _ _ _ _ _ _ _ L free _ _ _ _ _ far

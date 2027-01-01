@@ -301,7 +301,6 @@ theorem StatementReadings.source {J : Judges SitePlace} {t n : Nat} {s : StrandI
 /-- What the readers of declarations and of source statements supply on one
 execution.
 
-* `words`: the origin of a one-word cell a program write uses.
 * `roots`: the root is one the declaration reader calls external at the
   write, and the activation of a binding stood at the launch (#2448, and
   #2118 after a taken launch).
@@ -312,8 +311,6 @@ structure WriteSources (c : Started SiteCode) (env : Env) (view : LaunchReading 
     (typeOf : SitePlace → Option T) (rootTy : Machine SourcePt → Root → Option T)
     (declared : Machine SourcePt → Root → T → Prop) (external : Machine SourcePt → Root → Prop)
     (listed : Machine SourcePt → SitePlace → Place → Prop) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
-  words : ∀ t n s x a, t < p → MadeAt ms t n s x a → a.writes = true →
-    ¬ OwnRelease (ms t) s a → WordOriginAt c env ms p t s a
   roots : ∀ j st g xs cs pc y k, MemberLaunch c env ms p j st g xs cs pc y k → ¬ Race (ms j).trace →
     ∀ t n s x a, OutsideWrite c env ms p j t n s y x a →
       external (ms t) a.place.root ∧ ∀ act name, a.place.root = .binding act name → act ∈ (ms j).store.acts

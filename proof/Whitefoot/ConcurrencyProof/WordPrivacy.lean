@@ -503,14 +503,29 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
       rw [a]
       rfl
 
+/-- A member's strand is numbered below the frame that launched it. -/
+theorem member_nonempty (reach : Reaches c env (Machine.start c) m) (member : (y, k) ∈ m.members) : y ≠ [] := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
+    (fun m : Machine P => ∀ y k, (y, k) ∈ m.members → y ≠ []) (fun _ _ mem => absurd mem List.not_mem_nil)
+    ?_ reach y k member
+  intro m n src _ old step y k mem
+  rcases LaunchViews.stepAt_launches step with ⟨_, _, same⟩ | ⟨st, g, _, _, _, rfl, site, _⟩
+  · exact old y k (same ▸ mem)
+  have taken : stepBy c env m st.id = some n := step
+  rcases CallProof.members_after_launch site taken mem with was | ⟨i, _, id_, _⟩
+  · exact old y k was
+  · rw [id_]
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+
 theorem privateCreations {track : Machine P → CreationList T → Prop} {initial : CreationList T}
     (R : Registry c env last tc rootTy track initial) (made : HandlesNotMade c env last)
     (nodes : TypeNodes tc J node) (rows : WaitingRowsIn c V env last)
     (exports : MembersExport c env last tc track J V node) (path : PassesThrough c env last m) :
     PrivateCreations J V m := by
   intro y k member silent o word under
-  obtain ⟨ne, still, X⟩ := exports y k (MemberWords.membersAlong path.2 path.1 _ member) silent
-  obtain ⟨H, tracked, types, conf⟩ := X.confined R made nodes silent rows still ne path
+  obtain ⟨still, X⟩ := exports y k (MemberWords.membersAlong path.2 path.1 _ member) silent
+  obtain ⟨H, tracked, types, conf⟩ :=
+    X.confined R made nodes silent rows still (member_nonempty path.1 member) path
   obtain ⟨roots, states⟩ := R.roots m path H tracked types
   exact conf.private path.1 types roots states word under
 
@@ -521,7 +536,7 @@ theorem wordCalls {track : Machine P → CreationList T → Prop} {initial : Cre
     (R : Registry c env last tc rootTy track initial) (nodes : TypeNodes tc J node)
     (rows : WaitingRowsIn c V env last) (exports : MembersExport c env last tc track J V node)
     (path : PassesThrough c env last m) : wordCallsIn J V m = true :=
-  (calls_iff history regions path).mpr (privateCreations R history.made nodes rows exports path)
+  calls_of_private history regions path (privateCreations R history.made nodes rows exports path)
 
 /-- Word calls are told at each cut up to the end of one step from a
 machine with no race. The handles are counted at the machines before that
@@ -533,14 +548,8 @@ theorem WordInputs.atEdge {T Q : Type} {code : Started SiteCode} {env : Env} {J 
     (counted : ∀ u v s, StepOn code env n u v s → HandlesCountedIn u)
     (rows : WaitingRowsIn code (viewsAt code views n) env n) :
     ∀ u, PassesThrough code env n u → wordCallsIn J (viewsAt code views n) u = true := by
-  obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
-  intro u path
-  obtain ⟨R, regions, exports⟩ := facts m n src past free step
-  have history : History code env n tc rootTy :=
-    siteHistory places counted (I.handles m n src past free step)
-      R.first R.history fun a b s on H tracked types =>
-        (R.roots a ⟨on.before, .step _ _ _ _ on.step on.after⟩ H tracked types).1
-  exact wordCalls history regions R nodes rows exports path
+  obtain ⟨_, _, _, _, nodes, R, history, regions, exports⟩ := I.historyAt past free step places counted
+  exact fun u path => wordCalls history regions R nodes rows exports path
 
 /-- Word calls are told without the write typing and without the local
 facts of the member simulation. -/

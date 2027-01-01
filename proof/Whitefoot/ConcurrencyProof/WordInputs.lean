@@ -115,7 +115,7 @@ def MembersExport (c : C) [Code C P] (env : Env) (last : Machine P) (tc : TypeCe
     (track : Machine P → CreationList T → Prop) (J : Judges Q) (V : Views Q)
     (node : T → Nat → Prop) : Prop :=
   ∀ y k, (y, k) ∈ last.members → J.reachesWord ((V k.origin k.site).member k.index).calls = false →
-    y ≠ [] ∧ ((V k.origin k.site).member k.index).mayWait = false ∧
+    ((V k.origin k.site).member k.index).mayWait = false ∧
       Exports c env last y k tc track J ((V k.origin k.site).member k.index).calls node
 
 end Members

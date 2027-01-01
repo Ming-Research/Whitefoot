@@ -1,10 +1,8 @@
 module
 
 public import Whitefoot.ConcurrencyProof.WordInputs
-public import Whitefoot.ConcurrencyProof.SourceWaits
 public import Whitefoot.SourceCellHandles
-public import Whitefoot.CallProof.MemberHistory
-public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.CallProof.MemberLayer
 
 /-! # What remains after locating the operands of decision operations
 
@@ -21,7 +19,6 @@ open RootChanges
 
 variable {C P Q T : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {m last : Machine P} {tc : TypeCells T} {rootTy : Machine P → Root → Option T}
-  {views : P → SiteView Q}
 
 /-- Read the occupied paths at each turn from the creation history. -/
 theorem siteHistory {code : Started SiteCode} {last : Machine SourcePt}
@@ -39,6 +36,24 @@ theorem siteHistory {code : Started SiteCode} {last : Machine SourcePt}
   obtain ⟨H, tracked, types⟩ := history.before first on.before (.step _ _ _ _ on.step on.after)
   exact ⟨H, types, roots _ _ _ on H tracked types⟩
 
+/-- The local facts at the end of one step from a machine with no race. The
+handles are counted only at the machines before that end. -/
+theorem WordInputs.historyAt {T Q : Type} {code : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} {tc : TypeCells T} (I : WordInputs code env J views tc)
+    {m n : Machine SourcePt} {src : StepSource} (past : Reaches code env (Machine.start code) m)
+    (free : ¬ Race m.trace) (step : stepAt code env m src = some n) (places : RowsStayLocalIn code env n)
+    (counted : ∀ u v s, StepOn code env n u v s → HandlesCountedIn u) :
+    ∃ rootTy track initial node, TypeNodes tc J node ∧ Registry code env n tc rootTy track initial ∧
+      History code env n tc rootTy ∧ Regions code env J (viewsAt code views n) n tc rootTy ∧
+      MembersExport code env n tc track J (viewsAt code views n) node := by
+  obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
+  obtain ⟨R, regions, exports⟩ := facts m n src past free step
+  exact ⟨rootTy, track, initial, node, nodes, R,
+    siteHistory places counted (I.handles m n src past free step) R.first R.history
+      (fun a _ _ on H tracked types =>
+        (R.roots a ⟨on.before, .step _ _ _ _ on.step on.after⟩ H tracked types).1),
+    regions, exports⟩
+
 /-- Only the launch projection is needed for permission. -/
 theorem silentOfTaken {den : Denotes Q} {y : StrandId} {k : MemberKey}
     (start : Reaches c env (Machine.start c) last) (fits : LaunchesFitIn c J V den env last)
@@ -55,20 +70,21 @@ theorem silentOfTaken {den : Denotes Q} {y : StrandId} {k : MemberKey}
   exact (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp
     (Bool.or_eq_false_iff.mp (Bool.or_eq_false_iff.mp free).1).1).1).2
 
-/-- The single-access input to the classification of external writes.
-Neither the waiting projection nor a cover of writes is used. -/
-theorem madeAt {code : Started SiteCode} {ms : Nat → Machine SourcePt} {p t n : Nat}
-    {a : Access} {s y : StrandId} {x : ActId} {k : MemberKey} {den : Denotes Q}
-    {decl : Machine SourcePt → Root → Option T} {inside : Place → Prop}
+/-- A one-word cell that a taken member accesses is one it created. Word
+calls are not assumed to be told, and no cover of writes is used. -/
+theorem wordOriginAt {code : Started SiteCode} {ms : Nat → Machine SourcePt} {p t n : Nat}
+    {a : Access} {s : StrandId} {x : ActId} {den : Denotes Q}
+    {decl : Machine SourcePt → Root → Option T}
     (run : RunTo code env ms p) (fits : LaunchesFitIn code J V den env (ms p))
-    (choice : PermittedChoice J V env) (member : (y,k) ∈ (ms p).members) (taken : k.taken = true)
-    (history : History code env (ms p) tc decl)
-    (region : Region code env (ms p) y tc decl J ((V k.origin k.site).member k.index).calls inside)
-    (lt : t < p) (made : MadeAt ms t n s x a) (below : y <+: s) :
-    ∀ o, a.place.root = .word o → a.shared = true → OwnRoot y a.place.root := by
-  intro o root shared
+    (choice : PermittedChoice J V env) (history : History code env (ms p) tc decl)
+    (regions : Regions code env J V (ms p) tc decl)
+    (lt : t < p) (made : MadeAt ms t n s x a) : CallProof.WordOriginAt code env ms p t s a := by
+  intro j st g xs cs pc y k L _ _ below o root shared
   have reach := run.started (Nat.le_refl p)
-  have silent := silentOfTaken reach fits choice member taken
+  have member : (y, k) ∈ (ms p).members :=
+    MemberWords.membersAlong (run.reaches L.begins.lt (Nat.le_refl p)) (run.started L.begins.lt) _ L.begins.listed
+  have silent := silentOfTaken reach fits choice member L.begins.taken
+  obtain ⟨_, region⟩ := regions y k member silent
   obtain ⟨i, e, event, kind, strand⟩ := CallProof.turn_of_made made
   have seen := event.endpoint run lt
   have owner := (StrandTrace.logged reach).homes i e seen (fun _ h => by rw [kind] at h; cases h)
@@ -94,19 +110,12 @@ theorem creation_origin {e : Event} {o : ObjId} (reach : Reaches c env (Machine.
   obtain ⟨_, _, _, on, fresh, seen⟩ := HandlePlaces.locate reach i e (Nat.le_of_not_lt early) hit
   exact created on (StrandTrace.mem_events fresh seen) kind
 
-theorem privateOfCalls (reach : Reaches c env (Machine.start c) m)
-    (calls : wordCallsIn J V m = true) : PrivateCreations J V m := by
-  rintro y k member silent o ⟨ob, found, word⟩ under
-  have valid := (ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw c) reach).2 o (.word o) (.inr rfl)
-  obtain ⟨e, mem, kind, org⟩ := valid.creation ((ObjectPlaces.life_ne m o).mpr (by rw [found]; simp))
-  have here := List.all_eq_true.mp calls e mem
-  simp only [kind, found, Option.any_some, word, beq_self_eq_true, Bool.not_true, Bool.false_or] at here
-  simpa [silent, org, List.isPrefixOf_iff_prefix.mpr under] using List.all_eq_true.mp here (y,k) member
-
-theorem calls_iff (history : History c env last tc rootTy)
-    (regions : Regions c env J V last tc rootTy) (path : PassesThrough c env last m) :
-    wordCallsIn J V m = true ↔ PrivateCreations J V m := by
-  refine ⟨privateOfCalls path.1, fun priv => List.all_eq_true.mpr fun e mem => ?_⟩
+/-- With the operands located, the check holds once every created cell is
+private. The endpoint fixes the views at each cut, for ordered members too. -/
+theorem calls_of_private (history : History c env last tc rootTy)
+    (regions : Regions c env J V last tc rootTy) (path : PassesThrough c env last m)
+    (priv : PrivateCreations J V m) : wordCallsIn J V m = true := by
+  refine List.all_eq_true.mpr fun e mem => ?_
   have visible (r : Root) (find : ∀ y k, (y,k) ∈ m.members → y <+: e.origin →
       J.reachesWord ((V k.origin k.site).member k.index).calls = false →
       ∃ o, r = .word o ∧ KindIs m o .word ∧ y <+: o.1) :
@@ -145,70 +154,7 @@ theorem calls_iff (history : History c env last tc rootTy)
       exact ⟨o, root, word, List.isPrefixOf_iff_prefix.mp own⟩
   | _ => rfl
 
-/-- At an endpoint, the only residual check is on the holders of
-objects created under the member, at every prefix of this history. -/
-theorem atEndpoint (history : History c env last tc rootTy)
-    (regions : Regions c env J V last tc rootTy) :
-    (∀ m, PassesThrough c env last m → wordCallsIn J V m = true) ↔
-    ∀ m, PassesThrough c env last m → PrivateCreations J V m :=
-  ⟨fun calls m path => (calls_iff history regions path).mp (calls m path),
-   fun priv m path => (calls_iff history regions path).mpr (priv m path)⟩
-
-theorem afterRaceFree (history : AfterRaceFree c env fun m => History c env m tc rootTy)
-    (regions : AfterRaceFree c env fun m => Regions c env J (viewsAt c views m) m tc rootTy) :
-    WordCallsAreTold c env J views ↔ AfterRaceFree c env fun m =>
-      ∀ n, PassesThrough c env m n → PrivateCreations J (viewsAt c views m) n := by
-  constructor
-  · intro words u m s past free step
-    exact (atEndpoint (history u m s past free step) (regions u m s past free step)).mp
-      (words u m s past free step)
-  · intro priv u m s past free step
-    exact (atEndpoint (history u m s past free step) (regions u m s past free step)).mpr
-      (priv u m s past free step)
-
-theorem waits (history : AfterRaceFree c env fun m => History c env m tc rootTy)
-    (regions : AfterRaceFree c env fun m => Regions c env J (viewsAt c views m) m tc rootTy)
-    (rows : MembersWaitAsTold c env views)
-    (priv : AfterRaceFree c env fun m => ∀ n, PassesThrough c env m n →
-      PrivateCreations J (viewsAt c views m) n) : WaitsAreInTheView c env J views :=
-  WaitsAreInTheView.of_parts c env J views rows ((afterRaceFree history regions).mpr priv)
-
-/-- For a first taken launch only the predecessor is ordered. No
-race hypothesis is required on either side of this edge. -/
-theorem orderedEdge {code : Started SiteCode} {ty : SourceTyping} {v : SourcePt → SiteView Q}
-    {decl : Machine SourcePt → Root → Option T} {u m : Machine SourcePt} {src : StepSource}
-    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code v)
-    (past : Reaches code env (Machine.start code) u) (ordered : NoneTaken u)
-    (step : stepAt code env u src = some m)
-    (data : ∀ a b s, Reaches code env (Machine.start code) a → NoneTaken a →
-      stepAt code env a s = some b → History code env b tc decl ∧
-        Regions code env J (viewsAt code v b) b tc decl) :
-    WaitsInViewIn code J (viewsAt code v m) env m ↔
-      ∀ n, PassesThrough code env m n → PrivateCreations J (viewsAt code v m) n := by
-  obtain ⟨history, regions⟩ := data u m src past ordered step
-  exact ⟨fun h => (atEndpoint history regions).mp h.2, fun h =>
-    ⟨siteCode_waitingRowsIn checks tells m, (atEndpoint history regions).mpr h⟩⟩
-
-#print axioms madeAt
-#print axioms afterRaceFree
-#print axioms orderedEdge
-
-/-- A concrete way for the creation check to fail, even at a definition
-of a previously empty binding. No access of the word is required. -/
-theorem published {m : Machine P} {V : Views Q} {y : StrandId} {k : MemberKey}
-    {o t : ObjId} {act : ActId} {name : String} {h : Held}
-    (past : Reaches c env (Machine.start c) m) (member : (y,k) ∈ m.members)
-    (silent : J.reachesWord ((V k.origin k.site).member k.index).calls = false)
-    (word : RootChanges.KindIs m o .word) (under : y <+: o.1)
-    (container : t ∈ m.store.handleContainers o)
-    (stored : (.binding act name, h) ∈ m.store.roots) (has : t ∈ h.handleList)
-    (far : ¬ OwnRoot y (.binding act name)) : wordCallsIn J V m = false := by
-  refine Bool.eq_false_iff.mpr fun calls => ?_
-  have priv := privateOfCalls past calls y k member silent o word under
-  simp only [Machine.privateWord, Bool.and_eq_true_iff, Machine.handlesConfined] at priv
-  have all := List.all_eq_true.mp priv.2 t container
-  simp only [Bool.and_eq_true_iff] at all
-  have own := List.all_eq_true.mp all.1.1.2 _ stored
-  exact far (by simpa [OwnRoot, has] using own)
+#print axioms wordOriginAt
+#print axioms calls_of_private
 
 end Kernel.WordOrigins

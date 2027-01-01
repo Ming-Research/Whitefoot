@@ -127,6 +127,7 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
     (places : RowsNameTheirPlaces (P := SourcePt) c env)
     (counted : HandlesAreCounted (P := SourcePt) c env)
+    (creations : WordOrigins.WordInputs c env J view.views tc)
     (tails : FirstFramesMakeNoTail c env view.views)
     (launchFacts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
@@ -144,7 +145,7 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     let den := denotesAt c env (physical c view.views (launchDenotes view)) m
     ViewsTellHandles c env J V den m ∧ LaunchValuesCovered c env J V den m :=
   siteCode_handleViews answers
-    (D.memberWritesTyped ends unordered live types places counted tails launchFacts own7 grounds spared localFacts)
+    (D.memberWritesTyped ends unordered live types places counted creations tails launchFacts own7 grounds spared localFacts)
     handles D.permitted formed read cells positions reach free
 
 /-- A write in the same list cannot turn a declaration into an

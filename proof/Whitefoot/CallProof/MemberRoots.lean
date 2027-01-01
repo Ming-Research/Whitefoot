@@ -103,18 +103,6 @@ theorem external_kind_of_origin
     | binding d name => exact .inr (.inl ⟨d, name, rfl, binding d name eq⟩)
     | state o => exact .inr (.inr ⟨o, rfl⟩)
 
-theorem MemberEndpoint.external_kind (end_ : MemberEndpoint c env J view (ms p))
-    (R : RowPremises prog c r env ms p)
-    (L : MemberLaunch c env ms p j st g members cells next y k)
-    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
-    (below : y <+: s) (from_ : BegunFrom c env ms p (y, 0) x)
-    (outside : ¬ OwnRoot y a.place.root) :
-    (a.place.root.immutableB = true ∧ a.writes = false) ∨
-    (∃ d name, a.place.root = .binding d name ∧ ¬ BegunFrom c env ms p (y, 0) d) ∨
-    ∃ o, a.place.root = .state o :=
-  external_kind_of_origin R lt made named from_ outside fun _ root shared =>
-    end_.word_owned R.run L lt made below root shared
-
 #print axioms external_kind_of_origin
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in

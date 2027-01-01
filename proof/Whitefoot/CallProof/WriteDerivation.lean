@@ -12,9 +12,10 @@ return of a callee to the place its call named, of a callee while the call
 is open, or a reduction at the join of a nested site. A record of a member
 excludes every other cause.
 
-`StatementReadings` holds what this takes of the source and of the frames,
-each as a local fact with the item that owes it. None says that the view
-lists the write or that an entry of the view is no definition. -/
+`MemberFrames` holds what this takes of an execution: the statement each
+running frame of the member serves, the site each joining strand waits for,
+and the releases a strand owes. What it takes of the source is in
+`StatementReadings` (`WriteInputs.lean`). -/
 
 @[expose] public section
 
