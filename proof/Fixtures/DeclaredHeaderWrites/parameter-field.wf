@@ -1,0 +1,17 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn f(w: &[Pair], j: u64) -> result: unit writes(w[j].left) contract {
+  requires j < w^.len;
+} {
+  for (i in 0_u64..2_u64) {
+    set w^[j].left = i;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -125,6 +125,17 @@ range. The entry selects the element in the range. -/
 #eval check "range parameter" (processBundle (include_str "DeclaredHeaderWrites/range-parameter.wf"))
   [("w", slot)] [⟨"w", slot, len⟩]
 
+/- The entry and the written place go on with a field below the element. -/
+private def slotLeft : ChangedPlace := { path := [.index "*", .field "left"] }
+
+#eval check "field of an element of a range" (processBundle (include_str "DeclaredHeaderWrites/range-field.wf"))
+  [("w", slotLeft)] [⟨"w", slotLeft, { path := [.index "j", .field "right"] }⟩]
+#eval check "field of an element of a range parameter"
+  (processBundle (include_str "DeclaredHeaderWrites/parameter-field.wf"))
+  [("w", slotLeft)] [⟨"w", slotLeft, { path := [.index "j", .field "right"] }⟩]
+#eval check "filled and length" (processBundle (include_str "DeclaredHeaderWrites/filled.wf"))
+  [("w", slot), ("w", length)] [⟨"w", slot, cap⟩, ⟨"w", length, cap⟩]
+
 private def count : ChangedPlace := { path := [.payload "Held" "count"] }
 
 #eval check "payload" (processBundle (include_str "DeclaredHeaderWrites/payload.wf")) [("w", count)]

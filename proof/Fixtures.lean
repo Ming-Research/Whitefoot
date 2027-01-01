@@ -759,6 +759,7 @@ import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.HeaderJoinPaths
 import Fixtures.DeclaredHeaderWrites
+import Fixtures.DeclaredHeaderWritesTesting
 import Fixtures.InactivePayload
 import Fixtures.LoopEntryCuts
 import Fixtures.ReferentCombinations
