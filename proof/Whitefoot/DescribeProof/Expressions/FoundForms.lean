@@ -487,31 +487,15 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
   obtain ⟨u, made, given_⟩ : ∃ u, st.partTarget (st.canon ref) (path.canonical st.canon) t = some u ∧
       u.given σ v (evalAll σ v st) st.tyOf name =
         some (.ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t)) := by
-    unfold throughPlace at place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨p1, _, place⟩ := Option.bind_eq_some_iff.1 place
     have leads : (if (t.capture == .plain) = true then
           placeAtPath σ st v t.root (t.path ++ path.canonical st.canon)
         else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
           (t.capture.below ++ path.canonical st.canon)).map Prod.fst) = some p := by
-      dsimp only at place
-      by_cases own : (t.capture == .plain) = true
-      · rw [ite_eq_left own] at place ⊢
-        obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
-        obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
-        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-        have same : p1 = q := of_guard_some same
-        rw [leads, ← same]
-        exact place
-      · rw [ite_eq_right own] at place ⊢
-        obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
-        obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
-        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-        have same : p1 = q := of_guard_some same
-        rw [leads, ← same]
-        exact place
+      rcases Writes.throughPlace_at place with ⟨plain,addr⟩ | ⟨other,_,k,addr⟩
+      · rw [plain,ite_eq_left rfl]
+        exact addr
+      rw [other,ite_eq_right Bool.false_ne_true,addr]
+      rfl
     have fallback : ∀ path', (t.capture == .plain) = false → t.capture.source (st.canon ref) = st.canon ref →
         t.capture.below ++ path.canonical st.canon = path' →
           (elementPart st (st.canon ref) path' ver t).given σ v (evalAll σ v st) st.tyOf name =

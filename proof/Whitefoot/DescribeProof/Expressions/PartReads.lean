@@ -481,6 +481,71 @@ def PlainAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arrival
   t.capture = .plain → ∀ d, st.formal? t.root = some d →
     a.capture d = contentIn (evalAll σ v st) d.capture ∧ leadsAlike σ st v a t.root (t.path ++ path) = true
 
+/-- Extend a selected entry below its slot. The table itself is not
+an ordinary aggregate, so restart the ordinary check at the entry. -/
+private theorem entryPart_join {src : RangeSource} {idx : String → Option Int}
+    {loc : Option Place} {parent capture : Option Held} {ty : Option σ.Ty}
+    {path more : SPath} {V W : Owned} {k r : Path}
+    (first : src.entryPart σ idx loc parent capture ty path V k = true)
+    (held : V.at? k = some W) (inside : W.partAt r = true) (ne : r ≠ []) (steps : more ≠ []) :
+    src.entryPart σ idx loc parent capture ty (path ++ more) V (k ++ r) = true := by
+  unfold RangeSource.entryPart at first ⊢
+  generalize ty.bind σ.referent = view at first ⊢
+  rcases capture with _ | g
+  · cases first
+  cases g
+  case owned => cases first
+  case ref => cases first
+  rcases path with _ | ⟨step,rest⟩
+  · cases first
+  cases step
+  case field => cases first
+  case payload => cases first
+  cases view with
+  | none => cases first
+  | some =>
+    rw [List.cons_append]
+    dsimp only at first ⊢
+    obtain ⟨el,he,check⟩ := (Option.any_eq_true _ _).1 first
+    obtain ⟨same,check⟩ := Bool.and_eq_true_iff.1 check
+    obtain ⟨z,hz,check⟩ := (Option.any_eq_true _ _).1 check
+    obtain ⟨pos,check⟩ := Bool.and_eq_true_iff.1 check
+    obtain ⟨p,hp,check⟩ := (Option.any_eq_true _ _).1 check
+    obtain ⟨slot,hs,check⟩ := (Option.any_eq_true _ _).1 check
+    refine (Option.any_eq_true _ _).2 ⟨el,he,Bool.and_eq_true_iff.2 ⟨same,
+      (Option.any_eq_true _ _).2 ⟨z,hz,Bool.and_eq_true_iff.2 ⟨pos,
+      (Option.any_eq_true _ _).2 ⟨p,hp,(Option.any_eq_true _ _).2 ⟨slot,hs,?_⟩⟩⟩⟩⟩⟩
+    split at check
+    · next m table =>
+      obtain ⟨head,last⟩ := Bool.and_eq_true_iff.1 check
+      have eq := eq_of_beq (Bool.and_eq_true_iff.1 head).2
+      have le : slot.length ≤ k.length := by
+        have len := congrArg List.length eq
+        rw [List.length_take] at len
+        omega
+      have longer : (rest ++ more).isEmpty = false := by
+        cases rest with
+        | nil => cases more <;> first | rfl | exact (steps rfl).elim
+        | cons => rfl
+      rw [table]
+      refine Bool.and_eq_true_iff.2 ⟨?_,?_⟩
+      · rw [List.take_append_of_le_length le]
+        exact head
+      rw [longer,ite_eq_right Bool.false_ne_true,List.drop_append_of_le_length le]
+      split at last
+      · have sameSlot := eq_of_beq last
+        subst slot
+        simpa only [List.drop_length,List.nil_append,held,Option.any_some] using inside
+      obtain ⟨child,at_,clear⟩ := (Option.any_eq_true _ _).1 last
+      have here := rel_at?_append V slot (k.drop slot.length)
+      rw [at_,Option.bind_some] at here
+      have join : slot ++ k.drop slot.length = k :=
+        (congrArg (· ++ k.drop slot.length) eq.symm).trans (List.take_append_drop ..)
+      rw [join] at here
+      exact (Option.any_eq_true _ _).2 ⟨child,at_,
+        partAt_below (here.symm.trans held) (partAt_unmapped clear) inside ne⟩
+    · cases check
+
 /-- A plain target and the path followed from it select from the target root's
 parent, including when that parent is a captured run. -/
 theorem plain_selection (laws : StateLaws σ) {st : State σ} {v : SValuation} {S : Store} {t : RefTarget}
@@ -531,7 +596,9 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
   have version : (if t.capture == .plain then
       placeAtPath σ st v t.root (t.path ++ (path.canonical st.canon ++ more.canonical st.canon))
       else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-        (t.capture.below ++ (path.canonical st.canon ++ more.canonical st.canon))).map Prod.fst) =
+        (t.capture.below ++ (path.canonical st.canon ++ more.canonical st.canon))).bind fun pair =>
+          if slotBacked ((st.rootVer t.root).bind (contentValue (evalAll σ v st))) a.store pair.1 pair.2
+          then some pair.1 else none) =
         some ⟨p.root, p.path ++ r⟩ := by
     split
     · next plain =>
@@ -590,11 +657,27 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       rw [List.append_assoc] at long
       have prefix_ := (rangeAddress_spec address).2
       rw [version, Option.any_some] at prefix_
-      have inside := partAt_below here (partAt_unmapped prefix_) part.inside (Writes.walk_ne_nil part.canonical part.walk)
+      have ne := Writes.walk_ne_nil part.canonical part.walk
+      have backed : slotBacked (some V) a.store ⟨p.root,p.path ++ r⟩ (k ++ r) = true := by
+        unfold slotBacked
+        rw [Option.bind_some,List.dropLast_append_of_ne_nil ne,rel_at?_append,here,Option.bind_some]
+        have parent := (Bool.and_eq_true_iff.1 part.inside).1
+        split
+        · next m bad => rw [bad] at parent; cases parent
+        · rfl
       unfold rangeAddress
       dsimp only
-      rw [version, long, Option.bind_some]
-      simp only [Option.any_some, inside, ↓reduceIte, Option.map_some]
+      rw [version,long,Option.bind_some,Option.any_some]
+      split
+      · simp only [Option.bind_some,value,backed,↓reduceIte]
+      · rename_i denied
+        exfalso
+        apply denied
+        rcases Bool.or_eq_true_iff.1 prefix_ with plain | entry
+        · exact Bool.or_eq_true_iff.2 (.inl (partAt_below here (partAt_unmapped plain) part.inside ne))
+        obtain ⟨diff,first⟩ := Bool.and_eq_true_iff.1 entry
+        exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨diff,
+          entryPart_join first here part.inside ne part.canonical⟩))
   have within : (t.capture == .plain ||
       heldWithin σ st v t (t.capture.source (st.canon ref))) = true := by
     rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, _⟩
