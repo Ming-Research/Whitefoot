@@ -216,7 +216,7 @@ theorem Children.stream (each : Children sc pt s ws) (site : Site) :
       have group : groupTarget sc pt site q = none := plain
       have step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt site (.name q k :: rest)).run m =
           ((elabTy sc pt site (.name q k :: rest)).map fun a => [XArg.ty a], m) := by
-        simp only [expandItemAt, group]
+        simp only [expandItemAt, expandItemWith, group]
         rfl
       have kinds : itemKinds sc pt site (.name q k :: rest)
           ((elabTy sc pt site (.name q k :: rest)).map fun a => [XArg.ty a]) = some [.ty] := by
