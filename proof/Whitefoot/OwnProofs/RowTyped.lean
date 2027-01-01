@@ -1,7 +1,9 @@
 module
 
 public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.CallReplay
 public import Whitefoot.OwnProofs.EventHandles
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A row keeps the types of the handles it moves
@@ -241,6 +243,97 @@ theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : litera
     obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists pre0 ⟨e :: post, split.symm⟩
     have before := boundaries_sound noBegin plain registry typed once kept n pre0 s0 prior0 (by simpa using len) cut0
     exact event_kept (here_at noBegin split cut0) plain typed once before (kept_at kept split) cut
+
+/-- A call, update or start can consume earlier operands before evaluating
+a reference argument. At every cut of its final event the remaining handles
+still have their types in the same list, even if a later operand takes one. -/
+theorem argument_sound (noBegin : d.node.beginsAtomic = false) (plain : literalsWithoutHandles d.R.prog = true)
+    (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
+    (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun)
+    {pre : List (Ev Ty)} {e : Ev Ty} {s now : Store} {prior : List RowEvent} {n : Nat}
+    (last : d.node.evs = pre ++ [e]) (cut : d.boundary pre s prior)
+    (quiet : evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events)
+      pre.length (d.captures pre).accesses e = [])
+    (span : CallReplay.Interval d (d.captures pre).accesses n s now) :
+    Sound d.toRowRun H now ∧ d.R.rootTy d.st.frames now = d.R.rootTy d.st.frames d.m.store := by
+  let input := d.toRowContext.toInput
+  have types := RowShares.boundary_types input noBegin cut
+  have before := boundaries_sound noBegin plain registry typed once kept _ pre s prior rfl cut
+  let steps := evAccesses d.widths d.context (d.captures pre).input pre.length e
+  let k := n - (d.captures pre).accesses
+  have limit : k ≤ steps.length := by
+    have bound := span.within
+    rw [d.toRowRun.access_count, last, (d.toRowRun.capturePositions pre).2.2.2,
+      nodeAccessesFrom, nodeAccessesFrom, List.append_nil, List.length_append,
+      ← (d.toRowRun.capturePositions pre).2.1, (d.toRowRun.capturePositions pre).1] at bound
+    change n ≤ (d.captures pre).accesses + steps.length at bound
+    unfold k
+    omega
+  have reads : RowOwners.NoWrites (steps.take k) := by
+    have len := RowWrites.evWrites_length (kw := d.widths) d.context (d.captures pre).input d.snapshot
+      (RowEvent.accesses d.events) pre.length (d.captures pre).accesses e
+    rw [quiet] at len
+    intro sa mem kind
+    exact List.filter_eq_nil_iff.mp (List.eq_nil_of_length_eq_zero len.symm) sa
+      (List.mem_of_mem_take mem) (by simp [kind])
+  obtain ⟨u, atCut, good, _⟩ := reads_sound (d := d.toRowRun) typed once
+    (fun x _ => RowShares.access_types input noBegin x) last (steps.take k) [] (steps.drop k)
+    reads (by simp [steps]) (by simpa using span.lo) before types
+  have index : (d.captures pre).accesses + k = n := Nat.add_sub_of_le span.order
+  rw [List.nil_append, List.length_take, Nat.min_eq_left limit, index] at atCut
+  have eq := Option.some.inj (atCut.symm.trans span.hi)
+  subst u
+  exact ⟨good, span.forward (fun u => d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store)
+    types (fun x _ _ h => (RowShares.access_types input noBegin x).trans h)⟩
+
+/-- Every frozen type recovered by the argument's own lookup belongs to
+the creation list. The occurrence proof follows nested handles as well. -/
+theorem argument_listed {now : Store} (typed : Typed d.R H d.m)
+    (facts : Sound d.toRowRun H now ∧ d.R.rootTy d.st.frames now = d.R.rootTy d.st.frames d.m.store)
+    {a : CaptureState Ty} {p : RPlace Ty} {o : ObjId} {t : Ty}
+    (found : d.typesIn now a p (.frozen o) = some t) : (o, ObjKind.frozen, t) ∈ H :=
+  (reach_listed (fun _ => True) (rt := d.R.rootTy d.st.frames now)
+    (fun r u root => facts.1 r u (known_of typed (by rw [← facts.2]; exact root)))
+    (fun x u listed => facts.1 _ u (.inl listed)) (fun _ _ _ => trivial) found).1
+
+/-- Transfer a frozen selection from its evaluation cut to the result
+using one map for the entire call. Only the frozen root must persist.
+In particular the handle used to find it need no longer be present. -/
+theorem argument_frozen {now : Store} (typed : Typed d.R H d.m)
+    (facts : Sound d.toRowRun H now ∧ d.R.rootTy d.st.frames now = d.R.rootTy d.st.frames d.m.store)
+    {T : Root → Option Ty} (history : ∀ o t, (o, ObjKind.frozen, t) ∈ H → T (.frozen o) = some t)
+    {a : CaptureState Ty} {p : RPlace Ty} {t : Ty} {z : Sel}
+    (placed : RowEdit.selectionPlaced d.R.tc now (d.typesIn now a p) t z = true)
+    (side : z.inFrozen = true) {i j : Nat} (later : CallReplay.Interval d i j now d.store) :
+    RowEdit.selectionPlaced d.R.tc d.store T t z = true ∧
+      RowEdit.selectionTyped d.R.tc d.store T t z =
+        RowEdit.selectionTyped d.R.tc now (d.typesIn now a p) t z := by
+  obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
+    unfold Sel.inFrozen at side
+    cases hr : z.storage.root <;> simp [hr, Root.isFrozen] at side
+    exact ⟨_, rfl⟩
+  have declared : ∃ u, d.typesIn now a p z.storage.root = some u := by
+    cases z with
+    | one q => exact (RowEdit.placed_of_selection placed).rooted
+    | elems base es =>
+      rw [selectionPlaced_elems] at placed
+      simp only [RowEdit.selectionTyped, Bool.and_eq_true] at placed
+      cases stored : RowEdit.storageAt d.R.tc now (d.typesIn now a p) base.toPlace with
+      | none => simp [stored] at placed
+      | some u => exact RowEdit.Placed.rooted (.inl ⟨u, (RowEdit.storage_facts stored).1⟩)
+  have agree : T z.storage.root = d.typesIn now a p z.storage.root := by
+    rw [root] at declared ⊢
+    obtain ⟨u, found⟩ := declared
+    exact (history o u (argument_listed (d := d) typed facts found)).trans found.symm
+  have same := later.forward (fun s => s.frozenRoots = now.frozenRoots) rfl
+    fun x _ _ prev => (RowEdit.advance_frozen x.advance).trans prev
+  have anchor : (RowOperands.anchor z).root = .frozen o := by cases z <;> exact root
+  have atRoot : d.store.root? (RowOperands.anchor z).root = now.root? (RowOperands.anchor z).root := by
+    rw [anchor]
+    exact RowEdit.frozen_root same o
+  rw [RowOperands.placed_congr atRoot, RowOperands.typed_congr atRoot,
+    RowEdit.selectionPlaced_root agree, RowEdit.selectionTyped_root agree]
+  exact ⟨placed, rfl⟩
 
 end Ordinary
 
