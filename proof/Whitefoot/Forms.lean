@@ -253,4 +253,38 @@ def formFailures (ctx : Context) (tree : Tree) : List (String × String) :=
     (armSetFailures ctx n).map (("GRAM-14", ·)) ++
     (deliveryFailures ctx n).map (("GIVE-2", ·))
 
+/-- At a resolved function call, GRAM-8 compares the optional labels as
+written, before any pairing with parameters can fill missing names. -/
+theorem function_names_iff {ctx : Context} {kids : List Tree} {head : Tree} {names : List String}
+    (child : kids.find? (·.prod == "callee") = some head)
+    (decl : ctx.declared (calleePath (head.tokens.length * 4 + 8) head) = some (.function names)) :
+    namesFailures ctx (.node "call" kids) = [] ↔ (callArgs kids).map Prod.fst = names.map some := by
+  unfold namesFailures
+  simp only [beq_self_eq_true, ↓reduceIte, child, decl]
+  split <;> simp_all
+
+theorem function_name_at {ctx : Context} {kids : List Tree} {head : Tree} {names : List String}
+    (child : kids.find? (·.prod == "callee") = some head)
+    (decl : ctx.declared (calleePath (head.tokens.length * 4 + 8) head) = some (.function names))
+    (ok : namesFailures ctx (.node "call" kids) = []) {i : Nat} {label : Option String} {atom : Tree}
+    (arg : (callArgs kids)[i]? = some (label, atom)) :
+    ∃ name, names[i]? = some name ∧ label = some name := by
+  have same := congrArg (fun xs => xs[i]?) ((function_names_iff child decl).mp ok)
+  simp only [List.getElem?_map, arg, Option.map_some] at same
+  obtain ⟨name, atName, eq⟩ := Option.map_eq_some_iff.mp same.symm
+  exact ⟨name, atName, eq.symm⟩
+
+theorem names_of_forms {ctx : Context} {tree n : Tree} (ok : formFailures ctx tree = [])
+    (here : n ∈ tree.subtrees) : namesFailures ctx n = [] := by
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro message bad
+  have mem : ("GRAM-8", message) ∈ formFailures ctx tree := by
+    apply List.mem_flatMap.mpr
+    refine ⟨n, here, ?_⟩
+    have hit : ("GRAM-8", message) ∈ (namesFailures ctx n).map (("GRAM-8", ·)) :=
+      List.mem_map.mpr ⟨message, bad, rfl⟩
+    simp only [List.mem_append, hit, or_true, true_or]
+  rw [ok] at mem
+  cases mem
+
 end Kernel

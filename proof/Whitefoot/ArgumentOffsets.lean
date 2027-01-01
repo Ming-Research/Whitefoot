@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.Forms
 public import Whitefoot.StateReading
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ViewsProof.Pairs
@@ -299,13 +300,51 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
       cases form
       exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
 
+/-- Select the declaration as the unmarked row does. The arguments paired
+by callOf may already have default names and may be truncated. Neither
+projection is evidence of the operands or names the writer supplied. -/
+def operandDeclaration (prm : RowParams) (src : Source) (caller : String) (written : Tree) :
+    Option (String × List String) :=
+  match callOf prm src written with
+  | some (g, _) => some (g.name, g.params)
+  | none => (instanceOf? prm src caller none written).map fun (t, _) => (t.name, t.params.map Prod.fst)
+
+/-- Keep the original call children for GRAM-8 and the ordinal of each
+operand for EFF-5. A bad label changes only the former judgment. -/
+def writtenArguments (prm : RowParams) (src : Source) (caller callee : String) (written : Tree) :
+    Option (List Tree × List String) := do
+  let (name, params) ← operandDeclaration prm src caller written
+  let [.node "call" kids] := written.kids | none
+  if name == callee && (callArgs kids).length == params.length then some (kids, params) else none
+
+theorem writtenArguments_at {prm : RowParams} {src : Source} {caller callee : String} {written : Tree}
+    {kids : List Tree} {params : List String}
+    (found : writtenArguments prm src caller callee written = some (kids, params)) :
+    operandDeclaration prm src caller written = some (callee, params) ∧
+    written.kids = [.node "call" kids] ∧ (callArgs kids).length = params.length ∧
+    (callArgs kids).map Prod.snd = operandsOf written := by
+  unfold writtenArguments at found
+  obtain ⟨⟨name, names⟩, target, found⟩ := Option.bind_eq_some_iff.mp found
+  dsimp only at found
+  split at found
+  · rename_i ck shape
+    split at found
+    · rename_i valid
+      simp only [Bool.and_eq_true, beq_iff_eq] at valid
+      cases found
+      have eq := valid.1
+      subst name
+      exact ⟨target, shape, valid.2, by simp [operandsOf, shape]⟩
+    · cases found
+  · cases found
+
 /-- The borrow reads of the call of `callee` that the source writes at a point, from the
 expression `expr` its row at `phase` evaluates. -/
 def sourceReads (path : OffsetTargets) (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos)
     (phase : Nat) (expr : Tree) (callee : String) : Option (List (Nat × CodePath)) := do
   let written ← writtenCallAt prm src fn pos phase expr
-  let args ← suppliedOperands prm src callee written
-  resolvedReads path args
+  let (kids, _) ← writtenArguments prm src fn.name callee written
+  resolvedReads path ((callArgs kids).map Prod.snd)
 
 /-- Whether a site lists exactly the borrow reads of the call the source writes, in order. -/
 def CallSite.readsSource (site : CallSite) (path : OffsetTargets) (prm : RowParams) (src : Source)
@@ -329,8 +368,9 @@ theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
   have found := beq_iff_eq.mp reads
   unfold sourceReads at found
   obtain ⟨written, recovered, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨args, supplied, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := suppliedOperands_at supplied
+  obtain ⟨⟨kids, params⟩, supplied, found⟩ := Option.bind_eq_some_iff.mp found
+  dsimp only at found
+  rw [(writtenArguments_at supplied).2.2.2] at found
   obtain ⟨groups, flat, _, complete⟩ := resolvedReads_complete found
   refine ⟨written, recovered, fun _ _ mem => resolvedReads_attributed found mem, ?_⟩
   intro k i t h
@@ -599,22 +639,65 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   rw [List.getElem?_eq_getElem inside] at h
   exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
 
-/-- The boundary filter can omit operations and exchanges, but each surviving
-call is still the call at its own index in the original statement. -/
+private theorem filtered_position {α β : Type} {f : α → Option β} {xs : List α}
+    {n : Nat} {y : β} (hit : (xs.filterMap f)[n]? = some y) :
+    ∃ k : Nat, ∃ x, xs[k]? = some x ∧ f x = some y ∧ n = ((xs.take k).filterMap f).length := by
+  induction xs generalizing n with
+  | nil => simp at hit
+  | cons a xs ih =>
+    rw [List.filterMap_cons] at hit
+    cases h : f a with
+    | none =>
+      rw [h] at hit
+      obtain ⟨k, x, atK, same, pos⟩ := ih hit
+      exact ⟨k+1, x, atK, same, by simp [h, pos]⟩
+    | some b =>
+      rw [h] at hit
+      cases n with
+      | zero =>
+        change some b = some y at hit
+        exact ⟨0, a, rfl, h.trans hit, by simp⟩
+      | succ n =>
+        obtain ⟨k, x, atK, same, pos⟩ := ih (n := n) hit
+        exact ⟨k+1, x, atK, same, by simp [h, pos]⟩
+
+/-- Count the retained calls before this occurrence. Equal calls at
+different indices cannot exchange places in this correspondence. -/
 theorem RecordBody.boundary_origin {r : RecordBody} {i : Nat} {stmt : Modules.StmtW}
-    {calls : List Modules.CallW} {c : Modules.CallW}
-    (selected : r.boundaryCalls i stmt = some calls) (mem : c ∈ calls) :
-    ∃ k : Nat, stmt.calls[k]? = some c ∧ r.callKind i c = some .boundary := by
+    {calls : List Modules.CallW} {c : Modules.CallW} {n : Nat}
+    (selected : r.boundaryCalls i stmt = some calls) (hit : calls[n]? = some c) :
+    ∃ (k : Nat) (kinds : List CallKind), stmt.calls.mapM (r.callKind i) = some kinds ∧
+      stmt.calls[k]? = some c ∧ r.callKind i c = some .boundary ∧
+      n = (((stmt.calls.zip kinds).take k).filterMap fun (call, kind) =>
+        if kind == .boundary then some call else none).length := by
   unfold RecordBody.boundaryCalls at selected
   obtain ⟨kinds, mapped, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases selected
-  obtain ⟨⟨call, kind⟩, both, kept⟩ := List.mem_filterMap.mp mem
-  obtain ⟨k, atIndex⟩ := List.mem_iff_getElem?.mp both
+  obtain ⟨k, ⟨call, kind⟩, atIndex, kept, pos⟩ := filtered_position hit
   obtain ⟨original, classified⟩ := List.getElem?_zip_eq_some.mp atIndex
   have found := (ordered_mapM mapped).2 k call original
   cases kind <;> try contradiction
   cases kept
-  exact ⟨k, original, found.trans classified⟩
+  exact ⟨k, kinds, mapped, original, found.trans classified, pos⟩
+
+/-- The ordinal among written calls skips plain return items. -/
+def itemCalls : Modules.ExprW → List Modules.CallW
+  | .call c => [c]
+  | _ => []
+
+theorem return_call_position {stmt : Modules.StmtW} {es : List Modules.ExprW}
+    {k : Nat} {c : Modules.CallW} (ret : stmt.kind = .ret es) (hit : stmt.calls[k]? = some c) :
+    ∃ i : Nat, es[i]? = some (.call c) ∧ k = ((es.take i).flatMap itemCalls).length := by
+  unfold Modules.StmtW.calls at hit
+  rw [ret] at hit
+  change (es.flatMap itemCalls)[k]? = some c at hit
+  rw [List.flatMap_def] at hit
+  obtain ⟨i, j, group, atGroup, inside, pos⟩ := flatten_position hit
+  rw [List.getElem?_map] at atGroup
+  obtain ⟨e, atItem, rfl⟩ := Option.map_eq_some_iff.mp atGroup
+  cases e <;> cases j <;> try contradiction
+  cases inside
+  exact ⟨i, atItem, by simpa [List.flatMap_def, List.map_take] using pos⟩
 
 /-- Every reading retained by the source reader comes from a successful
 function reading with the points, inputs and signatures of that same program. -/

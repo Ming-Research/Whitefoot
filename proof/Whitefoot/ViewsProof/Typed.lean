@@ -30,15 +30,9 @@ variable {T K : Type} [DecidableEq T] {tc : TypeCells T}
 
 theorem named_count {names : List String} {count : Nat} (h : NamedCall names count) : count = names.length := by
   obtain ⟨ctx, kids, head, isHead, declared, len, formed⟩ := h
-  unfold namesFailures at formed
-  simp only [beq_self_eq_true, ↓reduceIte, isHead, declared] at formed
-  split at formed
-  · cases formed
-  · rename_i same
-    have same : (callArgs kids).map (·.1) = names.map some := by simpa using same
-    have := congrArg List.length same
-    simp only [List.length_map] at this
-    omega
+  have same := congrArg List.length ((function_names_iff isHead declared).mp formed)
+  simp only [List.length_map] at same
+  exact len.symm.trans same
 
 theorem typed_call {ty : Ty → T} (cells : RunCells tc ty) {b : Body T} {params : List (String × T × BindMode)}
     {args : List (Arg T)} (h : TypedCall ty tc b params args) :
