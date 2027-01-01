@@ -146,8 +146,17 @@ theorem lookup [DecidableEq T] (read : Reading tc own b pr j heads E I h input)
     exact ite_eq_left (Bool.and_eq_true_iff.mpr ⟨rfl, decide_eq_true hit.fits⟩)
   have no : ∀ e ∈ ls, e ≠ d → value e = none := by
     intro e he ne
+    cases number : e.numbered with
+    | true =>
+      have short : (h.target (headerBases E h) g.name e).path = [] := by
+        show h.indexPath g.name e.root e.path = []
+        rw [numbered_path number]
+        rfl
+      simp [value, RefTarget.identity, short]
+    | false =>
     have off : ¬ loc.known.root.isRootOf S e.root = true :=
-      fun eq => ne (one_location A.ok hr he hd (read.distinct ls _ hr e he d hd _ eq m.root))
+      fun eq => ne (one_location A.ok hr he hd (read.distinct ls _ hr e he d hd _ eq m.root)
+        (number.trans (unnumbered hx).symm))
     exact ite_eq_right off
   have one := onlySome (A.locations_nodup hr) hd yes no
   have listed : x ∈ h.indices :=
@@ -185,6 +194,15 @@ theorem alignment [DecidableEq T] (read : Reading tc own b pr j heads E I h inpu
       (ps.flatMap StepR.syms).length = path.subscripts.length ∧
       ∀ e ∈ (ps.flatMap StepR.syms).zip path.subscripts, identityIn heads S e.1 = some e.2 := by
   obtain ⟨ty, ht, steps⟩ := m.typed
+  rcases steps with steps | ⟨number, _⟩
+  case inr =>
+    have none_ : h.indexPath g.name d.root d.path = [] := by
+      rw [numbered_path number]
+      rfl
+    simp only [none_]
+    exact ⟨ty, [], ht, List.nil_prefix, .nil, (fun plain => by
+      rw [numbered_nonplain number] at plain
+      cases plain), rfl, (fun _ he => by cases he)⟩
   obtain ⟨ps, pref, paired, full⟩ := steps.spine (nameBase h g.name d.root)
   rw [front_path, ← indexPath_named] at paired
   have named : headerSteps j g.name loc.known.root [] ps = ps := by

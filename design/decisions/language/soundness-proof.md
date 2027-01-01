@@ -182,6 +182,10 @@ In the Lean model an instance's name in the source the machine runs is computed 
 In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
 - rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
+### decision lean-instance-sources-write-a-copying-move-as-a-read
+When generating an instance, the Lean model removes `move` where the concrete type has copy and leaves the original generic body unchanged.
+- rejected: an agent proposed keeping the `move` and having the rows, states and ownership bodies each ask whether it copies; the architect rejected it for the owner, because one judgment when the instance is generated leaves no place where they could disagree.
+
 ### decision lean-group-arguments-beside-names-are-kept-apart
 The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
 - rejected: an agent proposed replacing the binder names with the full written arguments; the architect rejected it for the owner, because the merged proofs that read the names would have to be proved again.
@@ -922,6 +926,10 @@ In Lean, overlapped or in order, a member's last step writes back each reference
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
+
+### decision lean-headers-keep-a-parameters-number-beside-the-cover
+At a loop header the Lean model keeps the number of a parameter's entries as a location of its own, beside the one that covers the parameter's other places.
+- rejected: an agent proposed letting the one cover of the parameter's places also stand for the number; the architect rejected it for the owner, because the parameter's content has no such number, so each lookup by place would need a special case for it.
 
 ### decision lean-state-writes-of-a-variant-keep-the-others
 In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.

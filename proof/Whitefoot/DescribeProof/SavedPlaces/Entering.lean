@@ -255,7 +255,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have ok := headerFormed_of formed
   apply HeldReferences.headerPlaced_with_numbers laws wf formed empty describes
   dsimp only
-  intro r ls hr p hp live t incoming located x hx g hg l hl same
+  intro r ls hr p hp live t incoming located x hx g hg l hl same kind
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   rw [hx, Option.any_some] at check
@@ -319,7 +319,8 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have root : other.root = u.root := by
     unfold HeaderLoc.describes at fits
     exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 fits).1
-  rw [← SavedPaths.one_location ok hr hother hl (root.trans same.symm)]
+  have number := beq_iff_eq.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 both).2).2
+  rw [← SavedPaths.one_location ok hr hother hl (root.trans same.symm) (number.trans kind.symm)]
   exact HeldReferences.describes_noLength fits settled.fixed.noLength
 
 /-- The first arrival needs the assertion on the input only. -/
