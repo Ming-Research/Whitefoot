@@ -127,10 +127,7 @@ impl<'unit> Checker<'_, 'unit> {
             let clause = declarations.tree.path(invariant)?.clone();
             let binder =
                 declarations.declaration_at(invariant, DeclarationRole::InvariantBinder)?;
-            let selected = match range {
-                Some(_) => Selected::Holder { ty, range: false },
-                None => Selected::Value(ty),
-            };
+            let selected = Selected::Value(ty);
             let site = RelationSite {
                 site: Site::TypeInvariant,
                 check_context: &check_context,

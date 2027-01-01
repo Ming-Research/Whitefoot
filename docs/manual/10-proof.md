@@ -369,7 +369,7 @@ fn probe(a: u64, b: u64, c: u64, d: u64) -> r: unit pure contract {
 ```whitefoot
 struct Row {
   cells: Array<u64, 2>;
-  invariant(it): forall low(k in 0_u64..2_u64): it^.cells[k] <= 5_u64;
+  invariant(it): forall low(k in 0_u64..2_u64): it.cells[k] <= 5_u64;
 }
 
 fn probe(row: Row, n: u64) -> r: unit pure {
@@ -387,7 +387,7 @@ fn probe(row: Row, n: u64) -> r: unit pure {
 ```whitefoot reject REL-6
 struct Row {
   cells: Array<u64, 2>;
-  invariant(it): forall low(k in 0_u64..2_u64): it^.cells[k] <= 5_u64;
+  invariant(it): forall low(k in 0_u64..2_u64): it.cells[k] <= 5_u64;
 }
 
 fn probe(row: Row, n: u64) -> r: unit pure {

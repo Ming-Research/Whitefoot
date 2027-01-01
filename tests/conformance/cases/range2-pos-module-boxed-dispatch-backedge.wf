@@ -2,7 +2,7 @@ struct Module {
   code: Box<Array<u8>>;
   brtab: Box<Array<u64>>;
   invariant same_length(m): m.code.inner.len == m.brtab.inner.len;
-  invariant(m): forall targets(k in 0_u64..m^.brtab.inner.len): m^.brtab.inner[k] < m^.code.inner.len;
+  invariant(m): forall targets(k in 0_u64..m.brtab.inner.len): m.brtab.inner[k] < m.code.inner.len;
 }
 
 fn follow(m: &Module, pc0: u64) -> result: u64 reads(m) contract {

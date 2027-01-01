@@ -779,7 +779,7 @@ fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
 ```whitefoot
 struct Row {
   cells: Array<u8, 2>;
-  invariant(v): forall low(k in 0_u64..2_u64): v^.cells[k] < 4_u8;
+  invariant(v): forall low(k in 0_u64..2_u64): v.cells[k] < 4_u8;
 }
 
 const a: Row = Row(cells:[1_u8, 3_u8]);
@@ -790,7 +790,7 @@ const a: Row = Row(cells:[1_u8, 3_u8]);
 ```whitefoot reject REL-6
 struct Row {
   cells: Array<u8, 2>;
-  invariant(v): forall low(k in 0_u64..2_u64): v^.cells[k] < 4_u8;
+  invariant(v): forall low(k in 0_u64..2_u64): v.cells[k] < 4_u8;
 }
 
 const a: Row = Row(cells:[1_u8, 4_u8]);

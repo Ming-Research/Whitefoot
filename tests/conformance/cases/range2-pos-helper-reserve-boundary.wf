@@ -13,7 +13,7 @@ struct EntrySequence {
 struct Context {
   sequence: EntrySequence;
   targets: Box<Slots<Block>>;
-  invariant(c): forall inverse(k in 0_u64..c^.sequence.payloads.inner.len) when c^.sequence.payloads.inner[k].Open.block < c^.targets.inner.len: c^.targets.inner[c^.sequence.payloads.inner[k].Open.block].entry_slot == k;
+  invariant(c): forall inverse(k in 0_u64..c.sequence.payloads.inner.len) when c.sequence.payloads.inner[k].Open.block < c.targets.inner.len: c.targets.inner[c.sequence.payloads.inner[k].Open.block].entry_slot == k;
 }
 
 fn sequence_reserve(sequence: &EntrySequence, capacity: u64) -> result: unit writes(sequence.payloads) contract {

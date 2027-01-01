@@ -13,7 +13,7 @@ enum LayoutError {
 struct Context {
   order: Box<Paged<Flow>>;
   targets: Box<Slots<Block>>;
-  invariant(c): forall inverse(k in 0_u64..c^.order.inner.len): c^.order.inner[k].Open.block < c^.targets.inner.len, c^.targets.inner[c^.order.inner[k].Open.block].entry_slot == k;
+  invariant(c): forall inverse(k in 0_u64..c.order.inner.len): c.order.inner[k].Open.block < c.targets.inner.len, c.targets.inner[c.order.inner[k].Open.block].entry_slot == k;
 }
 
 fn push_item<T: drop>(cell: &Box<Slots<T>>, value: T, ceiling: u64) -> pushed: Bool writes(cell) contract {
