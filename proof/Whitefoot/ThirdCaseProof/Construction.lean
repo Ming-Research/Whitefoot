@@ -19,7 +19,10 @@ namespace Kernel.HeapCase
 
 set_option maxRecDepth 8192 in
 theorem linked (inputs : Inputs) : (link thirdCaseSource inputs).isSome = true := by
-  rfl
+  -- Let the kernel reduce the supplied definitions with the map order open.
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 def program (inputs : Inputs) := (link thirdCaseSource inputs).get (linked inputs)
 

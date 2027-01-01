@@ -25,7 +25,7 @@ def advance (l : Linked) (env : Env) (m : M) : Option M :=
 /-- Newest machine first, as in ExecutionFrom. -/
 inductive Prefix (l : Linked) (env : Env) (start : EntryStart) : M → List M → Prop where
   | initial : Prefix l env start (startWith l.code start) []
-  | more {m n tail} : Prefix l env start m tail → advance l env m = some n →
+  | more {m n : M} {tail : List M} : Prefix l env start m tail → advance l env m = some n →
       Prefix l env start n (m :: tail)
 
 /-- A nonwaiting root needs no separate host production step. -/
@@ -45,7 +45,8 @@ theorem Solo.production (h : Solo m) (env : Env) (s : StrandId) :
 
 theorem Solo.nextRoot (h : Solo m) {s : StrandId} {es : List Effect}
     (step : stepStrand l.code env m s = .next n es) : s = [] := by
-  by_contra hs
+  apply Classical.byContradiction
+  intro hs
   cases he : m.ended <;> simp [stepStrand, he, h.alone s hs] at step
 
 theorem Solo.next (h : Solo m) {src : StepSource} (step : stepAt l.code env m src = some n) :
@@ -64,14 +65,13 @@ theorem Solo.next (h : Solo m) {src : StepSource} (step : stepAt l.code env m sr
       rw [hs] at step
       unfold advance
       rw [stepStrand_noExhaustion _ _ _ _ (not_exhausted_of_next hs), hs]
-      split at step
-      · exact step
-      · cases step
+      cases turn : stepInTurn env m [] es <;> simp [turn] at step
+      exact congrArg some step
     | stop _ | absent | completed => rw [hs] at step; cases step
 
 inductive Compared (l : Linked) (env : Env) (start : EntryStart) : M → List M → Prop where
-  | ordinary {m tail} : Prefix l env start m tail → Compared l env start m tail
-  | terminated {m n tail} : Prefix l env start m tail → stepAt l.code env m .terminate = some n →
+  | ordinary {m : M} {tail : List M} : Prefix l env start m tail → Compared l env start m tail
+  | terminated {m n : M} {tail : List M} : Prefix l env start m tail → stepAt l.code env m .terminate = some n →
       Compared l env start n (m :: tail)
 
 theorem afterTermination {src : StepSource} {x : M}
