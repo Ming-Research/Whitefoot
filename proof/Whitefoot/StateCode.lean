@@ -2841,7 +2841,7 @@ def SymCode.temporariesKept {C P : Type} {σ : StateSetting} [BEq P] [SymCode C 
 def SymCode.factsAgree {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
     (lookup : P → Option (State σ)) (p : P) : Bool :=
   match (SymCode.into c p : Into σ P) with
-  | .join _ _ ins => ((ins.mapM fun (q, acts) => (lookup q).map (·.applyAll acts)).map joinFactsAgree).getD true
+  | .join _ _ ins => ((ins.mapM fun (q, acts) => (lookup q).map fun st => st.applyAll acts).map joinFactsAgree).getD true
   | _ => true
 
 /-- A back edge contributes its own acts before the input to a header.
