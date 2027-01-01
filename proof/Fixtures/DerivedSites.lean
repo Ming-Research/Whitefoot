@@ -685,8 +685,12 @@ def expected : List (String × Source × List Listed) := [
   ("two parts of it that share an element",
     six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
       "  let y = &r^[1_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([3], 2, .run)]),
+  -- Both incoming runs cover the slices. Only the declarations overlap.
   ("two parts of one of two runs",
     parted "0_u64..4_u64" "2_u64..6_u64" ["  let x = &r^[0_u64..2_u64];", "  let y = &r^[2_u64..4_u64];",
+      "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([3], 2, .run)]),
+  ("the second slice exceeds one incoming run",
+    parted "0_u64..4_u64" "2_u64..5_u64" ["  let x = &r^[0_u64..2_u64];", "  let y = &r^[2_u64..4_u64];",
       "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], []),
   ("a copy of a reference rebound since, beside the element the reference leads to now",
     six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
