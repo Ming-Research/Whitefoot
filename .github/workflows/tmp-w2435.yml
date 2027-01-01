@@ -1,0 +1,107 @@
+# Temporary (work W2435): judges the conformance cases with the reader. Never merged.
+name: tmp-w2435
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: lake
+          run-id: 53075305592
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lake
+      - run: if [ -f "$RUNNER_TEMP/lake/lake.tzst" ]; then tar -C proof -I zstd -xf "$RUNNER_TEMP/lake/lake.tzst"; fi
+      - name: Build the runner
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 19000
+        run: |
+          set -o pipefail
+          perl ../.github/run-check.pl w2435-build lake build reader 2>&1 | grep -v '^✔\|^== RUNNING\|^ℹ\|^info' | tail -n 200
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reader
+          path: proof/.lake/build/bin/reader
+          retention-days: 5
+      - name: Keep the build for the next trial
+        if: always()
+        run: tar -C proof -I zstd -cf "$RUNNER_TEMP/lake.tzst" .lake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lake
+          path: ${{ runner.temp }}/lake.tzst
+          retention-days: 5
+  fixtures:
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        with:
+          name: lake
+          path: ${{ runner.temp }}/lake
+      - run: tar -C proof -I zstd -xf "$RUNNER_TEMP/lake/lake.tzst"
+      - name: Try the ways to prove the two lists equal
+        if: always()
+        working-directory: proof
+        run: |
+          ulimit -s unlimited || true
+          time timeout 900 lake env lean ../tests/w2435/Try.lean 2>&1 | cut -c1-900 | head -n 150
+      - name: Build the fixtures that read the list
+        if: always()
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 5400
+        run: |
+          set -o pipefail
+          cp ../tests/w2435/lakefile.txt lakefile.lean
+          perl ../.github/run-check.pl w2435-fixtures lake build syntax Fixtures.ProgramReports Fixtures.SafetyControls Fixtures.ProgramReader Fixtures.ProgramCorrespondenceDefs Fixtures.ProgramFilesDefs Fixtures.Review2173Details Fixtures.Review2173RulesDefs 2>&1 | grep -v '^✔\|^== RUNNING\|^ℹ\|^info' | tail -n 200
+          git checkout -q -- lakefile.lean
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [programs, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: reader
+          path: ${{ runner.temp }}/bin
+      - name: Run
+        working-directory: proof
+        env:
+          PART: ${{ matrix.part }}
+          WHITEFOOT_CHECK_TIMEOUT: 5200
+        run: perl ../.github/run-check.pl w2435-run bash ../.github/tmp-w2435.sh "$PART"

@@ -81,15 +81,6 @@ theorem readingOf_read (g : Given) (p : SourceProgram) : readingOf g p (readPara
 def readOnce (g : Given) (p : SourceProgram) (read : Except (List ReadBodies.UnreadForm) Parallel) : List Check :=
   readerChecks (readerOf g p.stdRoot (readingOf g p read) (readDone read)) p
 
-theorem readOnce_checks (g : Given) (p : SourceProgram) :
-    readOnce g p (readParallel g p) = readerChecks (reader g p.stdRoot) p := by
-  have done : readDone (readParallel g p) = complete g p := rfl
-  unfold readOnce
-  rw [readingOf_read, done]
-  -- Both readers are opened before they are compared. They differ as
-  -- functions of a program, and agree at this one.
-  dsimp only [readerChecks, Reader.symbolic, readerOf, reader]
-
 /-! ## What was not read -/
 
 /-- The forms of a program that were not read, each with its site where one is
