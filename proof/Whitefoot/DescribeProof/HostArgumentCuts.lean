@@ -141,6 +141,46 @@ theorem passedReferenceAt {T K : Type} [DecidableEq T] {tc : TypeCells T}
   obtain ⟨p, path⟩ := typedReferenceAt typed slot index.symm
   exact ⟨formal, p, found, slot, range, path⟩
 
+/-- Align the source occurrence, its two stores, the declaration and the
+event before checking the completed row. The initial prefix can include
+the take of an update. The corresponding owned value shifts the argument
+index without contributing to the written argument list. -/
+theorem evaluatedReferenceAt {T K : Type} [DecidableEq T] {tc : TypeCells T}
+    {b cb : Body T} {boundary : Boundary T K} {e : Ev T}
+    {mk : SourcePt → List Passed → P} {target : CallTarget} {dest : Place} {resume : Option P}
+    {start : Row P} {entry last final : Store} {records events : List RowEvent} {ctl : Control P}
+    {lead : List Owned} {values : List Held} {k : Nat} {u : Held}
+    (params : target.params = boundary.params.map fun p => (p.name, p.mode))
+    (body : cb.params = boundary.bodyParams)
+    (typed : argsTyped tc b cb (callActuals e) (callOffset e) = true)
+    (offset : lead.length = callOffset e)
+    (path : RowPrefix r start entry (withAtoms prm src act names fuel args
+      (fun hs => enterTarget mk target (lead.map Held.owned ++ hs) dest resume)) initial acc)
+    (walk : Walks (Q := P) r initial (withAtoms prm src act names fuel args) (.gives last records values))
+    (ran : execRow r start entry [] = .ok final events ctl)
+    (hit : (lead.map Held.owned ++ values)[k]? = some u) (ref : u.targets.isSome = true) :
+    ∃ i formal p a tail fin t prior after more,
+      k = i + callOffset e ∧ boundary.params[k]? = some formal ∧
+      cb.params[k]? = some (formal.name, formal.type, BindMode.ref) ∧
+      u.base.isSome = (formal.mode == .rangeRef) ∧ (callActuals e)[i]? = some (.ref p) ∧
+      args.drop i = a :: tail ∧
+      RowPrefix r start entry (withAtoms prm src act names fuel (a :: tail) fin) t prior ∧
+      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives after more u) ∧
+      RowPrefix r start entry (withAtoms prm src act names fuel tail (ArgumentTail fin u)) after
+        (prior ++ more) ∧
+      ∀ point : P, start.storeBefore r point entry (RowEvent.accesses prior).length = some t ∧
+        start.storeBefore r point entry (RowEvent.accesses (prior ++ more)).length = some after := by
+  obtain ⟨i, a, tail, fin, t, prior, after, more, index, occurrence, _, before, one, next⟩ :=
+    evaluatedCut path walk hit ref
+  rw [offset] at index
+  have entered := ((CutRow.path_runs path).trans
+    (walk (fun hs => enterTarget mk target (lead.map Held.owned ++ hs) dest resume) acc)).symm.trans ran
+  obtain ⟨formal, p, found, slot, mode, actual⟩ :=
+    passedReferenceAt params body typed entered hit ref index
+  exact ⟨i, formal, p, a, tail, fin, t, prior, after, more, index, found, slot, mode, actual,
+    occurrence, before, one, next, fun point =>
+      ⟨before.storeBefore (point := point), next.storeBefore (point := point)⟩⟩
+
 /-- A reference slot in the actual host declaration determines the
 last event's reference and its checked snapshot, including on update.
 This does not assume that the source value equals the event's value. -/
@@ -246,6 +286,7 @@ end Host
 #print axioms executedReferenceSlot
 #print axioms passedReferenceAt
 #print axioms evaluatedCut
+#print axioms evaluatedReferenceAt
 #print axioms referenceCut
 
 end Kernel.DescribeProof.HostCalls
