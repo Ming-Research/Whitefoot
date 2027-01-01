@@ -7,7 +7,7 @@ public import Whitefoot.ReadProgram.Aggregates
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.DescribeProof.Formed
-public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.Headers.Body
 public import Whitefoot.SiteRuns
 public import Whitefoot.SiteSeparation
 public import Whitefoot.SoloTable
@@ -605,6 +605,64 @@ theorem liveDestination {σ : StateSetting} (prm : RowParams) (sp : SourceStateP
     change SPt.of e.dst ∈ part.1.map (·.1)
     rw [shape, List.map_append, dst]
     exact List.mem_append_right _ List.mem_cons_self
+
+/-- Induct over reachable points using only edges whose sources
+are in the final reachable set. -/
+private theorem liveKeeps (edges : List (SourcePt × SourcePt)) (P : SourcePt → Prop) :
+    ∀ n seen, (∀ x ∈ seen, P x) →
+      (∀ edge ∈ edges, edge.1 ∈ reachableGo edges n seen → P edge.1 → P edge.2) →
+      ∀ x ∈ reachableGo edges n seen, P x
+  | 0, _, start, _ => start
+  | n + 1, seen, start, step => by
+    simp only [reachableGo] at step ⊢
+    split
+    · exact start
+    · rename_i moving
+      simp only [moving, ite_false] at step
+      refine liveKeeps edges P n _ ?_ step
+      intro x mem
+      rcases List.mem_append.mp mem with old | new
+      · exact start x old
+      obtain ⟨y, prior, edge⟩ := reachable_more new
+      exact step (y, x) edge (reachable_seen edges n _ y (List.mem_append_left _ prior)) (start y prior)
+
+/-- Even a back edge witnesses a reachable initial entrance. -/
+theorem liveOwn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) {q : SPos}
+    (loop : entryLoop fn.body e.dst.pos e.dst.phase = some q) :
+    ∃ first ∈ liveEdges prm sp src fn, entersOwn first q = true ∧
+      DescribeProof.Formed.headerOf first.passed = some q := by
+  have kind : prodAt fn.body q = some "loop_stmt" ∨ prodAt fn.body q = some "for_stmt" := by
+    rcases entryLoop_cases loop with h | h | ⟨_, _, h, _⟩
+    · exact .inr h.1
+    · exact .inl h.1
+    · exact .inl h
+  apply Classical.byContradiction
+  intro absent
+  let outside := fun pt : SourcePt => ¬ Inside q pt.pos pt.phase
+  have keep : ∀ a ∈ liveEdges prm sp src fn, outside a.src → outside a.dst := by
+    intro a used before after
+    have other : DescribeProof.Formed.headerOf a.passed ≠ some q ∨ entersOwn a q = false := by
+      by_cases passes : DescribeProof.Formed.headerOf a.passed = some q
+      · exact .inr (Bool.eq_false_iff.mpr fun own => absent ⟨a, used, own, passes⟩)
+      · exact .inl passes
+    have plain := (edge_at prm sp src fn (live_edge used).1).2.2.1
+    have shape := walk_shape (e := a) (x := SPt.of a.src) plain (.inl rfl)
+    have within := (inside_source (x := SPt.of a.src) kind used after other (.inl rfl)).inside shape.2.2.2.1
+    rw [shape.2.1, shape.2.2.1] at within
+    exact before within
+  have all : ∀ x ∈ reachable (entryOf fn) (fnEdges prm sp src fn).2, outside x := by
+    refine liveKeeps _ outside _ _ ?_ ?_
+    · intro x mem
+      rw [List.mem_singleton.mp mem]
+      exact entry_not_inside (f := fn) (loop_odd kind)
+    · intro pair mem seen
+      obtain ⟨a, listed, rfl⟩ := List.mem_map.mp mem
+      exact keep a (List.mem_filter.mpr ⟨listed, List.contains_iff_mem.mpr seen⟩)
+  have before := all e.src (List.contains_iff_mem.mp (List.mem_filter.mp live).2)
+  exact keep e live before (header_inside live ((live_arrives prm sp src fn e live).1.headed.trans loop))
+
+#print axioms liveOwn
 
 #print axioms liveDestination
 
