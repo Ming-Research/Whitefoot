@@ -448,8 +448,8 @@ theorem owed_read_used {sig : EntrySig σ} {ex : ExitInfo} {variantOf : Route �
   have listed : (e.atResult sig.contract.result).1 ∈
       sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1 :=
     List.mem_map.2 ⟨e, List.mem_of_getElem? at_, rfl⟩
-  exact ⟨u, List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨_, List.mem_append_left _ listed, mem⟩, by simp [named, selects]⟩,
-    named⟩
+  exact ⟨u, List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_flatMap.2 ⟨_, List.mem_append_left _ listed, mem⟩),
+    by simp [named, selects]⟩, named⟩
 
 /-- A read an exit's obligation of a type invariant makes through a name is a
 use of a clause that a call's return adds. -/

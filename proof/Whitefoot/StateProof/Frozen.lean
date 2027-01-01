@@ -438,17 +438,32 @@ theorem index_block (i : String → Option Int) {o : ObservationPath} (hP : ∀ 
 /-- The steps of a clause's read against those of the region a formal
 observes: the same field, payload field or measure, the same integer at a
 frozen position, any integer at a widened one. A position with no value is
-missing, at either. -/
-inductive StepsLe : ObservationPath → ObservationPath → Prop
-  | nil : StepsLe [] []
-  | lost {r e : ObservationPath} : StepsLe (.missing :: r) e
-  | missing {r e : ObservationPath} : StepsLe r (.missing :: e)
-  | field {r e : ObservationPath} (f : String) : StepsLe r e → StepsLe (.field f :: r) (.field f :: e)
+missing, at either. Where the formal's end, the clause's go on by `tail`. -/
+inductive StepsUpTo (tail : ObservationPath) : ObservationPath → ObservationPath → Prop
+  | nil : StepsUpTo tail [] tail
+  | lost {r e : ObservationPath} : StepsUpTo tail (.missing :: r) e
+  | missing {r e : ObservationPath} : StepsUpTo tail r (.missing :: e)
+  | field {r e : ObservationPath} (f : String) : StepsUpTo tail r e → StepsUpTo tail (.field f :: r) (.field f :: e)
   | payload {r e : ObservationPath} (u f : String) :
-      StepsLe r e → StepsLe (.payload u f :: r) (.payload u f :: e)
-  | measure {r e : ObservationPath} (m : String) : StepsLe (.measure m :: r) (.measure m :: e)
-  | index {r e : ObservationPath} (z : Int) : StepsLe r e → StepsLe (.index z :: r) (.index z :: e)
-  | every {r e : ObservationPath} (z : Int) : StepsLe r e → StepsLe (.every :: r) (.index z :: e)
+      StepsUpTo tail r e → StepsUpTo tail (.payload u f :: r) (.payload u f :: e)
+  | measure {r e : ObservationPath} (m : String) : StepsUpTo tail (.measure m :: r) (.measure m :: e)
+  | index {r e : ObservationPath} (z : Int) : StepsUpTo tail r e → StepsUpTo tail (.index z :: r) (.index z :: e)
+  | every {r e : ObservationPath} (z : Int) : StepsUpTo tail r e → StepsUpTo tail (.every :: r) (.index z :: e)
+
+/-- The two end at one place. -/
+abbrev StepsLe : ObservationPath → ObservationPath → Prop := StepsUpTo []
+
+/-- The clause's steps may go on where the formal's end. -/
+theorem StepsUpTo.append {tail r e : ObservationPath} (h : StepsLe r e) : StepsUpTo tail r (e ++ tail) := by
+  induction h with
+  | nil => exact .nil
+  | lost => exact .lost
+  | missing => exact .missing
+  | field f _ ih => exact .field f ih
+  | payload u f _ ih => exact .payload u f ih
+  | measure m => exact .measure m
+  | index z _ ih => exact .index z ih
+  | every z _ ih => exact .every z ih
 
 /-- Agreement of two contents along a clause's steps, each part it lists a
 layout fact or typed: what `ReadUse.sameObservation` asks. -/
@@ -584,36 +599,35 @@ theorem outside (laws : StateLaws σ) (c : Owned) {base : Path} {ty : σ.Ty} {w 
 
 /-- Agreement along a formal's list gives agreement along a clause's steps
 that the list covers. -/
-theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : ObservationPath} (hle : StepsLe r e) :
+theorem refine_to (laws : StateLaws σ) (i : String → Option Int) {tail r e : ObservationPath}
+    (last : ∀ (base : Path) (ty : σ.Ty) (w w' : Option Owned) (projected : Bool), (projected = true → tail = []) →
+      Listed σ i [] base ty w w' projected → Same σ tail base ty w w' projected)
+    (hle : StepsUpTo tail r e) :
     (∀ s ∈ r, Plain s = true) → ∀ (base : Path) (ty : σ.Ty) (w w' : Option Owned) (projected : Bool),
+      (projected = true → r = [] → tail = []) →
       Listed σ i r base ty w w' projected → Same σ e base ty w w' projected := by
   induction hle with
-  | nil =>
-    intro _ base ty w w' projected h
-    obtain ⟨heq, ht⟩ := h
-    rw [nil_form i (fun _ => none) base ty w projected] at heq ht
-    rw [nil_form i (fun _ => none) base ty w' projected] at heq
-    exact ⟨heq, fun p hp => by rw [ht p hp, Bool.or_true]⟩
+  | nil => exact fun _ base ty w w' projected start h => last base ty w w' projected (fun e => start e rfl) h
   | lost =>
-    intro _ base ty w w' projected h
+    intro _ base ty w w' projected _ h
     have := h.2
     rw [observe_missing] at this
     exact nomatch this _ List.mem_cons_self
   | missing =>
-    intro _ base ty w w' projected _
+    intro _ base ty w w' projected _ _
     refine ⟨by rw [observe_missing, observe_missing], ?_⟩
     intro p hp
     rw [observe_missing] at hp
     rw [List.mem_singleton.1 hp]
     rfl
   | @measure r e m =>
-    intro _ base ty w w' projected h
+    intro _ base ty w w' projected _ h
     obtain ⟨heq, ht⟩ := h
     rw [measure_form i (fun _ => none) m r e base ty w projected] at heq ht
     rw [measure_form i (fun _ => none) m r e base ty w' projected] at heq
     exact ⟨heq, fun p hp => by rw [ht p hp, Bool.or_true]⟩
   | @field r e f _ ih =>
-    intro hP base ty w w' projected h
+    intro hP base ty w w' projected _ h
     have hP' : ∀ s ∈ r, Plain s = true := fun s hs => hP s (List.mem_cons_of_mem _ hs)
     obtain ⟨heq, ht⟩ := h
     cases hf : σ.field ty f with
@@ -649,9 +663,9 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
       | some a =>
         cases w' with
         | none => exact absurd heq (apart _)
-        | some b => exact ih hP' _ _ _ _ false ⟨heq, ht⟩
+        | some b => exact ih hP' _ _ _ _ false (fun e => nomatch e) ⟨heq, ht⟩
   | @payload r e u f _ ih =>
-    intro hP base ty w w' projected h
+    intro hP base ty w w' projected _ h
     have hP' : ∀ s ∈ r, Plain s = true := fun s hs => hP s (List.mem_cons_of_mem _ hs)
     obtain ⟨heq, ht⟩ := h
     by_cases hn : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False
@@ -690,17 +704,18 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
           | true =>
             rw [hc] at h2 ht'
             simp only [ite_true] at h2 ht' ⊢
-            obtain ⟨h3, h4⟩ := ih hP' _ _ _ _ false ⟨h2, ht'⟩
+            obtain ⟨h3, h4⟩ := ih hP' _ _ _ _ false (fun e => nomatch e) ⟨h2, ht'⟩
             refine ⟨by rw [h3], ?_⟩
             intro p hp
             rcases List.mem_cons.1 hp with rfl | hp
             · rfl
             · exact h4 p hp
   | @index r e z _ ih =>
-    intro hP base ty w w' projected h
-    exact refine_index (fun b t x x' hx => ih (fun s hs => hP s (List.mem_cons_of_mem _ hs)) b t x x' false hx) h
+    intro hP base ty w w' projected _ h
+    exact refine_index (fun b t x x' hx => ih (fun s hs => hP s (List.mem_cons_of_mem _ hs)) b t x x' false
+      (fun e => nomatch e) hx) h
   | @every r e z _ ih =>
-    intro hP base ty w w' projected h
+    intro hP base ty w w' projected _ h
     have hP' : ∀ s ∈ r, Plain s = true := fun s hs => hP s (List.mem_cons_of_mem _ hs)
     obtain ⟨heq, ht⟩ := h
     rw [step_every] at ht
@@ -723,7 +738,7 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
           p.typed = true := fun p hp =>
         ht p (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨z.toNat, hk, hp⟩)))
       rw [hzk] at hblock htyped
-      exact refine_index (fun b t x x' hx => ih hP' b t x x' false hx) ⟨hblock, htyped⟩
+      exact refine_index (fun b t x x' hx => ih hP' b t x x' false (fun e => nomatch e) hx) ⟨hblock, htyped⟩
     · have ho := outside laws .unit (base := base) (z := z) fun n hl hz => hin ⟨n, hl, hz⟩
       have ho' := outside laws .unit (base := base) (z := z) fun n hl hz => hin ⟨n, hn.trans hl, hz⟩
       have form : ∀ x : Option Owned, elementSlot σ ty x z projected = none →
@@ -742,6 +757,70 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
         rfl
       · rw [List.mem_singleton.1 hp]
         rfl
+
+/-- The same of two that end at one place. -/
+theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : ObservationPath} (hle : StepsLe r e)
+    (plain : ∀ s ∈ r, Plain s = true) (base : Path) (ty : σ.Ty) (w w' : Option Owned) (projected : Bool)
+    (h : Listed σ i r base ty w w' projected) : Same σ e base ty w w' projected := by
+  refine refine_to laws i (fun base ty w w' projected _ h => ?_) hle plain base ty w w' projected (fun _ _ => rfl) h
+  obtain ⟨heq, ht⟩ := h
+  rw [nil_form i (fun _ => none) base ty w projected] at heq ht
+  rw [nil_form i (fun _ => none) base ty w' projected] at heq
+  exact ⟨heq, fun p hp => by rw [ht p hp, Bool.or_true]⟩
+
+/-- The tag of a value known whole. -/
+theorem tag_last (laws : StateLaws σ) (i : String → Option Int) (v : String) (base : Path) (ty : σ.Ty)
+    (w w' : Option Owned) (projected : Bool) (start : projected = true → [ObservationStep.payload v ""] = [])
+    (h : Listed σ i [] base ty w w' projected) : Same σ [.payload v ""] base ty w w' projected := by
+  cases projected with
+  | true => exact nomatch start rfl
+  | false =>
+    obtain ⟨heq, ht⟩ := h
+    rw [observe_nil, observe_nil] at heq
+    have same : w = w' := congrArg ObservedPart.value (List.cons.inj heq).1
+    subst same
+    refine ⟨rfl, fun p hp => ?_⟩
+    rw [step_payload] at hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · rfl
+    cases hv : σ.variants ty with
+    | none =>
+      rw [hv] at hp
+      exact absurd hp List.not_mem_nil
+    | some vs =>
+      cases hf : σ.payloadField ty v "" with
+      | none =>
+        rw [hv, hf] at hp
+        exact absurd hp List.not_mem_nil
+      | some q =>
+        obtain ⟨k, el⟩ := q
+        rw [hv, hf] at hp
+        dsimp only at hp
+        split at hp
+        · next tag =>
+          rw [observe_nil] at hp
+          obtain rfl := List.mem_singleton.1 hp
+          cases w with
+          | none => rfl
+          | some a =>
+            have whole := ht { path := base, value := some a, typed := (some a).all fun x => typedHeld σ (.owned x) ty } (by
+              rw [observe_nil]
+              exact List.mem_singleton.2 rfl)
+            have whole : typedHeld σ (.owned a) ty = true := whole
+            show (false || Option.all (fun x => typedHeld σ (.owned x) el) (a.at? [k])) = true
+            cases part : a.at? [k] with
+            | none => rfl
+            | some b =>
+              have walk : walkPath σ (fun _ => none) a ty [.payload v ""] = some ([k], el) := by
+                change (a.tag?.isSome && indexIn v vs == a.tag?) = true at tag
+                rw [walkPath, hv, hf]
+                dsimp only
+                rw [ite_eq_left tag, part]
+                rfl
+              have valid := laws.parts (fun _ => none) a ty [.payload v ""] [k] el b
+                (Bool.and_eq_true_iff.mp whole).2 walk part
+              exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
+        · exact absurd hp List.not_mem_nil
 
 end Frozen
 end StateProof

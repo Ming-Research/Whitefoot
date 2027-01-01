@@ -113,8 +113,22 @@ theorem asked_variant (laws : StateLaws σ) {derives : State σ → Obligation �
     exact fits
   have described := view_models laws well covers folds V bound boundRoot
   have held := reads.holds V (a := a) (root := boundRoot) content' type'
-  have true_ := derived_holds sound described (askRel_nil asked) (fun t inside => held.reads t inside)
-    (fun w inside => held.uses w inside)
+  have tested : ∀ w ∈ Rel.readUses [] (.isV (st.bindOperand "the base" "the base's version" y).2 false variant),
+      w.selection = none ∧
+        w.available σ (viewFrame σ st (st.bindOperand "the base" "the base's version" y).1 v a boundRoot bs) := by
+    rcases reads with ⟨r, name_, _⟩ | ⟨b, s, z, u, lit, _⟩
+    · have one := held.uses ⟨[], r, .name r, none⟩ (by
+        rw [name_]
+        simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn])
+      rw [name_]
+      intro w inside
+      obtain rfl : w = ⟨[], r, .payload (.name r) variant "", none⟩ := by
+        simpa [Rel.readUses, Term.readUses, Term.norm, Term.normAt, Term.usesIn] using inside
+      exact one
+    · rw [lit]
+      intro w inside
+      simp [Rel.readUses, Term.readUses, Term.norm, Term.normAt, Term.usesIn] at inside
+  have true_ := derived_holds sound described (askRel_nil asked) (fun t inside => held.reads t inside) tested
   obtain ⟨⟨ty', w⟩, operand, is_⟩ := Option.bind_eq_some_iff.1
     (show (variantOperand σ.toRelSetting _ (st.bindOperand "the base" "the base's version" y).2).bind
       (holdsVariant σ.toRelSetting false variant) = some true from true_)

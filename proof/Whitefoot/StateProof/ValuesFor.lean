@@ -519,12 +519,30 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf
   | .sub .., _, _ => .lost
   | .mul .., _, _ => .lost
 
+/-- A read that observes a part of a referent takes a step. -/
+theorem outer_nonempty {d : FormalReads} {req : Bool} {kept : ReadUse → Bool} {b u : ReadUse} {e e' : Term}
+    (h : State.observes σ d req kept b u e e' = true) (below : e'.isDeref = false) (pos : Term → ObservationStep) :
+    e.observation pos ≠ [] := by
+  cases e with
+  | deref _ =>
+    cases e' with
+    | deref _ => exact nomatch (show true = false from below)
+    | _ => exact nomatch (show false = true from h)
+  | field | payload | index | measure =>
+    show _ ++ [_] ≠ []
+    exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)
+  | _ =>
+    show [ObservationStep.missing] ≠ []
+    exact List.cons_ne_nil _ _
+
 /-- Two contents that agree along a formal's regions agree along a clause's
-read that one the formal lists observes. -/
+read that one the formal lists observes, or of which it observes the whole value with
+the tag. -/
 theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st a v rs)
     (hkept : ConstantsKept σ.toRelSetting a.entry a.store) {d : FormalReads} {req : Bool} {u b : ReadUse}
     (hb : b ∈ if req = true then d.requirements else d.postconditions) (hsel : b.selection = some false)
-    (hk : State.observes σ d req (st.depKept d) b u b.term u.term = true)
+    (hk : (State.observes σ d req (st.depKept d) b u b.term u.term ||
+      State.observesTag σ d req (st.depKept d) b u u.term) = true)
     {l : List (String × Int)} (hbound : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none)
     {idx : String → Option Int} {ty : σ.Ty} {w w' : Option Owned} {projected : Bool}
     (hobs : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
@@ -532,8 +550,22 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
     Same σ (u.term.observation (posE (envAt a rs l))) [] ty w w' projected := by
   have h := hobs _ (region_mem hb hsel)
   rw [region_eq] at h
-  exact Frozen.refine hl idx (outer_steps hl hw D hkept hbound b.term u.term hk) (obs_plain _ (posR_plain _) _)
-    [] ty w w' projected h
+  rcases Bool.or_eq_true_iff.1 hk with hk | hk
+  · exact Frozen.refine hl idx (outer_steps hl hw D hkept hbound b.term u.term hk) (obs_plain _ (posR_plain _) _)
+      [] ty w w' projected h
+  · cases term : u.term with
+    | payload t v f =>
+      rw [term] at hk
+      obtain ⟨named, hk⟩ := Bool.and_eq_true_iff.1
+        (show (f == "" && (!t.isDeref && State.observes σ d req (st.depKept d) b u b.term t)) = true from hk)
+      obtain ⟨below, hk⟩ := Bool.and_eq_true_iff.1 hk
+      cases beq_iff_eq.1 named
+      exact Frozen.refine_to hl idx (Frozen.tag_last hl idx v)
+        (.append (outer_steps hl hw D hkept hbound b.term t hk)) (obs_plain _ (posR_plain _) _)
+        [] ty w w' projected (fun _ no => absurd no (outer_nonempty hk (by simpa using below) _)) h
+    | _ =>
+      rw [term] at hk
+      exact nomatch (show false = true from hk)
 
 end Kept
 
@@ -762,7 +794,8 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
     (hvr : t.versionRead tg.root tg.path = false) (h : t.knownSelection m x ref tg false true tv = true) :
     d.capture = t.canon ref ∧ (tg.capture == .plain || tg.capture.isRun) = true ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b w : ReadUse),
       b ∈ (if req = true then d.requirements else d.postconditions) ∧ w ∈ u.forms ∧ b.selection = u.selection ∧
-        State.observes σ d req (t.depKept d) b w b.term w.term = true := by
+        (State.observes σ d req (t.depKept d) b w b.term w.term ||
+          State.observesTag σ d req (t.depKept d) b w w.term) = true := by
   unfold State.knownSelection at h
   rw [hf] at h
   dsimp only at h

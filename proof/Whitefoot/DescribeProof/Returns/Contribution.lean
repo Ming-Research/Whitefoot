@@ -117,7 +117,7 @@ theorem continuation_contribution {R : Reader} {w : Witness R} {permits : HostPe
   subst state
   have transfer := continuation_transfer at_
   obtain ⟨k, same, _, _, _, _, _, listed⟩ := h.writes _ _ _ transfer g.point rfl i j node.node
-  obtain rfl : k = j := same (by rw [away]; rfl)
+  obtain rfl : k = j := same (by have none_ := congrArg Option.isSome away; exact none_)
   unfold writtenPaths at listed
   rw [node.view, cut] at listed
   have one := listed_at_cut first listed

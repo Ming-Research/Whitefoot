@@ -287,7 +287,7 @@ theorem return_reads (laws : StateLaws σ)
     (selects : u.selection.isSome = true) :
     u ∈ clauseReads σ info.ctx u.root .postcondition
       (info.contract.ensures.map fun e => (e.atResult info.contract.result).1) := by
-  refine List.mem_filter.2 ⟨?_, by simp [selects]⟩
+  refine List.mem_filter.2 ⟨List.mem_append_left _ ?_, by simp [selects]⟩
   rcases List.mem_append.1 hs with hs | hs
   · obtain ⟨e, he, eq⟩ := List.mem_map.1 hs
     refine List.mem_flatMap.2 ⟨s, List.mem_append_left _ (List.mem_map.2 ⟨e, he, ?_⟩), hu⟩

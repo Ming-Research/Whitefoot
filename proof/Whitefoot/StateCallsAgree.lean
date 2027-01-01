@@ -21,7 +21,8 @@ that agree.
 The paths of the two are compared by the tokens that write them, as `RowsRead`
 compares the rows, and the entries also by what each selects.
 A contract's reads agree up to what EFF-5's path covers: a state also reads the length
-that a subscript is below, and of a tested variant the tag alone (`contractsAgree`).
+that a subscript is below, and of a value whose variant a carried invariant tests the tag
+alone (`contractsAgree`).
 -/
 
 @[expose] public section
@@ -95,11 +96,11 @@ def carriedAt (σ : StateSetting) (x : String) (k : PlaceKind) (p : String × σ
   else none
 
 /-- The reads below the reference parameter `x` of the clauses `ss` of one
-kind and of the invariants its type carries. -/
+kind and of the invariants its type carries, and the values the clauses `ss` test. -/
 def clauseReads (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (x : String) (k : PlaceKind) (ss : List Stated) :
     List ReadUse :=
-  ((ss ++ (invariantPositions σ.toRelSetting ctx).filterMap (carriedAt σ x k)).flatMap Stated.readUses).filter
-    fun u => u.root == x && u.selection.isSome
+  ((ss ++ (invariantPositions σ.toRelSetting ctx).filterMap (carriedAt σ x k)).flatMap Stated.readUses ++
+    ss.flatMap Stated.testedUses).filter fun u => u.root == x && u.selection.isSome
 
 theorem formalReads_requirements (sig : EntrySig σ) (x : String) :
     (formalReads σ sig x).requirements = clauseReads σ sig.ctx x .requirement sig.contract.requires := rfl
@@ -136,8 +137,11 @@ theorem clauseReads_mono {ctx ctx' : PlaceCtx σ.toRelSetting} {x : String} {k :
     ∀ u ∈ clauseReads σ ctx x k ss, u ∈ clauseReads σ ctx' x k ss := by
   intro u hu
   obtain ⟨hu, hx⟩ := List.mem_filter.mp hu
+  refine List.mem_filter.mpr ⟨?_, hx⟩
+  rcases List.mem_append.mp hu with hu | tested
+  case inr => exact List.mem_append_right _ tested
   obtain ⟨s, hs, hus⟩ := List.mem_flatMap.mp hu
-  refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨s, ?_, hus⟩, hx⟩
+  refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨s, ?_, hus⟩)
   rcases List.mem_append.mp hs with hs | hs
   · exact List.mem_append_left _ hs
   · obtain ⟨⟨y, c, kind⟩, hp, he⟩ := List.mem_filterMap.mp hs
@@ -276,7 +280,7 @@ setting's.
 - `contract`: below each reference parameter the paths EFF-5 compares as
   contract reads are those of the clauses the declaration writes and of the
   invariants its parameters take. Beside those a state reads only the lengths and the
-  tags on the way to them, and of a value whose variant is tested the tag alone
+  tags on the way to them, and of a value whose variant a carried invariant tests the tag alone
   (`contractsAgree`). -/
 structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) : Prop where
   params : b.params.map (·.name) = (readFn d).params

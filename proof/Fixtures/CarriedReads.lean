@@ -85,11 +85,11 @@ def read (p : SourceProgram) : Bool :=
 -- So the boundary of each declaration is what its source writes.
 #guard parameters.all fun p => read (over p)
 
--- A test of a variant alone. EFF-5 compares the whole value, and the state its tag.
+-- A written test of a variant. EFF-5 compares the whole value, and the state knows it whole.
 def tested : SourceProgram :=
   Declarations.extra (types ++ "fn f(a: &Option<Index>) -> r: unit pure contract {\n  requires a^ is Some;\n} {\n  return unit;\n}")
 #guard Review2428.faults tested == []
-#guard (paths tested).any fun (state, chapter9) => state.contains [".", "Some", ".", ""] && !state.contains [] &&
+#guard (paths tested).any fun (state, chapter9) => state.contains [".", "Some", ".", ""] && state.contains [] &&
   chapter9.contains []
 #guard read tested
 

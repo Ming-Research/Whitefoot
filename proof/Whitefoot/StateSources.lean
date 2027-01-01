@@ -495,6 +495,13 @@ def Rel.readUses (bs : List Binder) : Rel → List ReadUse
   | .bare t => t.readUses bs
   | .unchanged t => t.readUses bs ++ (Term.entry t).readUses bs
 
+/-- The values whose variant a relation tests. -/
+def Rel.testedUses (bs : List Binder) : Rel → List ReadUse
+  | .truth1 _ a => a.testedUses bs
+  | .truth2 _ a b => a.testedUses bs ++ b.testedUses bs
+  | .isV t _ _ => t.readUses bs
+  | _ => []
+
 def binderUses (bs : List Binder) : List Binder → List ReadUse
   | [] => []
   | b :: rest => b.lo.readUses bs ++ b.hi.readUses bs ++ binderUses (bs ++ [b]) rest
@@ -599,6 +606,13 @@ def Stated.checkedValues (σ : StateSetting) (m : ReadMap) (s : Stated)
   let body := s.toValues m avoid
   guard (body.stable && body.scoped)
   return body
+
+/-- The values whose variant a clause tests. EFF-5 compares the whole of each value a
+written clause tests, so the version of a parameter's referent is known there whole. Of
+one a carried invariant tests it is known by the tag alone. -/
+def Stated.testedUses : Stated → List ReadUse
+  | .rel r => r.testedUses []
+  | .range c => (c.guards ++ c.concl).flatMap (Rel.testedUses c.binders)
 
 namespace State
 
@@ -731,6 +745,18 @@ def observes (σ : StateSetting) (d : FormalReads) (req : Bool) (kept : ReadUse 
       (!a.keepPosition σ d req i || (i.beq j && u.keepPosition σ d req j && (j.readUses u.scope).all kept))
   | _, _ => false
 
+/-- Whether a term is the whole referent of a reference. -/
+def _root_.Kernel.Term.isDeref : Term → Bool
+  | .deref _ => true
+  | _ => false
+
+/-- Whether `u` reads the tag of a value that `a` observes the whole of. The whole
+referent of a reference has a version read of its own (`versionRead`). -/
+def observesTag (σ : StateSetting) (d : FormalReads) (req : Bool) (kept : ReadUse → Bool)
+    (a u : ReadUse) : Term → Bool
+  | .payload t _ f => f == "" && (!t.isDeref && observes σ d req kept a u a.term t)
+  | _ => false
+
 /-- A read as a clause makes it, and, where its term names none of its
 binders, the same read outside them. -/
 def _root_.Kernel.ReadUse.forms (u : ReadUse) : List ReadUse :=
@@ -753,7 +779,8 @@ def knownSelection (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget
       (m.requested x atEntry).any fun us => us.all fun u =>
         let matchesUse := fun (req : Bool) (a : ReadUse) =>
           a.root == u.root && a.selection == u.selection &&
-            u.forms.any fun w => observes σ d req (st.depKept d) a w a.term w.term
+            u.forms.any fun w => observes σ d req (st.depKept d) a w a.term w.term ||
+              observesTag σ d req (st.depKept d) a w w.term
         d.requirements.any (matchesUse true) || d.postconditions.any (matchesUse false)
 
 /-- An alias can occupy the canonical spelling without being a node.
@@ -1059,7 +1086,8 @@ def HeldAt (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (xs : List Str
   heldAt σ st a xs = true
 
 /-- Collect the same normalized selections used by rewriting, including
-those inside indices and the two legs of an unchanged conclusion. -/
+those inside indices and the two legs of an unchanged conclusion, and the values whose
+variant a written clause tests. -/
 def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalReads :=
   let invs := invariantPositions σ.toRelSetting sig.ctx
   let collect := fun (ss : List Stated) (k : PlaceKind) =>
@@ -1068,7 +1096,8 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
         let (b, s) := σ.carriedClause c
         some (s.substMany [(b, .deref (.name x))])
       else none
-    ((ss ++ carried).flatMap Stated.readUses).filter fun u => u.root == x && u.selection.isSome
+    ((ss ++ carried).flatMap Stated.readUses ++ ss.flatMap Stated.testedUses).filter
+      fun u => u.root == x && u.selection.isSome
   { parameter := x, capture := "&" ++ x, mode := sig.ranges.lookup x, params := sig.params.map (·.1),
     byValue := (sig.params.filter fun p => !p.2.2).map (·.1), result := sig.contract.result,
     reads := σ.rowPaths sig.fn x
