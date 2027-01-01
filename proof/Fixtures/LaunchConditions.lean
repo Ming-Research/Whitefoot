@@ -471,7 +471,8 @@ private theorem check_pair {tc : TypeCells Nat} {v : Valuation} {s : Store} {act
 writes the next slot, which is slot one in this store. -/
 namespace FrozenSlots
 
-def path : Q := ⟨.binding "w", [.index 0 0, .content]⟩
+-- The filled part reads head and cap. The index acts on that captured range.
+def path : Q := ⟨.binding "w", [.part 0 .filled, .index 0 0, .content]⟩
 def headPath : Q := ⟨.binding "w", [.measure Layout.head]⟩
 def headWord := wPlace.below [Layout.head]
 def value : Place := ⟨.frozen ([], 0), []⟩
@@ -494,12 +495,13 @@ theorem grounds : LaunchGroundsAt pairJudges reading machine launchFrame := by
     · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
       have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
       subst q
+      change (Query.ltLen 0 w).holds SuffixCounter.tcA (paramVal 0) machine.store launchFrame.act = true
       decide +kernel
-    · intro _ _ _ _ _ _ _ _ answered
+    · intro _ _ _ _ _ _ _ _ _ _ answered
       have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
       cases e
   refine facts.grounds ?_ (separatesAt_own7 (states := fun _ => pairState) launchFrame.point)
-  intro _ _ _ _ _ _ _ _ answered
+  intro _ _ _ _ _ _ _ _ _ _ answered
   have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
   cases e
 
@@ -555,6 +557,7 @@ theorem strict : headWord.overlaps (slot wPlace 1) = false := by
 #guard !wPlace.overlaps value
 #guard !spareCuts SuffixCounter.tcA (paramVal 0) machine.store launchFrame.act path (.one wPlace)
 #guard pairJudges.separate path w != .proved
+
 def headWriter : LaunchReading Pt Q Nat :=
   { reading with views := fun _ => twoMembers [headPath] path }
 
@@ -562,7 +565,8 @@ theorem head_refused : ¬ WritesSpareWordsAt headWriter machine launchFrame := b
   intro safe
   obtain ⟨_, l, v, loc, val, stands, _, words⟩ := found
   have bad := safe 1 0 path headPath headWord headWord
-    ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩, l, v, loc, val, stands, words⟩
+    ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩,
+      l, v, loc, val, ⟨stands.held, stands.target⟩, words⟩
     (denotes_of (r := headWriter) (l := .path headPath) (x := headWord) (v := paramVal 0)
       ⟨_, List.mem_cons_self, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel))
     ⟨{ use := .write, place := some headPath }, List.mem_cons_self, rfl, rfl, rfl⟩
