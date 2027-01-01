@@ -132,8 +132,8 @@ structure LaunchGroundsAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Machi
     (∀ s ∈ l'.syms, r.joined p q v v' (r.side p q true s) = v' s) ∧
     SeparatedByTrue (r.cells f.point) (r.answers f.point ask p q) (r.joined p q v v') (r.store m₀ f) f.act a b ∧
     (ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
-      r.Holds m₀ f (r.joined p q v v')
-        (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2))
+      LaunchApart (r.cells f.point) (r.joined p q v v') (r.store m₀ f) f.act
+        (comparedPaths a.duringCall b.duringCall))
 
 theorem LaunchFactsHoldAt.grounds {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
     (F : LaunchFactsHoldAt J r m₀ f) (widened : WidenedApartHoldsAt J r m₀ f) (own7 : SeparatesAt J r f.point) :
@@ -169,7 +169,7 @@ theorem LaunchGroundsAt.selected_apart {r : LaunchReading P Q T} {m₀ : Machine
   rw [← Loc.duringCall_syms l'] at right
   refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
     (fun q no h => (yes q h).2 no) F.references judged
-    (fun h => apart ⟨h.different, h.roots, (yes _ h.answer).1⟩) ?_ ?_ ?_ ?_ (x := x) (y := y) ?_ ?_
+    (fun h => (apart ⟨h.different, h.roots, (yes _ h.answer).1⟩).1) ?_ ?_ ?_ ?_ (x := x) (y := y) ?_ ?_
   · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
       Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
     exact sl.held

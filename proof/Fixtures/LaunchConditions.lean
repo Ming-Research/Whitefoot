@@ -370,6 +370,36 @@ def beyondLength : Machine Unit :=
 #guard paramJudges.separate aNext bAt == .proved
 #guard heldWellFormed sameWindow.store ([], 1) && heldWellFormed beyondLength.store ([], 1)
 
+/-- Check every cut from the base to the final slot. Longer cuts
+give the same selection as the full path. -/
+private def spareCuts (tc : TypeCells Nat) (v : Valuation) (s : Store) (act : ActId)
+    (p : Q) (y : Sel) : Bool :=
+  (List.range (p.steps.length + 1)).all fun k =>
+    (concretize tc v s act (p.take k)).all fun z => z.storage.root.isFrozen || !y.holds z.storage
+
+private theorem cuts_sound {tc : TypeCells Nat} {v : Valuation} {s : Store} {act : ActId}
+    {p : Q} {y : Sel} (h : spareCuts tc v s act p y = true) :
+    ∀ k z, concretize tc v s act (p.take k) = some z → y.clears z := by
+  intro k z hit ordinary
+  have eq : p.take (min k p.steps.length) = p.take k := by
+    by_cases le : k ≤ p.steps.length
+    · rw [Nat.min_eq_left le]
+    · have ge := Nat.le_of_lt (Nat.lt_of_not_le le)
+      simp [Nat.min_eq_right ge, RPlace.take, List.take_of_length_le ge]
+  have ok := List.all_eq_true.mp h (min k p.steps.length)
+    (List.mem_range.mpr (Nat.lt_succ_of_le (Nat.min_le_right _ _)))
+  simpa only [eq, hit, Option.all_some, ordinary, Bool.false_or, Bool.not_eq_true'] using ok
+
+private theorem check_pair {tc : TypeCells Nat} {v : Valuation} {s : Store} {act : ActId}
+    {ps : Q × Q} (apart : (Query.apart ps.1 ps.2).holds tc v s act = true)
+    (cuts : ((concretize tc v s act ps.1).all fun x =>
+      (concretize tc v s act ps.2).all fun y =>
+        spareCuts tc v s act ps.1 y && spareCuts tc v s act ps.2 x) = true) :
+    LaunchApart tc v s act ps := by
+  refine ⟨apart, fun x y left right => ?_⟩
+  simp only [left, right, Option.all_some, Bool.and_eq_true] at cuts
+  exact ⟨cuts_sound cuts.1, cuts_sound cuts.2⟩
+
 /-- With `i = 1` below the length, `a.free` is apart from `b[i]` as `a.next`
 is. -/
 theorem rowApart_widened : WidenedApartHoldsAt paramJudges (paramReading 1) sameWindow paramFrame := by
@@ -381,11 +411,9 @@ theorem rowApart_widened : WidenedApartHoldsAt paramJudges (paramReading 1) same
   rcases lists_two lp with ⟨rfl, hp⟩ | ⟨rfl, rfl⟩ <;> rcases lists_two lq with ⟨rfl, hq⟩ | ⟨rfl, rfl⟩
   · exact absurd rfl ne
   · cases List.mem_singleton.mp hp
-    unfold LaunchReading.Holds
-    decide +kernel
+    apply check_pair <;> decide +kernel
   · cases List.mem_singleton.mp hq
-    unfold LaunchReading.Holds
-    decide +kernel
+    apply check_pair <;> decide +kernel
   · exact absurd rfl ne
 
 -- In the second store `a.next` is apart from `b[2]`,
@@ -401,8 +429,8 @@ theorem beyondLength_refused : ¬WidenedApartHoldsAt paramJudges (paramReading 2
       show paramJudges.separate aNext bAt = .proved by decide +kernel, rfl, rfl⟩, rfl, rfl⟩
     ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ (by decide +kernel) ⟨by decide +kernel, rfl⟩
     ⟨by decide +kernel, rfl⟩
-  unfold LaunchReading.Holds at apart
-  revert apart
+  have final := apart.1
+  revert final
   decide +kernel
 
 /-! ## The length of selected entries -/
