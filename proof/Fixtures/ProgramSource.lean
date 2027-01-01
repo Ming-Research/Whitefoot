@@ -25,7 +25,7 @@ open Kernel.Modules Kernel.Modules.Fixtures in
 /-- Local reader probes use the machine to exercise arbitrary function
 signatures. Check their process rejection separately so it cannot mask
 a failure in module checking or in a concrete instance of the body. -/
-def localComposition (src : SourceProgram) : Verdict :=
+def localComposition (src : SourceProgram) : Modules.Verdict :=
   let raw := ReadRecords.readProgram src
   let p := typedProgram given src
   match boundUnit p with
@@ -332,7 +332,7 @@ def selecting (name : String) : Given := { given with entry := some (.decl ⟨[]
 
 -- The same typed records are judged with and without the private selection.
 open Kernel.Modules Kernel.Modules.Fixtures in
-def privateVerdict (selected : Option DeclRef) : Verdict :=
+def privateVerdict (selected : Option DeclRef) : Modules.Verdict :=
   let src := entryGraph "std::process::ExitStatus"
     "\nfn main() -> result: unit pure {\n  return unit;\n}\n"
   let p := typedProgram given src
