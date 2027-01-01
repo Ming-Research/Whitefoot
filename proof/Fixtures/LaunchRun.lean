@@ -1867,6 +1867,26 @@ example {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (
       b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
   SiteSteps.controlRows prm left right src fn pt atRow control mem
 
+/-- At a point reached in the accepted reading there is an ordinary row edge. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {pt : SourcePt}
+    (named : pt.fn = fn.name) (caller : pt.caller = none)
+    (seen : pt ∈ reachable (entryOf fn) (fnEdges (R.params src) (R.stateParams src) (R.source src) fn).2) :
+    ∃ b, b ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn pt :=
+  SiteSteps.acceptedRows accepts reads listed named caller seen
+
+/-- Counted entry has the same destination even with different endpoint actions. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {pt : SourcePt}
+    (named : pt.fn = fn.name) (caller : pt.caller = none)
+    (seen : pt ∈ reachable (entryOf fn) (fnEdges (R.params src) (R.stateParams src) (R.source src) fn).2)
+    {s : Tree} (atRow : stmtAt fn.body pt.pos = some s) (kind : s.stmt.prod = "for_stmt")
+    (phase : pt.phase = 0) {σ : StateSetting} (left : SourceStateParams σ)
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf (R.params src) left (R.source src) fn pt) :
+    ∃ b ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
+  SiteSteps.counterEntry accepts reads listed named caller seen atRow kind phase left mem
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
