@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 public import Whitefoot.DescribeProof.Expressions.ExchangeHistory
 public import Whitefoot.DescribeProof.Expressions.ThroughFound
 
@@ -38,20 +39,6 @@ theorem exchange_occupied (put : a.store.put p (some (.owned y)) = some b.store)
       exact ⟨u,found⟩
   have off : p.covers q = false := Bool.eq_false_iff.2 fun hit => equal (safe hit)
   exact ⟨x,(ownedAt_put put (by simp [Place.overlaps,off,above])).trans (ownedAt_some second)⟩
-
-theorem exchange_version_type (wf : S.WellFormed = true)
-    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
-    (r k : String) (t : σ.Ty) (was : S.rootVer r = some k) (typed : S.tyOf k = some t) :
-    ∃ n, T.rootVer r = some n ∧ T.tyOf n = some t := by
-  obtain ⟨n,now⟩ := Option.isSome_iff_exists.1 (write.keeps r (by rw [was]; rfl))
-  refine ⟨n,now,?_⟩
-  by_cases same : r = root
-  · subst r
-    cases Option.some.inj (was.symm.trans write.rootVer)
-    exact (write.mine _ (mem_of_lookup _ now) rfl).1.trans (write.oldTy.symm.trans typed)
-  · obtain ⟨_,before,_,eq⟩ := write.current r n same now
-    cases Option.some.inj (was.symm.trans before)
-    exact eq.trans ((tyOf_cases wf write.wf.wellFormed write.rooted.adds.nodes (.inl (has_of_tyOf typed))).trans typed)
 
 /-- The same selected target, physical path and referent type after
 the first write, including a write into the very same aggregate. -/

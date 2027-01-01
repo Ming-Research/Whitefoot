@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
 public import Whitefoot.StateProof.Follows
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Forms.Taken
@@ -149,5 +150,61 @@ theorem exchange_write {prior : List (Machine SourcePt)} (writes : WritesTake R 
   obtain ⟨⟨w, hw, before⟩, _⟩ := FormsProof.acts_back taken ⟨v, hv, covers⟩
   rw [places]
   exact edge.2.2 w hw before r
+
+end Kernel.DescribeProof
+
+namespace Kernel.DescribeProof
+
+open StateProof StateProof.Growing StateProof.Extend
+
+variable {σ : StateSetting} {S T : State σ} {w : SValuation} {a b : ArrivalAt σ}
+  {p base : Place} {y : Owned} {root old : String} {bt : σ.Ty} {steps : Path}
+
+theorem exchange_version_type (wf : S.WellFormed = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
+    (r k : String) (t : σ.Ty) (was : S.rootVer r = some k) (typed : S.tyOf k = some t) :
+    ∃ n, T.rootVer r = some n ∧ T.tyOf n = some t := by
+  obtain ⟨n,now⟩ := Option.isSome_iff_exists.1 (write.keeps r (by rw [was]; rfl))
+  refine ⟨n,now,?_⟩
+  by_cases same : r = root
+  · subst r
+    cases Option.some.inj (was.symm.trans write.rootVer)
+    exact (write.mine _ (mem_of_lookup _ now) rfl).1.trans (write.oldTy.symm.trans typed)
+  · obtain ⟨_,before,_,eq⟩ := write.current r n same now
+    cases Option.some.inj (was.symm.trans before)
+    exact eq.trans ((tyOf_cases wf write.wf.wellFormed write.rooted.adds.nodes (.inl (has_of_tyOf typed))).trans typed)
+
+/-- The root may have a new version. Transport its physical starting
+places, including all the typed places of a captured parameter. -/
+theorem exchange_root_places (wf : S.WellFormed = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
+    (same : a.sameBut b) {r : String} {x : Place × σ.Ty} (mem : x ∈ rootPlaces S a r) :
+    x ∈ rootPlaces T b r := by
+  unfold rootPlaces at mem ⊢
+  cases was : (S.rootVer r).bind S.tyOf with
+  | none => simp [was] at mem
+  | some ty =>
+    obtain ⟨k, ver, typed⟩ := Option.bind_eq_some_iff.1 was
+    obtain ⟨n, now, type⟩ := exchange_version_type wf write r k ty ver typed
+    rw [was] at mem
+    rw [now, Option.bind_some, type, formal?_of_eq write.rooted.known write.rooted.names]
+    simpa only [ArrivalAt.capture, same.1, same.2.1] using mem
+
+/-- A first edit can change tags below a selected place. Only tags
+strictly above it govern the steps leading to that place. -/
+theorem exchange_storage_paths (wf : S.WellFormed = true)
+    (write : Writes.Wrote S T a w root old bt base p steps (some (.owned y)))
+    (same : a.sameBut b) (put : a.store.put p (some (.owned y)) = some b.store)
+    {r : String} {g : Held} {ty : σ.Ty}
+    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a r, ∃ q, x.1 = u.1.below q ∧
+      TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
+    (safe : ∀ x ∈ g.typedPlaces ty, p.covers x.1 = true → p = x.1) :
+    ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T b r, ∃ q, x.1 = u.1.below q ∧
+      TypeLeads σ (tagsAt b.store u.1) u.2 q x.2 := by
+  intro x mem
+  obtain ⟨u, atRoot, q, eq, leads⟩ := paths x mem
+  refine ⟨u, exchange_root_places wf write same atRoot, q, eq, ReferencesSelect.leads_put put ?_ leads⟩
+  rw [← eq]
+  exact safe x mem
 
 end Kernel.DescribeProof
