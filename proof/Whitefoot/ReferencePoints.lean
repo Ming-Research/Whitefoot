@@ -528,7 +528,7 @@ theorem memberRow (ok : ReferenceSource c.code) (past : Followed c env m L)
     cases raw <;> first
       | exact trivial
       | exact False.elim quiet
-      | cases tail
+      | (cases tail; done)
       | exact (on _ _ _ _ rfl).elim
   · exact together leads keeps (onto_mono (fun _ h => h.2.2.1) onto)
 

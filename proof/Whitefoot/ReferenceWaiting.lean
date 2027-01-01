@@ -289,6 +289,14 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     intro after id strands stays
     rw [commits]
     exact ⟨after, ReplaySteps.found (n := u) run.lookup id strands, stays⟩
+  have pushed : ∀ after S : Strand SourcePt, after.id = st.id →
+      u.strands = Strands.setL (m.strands ++ [S]) after → f.act ∈ Stack after → ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
+    intro after S id strands stays
+    rw [commits]
+    refine ⟨after, ?_, stays⟩
+    change Strands.strandAt u.strands st.id = some after
+    rw [strands]
+    exact Strands.strandAt_setL_self (Strands.strandAt_append_some run.lookup) id.symm
   cases ctl with
   | ret | tail | endExecution => exact goes.elim
   | goto p =>
@@ -302,13 +310,7 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
   | start entry args dest p walk =>
     obtain ⟨S, strands, _⟩ := Strands.start_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
-    rw [commits]
-    refine ⟨?after, ?found, ?stays⟩
-    case found =>
-      show Strands.strandAt u.strands st.id = some _
-      rw [strands]
-      exact Strands.strandAt_setL_self (Strands.strandAt_append_some run.lookup) rfl
-    case stays => exact List.mem_cons_self
+    exact pushed _ S (by rfl) strands List.mem_cons_self
   | join p =>
     have strands := Strands.join_strands control
     rw [ReplaySteps.rowMachine_strands] at strands

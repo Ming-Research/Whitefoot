@@ -284,7 +284,7 @@ private theorem entry_anywhere {prm : RowParams} {src : Source} {s : SourceSite}
       cases leads : s.leadsOn f p with
       | false => simp [info, moves, leads, Except.isOk, Except.toBool] at made
       | true =>
-        simp only [moves, leads, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        simp only [moves, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         split <;> exact ⟨_, rfl⟩
 
 theorem sitesFormed_of_formedB {c : SiteCode} (checked : formedB c = true) : SitesFormed c := by

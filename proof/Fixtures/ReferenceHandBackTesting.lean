@@ -293,7 +293,7 @@ the group resumes the table has no target of `r` (`FnReads.completion`), so
 def endingBranch : Program :=
   { name := "a conditional that hands back ends a member's block"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
-      "  if i == 1_u64 {", "    let k = 4_u64;", "    if z == 3_u64 {", "      set r = &a[i];", "    }", "  }",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    if i == 1_u64 {", "      set r = &a[i];", "    }", "  }",
       "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
     sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
     watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }

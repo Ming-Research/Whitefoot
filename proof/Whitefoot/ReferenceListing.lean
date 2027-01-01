@@ -773,6 +773,12 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       ∀ v, f.point.inside = some v → next.caller = some (.member v) ∧ v.region <+: next.pos)
     (resume : (∀ v, next.caller = some (.member v) → next.phase ≠ memberReturnPhase) →
       let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+      w.resume s = some (w.nodeAt next))
+    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+                UnusedAt c env m L f.act f.point w r) :
+    ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act next := by
+  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
   refine ⟨after, fun _ ends table lookup _ r => ?_⟩
   have eq : w = table := by
     unfold flowOf at lookup
