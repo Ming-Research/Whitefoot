@@ -11,14 +11,25 @@ namespace PayloadsSettledTesting
 
 open Kernel Kernel.DescribeProof Kernel.FormsProof Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-/-- `PayloadsSettledOn` fails of each edge that says a variant and then reads its payload:
-it speaks of every later use, also of one the arm comes before. -/
+/-- What `PayloadsSettledOn` would say of every later use of the place, not of the next act. -/
+def SettledFor {R : Reader} {src : SourceProgram} (rd : ActReads (R.setting src)) (W : EdgeSource (R.setting src)) :
+    Prop :=
+  ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
+    W.edge st00 (before ++ (acts ++ later) ++ after) →
+      ∀ {base front u g tail}, (⟨base, at_.path⟩ : ActPath) ∈ at_.paths → at_.path = front ++ .payload u g :: tail →
+        (∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) →
+          ∃ l1 act l2 more done rest, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, at_.path ++ more⟩ ∧
+            before ++ acts = done ++ rest ∧
+              (⟨base, at_.path ++ more⟩ : ActPath).settled front.length (before ++ (acts ++ l1)) = done ∧
+                EmptiesAll rd.names rest
+
+/-- It fails of each edge that says a variant and then reads its payload. -/
 theorem not_at_an_arm {R : Reader} {src : SourceProgram} {W : EdgeSource (R.setting src)}
     {rd : ActReads (R.setting src)} {name n r u g s site : String} {arms : List ArmPattern} {k fuel : Nat} {p : Tree}
     {st : State (R.setting src)} {after : List (Act (R.setting src))}
     (found : placeActs rd name fuel p = some ([], { root := some r, path := [.payload u g] }))
     (edge : W.edge st ([.arm s arms k site, .read n r [.payload u g]] ++ after)) :
-    ¬ PayloadsSettledOn rd W := by
+    ¬ SettledFor rd W := by
   intro settles
   obtain ⟨l1, act, l2, more, done, rest, eq, place, cut, cutIs, _⟩ :=
     settles (before := []) (acts := []) (later := [.arm s arms k site, .read n r [.payload u g]]) (after := after)
@@ -49,7 +60,7 @@ def program : SourceProgram :=
     "fn main() -> result: unit pure {\n  let c = Taken(amount: 1_u64, spare: 2_u64);\n  let r = of(c: c);\n" ++
     "  return unit;\n}\n")
 
-/-- The edge into the arm is such an edge: the variant first, then the two payloads of `c`. -/
+-- The edge into the arm is such an edge: the variant first, then the two payloads of `c`.
 #eval show IO Unit from do
   let b := builtOf given program
   let prm := rowInputs b (outerOf b) (selectedOf b)

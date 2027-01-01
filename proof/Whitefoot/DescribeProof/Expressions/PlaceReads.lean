@@ -57,7 +57,7 @@ theorem reading_root_place (reading : at_.reading name = some act) {r : String} 
 theorem reading_inUse (reading : at_.reading name = some act) (formed : act.formedIn st = true)
     {later : List (Act σ)} : at_.InUse st (act :: later) := by
   obtain ⟨p, goes, mem⟩ := reading_goes reading
-  refine ⟨fun _ r root => ?_, .inr ⟨act, List.mem_cons_self, p, mem, [], by rw [goes, List.append_nil]⟩,
+  refine ⟨fun _ r root => ?_, .inr ⟨act, rfl, p, mem, [], by rw [goes, List.append_nil]⟩,
     fun root ref through => ?_⟩
   · simp only [PlaceAt.reading, root, Option.some.injEq] at reading
     subst reading

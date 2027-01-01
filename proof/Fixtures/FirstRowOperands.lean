@@ -68,7 +68,7 @@ example (T : EdgeTyping R src f fn W) (facts : EdgeFacts R src f fn W) (plain : 
   obtain ⟨_, _, own⟩ := own_base reading settles cut direct r root use v holds covers kp reached u here
   rcases reached with ⟨r', _, root', says⟩ | ⟨_, goes, _⟩
   · cases root.symm.trans root'
-    obtain ⟨_, _, found⟩ := steps_select facts.laws (ks := []) says own.here own.typed own.selects own.leads own.holds
+    obtain ⟨_, _, found⟩ := FormsProof.steps_select facts.laws (ks := []) says own.here own.typed own.selects own.leads own.holds
     rw [found]
     rfl
   · cases direct.symm.trans goes

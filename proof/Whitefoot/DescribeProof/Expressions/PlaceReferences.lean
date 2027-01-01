@@ -839,7 +839,8 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   | payload u g =>
     exact step_payload given.cut settles F.found reach F.edge.whole F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
   | index i =>
-    exact step_index given.cut F.found reach F.edge.whole F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given.cut F.found reach F.edge.whole F.same F.taken
+      ⟨act, List.mem_of_mem_head? mem, more, place⟩ offsets split_ typedU judges
 
 end Steps
 
