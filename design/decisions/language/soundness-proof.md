@@ -171,7 +171,7 @@ In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete 
 - rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
 ### decision lean-instance-sources-write-a-copying-move-as-a-read
-In the Lean model the source generated for an instance has no `move` where the type has copy; the written body is judged once with its own spelling.
+When generating an instance, the Lean model removes `move` where the concrete type has copy and leaves the original generic body unchanged.
 - rejected: an agent proposed keeping the `move` and having the rows, states and ownership bodies each ask whether it copies; the architect rejected it for the owner, because one judgment when the instance is generated leaves no place where they could disagree.
 
 ### decision lean-group-arguments-beside-names-are-kept-apart

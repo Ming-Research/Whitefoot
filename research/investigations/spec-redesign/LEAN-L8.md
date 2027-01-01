@@ -2955,11 +2955,12 @@ binding.
 the same address (EFF-5) and distinct roots (STATE-6). In `SameAddress`
 the incoming binding changes from `p^` to `q^` without moving. So
 `withSummaries` reads `targetsOf` on the entering state or the actual back
-edge, before the header's own inputs change, and takes the root of the one
-selected target. A holder has one location for each root [REF-1], so
-`choiceName` names the header, the holder and the root. The choice of that
-root holds the reference the incoming state gives the holder. All other
-choices are cleared, a choice of the preceding visit included.
+edge, before the header's own inputs change. For the selected target,
+`choiceName` names the header, holder, root and whether the target is the
+parameter's own entry count. The symbolic state can keep that count beside
+the cover of the root's other places. Both can match the same ownership
+cover [REF-1]. Only the selected choice holds the incoming reference.
+All other choices are cleared, including one from the preceding visit.
 
 **Two forms of a target at a header.** `HeaderLoc` is what a header says of
 one root: a static shape, or a known prefix with every place at or below it

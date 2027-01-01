@@ -6,12 +6,13 @@ public import Whitefoot.StateSource
 /-!
 # Where a loop's header says a rebound reference may refer (part L8)
 
-A reference variable the loop rebinds has at the header one location for each
-root it may refer below [REF-1]: a static shape, or every place at or below a
-known prefix. This file joins those locations and reads them from a state's
-reference values, whatever aliases, joins and parts gave them. The rounds
-that settle the locations of a function's headers are in
-`StateSourceCode.lean`.
+For each reference the loop rebinds, ownership describes each possible root
+by a static shape or a cover below a known prefix [REF-1]. The symbolic state
+keeps a parameter's own entry count separately when the reference can name
+it, since the root's version holds the entries alone. Both that location and
+the cover can match the same ownership description (`HeaderPaths.Matches`).
+This file joins locations from a state's reference values. The rounds that
+settle a function's headers are in `StateSourceCode.lean`.
 -/
 
 @[expose] public section
