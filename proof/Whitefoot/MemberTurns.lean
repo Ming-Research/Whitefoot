@@ -205,6 +205,15 @@ theorem returnsTo_plain {c : SiteCode} {prog : OwnProgram Ty} {nodes : NodeMap S
     returnsTo c prog nodes member below = resumes nodes member below := by
   simp only [returnsTo, plain, Option.isSome_none, Bool.false_and, Bool.or_false]
 
+omit [DecidableEq Ty] in
+/-- The point of a member that returns has no node. -/
+theorem returnsTo_noNode {c : SiteCode} {prog : OwnProgram Ty} {nodes : NodeMap SourcePt Ty}
+    {member below : Frame SourcePt} (h : returnsTo c prog nodes member below = true) : nodes member.point = none := by
+  simp only [returnsTo, resumes, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  rcases h with h | h
+  · exact h.1.1.1
+  · exact h.1.1.1.2
+
 end MemberControl
 
 /-- A return keeps the lower frame and the actual store at the end point.
