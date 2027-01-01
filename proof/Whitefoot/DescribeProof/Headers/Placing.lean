@@ -257,6 +257,24 @@ theorem built_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f
     obtain ⟨x, mem, hy⟩ := List.mem_flatMap.mp hy
     exact ending_opens flat mem y hy
 
+/-- And so do the acts a further iteration takes. -/
+theorem nexts_open (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p : SPt}
+    {ins : List (SPt × List (Act σ))} {acts : List (Act σ)} (mem : (y, ins) ∈ (buildFn prm sp src f settled).nexts)
+    (here : (p, acts) ∈ ins) : y.fn = f.name ∧ OpensAt f p.pos acts := by
+  obtain ⟨_, _, _, at', _⟩ := next_from entry mem here
+  rw [buildFn_nexts _ _ _ _ _ entry] at mem
+  obtain ⟨part, there, eq⟩ := List.mem_map.mp mem
+  obtain ⟨_, _, found⟩ := List.mem_filterMap.mp there
+  have list : (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 = ins := congrArg Prod.snd eq
+  rw [← list] at here
+  obtain ⟨z, hz, same⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 (p, acts) here
+  obtain ⟨_, _, _, _, _, _, _, _, each, _⟩ := headerPart_full found
+  obtain ⟨e, he, _, _, rfl⟩ := each z hz
+  have pair : (p, acts) = edgeEnd prm sp src f e := same
+  refine ⟨congrArg SPt.fn at', ?_⟩
+  rw [(Prod.mk.inj pair).1, (Prod.mk.inj pair).2]
+  exact retained_opens flat entry he
+
 end Function
 
 /-! ## The program's code -/
@@ -296,21 +314,7 @@ theorem source_opens (accepts : R.Accepts src) (reads : R.Reads src) {p r : SPt}
     obtain ⟨settled, _, _, nexts⟩ := part_nexts R src f
     obtain ⟨sig, entry, _⟩ := reads.entry f hf
     rw [nexts] at mem
-    obtain ⟨_, _, _, at', _⟩ := next_from entry mem here
-    rw [buildFn_nexts _ _ _ _ _ entry] at mem
-    obtain ⟨part, there, eq⟩ := List.mem_map.mp mem
-    obtain ⟨_, _, found⟩ := List.mem_filterMap.mp there
-    have list : (EdgeLayout.nexts (fnReads (R.params src) (R.stateParams src) (R.source src) f)
-        part.2.1).2 = ins := congrArg Prod.snd eq
-    rw [← list] at here
-    obtain ⟨z, hz, same⟩ := back_origin
-      (fnReads (R.params src) (R.stateParams src) (R.source src) f) [] part.2.1.2 (p, acts) here
-    obtain ⟨_, _, _, _, _, _, _, _, each, _⟩ := headerPart_full found
-    obtain ⟨e, he, _, _, rfl⟩ := each z hz
-    have pair : (p, acts) = edgeEnd (R.params src) (R.stateParams src) (R.source src) f e := same
-    refine .inr ⟨f, hf, congrArg SPt.fn at', ?_⟩
-    rw [(Prod.mk.inj pair).1, (Prod.mk.inj pair).2]
-    exact retained_opens (not_nested accepts.contexts hf) entry he
+    exact .inr ⟨f, hf, nexts_open (not_nested accepts.contexts hf) entry mem here⟩
   · obtain ⟨f, hf, named, one, two⟩ := table into (by intro h; cases h)
     exact .inr ⟨f, hf, named,
       opensAt_append (one (p, pre) (List.mem_singleton.2 rfl)) (two _ _ _ _ rfl)⟩

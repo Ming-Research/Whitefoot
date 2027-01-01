@@ -301,14 +301,19 @@ theorem typed_input {σ : StateSetting} (laws : StateLaws σ) {j : String} {fork
   exact DescribeProof.RootTypes.rootTyOf_some here (tyEq.symm ▸ hb)
 
 /-- **The states of a site's code are a table over the function's own code**, at
-the points judged. -/
-theorem site_table (laws : StateLaws (siteStateSetting src)) (named : NamedCode c) (F : PointsFormed c derive D)
+the points judged, where a later statement of a run has the state of the run's first
+statement: `J` holds of the two. -/
+theorem site_table_by {J : SPos → SPos → Prop} (laws : StateLaws (siteStateSetting src)) (named : NamedCode c)
+    (F : PointsFormed c derive D)
     {prm : RowParams} {sp : SourceStateParams (siteStateSetting src)} {f : SourceFn} {settled : List (SPt × HeaderInfo)}
     {sig : EntrySig (siteStateSetting src)} (entry : sp.entry f = some sig)
     {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
     {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
-    (E : EnteredCode (buildFn prm sp src f settled).table N A f.name c) :
-    StateTable prm sp src f settled derive (siteTable c derive D) (fun _ _ => True) where
+    (E : EnteredCode (buildFn prm sp src f settled).table N A f.name c)
+    (jumps : ∀ here first, (SymCode.into c ({ fn := f.name, pos := here } : SPt) : Into (siteStateSetting src) SPt) =
+      .step { fn := f.name, pos := first } [] → (({ fn := f.name, pos := here } : SPt),
+        Into.step { fn := f.name, pos := first } []) ∈ (buildFn prm sp src f settled).table ∨ J first here) :
+    StateTable prm sp src f settled derive (siteTable c derive D) J where
   wf := fun _ _ h => siteTable_wf laws named F h
   came := fun x hx st h way => by
     obtain ⟨d, look⟩ := siteTable_some.1 h
@@ -366,13 +371,15 @@ theorem site_table (laws : StateLaws (siteStateSetting src)) (named : NamedCode 
           (fun _ _ d look => siteTable_some.2 ⟨d, look⟩)
           (fun q dep s hs => ⟨ih q dep s hs, siteTable_wf laws named F hs⟩) look
         have kind := E.into (F.listed.known p mem)
-        generalize SymCode.into c p = i at look formed from_ kind ih
+        generalize into : SymCode.into c p = i at look formed from_ kind ih
         cases kind with
         | same in_ => exact .inl ⟨_, in_, from_⟩
         | header in_ count =>
           obtain ⟨nexts, s, u, h', at_, holds, ok, apart, counts, asked, measured⟩ := from_
           exact .inl ⟨_, in_, nexts, s, u, h', at_, holds, ok, apart, counts.trans count, asked, measured⟩
         | redirect here first =>
+          rcases jumps here first into with in_ | jump
+          · exact .inl ⟨_, in_, from_⟩
           unfold siteTransfer at look
           obtain ⟨t, ruled, same⟩ := Option.map_eq_some_iff.1 look
           unfold siteTransferRule at ruled
@@ -382,10 +389,20 @@ theorem site_table (laws : StateLaws (siteStateSetting src)) (named : NamedCode 
           have a : SPt.of { fn := f.name, pos := first } = { fn := f.name, pos := first } := SPt.of_plain rfl
           have b : SPt.of { fn := f.name, pos := here } = { fn := f.name, pos := here } := SPt.of_plain rfl
           refine .inr ⟨{ fn := f.name, pos := first }, { fn := f.name, pos := here }, b.symm, ⟨rfl, rfl, rfl⟩,
-            ⟨rfl, rfl, rfl⟩, trivial, s, by rw [a]; exact hs, by rw [a]; exact ih _ List.mem_cons_self s hs, ?_⟩
+            ⟨rfl, rfl, rfl⟩, jump, s, by rw [a]; exact hs, by rw [a]; exact ih _ List.mem_cons_self s hs, ?_⟩
           rw [← same, ← eq]
           exact (DescribeProof.RootTypes.Measured.refl s).more
     exact all p st (siteTable_some.1 h).2 (siteTable_some.1 h).1
+
+/-- The same where no more is said of the statements a member is entered at. -/
+theorem site_table (laws : StateLaws (siteStateSetting src)) (named : NamedCode c) (F : PointsFormed c derive D)
+    {prm : RowParams} {sp : SourceStateParams (siteStateSetting src)} {f : SourceFn} {settled : List (SPt × HeaderInfo)}
+    {sig : EntrySig (siteStateSetting src)} (entry : sp.entry f = some sig)
+    {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
+    {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
+    (E : EnteredCode (buildFn prm sp src f settled).table N A f.name c) :
+    StateTable prm sp src f settled derive (siteTable c derive D) (fun _ _ => True) :=
+  site_table_by laws named F entry E fun _ _ _ => .inr trivial
 
 /-! ## The types -/
 

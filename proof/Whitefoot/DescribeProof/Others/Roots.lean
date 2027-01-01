@@ -209,14 +209,16 @@ theorem entry_nowhere (reads : StateReading src prm sp bound) (laws : StateLaws 
   · exact .inl ⟨p.1, param, same⟩
 
 /-- The walk over a function's code keeps an atomic statement open where its object's
-root is in the state. -/
-theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (flat : Flat f.body)
-    (entry : sp.entry f = some sig) (formed : sig.formed = true)
+root is in the state, and so it does where a point has the state of another statement's
+that the same atomic statements are around. -/
+theorem open_walk_by {J : SPos → SPos → Prop} (reads : StateReading src prm sp bound) (laws : StateLaws σ)
+    (hf : f ∈ src.fns) (flat : Flat f.body) (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (O : WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
       (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
     (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st →
-      At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
-    WalkOk prm sp src f settled sig S (fun _ _ => False) (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
+      At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st)
+    (beside : ∀ pos pos', J pos pos' → ∀ a, Around f.body a pos → Around f.body a pos') :
+    WalkOk prm sp src f settled sig S J (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
       (fun pos phase r _ => OnlyWhere f (fun a => Open f.body a pos phase ∨ a = pos ∧ phase = 0) r)
       (fun q r _ => OnlyWhere f (Around f.body · q) r) (fun _ _ _ => True) goneBy := by
   have opens : ∀ e ∈ liveEdges prm sp src f, ∀ act ∈ e.acts, ∀ t r ty, Gives t act r ty →
@@ -258,7 +260,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
            wantWay := fun _ _ _ _ h => h.mono fun _ _ => .inl
            stable := fun _ _ => RootTypes.stable_true
            entry := fun r ty h => entry_nowhere reads laws hf entry formed h
-           moved := fun _ _ no => no.elim
+           moved := fun pos pos' jump _ _ h => h.mono fun a _ o =>
+             ⟨o.1, o.2.elim (fun around => .inl (beside pos pos' jump a around)) fun own => absurd own.2.1 (by decide)⟩
            resPlain := fun _ _ => trivial
            resHeader := fun _ _ _ _ => trivial
            resJoin := fun _ _ _ _ _ _ _ => trivial
@@ -277,6 +280,18 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     cases none_
   · obtain ⟨called, passes, has⟩ := O.binder e he q o b own headed opened counted
     exact ⟨called, passes, fun st hst _ hf => has st hst (known e he st hst) hf⟩
+
+/-- The same in a code whose every point has the state of its own edges. -/
+theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (flat : Flat f.body)
+    (entry : sp.entry f = some sig) (formed : sig.formed = true)
+    (O : WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+    (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st →
+      At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
+    WalkOk prm sp src f settled sig S (fun _ _ => False) (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
+      (fun pos phase r _ => OnlyWhere f (fun a => Open f.body a pos phase ∨ a = pos ∧ phase = 0) r)
+      (fun q r _ => OnlyWhere f (Around f.body · q) r) (fun _ _ _ => True) goneBy :=
+  open_walk_by reads laws hf flat entry formed O known fun _ _ no => no.elim
 
 end Walk
 
