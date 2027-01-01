@@ -345,9 +345,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
       ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1 := by
     intro v hv cov
-    have auth := (apart s f ready arrived made earlier g strand store events _ row q before info after st
-      inputs a1 args at_ v hv cov).1
-    exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov fun z hz => (auth z hz).1
+    exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov
   obtain ⟨D, inside, mutableRoot, edits, listed⟩ :=
     listed_edits (under := under) h rowsPass covered codeFormed rootsTyped others rowsTake ways references
       free so row at_ given declared gives origin site interval well formed values one source suppliedEdits

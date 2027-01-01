@@ -349,22 +349,24 @@ private theorem argument_trail {R : Reader} {src : SourceProgram} {w : Witness R
 theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
-    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
-    {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
-    (finish : ArrivalAt (R.setting src)) :
-    let ws := callPlaces (R.setting src) c.state c.info v c.a1.store
-    Changed (Listed ws) c.a1.store finish.store → WrittenObservations c.state c.a1 finish ws := by
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src c.made c.earlier c.s c.g).entry c.g.readAct)
+    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
+    {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v) {ws : List (String × Place)}
+    (good : ∀ z ∈ ws, CallWriteApart.RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 z)
+    (finish : ArrivalAt (R.setting src)) (changeStore : Changed (Listed ws) c.a1.store finish.store) :
+    WrittenObservations c.state c.a1 finish ws := by
   letI := R.bodyTypes src
-  intro ws changeStore r ver d capRef ty mem hd cap ht _ _ part hp dest loc own z hz different hit
+  intro r ver d capRef ty mem hd cap ht _ _ part hp dest loc own z hz different hit
   have conflict : ¬ PartApart z.2 dest part := by
     intro off
     split at hit
     · exact Bool.false_ne_true ((partApart_covers off).symm.trans hit)
     · exact hit off
-  obtain ⟨outside, on, i, j, body, fn, b, n, o, rt, K⟩ :=
-    facts_at_arguments h frames reach covered formed free so c.ready c.at_
   unfold ArgumentsMade.state at hd
   have cover := cov
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads c.at_.into c.at_.state).1
@@ -388,7 +390,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
         UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act writer z.2 ∧
         CallWritable (R.cells src) rt c.made.store z.2 := by
     intro z hz different
-    obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root K.premises.laws cover hz
+    obtain ⟨⟨ver0, p0, mem0, _, hp0, root⟩, parts⟩ := id (good z hz)
     cases hd0 : (c.st.applyAll c.before).formal? z.1 with
     | none =>
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
@@ -400,25 +402,12 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
         ne (root.symm.trans (eq.trans (ep.trans (under e he q hq)))))
       exact .inl off
     | some d0 =>
-      obtain ⟨writable, auth⟩ := call_written K c.at_.into c.at_.state on hv cover hz hd0
-      obtain ⟨ty0, _, _, _, _, hty0, F0, content0, _⟩ := formal_at K on cover rooted mem0 hd0 (trail.at_ mem0 hd0)
-      have source : UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act d0.parameter z.2 := by
-        refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F0 K.node.whole K.node.below trail.since
-          hd0 hver0 hty0 ?_
-        rw [attributed_at (a := c.a1) (b := { c.a1 with store := c.made.store }) hd0 F0.held F0.held rfl rfl content0]
-        exact auth
       have ne : d0.parameter ≠ d.parameter := by
         intro eq
         apply different
         rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
           sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
-      have there : ∀ p : Place, p.root = z.2.root →
-          RowEdit.addressTy (R.cells src) c.made.store rt p = RowEdit.addressTy (R.cells src) c.a1.store rt p :=
-        fun p eq => RowOperands.addressTy_congr (by rw [eq, root]; exact trail.at_ mem0 hd0 p0 hp0) rfl
-      refine .inr ⟨d0.parameter, ne, source, ?_⟩
-      rcases writable with typed | ⟨p, t, u, addr, elem, eq⟩
-      · exact .inl (by rw [there _ rfl]; exact typed)
-      · exact .inr ⟨p, t, u, by rw [there p (by rw [eq]; rfl)]; exact addr, elem, eq⟩
+      exact .inr ⟨d0.parameter, ne, (parts d0 hd0).2, (good z hz).writable_at trail hd0⟩
   rcases classify z hz different with off | ⟨writer, ne, source, writable⟩
   · exact (conflict (part_of_disjoint ((overlaps_comm _ _).trans off))).elim
   rcases c.observation_apart h free so K F source ne hp loc with
@@ -478,13 +467,15 @@ theorem ArgumentsMade.apart_replayed {R : Reader} {w : Witness R} {permits : Hos
   have before := CallWriteApart.apart_at_arguments h frames reach covered formed free so c.ready c.at_ given cov
   obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
     CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  have good : ∀ z ∈ writes, CallWriteApart.RowWrite R w src c.made c.g _ _ _ c.state c.a1 z := fun z hz =>
+    CallWriteApart.call_row_write K outside c.at_.into c.at_.state on given cov hz
   have separate := covering_root K outside c.at_.into c.at_.state on
-    (fun r => .inl (congrFun c.at_.place r)) given cov rooted (fun z hz => (before z hz).1)
-  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same
-    (changed_at_return replay.outside replay.around) (fun x hx => PhysicalApart.of_place (before x hx).2)
-    (c.lookup_crossings h frames reach covered formed free so given cov a2) separate
-    (c.written_observations h frames reach covered formed free so given cov a2
-      (changed_at_return replay.outside replay.around))
+    (fun r => .inl (congrFun c.at_.place r)) given cov
+  have changed := changed_at_return replay.outside replay.around
+  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same changed
+    (fun x hx => PhysicalApart.of_place (before x hx).2)
+    (c.lookup_crossings h free so K outside on given cov rooted good a2) separate
+    (c.written_observations h free so K outside on given cov good a2 changed)
   have store := typed empty separate apart lookups
   exact ⟨fun x hx => (apart x hx).place store, lookups⟩
 

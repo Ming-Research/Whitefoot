@@ -158,16 +158,19 @@ would have to be apart from the very window enclosing the word. -/
 theorem ArgumentsMade.lookup_crossings {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
-    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    (K : OwnWriteApart.RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src c.made c.earlier c.s c.g).entry c.g.readAct)
+    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
     {v : SValuation} (hv : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
-    (finish : ArrivalAt (R.setting src)) :
-    LookupCrossings c.state c.a1 finish (callPlaces (R.setting src) c.state c.info v c.a1.store) := by
+    (rooted : c.state.formalsRooted = true) {ws : List (String × Place)}
+    (good : ∀ z ∈ ws, CallWriteApart.RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 z)
+    (finish : ArrivalAt (R.setting src)) : LookupCrossings c.state c.a1 finish ws := by
   letI := R.bodyTypes src
-  obtain ⟨outside, on, i, j, body, fn, b, n, o, rt, K⟩ :=
-    CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
-  refine crossings_at_arguments K outside c.at_.into c.at_.state on hv cov ?_
+  refine crossings_at_arguments K outside on hv cov rooted good ?_
   intro z _ writer _ placed reader ne base ts k step idx write code word listed resolved u x _ left atStep pos
   have slot : step.isSlot = true := by cases step <;> first | rfl | cases pos
   have apart := c.slot_apart h free so K placed ne listed resolved left atStep slot

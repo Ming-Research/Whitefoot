@@ -171,35 +171,73 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
     (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
 
-/-- A place a call writes is attributed to the caller's row, and is apart from what every
-other root of the caller reads, but for the lengths elements are looked up by. -/
-theorem call_apart (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
+/-- What the comparisons at the arguments use of a place written under a root: it lies
+where the root is, and under a parameter's root it can be written and lies under what
+the caller's row selects in the machine that evaluates the arguments. A call's places
+have it (`call_row_write`), and so can a place the caller writes the result back to. -/
+def RowWrite (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (own : Boundary R.BodyTy R.Clause) (o : OverlapAt R.BodyTy) (rt : Root → Option R.BodyTy)
+    (S : State (R.setting src)) (a : ArrivalAt (R.setting src)) (z : String × Place) : Prop :=
+  letI := R.bodyTypes src
+  (∃ ver p0, (z.1, ver) ∈ S.roots ∧ S.rootVer z.1 = some ver ∧ a.place z.1 = some p0 ∧ z.2.root = p0.root) ∧
+    ∀ d, S.formal? z.1 = some d → CallWritable (R.cells src) rt a.store z.2 ∧
+      UnderRow.Placed own o (w.callVal m f) m.store f.act d.parameter z.2
+
+theorem call_row_write (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     (into : SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after)
     (state : R.stateAt src (SPt.of f.point) = some st0) (on : OnEdge R src m prior s f [] (st0.applyAll before) a held)
-    (placed : RootsPlaced R src m prior s f a) (hv : held v)
-    (cover : CoversUnder (R.setting src) (st0.applyAll before) a v) {z : String × Place}
+    (hv : held v) (cover : CoversUnder (R.setting src) (st0.applyAll before) a v) {z : String × Place}
     (hz : z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store) :
-    attributedWrite (st0.applyAll before) a z.1 z.2 = true ∧
-      PlaceApart (st0.applyAll before) a z.1 z.2 (atCall := true) := by
+    RowWrite R w src m f fn.boundary o rt (st0.applyAll before) a z := by
   letI := R.bodyTypes src
   have laws := K.premises.laws
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads into state).1
+  obtain ⟨_, _, _, t, D, O, T⟩ := trail_on K outside on ⟨v, hv⟩
+  obtain ⟨ver, p0, mem, hver, hp, root⟩ := place_root laws cover hz
+  refine ⟨⟨ver, p0, mem, hver, hp, root⟩, fun d hd => ?_⟩
+  obtain ⟨writable, attributed⟩ := call_written K into state on hv cover hz hd
+  obtain ⟨_, _, _, _, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd (T.at_ mem hd)
+  refine ⟨writable, placed_of_attributed (step := false) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below
+    T.since hd hver hty ?_⟩
+  rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
+  exact attributed
+
+/-- The trail of the arguments keeps the store at a parameter's referent, so a place
+that can be written at the arrival can be written in the trail's store. -/
+theorem RowWrite.writable_at {S : State (R.setting src)} {t : Store} {D : List Place} {O : Root → Prop}
+    {z : String × Place} (good : RowWrite R w src m f fn.boundary o rt S a z)
+    (T : Trail R w src m f fn.boundary o rt S a t D O) {d : FormalReads} (hd : S.formal? z.1 = some d) :
+    CallWritable (R.cells src) rt t z.2 := by
+  obtain ⟨⟨ver, p0, mem, _, hp, root⟩, parts⟩ := good
+  have there : ∀ c : Place, c.root = z.2.root →
+      RowEdit.addressTy (R.cells src) t rt c = RowEdit.addressTy (R.cells src) a.store rt c := fun c eq =>
+    RowOperands.addressTy_congr (by rw [eq, root]; exact T.at_ mem hd p0 hp) rfl
+  rcases (parts d hd).1 with typed | ⟨c, u, e, addr, elem, eq⟩
+  · exact .inl (by rw [there _ rfl]; exact typed)
+  · exact .inr ⟨c, u, e, by rw [there c (by rw [eq]; rfl)]; exact addr, elem, eq⟩
+
+/-- Such a place is apart from what every other root of the caller reads, but for the
+lengths elements are looked up by. -/
+theorem row_write_apart (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct) {S : State (R.setting src)}
+    (on : OnEdge R src m prior s f [] S a held) (placed : RootsPlaced R src m prior s f a) (hv : held v)
+    (cover : CoversUnder (R.setting src) S a v) (rooted : S.formalsRooted = true) {z : String × Place}
+    (good : RowWrite R w src m f fn.boundary o rt S a z)
+    (once : S.formal? z.1 = none → OpenedOnce S a z.2.root) :
+    PlaceApart S a z.1 z.2 (atCall := true) := by
+  letI := R.bodyTypes src
   obtain ⟨wf, _, sep, t, D, O, T⟩ := trail_on K outside on ⟨v, hv⟩
-  obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root laws cover hz
-  have attributed : attributedWrite (st0.applyAll before) a z.1 z.2 = true := by
-    cases hd : (st0.applyAll before).formal? z.1 with
-    | none => simp only [attributedWrite, hd]
-    | some d => exact (call_written K into state on hv cover hz hd).2
-  refine ⟨attributed, List.all_eq_true.2 fun ⟨r, ver⟩ mem => ?_⟩
-  show (r == z.1 || match (st0.applyAll before).formal? r with
+  obtain ⟨⟨ver0, p0, mem0, _, hp0, root⟩, parts⟩ := id good
+  refine List.all_eq_true.2 fun ⟨r, ver⟩ mem => ?_
+  show (r == z.1 || match S.formal? r with
     | none => (a.place r).all fun q => !q.overlaps z.2
-    | some d => protectedApart (st0.applyAll before) a d ver z.2 (atCall := true)) = true
+    | some d => protectedApart S a d ver z.2 (atCall := true)) = true
   by_cases same : r = z.1
   · rw [same]
     simp
   rw [beq_eq_false_iff_ne.2 same, Bool.false_or]
-  cases hd : (st0.applyAll before).formal? r with
+  cases hd : S.formal? r with
   | none =>
     dsimp only
     cases hq : a.place r with
@@ -208,9 +246,9 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
       have unknown := (Iterations.formal?_known wf r).symm.trans hd
       have ne : q.root ≠ z.2.root := by
         rw [root]
-        cases hd0 : (st0.applyAll before).formal? z.1 with
+        cases hd0 : S.formal? z.1 with
         | none =>
-          have once := K.reach.calledOnce start before info after st0 a held into state on v hv cover z hz
+          have once := once hd0
           rw [root] at once
           exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
@@ -223,7 +261,7 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
     dsimp only
     obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
     have hq : a.place r = some q := hq
-    cases hd0 : (st0.applyAll before).formal? z.1 with
+    cases hd0 : S.formal? z.1 with
     | none =>
       obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       have ne : p0.root ≠ q.root := sep.roots z.1 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf z.1).symm.trans hd0) p0
@@ -233,20 +271,6 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
       rw [root, eq, under e he q hq]
       exact ne
     | some d0 =>
-      obtain ⟨writable, _⟩ := call_written K into state on hv cover hz hd0
-      have there : ∀ c : Place, c.root = z.2.root →
-          RowEdit.addressTy (R.cells src) t rt c = RowEdit.addressTy (R.cells src) a.store rt c := fun c eq =>
-        RowOperands.addressTy_congr (by rw [eq, root]; exact T.at_ mem0 hd0 p0 hp0) rfl
-      have writable : CallWritable (R.cells src) rt t z.2 := by
-        rcases writable with typed | ⟨c, u, e, addr, elem, eq⟩
-        · exact .inl (by rw [there _ rfl]; exact typed)
-        · exact .inr ⟨c, u, e, by rw [there c (by rw [eq]; rfl)]; exact addr, elem, eq⟩
-      obtain ⟨ty0, _, _, _, _, hty0, F0, content0, _⟩ := formal_at K on cover rooted mem0 hd0 (T.at_ mem0 hd0)
-      have source : UnderRow.Placed fn.boundary o (w.callVal m f) m.store f.act d0.parameter z.2 := by
-        refine placed_of_attributed (step := false) K.node.lawful K.node.cells T.wrote F0 K.node.whole K.node.below T.since
-          hd0 hver0 hty0 ?_
-        rw [attributed_at (a := a) (b := { a with store := t }) hd0 F0.held F0.held rfl rfl content0]
-        exact attributed
       obtain ⟨ty, _, _, h, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd (T.at_ mem hd)
       have ne : d0.parameter ≠ d.parameter := by
         intro eq
@@ -254,8 +278,27 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
           sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
       rw [← protected_at (a := a) (b := { a with store := t }) F.held F.held rfl rfl content ver z.2 true]
-      exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty writable ne
-        source
+      exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty
+        (good.writable_at T hd0) ne (parts d0 hd0).2
+
+/-- A place a call writes is attributed to the caller's row, and is apart from what every
+other root of the caller reads, but for the lengths elements are looked up by. -/
+theorem call_apart (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    (into : SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after)
+    (state : R.stateAt src (SPt.of f.point) = some st0) (on : OnEdge R src m prior s f [] (st0.applyAll before) a held)
+    (placed : RootsPlaced R src m prior s f a) (hv : held v)
+    (cover : CoversUnder (R.setting src) (st0.applyAll before) a v) {z : String × Place}
+    (hz : z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store) :
+    attributedWrite (st0.applyAll before) a z.1 z.2 = true ∧
+      PlaceApart (st0.applyAll before) a z.1 z.2 (atCall := true) := by
+  refine ⟨?_, row_write_apart K outside on placed hv cover
+    (formed_roots (call_formed K.premises.accepts K.premises.reads into state).1)
+    (call_row_write K outside into state on hv cover hz)
+    fun _ => K.reach.calledOnce start before info after st0 a held into state on v hv cover z hz⟩
+  cases hd : (st0.applyAll before).formal? z.1 with
+  | none => simp only [attributedWrite, hd]
+  | some d => exact (call_written K into state on hv cover hz hd).2
 
 /-- The prefix up to argument evaluation suffices even when the frame
 will be replaced and never receive another arrival. -/

@@ -192,7 +192,6 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
       CallWriteApart.facts_at_arguments pr frames reach covered codeFormed free soM P.row.ready at_
     intro v hv cov
     exact covering_root K outside at_.into at_.state on (fun r => .inl (congrFun at_.place r)) hv cov
-      (CallWriteApart.formed_roots formed) fun z hz => (auth v hv cov z hz).1
   obtain ⟨arrives, first⟩ := EntryRows.unready_arrival pr free exA (ClauseReads.ready_of_running P.first) (P.unready exA)
   have reads := passed_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references pr free soA handed
     gives' P.first point distinct P.received arrives first entrySig
