@@ -229,14 +229,14 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
 through selects one target (`ReferencesSelect`, #2161). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ClauseReadsAvailable → EveryDescribed S
 
 /-- What `OfEntries` takes but `ClauseReadsAvailable`, for a statement that
 itself gives what the clauses of a return read, or is taken by one that does. -/
 def BeforeReads (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed S
 
 /-! ## What a call writes is apart from what other roots read (#2178) -/
@@ -363,7 +363,7 @@ def CallLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2441
 proves it. -/
 def CallPlacesLed : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
 
 /-! ## Entries (#1992) -/
 
@@ -487,7 +487,7 @@ def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : E
       ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store entry args a1 values
 
 def RowsPassArguments : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed RowPassesArguments
 
 /-- Where a caller's row entered a function, the places the function's row and

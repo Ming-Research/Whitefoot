@@ -99,7 +99,7 @@ theorem following_return (accepts : R.Accepts src) (reads : R.Reads src)
     · exact (returned_value laws P.formed P.wf back state into (.inr failed)).supplies laws (P.wf _ _ state)
     · exact later.supplies laws (P.wf _ _ state)
 
-theorem following_trace (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem following_trace (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (hf : f ∈ (R.source src).fns) (result : ((R.stateParams src).declared f.name).map (·.resultTy) = some ty)
     {strand : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {a : ArrivalAt (R.setting src)}
@@ -121,7 +121,7 @@ theorem following_trace (covered : StepStaysCovered) (accepts : R.Accepts src) (
       subst q
       have recvs := inputs_of_finish P entry fn caller stands finish state
       obtain ⟨acts, st, next, out, at_, taken, goes⟩ := arriving_of_step step
-      obtain ⟨u, v, hu, _, cov, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers P.formed run
+      obtain ⟨u, v, hu, _, cov, _⟩ := covered R src accepts reads laws sound _ _ _ run
       have same := Option.some.inj (hu.symm.trans state)
       subst u
       exact arriving_value laws P.formed P.wf recvs at_ taken goes state ⟨v, cov⟩

@@ -79,7 +79,7 @@ executed the creation. -/
 def SuppliedBirthsMeet (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (m' m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ {w : Witness R} {permits : HostPermits} {s f o}, Birth R src env m m' s f o →
-    LandsAt w permits src env start received m' → StepStaysCovered →
+    LandsAt w permits src env start received m' → RunsCovered →
     DescribedSoFar (R := R) src env start received m prior →
     LibraryEntered R src env start m prior →
     R.Described src env start (m :: prior) → ExpressionsTake R src env start m prior →
@@ -91,7 +91,7 @@ theorem suppliedBirthsMeet : SuppliedBirthsMeet R src env start received m' m pr
 
 /-- What the last step did to the shared objects, from the description of the
 machine before it. -/
-theorem objectStep (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
+theorem objectStep (h : LandsAt w permits src env start received m') (covered : RunsCovered)
     (entered : LibraryEntered R src env start m prior)
     (expressions : ExpressionsTake R src env start m prior)
     (so : DescribedSoFar (R := R) src env start received m' (m :: prior)) : ObjectStep R src env m' m prior := by

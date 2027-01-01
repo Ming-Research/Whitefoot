@@ -230,7 +230,7 @@ theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 /-- **The update of a counted loop goes on by its edge.** -/
 theorem Here.loop_updates (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered) (plain : m.Plain)
+    (premises : DescribePremises w permits src env entryStart received) (covered : RunsCovered) (plain : m.Plain)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior)
     (source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) (third : f.point.phase = 3)

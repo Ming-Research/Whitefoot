@@ -32,7 +32,7 @@ abbrev RunFact : Type _ :=
 
 /-- `S` of every activation, with what earlier proofs give. -/
 def EveryRun (S : RunFact) : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),
@@ -63,12 +63,12 @@ def UsesChecked (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
   ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f
 
 def ParameterUsesChecked : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed UsesChecked
 
 section Held
 
-variable (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+variable (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
   (selects : ReferencesSelect) (refs : ReferentsTyped) (entries : LoopsPassTheirEntry)
   (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts) (ended : EndedStayEnded)
 

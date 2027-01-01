@@ -78,7 +78,7 @@ theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.row (birth : Birth R src 
 /-- At the machine just after creation the object has the type of the value
 the state gave its name, and meets what the type carries. -/
 theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R src env m m' s f o) (h : LandsAt w permits src env start received m')
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (expressions : ExpressionsTake R src env start m prior)
     {acts : List (Act (R.setting src))} {x : String} {st : State (R.setting src)} {ty : (R.setting src).Ty}

@@ -9,7 +9,9 @@ valuation of it, and the last visit of the loop it is in. `stepTo`, `enterTo`,
 `repeatTo` and `returnTo` take one edge from there, and `readAt` lets the machine
 read another store at the same point. Each checks what its own edge does and
 nothing of whether a state covers the arrival. `Reached` says what they keep: a
-`StatePath` to the arrival, on which the valuation pins the state's values.
+`StatePath` to the arrival, on which the valuation pins the state's values, and
+the recorded run over the same edges, which has at each header what
+`StatePath.record` concludes there.
 
 An activation is in one loop at most here, and takes no join.
 -/
@@ -34,6 +36,21 @@ def SameBase (a b : ArrivalAt σ) : Prop := b.entry = a.entry ∧ b.place = a.pl
 theorem SameBase.trans {a b d : ArrivalAt σ} (h : SameBase a b) (h' : SameBase b d) : SameBase a d :=
   ⟨h'.1.trans h.1, h'.2.1.trans h.2.1, h'.2.2.trans h.2.2⟩
 
+/-- What a recorded run keeps of an arrival at a header or an invariant, as
+`Reader.Seen` says it of a program: a valuation the run admits covers the
+arrival and types what the state measures. -/
+def Seen (c : SrcCode σ) (derive : State σ → Obligation → Bool) (p : SPt) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) : Prop :=
+  ∃ st v, stateAt c derive p = some st ∧ Measured st a inputs v
+
+/-- The end of a path is seen. -/
+theorem path_seen {c : SrcCode σ} {derive : State σ → Obligation → Bool} {row : List RowEntry} {id : ActId}
+    {alive : String → Prop} {inside : List (Visit σ)} {p : SPt} {a : ArrivalAt σ} {prior : SValuation → Prop}
+    (rules : CodeRules c derive) (path : StatePath c derive row id alive inside p a prior) :
+    Seen c derive p a prior := by
+  obtain ⟨s, v, record⟩ := path.record rules
+  exact ⟨s, v, record.lookup, record.measured⟩
+
 structure Reached (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (id : ActId)
     (base : ArrivalAt σ) (z : Stand σ) (inside : List (Visit σ)) (prior : SValuation → Prop) (st : State σ) :
     Prop where
@@ -45,6 +62,8 @@ structure Reached (c : SrcCode σ) (derive : State σ → Obligation → Bool) (
   visit : ∀ q prev, z.visit = some (q, prev) → SameBase base prev ∧ ∃ last e eacts h est,
     SymCode.into c q = .header e eacts h ∧ stateAt c derive e = some est ∧
       (⟨q, prev, last, est.applyAll eacts, h⟩ : Visit σ) ∈ inside
+  run : SymRun σ c derive (Seen c derive) z.point z.arrival prior
+  runs : ∀ V ∈ inside, SymRun σ c derive (Seen c derive) V.point V.arrival V.last
 
 /-- The activation stands at `z`. -/
 def Stands (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (id : ActId)
@@ -154,7 +173,7 @@ section Edges
 variable {α : Type} (history : HistoryOf σ) (later : SValuation) (c : SrcCode σ)
   (derive : State σ → Obligation → Bool) (body : Body α) (id : ActId)
 
-/-- The acts of an edge from the state `st`, with what their one write needs. -/
+/-- The acts of an edge from the state `st`, with what their writes need. -/
 def actsFrom (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) :
     Option (ArrivalAt σ × SValuation) :=
   if acts.all rooted && supportB history later body id st acts a v then pinActs history later st acts a v else none
@@ -254,7 +273,7 @@ def returnTo (z : Stand σ) (q : SPt) (s : Store) (w : Owned) : Option (Stand σ
                 (argsB mid info x.2 params && (inputsB mid info back v && (keepsB mid x.2 v &&
                   (sameHeld (contentIn (evalAll σ v cont) info.result) (some result.held) &&
                     (State.settled cont mid back v (CallInfo.regionNew info mid) [info.result] &&
-                      (after.all rooted && (splitWrite after).isNone)))))))))) then
+                      (after.all rooted && laterB back body id cont after)))))))))) then
             (pinActs history later cont after back v).bind fun y =>
               if State.settled t (cont.applyAll after) y.1 y.2 (fun _ => false) [] then some ⟨q, y.1, y.2, none⟩
               else none
@@ -295,6 +314,15 @@ theorem some_covers {row : List RowEntry} {inside : List (Visit σ)} {p : SPt} {
   obtain rfl := Option.some.inj (state.symm.trans lookup)
   exact ⟨v, given, cover⟩
 
+/-- A return carries a run on. -/
+theorem run_returned {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop} {p : SPt} {a a1 a2 b : ArrivalAt σ}
+    {prior args out : SValuation → Prop} (run : SymRun σ c derive good p a prior)
+    (back : SymReturn c derive p a prior a1 args a2 q b out) : SymRun σ c derive good q b out := by
+  cases back with
+  | mk _ _ before after info st _ _ _ _ _ _ _ params result into state first call res posts invs last =>
+    exact .continuation q p before after info st a a1 a2 b prior args out params result into state run first call res
+      posts invs last
+
 /-- The state at a point is the one its rule makes, with its measures read. -/
 theorem made_here {t : State σ} (raw : State σ) (rules : CodeRules c derive) (atQ : stateAt c derive q = some t)
     (made : transferRule σ derive (stateAt c derive) (SymCode.into c q) = some raw) : raw.readMeasures = t := by
@@ -324,7 +352,8 @@ private theorem header_stands (rules : CodeRules c derive) {t enter input : Stat
     {a : ArrivalAt σ} {v : SValuation}
     {out : SValuation → Prop} {e : SPt} {eacts : List (Act σ)} {est : State σ}
     (path : StatePath c derive body.row id (fun _ => False) [⟨q, a, FromHeader enter input h a out, enter, h⟩] q a
-      (FromHeader enter input h a out)) (atQ : stateAt c derive q = some t)
+      (FromHeader enter input h a out))
+    (run : SymRun σ c derive (Seen c derive) q a (FromHeader enter input h a out)) (atQ : stateAt c derive q = some t)
     (into : SymCode.into c q = .header e eacts h) (atE : stateAt c derive e = some est)
     (from_ : enter = est.applyAll eacts) (wfIn : input.WellFormed = true)
     (within : ∀ n ∈ enter.nodes, n ∈ input.nodes) (pinned : Pinned input a out v) (apart : Separate t a)
@@ -332,11 +361,13 @@ private theorem header_stands (rules : CodeRules c derive) {t enter input : Stat
     Stands c derive body.row id base ⟨q, a, HeaderInfo.pinnedAt h enter a v, some (q, a)⟩ := by
   obtain ⟨sub, wf⟩ := inside_nodes rules path atQ _ List.mem_cons_self
   obtain ⟨fresh, settled⟩ := Bool.and_eq_true_iff.1 ok
-  refine ⟨_, _, t, path, atQ, ?_, apart, same, fun q' prev eq => ?_⟩
+  refine ⟨_, _, t, path, atQ, ?_, apart, same, fun q' prev eq => ?_, run, fun V mem => ?_⟩
   · exact Pinned.header rules.laws wf wfIn within pinned (rules.wellFormed _ _ atQ) sub fresh settled
   · cases eq
     subst from_
     exact ⟨same, _, e, eacts, h, est, into, atE, List.mem_cons_self⟩
+  · obtain rfl := List.mem_singleton.1 mem
+    exact run
 
 theorem actsFrom_rows {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {v d : SValuation}
     (h : actsFrom history later body id st acts a v = some (b, d)) : rowsApartHeld a.entry body id = true := by
@@ -360,10 +391,11 @@ theorem readsTo_sound {s : Store} {h : σ.History} (at_ : Stands c derive body.r
   case isFalse => cases ok
   case isTrue same =>
     cases ok
-    obtain ⟨path, pinned, separate⟩ :=
+    obtain ⟨path, pinned, separate, away⟩ :=
       othersB_sound (b := { z.arrival with store := s, history := h }) constants rules r.path r.state r.pinned
         r.separate rfl rfl rfl same
-    exact ⟨inside, prior, st, path, r.state, pinned, separate, r.shares, r.visit⟩
+    exact ⟨inside, prior, st, path, r.state, pinned, separate, r.shares, r.visit,
+      .others z.point z.arrival _ prior r.run rfl rfl rfl away, r.runs⟩
 
 omit [DecidableEq σ.Ty] in
 theorem entryTo_sound {s : Store} {h : σ.History} (ok : entryTo later c derive id q s h = some y) :
@@ -389,7 +421,8 @@ theorem entryTo_sound {s : Store} {h : σ.History} (ok : entryTo later c derive 
       have wfT := rules.wellFormed _ _ atQ
       subst eq
       refine ⟨[], _, _, .entry q sig _ _ into atQ arrival, atQ, Pinned.entry rules.laws rfl wfT rfl rfl settled, ?_,
-        ⟨rfl, rfl, rfl⟩, fun _ _ no => by cases no⟩
+        ⟨rfl, rfl, rfl⟩, (fun _ _ no => by cases no), .entry q sig _ into arrival,
+        fun _ no => absurd no List.not_mem_nil⟩
       exact (entry_separate arrival rfl (outsideB_sound outside) fun p mem =>
         Option.isNone_iff_eq_none.1 (List.all_eq_true.1 names p mem)).along
           ((entry_from rules.laws formed).trans (RootsMade.measures_from rules.laws wf)) rfl
@@ -432,7 +465,8 @@ theorem stepTo_sound (at_ : Stands c derive body.row id base z)
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
           (SymStep.step z.point q acts st z.arrival b prior out into atP taken) atQ (some_covers rules path atQ)).2
           fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
-        exact ⟨inside, out, _, path, atQ, Pinned.close rules.laws wf' next settled, apart, r.shares.trans same, r.visit⟩
+        exact ⟨inside, out, _, path, atQ, Pinned.close rules.laws wf' next settled, apart, r.shares.trans same, r.visit,
+          .step z.point q acts st z.arrival b prior out into atP r.run taken, r.runs⟩
 
 theorem enterTo_sound (at_ : Stands c derive body.row id base z)
     (ok : enterTo history later c derive body id z q = some y) : Stands c derive body.row id base y := by
@@ -461,12 +495,17 @@ theorem enterTo_sound (at_ : Stands c derive body.row id base z)
         obtain ⟨same, support, out, taken, next⟩ :=
           actsFrom_sound constants rules.laws wf formed.1.1.1 r.pinned r.separate run
         have wf' := (Identities.acts_ok rules.laws acts st wf formed.1.1.1).2
+        have fact : LoopEntered body.row (fun _ => False) derive (st.applyAll acts) h (headerInputs c derive q) b out :=
+          enteredB_sound wf' next entered
         have path := StatePath.enters inside [] z.point q z.arrival b prior out acts st t h r.path atP atQ taken support
-          into (enteredB_sound wf' next entered) fun _ no => absurd no List.not_mem_nil
+          into fact fun _ no => absurd no List.not_mem_nil
+        have run_ := SymRun.headerEnter (good := Seen c derive) q z.point acts h st z.arrival b prior out into atP r.run
+          taken fact.binder fact.summary formed.1.2 fact.available fact.ends fact.batch fact.sources
+          (path_seen rules path)
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
           (SymStep.headerEnter q z.point acts h st z.arrival b prior out into atP taken) atQ
           (some_covers rules path atQ)).2 fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
-        exact header_stands rules path atQ into atP rfl wf' (fun _ hn => hn) next apart
+        exact header_stands rules path run_ atQ into atP rfl wf' (fun _ hn => hn) next apart
           (r.shares.trans same) pins
 
 theorem repeatTo_sound (at_ : Stands c derive body.row id base z)
@@ -508,15 +547,36 @@ theorem repeatTo_sound (at_ : Stands c derive body.row id base z)
         obtain ⟨sub, wfE⟩ := inside_nodes rules r.path r.state _ old
         have within : ∀ n ∈ (est.applyAll eacts).nodes, n ∈ (st.applyAll acts).nodes := fun n hn => grown n (sub n hn)
         have whole := r.shares.trans same
+        have fact := fun nexts => repeatedB_sound (derive := derive) (nexts := nexts) constants wfE wf' within after
+          (whole.2.1.trans before.2.1.symm) (whole.1.trans before.1.symm)
+          (whole.2.2.trans before.2.2.symm) repeated
         have path := StatePath.repeats inside [] z.point _ e z.arrival b prev prior out valuations acts eacts st t est h
-          r.path old atP atQ atE taken support into next
-          (repeatedB_sound constants wfE wf' within after (whole.2.1.trans before.2.1.symm)
-            (whole.1.trans before.1.symm) (whole.2.2.trans before.2.2.symm) repeated)
+          r.path old atP atQ atE taken support into next (fact _)
           (fun _ no => absurd no List.not_mem_nil) fun _ no => absurd no List.not_mem_nil
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
           (SymStep.headerNext _ z.point e acts eacts h st est z.arrival b prior out into next atE atP taken) atQ
           (some_covers rules path atQ)).2 fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
-        exact header_stands rules path atQ into atE rfl wf' within after apart whole pins
+        -- The valuation the record has of the last visit stands for every one admitted here,
+        -- since the edge pins the values the loop was entered with.
+        have back : ∀ u, out u → CoversUnder σ (st.applyAll acts) b u → ∃ w, valuations w ∧
+            CoversUnder σ (header σ derive (est.applyAll eacts) h) prev w ∧ KeepsInputs (est.applyAll eacts) w u := by
+          intro u given cover
+          obtain ⟨s, v, record⟩ := r.path.record rules
+          obtain rfl := Option.some.inj (atP.symm.trans record.lookup)
+          obtain ⟨v', moved, trace, _⟩ :=
+            record.measured.afterActs rules.laws rules.cells taken formed (rules.next _ (z.point, acts) next)
+          obtain ⟨_, _, w, _, _, raw, _, same_⟩ := record.visits _ old
+          have here : KeepsInputs (st.applyAll acts) v' u := fun n hn =>
+            (after.every v' moved.input moved.covered n hn).symm.trans (after.every u given cover n hn)
+          exact ⟨w, raw.raw.input, raw.raw.covered, Identities.keeps_trans same_ (Identities.keeps_trans
+            (Identities.keeps_down wfE wf sub (trace.keeps rules.laws wf formed))
+            (Identities.keeps_down wfE wf' within here))⟩
+        have run_ := SymRun.headerNext (good := Seen c derive) _ z.point e acts eacts h st est prev z.arrival b valuations
+          prior out into next atE atP (r.runs _ old) r.run taken (fact []).unchanged (fact []).binder (fact []).next
+          (fact []).took (fact []).available (fun u given cover => ⟨(fact []).summary u given cover, back u given cover⟩)
+          (fact []).batch (fact []).sources
+          (path_seen rules path)
+        exact header_stands rules path run_ atQ into atE rfl wf' within after apart whole pins
 
 omit own in
 theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row id base z)
@@ -545,7 +605,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
         case isTrue settled =>
           cases ok
           simp only [Bool.and_eq_true] at checks
-          obtain ⟨known, posts, carried, typed, back, passed, inputs, keeps, content, made, plain, quiet⟩ := checks
+          obtain ⟨known, posts, carried, typed, back, passed, inputs, keeps, content, made, plain, own⟩ := checks
           have wf := rules.wellFormed _ _ atP
           have formed := rules.intoFormed atQ
           rw [into] at formed
@@ -589,7 +649,8 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
             (fun before' info' after' into' => by
               rw [into] at into'
               cases into'
-              refine ⟨support, fun u _ _ _ _ _ => ⟨no_formal_cuts none_, quiet_support apartCont ?_ quiet⟩⟩
+              refine ⟨support, fun u _ _ _ _ _ =>
+                ⟨no_formal_cuts none_, later_support rules.laws wfCont formedAfter apartCont ?_ own⟩⟩
               show rowsApartHeld a1.entry body id = true
               rw [show a1.entry = z.arrival.entry from same.1]
               exact actsFrom_rows run)
@@ -603,7 +664,8 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
           have wfLast := (Identities.acts_ok rules.laws after _ wfCont formedAfter).2
           have onward : SameBase a1 b := pinActs_base (a := { a1 with store := left }) plain rest
           exact ⟨[], out, _, path, atQ, Pinned.close rules.laws wfLast next settled, apart,
-            (r.shares.trans same).trans onward, fun _ _ no => by cases no⟩
+            (r.shares.trans same).trans onward, (fun _ _ no => by cases no), run_returned r.run symbolic,
+            fun _ no => absurd no List.not_mem_nil⟩
 
 end Sound
 

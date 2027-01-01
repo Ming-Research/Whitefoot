@@ -49,7 +49,7 @@ structure SuppliedInput (b : BodyReturn R src m prior) (env : Env) (start : Entr
 /-- Read the comparison for the actual signature back at the caller's
 store, with the roots of the parameters bound by this call. -/
 theorem supplied_comparison (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (b : BodyReturn R src m prior)
     (passes : RowPassesArguments R src env start b.made b.earlier)
@@ -154,7 +154,7 @@ theorem declared_comparison {t : CallTarget} {sig : EntrySig (R.setting src)}
 /-- Keep the ordered bindings alongside the comparison of the caller's
 arguments so both parts of the return use the same activation. -/
 theorem supplied_apart (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (b : BodyReturn R src m prior)
     (passes : RowPassesArguments R src env start b.made b.earlier)

@@ -656,7 +656,7 @@ section Return
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : StaticPremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {ms prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}

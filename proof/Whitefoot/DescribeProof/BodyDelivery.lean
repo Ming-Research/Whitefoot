@@ -44,7 +44,7 @@ def ReceivesDelivery (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 Carry the caller's versions to the continuation and follow the same live
 edge from there, including any deferred scope ends. -/
 theorem delivered_way (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -107,8 +107,8 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 controls use the same destination and produce the same caller evidence
 for the inputs actually supplied by the trace. -/
 theorem delivery_at (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (known : CodeKnown R src) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
     {ctl : Control SourcePt} {dests : List Place} {next : SourcePt}
@@ -145,15 +145,14 @@ theorem delivery_at (h : DescribePremises w permits src env start received)
   -- predicate, which need not be the one originally chosen by here_of.
   have eqState := Option.some.inj (here.state.symm.trans at_.state)
   subst st0
-  obtain ⟨state, v, found, holds, cov, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers known.formed (traced_run at_.traced)
+  obtain ⟨state, v, found, holds, cov, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ inputs (traced_run at_.traced)
   have eqCovered := Option.some.inj (found.symm.trans at_.state)
   subst state
   exact
     { here with admits := ⟨v, holds, cov⟩, walked := at_.walked, follows := initial, slots, started := at_.started }
 
 theorem body_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -162,7 +161,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     (takes : BodyTakesResult R src m prior) : BodyGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events entry given dests resume row passes
   obtain ⟨closed, fn, t, e, live, source, dst, c, called, landed, into, atCall⟩ :=
-    delivery_at h covered free known so row .body passes
+    delivery_at h covered free so row .body passes
   refine ⟨e.callPoint, e.acts, c.info, (walkLeaves e c.after).2, into, ?_⟩
   intro st inputs a1 args at_ initial slots argued a2 params result atEnd k rs kept
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row

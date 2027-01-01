@@ -25,22 +25,25 @@ namespace Kernel
 open ReadyArrivalsProof
 
 /-- The composition, for every start of the entry the trusted base makes. The
-five statements it takes first are the parts' own, each stated for every
+four statements it takes first are the parts' own, each stated for every
 code, so for the code that carries the start (`Started`). The next two give
-what chapter 7 gives only where no parallel group is launched. -/
+what chapter 7 gives only where no parallel group is launched. Of the arrivals
+it takes the edges that led to each (`ArrivalPaths`), and proves that the
+states cover them. -/
 def ChaptersGiveSafety : Prop :=
-  OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
+  OwnershipStepsProgress → CallStepsProgress → ChapterTwelveRaceFree →
   TypedRowsEnd → InOrderGroupsGiveFacts → OverlappedGroupsGiveFacts →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
     (start : EntryStart) (base : R.TrustedBase permits src env start),
     R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
+    ArrivalPaths R src env start base.entry.2.formed →
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
-    (covered : StepStaysCovered) (typedRows : TypedRowsEnd)
+    (paths : ArrivalPaths R src env start received) (typedRows : TypedRowsEnd)
     (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
@@ -95,7 +98,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
     | operations =>
-      exact operationsExcluded covered accepts definitions h.states free m s why reach stuck owner
+      exact operationsExcluded paths accepts definitions h.states free m s why reach stuck owner
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.started src start received) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -143,7 +146,7 @@ theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.s
     exact ready_start (R.started src start received) env ha
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress covered races typedRows ordered overlapped R src permits env start base accepts ⟨w, h⟩
+  intro owned progress races typedRows ordered overlapped R src permits env start base accepts ⟨w, h⟩ paths
   have plain : start.CallerPlain := by
     obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
     exact typed.callerPlain
@@ -158,7 +161,7 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
     · exact ordered R src permits env start base w accepts h free some_ fun m reach =>
         (memberKinds m).resolve_right fun over => taken ⟨m, reach, over⟩
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered typedRows accepts choice base.supplied base.definitions h plain free launched m
+  · have moves := stuckExcluded owned progress paths typedRows accepts choice base.supplied base.definitions h plain free launched m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
   intro ms ex none_ x hx source
@@ -166,6 +169,6 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact arrivalsAsStatements ex (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
+    exact arrivalsAsStatements ex (paths.covered accepts h.states.laws h.states.sound free ex (none_ m List.mem_cons_self)) x hx source
 
 end Kernel

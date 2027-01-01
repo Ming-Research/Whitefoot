@@ -169,13 +169,12 @@ def never : Cx → Obligation → Bool := fun _ _ => false
 
 def u8 : T := .int 8 false
 
-/-! ## StepStaysCovered: a point its code's order leaves out
+/-! ## CodeFormed: a point its code's order leaves out
 
 `statesOf` computes a state for the points `SymCode.order` lists. A code
 whose order leaves out its entry point has a symbolic run there, the entry
-of a function with no parameter and no requirement, and no state: the
-conclusion asks for one. `StepStaysCovered` now takes `CodeFormed`, whose
-order lists every point. -/
+of a function with no parameter and no requirement, and no state, so no state
+covers the arrival. `CodeFormed` asks that the order lists every point. -/
 
 namespace Order
 
@@ -1740,7 +1739,7 @@ def a' : ArrivalAt cx := arriveCx [("x", o 2)] [("J", 1)]
 
 end JoinType
 
-/-! ## StepStaysCovered: an input that names the join
+/-! ## joinFormed: an input that names the join
 
 A join reads the input an arrival took by the join's name, the most recent
 choice. Where an input is itself a join of that name, the arrival that took

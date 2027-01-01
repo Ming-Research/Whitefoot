@@ -57,7 +57,7 @@ theorem launch_names (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
   rw [← (Prod.mk.inj eq).1]
   exact ⟨_, listed e he⟩
 
-theorem joined_arguments (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem joined_arguments (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (calls : made.CallsOrLaunch (R.code src))
     (row : CallRow R src prior s act made earlier g strand store events (.joinOne dest next))
@@ -78,7 +78,7 @@ theorem joined_arguments (covered : StepStaysCovered) (accepts : R.Accepts src) 
   have formed := continuation_formed code at_.into at_.state
   have taken := at_.taken
   cases taken
-  obtain ⟨base, v, state, hv, cover, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers code (traced_run at_.traced)
+  obtain ⟨base, v, state, hv, cover, _⟩ := covered R src accepts reads laws sound _ _ _ (traced_run at_.traced)
   cases Option.some.inj (state.symm.trans at_.state)
   have actual := given v hv cover
   refine ⟨⟨v, hv, actual⟩, ?_, joined_no_reference (Bool.and_eq_true_iff.1 formed).1 actual none_, ?_⟩

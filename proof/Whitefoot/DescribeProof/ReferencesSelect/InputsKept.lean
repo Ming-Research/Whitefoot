@@ -210,8 +210,7 @@ theorem selectedTargetsKept : SelectedTargetsKept := by
       formed := code
       states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
       covered := fun p a inputs run => by
-        obtain ⟨st, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-          h.laws h.sound h.accepts.headers code run
+        obtain ⟨st, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
         exact ⟨st, v, state, holds, covers⟩ }
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover ref t only
   subst split

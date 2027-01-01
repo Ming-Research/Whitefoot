@@ -26,7 +26,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {s : StrandId} {h f : Frame SourcePt} {under top : Strand SourcePt} {rs : List Owned}
 
 theorem library_end (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior s under n later h rs atEnd)
     (sub : (first :: launch :: earlier) <:+ (n :: later)) (ready : Ready first s f)

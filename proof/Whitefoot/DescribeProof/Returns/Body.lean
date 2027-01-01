@@ -88,7 +88,7 @@ theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -170,7 +170,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (free : RaceFreeRuns (R.started src start received) env)

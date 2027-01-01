@@ -102,7 +102,7 @@ refers to is of the type the state gives it is `ReferentsTyped`'s: chapter 7
 has types of its own for the bindings of a body. Of a read judged after a call,
 that it stands when the callee has returned is `CallsKeepReads`. -/
 def InvariantRootsLive : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → CallsKeepReads →
     EveryDescribed fun R src _ _ m prior => InvariantRoots R src m prior
 
@@ -113,7 +113,7 @@ has the one target it selects, what the invariant reads is there. A loop's
 summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
     EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → CallsKeepReads → InvariantRootsLive →
       EveryDescribed fun R src _ _ m prior => InvariantReads R src m prior
 
@@ -124,7 +124,7 @@ callee ends none of the references
 it was passed that a postcondition reads, since EFF-5 holds what the other
 arguments write apart from it. -/
 def ReturnsReadThere : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ _ m prior => ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
 
 end Kernel

@@ -50,7 +50,7 @@ theorem source_end {w : Witness R} {permits : HostPermits}
   · exact inPlace.ends (so.before _ ret.before) s h under ret.ready ret.running call store events rs row
   · exact forms.ends (so.before _ ret.before) s h under ret.ready inside ret.running ordinary call store events rs row
 
-theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+theorem source_result (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (sound : DerivesCountedSound (R.setting src) (R.derives src))
     (returned : ReturnedReferenceValid R src env start m prior)
     (ret : FrameReturns R src prior s under n later h rs atEnd) (plain : h.point.returnsMember = false)
@@ -92,14 +92,13 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
   have here := point.trans fn.symm
   have initial := endReads.1.trans initialStore
   rw [← initial] at firstSame old
-  have code := acceptedCodeFormed R src accepts reads
   have run := exit_run trace
-  obtain ⟨st, w, hs, along, cover, _⟩ := covered _ _ _ _ _ _ laws sound.sound accepts.headers code run
+  obtain ⟨st, w, hs, along, cover, _⟩ := covered R src accepts reads laws sound.sound _ _ _ run
   have content := evaluate st hs w along cover
   have fold : StoresFold a := by
     refine storesFold_of_run (c := R.symbolic src) (derives := R.derives src) ?_ run ⟨w, along⟩
     intro p b inputs reached _ _
-    obtain ⟨u, v, state, held, cov, _⟩ := covered _ _ _ _ _ _ laws sound.sound accepts.headers code reached
+    obtain ⟨u, v, state, held, cov, _⟩ := covered R src accepts reads laws sound.sound _ _ _ reached
     exact ⟨u, v, state, held, cov⟩
   have resultTy : ((R.stateParams src).declared f.name).map (·.resultTy) = some info.resultTy := by
     obtain ⟨d, decl, _, _, ty⟩ := declared

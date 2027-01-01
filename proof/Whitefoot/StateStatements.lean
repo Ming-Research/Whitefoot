@@ -404,55 +404,6 @@ def HeadersAccepted {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c
     headerRejection derives h (est.applyAll eacts)
       ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts)) = none
 
-/-- The skeleton's statement that a step stays covered by the symbolic state:
-every arrival a symbolic run reaches is covered by the state its point
-holds, for a sound derivation whose header obligations are derived, over a
-formed symbolic code (`CodeFormed`). Its two instances are
-`HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`ArrivalsDescribedIn`, every ready strand of an execution is covered, part L8's
-share of SAFE-2 (`DescribedRunsCovered`). -/
-def StepStaysCovered : Prop :=
-  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
-    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
-    CodeFormed σ c derives → SymRun σ c derives p a inputs →
-    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
-      CarriedHold σ st v a.entry a.store a.history
-
-/-- A symbolic code that describes an execution (`ArrivalsDescribedIn`) covers
-every ready strand of it (`ArrivalsCoveredIn`), where a step
-stays covered (`StepStaysCovered`) and the code meets that statement's
-premises. Proved in `StateProof/Described.lean`. -/
-def DescribedRunsCovered : Prop :=
-  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
-    (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
-    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
-    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms
-
-/-- What a join says at an execution's arrivals: under the premises of
-`DescribedRunsCovered`, each ready strand of the execution is covered by
-the state at its point under a valuation that makes true each bound a join
-recorded there, where the bound's condition holds, and each form the joins
-carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
-covered; this is of every join an execution reaches, whose inputs' cover
-`StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
-def JoinBoundsAtArrivals : Prop :=
-  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
-    (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
-    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
-    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
-      ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
-        (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
-          fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
-          Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
-        CarriedHold σ st v x.2.entry x.2.store x.2.history
-
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
 requirements alone it does not. Proved in `StateProof/Basics.lean`. -/
@@ -863,7 +814,7 @@ the activation's entry, its roots' places and the edges its joins took as
 they were, and leaves untouched what the state reads (`Untouched`), the
 valuation that covered the arrival before it covers it after it, and the
 forms the state carries still hold. This is `SymRun.others`'s case of
-`StepStaysCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
+`RunsCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
 def UntouchedKeepsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation),
     StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →

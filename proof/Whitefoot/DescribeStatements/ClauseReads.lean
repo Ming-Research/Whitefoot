@@ -117,6 +117,6 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Each clause is read where its state covers the arrival, and what bounds a
 subscript in it is a fact of that state (#2001). -/
 def ClauseReadsAvailable : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src _ _ m prior => ReadsThere R src m prior
+  RunsCovered → AcceptedCodeFormed → EveryDescribed fun R src _ _ m prior => ReadsThere R src m prior
 
 end Kernel

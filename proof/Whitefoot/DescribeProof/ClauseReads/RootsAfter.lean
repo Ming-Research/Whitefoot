@@ -250,7 +250,7 @@ theorem row_same {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} 
 at the moment the way from that row agrees with, the bindings of `ends` that the
 state `S` has no more ended: the binding is declared as the read takes it, and
 stands. `S` keeps the roots where the relation is read (`here`). -/
-theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem after_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView}
     {ends : List Root} (moment : R.Moment src m prior s f t ends) {n : Machine SourcePt}

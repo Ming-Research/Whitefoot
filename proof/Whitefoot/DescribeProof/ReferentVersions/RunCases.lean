@@ -131,7 +131,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
   {p : SPt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
 
-theorem trace_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem trace_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled) {body : Body R.BodyTy} (row : FnRow R w src g body)
     (hg : g ∈ (R.source src).fns)
@@ -181,7 +181,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
 
 /-- A transfer's origin is a point of an activation of one function, whose row
 its entry's check gives. -/
-theorem origin_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem origin_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (origin : Origin R src m prior s act p st a inputs) :
     ∃ g ∈ (R.source src).fns, p.fn = g.name ∧ ∃ body, FnRow R w src g body := by
@@ -201,7 +201,7 @@ theorem origin_row (h : DescribePremises w permits src env start received) (cove
 
 /-- Keep the caller's choice of function row when obtaining version
 evidence for a particular transfer prefix. -/
-theorem cases_for_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem cases_for_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled) (hg : g ∈ (R.source src).fns)
     {body : Body R.BodyTy} (row : FnRow R w src g body)
@@ -221,7 +221,7 @@ theorem cases_for_row (h : DescribePremises w permits src env start received) (c
       exact called_back h covered free so filled hg name edge some_ }
 
 /-- The cases of the induction at every origin, from what is left of the runs. -/
-theorem origin_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem origin_cases (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
@@ -236,7 +236,7 @@ theorem origin_cases (h : DescribePremises w permits src env start received) (co
 
 /-- The versions of the referents, at every cut of a transfer from either
 origin, from what is left of the runs. -/
-theorem versions_from_cuts (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem versions_from_cuts (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →

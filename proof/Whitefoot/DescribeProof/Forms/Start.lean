@@ -240,13 +240,12 @@ theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w pe
     (quiet : PlainPoints.LaunchFreeAt (R.started src entryStart received) env m)
     (redirect : ∀ st ∈ m.strands, st.redirect = [])
     (caller : f.point.caller = none)
-    (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (covered : RunsCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
     (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   obtain ⟨inputs, walked, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
-  obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers formed (traced_run walked.traced)
+  obtain ⟨st0, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ inputs (traced_run walked.traced)
   obtain ⟨fn, mem, named, s0, stands, e, he, source⟩ := Formed.point_edge h.accepts h.reads caller state
   obtain ⟨running, strand, at_, live, owes, mode, callers, frames⟩ := ready
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
@@ -288,7 +287,7 @@ theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w pe
     exact .inr (.inl (site_prepares_at h reach quiet ready caller site))
 
 theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (covered : RunsCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
     (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   exact here_at h.static h.reaches h.noLaunch

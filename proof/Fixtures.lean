@@ -106,6 +106,8 @@ import Fixtures.SecondCaseStarts
 import Fixtures.SecondCaseQuiet
 import Fixtures.SecondCaseJoint
 import Fixtures.SecondCaseControls
+import Fixtures.SecondCaseSource
+import Fixtures.InvariantEdge
 import Fixtures.ActChecks
 import Fixtures.PinnedActs
 import Fixtures.EntryReturnChecks

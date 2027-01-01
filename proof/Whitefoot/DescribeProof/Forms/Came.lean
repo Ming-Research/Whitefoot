@@ -273,7 +273,7 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
 theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (source : R.InSource src g.point) (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
@@ -299,7 +299,7 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourceP
 
 /-- Each point a strand's activations go on at fits its statement, and is inside no
 atomic statement unless the activation executed a row before. -/
-theorem came {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered) : ∀ (prior : List (Machine SourcePt))
+theorem came {w : Witness R} {permits : HostPermits} (covered : RunsCovered) : ∀ (prior : List (Machine SourcePt))
     (m : Machine SourcePt), LandsAt w permits src env entryStart received m → DescribedSoFar (R := R) src env entryStart received m prior → m.ended = none → ∀ y ∈ m.strands,
       ∀ x ∈ targets y.mode y.frames, Came (R.source src) prior x := by
   intro prior
