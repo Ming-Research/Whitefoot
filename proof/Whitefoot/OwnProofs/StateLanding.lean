@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.StateOrigins
 public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.HoldingChanges
@@ -1976,6 +1977,58 @@ theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entriesP
   subst eq
   exact List.mem_map.mpr ⟨(y, w'), (List.of_mem_zip hm).2, rfl⟩
 
+/-- The key set of a direct argument is itself a written operand. -/
+structure DirectSet (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+    (p keys : RPlace Ty) (q : Place) : Prop where
+  inner : keys ∈ p.innerPlaces c.body
+  root : ∀ x, keys.root ≠ .state x
+  direct : ∀ x, keys.root ≠ .refParam x
+  nd : .deref ∉ (writtenSteps c keys).2
+  selected : resolveFormation c val store act [] keys = some (.one q)
+  backed : selectorBacked (store.get? q) = true
+
+theorem selector_cases {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId}
+    {p : RPlace Ty} {ks : List Place} (ok : some ks = argumentSelectors c val store act p) :
+    ks = pathSelectors store act (fun _ => none) p ∨
+    ∃ keys q, DirectSet c val store act p keys q ∧
+      ks = pathSelectors store act (fun _ => none) p ++ pathSelectors store act (fun _ => none) keys ++ [q] := by
+  unfold argumentSelectors at ok
+  dsimp only at ok
+  split at ok
+  · rename_i i last
+    split at ok
+    · rename_i keys sp slot
+      split at ok
+      · rename_i q selected
+        split at ok
+        · rename_i v get
+          split at ok
+          · rename_i checked
+            obtain ⟨pair, capture⟩ := Bool.and_eq_true_iff.mp checked
+            obtain ⟨root, nd⟩ := Bool.and_eq_true_iff.mp pair
+            obtain ⟨set, read, _⟩ := any_witness capture
+            obtain ⟨ps, rfl, _⟩ := Prelude.KeySet.ofOwned_parts read
+            refine .inr ⟨keys, q, ⟨?_, ?_, ?_, by simpa using nd, selected, by rw [get]; rfl⟩, Option.some.inj ok⟩
+            · apply List.mem_flatMap.mpr
+              refine ⟨i, List.mem_flatMap.mpr ⟨.keys i, List.mem_of_getLast? last, by simp [StepR.offsets, StepR.syms]⟩, ?_⟩
+              cases i with
+              | header => cases slot
+              | «at» n =>
+                unfold Body.offsetPlaces
+                rw [Body.foldOffset, slot]
+                exact List.mem_cons_self
+            · intro x eq
+              rw [eq] at root
+              cases root
+            · intro x eq
+              rw [eq] at root
+              cases root
+          · cases ok
+        · cases ok
+      · cases ok
+    · cases ok
+  · exact .inl (Option.some.inj ok)
+
 /-- A held value a call's arguments match is owned or selects what a
 reference argument's place resolves to in the store the row leaves. -/
 theorem argsMatch_refs {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} {sa : AState Ty} :
@@ -1983,7 +2036,7 @@ theorem argsMatch_refs {c : Ctx Ty} {val : Valuation} {store : Store} {act : Act
       argsMatch c val store act sa tys eargs hs = true → ∀ v ∈ hs, ∀ ts, v.targets = some ts →
         ∃ p, Arg.ref p ∈ eargs ∧
           (∃ sel, resolveFormation c val store act [] p = some sel ∧ v.selects sel = true) ∧
-          v.selectors = pathSelectors store act (fun _ => none) p
+          some v.selectors = argumentSelectors c val store act p
   | [], eargs, hs, ok, v, hv, _, _ => by
     cases eargs with
     | nil =>
@@ -2203,18 +2256,17 @@ theorem place_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre pos
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {step : Sel → StepR Ty → Option Sel}
     (as : ∀ z a y, step z a = some y → selStep d.R.tc (d.R.val d.m d.f) d.store z a = some y)
-    {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : p ∈ e.places)
+    {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : ∀ x, p.root ≠ .state x)
     (valid : (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     {sel : Sel} (res : resolvePlaceWith step d.b d.store d.f.act [] p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
-  have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   rcases RowOperands.resolved_with (c := d.context) as nd res u with ⟨r, s', hh, look, _⟩ | ⟨r, hh, _, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · simp [List.lookup] at look
   · exact named_origin d tin he quiet hh valid sst.uses
   · exact Or.inr (entry_logged d sst.uses)
-  · exact absurd root (RowOperands.place_not_state d.toRowRun emem hp z)
+  · exact absurd root (hp z)
 
 /-- A state such a place selects is an entry target's, or one of the place's
 locations is rooted at the binding of the statement open at the node. -/
@@ -2268,7 +2320,33 @@ theorem ref_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
     {sel : Sel} (res : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o :=
   place_origin d tin he quiet (step := formationStep d.R.tc (d.R.val d.m d.f) d.store)
-    (fun _ _ _ h => RowOperands.formation_sel h) nd hp valid res u
+    (fun _ _ _ h => RowOperands.formation_sel h) nd
+    (RowOperands.place_not_state d.toRowRun (by rw [he]; simp) hp) valid res u
+
+theorem direct_valid {c : Ctx Ty} {st : AState Ty} {args : List (Arg Ty)}
+    (clean : (RowEditEvents.argsFrom c args st []).2 = []) {p keys : RPlace Ty}
+    (mem : Arg.ref p ∈ args) (inner : keys ∈ p.innerPlaces c.body) :
+    (holderOf c keys).all (fun r =>
+      (st.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
+  obtain ⟨xs, ys, hxs⟩ := List.append_of_mem mem
+  rw [hxs] at clean
+  obtain ⟨a, _, steps, last⟩ := RowOperands.argsFrom_split c xs (.ref p) ys _ [] clean
+  have access : accessRejection c a p = none := by
+    change formationRejection c a p = none at last
+    unfold formationRejection at last
+    split at last
+    · cases last
+    · split at last
+      · cases last
+      · assumption
+  unfold accessRejection at access
+  have ready := (OffsetReads.checked_source (kw := oneRead) (a := a)
+    (Option.or_eq_none_iff.mp access).2 inner).1
+  cases hh : holderOf c keys with
+  | none => rfl
+  | some r =>
+    obtain ⟨g, found, valid⟩ := ready.1 r hh
+    exact RowOperands.steps_valid steps r (by simp [found, valid])
 
 /-- The values a call or an update passes, read through what its arguments
 match, select only states with an origin. -/
@@ -2277,7 +2355,8 @@ theorem taken_origin (d : RowWhole C P Ty) {sa : AState Ty} {tys : List Ty} {ear
     (refs : ∀ p, Arg.ref p ∈ eargs → ∀ sel,
       resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel →
         ∀ o, SelUses sel o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o)
-    (sels : ∀ p, Arg.ref p ∈ eargs → ∀ q ∈ pathSelectors d.store d.f.act (fun _ => none) p,
+    (sels : ∀ p, Arg.ref p ∈ eargs → ∀ ks, some ks = argumentSelectors d.context
+      (d.R.val d.m d.f) d.store d.f.act p → ∀ q ∈ ks,
       ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o)
     (am : argsMatch d.context (d.R.val d.m d.f) d.store d.f.act sa tys eargs hs = true) :
     ∀ w ∈ hs, ∀ ts o, w.targets = some ts → UsesState ts w.support o →
@@ -2286,7 +2365,7 @@ theorem taken_origin (d : RowWhole C P Ty) {sa : AState Ty} {tys : List Ty} {ear
   obtain ⟨p, hp, ⟨sel, res, selects⟩, wsel⟩ := argsMatch_refs tys eargs hs am w hw ts ht
   rcases sl with sl | ⟨q, hq, root⟩
   · exact refs p hp sel res o (selects_uses selects ht sl)
-  · exact sels p hp q (by rw [← wsel]; exact hq) o root
+  · exact sels p hp _ wsel q hq o root
 
 /-- The reference arguments of an event of a node that no later event binds: the
 last one, a call or an update, or a self-tail call. -/
@@ -2298,12 +2377,24 @@ theorem event_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
     (∀ p, Arg.ref p ∈ eargs → ∀ sel,
       resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel →
         ∀ o, SelUses sel o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) ∧
-    (∀ p, Arg.ref p ∈ eargs → ∀ q ∈ pathSelectors d.store d.f.act (fun _ => none) p,
+    (∀ p, Arg.ref p ∈ eargs → ∀ ks, some ks = argumentSelectors d.context
+      (d.R.val d.m d.f) d.store d.f.act p → ∀ q ∈ ks,
       ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) := by
-  exact ⟨fun p mem sel res o u =>
+  refine ⟨fun p mem sel res o u =>
       ref_origin d tin he quiet (nd p mem) (places p mem) (arg_valid d clean mem) res u,
-    fun p mem q hq o root =>
-      selector_origin d tin he quiet (nd p mem) (arg_valid d clean mem) hq root⟩
+    ?_⟩
+  intro p mem ks ok q hq o root
+  have inherited := selector_origin d tin he quiet (nd p mem) (arg_valid d clean mem) (q := q) (o := o)
+  rcases selector_cases ok with rfl | ⟨keys, set, direct, rfl⟩
+  · exact inherited hq root
+  have valid := direct_valid clean mem direct.inner
+  rcases List.mem_append.mp hq with prev | own
+  · rcases List.mem_append.mp prev with via | via
+    · exact inherited via root
+    · exact selector_origin d tin he quiet direct.nd valid via root
+  · obtain rfl := List.mem_singleton.mp own
+    exact place_origin d tin he quiet (step := formationStep d.R.tc (d.R.val d.m d.f) d.store)
+      (fun _ _ _ h => RowOperands.formation_sel h) direct.nd direct.root valid direct.selected root
 
 /-- The reference arguments of a node's last event, a call or an update. -/
 theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty}
@@ -2314,7 +2405,8 @@ theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre : List
     (∀ p, Arg.ref p ∈ eargs → ∀ sel,
       resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel →
         ∀ o, SelUses sel o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) ∧
-    (∀ p, Arg.ref p ∈ eargs → ∀ q ∈ pathSelectors d.store d.f.act (fun _ => none) p,
+    (∀ p, Arg.ref p ∈ eargs → ∀ ks, some ks = argumentSelectors d.context
+      (d.R.val d.m d.f) d.store d.f.act p → ∀ q ∈ ks,
       ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) :=
   event_refs d tin he (fun y hy => by rw [List.mem_singleton.mp hy]; exact quiet) clean nd places
 

@@ -57,7 +57,7 @@ def HostReferencesFormed {R : Reader} (w : Witness R) (src : SourceProgram) (env
       ∀ (k : Nat) u, (params.map (·.held))[k]? = some u → u.targets.isSome = true →
         ∃ i p, k = i + callOffset e ∧ (CallAccess.callActuals e)[i]? = some (.ref p) ∧
           u.sel? = resolveFormation r.context (r.R.val r.m r.f) r.store r.f.act [] p ∧
-          u.selectors = pathSelectors r.store r.f.act (fun _ => none) p
+          some u.selectors = argumentSelectors r.context (r.R.val r.m r.f) r.store r.f.act p
 
 /-- A reference is its selection and the key sets it was taken with. -/
 theorem held_of_selection {u v : Held} (ref : u.targets.isSome = true) (sel : u.sel? = v.sel?)
@@ -88,7 +88,7 @@ theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSet
     (formed : ∀ (k : Nat) u, (params.map (·.held))[k]? = some u → u.targets.isSome = true →
       ∃ i p, k = i + callOffset call.e ∧ (CallAccess.callActuals call.e)[i]? = some (.ref p) ∧
         u.sel? = resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p ∧
-        u.selectors = pathSelectors d.store d.f.act (fun _ => none) p) : HostReferencesAt params call.hs := by
+        some u.selectors = argumentSelectors d.context (d.R.val d.m d.f) d.store d.f.act p) : HostReferencesAt params call.hs := by
   intro k u at_ ref
   obtain ⟨i, p, rfl, actual, sel, keys⟩ := formed k u at_ ref
   have typed := call.check.typed
@@ -110,7 +110,7 @@ theorem formed_references {C P T : Type} [Code C P] [DecidableEq T] {σ : RelSet
     (by rw [List.getElem?_drop, Nat.add_comm (callOffset call.e) i, value])
   have selected : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) p v := checked.1
-  rw [held, held_of_selection ref (sel.trans selected.formed) (keys.trans selected.keys.symm)]
+  rw [held, held_of_selection ref (sel.trans selected.formed) (Option.some.inj (keys.trans selected.keys.symm))]
 
 /-- The order of the operands, from the references the paths form. -/
 theorem HostReferencesFormed.ordered {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}

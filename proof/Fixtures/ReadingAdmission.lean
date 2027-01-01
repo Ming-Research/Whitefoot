@@ -35,7 +35,8 @@ def calls := [canonicalTimes, boundary "1_u64 +checked 2_u64", boundary "1_u64 +
     boundary "1_u64 < 2_u64", boundary "ineg.checked(1_i8)", guarded, many, wrapped "1_u64"]
 #guard calls.all fun p => (admission p).isEmpty
 #guard admission constParam == ["literal"]
-#guard (samples[36]?).any fun p => !(check p).isEmpty
+-- The installed key classifier now reads &m^[first^] before the saved length.
+#guard (samples[36]?).any fun p => (check p).isEmpty
 
 end Kernel.ReadProgram.Probes
 

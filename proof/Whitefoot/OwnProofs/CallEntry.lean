@@ -854,7 +854,7 @@ structure SelectedArgument (c : Ctx Ty) (val : Valuation) (store : Store)
   location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
     argLocHolds c.tc val store act l ts v.base = true
   formed : resolveFormation c val store act [] p = v.sel?
-  keys : v.selectors = pathSelectors store act (fun _ => none) p
+  keys : some v.selectors = argumentSelectors c val store act p
   walk : ArgumentWalk c val store act p v
 
 structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where

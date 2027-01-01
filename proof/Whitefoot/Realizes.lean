@@ -3624,6 +3624,29 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (accs : List Access) : A
       | _ => true
     ok && (es.isEmpty || eventSelectionsMatch c val accs (evStep c a e).1 (k + 1) stop es)
 
+/-- A selection written at this argument contributes its own key set.
+A saved selection inherits its dependencies without evaluating the set again. -/
+def argumentSelectors (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
+    (p : RPlace Ty) : Option (List Place) :=
+  let inherited := pathSelectors store act (fun _ => none) p
+  match p.steps.getLast? with
+  | some (.keys i) =>
+    match c.body.offset? i with
+    | some (keys, _) =>
+      match resolveFormation c val store act [] keys with
+      | some (.one q) =>
+        match store.get? q with
+        | some (.owned v) =>
+          if (match keys.root with | .binding _ | .constant _ => true | _ => false) &&
+              !((writtenSteps c keys).2.contains .deref) &&
+              (Prelude.KeySet.ofOwned v).any (fun set => val i == set.capture)
+          then some (inherited ++ pathSelectors store act (fun _ => none) keys ++ [q])
+          else none
+        | _ => none
+      | _ => none
+    | none => none
+  | _ => some inherited
+
 /-- An owned argument fits its parameter's type. A reference argument must
 match a resolved, bounded static location and hold the exact selection
 at the call, including a range's base and ordered elements [REF-1, REF-4].
@@ -3650,7 +3673,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
     boundedIn (fun q => q.holds c.tc val store act) p &&
     variantsProved (fun q => q.holds c.tc val store act) p &&
     ((resolveFormation c val store act [] p).any h.selects &&
-      (h.selectors == pathSelectors store act (fun _ => none) p &&
+      (some h.selectors == argumentSelectors c val store act p &&
        argSelectorsMatch (argumentDependencies c.body sa p) c.tc val store store act sa p h.selectors)) &&
     argsMatch c val store act sa ts as hs
   | _, _, _ => false
@@ -3728,9 +3751,9 @@ def hostArgs (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) :
   | [], [] => some []
   | .own _ :: as, v :: vs => (hostArgs c val store act as vs).map (Held.owned v :: ·)
   | .ref p :: as, vs =>
-    match resolveFormation c val store act [] p, hostArgs c val store act as vs with
-    | some z, some hs => some (z.capture (pathSelectors store act (fun _ => none) p) :: hs)
-    | _, _ => none
+    match resolveFormation c val store act [] p, argumentSelectors c val store act p, hostArgs c val store act as vs with
+    | some z, some keys, some hs => some (z.capture keys :: hs)
+    | _, _, _ => none
   | _, _ => none
 
 /-- The places the host writes at a call of host function `cb` that passes
