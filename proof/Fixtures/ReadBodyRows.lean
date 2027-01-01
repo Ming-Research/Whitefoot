@@ -407,15 +407,26 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
   | .init x (.leaf (.use p s)) =>
     [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
   | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
--- the results of a dropped call with no place: the premise on the bodies fails
-#guard match (programs.lookup "several discarded results").bind fun t => inputsFrom (headText ++ t) with
-  | some inp => match readBodies inp with
-    | .ok r => resultsReceived inp.tc r.prog && !resultsReceived inp.tc (r.prog.map fun b =>
-        { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map fun
-          | .call f args ws _ t => .call f args ws [] t
-          | e => e } })
-    | .error _ => false
-  | none => false
+-- Remove only the destinations of the source call. A nested constructor
+-- of a handle must not account for a failure of resultsReceived [STOR-3].
+private def withoutDestinations (label callee : String) : Option Bool := do
+  let t ← programs.lookup label
+  let inp ← inputsFrom (headText ++ t)
+  let r ← (readBodies inp).toOption
+  let i ← inp.index callee
+  guard (resultsReceived inp.tc r.prog)
+  guard (r.prog.any fun b => b.nodes.any fun n => n.evs.any fun
+    | .call f _ _ ds false => f == i && !ds.isEmpty
+    | _ => false)
+  return resultsReceived inp.tc (r.prog.map fun b =>
+    { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map fun
+      | .call f args ws ds t => .call f args ws (if f == i then [] else ds) t
+      | e => e } })
+
+#guard withoutDestinations "a discarded source result" "make" == some false
+-- Primitive results own nothing. The row comparison still checks their releases.
+#guard withoutDestinations "discarded numbers" "pair" == some true
+#guard withoutDestinations "several discarded results" "make" == some false
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
