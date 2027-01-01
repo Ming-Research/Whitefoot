@@ -255,8 +255,8 @@ private def checkHostWrites : IO Unit := do
   let _ := r.built.typeSys
   let [link] := r.outer.formals | throw (IO.userError "expected one formal call")
   let views := ParallelLaws.testViews r
-  unless views[4]? == some true && views[6]? == some true do
-    throw (IO.userError s!"nodesAgree and argumentsAgree must hold for both calls: {views}")
+  unless views[4]? == some true && views[6]? == some true && views[7]? == some true do
+    throw (IO.userError s!"nodesAgree, argumentsAgree and writesFromRows must hold for both calls: {views}")
   let mut hits := []
   for c in r.outer.calls do
     let bound := c.caller == link.caller

@@ -102,6 +102,7 @@ structure Draft (Ty : Type) where
   next : List Next := []
   counted : Option String := none
   rowCall : Bool := false
+  formalRow : Option Nat := none
   direct : Option (List (Ev Ty)) := none
 
 /-- What a reading has made: the events of the node in progress, the finished
@@ -113,6 +114,7 @@ structure Made (Ty : Type) where
   evs : List (Ev Ty) := []
   done : List (Draft Ty) := []
   rowCall : Bool := false
+  formalRow : Option Nat := none
   offsets : Array (Option (RPlace Ty × Spell)) := #[]
   /-- The binding each captured offset is read from, where it is one. -/
   syms : List (Sym × String) := []

@@ -2171,18 +2171,28 @@ def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog
        (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all (accessUnderRow c b.row)
      | _ => true)
 
-/-- Whether every call and atomic update records as its written paths
-exactly its callee's `writes` entries, substituted at the call [EFF-5]: the
-paths the callee may write through its arguments, which the call's judgment
-reads in place of the callee's body. It is a premise of `RealizesProgram`. No
-judgment of chapter 9 speaks of the paths chapter 7's view records, so it is a
-clause of `viewsAgree`, which the reading of a program proves (#762). -/
+/-- The row that supplies the event's write list. A formal and its
+implementation take the same operands in the same order [FN-5]. -/
+def Ev.declaredEffects (prog : OwnProgram Ty) (formal : Option Nat) : Ev Ty →
+    Option (List (Nat × RowCat × RPlace Ty))
+  | .call f args .. => (prog[formal.getD f]?).map fun cb => substRow cb args 0
+  | .update _ f args _ => (prog[formal.getD f]?).map fun cb => substRow cb args 1
+  | _ => none
+
+def substitutedWrites (sub : List (Nat × RowCat × RPlace Ty)) : List (RPlace Ty) :=
+  sub.filterMap fun (_, k, p) => if k == .writes then some p else none
+
+/-- Every recorded write comes from the declaration and all its writes
+are recorded. Every write the implementation performs must be accounted
+for as well. For a direct call these are the same row [EFF-5]. -/
 def writesFromRows (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e =>
     match e.calledRow prog with
     | some (sub, ws) =>
-      let want := sub.filterMap fun (_, k, p) => if k == .writes then some p else none
-      ws.all (want.contains ·) && want.all (ws.contains ·)
+      ((e.declaredEffects prog node.formalRow).any fun row =>
+        let want := substitutedWrites row
+        ws.all (want.contains ·) && want.all (ws.contains ·)) &&
+      (substitutedWrites sub).all (ws.contains ·)
     | none => true
 
 /-- An update whose first argument copies its target compares that read

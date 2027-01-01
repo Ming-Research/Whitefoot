@@ -551,7 +551,9 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
           rw [take, ypath]
         have first : ({ u.access.path with steps := u.access.path.steps.take m } : CodePath) =
             { z.access.path with steps := z.access.path.steps.take m } := by
-          rw [take_prefix pre (Nat.le_trans lenU (static_anchor _)), roots]
+          have static : staticSteps u.access.path.steps <+: u.access.path.steps := List.takeWhile_prefix _
+          have bound := Nat.le_trans lenU static.length_le
+          rw [take_prefix pre bound, roots]
         rw [first, path] at place
         have same := Loc.path.inj (Option.some.inj
           ((known m (Nat.le_trans len (static_anchor _))).symm.trans place))

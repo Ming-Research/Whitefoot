@@ -25,8 +25,8 @@ variable {Ty : Type}
 /-- The node in progress is complete, and goes on at `next`. -/
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
-  { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], rowCall := false }
+  { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, formalRow := m.formalRow, direct }],
+           evs := [], rowCall := false, formalRow := none }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -129,7 +129,10 @@ def judgedOf (at_ : At Ty) (e : Tree) (own : Body Ty) : Rd Ty (Body Ty) := do
   let offset := ((e.kids.head?.bind fun c => c.kids.find? (·.prod == "callee")).bind fun c =>
     c.tokens.head?).map (·.start)
   match offset.bind (at_.inp.formal at_.f.name) with
-  | some name => (·.2) <$> calleeOf at_ name
+  | some name =>
+    let (i, formal) ← calleeOf at_ name
+    modify fun m => { m with formalRow := some i }
+    return formal
   | none => return own
 
 /-- A read or atomic update implies its spelling. Where the operand was
