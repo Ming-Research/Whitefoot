@@ -17,6 +17,7 @@
 
 static FILE *requests, *answers;
 static wf_inputs inputs;
+static wf_value *active_factory;
 static char *line, *cursor;
 static size_t capacity;
 
@@ -144,7 +145,7 @@ static void io_error(wf_io_error e) {
 
 /* Native objects are addressed by invocation-local numbers. A close
  * consumes its entry even when the operation reports an error. */
-enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE, LISTING, WALL_CLOCK };
+enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE, LISTING, FACTORY, STOP_LISTENER, WALL_CLOCK };
 struct resource {
     uint64_t id;
     enum kind kind;
@@ -190,35 +191,49 @@ int wf__body_sleep_until_start(wf_sleep_result *, const wf_instant *,
 void wf__body_sleep_until_finish(wf_sleep_result *, const wf_instant *,
                                  const wf_cancel_handle *, struct wf_host_operation *);
 
-struct sleeper {
+int wf__body_stop_next_start(wf_stop_result *, wf_value *, wf_value *, const wf_deadline *,
+                             const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_stop_next_finish(wf_stop_result *, wf_value *, wf_value *, const wf_deadline *,
+                               const wf_cancel_handle *, struct wf_host_operation *);
+
+struct watched_wait {
     wf_context context;
     uint64_t id;
     wf_instant deadline;
     wf_cancel_handle watch;
     wf_sleep_result result;
-    struct sleeper *next;
+    wf_value *listener, *factory;
+    wf_deadline bound;
+    wf_stop_result stop;
+    struct watched_wait *next;
 };
-static struct sleeper *sleepers;
+static struct watched_wait *watched_waits;
 
-static void fire_sleep(struct sleeper *s) {
+static void fire_wait(struct watched_wait *s) {
     if (!wf__shared_try_take(s->watch.state, 1)) fail("cancel state busy");
     wf__cancel_fire_held(s->watch.state);
 }
 
-static void sleep_until(void) {
+static void submit_wait(int stop) {
     if (!wf__running_context()) wf__context_root_begin();
-    struct sleeper *s = calloc(1, sizeof(*s));
-    if (!s) fail("sleep storage");
+    struct watched_wait *s = calloc(1, sizeof(*s));
+    if (!s) fail("wait storage");
     s->id = number();
-    s->deadline.ticks = number();
+    if (stop) {
+        s->factory = active_factory;
+        s->listener = &lookup(STOP_LISTENER)->value;
+        s->bound = bound();
+    } else s->deadline.ticks = number();
     s->watch.state = wf__cancel_new();
-    if (number()) fire_sleep(s);
-    s->next = sleepers;
-    sleepers = s;
+    if (number()) fire_wait(s);
+    s->next = watched_waits;
+    watched_waits = s;
     s->context.driver = &wf_driver_root;
     wf_context_current = &s->context;
     struct wf_host_operation *op = wf__context_operation();
-    int state = wf__body_sleep_until_start(&s->result, &s->deadline, &s->watch, op);
+    int state = stop
+        ? wf__body_stop_next_start(&s->stop, s->factory, s->listener, &s->bound, &s->watch, op)
+        : wf__body_sleep_until_start(&s->result, &s->deadline, &s->watch, op);
     if (state == 2) wf__context_wait(op, s);
     wf_context_current = &wf_context_root;
     if (s->context.record) wf_context_adopt_wait(&wf_driver_root, &s->context);
@@ -226,8 +241,8 @@ static void sleep_until(void) {
     fputs("waiting", answers);
 }
 
-static void take_sleep(void) {
-    if (!sleepers) fail("no pending sleep");
+static void take_wait(void) {
+    if (!watched_waits) fail("no pending wait");
     wf_context_current = NULL;
     wf_context *ready;
     for (;;) {
@@ -237,16 +252,23 @@ static void take_sleep(void) {
         if (ready) break;
         wf_bridge_park(epoch, wf_timer_wait_ms(&wf_driver_root));
     }
-    struct sleeper **link = &sleepers;
+    struct watched_wait **link = &watched_waits;
     while (*link && &(*link)->context != ready) link = &(*link)->next;
-    if (!*link) fail("unknown timer");
-    struct sleeper *s = *link;
+    if (!*link) fail("unknown wait");
+    struct watched_wait *s = *link;
     *link = s->next;
     wf_context_current = ready;
-    wf__body_sleep_until_finish(&s->result, &s->deadline, &s->watch, wf__context_operation());
+    fprintf(answers, "%" PRIu64 " ", s->id);
+    if (s->listener) {
+        wf__body_stop_next_finish(&s->stop, s->factory, s->listener, &s->bound, &s->watch, wf__context_operation());
+        if (s->stop.tag) io_error(s->stop.err.error);
+        else fprintf(answers, "stop %u", s->stop.ok.value);
+    } else {
+        wf__body_sleep_until_finish(&s->result, &s->deadline, &s->watch, wf__context_operation());
+        fputs(s->result.tag ? "cancelled" : "unit", answers);
+    }
     wf_context_current = &wf_context_root;
     wf__body_close_cancel_watch(&s->watch);
-    fprintf(answers, "%" PRIu64 " %s", s->id, s->result.tag ? "cancelled" : "unit");
     free(s);
 }
 
@@ -285,7 +307,7 @@ static struct slice slice(void) {
 
 static void host_path(const char *fn) {
     if (inputs.host_paths.tag != WF_OPTION_SOME) fail("no host paths");
-    wf_value *factory = &inputs.handles, *paths = &inputs.host_paths.value;
+    wf_value *factory = active_factory, *paths = &inputs.host_paths.value;
     uint64_t id = number();
     wf_value *base = directory(DIR_READ, 0);
     wf_open_result single;
@@ -354,7 +376,7 @@ static void directory_batch(void) {
 }
 
 static void file_call(const char *fn) {
-    wf_value *factory = &inputs.handles;
+    wf_value *factory = active_factory;
     wf_close_result r;
     if (!strcmp(fn, "fs.open_directory_source")) {
         uint64_t id = number();
@@ -463,7 +485,7 @@ static void dispatch_native(const char *fn) {
     } else if (!strcmp(fn, "net.tcp_listen")) {
         uint64_t id = number();
         wf_open_result r;
-        wf__body_tcp_listen(&r, &inputs.handles, &lookup(ADDRESS)->value);
+        wf__body_tcp_listen(&r, active_factory, &lookup(ADDRESS)->value);
         opened(id, LISTENER, r);
     } else if (!strcmp(fn, "net.socket_address_port")) {
         fprintf(answers, "port %u", (unsigned)wf__body_socket_address_port(&lookup(ADDRESS)->value));
@@ -496,7 +518,7 @@ static void dispatch_native(const char *fn) {
         wf_cancel_handle watch;
         wf__body_cancel_never(&watch);
         wf_connect_result r;
-        wf__body_tcp_connect(&r, &inputs.handles, address, &deadline, &watch);
+        wf__body_tcp_connect(&r, active_factory, address, &deadline, &watch);
         wf__body_close_cancel_watch(&watch);
         if (r.tag) io_error(r.err.error);
         else connection(id, r.ok.value);
@@ -507,7 +529,7 @@ static void dispatch_native(const char *fn) {
         wf_cancel_handle watch;
         wf__body_cancel_never(&watch);
         wf_accept_result r;
-        wf__body_tcp_accept(&r, &inputs.handles, listener, &deadline, &watch);
+        wf__body_tcp_accept(&r, active_factory, listener, &deadline, &watch);
         wf__body_close_cancel_watch(&watch);
         if (r.tag) io_error(r.err.error);
         else {
@@ -521,9 +543,9 @@ static void dispatch_native(const char *fn) {
                          !strcmp(fn, "net.close_send") ? SEND : RECEIVE;
         struct resource *socket = lookup(kind);
         wf_close_result r;
-        if (kind == LISTENER) wf__body_close_listener(&r, &inputs.handles, &socket->value);
-        else if (kind == SEND) wf__body_close_send(&r, &inputs.handles, &socket->value);
-        else wf__body_close_receive(&r, &inputs.handles, &socket->value);
+        if (kind == LISTENER) wf__body_close_listener(&r, active_factory, &socket->value);
+        else if (kind == SEND) wf__body_close_send(&r, active_factory, &socket->value);
+        else wf__body_close_receive(&r, active_factory, &socket->value);
         socket->kind = CLOSED;
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
@@ -586,12 +608,12 @@ static void dispatch_native(const char *fn) {
         uint64_t id = number();
         wf_open_result r;
         wf_value *root = directory(DIR_READ, 0);
-        wf__body_open_read(&r, &inputs.handles, root, &lookup(PATH)->value);
+        wf__body_open_read(&r, active_factory, root, &lookup(PATH)->value);
         opened(id, FILE_READ, r);
     } else if (!strcmp(fn, "fs.close_read")) {
         struct resource *file = lookup(FILE_READ);
         wf_close_result r;
-        wf__body_close_read(&r, &inputs.handles, &file->value);
+        wf__body_close_read(&r, active_factory, &file->value);
         file->kind = CLOSED;
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
@@ -609,10 +631,10 @@ static void dispatch_native(const char *fn) {
         if (stream) {
             wf_deadline deadline = bound();
             wf_cancel_handle watch = {wf__cancel_never()};
-            wf__body_read_next(&r, &inputs.handles, file, &destination, start, end, &deadline, &watch);
+            wf__body_read_next(&r, active_factory, file, &destination, start, end, &deadline, &watch);
             if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
         } else {
-            wf__body_read_at(&r, &inputs.handles, file, &destination, offset, start, end);
+            wf__body_read_at(&r, active_factory, file, &destination, offset, start, end);
         }
         if (!r.tag) {
             if (r.ok.value < start || r.ok.value > end) fail("read endpoint");
@@ -633,7 +655,7 @@ static void dispatch_native(const char *fn) {
         wf_deadline deadline = bound();
         wf_cancel_handle watch = {wf__cancel_never()};
         wf_write_result r;
-        wf__body_write_once(&r, &inputs.handles, stream ? &inputs.err : &inputs.out,
+        wf__body_write_once(&r, active_factory, stream ? &inputs.err : &inputs.out,
                             &source, start, end, &deadline, &watch);
         if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
         free(data);
@@ -669,9 +691,9 @@ static void dispatch(const char *fn) {
     } else if (!strcmp(fn, "process.open_files_limit") || !strcmp(fn, "process.raise_open_files_limit")) {
         wf_limit_result r;
         if (!strcmp(fn, "process.open_files_limit"))
-            wf__body_open_files_limit(&r, &inputs.handles);
+            wf__body_open_files_limit(&r, active_factory);
         else
-            wf__body_raise_open_files_limit(&r, &inputs.handles, number());
+            wf__body_raise_open_files_limit(&r, active_factory, number());
         if (r.tag) io_error(r.err.error);
         else fprintf(answers, "limits %" PRIu64 " %" PRIu64, r.ok.value.soft, r.ok.value.hard);
     } else if (!strcmp(fn, "time.wall_clock_share") || !strcmp(fn, "time.unix_nanoseconds") ||
@@ -709,21 +731,44 @@ static void dispatch(const char *fn) {
     } else if (!strcmp(fn, "fs.close_directory") || !strcmp(fn, "fs.close_directory_write")) {
         wf_close_result r;
         if (!strcmp(fn, "fs.close_directory"))
-            wf__body_close_directory(&r, &inputs.handles, directory(DIR_READ, 1));
+            wf__body_close_directory(&r, active_factory, directory(DIR_READ, 1));
         else
-            wf__body_close_directory_write(&r, &inputs.handles, directory(DIR_WRITE, 1));
+            wf__body_close_directory_write(&r, active_factory, directory(DIR_WRITE, 1));
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
     } else if (!strcmp(fn, "time.sleep_until")) {
-        sleep_until();
-    } else if (!strcmp(fn, "sleep.take")) {
-        take_sleep();
-    } else if (!strcmp(fn, "sleep.fire")) {
+        submit_wait(0);
+    } else if (!strcmp(fn, "process.stop_next")) {
+        submit_wait(1);
+    } else if (!strcmp(fn, "process.stop_listen")) {
         uint64_t id = number();
-        struct sleeper *s = sleepers;
+        wf_open_result r;
+        wf__body_stop_listen(&r, active_factory, &inputs.stops);
+        if (r.tag) io_error(r.err.error);
+        else {
+            retain(id, STOP_LISTENER, r.ok.value);
+            fputs("listener", answers);
+        }
+    } else if (!strcmp(fn, "process.close_stop_listener")) {
+        struct resource *listener = lookup(STOP_LISTENER);
+        wf_close_result r;
+        wf__body_close_stop_listener(&r, active_factory, &listener->value);
+        listener->kind = CLOSED;
+        if (r.tag) io_error(r.err.error);
+        else fputs("unit", answers);
+    } else if (!strcmp(fn, "io.factory_share")) {
+        wf_value shared;
+        wf__body_factory_share(&shared, active_factory);
+        retain(number(), FACTORY, shared);
+        fputs("factory", answers);
+    } else if (!strcmp(fn, "wait.take")) {
+        take_wait();
+    } else if (!strcmp(fn, "wait.fire")) {
+        uint64_t id = number();
+        struct watched_wait *s = watched_waits;
         while (s && s->id != id) s = s->next;
-        if (!s) fail("no such sleep");
-        fire_sleep(s);
+        if (!s) fail("no such wait");
+        fire_wait(s);
         fputs("fired", answers);
     } else if (!strcmp(fn, "time.now")) {
         wf_instant value;
@@ -752,7 +797,14 @@ int wf__main_body(int argc, char **argv) {
                 begin();
                 active = 1;
             } else fixture(fn);
-        } else dispatch(fn);
+        } else {
+            active_factory = &inputs.handles;
+            if (!strcmp(fn, "using")) {
+                active_factory = &lookup(FACTORY)->value;
+                fn = word();
+            }
+            dispatch(fn);
+        }
         if (strtok_r(NULL, " \n", &cursor)) fail("extra operand");
         fputc('\n', answers);
         if (fflush(answers)) return 1;

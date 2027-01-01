@@ -98,12 +98,27 @@ private def unpackResults (tc : TypeCells Ty) (ids : Identities) (site : Deliver
         required := required.push { leaf with path := i :: leaf.path }
     restore ids site input.value required.toList input.identities
 
+/-- Sharing gives a new factory value that spends the same handle credits. -/
+def factoryGroup (ids : Identities) (r : Request SourcePt) : Except String Nat := do
+  let some arg := r.args.find? (·.name == "factory") | throw "missing factory"
+  let [(_, some (.owned v))] := arg.contents | throw "missing factory reference"
+  let some id := label? v | throw "missing factory identity"
+  let some old := ids.find? (fun x => x.id == id && x.definition.isSome) | throw "unknown factory"
+  unless old.leaf.typeName == "std::io::HandleFactory" do throw "wrong factory type"
+  let some (.resource group) := old.definition | throw "missing factory budget"
+  return group
+
 private def decode (b : Built) (tc : TypeCells Ty) (ids : Identities)
     (r : Request SourcePt) (a : Answer) : Except String (Reply × Identities) := do
   unless r.origin == a.origin && r.call == a.call do throw "wrong reply key"
   let some decl := b.callable? r.fn | throw "missing declaration"
   let some bd := b.boundary? decl | throw "missing boundary"
   let (v, initial) ← unpackResults tc ids (.result r.origin r.call) bd.results a.result
+  if let .decl m "factory_share" := decl.inst.fn then
+    if m.pkg == b.parts.raw.stdRoot && m.path == ["io"] then
+      let [shared] := a.result.identities | throw "missing shared factory"
+      let some (.resource group) := shared.definition | throw "missing shared budget"
+      unless group == (← factoryGroup ids r) do throw "factory budget mismatch"
   let mut types := #[]
   for effect in bd.row do
     if effect.cat == .writes then

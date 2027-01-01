@@ -34,9 +34,9 @@ jobs:
           fs.close_directory 0
           time.instant_after 10 30
           time.sleep_until 20 1 0
-          sleep.take
+          wait.take
           time.sleep_until 21 18446744073709551615 1
-          sleep.take
+          wait.take
           process.exit_share
           process.exit_status 7
           end
@@ -116,10 +116,10 @@ jobs:
           begin x x x 1 x61
           time.sleep_until 1 18446744073709551614 0
           time.sleep_until 2 1 0
-          sleep.fire 2
-          sleep.take
-          sleep.fire 1
-          sleep.take
+          wait.fire 2
+          wait.take
+          wait.fire 1
+          wait.take
           end
           IN
           cat timers
@@ -225,10 +225,10 @@ jobs:
           using 10 process.stop_listen 11
           process.stop_listen 12
           process.stop_next 13 11 1 1 0
-          sleep.take
+          wait.take
           using 10 process.stop_next 14 11 0 0 0
-          sleep.fire 14
-          sleep.take
+          wait.fire 14
+          wait.take
           process.close_stop_listener 11
           process.stop_listen 15
           using 10 process.close_stop_listener 15

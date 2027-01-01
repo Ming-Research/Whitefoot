@@ -43,14 +43,23 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   let refId : String → String → IO Nat := fun arg ty => do
     let item ← resource ids (← referent r arg) ty
     pure item.id
-  if r.args.any (·.name == "factory") then
-    let _ ← refId "factory" "io::HandleFactory"
   let wallClock : IO String := do
     let clock ← resource ids (← referent r "clock") "time::WallClock"
     match clock.source with
     | .argument _ => return "0"
     | _ => return s!"1 {clock.id}"
   match fn, owned with
+  | "io.factory_share", [] => return s!"{fn} {serial}"
+  | "process.stop_listen", [] =>
+    let _ ← refId "stops" "process::StopSignals"
+    return s!"{fn} {serial}"
+  | "process.stop_next", [limit] =>
+    let listener ← refId "listener" "process::StopListener"
+    let some (_, fired) := r.cancellation | throw (IO.userError "missing stop watch")
+    return s!"{fn} {serial} {listener} {← deadline limit} {if fired then 1 else 0}"
+  | "process.close_stop_listener", [v] =>
+    let listener ← resource ids v "process::StopListener"
+    return s!"{fn} {listener.id}"
   | "process.open_files_limit", [] => return fn
   | "process.raise_open_files_limit", [Owned.int 64 false wanted] => return s!"{fn} {wanted}"
   | "time.wall_clock_share", [] => return s!"{fn} {← wallClock} {serial}"
@@ -217,7 +226,11 @@ private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Re
   unless m.pkg == inv.built.parts.raw.stdRoot do throw (IO.userError "wrong package")
   let fn := String.intercalate "." (m.path ++ [name])
   let owned : List Owned := r.args.filterMap fun a => match a.value with | .owned v => some v | _ => none
-  encode ids serial r fn name owned
+  let line ← encode ids serial r fn name owned
+  if r.args.any (·.name == "factory") then
+    let factory ← resource ids (← referent r "factory") "io::HandleFactory"
+    if let .result .. := factory.source then return s!"using {factory.id} {line}"
+  return line
 
 private def readNat (s : String) : IO Nat := do
   let some n := s.toNat? | throw (IO.userError s!"invalid host number {s}")
@@ -291,6 +304,15 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
   let item := fun path ty content =>
     Identity.mk (.result r.origin r.call) ⟨path, ty⟩ serial (some content)
   match words with
+  | ["factory"] =>
+    let group ← IO.ofExcept (factoryGroup ids r)
+    return make (pack []) [item [] "std::io::HandleFactory" (.resource group)]
+  | ["listener"] =>
+    return make (pack [pack []] okTag) [item [0] "std::process::StopListener" (.resource serial)]
+  | ["stop", kind] =>
+    let tag ← readNat kind
+    unless tag < 2 do throw (IO.userError "invalid stop kind")
+    return make (pack [pack [] tag] okTag) []
   | ["listing"] =>
     return make (pack [pack []] okTag) [item [0] "std::fs::DirectorySource" (.resource serial)]
   | "batch" :: n :: count :: encoded :: outcome => listingAnswer ids r n count encoded outcome
@@ -405,13 +427,13 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
       let objects ← IO.mkRef ids
       let serial ← IO.mkRef ids.length
       let responses ← IO.mkRef ([] : List Answer)
-      let timers ← IO.mkRef ([] : List (Nat × Request SourcePt))
+      let watched ← IO.mkRef ([] : List (Nat × Request SourcePt))
       let provider : Provider := {
         submit := fun r => do
           let id ← serial.get
           let reply ← exchange (← command inv (← objects.get) id r)
           if reply == ["waiting"] then
-            timers.modify ((id, r) :: ·)
+            watched.modify ((id, r) :: ·)
             serial.modify (· + 1)
           else
             let a ← answer (← objects.get) r id reply
@@ -419,24 +441,24 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
             serial.modify (· + max 1 a.result.identities.length)
             responses.modify (a :: ·)
         update := fun store => do
-          for (id, r) in (← timers.get) do
-            let some (obj, fired) := r.cancellation | throw (IO.userError "timer without a watch")
+          for (id, r) in (← watched.get) do
+            let some (obj, fired) := r.cancellation | throw (IO.userError "wait without a watch")
             if !fired then
               let some (.owned state) := store.root? (.state obj)
                 | throw (IO.userError "lost pending watch")
               if state.at? [0] == some (Owned.bool true) then
-                unless (← exchange s!"sleep.fire {id}") == ["fired"] do
+                unless (← exchange s!"wait.fire {id}") == ["fired"] do
                   throw (IO.userError "watch update failed")
-                timers.modify fun ts => ts.map fun t =>
+                watched.modify fun ts => ts.map fun t =>
                   if t.1 == id then (id, { r with cancellation := some (obj, true) }) else t
         waitReady := do
-          let ts ← timers.get
+          let ts ← watched.get
           if (← responses.get).isEmpty && !ts.isEmpty then
-            let key :: result ← exchange "sleep.take" | throw (IO.userError "missing timer result")
+            let key :: result ← exchange "wait.take" | throw (IO.userError "missing wait result")
             let id ← readNat key
-            let some (_, r) := ts.find? (·.1 == id) | throw (IO.userError "unknown timer result")
+            let some (_, r) := ts.find? (·.1 == id) | throw (IO.userError "unknown wait result")
             let a ← answer (← objects.get) r id result
-            timers.set (ts.filter (·.1 != id))
+            watched.set (ts.filter (·.1 != id))
             responses.set [a]
         receive := fun r _ => do
           let matchesKey := fun (a : Answer) => a.origin == r.origin && a.call == r.call
