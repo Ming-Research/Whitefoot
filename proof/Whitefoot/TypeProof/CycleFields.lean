@@ -289,7 +289,7 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
       obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
       rw [body] at hy
       obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds' gs') faithful hy (by
-        simp [expandItemAt, ordinary_target get, read]
+        simp [expandItemAt, expandItemWith, ordinary_target get, read]
         all_goals rfl)
       exact source ha part node
     | run b u =>

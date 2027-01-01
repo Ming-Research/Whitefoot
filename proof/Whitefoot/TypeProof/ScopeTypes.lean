@@ -2481,7 +2481,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
         exact typeIndex (sc := sc) (name.symm ▸ h)
       | target dst cls =>
         apply item.one
-        simp [expandItemAt, PartTypes.ordinary_target get, read]
+        simp [expandItemAt, expandItemWith, PartTypes.ordinary_target get, read]
         all_goals rfl
     | const c =>
       obtain ⟨_, head, _⟩ := elab_shape read
@@ -2495,7 +2495,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       split at h <;> cases h
     | prim | run =>
       apply item.one
-      simp [expandItemAt, read]
+      simp [expandItemAt, expandItemWith, read]
       all_goals rfl
 
 theorem binderType {g : Generic} {n : String}
@@ -2659,10 +2659,10 @@ private theorem argumentStream {ws : List TyW} (encoding : ArgumentEncoding) (un
           pure ((elabTy sc pt s w).map fun t => [XArg.ty t]) := by
         unfold referentItems at same
         split at same
-        · simp only [expandItemAt]
+        · simp only [expandItemAt, expandItemWith]
         · split at same <;> try contradiction
           rename_i lookupOk
-          simp only [expandItemAt, PartTypes.ordinary_target lookupOk]
+          simp only [expandItemAt, expandItemWith, PartTypes.ordinary_target lookupOk]
         · contradiction
       refine ⟨vs, as, exp, uses, ?_⟩
       intro m xs h
