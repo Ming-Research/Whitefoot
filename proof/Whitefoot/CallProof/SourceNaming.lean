@@ -83,25 +83,6 @@ private theorem seen_lookup (inside : Option MemberAt) (a : ActId) (x : String)
       have miss : (x == n) = false := beq_false_of_ne eq
       simpa [seenNames, List.lookup, miss] using tail
 
-/-- A name declared outside a member uses the installed table. -/
-theorem inherited {w : MemberAt} {names : List String} {x : String} (var : isEntryName x = false)
-    (parent : g.point.callAct? = none) (child : h.point.callAct? = none)
-    (inside : h.point.inside = some w) (seen : w.seen = seenNames g.point.inside g.act names)
-    (mem : x ∈ names) (outside : w.keeps x = false) :
-    home h.point h.act x = home g.point g.act x := by
-  simp [home, var, parent, child, inside, homeIn, MemberAt.home, outside, seen,
-    seen_lookup g.point.inside g.act x names mem]
-
-theorem kept {w : MemberAt} {x : String} (var : isEntryName x = false) (plain : g.point.callAct? = none)
-    (inside : g.point.inside = some w) (local_ : w.keeps x = true) : home g.point g.act x = g.act := by
-  simp [home, var, plain, inside, homeIn, MemberAt.home, local_]
-
-/-- A launch gives each member the starter's passed references, whether it
-runs the member in order or on a strand of its own. -/
-theorem saved_launched (role : CalleeRows.Wraps g.readAct h.point) : h.readAct = g.readAct := by
-  obtain ⟨_, _, entry⟩ := role
-  exact readAct_of_some entry
-
 /-! ## What a row does to the names -/
 
 private theorem seen_cases (inside : Option MemberAt) (a : ActId) (x : String) (names : List String) :
@@ -440,8 +421,6 @@ theorem along {ty : SourceTyping} (i : CalleeRows.Inputs c ty) (laid : Laid prog
 end
 
 #print axioms ordinary
-#print axioms inherited
-#print axioms saved_launched
 #print axioms along
 
 end SourceNaming

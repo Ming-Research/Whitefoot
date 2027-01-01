@@ -143,16 +143,6 @@ theorem roots_renamed {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (imp : �
       cases hb
       exact imp _ (h.2 c rfl)
 
-omit N in
-theorem prefix_renamed {u v : Sel} (h : u.IsPrefix v) :
-    (MemberSelections.renamed g u).IsPrefix (MemberSelections.renamed g v) := by
-  cases u <;> cases v
-  · exact congrArg (Place.renamed g) h
-  · exact h
-  · exact h
-  · obtain ⟨rfl, more, keyed⟩ := h
-    exact ⟨rfl, more.map _, fun yes => congrArg (List.map (Place.renamed g)) (keyed yes)⟩
-
 end
 
 /-! ## Selections in a store -/
@@ -180,14 +170,6 @@ variable {T : Type} {s : Store} {a b : ActId} {r : SRoot} {tc : TypeCells T} {v 
 theorem step_bare (tc : TypeCells T) (v : Valuation) (s : Store) (u : Sel) (a : StepR T) :
     selStep tc v (bare s) u a = selStep tc v s u a := by
   cases u <;> cases a <;> rfl
-
-theorem steps_bare (tc : TypeCells T) (v : Valuation) (s : Store) :
-    (fun (acc : Option Sel) (a : StepR T) => acc.bind fun x => selStep tc v (bare s) x a) =
-      fun acc a => acc.bind fun x => selStep tc v s x a := by
-  funext acc a
-  cases acc with
-  | none => rfl
-  | some u => exact step_bare tc v s u a
 
 section
 variable (N : Naming g back)
