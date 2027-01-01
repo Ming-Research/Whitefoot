@@ -191,16 +191,17 @@ theorem gather_step_atoms {w : Where} {fuel : Nat} {ss : List Tree}
 
 private theorem outer_steps {p : Tree} {w : Where} {fuel : Nat}
     (clean : (placeAt (fuel + 1) w p).2.unread = []) :
-    (placeAt (fuel + 1) w p).1.steps = (gather (stepAt fuel w) (children p "psuffix")).1 := by
+    (placeAt (fuel + 1) w p).1.steps = (gather (stepAt fuel w) (children p "psuffix")).1 ∧
+    (gather (stepAt fuel w) (children p "psuffix")).2.unread = [] := by
   rw [placeAt] at clean ⊢
   dsimp only at clean ⊢
   cases base : child? p "pbase" with
-  | none => rfl
+  | none => rw [base] at clean; cases clean
   | some b =>
     rw [base] at clean
     dsimp only at clean ⊢
     cases ident : leaf? b .ident with
-    | none => rfl
+    | none => rw [ident] at clean; cases clean
     | some x =>
       rw [ident] at clean
       dsimp only at clean ⊢
@@ -208,14 +209,16 @@ private theorem outer_steps {p : Tree} {w : Where} {fuel : Nat}
       · rename_i entry
         rw [ite_eq_left entry] at clean
         cases clean
-      · rfl
+      · rename_i ordinary
+        rw [ite_eq_right ordinary] at clean
+        exact ⟨rfl, clean⟩
 
 theorem place_atoms_at {p : Tree} {w : Where} {fuel : Nat}
     (good : Good p) (kind : p.prod = "place") (small : p.size ≤ fuel + 2)
     (clean : (placeAt (fuel + 2) w p).2.unread = []) :
     (p.kids.flatMap stepAtoms).mapM (fun a => (atomAt fuel w a).1) =
       some ((placeAt (fuel + 2) w p).1.steps.flatMap recordedAtoms) := by
-  rw [(place_order good kind).2.2, outer_steps clean]
+  rw [(place_order good kind).2.2, (outer_steps clean).1]
   apply gather_step_atoms
   intro s hs
   have found := good.childIn hs
@@ -268,5 +271,81 @@ theorem borrow_atoms_at {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW}
   have steps := place_atoms_at (w := w) inner.good inner.prod room clean
   rw [← (place_order inner.good inner.prod).2.1] at steps
   cases ps <;> exact steps
+
+/-- Both endpoints are smaller, successfully read atoms. In particular,
+an unread upper endpoint cannot disappear behind a successful lower one. -/
+theorem step_atom_clean {s a : Tree} {w : Where} {fuel : Nat}
+    (good : Good s) (kind : s.prod = "psuffix") (small : s.size ≤ fuel + 1)
+    (clean : (stepAt (fuel + 1) w s).2.unread = []) (mem : a ∈ stepAtoms s) :
+    Good a ∧ a.prod = "atom" ∧ a.size ≤ fuel ∧ (atomAt fuel w a).2.unread = [] := by
+  obtain ⟨_, order, absent⟩ := step_order good kind
+  rw [order] at mem
+  rw [stepAt] at clean
+  cases lo : child? s "atom" with
+  | none => simp [lo, absent lo] at mem
+  | some l =>
+    have fl := good.child lo
+    have size := fl.size
+    obtain ⟨x, read, _⟩ := (atoms_ok fuel).1 w l fl.good fl.prod (by omega)
+    rw [lo] at clean mem
+    dsimp only at clean
+    rw [read] at clean
+    cases tail : child? s "range_tail" with
+    | none =>
+      rw [tail] at clean mem
+      have eq : a = l := List.mem_singleton.mp mem
+      subst a
+      exact ⟨fl.good, fl.prod, by omega, clean⟩
+    | some t =>
+      have ft := good.child tail
+      obtain ⟨u, hi⟩ := ft.good.has ft.prod "atom" (by decide +kernel)
+      have fu := ft.good.child hi
+      rw [tail] at clean mem
+      dsimp only at clean
+      rw [hi] at clean
+      change (atomAt fuel w l).2.unread ++ (atomAt fuel w u).2.unread = [] at clean
+      obtain ⟨left, right⟩ := List.append_eq_nil_iff.mp clean
+      simp [hi] at mem
+      rcases mem with rfl | rfl
+      · exact ⟨fl.good, fl.prod, by omega, left⟩
+      · have := ft.size
+        have := fu.size
+        exact ⟨fu.good, fu.prod, by omega, right⟩
+
+theorem place_atom_clean {p a : Tree} {w : Where} {fuel : Nat}
+    (good : Good p) (kind : p.prod = "place") (small : p.size ≤ fuel + 2)
+    (clean : (placeAt (fuel + 2) w p).2.unread = []) (mem : a ∈ p.kids.flatMap stepAtoms) :
+    Good a ∧ a.prod = "atom" ∧ a.size ≤ fuel ∧ (atomAt fuel w a).2.unread = [] := by
+  rw [(place_order good kind).2.2] at mem
+  obtain ⟨s, hs, ha⟩ := List.mem_flatMap.mp mem
+  have found := good.childIn hs
+  have size := found.size
+  have outer := (outer_steps clean).2
+  change ((children p "psuffix").map (fun n => (stepAt (fuel + 1) w n).2)).flatMap Met.unread = [] at outer
+  have quiet := List.flatMap_eq_nil_iff.mp outer (stepAt (fuel + 1) w s).2 (List.mem_map.mpr ⟨s, hs, rfl⟩)
+  exact step_atom_clean found.good found.prod (by omega) quiet ha
+
+/-- The recursive atom reading needed for each operand position comes
+from the same place reader as the whole explicit borrow. -/
+theorem borrow_atom_clean {a t : Tree} {w : Where} {fuel : Nat}
+    (good : Good a) (kind : a.prod = "atom") (small : a.size ≤ fuel + 3)
+    (clean : (atomAt (fuel + 3) w a).2.unread = []) (mem : t ∈ offsetsOf a) :
+    Good t ∧ t.prod = "atom" ∧ t.size ≤ fuel ∧ (atomAt fuel w t).2.unread = [] := by
+  obtain ⟨ks, rfl⟩ := DescribeProof.RootTypes.node_of kind (by decide)
+  rcases DescribeProof.atom_kids (ak := ks) good.derived with
+    ⟨tok, rfl⟩ | ⟨op, p, rfl⟩ | ⟨p, rfl⟩ | ⟨b, rfl⟩
+  · cases mem
+  · cases mem
+  · cases mem
+  have outer := good.child (p := "borrow_expr") (k := .node "borrow_expr" b) rfl
+  obtain ⟨tok, ps, rfl⟩ := DescribeProof.borrow_kids (bk := b) outer.good.derived
+  have inner := outer.good.child (p := "place") (k := .node "place" ps) rfl
+  have room : (Tree.node "place" ps).size ≤ fuel + 2 := by
+    have := outer.size
+    have := inner.size
+    omega
+  apply place_atom_clean inner.good inner.prod room clean
+  rw [← (place_order inner.good inner.prod).2.1]
+  cases ps <;> exact mem
 
 end Kernel.ReadRecords
