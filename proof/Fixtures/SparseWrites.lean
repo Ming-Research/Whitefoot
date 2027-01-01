@@ -1,4 +1,4 @@
-import Whitefoot.ChapterSettingProof.SelectionLayout
+import Whitefoot.DescribeProof.SavedPlaces.MapTypes
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
@@ -22,7 +22,7 @@ open StateProof
 
 open Addresses
 
-#print axioms SavedInput.NamesHeld.selected_typed
+#print axioms SavedInput.NamesHeld.selected_of_bases
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms SavedInput.NamesSelection.backedge_placed
 #print axioms DescribeProof.Returns.passedWithin_of_locations
@@ -67,6 +67,29 @@ example (w : Owned) (q : Path) (found : w.at? q = some (.emptyMap 0)) :
       ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s) := by
   exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (ty := byteMap)
     (el := MT.owned (Ty.option Ty.u8)) rfl ⟨_, found, rfl⟩
+
+/-- The first projected element is the map itself. The sparse table
+is below that element, even with no stored entries. -/
+private def projectedMap : Owned := .agg false 0 (.full (.emptyMap 0) .nil)
+
+example (laws : StateLaws ChapterSettingCases.input.chapterSetting) {view : MT}
+    (elem : ChapterSettingCases.input.chapterSetting.element view = some byteMap)
+    (based : ReadBase ChapterSettingCases.input.chapterSetting view (some projectedMap) true) :
+    (projectedMap.at? [0]).bind Owned.tag? = some 0 ∧
+      ∃ s, projectedMap.at? [0, Layout.slots] = some (.keyed s) := by
+  let l : HeaderLoc := { root := "grid", steps := [.place (.index "*")] }
+  have n : NamedPlaces.Named ChapterSettingCases.input.chapterSetting l true projectedMap view [] byteMap [0] := by
+    constructor
+    · change ([0], byteMap) ∈ wildParts ChapterSettingCases.input.chapterSetting true (some projectedMap) view [.index "*"]
+      rw [wildParts, StateSetting.wild_of_element elem]
+      exact List.mem_cons_self
+    · intro r i s eq
+      exact (Reaches.one (hp := false) (t := 0) (ps := .full (.emptyMap 0) .nil)
+        (i := 0) (by decide)) r i ⟨s, by rw [eq, List.append_assoc]; rfl⟩
+  have typed := n.typed_at laws based (fun _ => List.cons_ne_nil _ _)
+    (m := .emptyMap 0) rfl
+  exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (w := projectedMap) (ty := byteMap)
+    (el := MT.owned (Ty.option Ty.u8)) (q := [0]) rfl ⟨_, rfl, typed⟩
 
 /-- The empty selection has a capture. A missing argument has neither
 kind of location, even if there would be no entries to enumerate. -/
