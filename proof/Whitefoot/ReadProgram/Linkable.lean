@@ -271,6 +271,7 @@ theorem pageArity {inv : Inventory} {app : Application} {sel : Specialization}
     | nil => exact ⟨t, rfl⟩
     | cons => simp [ts] at eq
 
+/-- An element with a layout gives the page step its result. -/
 theorem positivePage {inv : Inventory} {t : Ty} {pair : Nat × Nat}
     (layout : layoutOf inv t = some pair) :
     0 < (executionCells inv {}).pageSize (Ty.prelude "Paged" [t]) := by
@@ -496,14 +497,6 @@ theorem windowResult {inv : Inventory} {app : Application} {sel : Specialization
 
 end WindowResults
 
-/-- The remaining checks concern only the concrete substitution and the
-declared boundary. They do not depend on a schedule or map input. -/
-structure StaticArguments (inv : Inventory) (app : Application) (sel : Specialization) : Prop where
-  fixed : app.name ∈ fixedStorage → ∀ a ∈ sel.consts, ∃ n, a = .lit n ∧ n < 2^64
-  page : app.name = "paged_page_len" → ∀ t ∈ app.types, ∃ pair, layoutOf inv t = some pair
-  window : ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
-    Ty.holdsNameList app.types = false
-
 set_option maxHeartbeats 4000000 in
 private theorem inventory :
     Prelude.functions.all (fun f => coveredImplementations.contains f.name ||
@@ -515,7 +508,7 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
     (other : app.name ∉ coveredImplementations)
     (noneFound : windowRows.find? (·.op.spelling == app.name) = none)
-    (args : StaticArguments inv app sel) {t : Ty} (result : sel.fn.boundary.results = [t]) :
+    {t : Ty} (result : sel.fn.boundary.results = [t]) :
     ∃ build, construction (P := SourcePt) (executionCells inv {}) app.name app.types sel.consts t =
       some build := by
   have fixedArgs := fixedArity chosen
@@ -530,28 +523,23 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
   simp [name, other, noneFound] at kinds
   rcases kinds with (fixed | boxed) | page
   · obtain ⟨_, a, _, cs⟩ := fixedArgs fixed
-    obtain ⟨n, rfl, small⟩ := args.fixed fixed a (by rw [cs]; simp)
     simp only [fixedStorage, List.mem_cons, List.not_mem_nil, or_false] at fixed
-    rcases fixed with h|h|h|h|h <;> rw [h, cs] <;>
-      simp [construction, guard, small]
+    rcases fixed with h|h|h|h|h <;> rw [h, cs] <;> exact ⟨_, rfl⟩
   · obtain ⟨inner, content⟩ := box boxed result
     simp only [boxedStorage, List.mem_cons, List.not_mem_nil, or_false] at boxed
     rcases boxed with h|h|h <;> rw [h] <;> simp [construction, content]
   · obtain ⟨elem, ts⟩ := pageArgs page
-    obtain ⟨_, layout⟩ := args.page page elem (by rw [ts]; simp)
-    have positive := positivePage layout
     rw [page, ts]
-    simp [construction, guard, positive]
+    exact ⟨_, rfl⟩
 
 private theorem windowBuild {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    (args : StaticArguments inv app sel) (name : sel.fn.name = app.name)
+    (closed : Ty.holdsNameList app.types = false) (name : sel.fn.name = app.name)
     (single : (function? app.name).map (fun f => f.header.params.length) = some 1 →
       ∃ p, sel.fn.boundary.params = [p])
     {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == app.name) = some row)
     (i : Nat) : ∃ d, supplyWindow (executionCells inv {}) sel.fn app.types row
       (suppliedPt i) (resumePt i) = some d := by
-  have closed := args.window row lookup
   have admits := windowResult chosen lookup closed
   have types := (windowOperands chosen lookup closed).2
   unfold supplyWindow
@@ -575,17 +563,16 @@ private theorem windowBuild {inv : Inventory} {app : Application} {sel : Special
   · rw [ite_eq_right consumes]
     split <;> exact ⟨_, rfl⟩
 
+/-- A window row is chosen by its operand types, so no constant in them may
+keep a name. Every other row builds from the specialization alone. -/
 theorem linkStatic {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
     {formal : String → Nat → Option String} (read : readParallel g src = .ok r)
     (library : R.library src = r.library formal)
-    (args : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∉ coveredImplementations →
-      ∀ sel, specializationOf app.name app.types app.consts r.built.parts.inv = some sel →
-        StaticArguments r.built.parts.inv app sel)
+    (names : ∀ app ∈ r.outer.apps.map Prod.fst, Ty.holdsNameList app.types = false)
     (inputs : Inputs) : ∃ c, R.codeFor src inputs = some c := by
   refine linkRemaining read library ?_ inputs
   intro i app s index other sel chosen _
-  have staticArgs := args app (List.mem_map.mpr ⟨(app, s), List.mem_of_getElem? index, rfl⟩)
-    other sel chosen
+  have closed := names app (List.mem_map.mpr ⟨(app, s), List.mem_of_getElem? index, rfl⟩)
   obtain ⟨name, supplied, host, body, ⟨t, results⟩, single⟩ := shape chosen
   unfold supply
   rw [ite_eq_left (by simp [supplied, host, body, results])]
@@ -594,9 +581,9 @@ theorem linkStatic {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
   · exact ⟨_, rfl⟩
   · rw [name]
     cases lookup : windowRows.find? (·.op.spelling == app.name) with
-    | some row => exact windowBuild chosen staticArgs name single lookup i
+    | some row => exact windowBuild chosen closed name single lookup i
     | none =>
-      obtain ⟨build, made⟩ := storage chosen other lookup staticArgs results
+      obtain ⟨build, made⟩ := storage chosen other lookup results
       simp only [results, List.head?_cons, Option.bind_some, made]
       exact ⟨_, rfl⟩
 
@@ -605,9 +592,7 @@ supplies the actual overlapping execution on this code. -/
 theorem staticAttempt {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
     {formal : String → Nat → Option String} (read : readParallel g src = .ok r)
     (library : R.library src = r.library formal)
-    (args : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∉ coveredImplementations →
-      ∀ sel, specializationOf app.name app.types app.consts r.built.parts.inv = some sel →
-        StaticArguments r.built.parts.inv app sel)
+    (names : ∀ app ∈ r.outer.apps.map Prod.fst, Ty.holdsNameList app.types = false)
     (w : Witness R) (types : R.BodyTy = Ty)
     (bodies : cast (congrArg OwnProgram types) (R.bodies src) = r.calls.points.bodies.prog)
     (env : Env) {start : EntryStart} (formed : start.Formed) :
@@ -618,7 +603,7 @@ theorem staticAttempt {r : Parallel} {g : Given} {R : Reader} {src : SourceProgr
       S.nodeOf = r.linkedNodes S.code.code (cast (congrArg (NodeMap SourcePt) types) w.nodeOf) ∧
       ∀ ms, Execution S.code S.env ms ↔
         ExecutionFrom S.code.code S.env (R.startOf src S.code.start) ms := by
-  obtain ⟨c, prepared⟩ := linkStatic read library args env.inputs
+  obtain ⟨c, prepared⟩ := linkStatic read library names env.inputs
   exact ⟨c, prepared, r.preparedAttempt (env := env) w types bodies formed prepared⟩
 
 #print axioms staticAttempt

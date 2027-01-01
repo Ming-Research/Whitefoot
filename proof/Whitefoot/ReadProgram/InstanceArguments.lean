@@ -19,7 +19,7 @@ variable {g : Given} {p : Modules.Program} {sel : Modules.Select} {u : Modules.B
 /-- An instance of the walk, decoded: its calls are requests of chapter 6,
 and no constant in its arguments keeps a name. -/
 def Decoded (g : Given) (p : Modules.Program) (i : Modules.Inst) : Prop :=
-  ∃ j : L3.Instance, L3.ViewProof.Walked g.modules g.types p j ∧ L3.LinkCapacity.Plain j.args ∧ i = encoding.pack j
+  ∃ j : L3.Instance, Settled g.modules g.types p j ∧ i = encoding.pack j
 
 private theorem root_decoded (passed : ModulesPass g.modules g.types sel p u) {r : Modules.DeclRef}
     {f : Modules.FileId} {d : Modules.DeclView}
@@ -39,9 +39,9 @@ private theorem root_decoded (passed : ModulesPass g.modules g.types sel p u) {r
   have none : w.header.generics = [] := by
     rw [header]
     simpa [Modules.DeclView.generic] using empty
-  refine ⟨L3.root (.decl m w.name), L3.ViewProof.Walked.root passed home hf hw
+  refine ⟨L3.root (.decl m w.name), ⟨L3.ViewProof.Walked.root passed home hf hw
     (kind.trans (GeneratedProof.func_of_beq func)) (has.trans body) none,
-    fun _ h => (List.not_mem_nil h).elim, ?_⟩
+    fun _ h => (List.not_mem_nil h).elim⟩, ?_⟩
   rw [name]
   exact (encoding_faithful.1 _).symm
 
@@ -60,14 +60,10 @@ theorem instances_decoded (passed : ModulesPass g.modules g.types sel p u) :
     · obtain ⟨⟨s, f, d⟩, mem, rfl⟩ := List.mem_map.mp rest
       obtain ⟨mem, empty⟩ := List.mem_filter.mp mem
       exact root_decoded passed mem (by simpa using empty)
-  · rintro _ ⟨i, walked, plain, rfl⟩ j hj
+  · rintro _ ⟨i, settled, rfl⟩ j hj
     obtain ⟨site, call⟩ := mem_succsOf.mp hj
-    obtain ⟨k, request, rfl⟩ := (walked.calls passed j site).mp call
-    refine ⟨k, walked.step passed request, ?_, rfl⟩
-    obtain ⟨sc, a, defined, written, sub⟩ := request
-    intro x hx v part
-    exact substitutedPlain passed (walked.covered.scope defined) plain
-      (.inl ⟨site, .inl written⟩) sub (.function _ _ _ _ hx part)
+    obtain ⟨k, request, rfl⟩ := (settled.walked.calls passed j site).mp call
+    exact ⟨k, settled.step passed request, rfl⟩
 
 /-- Typing a declaration leaves its scope as it was. -/
 theorem typeDecl_scope {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : Modules.ModId}

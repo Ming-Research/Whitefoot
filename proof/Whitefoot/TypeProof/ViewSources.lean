@@ -88,17 +88,9 @@ theorem entry_header (passed : ModulesPass pr l3 sel p u) (entry : Entry pr l3 p
       rw [header, params]
       rfl
 
-/-- Either declaration of a function the walk holds is one of the unit's. -/
-theorem covered_scope (covered : Covered pr l3 p i) (atDecl : AtDecl pr l3 p i.fn sc) :
-    ScopeOf pr l3 p i.fn sc := by
-  rcases atDecl with body | hb
-  · exact covered.scope body
-  · exact GeneratedProof.boundary_scope
-      (fun m n eq => covered.head.selected m n (GeneratedProof.Head.function.inj eq)) hb
-
 theorem reachable_scope (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
     (reach : Reachable pr l3 p r i) (atDecl : AtDecl pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc :=
-  covered_scope (reachable_covered bound entry reach) atDecl
+  RootValues.covered_scope (reachable_covered bound entry reach) atDecl
 
 theorem InProgram.same (v : InProgram pr l3 p sc) (w : InProgram pr l3 p dst) :
     sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p :=
@@ -118,9 +110,9 @@ private theorem complete_step (passed : ModulesPass pr l3 sel p u) (facts : Unit
     (step : Requests pr l3 p i j s) : Complete pr l3 p j := by
   obtain ⟨sc, body, args, sup⟩ := request_arguments facts covered step
     fun sc body => whole.2 sc (.inl body)
-  have here := scope_in (covered_scope covered (.inl body))
+  have here := scope_in (RootValues.covered_scope covered (.inl body))
   refine ⟨list_closed _ args, fun dst atDecl => ?_⟩
-  have scope := covered_scope (covered.step step) atDecl
+  have scope := RootValues.covered_scope (covered.step step) atDecl
   refine ⟨?_, by rw [← full_list_in (here.same (scope_in scope))]; exact args⟩
   obtain ⟨m, _, _, d, _, _, name, _⟩ := id scope
   obtain ⟨sb, hb, kinds⟩ := sup m d.name name
@@ -218,17 +210,17 @@ private theorem traced_builders : RootRows.Builders (Inventory.ofProgram pr l3 p
 program nominals of each supplied type are requested. -/
 theorem traced_supply (passed : ModulesPass pr l3 sel p u)
     (facts : UnitFacts pr l3 p v) (entry : Entry pr l3 p r) :
-    RootValues.Supply pr l3 p r (Traced pr l3 p r) (fun sc _ a => ConstScoped (Scope.ncOf sc) a) where
+    RootValues.Supply pr l3 p (Reachable pr l3 p r) (Traced pr l3 p r)
+      (fun sc _ a => ConstScoped (Scope.ncOf sc) a) where
   passed := ⟨sel, u, passed⟩
   arguments := facts.arguments
   applications := facts.applications
   decls := (formed_of passed facts.applications).declarations
-  fields := RootFields.projection lookupByRoleOnly passed facts.arguments facts.applications
-  entry := entry
+  covered := reachable_covered facts.bound entry
+  step := fun reach request => GeneratedProof.joinWalk reach (.next _ _ _ ⟨_, request⟩ (.refl _))
   literal := fun reach => (complete_of passed facts entry reach).1
   applied := fun reach => applied_actuals facts entry reach
   kinds := fun reach atDecl => ((complete_of passed facts entry reach).2 _ atDecl).1
-  full := fun reach req => requested_full facts entry reach (complete_of passed facts entry reach) req
   actual := by
     intro i a t reach src proj app _
     cases src with
@@ -237,14 +229,17 @@ theorem traced_supply (passed : ModulesPass pr l3 sel p u)
     | argument sc hb mem =>
       exact traced_part (s := sc.d.site) (a := .function i.fn i.args) reach
         (fun d hd hs => .argument sc d hb hd hs) (.function _ _ a a mem (.self _)) proj app
-    | nested parent s x req use sub => exact traced_field reach req use sub proj app
   const := fun _ _ _ h => h
   constScoped := fun h => h
   builders := fun _ _ => traced_builders
   arg := traced_arg
   run := traced_element
   constArg := fun h mem => (scoped_named.mp h.domain.2).2.1 _ mem
-  needed := traced_head
+  declared := fun parent => RootValues.requestedField (R := Reachable pr l3 p r) facts.arguments
+    (formed_of passed facts.applications).declarations
+    (RootFields.projection lookupByRoleOnly passed facts.arguments facts.applications)
+    (fun reach req => requested_full facts entry reach (complete_of passed facts entry reach) req)
+    (fun reach req use sub proj app _ => traced_field reach req use sub proj app) (traced_head parent)
 
 /-- The fifth clause of ViewOf. -/
 theorem traced_values (passed : ModulesPass pr l3 sel p u)

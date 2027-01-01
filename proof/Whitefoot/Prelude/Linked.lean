@@ -636,10 +636,13 @@ private theorem construction_ends {tc : TypeCells Ty} {name : String} {ts : List
     · row_ends
   iterate 5
     split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      cases Option.some.inj h
+    · cases Option.some.inj h
       dsimp only
-      split <;> first | exact constructed_ends _ | row_ends
+      split
+      · split
+        · split <;> first | exact constructed_ends _ | row_ends
+        · row_ends
+      · row_ends
     · cases h
   · cases Option.some.inj h
     dsimp only
@@ -659,8 +662,7 @@ private theorem construction_ends {tc : TypeCells Ty} {name : String} {ts : List
     · exact constructed_ends _
     · row_ends
   · split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      cases Option.some.inj h
+    · cases Option.some.inj h
       exact constructed_ends _
     · cases h
   · cases h

@@ -181,6 +181,33 @@ theorem substitutedPlain {sel u} (passed : ModulesPass pr l3 sel p u) {r : DeclR
       ((traced_at constsTraced passed scope).1 a used c hc)).subst fun x hx =>
         plain _ (GeneratedProof.constant_mem hx) x (.self _))
 
+/-- The type of a constant a body reads is written without parameters. -/
+theorem constantPlain {sel u} (passed : ModulesPass pr l3 sel p u) {r : DeclRef}
+    {sc : NameScope} (scope : ScopeOf pr l3 p r sc) {s : Modules.Site} {src : NameScope}
+    (read : (s, src) ∈ constantSources sc) {a b : Argument}
+    (item : ItemAt src none src.d.site src.d.constTy a)
+    (sub : substitute [] a = some b) {v : CArg} (part : Subterm b (.constant v)) :
+    PlainConst v := by
+  rcases const_origin part rfl sub with ⟨_, hy, _⟩ | ⟨c, hc, prev⟩
+  · exact (List.not_mem_nil hy).elim
+  · exact partPlain prev ((closedPlain passed
+      ((traced_at constsTraced passed scope).2 s src read a item c hc)).subst
+        fun _ h => (List.not_mem_nil h).elim)
+
+/-- An instance of the walk from the unit's functions without generic
+parameters, selected as an entry or not. Its constants keep no name. -/
+structure Settled (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : Prop where
+  walked : ViewProof.Walked pr l3 p i
+  plain : Plain i.args
+
+theorem Settled.step {sel u} {i j : Instance} {s : Modules.Site} (h : Settled pr l3 p i)
+    (passed : ModulesPass pr l3 sel p u) (request : Requests pr l3 p i j s) : Settled pr l3 p j := by
+  refine ⟨h.walked.step passed request, ?_⟩
+  obtain ⟨sc, a, defined, written, sub⟩ := request
+  intro x hx v part
+  exact substitutedPlain passed (h.walked.covered.scope defined) h.plain
+    (.inl ⟨s, .inl written⟩) sub (.function _ _ _ _ hx part)
+
 def Bounded (xs : List Argument) : Prop :=
   ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n ∧ n < 2^64
 

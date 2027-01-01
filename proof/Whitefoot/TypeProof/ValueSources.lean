@@ -30,7 +30,7 @@ namespace Kernel.L3.RootValues
 
 open Modules (Params DeclRef CallW ExprW StmtW)
 
-variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {start : DeclRef}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {R : Instance → Prop}
   {Q : Ty → Prop} {C : NameScope → Instance → CArg → Prop}
   {i : Instance} {sc : NameScope} {t : Ty} {a b : Argument} {s : Modules.Site}
   {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
@@ -42,40 +42,36 @@ structure InstanceType (pr : Params) (l3 : L3Params) (p : Modules.Program) (Q : 
   domain : Scope.domain sc (Inventory.ofProgram pr l3 p) t
   closed : Q (AtInstance i t)
 
-/-- Where a type of a reachable instance is written before substitution: in
-its body, in a type its signature or a constant infers, in its own arguments,
-or in a field of a nominal it requests. -/
+/-- Where a type of an instance is written before substitution: in its body,
+in a type its signature or a constant infers, or in its own arguments. -/
 inductive Supplier (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) (b : Argument) :
     Prop where
   | written (sc : NameScope) (s : Modules.Site) (a : Argument) : Defined pr l3 p i.fn sc →
       Use sc s a → substitute i.args a = some b → Supplier pr l3 p i b
   | inferred (s : Modules.Site) : Inferred pr l3 p i s b → Supplier pr l3 p i b
   | argument (sc : NameScope) : boundaryScope pr l3 p i.fn = some sc → b ∈ i.args → Supplier pr l3 p i b
-  | nested (parent : NominalDemand) (s : Modules.Site) (a : Argument) : Requested pr l3 p i parent →
-      Use parent.scope s a → substitute parent.args a = some b → Supplier pr l3 p i b
 
-/-- What one accepted program and its entry give the value types: the checks
-of the program, the complete arguments of its reachable instances, and that
-`Q` and `C` hold of supplied types and consts and pass to their parts. -/
-structure Supply (pr : Params) (l3 : L3Params) (p : Modules.Program) (start : DeclRef)
+/-- What one accepted program gives the value types at the instances `R`, a
+set its calls do not leave, such as those an entry reaches: the checks of the
+program, the complete arguments of the instances, and that `Q` and `C` hold of
+supplied types and consts and pass to their parts and to declared fields. -/
+structure Supply (pr : Params) (l3 : L3Params) (p : Modules.Program) (R : Instance → Prop)
     (Q : Ty → Prop) (C : NameScope → Instance → CArg → Prop) : Prop where
   passed : ∃ sel u, ModulesPass pr l3 sel p u
   arguments : ArgumentsPass pr l3 p
   applications : UnitApplications pr l3 p
   decls : Declarations (Inventory.ofProgram pr l3 p)
-  fields : FieldProjection pr l3 p
-  entry : Entry pr l3 p start
-  literal : ∀ {i}, Reachable pr l3 p start i → closedArgs i.args = true
-  applied : ∀ {i}, Reachable pr l3 p start i →
+  covered : ∀ {i}, R i → Covered pr l3 p i
+  step : ∀ {i j s}, R i → Requests pr l3 p i j s → R j
+  literal : ∀ {i}, R i → closedArgs i.args = true
+  applied : ∀ {i}, R i →
     ∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t
-  kinds : ∀ {i sc}, Reachable pr l3 p start i →
+  kinds : ∀ {i sc}, R i →
     Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc →
     i.args.map Argument.kind = header sc
-  full : ∀ {i d}, Reachable pr l3 p start i → Requested pr l3 p i d →
-    fullArgument d.scope [] d.term = true
-  actual : ∀ {i a t}, Reachable pr l3 p start i → Supplier pr l3 p i a → typePart a = some t →
+  actual : ∀ {i a t}, R i → Supplier pr l3 p i a → typePart a = some t →
     Applied (Inventory.ofProgram pr l3 p) t → Scoped 0 0 t → Q t
-  const : ∀ {i sc s a}, Reachable pr l3 p start i → Defined pr l3 p i.fn sc →
+  const : ∀ {i sc s a}, R i → Defined pr l3 p i.fn sc →
     Use sc s (.constant a) → ConstScoped (Scope.ncOf sc) a → C sc i a
   constScoped : ∀ {sc i a}, C sc i a → ConstScoped (Scope.ncOf sc) a
   builders : ∀ sc i, RootRows.Builders (Inventory.ofProgram pr l3 p)
@@ -83,17 +79,19 @@ structure Supply (pr : Params) (l3 : L3Params) (p : Modules.Program) (start : De
   arg : ∀ {id ts cs fs t}, Q (.named id ts cs fs) → t ∈ ts → Q t
   run : ∀ {b t}, Q (.run b t) → Q t
   constArg : ∀ {sc i id ts cs fs a}, InstanceType pr l3 p Q sc i (.named id ts cs fs) → a ∈ cs → C sc i a
-  needed : ∀ {m n ts cs fs}, Q (.named (.program m n) ts cs fs) →
-    ∃ a, Needed pr l3 p start a ∧ typePart a = some (.named (.program m n) ts cs fs)
+  declared : ∀ {m n ts cs fs decl f}, Q (.named (.program m n) ts cs fs) →
+    (Inventory.ofProgram pr l3 p).find? (.program m n) = some decl → f ∈ decl.allFields →
+    Applied (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs fs) →
+    Scoped 0 0 (f.ty.subst ts cs fs) → Q (f.ty.subst ts cs fs)
 
-theorem Supply.atInstance (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.atInstance (facts : Supply pr l3 p R Q C) (reach : R i)
     (kinds : i.args.map Argument.kind = header sc)
     (h : Scope.domain sc (Inventory.ofProgram pr l3 p) t) :
     Applied (Inventory.ofProgram pr l3 p) (AtInstance i t) ∧ Scoped 0 0 (AtInstance i t) :=
   applied_at (facts.literal reach) (facts.applied reach) kinds h
 
 /-- Substitution commutes with the projection of a supplied argument. -/
-theorem Supply.supplied (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.supplied (facts : Supply pr l3 p R Q C) (reach : R i)
     (kinds : i.args.map Argument.kind = header sc)
     (dom : Scope.domain sc (Inventory.ofProgram pr l3 p) t) (src : Supplier pr l3 p i b)
     (proj : typePart a = some t) (sub : substitute i.args a = some b) :
@@ -104,7 +102,7 @@ theorem Supply.supplied (facts : Supply pr l3 p start Q C) (reach : Reachable pr
     rfl
   exact ⟨dom, facts.actual reach src part app scope⟩
 
-theorem Supply.argument (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.argument (facts : Supply pr l3 p R Q C) (reach : R i)
     (defined : Defined pr l3 p i.fn sc) (items : Scope.Items sc (Inventory.ofProgram pr l3 p))
     (used : ArgumentUse sc s a) (proj : typePart a = some t) : InstanceType pr l3 p Q sc i t := by
   have kinds := facts.kinds reach (.inl defined)
@@ -112,7 +110,7 @@ theorem Supply.argument (facts : Supply pr l3 p start Q C) (reach : Reachable pr
   exact facts.supplied reach kinds (items.valid s a used t proj)
     (.written sc s a defined (.inr used) sub) proj sub
 
-theorem Supply.typeArg (facts : Supply pr l3 p start Q C)
+theorem Supply.typeArg (facts : Supply pr l3 p R Q C)
     (h : InstanceType pr l3 p Q sc i (.named id ts cs fs)) (ht : t ∈ ts) :
     InstanceType pr l3 p Q sc i t := by
   refine ⟨⟨(applied_named.mp h.domain.1).2.1 _ ht, (scoped_named.mp h.domain.2).1 _ ht⟩, ?_⟩
@@ -122,35 +120,42 @@ theorem Supply.typeArg (facts : Supply pr l3 p start Q C)
 
 /-! ## Selection at the full request of the receiver -/
 
-/-- The declaration found by field lookup is the one that supplied the
-request. Uniqueness here concerns the declaration, not its arguments. -/
-theorem Supply.programField (facts : Supply pr l3 p start Q C) {m n decl f}
-    (parent : Q (.named (.program m n) ts cs fs))
+/-- Where `Q` asks for a request of each program nominal, its fields are the
+ones that request supplies. The declaration found by field lookup is the one
+requested. Uniqueness here concerns the declaration, not its arguments. -/
+theorem requestedField (arguments : ArgumentsPass pr l3 p)
+    (decls : Declarations (Inventory.ofProgram pr l3 p)) (projection : FieldProjection pr l3 p)
+    (full : ∀ {i d}, R i → Requested pr l3 p i d → fullArgument d.scope [] d.term = true)
+    (nested : ∀ {i parent s a b t}, R i → Requested pr l3 p i parent → Use parent.scope s a →
+      substitute parent.args a = some b → typePart b = some t →
+      Applied (Inventory.ofProgram pr l3 p) t → Scoped 0 0 t → Q t)
+    {m n decl f} (parent : ∃ key, (∃ i d, R i ∧ Requested pr l3 p i d ∧ d.term = key) ∧
+      typePart key = some (.named (.program m n) ts cs fs))
     (found : (Inventory.ofProgram pr l3 p).find? (.program m n) = some decl) (mem : f ∈ decl.allFields)
     (applied : Applied (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs fs))
     (scope : Scoped 0 0 (f.ty.subst ts cs fs)) : Q (f.ty.subst ts cs fs) := by
-  obtain ⟨_, ⟨j, demand, reach, requested, rfl⟩, part⟩ := facts.needed parent
+  obtain ⟨_, ⟨j, demand, reach, requested, rfl⟩, part⟩ := parent
   simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq, DeclId.program.injEq] at part
   obtain ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩ := part
   obtain ⟨_, source⟩ := requested_source requested
-  have kinds := requested_header inventoryConditionsGiveOnce facts.arguments source
-    (facts.full reach requested)
+  have kinds := requested_header inventoryConditionsGiveOnce arguments source
+    (full reach requested)
   have eq : decl = elaborate demand.scope demand.scope.d := by
     have ref := (PartTypes.program_entry found).1
-    apply PartTypes.unique_decl facts.decls.2.1.1 (find_mem found)
+    apply PartTypes.unique_decl decls.2.1.1 (find_mem found)
     apply List.mem_append.mpr
     right
     refine List.mem_filterMap.mpr ⟨_, source.1, ?_⟩
     dsimp only
     rw [ref, ← source.2.1]
   rw [eq] at mem
-  have fields := facts.fields _ _ _ source.1
+  have fields := projection _ _ _ source.1
   dsimp only at fields
   rw [← source.2.1] at fields
   obtain ⟨w, _, a, b, _, _, use, _, sub, proj⟩ := fields demand.args kinds f mem
-  exact facts.actual reach (.nested demand _ a requested use sub) proj applied scope
+  exact nested reach requested use sub proj applied scope
 
-theorem Supply.field (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.field (facts : Supply pr l3 p R Q C) (reach : R i)
     (kinds : i.args.map Argument.kind = header sc) {name variant u ro owner}
     (ready : InstanceType pr l3 p Q sc i t)
         (get : fieldOf (Inventory.ofProgram pr l3 p) t name variant = some (u, ro, owner)) :
@@ -179,11 +184,11 @@ theorem Supply.field (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3
       have receiver := ready.closed
       rw [AtInstance, Ty.subst, substList_eq_map, fnSubstList_eq_map] at receiver
       rw [AtInstance, subst_comp _ _ _ openField fns] at app inScope ⊢
-      exact facts.programField receiver hd mem app inScope
+      exact facts.declared receiver hd mem app inScope
     · cases bad
   | _ => cases get
 
-theorem Supply.rules (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.rules (facts : Supply pr l3 p R Q C) (reach : R i)
     (kinds : i.args.map Argument.kind = header sc) :
     Scope.Rules (Inventory.ofProgram pr l3 p) (InstanceType pr l3 p Q sc i) := by
   refine ⟨(facts.builders sc i).unit, (facts.builders sc i).int 64 false rfl, ?_, ?_, ?_, ?_,
@@ -232,25 +237,26 @@ theorem readingOf {sel : Modules.Select} {u : Modules.BoundUnit} (passed : Modul
   exact ⟨checked, Scope.itemsOf (applications m home f d mem) arguments passed.source checked, reports,
     passed.source.shape _ _ hd, rfl, rfl, rfl⟩
 
-theorem Supply.reading (facts : Supply pr l3 p start Q C) {m f d} (home : m ∈ p.unitModules)
+theorem Supply.reading (facts : Supply pr l3 p R Q C) {m f d} (home : m ∈ p.unitModules)
     (mem : (f, d) ∈ moduleDecls p m) : Reading pr l3 p (NameScope.of pr l3 p m f d) := by
   obtain ⟨sel, u, passed⟩ := facts.passed
   exact readingOf passed facts.arguments facts.applications home mem
 
-/-- Either declaration of a reachable function is one a module of the unit reads. -/
-theorem Supply.scope (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+/-- Either declaration of a function the walk holds is one of the unit's. -/
+theorem covered_scope (covered : Covered pr l3 p i)
     (atDecl : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc) :
     ScopeOf pr l3 p i.fn sc := by
-  obtain ⟨_, _, passed⟩ := facts.passed
-  obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
   rcases atDecl with body | hb
-  · exact reachable_definition_scope bound facts.entry reach body
-  · have home : GeneratedProof.SelectedHead p (.function i.fn) := by
-      intro m n eq
-      exact reachable_module bound facts.entry reach m n (GeneratedProof.Head.function.inj eq)
-    exact GeneratedProof.boundary_scope home hb
+  · exact covered.scope body
+  · exact GeneratedProof.boundary_scope
+      (fun m n eq => covered.head.selected m n (GeneratedProof.Head.function.inj eq)) hb
 
-theorem Supply.atScope (facts : Supply pr l3 p start Q C) {r} (scope : ScopeOf pr l3 p r sc) :
+theorem Supply.scope (facts : Supply pr l3 p R Q C) (reach : R i)
+    (atDecl : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc) :
+    ScopeOf pr l3 p i.fn sc :=
+  covered_scope (facts.covered reach) atDecl
+
+theorem Supply.atScope (facts : Supply pr l3 p R Q C) {r} (scope : ScopeOf pr l3 p r sc) :
     Reading pr l3 p sc := by
   obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
   exact facts.reading hm hd
@@ -305,7 +311,7 @@ theorem bodyBoundary {r} (body : Defined pr l3 p r sc) :
 
 /-- A type parameter's actual is a subterm of the full call. It need
 not be the type of any separate expression in the callee. -/
-theorem Supply.param (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.param (facts : Supply pr l3 p R Q C) (reach : R i)
     (atDecl : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc)
     (k : Nat) (dom : Scope.domain sc (Inventory.ofProgram pr l3 p) (.param k)) :
         InstanceType pr l3 p Q sc i (.param k) := by
@@ -384,8 +390,8 @@ theorem Reading.headerFns (reading : Reading pr l3 p sc)
   exact ModuleFields.fnParams_bound
     (reading.items.full _ a (.inr (.inl ⟨none, x.ty, written, item⟩))) part
 
-theorem Reading.headerType (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i)
+theorem Reading.headerType (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i)
     (atDecl : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc)
     (mem : x ∈ sc.d.header.params ++ sc.d.header.results) : Scope.Has (InstanceType pr l3 p Q sc i)
         (paramMT sc x) := by
@@ -405,15 +411,15 @@ theorem Reading.headerType (reading : Reading pr l3 p sc) (facts : Supply pr l3 
     obtain ⟨arg, sub⟩ := substitute_exists kinds (reading.items.full _ _ used)
     exact facts.supplied reach kinds dom (.inferred _ (.signature sc a arg hb sig sub)) part sub
 
-theorem Reading.written (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
+theorem Reading.written (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc)
     (mem : WrittenItem sc none s w) : Scope.Referent (InstanceType pr l3 p Q sc i) (elabTy! sc none w) :=
   Scope.writtenReferent argumentEncoding lookupUnique lookupByRoleOnly reading.checked reading.items mem
     (facts.builders sc i).unit (facts.param reach (.inl body)) fun _ item _ =>
       facts.argument reach body reading.items (.inr (.inl ⟨none, w, mem, item⟩))
 
-theorem Reading.formal (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc) {g}
+theorem Reading.formal (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc) {g}
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.formal g)) :
     Scope.CallFacts (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) last (some j) c
         (some (.formal g)) := by
@@ -425,8 +431,8 @@ theorem Reading.formal (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨sig, List.mem_filterMap.mpr ⟨g, mem, found⟩,
     List.mem_append_right _ (List.mem_map.mpr ⟨z, hz, rfl⟩)⟩)
 
-theorem Reading.suffix (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
+theorem Reading.suffix (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc)
     {stmt : StmtW} {expr : ExprW} {text}
     (pos : (j, stmt) ∈ Modules.indexed sc.d.stmts) (he : expr ∈ stmt.exprs)
     (lit : Modules.AtomW.lit text w s ∈ expr.atoms) :
@@ -450,7 +456,7 @@ theorem Reading.suffix (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
 theorem Reading.localRecord (reading : Reading pr l3 p sc) : Scope.RecordAt sc sc :=
   ⟨sc.m, reading.checked.1, sc.f, sc.d, reading.checked.2.1, reading.checked.2.2.1⟩
 
-theorem Reading.other (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C) {dst}
+theorem Reading.other (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C) {dst}
     (record : Scope.RecordAt sc dst) : Reading pr l3 p dst := by
   obtain ⟨ePr, eL3, eP⟩ := reading.program
   unfold Scope.RecordAt at record
@@ -461,8 +467,8 @@ theorem Reading.other (reading : Reading pr l3 p sc) (facts : Supply pr l3 p sta
 /-- A named constant is closed in its own declaration. Empty
 substitution evaluates its closed expressions once. Substituting the
 reader's vector afterwards cannot change that result. -/
-theorem Reading.constant (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc) {m n dst}
+theorem Reading.constant (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc) {m n dst}
     (read : (s, dst) ∈ constantSources sc) (found : constantScope sc m n = some dst) :
     Scope.Target (InstanceType pr l3 p Q sc i) ((elabTy! dst none dst.d.constTy).subst [] [] []) := by
   obtain ⟨_, _, pass⟩ := facts.passed
@@ -575,7 +581,7 @@ private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
     split at eq <;> cases eq
     rfl
 
-theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
+theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
     {g : Generic} {r dst}
     (other : Reading pr l3 p dst) (record : Scope.RecordAt sc dst)
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
@@ -593,8 +599,8 @@ theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p sta
 renames the type and const binders and then appends the members.
 Substitution of a full written argument therefore has every position
 it needs, function positions included. -/
-theorem Reading.member (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc) {r iface name}
+theorem Reading.member (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc) {r iface name}
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.member r iface name)) :
     Scope.CallFacts (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) last (some j) c
         (some (.member r iface name)) := by
@@ -701,8 +707,8 @@ theorem Reading.expand (reading : Reading pr l3 p sc)
   rw [(FullArguments.reads.exactly _ _ _ _ _).mpr exp] at read
   exact (Option.some.inj read).symm
 
-theorem Reading.actuals (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (defined : Defined pr l3 p i.fn sc)
+theorem Reading.actuals (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (defined : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) : Actuals (InstanceType pr l3 p Q sc i) (C sc i) sc j c := by
   intro xs ok
   obtain ⟨as, _, uses, tys, cs, _⟩ := reading.expand hc (fun _ h => List.mem_append_right _ h) ok
@@ -718,8 +724,8 @@ theorem Reading.actuals (reading : Reading pr l3 p sc) (facts : Supply pr l3 p s
     rw [fullArgument, Scope.nconst] at full
     exact facts.const reach defined (.inr used) (Scope.constScope full)
 
-theorem Reading.construct (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (defined : Defined pr l3 p i.fn sc)
+theorem Reading.construct (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (defined : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {v}
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.construct id v)) :
     Scope.Constructed (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) (some j) c id := by
@@ -735,15 +741,15 @@ theorem Reading.construct (reading : Reading pr l3 p sc) (facts : Supply pr l3 p
 
 /-- The caller substitutes into a full function term. The reachable
 callee has exactly the projections used in the typing substitution. -/
-theorem Reading.sourceCall (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (defined : Defined pr l3 p i.fn sc)
+theorem Reading.sourceCall (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (defined : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {m f d xs}
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.source m f d))
     (ok : (expandArgs sc (some j) c.site c.targs).1 = some xs) {φ}
     (fns : writtenFns sc (some j) c.site c.targs = some φ) :
     (∀ g ∈ φ, FnType (Inventory.ofProgram pr l3 p) (boundsOf sc sc.d) (Scope.ncOf sc) g) ∧
     φ.length = (xs.map XArg.kindOf).count .fn ∧
-    ∃ ys, Reachable pr l3 p start ⟨.decl m d.name, ys⟩ ∧
+    ∃ ys, R ⟨.decl m d.name, ys⟩ ∧
       typeParts ys = (XArg.types xs).map (AtInstance i) ∧
       constants ys = (XArg.consts xs).map (CArg.subst (constants i.args)) ∧
       fnParts ys = φ.map (FnTy.subst (typeParts i.args) (constants i.args) (fnParts i.args)) := by
@@ -770,8 +776,8 @@ theorem Reading.sourceCall (reading : Reading pr l3 p sc) (facts : Supply pr l3 
   have sub' := sub
   rw [substitute] at sub'
   obtain ⟨ys, sublist, rfl⟩ := Option.map_eq_some_iff.mp sub'
-  have edge : Calls pr l3 p i ⟨r, ys⟩ := ⟨c.site, sc, _, defined, call, sub⟩
-  refine ⟨ys, GeneratedProof.joinWalk reach (.next _ _ _ edge (.refl _)), ?_⟩
+  have request : Requests pr l3 p i ⟨r, ys⟩ c.site := ⟨sc, _, defined, call, sub⟩
+  refine ⟨ys, facts.step reach request, ?_⟩
   rw [tys, cs]
   exact subst_parts argumentSubstitution sublist
 
@@ -800,8 +806,8 @@ theorem InstanceType.call {dst : NameScope} {called : Instance} {xs : List XArg}
   rw [AtInstance, subst_comp _ _ _ scope bound]
   exact result
 
-theorem Reading.source (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
+theorem Reading.source (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {m f d}
     (get : Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c = some (.source m f d)) :
     Scope.CallFacts (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) last (some j) c
@@ -878,7 +884,7 @@ private theorem unitResult {name : String} {l3 : L3Params} {sig : Modules.Sig} {
   have all : sig.results.all (fun p => decide (p.ty = ([.prim "unit"] : TyW))) = true := ground
   exact of_decide_eq_true (List.all_eq_true.mp all p hp)
 
-private theorem types_ty : ∀ us : List Ty, XArg.types (us.map XArg.ty) = us
+theorem types_ty : ∀ us : List Ty, XArg.types (us.map XArg.ty) = us
   | [] => rfl
   | u :: us => by
     have step : XArg.types ((u :: us).map XArg.ty) = u :: XArg.types (us.map XArg.ty) := rfl
@@ -934,8 +940,8 @@ theorem preludeOf (build : RootRows.Builders inv P C) (program : ProgramInventor
 
 end
 
-theorem Reading.callFacts (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
+theorem Reading.callFacts (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) :
     Scope.CallFacts (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p) last (some j) c
       (Scope.resolved sc (Inventory.ofProgram pr l3 p) (some j) c) := by
@@ -958,7 +964,7 @@ theorem Reading.callFacts (reading : Reading pr l3 p sc) (facts : Supply pr l3 p
 
 /-- A const parameter of a defined instance has an integer type, since
 CONST-1 checked the definition's own parameters. -/
-theorem Supply.constInteger (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.constInteger (facts : Supply pr l3 p R Q C) (reach : R i)
     (body : Defined pr l3 p i.fn sc) {n : String} (get : constParamTy sc n = some t) :
     t.intRange?.isSome = true := by
   obtain ⟨x, hx, eq⟩ := List.exists_of_findSome?_eq_some get
@@ -976,7 +982,7 @@ theorem Supply.constInteger (facts : Supply pr l3 p start Q C) (reach : Reachabl
 
 /-- A const binder is read at its declared type, which is an integer
 type, or at `u64` when the name is no const binder. -/
-theorem Supply.constParam (facts : Supply pr l3 p start Q C) (reach : Reachable pr l3 p start i)
+theorem Supply.constParam (facts : Supply pr l3 p R Q C) (reach : R i)
     (body : Defined pr l3 p i.fn sc) (n : String) :
     Scope.Target (InstanceType pr l3 p Q sc i) ((constParamTy sc n).getD Ty.u64) := by
   have scope := facts.scope reach (.inl body)
@@ -997,8 +1003,8 @@ theorem Supply.constParam (facts : Supply pr l3 p start Q C) (reach : Reachable 
       exact (facts.builders _ i).int b s prim
     | _ => simp [Ty.intRange?] at int
 
-theorem Reading.inputs (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
-    (reach : Reachable pr l3 p start i) (body : Defined pr l3 p i.fn sc)
+theorem Reading.inputs (reading : Reading pr l3 p sc) (facts : Supply pr l3 p R Q C)
+    (reach : R i) (body : Defined pr l3 p i.fn sc)
     (params : ∀ n, Scope.Target (InstanceType pr l3 p Q sc i) ((constParamTy sc n).getD Ty.u64)) :
     Scope.Inputs (InstanceType pr l3 p Q sc i) sc (Inventory.ofProgram pr l3 p)
         (typeDecl sc (Inventory.ofProgram pr l3 p)).2 := by

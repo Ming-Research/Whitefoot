@@ -26,6 +26,7 @@ structure WrittenAt (b : Built) (a : Prelude.Application) (i : Inst) (m : ModId)
   args : (Id.run ((Prelude.callArgs (typeDecl (NameScope.of b.parts.given.modules b.parts.given.types
     b.parts.raw m f d) b.parts.inv).2 (some pt) c a.name ps).run {})).1 = some (xs, φ)
   actuals : instanceArgs b.parts.inv (typeBinders d.header.generics).length i.tys = some (σ, ρ)
+  fns : instanceFns b.parts.inv i.fns = some ψ
   types : a.types = (XArg.types xs).map (·.subst σ ρ ψ)
   consts : a.consts = (XArg.consts xs).map (·.subst ρ)
 
@@ -51,14 +52,15 @@ private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call 
       obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨⟨xs, φ⟩, args, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨⟨σ, ρ⟩, actuals, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨ψ, _, made⟩ := Option.bind_eq_some_iff.mp made
+      obtain ⟨ψ, fns, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
       have scope : (typeDecl (NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d)
           b.parts.inv).2.sc.d = d := congrArg NameScope.d typeDecl_scope
       rw [scope] at actuals
-      exact ⟨i, m, f, d, pt, c, _, xs, φ, σ, ρ, ψ, ⟨⟨_, unit, inst⟩, found, written, args, actuals, rfl, rfl⟩⟩
+      exact ⟨i, m, f, d, pt, c, _, xs, φ, σ, ρ, ψ, ⟨⟨_, unit, inst⟩, found, written, args, actuals, fns,
+        rfl, rfl⟩⟩
     · cases got
   · split at got
     · contradiction
@@ -132,7 +134,7 @@ theorem application_plain {g : Given} {src : SourceProgram} {sel : Modules.Selec
     (mem : (a, s) ∈ (outerOf (builtOf g src)).apps) (ordinary : Prelude.implicitHeader a.name = false) :
     ∀ v ∈ a.consts, PlainConst v := by
   obtain ⟨i, m, f, d, pt, c, ps, xs, φ, σ, ρ, ψ, w⟩ := application_written mem
-  obtain ⟨j, walked, plain, rfl⟩ := instances_decoded passed i (unit_instance w.unit)
+  obtain ⟨j, ⟨walked, plain⟩, rfl⟩ := instances_decoded passed i (unit_instance w.unit)
   have body : Defined g.modules g.types (ReadRecords.readProgram src) j.fn
       (NameScope.of g.modules g.types (ReadRecords.readProgram src) m f d) := ⟨m, f, d, w.found, rfl⟩
   have read := (written_read ordinary).run {} _ w.args

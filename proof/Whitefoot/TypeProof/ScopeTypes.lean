@@ -1017,25 +1017,29 @@ theorem contentShape {w e : Ty} (h : boxContent w = some e) : ∃ id rest cs fs,
       | exact ⟨_, _, _, _, by assumption⟩
   · cases h
 
-private theorem firstArgument {w e : Ty} (h : ∃ id rest cs fs, w = .named id (e :: rest) cs fs)
-    (hw : domain sc inv w) : domain sc inv e := by
+private theorem firstArgument {w e : Ty}
+    (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u)
+    (h : ∃ id rest cs fs, w = .named id (e :: rest) cs fs) (hw : P w) : P e := by
   obtain ⟨id, rest, cs, fs, rfl⟩ := h
-  exact ⟨(applied_named.mp hw.1).2.1 _ List.mem_cons_self, (scoped_named.mp hw.2).1 _ List.mem_cons_self⟩
+  exact first hw
 
 set_option maxHeartbeats 800000 in
-private theorem operandTypesIn {name : String} {ts us : List Ty}
-    (h : Prelude.operandTypes name ts = some us) (valid : ∀ t ∈ ts, domain sc inv t) :
-    ∀ u ∈ us, domain sc inv u := by
+/-- The operands' types give every argument, so a property of theirs that
+passes to the first argument of a nominal holds of each. -/
+theorem operandTypesIn {name : String} {ts us : List Ty}
+    (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs) → P u)
+    (h : Prelude.operandTypes name ts = some us) (valid : ∀ t ∈ ts, P t) :
+    ∀ u ∈ us, P u := by
   unfold Prelude.operandTypes at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨w, hw, rest⟩ := h
-  have hwd : domain sc inv w := by
+  have hwd : P w := by
     cases ts with
     | nil => cases hw
     | cons x tl =>
       cases hw
       exact valid _ List.mem_cons_self
-  have last {x : Ty} (hx : ts.getLast? = some x) : domain sc inv x := by
+  have last {x : Ty} (hx : ts.getLast? = some x) : P x := by
     obtain ⟨ys, e⟩ := List.getLast?_eq_some_iff.mp hx
     exact valid x (by rw [e]; exact List.mem_append_right _ (List.mem_singleton_self x))
   intro u hu
@@ -1052,11 +1056,11 @@ private theorem operandTypesIn {name : String} {ts us : List Ty}
        · exact hwd
        · obtain rfl := List.mem_singleton.mp hu
          first
-           | exact firstArgument (headShape hx) hwd
+           | exact firstArgument first (headShape hx) hwd
            | exact last hx)
     | (obtain ⟨b, hb, x, hx, rfl⟩ := rest
        obtain rfl := List.mem_singleton.mp hu
-       exact firstArgument (headShape hx) (firstArgument (contentShape hb) hwd))
+       exact firstArgument first (headShape hx) (firstArgument first (contentShape hb) hwd))
 
 /-- Arguments the operands supply lie in the caller's domain, a run's
 included, as its operand's type does. -/
@@ -1077,7 +1081,8 @@ private theorem inferredFits {n : String} {ms : List MT} {us : List Ty}
     | unread _ => exact ArgumentType.unit
   intro x hx
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx
-  exact operandTypesIn ops valid u hu
+  refine operandTypesIn (fun hw => ?_) ops valid u hu
+  exact ⟨(applied_named.mp hw.1).2.1 _ List.mem_cons_self, (scoped_named.mp hw.2).1 _ List.mem_cons_self⟩
 
 set_option maxHeartbeats 800000 in
 /-- Each argument the operands supply is an operand's own type or an
@@ -1769,6 +1774,30 @@ theorem values (rules : Rules inv P) (h : Inputs P sc inv (typeDecl sc inv).2) :
   obtain ⟨rfl, rfl, _, locals⟩ := ok
   intro t value
   exact valuesAt rules h (locals (.refl cx)) value
+
+private theorem WhenSome.mono {Q Q' : α → Prop} {o : Option α} (h : WhenSome Q o)
+    (imp : ∀ x, Q x → Q' x) : WhenSome Q' o := by
+  cases o with
+  | none => exact True.intro
+  | some x => exact imp x h
+
+/-- The generic arguments of a written prelude call, read with the final
+table of local types. -/
+theorem suppliedArguments (rules : Rules inv P) (h : Inputs P sc inv (typeDecl sc inv).2)
+    {j : Nat} {n : String} {ps : List XParam} (written : (j, c) ∈ sc.d.writtenCalls) :
+    Returns (Prelude.callArgs (typeDecl sc inv).2 (some j) c n ps)
+      (WhenSome fun r => PreludeArgs P sc (some j) c n r.1 r.2) := by
+  have ok : Good P sc inv (typeDecl sc inv).2 (typeDecl sc inv).2 :=
+    (body rules h).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  generalize (typeDecl sc inv).2 = cx at ok h ⊢
+  obtain ⟨rfl, rfl, _, locals⟩ := ok
+  obtain ⟨⟨i, stmt⟩, hs, hc⟩ := List.mem_flatMap.mp written
+  obtain ⟨_, mem, eq⟩ := List.mem_map.mp hc
+  cases eq
+  have source := h.expr _ stmt hs _ ((TypingState.call_iff stmt _).mp mem) ⟨rfl, rfl⟩
+  have args := callArgs (n := n) (ps := ps) rules (locals (.refl cx))
+    fun x hx => source.atoms x.2 (List.mem_map.mpr ⟨x, hx, rfl⟩)
+  exact ⟨fun st => (args.run st).mono fun _ r => r.1⟩
 
 /-! ## The values TYPE-9 asks about -/
 

@@ -41,7 +41,10 @@ def constructed (v : Option Owned) : Row P :=
 
 /-- Resolve the construction before it runs. Only a concrete const
 argument can fix a slot count. The page length uses the actual element
-type even though neither the argument nor the result mentions it. -/
+type even though neither the argument nor the result mentions it. A count
+that does not evaluate and an element without a layout stop the step and not
+the link: only an entry's composition checks an instance, so a function that
+no entry reaches can name either [FN-6, MOD-9]. -/
 def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List CArg)
     (result : Ty) : Option (List Held → Row P) := do
   match name with
@@ -49,20 +52,24 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
     | [.owned x] => constructed (some (rebox x))
     | _ => .outside "expected a box content"
   | "array_filled" | "slots_new" | "ring_new" | "slots_from_array" | "slots_into_array" =>
-    let [.lit n] := cs | none
-    guard (n < 2^64)
+    let [c] := cs | none
     return fun args =>
-      match name, args with
-      | "array_filled", [.owned v] => constructed (some (arrayFilled n v))
-      | "slots_new", [] | "ring_new", [] => constructed (emptyWindow result n)
-      | "slots_from_array", [.owned v] | "slots_into_array", [.owned v] =>
-        -- Both forms have the same representation. Move the full run.
-        constructed do
-          let content ← (WindowLayout.machine false).view v
-          let xs ← intoArray content
-          guard (xs.length == n)
-          return v
-      | _, _ => .outside "invalid fixed storage operands"
+      match c with
+      | .lit n =>
+        if n < 2^64 then
+          match name, args with
+          | "array_filled", [.owned v] => constructed (some (arrayFilled n v))
+          | "slots_new", [] | "ring_new", [] => constructed (emptyWindow result n)
+          | "slots_from_array", [.owned v] | "slots_into_array", [.owned v] =>
+            -- Both forms have the same representation. Move the full run.
+            constructed do
+              let content ← (WindowLayout.machine false).view v
+              let xs ← intoArray content
+              guard (xs.length == n)
+              return v
+          | _, _ => .outside "invalid fixed storage operands"
+        else .outside "a slot count outside u64"
+      | _ => .outside "a slot count that does not evaluate"
   | "box_array_filled" => return fun
     | [.owned count, .owned v] =>
       constructed ((u64Of? count).map fun n => rebox (.fullArray (List.replicate n v)))
@@ -80,8 +87,7 @@ def construction (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : List C
   | "paged_page_len" =>
     let [t] := ts | none
     let n := tc.pageSize (Ty.prelude "Paged" [t])
-    guard (0 < n)
-    return fun _ => constructed (some (u64V n))
+    return fun _ => constructed (if 0 < n then some (u64V n) else none)
   | _ => none
 
 -- spec OP-13 c1ed7db850e6c267

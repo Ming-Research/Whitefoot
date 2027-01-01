@@ -80,17 +80,19 @@ theorem Ready.constArg (h : Ready e sc i (.named id ts cs fs)) {a} (mem : a ∈ 
 /-- What a successful entry gives its values: every supplied type is
 concrete with its nominals requested, and every supplied const is a literal. -/
 theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l3 e.p) :
-    Supply e.pr e.l3 e.p e.r (Closed e) Constant where
+    Supply e.pr e.l3 e.p e.reaches (Closed e) Constant where
   passed := e.modules
   arguments := facts.args
   applications := applications
   decls := facts.decls
-  fields := facts.fields
-  entry := e.entry
+  covered := fun reach => by
+    obtain ⟨_, _, passed⟩ := e.modules
+    obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
+    exact reachable_covered bound e.entry reach
+  step := fun reach request => GeneratedProof.joinWalk reach (.next _ _ _ ⟨_, request⟩ (.refl _))
   literal := fun reach => (e.view e.r e.entry _ reach).1
   applied := fun reach => (e.view e.r e.entry _ reach).2.2.2.2.2.1
   kinds := fun reach atDecl => ((e.view e.r e.entry _ reach).2.1 _ atDecl).1
-  full := fun reach req => (e.view e.r e.entry _ reach).2.2.2.1 _ req
   actual := by
     intro i a t reach src proj app scope
     have supplied : Source e a := by
@@ -103,7 +105,6 @@ theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l
       | argument sc hb mem =>
         exact (Source.of_requests reach (RootArguments.function_literal (facts.lits i reach).1)
           sc.d.site (fun d => Requested.argument sc d hb)).part (.function _ _ a a mem (.self _))
-      | nested parent s x req use sub => exact facts.nested reach req use sub
     exact supplied.project proj app scope
   const := fun reach defined used scope => facts.constArgument reach defined used scope
   constScoped := fun h => h.1
@@ -111,7 +112,10 @@ theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l
   arg := Closed.arg
   run := fun {b t} h => (h.concrete.2.2.1 b t List.mem_cons_self).elim
   constArg := fun h mem => Ready.constArg h mem
-  needed := fun h => h.requests _ _ _ _ _ List.mem_cons_self
+  declared := fun parent => requestedField (R := e.reaches) facts.args facts.decls facts.fields
+    (fun reach req => (e.view e.r e.entry _ reach).2.2.2.1 _ req)
+    (fun reach req use sub proj app scope => (facts.nested reach req use sub).project proj app scope)
+    (parent.requests _ _ _ _ _ List.mem_cons_self)
 
 end Kernel.L3.RootValues
 

@@ -1816,6 +1816,7 @@ public import Whitefoot.TypeProof.ReaderTransport
 public import Whitefoot.TypeProof.ElaboratedShapes
 public import Whitefoot.TypeProof.Shapes
 public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.NamelessTypes
 public import Whitefoot.TypeProof.Capabilities
 public import Whitefoot.TypeProof.Layout
 public import Whitefoot.TypeProof.Release
@@ -3633,6 +3634,8 @@ public import Whitefoot.ReadProgram.Linkable
 public import Whitefoot.ReadProgram.LinkCapacity
 public import Whitefoot.ReadProgram.InstanceArguments
 public import Whitefoot.ReadProgram.WrittenArguments
+public import Whitefoot.ReadProgram.NamelessValues
+public import Whitefoot.ReadProgram.OperandArguments
 public import Whitefoot.ReadProgram.LinkArguments
 public import Whitefoot.ReadProgram.Installed
 public import Whitefoot.ReadProgram.WindowInstallation

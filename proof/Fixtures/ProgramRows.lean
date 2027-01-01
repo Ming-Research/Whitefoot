@@ -93,6 +93,22 @@ def bound : SourceProgram := bundle
 #guard (outerOf (builtOf given bound)).unread.map (·.form) == [.boundCall]
 #guard (outerOf (builtOf given parts)).unread.isEmpty
 
+/-! ## An instance that no entry reaches
+
+`Held<0>` has an array of `0 - 1` elements, so it has no layout. The checks
+of an entry reach it only through a call. A program that never calls
+`unused` links and runs, and one that does stops at the operation. -/
+
+def unlaid (called : Bool) : SourceProgram := bundle
+  ("struct Held<const n: u64> {\n  bytes: Array<u8, n - 1>;\n}\n\nfn unused() -> result: u64 pure {\n  let n = paged_page_len::<Held<0>>();\n  return n;\n}\n\nfn main() -> result: u64 pure {\n" ++
+    (if called then "  let n = unused();\n  return n;\n}\n" else "  return 7_u64;\n}\n"))
+
+#guard (outerOf (builtOf given (unlaid false))).apps.any fun (a, _) =>
+  a.name == "paged_page_len" && a.types.length == 1 &&
+    a.types.all fun t => (L3.layoutOf (builtOf given (unlaid false)).inv t).isNone
+#eval gives "an instance with no layout that nothing calls" (unlaid false) 7
+#guard (runs (unlaid true)).startsWith "stopped: "
+
 -- a place whose base has no type
 #guard ((selectedOf (builtOf given (bundle
   "fn main() -> result: u64 pure {\n  let x = absent.low;\n  return x;\n}\n"))).unread.map (·.form)) == [.untypedExpression]

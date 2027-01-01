@@ -407,7 +407,7 @@ private theorem conversion_same {tc : TypeCells Ty} {name : String} {ts : List T
         · rcases is with rfl | rfl <;>
             simp [Prelude.constructionResult, Prelude.construction, guard, small, hv, hx, len, failed,
               Prelude.constructed] at h
-  · rcases is with rfl | rfl <;> simp [Prelude.constructionResult, Prelude.construction, guard, small, failed] at h
+  · rcases is with rfl | rfl <;> simp [Prelude.constructionResult, Prelude.construction, small] at h
 
 /-- `Slots<T, N>` and `Array<T, N>` have the same nodes. -/
 private theorem slots_array_node (e : Ty) (n : Nat) (w : Owned) :
@@ -482,10 +482,10 @@ theorem arrayFilled_result {c : Owned}
     (h : Prelude.constructionResult tc "array_filled" ts [.lit n] (Ty.prelude "Array" [e] [.lit n]) [c] = some v) :
     nodeOf (actualCells inv lengths) (Ty.prelude "Array" [e] [.lit n]) v = true := by
   by_cases small : n < 2 ^ 64
-  · simp [Prelude.constructionResult, Prelude.construction, guard, small, Prelude.constructed] at h
+  · simp [Prelude.constructionResult, Prelude.construction, small, Prelude.constructed] at h
     subst h
     exact (arrayFilled_node e n _).1
-  · simp [Prelude.constructionResult, Prelude.construction, guard, small, failed] at h
+  · simp [Prelude.constructionResult, Prelude.construction, small] at h
 
 theorem slotsFromArray_node {a : Owned}
     (h : Prelude.constructionResult tc "slots_from_array" ts [.lit n] (Ty.prelude "Slots" [e] [.lit n]) [a] = some v)
@@ -509,16 +509,16 @@ theorem windowNew_node {name shape : String} (is : name = "slots_new" ∨ name =
   · cases hw : Prelude.emptyWindow (Ty.prelude shape [e] [.lit n]) n with
     | none =>
       rcases is with rfl | rfl <;>
-        simp [Prelude.constructionResult, Prelude.construction, guard, small, hw, Prelude.constructed] at h
+        simp [Prelude.constructionResult, Prelude.construction, small, hw, Prelude.constructed] at h
     | some w =>
       have same : w = v := by
         rcases is with rfl | rfl <;>
-          simpa [Prelude.constructionResult, Prelude.construction, guard, small, hw, Prelude.constructed] using h
+          simpa [Prelude.constructionResult, Prelude.construction, small, hw, Prelude.constructed] using h
       subst same
       obtain ⟨res, made, rfl⟩ := map_some hw
       exact newWindow_node made (size_const _ _ _ _)
   · rcases is with rfl | rfl <;>
-      simp [Prelude.constructionResult, Prelude.construction, guard, small, failed] at h
+      simp [Prelude.constructionResult, Prelude.construction, small] at h
 
 theorem boxArrayFilled_stored {count c : Owned}
     (h : Prelude.constructionResult tc "box_array_filled" ts [] (Ty.prelude "Box" [Ty.prelude "Array" [e]])
