@@ -295,11 +295,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (acts := []) rfl at_.state (traced_run at_.traced) at_.taken
   have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
     rw [← callee]
-    have rows : (R.stateParams src).FormalRows := by
-      intro caller e name d found
-      rw [h.reads.direct caller e] at found
-      cases found
-    exact joined_row h rows entries row.before child ends alone start created owned names passed rfl
+    exact joined_row h h.reads.formalRows entries row.before child ends alone start created owned names passed rfl
   refine ⟨params, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := fun v hv _ => args v hv

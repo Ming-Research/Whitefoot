@@ -681,7 +681,7 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
     rw [stage]
     exact ⟨rfl, rfl, e, item, called⟩
   rcases declared_cases declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
-      ⟨ck, op, d, as, none_, inst, kids, _, resolved, _, eq⟩
+      ⟨ck, op, d, as, none_, inst, kids, _, resolved, operationDecl, eq⟩
   · have same : dc.args.map Prod.snd = as.map Prod.snd := by
       rw [declared_source_args declared called, judgedArgs_operands]
     obtain ⟨_, ck, kids, sub⟩ := callOf_args called
@@ -711,7 +711,9 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
       (resume := some next) ?_ ran owner
     rw [row, shape]
     simp only [stageRow, none_, inst']
-  · have callee : dc.callee = op := by rw [eq]; exact judgedName_direct (H.base.reads.direct _ _) _
+  · have callee : dc.callee = op := by
+      rw [eq]
+      exact judgedName_direct (H.base.reads.operationsDirect _ _ _ _ kids resolved operationDecl _) _
     have applies : dc.applies = some (rowKeyOf op (callTargs ck)) := by rw [eq]; rfl
     have declared' : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc := by
       rw [call.name]
@@ -768,7 +770,7 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
     exact stage_stops borrows H described ready found mem call alone state stands listed ran owner
   · rcases read with ⟨plain, nm, result, site, read⟩ | ⟨u, nm, result, site, ver, put, kind, update, read, names⟩
     · rcases declared_cases declared with ⟨g, as, _, is, _, eq⟩ | ⟨t, ts, _, _, inst, _⟩ |
-          ⟨ck, op, d, as, _, _, kids, _, resolved, _, eq⟩
+          ⟨ck, op, d, as, _, _, kids, _, resolved, operationDecl, eq⟩
       · exact entered_stops borrows H described ready found at_ alone state stands listed call is
           (by rw [declared_source_args declared is, judgedArgs_operands])
           (fun kind => (not_updated (plain kind)).1) read ran owner
@@ -782,7 +784,9 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
           have count := at_.arity (.inl ⟨rfl, call⟩) inst'
           rw [(not_updated (plain kind)).2 u target] at count
           cases count
-      · have callee : dc.callee = op := by rw [eq]; exact judgedName_direct (H.base.reads.direct _ _) _
+      · have callee : dc.callee = op := by
+          rw [eq]
+          exact judgedName_direct (H.base.reads.operationsDirect _ _ _ _ kids resolved operationDecl _) _
         exact operation at_ alone listed call (by rw [at_.name]; exact declared) kids
           (by rw [callee]; exact resolved) (by rw [callee, eq]; rfl) read
     · cases source_ : updateOf (R.params src) (R.source src) tree with

@@ -417,14 +417,17 @@ section Callee
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String}
   {marked : Bool} {e : Tree} {name : String}
 
-/-- An expression that calls a declared function is a call of it. -/
-theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
-    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧ dc.callee = name := by
+/-- The row names the implementation. The symbolic call uses the declaration
+selected at this occurrence, and the implementation has its own declaration. -/
+theorem names_judged (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧
+      dc.callee = sp.judgedName caller e name ∧
+      ∃ d, sp.declared name = some d ∧ dc.decl = sp.judgedDecl caller e d := by
   obtain ⟨ck, kids, mark, resolved⟩ := names
   have one : ∀ {ck' : List Tree}, e.kids = [.node "call" ck'] → ck = ck' := fun kids' => by
     rw [kids] at kids'
     simpa using kids'
-  rcases declared_direct direct h with ⟨g, as, d, call, _, rfl⟩ | ⟨t, as, d, _, inst, _, rfl⟩ |
+  rcases declared_cases h with ⟨g, as, d, call, dec, rfl⟩ | ⟨t, as, d, _, inst, dec, rfl⟩ |
     ⟨ck', _, _, _, _, _, kids', _, callee', _⟩
   · unfold callOf at call
     split at call
@@ -437,8 +440,10 @@ theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm
         rcases resolved with callee | ⟨_, _, callee, _⟩
         · simp only [callee] at call
           obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 call
+          have same : g'.name = name := by simpa using List.find?_some found
           cases eq
-          exact ⟨mark.symm.trans plain, by simpa using List.find?_some found⟩
+          subst name
+          exact ⟨mark.symm.trans plain, rfl, d, dec, rfl⟩
         · simp [callee] at call
     · cases call
   · obtain ⟨ck', n, kids', plain, callee', at_⟩ := instance_shape inst
@@ -448,9 +453,15 @@ theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm
       cases callee'
     · rw [at_] at at'
       cases at'
-      exact ⟨mark.symm.trans plain, rfl⟩
+      exact ⟨mark.symm.trans plain, rfl, d, dec, rfl⟩
   · obtain rfl := one kids'
     rcases resolved with callee | ⟨_, _, callee, _⟩ <;> · rw [callee] at callee'; cases callee'
+
+/-- An expression that calls a declared function is a call of it. -/
+theorem names_declared (direct : sp.formalOf caller e = none) (names : Names prm src caller marked e name) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src caller e = some dc) : marked = false ∧ dc.callee = name := by
+  obtain ⟨plain, judged, _⟩ := names_judged names h
+  exact ⟨plain, judged.trans (judgedName_direct direct _)⟩
 
 /-- A call an edge makes has no mark of a self-tail transfer. -/
 theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {dc : DeclaredCall σ}
@@ -462,7 +473,7 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
 /-- The original list element names a declared call even when the row
 uses temporary bindings for moved operands. -/
 theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
-    {dc : DeclaredCall σ} (direct : sp.formalOf caller e = none)
+    {dc : DeclaredCall σ}
     (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
     (resolved : (∃ entry args, Enters prm src caller false e entry args) ∨
       ∃ fn, CallsHost prm src caller e fn)
@@ -483,16 +494,15 @@ theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {
   have unmarked := same.1.symm.trans spawn
   have path : resolveCall prm src (.node "call" ck0) = resolveCall prm src (.node "call" ck) := by
     simp only [resolveCall, Tree.kids, same.2]
-  have declared := declared_of decl
   rcases source with ⟨n, g, callee, found⟩ | ⟨n, t, callee, inst⟩
   · have names : Names prm src caller false e n := ⟨ck, kids, spawn, .inl callee⟩
     have named : g.name = n := by simpa using List.find?_some found
-    rw [(names_declared direct names decl).2] at declared
+    obtain ⟨_, _, _, declared, _⟩ := names_judged names decl
     simp [declaredCall?, callOf, original, ordinary, unmarked, path, callee, found, named, declared]
   · have names : Names prm src caller false e t.name :=
       ⟨ck, kids, spawn, .inr ⟨n, t, callee, inst, rfl⟩⟩
     have target : instanceAt prm caller (.node "call" ck0) = some t := same.target.symm.trans inst
-    rw [(names_declared direct names decl).2] at declared
+    obtain ⟨_, _, _, declared, _⟩ := names_judged names decl
     simp [declaredCall?, callOf, instanceOf?, original, ordinary, unmarked, path, callee, target, declared]
 
 /-- An expression that starts a call starts one of the function or the instance

@@ -271,6 +271,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       σ.measure (σ.int bits signed) m w = none)
     (direct : ∀ caller start, sp.formal caller start = none := by intros; rfl) :
     StateReading (readSource tree) prm sp bound where
+  operationsDirect := fun e _ _ _ _ _ _ caller => DescribeProof.formalOf_empty direct caller e
+  formalRows := by
+    intro caller e name d found
+    rw [DescribeProof.formalOf_empty direct caller e] at found
+    cases found
   direct := DescribeProof.formalOf_empty direct
   table := table
   operation := operation

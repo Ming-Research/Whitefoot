@@ -236,6 +236,6 @@ theorem stage_lands (direct : ∀ caller e, sp.formalOf caller e = none)
     exact entryAt
   apply stage_call_lands caller stands edge called stage
   obtain ⟨_, rfl, _⟩ := stage_facts stage
-  exact listed_declared (direct _ _) listed origin decl
+  exact listed_declared listed origin decl
 
 end Kernel.DescribeProof.CallLanding

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OperandIntervals
+public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.Arrivals
 public import Whitefoot.RowExpressions
 public import Whitefoot.StateRows
@@ -494,6 +495,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true
   step : sp.litTy (.int 64 false 1) = some (σ.int 64 false)
   arguments : ArgumentsWritten src prm
+  operationsDirect : DescribeProof.OperationsDirect prm sp src
+  formalRows : sp.FormalRows
   direct : ∀ (caller : String) (e : Tree), sp.formalOf caller e = none
   integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
     ty = σ.int bits signed

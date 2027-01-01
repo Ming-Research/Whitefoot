@@ -159,8 +159,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨ck, kids, resolved, _⟩ := declaredOperation
-    (fun e _ _ _ _ _ _ caller => H.base.reads.direct caller e) declared runs
+  obtain ⟨ck, kids, resolved, _⟩ := declaredOperation H.base.reads.operationsDirect declared runs
   obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
   have ended := ran
   rw [row] at ended
