@@ -482,6 +482,138 @@ theorem FrameAt.retire (h : FrameAt m s f) (ready : a.canRetire m x = true)
   exact ⟨h.owner.retire origin, h.origin, number, h.live, h.dest, fun y hy =>
     ⟨present_retire.mpr ⟨(h.children y hy).1, kept y hy⟩, (h.children y hy).2⟩⟩
 
+/-- At a guard return, lookup and member keys are restricted by the
+same predicate. This is the cut before installing the returning context.
+It need not itself be reachable by a separate machine step. -/
+structure Retained (m v : Machine P) (keep : StrandId → Prop) : Prop where
+  lookup : ∀ x t, v.strand? x = some t ↔ m.strand? x = some t ∧ keep x
+  keys : ∀ x k, (x, k) ∈ v.members ↔ (x, k) ∈ m.members ∧ keep x
+  reserved : ∀ x, Reserved m x → keep x → Reserved v x
+  positive : (∀ x, 0 < (m.counts x).acts) → ∀ x, 0 < (v.counts x).acts
+  live : ∀ x, Active m x → keep x
+
+section Return
+
+variable {v : Machine P} {keep : StrandId → Prop} {t : Strand P}
+
+theorem Retained.all (strands : v.strands = m.strands) (keys : v.members = m.members)
+    (counts : ∀ o, v.counts o = m.counts o) : Retained m v (fun _ => True) := by
+  refine ⟨fun x y => by simp [Machine.strand?, strands], fun _ _ => by simp [keys],
+    ?_, fun pos x => by rw [counts]; exact pos x, fun _ _ => trivial⟩
+  intro x used _ o i pre
+  rw [counts]
+  exact used o i pre
+
+theorem Retained.retry (h : Retained m v (fun _ => True))
+    (ready : a.canRetire v s = true) : Retained m (a.retire v) (fun x => a.child x = false) := by
+  refine ⟨?_, ?_, fun x old outside => FrameStep.reserved_retire (h.reserved x old trivial) outside,
+    ?_, ?_⟩
+  · intro x y
+    rw [StepWalk.strand_retire]
+    cases hit : a.child x <;> simp [h.lookup]
+  · intro x k
+    change ((x, k) ∈ v.members.filter (fun d => !a.child d.1)) ↔ _
+    simp [h.keys]
+  · intro pos x
+    have base : 0 < a.base.acts := by
+      simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq] at ready
+      exact ready.1.1.1.1
+    rw [StepWalk.counts_retire]
+    split
+    · exact Nat.zero_lt_one
+    · split
+      · exact base
+      · exact h.positive pos x
+  · rintro x ⟨y, get, live⟩
+    have active : Active v x := ⟨y, (h.lookup x y).mpr ⟨get, trivial⟩, live⟩
+    exact (present_retire.mp ((active_retire ready).mpr active).present).2
+
+/-- A context cannot acquire a member key by returning. All surviving
+members keep their actual launch and unfinished members keep the very
+same parent suspended, even if unrelated records disappeared. -/
+theorem Turn.afterReturn (d : Turn c env last m n st)
+    (ctx : st.member = false) (cut : Retained m v keep) (upd : Update v n t [])
+    (id : t.id = st.id) (context : t.member = false)
+    (members : n.members = v.members) (counts : ∀ x, n.counts x = v.counts x)
+    (roots : Roots n.store) (here : Sound n t)
+    (others : ∀ y : Strand P, v.strand? y.id = some y → y.id ≠ t.id → Sound n y) :
+    State c env last n := by
+  have lookup : ∀ x y, n.strand? x = some y →
+      ∃ z, m.strand? x = some z ∧ keep x ∧ y.member = z.member := by
+    intro x y get
+    rcases upd.classify get with rfl | ⟨old, _⟩ | bad
+    · rw [foundId get] at id
+      rw [id]
+      exact ⟨st, d.get, cut.live _ ⟨_, d.get, d.live⟩, context.trans ctx.symm⟩
+    · obtain ⟨old, stays⟩ := (cut.lookup _ _).mp old
+      exact ⟨_, old, stays, rfl⟩
+    · cases bad
+  have key : ∀ x k, (x, k) ∈ n.members ↔ (x, k) ∈ m.members ∧ keep x := by
+    rw [members]
+    exact cut.keys
+  have oldMember : ∀ x y, m.strand? x = some y → y.member = true → x ≠ t.id := by
+    intro x y get marked eq
+    rw [eq, id, d.get] at get
+    cases Option.some.inj get
+    simp [ctx] at marked
+  refine ⟨roots, fun x => by rw [counts]; exact cut.positive d.state.positive x, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro y get
+    rcases upd.classify get with rfl | ⟨old, diff⟩ | bad
+    · exact here
+    · exact others y old diff
+    · cases bad
+  · intro x k mem o i pre
+    obtain ⟨old, kept⟩ := (key x k).mp mem
+    rw [counts]
+    exact cut.reserved x (d.state.records x k old) kept o i pre
+  · intro x k tk
+    obtain ⟨old, kept⟩ := (key x k).mp tk.1
+    obtain ⟨y, get, mem⟩ := d.state.taken x k ⟨old, tk.2⟩
+    exact ⟨y, upd.other ((cut.lookup _ _).mpr ⟨get, kept⟩) (oldMember x y get mem), mem⟩
+  · intro y get mem
+    obtain ⟨z, old, kept, same⟩ := lookup _ _ get
+    obtain ⟨k, record, tk⟩ := d.state.marked z (lookupSelf old) (same.symm.trans mem)
+    rw [foundId old] at record
+    exact ⟨k, (key _ _).mpr ⟨record, kept⟩, tk⟩
+  · rintro y get non x ⟨w, found⟩ pre
+    obtain ⟨z, old, _, same⟩ := lookup _ _ get
+    obtain ⟨p, was, _, mark⟩ := lookup _ _ found
+    rw [← foundId old] at pre
+    obtain ⟨q, hq, ok⟩ := d.state.contexts z (lookupSelf old) (same.symm.trans non) x ⟨p, was⟩ pre
+    cases Option.some.inj (hq.symm.trans was)
+    exact ⟨w, found, mark.trans ok⟩
+  · intro y get live k tk
+    obtain ⟨old, kept⟩ := (key _ _).mp tk.1
+    obtain ⟨z, was, mem⟩ := d.state.taken _ _ ⟨old, tk.2⟩
+    have current := upd.other ((cut.lookup _ _).mpr ⟨was, kept⟩) (oldMember _ _ was mem)
+    obtain rfl := Option.some.inj (current.symm.trans get)
+    obtain ⟨b, occ, starts, path, p, js, wait⟩ := d.state.launch _ was live _ ⟨old, tk.2⟩
+    have stays := cut.live _ (show Active m p.id from ⟨p, wait.atParent, wait.active⟩)
+    have diff : p.id ≠ t.id := by
+      rw [id]
+      intro eq
+      have parent := wait.atParent
+      rw [eq, d.get] at parent
+      cases Option.some.inj parent
+      exact d.clear _ _ _ wait.mode wait.pending _ wait.listed ⟨_, was, live⟩
+    have held := upd.other ((cut.lookup _ _).mpr ⟨wait.atParent, stays⟩) diff
+    rw [foundId wait.lookup] at held
+    exact ⟨b, occ, starts, append path (d.follow (.refl _)), p, js, wait.ofLookup held mem (.refl _)⟩
+
+theorem Turn.installReturn (d : Turn c env last m n st)
+    (ctx : st.member = false) (cut : Retained m v keep) (roots : Roots v.store)
+    (eq : n = commit (v.setStrand t) eff) (id : t.id = st.id) (context : t.member = false)
+    (sound : ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
+    State c env last n := by
+  have upd : Update v n t [] := by
+    refine ⟨by rw [eq]; simp [commit, Machine.setStrand], ?_, by simp⟩
+    rw [id]
+    exact ⟨_, (cut.lookup _ _).mpr ⟨d.get, cut.live _ ⟨_, d.get, d.live⟩⟩⟩
+  exact d.afterReturn ctx cut upd id context (by subst n; rfl) (fun _ => by subst n; rfl)
+    (by rw [eq]; exact roots) (sound t upd.here) (fun y get diff => sound y (upd.other get diff))
+
+end Return
+
 end Retirement
 
 /-- The return that decides an attempt. This records the exact destination
@@ -499,6 +631,47 @@ structure GuardReturn (env : Env) (n u : Machine P) (st : Strand P) (f : Frame P
   decision : ∃ answer reads, evalTest st.holding (a.header.test []) w.store [] = .ok (answer, reads) ∧
     Yields n (settleGuard env.inputs.sharedOrder eff (guardCut w st.id a reads)
       { resumeWith st fs with windows := ws } a answer)
+
+/-- Reduce the lineage invariant at an actual deciding return to the
+strand-local obligations. No trace or access independence is needed
+to account for keys, counts, or waiting parents. -/
+theorem Executing.guardState {results : List Owned} {ws : List (ActId × List WindowExtent)}
+    {w : Machine P} {a : GuardAttempt P}
+    (r : Executing c env last m n u st f fs (.ret results))
+    (returned : GuardReturn env n u st f fs results eff ws w a)
+    (q : Quiet Any st.origin [] (popped u st.id f.act) w)
+    (sound : ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
+    State c env last n := by
+  have first : Quiet Any st.origin [] m (u.emit st.id (activationEnd u f.act)) :=
+    r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
+  have roots := (q.store ((first.store r.turn.state.roots).1.drop f.act)).1
+  obtain ⟨answer, reads, _, run⟩ := returned.decision
+  let v := guardCut w st.id a reads
+  have valid : Roots v.store := (guardCut_roots st.id a reads roots).1
+  have all : Retained m v (fun _ => True) := by
+    apply Retained.all
+    · rw [show v.strands = w.strands by unfold v guardCut; rw [Machine.emit_strands]]
+      exact q.strands.trans first.strands
+    · suffices v.members = w.members from this.trans (q.members.trans first.members)
+      unfold v guardCut Machine.emit
+      split <;> rfl
+    · intro x
+      suffices v.counts x = w.counts x from this.trans ((q.count x).trans (first.count x))
+      unfold v guardCut Machine.emit
+      split <;> rfl
+  simp only [settleGuard] at run
+  split at run
+  · have success : Retained m (v.emit st.id (a.header.effects a.target)) (fun _ => True) := by
+      unfold Machine.emit
+      split <;> exact all
+    simp only [Yields] at run
+    exact r.turn.installReturn returned.context success (by rw [Machine.emit_store]; exact valid)
+      run rfl returned.context sound
+  · split at run
+    · rename_i ready
+      simp only [Yields] at run
+      exact r.turn.installReturn returned.context (all.retry ready) valid run rfl returned.context sound
+    · cases run
 
 theorem resume_cases {order : List StrandId} {ds : List Place} {w : Machine P}
     (run : Yields n (resumeCaller order eff w st ds)) :
