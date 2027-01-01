@@ -142,10 +142,11 @@ private theorem role_read (settle : RowsSettle (R.started src start received) (R
     rw [initial] at eq
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at eq
     subst y
-    simp only [roles, rolesBy, List.map_cons, List.map_nil, List.mem_singleton, roleBy, Prod.mk.injEq] at ha
-    exact ⟨m, [], _, List.suffix_refl _,
+    change (a, none) ∈ [roleBy SourcePt.memberOf (R.entryFrame src start)] at ha
+    obtain ⟨act, plain⟩ := Prod.mk.inj (List.mem_singleton.mp ha).symm
+    exact ⟨m, [], R.entryFrame src start, List.suffix_refl _,
       ready_of_mem (strandIds_nodup (newest_reached ex)) hy live rfl rfl rfl rfl,
-      (readAct_of_none ha.2).trans ha.1⟩
+      (readAct_of_none (f := R.entryFrame src start) plain).trans act⟩
   | cons u ys ih =>
     obtain ⟨⟨from_, step⟩, prev⟩ := execution_tail ex
     rcases role_step (newest_reached prev) settle ok (noTail u ys (List.suffix_refl _))
