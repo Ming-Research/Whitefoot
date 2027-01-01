@@ -1433,9 +1433,106 @@ theorem Rel.row {stamp : WindowStamp} (h : Rel s a a) {r : StrandReach} {code : 
     (List.mem_append_left _ (List.mem_map.mpr ⟨_, hv, rfl⟩) : EvKind.access (stamp.access x) ∈ stamp.kinds evs)
   exact ⟨e, he, objects_access_word hk hw⟩
 
+/-- Removing the result in the caller is charged to its own consumption.
+The read events precede that consumption and the scope end follows it. -/
+theorem Rel.clearResult (h : Rel s a m) (g : GuardAttempt P) (reads : List Access) :
+    Rel s a (({ m with store := m.store.setRoot g.result none } : Machine P).emit s
+      (g.resultEvents reads)) := by
+  have put : m.store.put ⟨g.result, []⟩ none = some (m.store.setRoot g.result none) := rfl
+  refine h.stores _ _ _ (put_acts put) (put_bound put h.now.bound (.inl rfl)) ?_
+  exact Edits.of_put put ⟨_, List.mem_append_right _ List.mem_cons_self, rfl, rfl, fun _ => rfl⟩
+
+/-- Ordinary steps and publication obey the frame relation. For a retry
+keep the full relation up to the cut where only the reservation remains
+to be retired. The attempt is the one installed on the stepping strand. -/
+inductive After (s : StrandId) (a : Machine P) : Machine P → Prop where
+  | ordinary {n} : Rel s a n → After s a n
+  | retry {m : Machine P} {x st : Strand P} {g : GuardAttempt P} :
+      Rel s a m → a.strand? s = some x → x.attempt = some g →
+      st.id = s → st.frames = g.frames → st.attempt = none →
+      st.mode = .atomic g.target g.header [] g.entry → st.holding = [] →
+      After s a ((g.retire m).setStrand st)
+
+theorem After.committed (h : After s a m) (es : List Effect) : After s a (commit m es) := by
+  cases h with
+  | ordinary rel => exact .ordinary (rel.congr rfl rfl rfl rfl rfl rfl rfl rfl)
+  | @retry u x st g rel hs attempt hid frames clear mode free =>
+    have kept : Rel s a (commit u es) := rel.congr rfl rfl rfl rfl rfl rfl rfl rfl
+    exact .retry kept hs attempt hid frames clear mode free
+
+/-- Retirement removes no edit from the history and makes no further
+change to storage. This applies to the failed attempt's own accesses. -/
+theorem After.store (h : After s a m) (q : Place) (changed : m.store.get? q ≠ a.store.get? q) :
+    InFootprint a m q := by
+  cases h with
+  | ordinary rel => exact rel.store q changed
+  | retry rel _ _ _ _ _ _ _ => exact rel.store q changed
+
+theorem After.edits (h : After s a m) (r : Root)
+    (live : ∀ act name, r = .binding act name → act ∈ a.store.acts ∧ act ∈ m.store.acts) :
+    Edits (WrittenAt (stepEvents a m)) r a.store m.store := by
+  cases h with
+  | ordinary rel => exact rel.edits r live
+  | retry rel _ _ _ _ _ _ _ => exact rel.edits r live
+
+theorem After.trace (h : After s a m) : a.trace.toList <+: m.trace.toList := by
+  cases h with
+  | ordinary rel => exact rel.trace
+  | retry rel _ _ _ _ _ _ _ => exact rel.trace
+
+theorem After.objects (h : After s a m) (o : ObjId) (changed : m.obj? o ≠ a.obj? o) :
+    ∃ e ∈ stepEvents a m, o ∈ e.objects := by
+  cases h with
+  | ordinary rel => exact rel.objects o changed
+  | retry rel _ _ _ _ _ _ _ => exact rel.objects o changed
+
+/-- Recover the full ordinary relation whenever the source has no
+reservation. In particular, this covers every step of a call-free guard. -/
+theorem After.ordinary_of_absent (h : After s a m)
+    (absent : ∀ x, a.strand? s = some x → x.attempt = none) : Rel s a m := by
+  cases h with
+  | ordinary rel => exact rel
+  | retry _ found someGuard _ _ _ _ _ =>
+    rw [absent _ found] at someGuard
+    contradiction
+
+/-- A change to another strand without a start pinpoints its retirement
+and identifies the reservation whose private number it used. -/
+theorem After.other (h : After s a m) (t : StrandId) (ne : t ≠ s)
+    (changed : m.strand? t ≠ a.strand? t) :
+    (a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t) ∨
+    (m.strand? t = none ∧ ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧ g.child t = true) := by
+  cases h with
+  | ordinary rel => exact .inl (rel.strands t ne changed)
+  | @retry u x st g rel found attempt hid _ _ _ _ =>
+    have other : t ≠ st.id := by rwa [hid]
+    have lookup := (strand?_setStrand_other (g.retire u) other).trans (StepWalk.strand_retire g u t)
+    cases child : g.child t with
+    | true => exact .inr ⟨by simpa [child] using lookup, x, g, found, attempt, child⟩
+    | false =>
+      rw [lookup, child, if_neg (by decide : ¬ false = true)] at changed
+      exact .inl (rel.strands t ne changed)
+
+theorem Rel.guardReturn (h : Rel s a m) {g : GuardAttempt P} {f : Frame P}
+    {order : List StrandId} {eff es : List Effect} (hs : a.strand? s = some x)
+    (hid : st.id = s) (attempt : x.attempt = some g) (stack : x.frames = f :: st.frames)
+    (ok : finishGuard order eff m st g = .next n es) : After s a n := by
+  subst s
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads test
+    have cleared := h.clearResult g reads
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      exact .ordinary ((cleared.emit _ _).set hs rfl (.tail stack))
+    · cases ok
+      exact .retry cleared hs attempt rfl rfl rfl rfl rfl
+
 /-! ## The walk -/
 
-theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
+theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) (After s) where
   pending := by
     intro a n x st p es h hs ok hid _ hfr _ _ _
     cases p with
@@ -1446,7 +1543,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact (h.release hr).set hs hid (.of_eq hfr)
+        exact .ordinary ((h.release hr).set hs hid (.of_eq hfr))
     | endOfLife o r =>
       cases hr : endOfLife a st.id o r with
       | error _ => simp [pendingStep, hr] at ok
@@ -1454,15 +1551,15 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact (h.life hr).set hs hid (.of_eq hfr)
+        exact .ordinary ((h.life hr).set hs hid (.of_eq hfr))
     | drop act =>
       simp only [pendingStep] at ok
       split at ok
       · cases ok
       · cases ok
-        exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
+        exact .ordinary (((h.emit _ _).drop act).set hs hid (.of_eq hfr))
   row := fun h ok _ => h.row ok
-  set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
+  set := fun h hs hid _ fr _ _ _ _ => .ordinary (h.set hs hid fr)
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   drop := fun h _ _ => h.drop _
@@ -1475,12 +1572,15 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   create := fun h ho ok _ _ _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
   share := fun h ok _ _ => h.share ok
-  close := fun h ok hs hid _ fr _ _ _ _ _ _ => (h.close ok).set hs hid fr
+  close := fun h ok hs hid _ fr _ _ _ _ _ _ => .ordinary ((h.close ok).set hs hid fr)
   begin := fun h ok _ => h.begin ok
-  complete := fun h ok hs hid _ fr _ _ _ _ => (Rel.complete h ok).set hs hid fr
+  complete := fun h ok hs hid _ fr _ _ _ _ => .ordinary ((Rel.complete h ok).set hs hid fr)
   reduce := fun h ok _ => Rel.reduceAll h ok
   results := fun h ok _ => Rel.results h ok
-  commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
+  guardReturn := fun h hs hid attempt _ stack _ _ _ _ _ _ _ ok =>
+    h.guardReturn hs hid attempt stack ok
+  commit := fun h => h.committed _
+  finish := fun h => .ordinary h
   note := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where
@@ -1562,7 +1662,7 @@ theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
 /-- A step of any source from a machine that keeps the invariant changes only
 what the relation allows. -/
 theorem stepAt_rel {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
-    (h : Inv m) (step : stepAt c env m src = some m') : Rel src.concerns m m' :=
+    (h : Inv m) (step : stepAt c env m src = some m') : After src.concerns m m' :=
   (frameWalk c env src.concerns).source (frameHost src.concerns) (Rel.refl h) step
 
 theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
@@ -1604,10 +1704,10 @@ theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : Li
 
 /-- A step of a run changes only what the relation allows. -/
 theorem SeqRun.Steps.rel {src : StepSource} (inv : FrameStep.Inv m) (step : R.Steps m src m') :
-    FrameStep.Rel src.concerns m m' :=
+    FrameStep.After src.concerns m m' :=
   StepWalk.goes (FrameStep.frameWalk R.code R.env src.concerns) (FrameStep.frameHost src.concerns)
     (FrameStep.Rel.refl inv) rfl rfl step (fun _ act k => k.drop act)
-    fun _ _ _ _ _ turn => turn.rel inv
+    fun _ _ _ _ _ turn => .ordinary (turn.rel inv)
 
 theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m :=
   h.invariant FrameStep.Inv (FrameStep.inv_start R.code) fun _ _ _ here inv goes => ((here.steps goes).rel inv).now

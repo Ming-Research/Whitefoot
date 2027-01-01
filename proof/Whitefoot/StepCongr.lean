@@ -871,16 +871,16 @@ theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
   split
   · exact .stop _
   · rename_i answer reads eq
-    have plain : Plain (reads.map EvKind.access ++ [.scopeEnd [g.result]]) := by
-      refine .append ?_ (.cons rfl .nil)
+    have plain : Plain (g.resultEvents reads) := by
+      unfold GuardAttempt.resultEvents
+      refine .append ?_ (.cons rfl (.cons rfl .nil))
       intro e mem
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
       show x.deferred.isEmpty = true
       rw [evalTest_plain eq (fun _ hm => by cases hm) x hx]
       rfl
-    have emitted := c.emit h _ plain
-    have cleared := c.withStore emitted (c.stores.setRoot (c.store emitted) g.result none)
-    exact c.settle cleared order es st rfl k ws hk hw g answer
+    have cleared := c.withStore h (c.stores.setRoot (c.store h) g.result none)
+    exact c.settle (c.emit cleared _ plain) order es st rfl k ws hk hw g answer
 
 theorem Congr.resume (h : R a b) (order : List StrandId) (es : List Effect)
     {x y : Strand P} (hs : Steps ok wk x y) (hid : y.id = s) (dests : List Place) :

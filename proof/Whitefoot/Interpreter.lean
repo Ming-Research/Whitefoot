@@ -675,15 +675,20 @@ def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
       waitTurn := if answer then some m.shared else none }
     .next ((a.retire m).setStrand retry) eff
 
+/-- The result is a temporary in the surviving caller. Clearing it is
+a consumption of that binding, even when the guard fails. -/
+def GuardAttempt.resultEvents (a : GuardAttempt P) (reads : List Access) : List EvKind :=
+  reads.map EvKind.access ++
+    [.access { kind := .consume, place := ⟨a.result, []⟩ }, .scopeEnd [a.result]]
+
 /-- The caller has received the guard result. A true answer out of turn
 must release the reservation so the ordered winner can take effect. -/
 def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st : Strand P) (a : GuardAttempt P) : StrandStep P :=
   match evalTest st.holding (a.header.test []) m.store [] with
   | .error e => .stop (.stuck e)
   | .ok (answer, reads) =>
-    let m := m.emit st.id (reads.map EvKind.access ++ [.scopeEnd [a.result]])
-    let m := { m with store := m.store.setRoot a.result none }
-    settleGuard order eff m st a answer
+    let cleared := { m with store := m.store.setRoot a.result none }
+    settleGuard order eff (cleared.emit st.id (a.resultEvents reads)) st a answer
 
 /-- A return to the guard's result binding decides the attempt. Every other
 return, including one nested inside the guard, resumes its caller. -/

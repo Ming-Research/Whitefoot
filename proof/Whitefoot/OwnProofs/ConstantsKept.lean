@@ -635,15 +635,16 @@ theorem Kept.guardReturn {a m n : Machine P} {g : GuardAttempt P} {st : Strand P
   split at ok
   · cases ok
   · rename_i answer reads test
-    have safe : ∀ k ∈ reads.map EvKind.access ++ [.scopeEnd [g.result]], k.spares := by
+    have safe : ∀ k ∈ g.resultEvents reads, k.spares := by
+      unfold GuardAttempt.resultEvents
       intro k hk
       rcases List.mem_append.mp hk with mem | mem
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
         exact StepWalk.evalTest_all (Q := fun v => (EvKind.access v).spares)
           spares_read test (by simp) x hx
-      · exact spares_one (spares_of_still rfl) k mem
-    have emitted := h.keeps (Keeps.emit m st.id _ safe)
-    have cleared := emitted.keeps (Keeps.store (Store.setRoot_consts (r := g.result) none rfl))
+      · exact spares_cons (spares_access rfl) (spares_one (spares_of_still rfl)) k mem
+    have removed := h.keeps (Keeps.store (Store.setRoot_consts (r := g.result) none rfl))
+    have cleared := removed.keeps (Keeps.emit _ st.id _ safe)
     simp only [settleGuard] at ok
     split at ok
     · cases ok
