@@ -314,9 +314,8 @@ largest sum was 6,448 MiB.
 
 ## One module stopped in divided builds (2026-12-31)
 
-In runs 53089194872 and 53091766607 (`1ff13c92e3`) the full check ended with exit code 137 for
-`Fixtures.SecondCaseJoint`. In the second run four parts report that code, and only one of them also reports reaching
-its limit, of 13,934 MiB. `.github/proof-share.pl` gives a machine the exit status of the machine that built the
+In run 53091766607 (`1ff13c92e3`) four parts of the full check ended with exit code 137 for
+`Fixtures.SecondCaseJoint`, and only one of them also reports reaching its limit, of 13,934 MiB. `.github/proof-share.pl` gives a machine the exit status of the machine that built the
 module, so the other three repeat that one stop.
 
 Run 53095030502 compiled the module alone on a hosted runner, over the build of each commit, and read the process's
