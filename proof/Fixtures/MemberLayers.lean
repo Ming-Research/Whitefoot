@@ -133,3 +133,31 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact result
 
 end Probe.MemberLayers
+
+namespace Probe.MemberLayers
+open Kernel
+
+variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember}
+  {st : SiteState src} {acts : List (Act (siteStateSetting src))} {inv : LocalInvariant}
+  {steps : List ProofUse}
+
+/-- Even if another invariant uses a product, this transfer uses no product
+history. In particular this covers an explicitly empty list of steps. -/
+example (site : String) (cert : inv.certificate = some steps)
+    (plain : steps.any (fun | .scaled .. => true | _ => false) = false) :
+    State.localInvariant (siteDerivationFor src (soloCode prm src f ms)) (siteActs st acts) inv site =
+      State.localInvariant (siteDerives src) (siteActs st acts) inv site :=
+  MemberEntry.unscaledTransfer _ _ _ _ cert plain
+
+/-- The history comes from after this edge's site acts, including any
+new operation facts. A successful check of the selections alone cannot suffice. -/
+example (cert : inv.certificate = some steps)
+    (scaled : steps.any (fun | .scaled .. => true | _ => false) = true)
+    (accepted : (owedAtInvariant inv).all
+      (siteDerivationFor src (soloCode prm src f ms) (siteActs st acts)) = true) :
+    ∃ made, (productHistory (siteActs st acts), made) ∈ (siteProducts src (soloCode prm src f ms)).get ∧
+      derivesWith src made (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps)) = true := by
+  obtain ⟨⟨made, mem⟩, all⟩ := MemberEntry.scaledTransfer cert scaled accepted
+  exact ⟨made, mem, all made mem⟩
+
+end Probe.MemberLayers
