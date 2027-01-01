@@ -323,9 +323,9 @@ theorem dropTrace_step [Code C P] [DecidableEq P] {c : C} {env : Env} {m n x : M
     (hf : x.forget = n.forget) (hend : x.ended = none) (vis : stepVisible m.dropTrace x s = true) :
     x.dropTrace = n.dropTrace := by
   have invK : Inv m.dropTrace := inv.congr rfl rfl rfl rfl
-  have kn : OwnStep.Finished s m n := (keptWalk c env s).step ⟨Rel.refl inv, nd, fun y hy => ⟨y, hy, .inl rfl⟩⟩ hn
+  have kn : OwnStep.Finished s m n := (keptWalk c env s).step (.initial _ inv (nd)) hn
   have kx : OwnStep.Finished s m.dropTrace x :=
-    (keptWalk c env s).step ⟨Rel.refl invK, nd, fun y hy => ⟨y, hy, .inl rfl⟩⟩ hx
+    (keptWalk c env s).step (.initial _ invK (nd)) hx
   have fn : FreshSteps m n := (freshWalk c env s).step (FreshSteps.refl m) hn
   have fx : FreshSteps m.dropTrace x := (freshWalk c env s).step (FreshSteps.refl _) hx
   have hun : ∀ t, (x.strand? t).map Strand.unstep = (n.strand? t).map Strand.unstep := fun t => by

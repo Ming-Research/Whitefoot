@@ -1186,7 +1186,6 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
     (same : st.resultRelease = x.resultRelease) (hh : st.holding = x.holding)
     (attempt : st.attempt = x.attempt) : Q a n := by
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
-  have adv : Advances x st := .of_frames hsteps hfr (.kept attempt)
   have take : ∀ {st' : Strand P}, st'.holding = st.holding → Takes a s x st' :=
     fun e' q hq => .inl (by rw [← hh, ← e']; exact hq)
   simp only [atomicStep] at ok
@@ -1194,7 +1193,8 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
   · split at ok
     · cases ok
       exact w.set (w.emit h (by simp [EvKind.touchesObject]) (by simp [EvKind.writes, Access.writes])) hs hid
-        owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv (.again old rfl hfr hp same) (take rfl)
+        owesNone (.of_eq hfr) (admitted_of_nil (by exact hp))
+        (.of_frames hsteps hfr (.kept attempt)) (.again old rfl hfr hp same) (take rfl)
     · cases ok
   · split at ok
     · cases ok
@@ -1260,7 +1260,8 @@ theorem atomicSteps (w : ControlWalk c env s R Q) (h : R a a) (hs : a.strand? s 
               ⟨q, hq, List.any_eq_true.mpr ⟨y, hy, by simp [hid, ne, held]⟩⟩)
         · split at ok
           · cases ok
-            exact w.set h hs hid owesNone (.of_eq hfr) (admitted_of_nil (by exact hp)) adv
+            exact w.set h hs hid owesNone (.of_eq hfr) (admitted_of_nil (by exact hp))
+              (.of_frames hsteps hfr (.kept attempt))
               (.again old rfl hfr hp same) (take rfl)
           · cases ok
 

@@ -123,13 +123,20 @@ theorem inOrderMembers_strands (o : StrandId) (site : Nat) :
 
 /-- The first member an overlap site starts is one more strand, whose id is
 its origin's next child. -/
+theorem startNext_empty (m : Machine P) (y o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (entry : P) (args : List (String × Held)) :
+    ∃ z : Strand P, (startNext m y o site cells r k entry args).strands = m.strands ++ [z] ∧
+      z.id = o ++ [(m.counts o).started] ∧ z.attempt = none := by
+  unfold startNext
+  rw [Machine.emit_strands]
+  exact ⟨_, rfl, rfl, rfl⟩
+
 theorem startNext_strands (m : Machine P) (y o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (entry : P) (args : List (String × Held)) :
     ∃ z : Strand P, (startNext m y o site cells r k entry args).strands = m.strands ++ [z] ∧
       z.id = o ++ [(m.counts o).started] := by
-  unfold startNext
-  rw [Machine.emit_strands]
-  exact ⟨_, rfl, rfl⟩
+  obtain ⟨z, e, hz, _⟩ := startNext_empty m y o site cells r k entry args
+  exact ⟨z, e, hz⟩
 
 /-- Setting a strand's record keeps the strands' ids. -/
 theorem replaced_ids (st : Strand P) : ∀ (l : List (Strand P)),
@@ -172,6 +179,15 @@ theorem find?_of_nodup : ∀ {l : List (Strand P)} {y : Strand P}, (l.map (·.id
 
 /-! ## The relation the walk carries -/
 
+/-- A live attempt has a predecessor on this very step. No newly
+launched strand can inherit a reservation by reusing an old id. -/
+def AttemptsFrom (a m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, ∀ g, y.attempt = some g →
+    ∃ x ∈ a.strands, y.id = x.id ∧ AttemptFrom x y
+
+theorem AttemptsFrom.refl (a : Machine P) : AttemptsFrom a a :=
+  fun y hy _ _ => ⟨y, hy, rfl, .kept rfl⟩
+
 /-- What a step of strand `s` from `a` keeps in the machine `m` it has built
 so far: the frame relation, distinct strand ids, and a record of `s` that is
 the one at `a` or advances it. -/
@@ -179,6 +195,7 @@ structure Kept (s : StrandId) (a m : Machine P) : Prop where
   rel : FrameStep.Rel s a m
   ids : (m.strands.map (·.id)).Nodup
   own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances x y)
+  attempts : AttemptsFrom a m
 
 /-- After the last operation the frame relation also accounts for
 retirement. The stepping strand still exists and advances as usual. -/
@@ -186,12 +203,17 @@ structure Finished (s : StrandId) (a m : Machine P) : Prop where
   rel : FrameStep.After s a m
   ids : (m.strands.map (·.id)).Nodup
   own : ∀ x, a.strand? s = some x → ∃ y, m.strand? s = some y ∧ (y = x ∨ Advances x y)
+  attempts : AttemptsFrom a m
 
 variable {s : StrandId} {a m n : Machine P} {x st : Strand P}
+
+theorem Kept.initial (s : StrandId) (inv : Inv a) (ids : (a.strands.map (·.id)).Nodup) : Kept s a a :=
+  ⟨Rel.refl inv, ids, (fun x hx => ⟨x, hx, .inl rfl⟩), .refl a⟩
 
 theorem Kept.keep (h : Kept s a m) (r : FrameStep.Rel s a n) (e : n.strands = m.strands) : Kept s a n where
   rel := r
   ids := by rw [e]; exact h.ids
+  attempts := fun y hy => h.attempts y (e ▸ hy)
   own := fun x hx => by
     obtain ⟨y, hy, hxy⟩ := h.own x hx
     refine ⟨y, ?_, hxy⟩
@@ -200,7 +222,15 @@ theorem Kept.keep (h : Kept s a m) (r : FrameStep.Rel s a n) (e : n.strands = m.
     exact hy
 
 theorem Kept.append (h : Kept s a m) (r : FrameStep.Rel s a n) {z : Strand P} (e : n.strands = m.strands ++ [z])
-    (fresh : ∀ y ∈ m.strands, y.id ≠ z.id) : Kept s a n where
+    (fresh : ∀ y ∈ m.strands, y.id ≠ z.id) (clear : z.attempt = none) : Kept s a n where
+  attempts := by
+    intro y hy g hg
+    rw [e] at hy
+    rcases List.mem_append.mp hy with old | new
+    · exact h.attempts y old g hg
+    · obtain rfl := List.mem_singleton.mp new
+      rw [clear] at hg
+      cases hg
   rel := r
   ids := by
     rw [e, List.map_append]
@@ -219,10 +249,16 @@ theorem Kept.append (h : Kept s a m) (r : FrameStep.Rel s a n) {z : Strand P} (e
 
 theorem Finished.install (r : FrameStep.After s a (m.setStrand st))
     (ids : (m.strands.map (·.id)).Nodup) (hx : a.strand? s = some x)
-    (hid : st.id = s) (adv : Advances x st) (present : ∃ y, m.strand? s = some y) :
+    (hid : st.id = s) (adv : Advances x st) (present : ∃ y, m.strand? s = some y)
+    (prior : AttemptsFrom a m) :
     Finished s a (m.setStrand st) where
   rel := r
   ids := by rw [setStrand_ids]; exact ids
+  attempts := by
+    intro y hy g hg
+    rcases setStrand_mem hy with rfl | old
+    · exact ⟨x, List.mem_of_find?_eq_some hx, hid.trans (StepWalk.found_id hx).symm, adv.attempt⟩
+    · exact prior y old g hg
   own := fun x' hx' => by
     have e : x = x' := Option.some.inj (hx.symm.trans hx')
     obtain ⟨y, hy⟩ := present
@@ -230,7 +266,7 @@ theorem Finished.install (r : FrameStep.After s a (m.setStrand st))
 
 theorem Kept.set (h : Kept s a m) (r : FrameStep.After s a (m.setStrand st)) (hx : a.strand? s = some x)
     (hid : st.id = s) (adv : Advances x st) : Finished s a (m.setStrand st) :=
-  Finished.install r h.ids hx hid adv (by obtain ⟨y, hy, _⟩ := h.own x hx; exact ⟨y, hy⟩)
+  Finished.install r h.ids hx hid adv (by obtain ⟨y, hy, _⟩ := h.own x hx; exact ⟨y, hy⟩) h.attempts
 
 theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
     {order : List StrandId} {eff es : List Effect} (hs : a.strand? s = some x)
@@ -250,17 +286,21 @@ theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
     simp only [settleGuard] at ok
     split at ok
     · cases ok
-      refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩
+      refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩ ?_
       · change ((u.emit st.id (g.header.effects g.target)).strands.map (·.id)).Nodup
         rw [Machine.emit_strands, same]
         exact h.ids
       · unfold Machine.strand?
         rw [Machine.emit_strands]
         exact lookup
+      · intro t ht
+        change t ∈ (u.emit st.id (g.header.effects g.target)).strands at ht
+        rw [Machine.emit_strands, same] at ht
+        exact h.attempts t ht
     · by_cases ready : g.canRetire u st.id = true
       · rw [ite_eq_left ready] at ok
         cases ok
-        refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩
+        refine Finished.install rel ?_ hs hid (.of_cons steps stack (.clear rfl)) ⟨y, ?_⟩ ?_
         · have nd : (u.strands.map (·.id)).Nodup := by rw [same]; exact h.ids
           exact List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) nd
         · have outside : g.child s = false := by
@@ -268,6 +308,10 @@ theorem Kept.guardReturn (h : Kept s a m) {g : GuardAttempt P} {f : Frame P}
             exact ready.1.1.1.2
           change (g.retire u).strand? s = some y
           rw [StepWalk.strand_retire, outside, ite_eq_right (by decide : ¬ false = true), lookup]
+        · intro t ht
+          change t ∈ (g.retire u).strands at ht
+          have old : t ∈ u.strands := (List.mem_filter.mp ht).1
+          exact h.attempts t (same ▸ old)
       · rw [ite_eq_right ready] at ok
         cases ok
 
@@ -279,9 +323,9 @@ theorem Kept.launch {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand
   | (entry, args) :: rest, m, k, h => by
     rw [startMembers_cons]
     refine Kept.launch ho hx y site cells r rest _ (k + 1) ?_
-    obtain ⟨z, e, hz⟩ := startNext_strands m y o site cells r k entry args
+    obtain ⟨z, e, hz, clear⟩ := startNext_empty m y o site cells r k entry args
     exact h.append (h.rel.memberNext ho hx y site cells r k entry args) e
-      (by rw [hz]; exact fresh_child h.rel.now o)
+      (by rw [hz]; exact fresh_child h.rel.now o) clear
 
 /-! ## The walk -/
 
@@ -331,7 +375,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
               frames := [{ point := entry, act := (o ++ [(m.counts o).started], 0),
                            origin := o ++ [(m.counts o).started] }],
               resultTo := dest, resultRelease := walk })
-      ((frameWalk c env s).start h.rel ho hx source) ?_ (fresh_child h.rel.now o)
+      ((frameWalk c env s).start h.rel ho hx source) ?_ (fresh_child h.rel.now o) rfl
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
@@ -350,17 +394,17 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   results := fun h ok own => h.keep ((frameWalk c env s).results h.rel ok own) (joinResults_strands _ ok)
   guardReturn := fun h hs hid attempt _ stack _ steps _ _ _ _ origins _ ok =>
     h.guardReturn hs hid attempt stack steps origins ok
-  commit := fun h => ⟨h.rel.committed _, h.ids, h.own⟩
-  finish := fun h => ⟨.ordinary h.rel, h.ids, h.own⟩
+  commit := fun h => ⟨h.rel.committed _, h.ids, h.own, h.attempts⟩
+  finish := fun h => ⟨.ordinary h.rel, h.ids, h.own, h.attempts⟩
   note := fun h => h.keep ((frameWalk c env s).note h.rel) rfl
 
 /-! ## The host's steps -/
 
 /-- A step of the host, a production or a termination, keeps the strands'
 ids: a production sets the record of the strand whose call it concerns. -/
-theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+theorem host_records {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
     (hsrc : ∀ t, src ≠ .strand t) (step : stepAt c env m src = some m') :
-    m'.strands.map (·.id) = m.strands.map (·.id) := by
+    m'.strands.map (·.id) = m.strands.map (·.id) ∧ AttemptsFrom m m' := by
   cases src with
   | strand t => exact absurd rfl (hsrc t)
   | host t =>
@@ -368,6 +412,7 @@ theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
     split at step <;> try contradiction
     unfold produceStep at step
     split at step <;> try contradiction
+    rename_i st found
     split at step <;> try contradiction
     split at step <;> try contradiction
     dsimp only at step
@@ -381,10 +426,17 @@ theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
       change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
       cases made
       cases step
-      show ((u.markHost m.trace.size).setStrand _).strands.map (·.id) = _
-      rw [setStrand_ids]
-      show u.strands.map (·.id) = _
-      rw [writePairs_strands hpairs, Machine.emit_strands]
+      have same : u.strands = m.strands := by rw [writePairs_strands hpairs, Machine.emit_strands]
+      constructor
+      · show ((u.markHost m.trace.size).setStrand _).strands.map (·.id) = _
+        rw [setStrand_ids]
+        exact congrArg (List.map Strand.id) same
+      · intro y hy g hg
+        simp only [commit] at hy
+        rcases setStrand_mem hy with rfl | old
+        · exact ⟨st, List.mem_of_find?_eq_some found, rfl, .kept rfl⟩
+        · change y ∈ u.strands at old
+          exact ⟨y, same ▸ old, rfl, .kept rfl⟩
   | terminate =>
     simp only [stepAt] at step
     split at step <;> try contradiction
@@ -392,7 +444,12 @@ theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
     split at step <;> try contradiction
     split at step <;> try contradiction
     cases step
-    rfl
+    exact ⟨rfl, .refl m⟩
+
+theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (hsrc : ∀ t, src ≠ .strand t) (step : stepAt c env m src = some m') :
+    m'.strands.map (·.id) = m.strands.map (·.id) :=
+  (host_records hsrc step).1
 
 end OwnStep
 
@@ -407,7 +464,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
       cases src with
       | strand s =>
         simp only [stepAt] at step
-        have k := (keptWalk c env s).step ⟨FrameStep.Rel.refl h.1, h.2, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+        have k := (keptWalk c env s).step (.initial _ h.1 (h.2)) step
         exact ⟨k.rel.now, k.ids⟩
       | host s =>
         exact ⟨(stepAt_rel h.1 step).now, by rw [host_ids (fun _ e => by cases e) step]; exact h.2⟩
@@ -423,7 +480,7 @@ theorem ownStep {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {
     {x y : Strand P} (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
     (hx : m.strand? s = some x) (hy : m'.strand? s = some y) : y = x ∨ Advances x y := by
   have k := (keptWalk c env s).step
-    ⟨FrameStep.Rel.refl (inv_reaches reach (inv_start c)), strandIds_nodup reach, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
+    (.initial _ (inv_reaches reach (inv_start c)) (strandIds_nodup reach)) step
   obtain ⟨y', hy', h⟩ := k.own x hx
   obtain rfl : y = y' := Option.some.inj (hy.symm.trans hy')
   exact h
@@ -624,7 +681,7 @@ open FrameStep OwnStep in
 the strand it is of as it was or advances it. -/
 theorem SeqRun.Steps.kept {s : StrandId} {m' : Machine P} (inv : Inv m) (ids : (m.strands.map (·.id)).Nodup)
     (step : R.Steps m (.strand s) m') : Finished s m m' := by
-  have base : Kept s m m := ⟨Rel.refl inv, ids, fun x hx => ⟨x, hx, .inl rfl⟩⟩
+  have base : Kept s m m := (.initial _ inv (ids))
   cases step with
   | honest step => exact (keptWalk R.code R.env s).step base step
   | shift sh =>
@@ -647,6 +704,34 @@ theorem SeqRun.At.strandIds_nodup (h : R.At m) : (m.strands.map (·.id)).Nodup :
   | terminate =>
     cases step with
     | honest step => rw [host_ids (fun _ e => by cases e) step]; exact old.2
+
+/-- Every reservation still present in this prefix was saved at an
+earlier atomic wait in the same run, with that wait's actual caller stack.
+Follow adjacent records, including across other turns and host steps. -/
+theorem SeqRun.At.savedCaller (h : R.At m) :
+    ∀ y ∈ m.strands, ∀ g, y.attempt = some g →
+      ∃ u, R.StrictlyBefore m u ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
+        ∃ seen, x.mode = .atomic g.target g.header seen g.entry := by
+  refine SeqRun.At.invariant (fun n => ∀ y ∈ n.strands, ∀ g, y.attempt = some g →
+    ∃ u, R.StrictlyBefore n u ∧ ∃ x ∈ u.strands, y.id = x.id ∧ x.frames = g.frames ∧
+      ∃ seen, x.mode = .atomic g.target g.header seen g.entry) ?_ ?_ h
+  · intro y hy g hg
+    obtain rfl := List.mem_singleton.mp hy
+    cases hg
+  · intro a b src here ih goes y hy g hg
+    have prior : OwnStep.AttemptsFrom a b := by
+      have one := here.steps goes
+      cases src with
+      | strand s => exact (SeqRun.Steps.kept here.inv here.strandIds_nodup one).attempts
+      | host _ | terminate =>
+        cases one with
+        | honest step => exact (OwnStep.host_records (fun _ e => by cases e) step).2
+    obtain ⟨x, hx, idEq, fromStep⟩ := prior y hy g hg
+    rcases fromStep g hg with inherited | ⟨frames, wait, _⟩
+    · obtain ⟨u, ⟨atU, v, action, first, rest⟩, z, hz, same, stack, wait⟩ := ih x hx g inherited
+      change StepPath R.Goes v a at rest
+      exact ⟨u, ⟨atU, v, action, first, rest.tail goes⟩, z, hz, idEq.trans same, stack, wait⟩
+    · exact ⟨a, ⟨here, b, src, goes, .refl _⟩, x, hx, idEq, frames, wait⟩
 
 /-- An actual turn of the run, including a shift of the sequential view,
 can only introduce a new saved caller at the corresponding atomic wait.

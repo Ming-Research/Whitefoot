@@ -822,8 +822,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
     by_cases same : y = s
     · subst same
       have kept := (OwnStep.keptWalk c env y).step
-        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
-          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u y = some v from step)
+        (.initial _ (FrameStep.inv_reaches reach (FrameStep.inv_start c)) (strandIds_nodup reach)) (show stepBy c env u y = some v from step)
       obtain ⟨t', found, grows⟩ := kept.own st get
       rcases grows with rfl | adv
       · exact found

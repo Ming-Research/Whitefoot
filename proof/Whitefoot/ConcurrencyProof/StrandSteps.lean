@@ -137,7 +137,7 @@ private theorem stepTaken {u v : Machine P} {src : StepSource} {x : StrandId} {t
     by_cases same : x = s
     · subst same
       have kept := (OwnStep.keptWalk c env x).step
-        ⟨FrameStep.Rel.refl ok.1, ok.2, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
+        (.initial _ ok.1 (ok.2)) (show stepBy c env u x = some v from step)
       obtain ⟨t', found, grows⟩ := kept.own t get
       refine ⟨t', found, ?_⟩
       rcases grows with rfl | adv
