@@ -123,7 +123,7 @@ private def replaced {σ : StateSetting} (st : State σ) (root : String) : Bool 
     selectsHeld unknown root false &&
     [[st, changed], [changed, st], [st, unknown], [unknown, st]].all fun inputs =>
       let merged := Kernel.join σ j st inputs
-      joinFormed j st inputs && inputs.all (·.knownRooted) && inputs.all (·.sameRoots merged) &&
+      joinFormed j st inputs && joinFactsAgree inputs && inputs.all (·.knownRooted) && inputs.all (·.sameRoots merged) &&
         (joinRemaining σ inputs).length == 2 && selectsHeld merged root false
 
 /-- The right-field write goes through a slice of the run saved for x.

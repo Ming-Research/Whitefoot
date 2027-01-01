@@ -122,7 +122,7 @@ theorem transfer_free {derives : SiteState src → Obligation → Bool} {lookup 
       exact free_from (siteActs_named (acts x mem) r)
         (old x.1 (List.mem_cons_of_mem _ (List.mem_map_of_mem mem)) r at_)
     refine free_iff.2 fun n mem => ?_
-    rcases NamesFrom.joined makes s states n mem with here | ⟨u, among, here⟩ | new
+    rcases NamesFrom.joined makes.1 s states n mem with here | ⟨u, among, here⟩ | new
     · exact free_iff.1 (old fork List.mem_cons_self s at_) n here
     · exact free_iff.1 (each u among) n here
     · exact new.ne

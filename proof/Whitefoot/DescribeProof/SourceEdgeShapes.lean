@@ -21,11 +21,6 @@ namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed SoloArgumentNames
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-/-- An operation is named by the point it stands at. -/
-def Operated : Act σ → Prop
-  | .row name _ _ _ => Pointed name
-  | _ => True
-
 /-- An act of the shape a source edge gives it, with the names it gives. -/
 structure Shaped (act : Act σ) : Prop where
   edge : EdgeShape act
@@ -60,9 +55,9 @@ theorem atStart_name (pos : SPos) (tag : String) : PointName s!"{pos}.0 {tag}" :
 theorem _root_.Kernel.SoloArgumentNames.Marked.unlike {name : String} (h : Marked name) : Unlike name :=
   ⟨'.', h, by decide⟩
 
-/-- Whether an act is none of an evaluation's, or an operation. -/
+/-- Whether an act is none of an evaluation's, or an operation or a branch. -/
 def operates : Act σ → Bool
-  | .row .. => true
+  | .row .. | .branch .. => true
   | act => outsideEvaluation act
 
 /-- The acts are an evaluation without an operation, as that of an operand. -/
@@ -529,6 +524,33 @@ theorem put_result {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param
 theorem afterPut {info : CallInfo σ} {put : Act σ} (h : Shaped put) (named : Unlike info.result) :
     After (some { info, after := [put] }) := ⟨batch_cons h batch_nil, named⟩
 
+/-- The name of the fact an arm of a match gives. -/
+theorem arm_site (pt : SourcePt) (k : Nat) : ¬ RowFactId s!"{pt.pos}.{pt.phase} {s!"arm {k}"}" := by
+  have shape : s!"{pt.pos}.{pt.phase} {s!"arm {k}"}" = s!"{pt.pos}.{pt.phase} " ++ "arm " ++ toString k :=
+    (String.append_assoc ..).symm
+  rw [shape]
+  exact plain_count (plain_end _ (c := ' ') (cs := ['m', 'r', 'a']) (by decide) (by decide) (by decide)) k
+
+/-- The names of the facts of a branch, of an outcome and of a counted binder. -/
+theorem fixed_sites (pt : SourcePt) :
+    let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
+    ¬ RowFactId (nm "true") ∧ ¬ RowFactId (nm "false") ∧ ¬ RowFactId (nm "success") ∧
+      ¬ RowFactId (nm "failure") ∧ ¬ RowFactId (nm "inside") ∧ ¬ RowFactId (nm "outside") ∧
+      ¬ RowFactId (nm "guard holds") := by
+  intro nm
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact plain_end _ (w := "true") (c := 'e') (cs := ['u', 'r', 't']) (by decide) (by decide) (by decide)
+  · exact plain_end _ (w := "false") (c := 'e') (cs := ['s', 'l', 'a', 'f']) (by decide) (by decide) (by decide)
+  · exact plain_end _ (w := "success") (c := 's') (cs := ['s', 'e', 'c', 'c', 'u', 's']) (by decide) (by decide)
+      (by decide)
+  · exact plain_end _ (w := "failure") (c := 'e') (cs := ['r', 'u', 'l', 'i', 'a', 'f']) (by decide) (by decide)
+      (by decide)
+  · exact plain_end _ (w := "inside") (c := 'e') (cs := ['d', 'i', 's', 'n', 'i']) (by decide) (by decide) (by decide)
+  · exact plain_end _ (w := "outside") (c := 'e') (cs := ['d', 'i', 's', 't', 'u', 'o']) (by decide) (by decide)
+      (by decide)
+  · exact plain_end _ (w := "guard holds") (c := 's') (cs := ['d', 'l', 'o', 'h', ' ', 'd', 'r', 'a', 'u', 'g'])
+      (by decide) (by decide) (by decide)
+
 set_option maxHeartbeats 4000000 in
 theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (rd : ActReads σ)
     (fuel : Nat) : Edges (stmtEdges prm sp src f pt s rd fuel) := by
@@ -553,9 +575,14 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     · exact edges_nil
   have hCall : ∀ (k : Nat) q dc after, Batch after → Edges (callEdge k q dc after) :=
     fun k q dc after => hWith [] k q dc after
+  have hArm : ∀ k : Nat, ¬ RowFactId (nm s!"arm {k}") := arm_site pt
+  have hSite : ¬ RowFactId (nm "true") ∧ ¬ RowFactId (nm "false") ∧ ¬ RowFactId (nm "success") ∧
+      ¬ RowFactId (nm "failure") ∧ ¬ RowFactId (nm "inside") ∧ ¬ RowFactId (nm "outside") ∧
+      ¬ RowFactId (nm "guard holds") := fixed_sites pt
+  obtain ⟨hTrue, hFalse, hSuccess, hFailure, hInside, hOutside, hHolds⟩ := hSite
   have hBranches : ∀ acts c, Batch acts → Edges (branches acts c) := fun acts c h =>
-    edges_append (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)) trivial)
-      (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)) trivial)
+    edges_append (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, hTrue⟩ batch_nil)) trivial)
+      (hEdge _ _ _ _ _ (batch_append h (batch_cons ⟨rfl, trivial, hFalse⟩ batch_nil)) trivial)
   have hSteps : ∀ after v m, Batch after → HoldsBatch m → ∀ y ∈ armSteps after v m, Batch y.1 := by
     intro after v m ha hm
     simp only [armSteps]
@@ -574,11 +601,11 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     cases m with
     | none =>
       cases armBinders a with
-      | nil => exact gives_some (batch_cons ⟨good, trivial, trivial⟩ ha)
+      | nil => exact gives_some (batch_cons ⟨good, trivial, hArm k⟩ ha)
       | cons _ _ => exact gives_none
     | some m =>
       exact gives_map (bind_batch (fun t => hM s!"arm {k} {t}") (hm m rfl) ha) fun _ h =>
-        batch_cons ⟨good, trivial, trivial⟩ h
+        batch_cons ⟨good, trivial, hArm k⟩ h
   have hArms : ∀ acts after v m, Batch acts → Batch after → HoldsBatch m → Edges (armEdges acts after v m) := by
     intro acts after v m h ha hm
     simp only [armEdges]
@@ -594,12 +621,12 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   have outcomeShape : ∀ p ∈ outcomeArms, ArmLiteral p := by
     simp [outcomeArms, ArmLiteral]
   have hSucceeded : ∀ v, Batch (succeeded v) := fun v => batch_flat fun x _ =>
-    batch_cons ⟨outcomeShape, trivial, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩
+    batch_cons ⟨outcomeShape, trivial, hSuccess⟩ (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, hU _, trivial⟩
       (batch_cons ⟨rfl, hU _, trivial⟩ (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil))))
   have hFailed : ∀ v, Batch (failed v) := by
     intro v
     simp only [failed]
-    refine batch_cons ⟨outcomeShape, trivial, trivial⟩ ?_
+    refine batch_cons ⟨outcomeShape, trivial, hFailure⟩ ?_
     cases failure with
     | none => exact batch_nil
     | some p =>
@@ -686,7 +713,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     simp only [guard] at h
     split at h
     · obtain ⟨⟨_,_⟩,eval,rfl⟩ := Option.map_eq_some_iff.mp h
-      exact batch_append (expr_batch (hnm _) eval) (batch_cons ⟨rfl, trivial, trivial⟩ batch_nil)
+      exact batch_append (expr_batch (hnm _) eval) (batch_cons ⟨rfl, trivial, hHolds⟩ batch_nil)
     · cases h
       exact batch_nil
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
@@ -746,6 +773,10 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact batch_map fun _ => ⟨rfl, trivial, trivial⟩
       | refine batch_cons ⟨rfl, hU _, trivial⟩ ?_
       | refine batch_cons ⟨rfl, trivial, trivial⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hTrue⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hFalse⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hInside⟩ ?_
+      | refine batch_cons ⟨rfl, trivial, hOutside⟩ ?_
       | refine batch_cons ⟨rfl, hU _, (hnm _).pointed⟩ ?_
       | split
       | (dsimp only)

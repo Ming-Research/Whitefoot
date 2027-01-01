@@ -87,7 +87,7 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
   · have hm' := node?_of_mem (hw t ht).nodup hm
     rw [← List.take_append_drop (s.nodes.length - fork.nodes.length) s.nodes] at hn
     rcases List.mem_append.1 hn with hn | hn
-    · have h1 := (h5 s hs t ht).1.1.1.1.1 n hn
+    · have h1 := (h5 s hs t ht).1.1.1.1 n hn
       rw [e, hm'] at h1
       exact Bounds.node_same_eq hl h1
     · rw [← F.forkNodes s hs] at hn

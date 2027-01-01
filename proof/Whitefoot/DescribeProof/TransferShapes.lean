@@ -164,7 +164,8 @@ theorem joined {x} (hx : x ∈ fnJoined prm sp src f) :
     exact unnamed (distinct_batch (List.mem_filter.mp mem).1) trivial
   · split at h
     · cases h
-      refine ⟨?_, fun _ => (((pointed_position q.pos).unlike.after "J").append ".").append (toString q.phase)⟩
+      refine ⟨?_, fun _ => ⟨(((pointed_position q.pos).unlike.after "J").append ".").append (toString q.phase),
+        (((Worded.append ⟨'J', [], by decide, by decide⟩ (toString q.pos)).append ".").append (toString q.phase))⟩⟩
       intro pair hp
       obtain ⟨⟨_,_,_,_⟩,mem,rfl⟩ := List.mem_map.mp hp
       exact distinct_batch (List.mem_filter.mp mem).1
@@ -214,7 +215,8 @@ theorem built {sig : EntrySig σ} (entry : sp.entry f = some sig) :
       · obtain ⟨b, hb, rfl⟩ := inputs x hx
         exact staged b hb
       · rw [name]
-        exact (((pointed_position (p.phase :: p.pos)).unlike.after "I").append ".").append p.tag
+        exact ⟨(((pointed_position (p.phase :: p.pos)).unlike.after "I").append ".").append p.tag,
+          ((Worded.append ⟨'I', [], by decide, by decide⟩ (toString (p.phase :: p.pos))).append ".").append p.tag⟩
     · rw [List.mem_singleton.mp row]
       exact unnamed batch_nil trivial
   · intro y hy

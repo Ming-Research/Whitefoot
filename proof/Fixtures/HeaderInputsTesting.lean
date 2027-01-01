@@ -100,7 +100,7 @@ private def keeps (a b : Cond) : Bool :=
 #guard keeps [] nested
 #guard keeps nested []
 #guard !joinFormed "J" {} [prior [], { prior nested with joins := [(nested, "inner", [1])] }]
-#guard !joinFormed "J" {} [prior [], { prior nested with facts :=
+#guard joinFactsAgree [prior [], prior nested] && !joinFactsAgree [prior [], { prior nested with facts :=
   [{ id := "test", cond := nested, stated := .rel (.bare (.name "other")), source := .branch }] }]
 
 /-- Project both kinds of record, comparing complete facts in both

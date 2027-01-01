@@ -2836,6 +2836,14 @@ def SymCode.temporariesKept {C P : Type} {σ : StateSetting} [BEq P] [SymCode C 
       next.temporariesKept [next.canon info.result] after
     | _ => true
 
+/-- At a join, the edges into it give one name of a fact one body and route
+(`joinFactsAgree`). -/
+def SymCode.factsAgree {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
+    (lookup : P → Option (State σ)) (p : P) : Bool :=
+  match (SymCode.into c p : Into σ P) with
+  | .join _ _ ins => ((ins.mapM fun (q, acts) => (lookup q).map (·.applyAll acts)).map joinFactsAgree).getD true
+  | _ => true
+
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. The state at the point
 has the parameters its referents' captures are read of (`State.formalsRooted`), so what it
@@ -2844,7 +2852,7 @@ def SymCode.formedAt {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (
     (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ)) (p : P) : Bool :=
   let edges := SymCode.nextInputs c p
   ((edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) &&
-      (SymCode.temporariesKept c lookup p && (lookup p).all (·.formalsRooted))) &&
+      (SymCode.temporariesKept c lookup p && ((lookup p).all (·.formalsRooted) && SymCode.factsAgree c lookup p))) &&
     Into.formedIn derives lookup (edges.filterMap fun (q, acts) => (lookup q).map (·.applyAll acts))
       (SymCode.into c p)
 

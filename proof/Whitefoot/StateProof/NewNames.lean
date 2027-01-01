@@ -772,11 +772,11 @@ theorem readMeasures (s : State σ) : NamesFrom s s.readMeasures := by
 
 end NamesFrom
 
-/-- The names of a point's transfer beside its acts: a join's, a header's and
-its counted binder's, and a call's result. -/
+/-- The names of a point's transfer beside its acts: a join's, which begins with
+no program point, a header's and its counted binder's, and a call's result. -/
 def TransferNamed {P : Type} : Into σ P → Prop
   | .entry _ | .step .. | .invariant .. => True
-  | .join j _ _ => Unlike j
+  | .join j _ _ => Unlike j ∧ Worded j
   | .header _ _ h => HeaderNamed h.name h.counted
   | .continuation _ _ info _ => Unlike info.result
 

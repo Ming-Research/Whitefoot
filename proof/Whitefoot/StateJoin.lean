@@ -1213,11 +1213,18 @@ def namesJoin (st : State σ) (j : String) : Bool :=
 end State
 
 -- spec STATE-4 73dcbbad95f56c9a
+/-- Whether the inputs of a join give one name of a fact one body and route,
+under whatever conditions each has it. -/
+def joinFactsAgree {σ : StateSetting} (inputs : List (State σ)) : Bool :=
+  inputs.all fun s => inputs.all fun t =>
+    s.facts.all fun f => (t.facts.find? (·.id == f.id)).all fun g => Fact.same f { g with cond := f.cond }
+
+-- spec STATE-4 73dcbbad95f56c9a
 /-- Whether a join's inputs are formed for it: there is an input; each
 input extends the fork's nodes and retains its facts, carried forms and
 join choices. A fact or earlier join can occur under different conditions
-on different inputs. The same fact name still gives one body and route,
-and the same join name one list of inputs. Nodes, aliases and carried
+on different inputs. The same fact name still gives one body and route
+(`joinFactsAgree`), and the same join name one list of inputs. Nodes, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
 no input has a node, a fact or a carried form of a name the join gives what it
@@ -1243,7 +1250,6 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
     inputs.all (fun s => State.listSame SNode.same (s.nodes.drop (s.nodes.length - fork.nodes.length)) fork.nodes) &&
     inputs.all (fun s => inputs.all fun t =>
       (s.nodes.take (s.nodes.length - fork.nodes.length)).all (fun n => (t.node? n.name).all (SNode.same n)) &&
-      s.facts.all (fun f => (t.facts.find? (·.id == f.id)).all fun g => Fact.same f { g with cond := f.cond }) &&
       s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (·.2.2 == e.2.2)) &&
       s.aliases.all (fun p => !t.has p.1 && (t.aliases.lookup p.1).all (· == p.2)) &&
       s.carried.all (fun c => (t.carried.find? (·.id == c.id)).all fun d => d.rel.same c.rel) &&
