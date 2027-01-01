@@ -379,6 +379,41 @@ theorem same_node (h : nodesAgree bodies prog vm = true) {fn j : Nat} {b : Body 
   obtain ⟨event, decl⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp two e he)
   exact ⟨(Bool.and_eq_true_iff.mp event).1, decl⟩
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- The index of an ordinary call or update names the implementation,
+including when the declaration used by the caller has another name. -/
+theorem target_of_event {fn fa n : Nat} {v : BodyView T} {site : CallSite}
+    {e : Ev T} {ws : List (RPlace T)}
+    (same : sameNode vm fn (v.node n) e = true) (makes : (v.node n).callSite? = some site)
+    (called : e.callee = some (fa, ws)) : site.targetName = vm.name fa := by
+  cases e with
+  | call g xs ws' d tail =>
+    cases tail with
+    | true => simp [Ev.callee] at called
+    | false =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+      obtain ⟨rfl, rfl⟩ := called
+      cases at' : v.node n with
+      | call s dests =>
+        rw [at'] at same makes
+        obtain rfl : s = site := Option.some.inj makes
+        unfold sameNode at same
+        dsimp only at same
+        exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
+      | _ => rw [at'] at same; simp [sameNode] at same
+  | update p g xs ws' =>
+    simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
+    obtain ⟨rfl, rfl⟩ := called
+    cases at' : v.node n with
+    | call s dests =>
+      rw [at'] at same makes
+      obtain rfl : s = site := Option.some.inj makes
+      unfold sameNode at same
+      dsimp only at same
+      exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1
+    | _ => rw [at'] at same; simp [sameNode] at same
+  | _ => simp [Ev.callee] at called
+
 /-- FN-10's judgment of chapter 9's view gives chapter 7's premise that a
 self-tail call's reference arguments name storage under the function's
 reference parameters. -/

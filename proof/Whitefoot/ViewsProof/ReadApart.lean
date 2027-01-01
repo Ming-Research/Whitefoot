@@ -301,34 +301,7 @@ theorem call_view (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b 
   have makes := ca.makes
   have cl := clauses va.program
   have same := (same_node cl.nodes hb hn he view).1
-  have name : site.targetName = vm.name fa := by
-    cases e with
-    | call g xs ws' d tail =>
-      cases tail with
-      | true => simp [Ev.callee] at called
-      | false =>
-        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
-        obtain ⟨rfl, rfl⟩ := called
-        cases at' : v.node n with
-        | call s dests =>
-          rw [at'] at same makes
-          obtain rfl : s = site := Option.some.inj makes
-          unfold sameNode at same
-          dsimp only at same
-          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
-        | _ => rw [at'] at same; simp [sameNode] at same
-    | update p g xs ws' =>
-      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at called
-      obtain ⟨rfl, rfl⟩ := called
-      cases at' : v.node n with
-      | call s dests =>
-        rw [at'] at same makes
-        obtain rfl : s = site := Option.some.inj makes
-        unfold sameNode at same
-        dsimp only at same
-        exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1
-      | _ => rw [at'] at same; simp [sameNode] at same
-    | _ => simp [Ev.callee] at called
+  have name := target_of_event same makes called
   have calls := ca.calls
   rw [name] at calls
   unfold boundaryOf at calls
