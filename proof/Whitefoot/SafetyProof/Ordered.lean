@@ -503,8 +503,15 @@ structure Local (read : Event → Store) : Prop where
   validity : ReadsTrace (R.setting i.src) (R.history i.src)
   types : TypesMatch (R.stateParams i.src) (R.cells i.src) (R.ownType i.src)
   simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m xs
-  /-- `EdgesSupported` (#2263) and `MemberEdgesGiven` (#2253) state this of a
-  machine whose strict predecessors are described. -/
+  /-- `EdgeFacts` of each viewed machine of this one history, whose strict
+  predecessors are described. #2327, which proves every input of the assembly,
+  is to derive it. Where no group is launched, `EdgesSupported` (#2263) states
+  only its `EdgeSupport`; `reads`, `joins` and `iterates` are `InvariantReads`,
+  `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
+  (#2253) states all four. Neither statement fills this field as written: both
+  take `RaceFreeRuns` of the whole run, which the assembly concludes. So each
+  part is needed from the facts of this history alone. `incoming` cannot give
+  the last three, since it takes `Seen`, which comes from this field. -/
   edges : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → m.statementsLive →
     HandlesCountedIn m → Ordered m → (∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms) → i.Edges m xs
   incoming : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m → i.Seen m xs →
