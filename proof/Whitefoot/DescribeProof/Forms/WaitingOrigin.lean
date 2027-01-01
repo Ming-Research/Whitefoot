@@ -61,7 +61,7 @@ theorem waiting_origin (h : DescribePremises w permits src env start received)
   have guarded : ¬ (f.point.phase = 2 ∨ f.point.phase = 3) := fun held => by
     have leads := own_execRow_finishes x.reach
       (AtomicPoints.guardRow_leads (scope := []) (h.runsAt free (newest_reached so.execution)).rows.texts
-        H.fn_ H.caller H.stands (.inl stmt) (by rw [stmt]; exact kind) held) row
+        H.caller H.stands (.inl stmt) (by rw [stmt]; exact kind) held) row
     have zero := (leads.first _ _ _ rfl).1
     omega
   rcases phase with first | call | test | done | jump | moved

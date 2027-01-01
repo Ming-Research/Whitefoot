@@ -240,14 +240,9 @@ def Continues (src : Source) (fn : SourceFn) (p : SourcePt) (ctl : Control Sourc
     AtomicInside.Goes fn.body (∃ o hd, ctl = .atomicBegin o hd n) (p.pos, p.phase) (n.pos, n.phase)) ∧
     ∀ e ∈ entries ctl, Aside src e
 
-private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase = 2)
-    (fit : Fit fn.body (p.pos, p.phase)) (act : ActId) :
+private theorem header_continues {fn : SourceFn} {p : SourcePt}
+    (other : Formed.prodAt fn.body p.pos ≠ some "atomic_stmt") (act : ActId) :
     RowFinishes (Continues (R.source src) fn p) (loopHeaderRow fn p act) := by
-  have other : Formed.prodAt fn.body p.pos ≠ some "atomic_stmt" := by
-    intro atomic
-    have phases := fit atomic
-    dsimp only at phases
-    omega
   have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → RunChains.Later q.phase →
       Continues (R.source src) fn p (.goto q) := by
     intro q name pos later
@@ -281,16 +276,25 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered described ready source
   have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
-    rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
-    · rw [row] at ran
+    have plain : Code.rowAt (R.code src) g.point g.act =
+        sourceRowOf (R.params src) (R.source src) posInfo g.point g.act →
+          Continues (R.source src) fn g.point ctl := by
+      intro row
+      rw [row] at ran
       have main := own_execRow_finishes reach (sourceRow_follows h.rows.texts H.fn_ H.caller (fit fn H.fn_)) ran
       exact ⟨fun n mem => ⟨(main.1 n mem).1, (main.1 n mem).2.2⟩, main.2⟩
+    rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
+    · exact plain row
     · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
       refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
       obtain rfl := List.mem_singleton.mp mem
       exact ⟨rfl, ⟨fun _ _ inside => .inl inside, fit fn H.fn_, RunChains.near_same, .inr rfl⟩⟩
-    · rw [row] at ran
-      exact own_execRow_finishes reach (header_continues (R := R) (src := src) phase (fit fn H.fn_) _) ran
+    · rcases H.site_header h.static phase with loop | source
+      · rw [row] at ran
+        refine own_execRow_finishes reach (header_continues (R := R) (src := src) (fun atomic => ?_) _) ran
+        rw [Formed.prodAt, H.stands, Option.map_some, loop] at atomic
+        exact absurd (Option.some.inj atomic) (by decide)
+      · exact plain source
   refine ⟨fun ctl ends => ⟨fun n mem f found => ?_, (follows ctl ends).2⟩, fn, H.fn_, H.caller, follows⟩
   obtain ⟨same, goes⟩ := (follows ctl ends).1 n mem
   rw [same, H.fn_] at found

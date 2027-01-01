@@ -237,7 +237,8 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
 
 /-- The row at a loop's phase 2 is the header of a counted loop that is a
 site, or the source's own. -/
-theorem Here.site_header {w : Witness R} {permits : HostPermits}
+theorem Here.site_header {w : Witness R} {permits : HostPermits} {strand : Strand SourcePt} {fn : SourceFn}
+    {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (h : StaticPremises w permits src env entryStart received) (phase : f.point.phase = 2) :
     s0.stmt.prod = "for_stmt" ∨ Code.rowAt (R.code src) f.point f.act =

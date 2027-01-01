@@ -651,6 +651,7 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
          | exact shut rfl trivial rfl
          | exact joinSix (by assumption)
          | exact joins (other _ (by assumption) (by decide)) (by assumption) (by assumption)
+         | exact joins (late 5 (by assumption) (by decide)) (by assumption) (by assumption)
          | exact joined (other _ (by assumption) (by decide)) (by assumption) (by assumption) (by assumption)
          | exact joinAll (by assumption) (other _ (by assumption) (by decide)) (by decide)
          | exact leads_one rfl trivial rfl (own (other _ (by assumption) (by decide)) (by decide))
@@ -664,7 +665,7 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
 
 /-- The call of an atomic statement's guard, and the test of what it returned, keep the
 statement open. -/
-theorem guardRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f) (plain : p.caller = none)
+theorem guardRow_leads (texts : ReaderTexts prm src) (plain : p.caller = none)
     (at' : stmtAt f.body p.pos = some t) (carried : SourceStarts.Carries scope t.stmt pi.stmt)
     (prod : pi.stmt.prod = "atomic_stmt") (phase : p.phase = 2 ∨ p.phase = 3) :
     RowFinishes (Leads src f p) (stmtRow (fun q _ => q) prm src info p act f pi) := by
@@ -936,7 +937,7 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
           (by rw [next', next_, pos'])
       · simp only [not_or] at late
         by_cases guard : pi'.stmt.prod = "atomic_stmt" ∧ (pt.phase = 2 ∨ pt.phase = 3)
-        · exact guardRow_leads texts (by rw [fn']; exact fn) plain' (by rw [pos']; exact at') carried guard.1 guard.2
+        · exact guardRow_leads texts plain' (by rw [pos']; exact at') carried guard.1 guard.2
         exact stmtRow_leads texts (by rw [fn']; exact fn) plain' (by rw [pos']; exact at') carried stage' (by rw [next', next_, pos'])
           late.1 late.2.1 late.2.2.1 late.2.2.2.1 late.2.2.2.2.1 late.2.2.2.2.2.1
           late.2.2.2.2.2.2 fun prod => ⟨fun h => guard ⟨prod, .inl h⟩, fun h => guard ⟨prod, .inr h⟩⟩

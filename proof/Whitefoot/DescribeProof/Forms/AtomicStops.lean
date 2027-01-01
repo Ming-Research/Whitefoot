@@ -110,7 +110,7 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
         exact ⟨seen.place place, place⟩
       · intro os t acc
         split
-        · exact writes_other _ _ _
+        · split <;> exact writes_other _ _ _
         · exact does_outside fun owner => absurd owner (by decide +kernel)
   exact result.2
 
