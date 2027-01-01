@@ -85,6 +85,14 @@ private theorem checked_parts {loc : String} {xs : List Nat} {i j : Nat}
   · rename_i miss
     exact List.find?_eq_none.mp miss j part
 
+/-- SHARE-1 checks the content type itself, including a word or host
+handle whose representation need not name any shared object. -/
+theorem frozen_root (agree : HandleTypeAgreement tc table number valid decision)
+    (checked : FrozenTypeCases table number valid t) :
+    (table.facts (number t)).sharedAccess ≠ true := by
+  obtain ⟨ok, _, _, member, passed⟩ := checked
+  exact checked_parts passed member (agree.parts t t ok (.refl t))
+
 theorem frozen (agree : HandleTypeAgreement tc table number valid decision)
     (checked : FrozenTypeCases table number valid t) {m : Machine P} {v : Owned}
     (paths : ∀ o p, v.at? p = some (.handle o) → RootChanges.KindIs m o .shared →

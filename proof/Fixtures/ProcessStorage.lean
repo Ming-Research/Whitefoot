@@ -207,6 +207,19 @@ def callerType (word : Bool) (_ : String) := Ty.prelude "Frozen" [retainedPart w
 def contentType (word : Bool) (i : Nat) :=
   if i = 0 then retainedPart word else Ty.prelude "DecisionState" []
 
+/-- A table recording the actual shared-access cell cannot certify
+this frozen content type, regardless of the other instances checked. -/
+theorem refused (word : Bool) (inv : Inventory) {tc : TypeCells Ty}
+    {table : TypeTable} {number : Ty → Nat} {valid : Ty → Prop} {decision : Ty}
+    (agree : HandleTypeAgreement tc table number valid decision)
+    (cell : (table.facts (number (retainedPart word))).sharedAccess =
+      (rowOf inv (retainedPart word)).shared.filled) :
+    ¬ FrozenTypeCases table number valid (retainedPart word) := by
+  intro checked
+  apply HandleOrigin.frozen_root agree checked
+  rw [cell]
+  cases word <;> rfl
+
 def check (g : ReadProgram.Given) (p : SourceProgram) (word : Bool) :=
   observeStart g p (partStart (project g p).calls.cells word) (callerType word) (contentType word) true
 
@@ -239,6 +252,7 @@ theorem trusted (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
       throw <| IO.userError s!"word={word}, (storage, confinement, entry, unsupplied, local row) = {reprStr actual}"
 
 #print axioms trusted
+#print axioms refused
 end Parts
 
 #print axioms hidden_initial

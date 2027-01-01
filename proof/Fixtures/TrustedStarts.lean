@@ -294,7 +294,8 @@ theorem partContents (tc : TypeCells Ty) (word : Bool) : HandleOrigin.FrozenCont
       have id : (1 : Nat) = j := (Prod.mk.inj ((List.mem_singleton.mp mem).symm.trans eq)).2
       cases id
       cases found
-      decide
+      intro shared
+      cases shared
   | 1 => cases word <;> cases get <;> cases kind
   | _ + 2 => cases word <;> cases get
 
