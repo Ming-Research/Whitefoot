@@ -13,6 +13,7 @@ structure MemberInput where
   member : Modules.MemberView
   tree : Tree
   terminator : Tok
+  inst : Option (Modules.Inst × List Ty × List CArg × List FnTy) := none
 
 def Built.memberInputs (b : Built) : Option (List MemberInput) := do
   let .ok u := Modules.boundUnit b.parts.raw | return []
@@ -26,12 +27,12 @@ def Built.memberInputs (b : Built) : Option (List MemberInput) := do
           let n ← t.kids.find? fun k => k.prod == "fn_sig" && ReadRecords.nodeSpan f k == a.site
           let .leaf tok :: _ := (t.kids.dropWhile (fun k => ReadRecords.nodeSpan f k != a.site)).drop 1 | none
           guard (tok.text == ";")
-          members := members ++ [⟨sc,a,n,tok⟩]
+          members := members ++ [⟨sc,a,n,tok,none⟩]
   return members
 
 def MemberInput.block (x : MemberInput) (b : Built) : Option ContractBlock := do
   let some t := ReadRecords.child? x.tree "contract_block" | return ⟨[],[],[]⟩
-  let out := rewrite { scope := x.scope, name := b.parts.name } (ReadRecords.steps t) {} t
+  let out := rewrite { scope := x.scope, name := b.parts.name, inst := x.inst } (ReadRecords.steps t) {} t
   guard out.unread.isEmpty
   -- A contract block ends before the semicolon in the containing declaration.
   -- Parse the resolved tokens with that follower, as for a function without a body.
@@ -140,8 +141,14 @@ def signatureFailures {σ : StateSetting} (derives : State σ → Obligation →
       [declarationFailure .postcondition "CALL-6" sig.fn] else []
   duplicateFacts .requirement (factNames sig.contract) ++ requires ++ posts ++ conflict
 
-def memberParam (sc : NameScope) (p : Modules.Param) : Option (BoundaryParam Ty) :=
-  match paramMT sc p with
+def MemberInput.param (x : MemberInput) (p : Modules.Param) : MT :=
+  let t := paramMT x.scope p
+  match x.inst with
+  | none => t
+  | some (_, ts, cs, fs) => t.subst ts cs fs
+
+def memberParam (x : MemberInput) (p : Modules.Param) : Option (BoundaryParam Ty) :=
+  match x.param p with
   | .owned type => some { name := p.name, mode := .owned, type }
   | .ref (.one type) => some { name := p.name, mode := .ref, type }
   | .ref (.run pg e) => some { name := p.name, mode := .rangeRef, type := .run pg e }
@@ -179,13 +186,13 @@ def memberInput (base : ChapterInput) (name : String) (es : List ReadProgram.Row
 
 /-- Do not drop an entry when a value parameter was used as a row root.
 EFF-1 checks the mode even for a whole root with no suffix. -/
-def MemberInput.failures (x : MemberInput) (r : Parallel) : Option (List Failure) := do
+def MemberInput.failures (x : MemberInput) (r : Parallel) (targets : List Callable) : Option (List Failure) := do
   let b := r.built
   let _ := b.typeSys
   let s := x.member.sig
   let name := x.scope.d.name ++ "::" ++ x.member.name
-  let ps ← s.params.mapM (memberParam x.scope)
-  let params := s.params.map fun p => (p.name,paramMT x.scope p)
+  let ps ← s.params.mapM (memberParam x)
+  let params := s.params.map fun p => (p.name,x.param p)
   let entries := writtenEntries s.row
   let row ← entries.mapM fun (cat, root, suffixes) => do
     if suffixes.isEmpty then return ({ cat, root, steps := [] } : Entry)
@@ -193,10 +200,9 @@ def MemberInput.failures (x : MemberInput) (r : Parallel) : Option (List Failure
   let faults := if (eff1Check ps row).isSome then [declarationFailure .requirement "EFF-1" name] else []
   let block ← x.block b
   if !faults.isEmpty then return faults
-  let targets := x.targets b
   if block.requires.isEmpty && block.ensures.isEmpty && targets.isEmpty then return []
   let [res] := s.results | none
-  let ty := paramMT x.scope res
+  let ty := x.param res
   guard (!(ty matches .unread _))
   let es ← entries.mapM (readEntry b.inv params)
   let I := memberInput r.input name es
@@ -215,9 +221,43 @@ def MemberInput.failures (x : MemberInput) (r : Parallel) : Option (List Failure
   let bound := actuals.flatMap fun a => bindingFailures d sig a ty
   return signatureFailures d sig ty ++ reads ++ bound
 
+/-- FN-4 binds a raw argument even when the function never calls it.
+Use the expanded binder order (including interface groups) and the whole
+instance of the argument. Group entries are checked at their declaration. -/
+def rawBindingFailures (r : Parallel) (c : Callable) : Option (List Failure) := do
+  if c.inst.fns.isEmpty then return []
+  let b := r.built.parts
+  let (m, f, d) ← declarationOf b.raw c.inst.fn
+  let gs := d.header.generics
+  if !gs.any (·.kind == "fn") then return []
+  let sc := NameScope.of b.given.modules b.given.types b.raw m f d
+  let names := fnBinders sc
+  let (ts, cs) ← instanceArgs b.inv (typeBinders gs).length c.inst.tys
+  let fs ← instanceFns b.inv c.inst.fns
+  let decl ← declarationNode b.trees f d
+  let params ← ReadRecords.child? decl "generics"
+  let mut failures := []
+  for g in gs do
+    if g.kind == "fn" then
+      let k ← names.findIdx? (· == g.name)
+      let key ← c.inst.fns[k]?
+      let actual ← r.built.callables.find? (·.inst == key)
+      let site ← g.site
+      let sig ← g.fnSig
+      let param ← (ReadRecords.children params "gparam").find? (fun t => ReadRecords.nodeSpan f t == site)
+      let tree ← ReadRecords.child? param "fn_sig"
+      -- Supply the declaration follower for reparsing the resolved contract.
+      let last ← tree.tokens.getLast?
+      let input : MemberInput := ⟨sc, ⟨g.name, sig, site⟩, tree,
+        ⟨.punct, ";", last.stop, last.stop + 1⟩, some (c.inst, ts, cs, fs)⟩
+      failures := failures ++ (← input.failures r [actual])
+  return failures
+
 def Parallel.memberFailures (r : Parallel) : Option (List Failure) := do
   let ms ← r.built.memberInputs
-  return (← ms.mapM (·.failures r)).flatten
+  let groups ← ms.mapM fun x => x.failures r (x.targets r.built)
+  let raw ← r.built.callables.mapM (rawBindingFailures r)
+  return groups.flatten ++ raw.flatten
 
 def Parallel.contractFailures (r : Parallel) : List Failure :=
   r.built.callables.flatMap fun c =>
