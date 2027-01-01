@@ -377,6 +377,7 @@ public import Whitefoot.LaunchPlaces
 public import Whitefoot.SideSymbols
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.SiteViewsFormed
+public import Whitefoot.SiteNesting
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.RowReasons.Defs
 public import Whitefoot.RowReasons.Operands
@@ -2066,6 +2067,7 @@ public import Whitefoot.CalleeControl
 public import Whitefoot.CalleeSteps
 public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
+public import Whitefoot.JoinAlone
 public import Whitefoot.CalleeWork
 public import Whitefoot.CalleeSchedule
 public import Whitefoot.CalleeReady
@@ -2074,7 +2076,20 @@ public import Whitefoot.CalleeWaiting
 public import Whitefoot.CalleeReading
 public import Whitefoot.CalleeDescendants
 public import Whitefoot.CalleeInterval
+public import Whitefoot.MemberNames
+public import Whitefoot.JoinFrames
 public import Whitefoot.CellStatements
+public import Whitefoot.JoinListing
+public import Whitefoot.JoinCover
+public import Whitefoot.JoinArrival
+public import Whitefoot.MarkWrites
+public import Whitefoot.InnerRows
+public import Whitefoot.JoinMarked
+public import Whitefoot.MarkStatements
+public import Whitefoot.MarkCover
+public import Whitefoot.CalleeNumbers
+public import Whitefoot.CopyJoin
+public import Whitefoot.JoinConflicts
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall

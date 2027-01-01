@@ -208,6 +208,30 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
 
 end EachAccess
 
+/-- What a join's access names: the binding whole, and the cell it is of, if any. -/
+theorem MemberCtx.joinAccess_told (c : MemberCtx) {s : InnerSite} {r : String} {key : Option String}
+    {a : FootAccess SitePlace}
+    (h : a ∈ c.joinAccess s r key) :
+    a.place = some { c.name s.first { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with path := s.outer } ∧
+      a.use.cell? = c.cellOf { place := ⟨.binding r, []⟩ } := by
+  have cell : c.cellOf { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } = c.cellOf { place := ⟨.binding r, []⟩ } := rfl
+  cases key with
+  | none =>
+    simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
+    subst h
+    refine ⟨rfl, ?_⟩
+    cases c.cellOf _ <;> rfl
+  | some key =>
+    simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> refine ⟨rfl, ?_⟩ <;> cases c.cellOf _ <;> rfl
+
+theorem MemberCtx.mem_joinAccesses {c : MemberCtx} {p : SPos} {a : FootAccess SitePlace} (h : a ∈ c.joinAccesses p) :
+    ∃ s ∈ c.within, s.first = p ∧ ∃ d ∈ s.joins, a ∈ c.joinAccess s d.1 d.2 := by
+  obtain ⟨s, hs, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨mem, at_⟩ := List.mem_filter.mp hs
+  exact ⟨s, mem, beq_iff_eq.mp at_, d, hd, h⟩
+
 namespace CellsTold
 
 variable {cells : List String}
@@ -314,11 +338,21 @@ theorem told_all {l : List (FootAccess SitePlace)} (h : CellsTold cells l) :
   | [] => h
   | x :: xs => told_all (told x h) xs
 
+theorem joinAccesses (bindings : c.through = false) : CellsTold c.cells (c.joinAccesses p) := by
+  intro a ha i hi
+  obtain ⟨s, _, _, d, _, ha⟩ := MemberCtx.mem_joinAccesses ha
+  obtain ⟨place, cell⟩ := c.joinAccess_told ha
+  rw [cell] at hi
+  obtain ⟨r, listed, root⟩ := cellOf_listed c bindings hi
+  have root : SRoot.binding d.1 = .binding r := root
+  cases root
+  exact ⟨d.1, _, listed, place, rfl, rfl, rfl⟩
+
 theorem statementAccesses (bindings : c.through = false) : CellsTold c.cells (c.statementAccesses p) := by
   unfold MemberCtx.statementAccesses
   split
   · exact EachAccess.append (told_all (EachAccess.treeAccesses p (holds c bindings) _ true _) _)
-      (EachAccess.map fun _ => access c c.member.region bindings rfl _)
+      (EachAccess.append (EachAccess.map fun _ => access c c.member.region bindings rfl _) (joinAccesses c p bindings))
   · exact EachAccess.unresolved (holds c bindings)
 
 theorem accesses (bindings : c.through = false) : CellsTold c.cells c.accesses :=
@@ -338,7 +372,7 @@ end CellsTold
 /-- Each access a member's view tells as one of a cell is of the binding given
 under that number. -/
 theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {within : List (List SoloMember)} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some x) :
+    {cells : List String} {within : List InnerSite} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some x) :
     CellsTold cells x.1.accesses := by
   have view : CellsTold cells (MemberCtx.of prm src f outer m cells within).view.accesses :=
     EachAccess.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells within) rfl)
@@ -439,6 +473,27 @@ theorem siteCode_launchView {base : SourceCodeK} {pt : SourcePt} {s : SourceSite
       have told := beq_iff_eq.mp each
       rw [← told]
       exact SiteView.acc_siteJudges v i
+
+/-- Whether the judgment permits each listed site by the judges of the whole code. -/
+def SiteCode.allPermitted (c : SiteCode) : Bool :=
+  c.sites.all fun s => (s.members c.base.params c.base.source).any fun ms =>
+    (s.view c.base.source (ms.map (·.1))).any (·.permits c.judges)
+
+/-- The check of the listed sites permits every launch an execution can reach,
+whichever sites the implementation takes: a launch is of a listed site, and its
+view is the one checked. -/
+theorem SiteCode.permittedLaunches {c : SiteCode} (ok : c.allPermitted = true) (env : Env)
+    (start : Machine SourcePt) : PermittedLaunches c env c.judges c.launchView start := by
+  intro m st f members cells next _ site _
+  obtain ⟨_, _, _, _, _, _, row⟩ := site
+  obtain ⟨s, here, _⟩ := SiteCode.launch_row row
+  have one := List.all_eq_true.mp ok s (List.mem_of_find?_eq_some here)
+  obtain ⟨ms, made, one⟩ := (Option.any_eq_true _ _).mp one
+  obtain ⟨v, view, permits⟩ := (Option.any_eq_true _ _).mp one
+  have read : c.launchView f.point = v := by
+    simp only [SiteCode.launchView, here, made, Option.getD_some, view]
+  rw [read]
+  exact permits
 
 /-- Each member of a launched site's view tells its cells as the launch lists
 them. -/

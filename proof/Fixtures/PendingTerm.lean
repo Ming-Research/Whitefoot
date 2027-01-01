@@ -17,13 +17,15 @@ def soloExpr : SoloMember → Lean.Expr
   | .statement first here => Lean.mkApp2 (Lean.mkConst ``SoloMember.statement) (natsExpr first) (natsExpr here)
   | .iteration loop => Lean.mkApp (Lean.mkConst ``SoloMember.iteration) (natsExpr loop)
 def solosExpr (xs : List SoloMember) : Lean.Expr := listExpr (Lean.mkConst ``SoloMember) (xs.map soloExpr)
+def innerExpr (s : InnerSite) : Lean.Expr :=
+  Lean.mkAppN (Lean.mkConst ``InnerSite.mk) #[natsExpr s.first, solosExpr s.outer, solosExpr s.members, Lean.toExpr s.joins]
 def siteExpr (s : SourceSite) : Lean.Expr :=
   let form := match s.form with
     | .run => ``SiteForm.run
     | .loop => ``SiteForm.loop
     | .certified => ``SiteForm.certified
   Lean.mkAppN (Lean.mkConst ``SourceSite.mk) #[Lean.mkStrLit s.fn, natsExpr s.first, Lean.mkNatLit s.count, Lean.mkConst form, solosExpr s.outer,
-    listExpr (Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``SoloMember)) (s.inner.map solosExpr)]
+    listExpr (Lean.mkConst ``InnerSite) (s.inner.map innerExpr)]
 
 open Lean Elab Term in
 elab "pending_source%" : term => return sourceExpr program.source

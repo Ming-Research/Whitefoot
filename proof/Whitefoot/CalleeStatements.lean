@@ -542,8 +542,16 @@ theorem bare_told {s : Tree} (stmt : c.stmt? p = some s) :
   unfold MemberCtx.statementAccesses
   rw [stmt, stmt']
   intro a told
-  have told : a ∈ c.bare.plainAccesses p s ++ [] := told
-  rw [List.append_nil] at told
+  have told : a ∈ c.bare.plainAccesses p s ++ c.bare.joinAccesses p := told
+  rcases List.mem_append.mp told with told | told
+  case inr =>
+    obtain ⟨d, _, _, e, _, made⟩ := MemberCtx.mem_joinAccesses told
+    have place := (c.bare.joinAccess_told made).1
+    refine ⟨fun none_ => (by rw [place] at none_; cases none_), fun q at_ root => ?_⟩
+    rw [place] at at_
+    cases at_
+    have root : SRoot.binding e.1 = .refParam r := root
+    cases root
   have each := treeAccesses_told one through p _ true s a told
   exact ⟨fun none_ => (each.1 none_).imp id fun ⟨b, hb, e⟩ =>
       (tell_all_kept (c.accumulates p s) _ hb).elim fun b' ⟨hb', _, place⟩ =>
@@ -733,7 +741,11 @@ theorem body_statement {prm : RowParams} {src : Source} {J : Judges SitePlace} (
       obtain ⟨s', stmt', made⟩ := (MemberCtx.body prm src f x).statementAccesses_accumulates hb cell
         (acc (by rw [cell]; exact Option.some_ne_none 0))
       cases stmt.symm.trans stmt'
-      exact ⟨s, rfl, made.imp id fun ⟨h, z, is⟩ => .inl ⟨b, hb, h, z, is, calls _ _ _ is⟩⟩
+      rcases made with of | ⟨h, z, is⟩ | ⟨_, inside, _⟩
+      · exact ⟨s, rfl, .inl of⟩
+      · exact ⟨s, rfl, .inr (.inl ⟨b, hb, h, z, is, calls _ _ _ is⟩)⟩
+      · have inside : _ ∈ ([] : List InnerSite) := inside
+        cases inside
 
 /-! ## The steps under a call that touch the cell -/
 

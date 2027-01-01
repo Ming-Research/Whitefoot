@@ -118,7 +118,7 @@ end WriteDefinitions
 open Kernel Kernel.CallProof in
 example
     {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)}
+    {m : SoloMember} {cells : List String} {within : List InnerSite}
     {outside : List String} {own : ActId} {name : String} {i : Nat}
     (atCursor : ((boundRefs f m.region outside).filter
       fun n => (Place.binding own n).outsideCopies)[i]? = some name)

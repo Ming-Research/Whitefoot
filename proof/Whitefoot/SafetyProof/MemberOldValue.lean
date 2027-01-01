@@ -21,8 +21,8 @@ private theorem noMisuse (x : MemberCtx) (bindings : x.through = false)
   have mem : x.otherRead x.cells[i] ∈ x.view.accesses := by
     refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, here, ?_⟩))
     rw [MemberCtx.statementAccesses, stmt]
-    exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨(x.cells[i], i),
-      List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed), bad⟩, rfl⟩))
+    exact List.mem_append.mpr (.inr (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨(x.cells[i], i),
+      List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed), bad⟩, rfl⟩))))
   have least : x.cells.findIdx? (· == x.cells[i]) = some i := by
     refine List.findIdx?_eq_some_iff_getElem.mpr ⟨listed, beq_self_eq_true _, fun j lt => ?_⟩
     intro same

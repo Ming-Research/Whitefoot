@@ -13,8 +13,9 @@ Where `Judges.cellAcc` accepts a cell of a derived site, the reading of its
 members tells every access of the cell as an accumulating one, and gives no
 access without a place, which would overlap the cell. The reading tells an
 access as an accumulating one only of a statement that accumulates the cell or
-keeps its value in a temporary (`MemberCtx.statementAccesses`), and of a call
-that passes the cell on. So each access it tells of the cell is of such a
+keeps its value in a temporary (`MemberCtx.statementAccesses`), of a call
+that passes the cell on, and of a statement that launches a site inside the
+member whose join combines the cell (`MemberCtx.JoinsAt`). So each access it tells of the cell is of such a
 statement (`sitesOf_cellStatement`), and where each step's accesses are told of
 its statement (`StatementCovers`), a step that touches the cell, or a member's
 copy of it, is of such a statement
@@ -164,10 +165,12 @@ theorem tell_all_cases (b : FootAccess SitePlace) : ∀ (ys : List Accumulation)
 
 /-- An access of a statement that is told as one that accumulates a cell is of a
 statement that accumulates that cell or keeps its value in a temporary, or is a
-write that a call of the statement makes. -/
+write that a call of the statement makes, or one that the join of a site launched
+there makes. -/
 theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i : Nat}
     (told : a ∈ x.statementAccesses p) (cell : a.use.cell? = some i) (acc : a.use.accumulates = true) :
-    ∃ s, x.stmt? p = some s ∧ ((∃ y ∈ x.accumulates p s, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) := by
+    ∃ s, x.stmt? p = some s ∧ ((∃ y ∈ x.accumulates p s, y.cell = i) ∨ (∃ g z, a.use = .callWrite i g z) ∨
+      x.JoinsAt p i) := by
   unfold statementAccesses at told
   cases stmt : x.stmt? p with
   | none =>
@@ -179,7 +182,7 @@ theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i :
     refine ⟨s, rfl, ?_⟩
     rcases List.mem_append.mp told with told | told
     · rcases tell_all_cases a _ _ told with own | ⟨y, hy, of⟩
-      · right
+      · refine .inr (.inl ?_)
         rcases x.treeAccesses_other p _ s a own (by rw [cell]; exact Option.some_ne_none i) with no | ⟨j, g, z, use⟩
         · rw [no] at acc
           cases acc
@@ -187,6 +190,7 @@ theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i :
           cases cell
           exact ⟨g, z, use⟩
       · exact .inl ⟨y, hy, Option.some.inj (of.symm.trans cell)⟩
+    rcases List.mem_append.mp told with told | told
     · obtain ⟨⟨r, _⟩, _, rfl⟩ := List.mem_map.mp told
       exfalso
       have use : (x.otherRead r).use = ((x.cellOf (x.cellPlace r)).map fun j => otherUse j Use.read).getD Use.read := rfl
@@ -200,6 +204,8 @@ theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i :
       | some j =>
         rw [of] at acc
         cases acc
+    · obtain ⟨d, inside, first, c, joined, made⟩ := MemberCtx.mem_joinAccesses told
+      exact .inr (.inr ⟨d, inside, first, c, joined, (x.joinAccess_told made).2.symm.trans cell⟩)
 
 /-- Where a cell is accepted, a member whose cells are distinct has no access
 without a place: with one, `unseen` tells a read of the cell that accumulates
@@ -280,7 +286,7 @@ theorem SourceSite.view_footMembers {src : Source} {s : SourceSite} {ms : List (
   · cases h
 
 theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {within : List (List SoloMember)} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some y) :
+    {cells : List String} {within : List InnerSite} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some y) :
     y.1 = (MemberCtx.of prm src f outer m cells within).view := by
   unfold memberOf at h
   dsimp only at h
@@ -346,13 +352,15 @@ theorem sitesOf_placed {prm : RowParams} {src : Source} {s : SourceSite} (site :
 
 /-- An access told of a statement of a member of a derived site, as one of a
 listed cell, is of a statement that accumulates that cell or keeps its value,
-or a write that a call of the statement makes. -/
+or a write that a call of the statement makes, or of the join of a site launched
+there. -/
 theorem permitted_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
     (listed : i < (s.cells prm src).length) {p : SPos} (at_ : p ∈ m.positions f) {a : FootAccess SitePlace}
     (told : a ∈ (s.ctx prm src f m).statementAccesses p) (cell : a.use.cell? = some i) :
     ∃ t, (s.ctx prm src f m).stmt? p = some t ∧
-      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) :=
+      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ (∃ g z, a.use = .callWrite i g z) ∨
+        (s.ctx prm src f m).JoinsAt p i) :=
   (s.ctx prm src f m).statementAccesses_accumulates told cell
     (permitted_accumulates ok fn member listed a
       (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, at_, told⟩))) cell)
@@ -362,7 +370,8 @@ theorem sitesOf_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} 
     (listed : i < (s.cells prm src).length) {p : SPos} (at_ : p ∈ m.positions f) {a : FootAccess SitePlace}
     (told : a ∈ (s.ctx prm src f m).statementAccesses p) (cell : a.use.cell? = some i) :
     ∃ t, (s.ctx prm src f m).stmt? p = some t ∧
-      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) :=
+      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ (∃ g z, a.use = .callWrite i g z) ∨
+        (s.ctx prm src f m).JoinsAt p i) :=
   permitted_cellStatement (sitesOf_derived site).1 fn member listed at_ told cell
 
 /-! ## The steps that touch a cell -/
@@ -415,7 +424,8 @@ theorem Place.covers_overlaps {x y z : Place} (cover : x.covers y = true) (touch
 /-- Where a step's accesses are told of its statement, one that touches a listed
 cell of the member's site, or a copy of it, is the first row of a statement that
 accumulates the cell or keeps its value in a temporary, or launches a site inside
-the member or joins it, one of whose statements does; or it is of a statement that
+the member or joins it, one of whose statements does or whose join combines the
+cell (`MemberCtx.JoinsAt`); or it is of a statement that
 passes the cell to a call that writes it. -/
 theorem SiteCode.touchesAccumulate {code : SiteCode} {s : SourceSite}
     (selected : s ∈ code.sites) (permitted : SitesPermitted code) {f : SourceFn} (fn : code.base.source.fn? s.fn = some f)
@@ -432,7 +442,8 @@ theorem SiteCode.touchesAccumulate {code : SiteCode} {s : SourceSite}
     (touch : (u.standsFor a.place).overlaps c = true) :
     ∃ q p t l n, pt = some q ∧ (s.ctx code.base.params code.base.source f m).stmt? p = some t ∧
       ((u.atStatement y v = true ∧ code.touches f q = true ∧
-          ∃ w ∈ (s.ctx code.base.params code.base.source f m).accumulates p t, w.cell = n) ∨
+          ((∃ w ∈ (s.ctx code.base.params code.base.source f m).accumulates p t, w.cell = n) ∨
+            (s.ctx code.base.params code.base.source f m).JoinsAt p n)) ∨
         ∃ a ∈ (s.ctx code.base.params code.base.source f m).statementAccesses p, ∃ g z, a.use = .callWrite n g z) ∧
       places[n]? = some l ∧
       l.covers (u.standsFor a.place) = true ∧
@@ -473,7 +484,10 @@ theorem SiteCode.touchesAccumulate {code : SiteCode} {s : SourceSite}
           cases none_
         · obtain ⟨g, y, call⟩ := Use.byCall_some call use
           exact .inr ⟨told, told', g, y, call⟩
-        · exact made.imp (fun of => ⟨now.1, now.2, of⟩) fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩
+        · rcases made with of | ⟨g, y, call⟩ | joins
+          · exact .inl ⟨now.1, now.2, .inl of⟩
+          · exact .inr ⟨told, told', g, y, call⟩
+          · exact .inl ⟨now.1, now.2, .inr joins⟩
     · have no := apart.words told among notOwn r z some_ word c mem
       rw [Place.covers_overlaps cover touch] at no
       cases no
@@ -494,7 +508,8 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (touch : (u.standsFor a.place).overlaps c = true) :
     ∃ q p t l n, pt = some q ∧ (s.ctx base.params base.source f m).stmt? p = some t ∧
       ((u.atStatement y v = true ∧ (siteCodeOf base).touches f q = true ∧
-          ∃ w ∈ (s.ctx base.params base.source f m).accumulates p t, w.cell = n) ∨
+          ((∃ w ∈ (s.ctx base.params base.source f m).accumulates p t, w.cell = n) ∨
+            (s.ctx base.params base.source f m).JoinsAt p n)) ∨
         ∃ a ∈ (s.ctx base.params base.source f m).statementAccesses p, ∃ g z, a.use = .callWrite n g z) ∧
       places[n]? = some l ∧
       l.covers (u.standsFor a.place) = true ∧

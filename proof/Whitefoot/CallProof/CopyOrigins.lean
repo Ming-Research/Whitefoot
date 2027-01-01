@@ -136,7 +136,8 @@ def JoiningLayers (m : Machine SourcePt) : Prop :=
     ∀ z ∈ ids, ∀ (i : Nat) cl, cells[i]? = some cl →
       ∃ w, m.strand? z = some w ∧ (cl.places, copyPlace (z, 0) i) ∈ w.redirect
 
-private theorem joining_layers (reach : Reaches c env (Machine.start c) m) : JoiningLayers m := by
+/-- Each child a join waits for redirects each cell to its own copy. -/
+theorem joining_layers (reach : Reaches c env (Machine.start c) m) : JoiningLayers m := by
   refine reaches_invariant JoiningLayers ?_ ?_ reach
   · intro s x look ids cells next mode
     rw [(SerialJoins.start_strand look).1] at mode

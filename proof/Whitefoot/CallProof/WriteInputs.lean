@@ -93,7 +93,7 @@ theorem OrdinaryRun.source {J : Judges SitePlace}
     cases q with
     | none => rfl
     | some r =>
-      simp only [regionAccess, MemberCtx.access]
+      simp only [regionAccess, MemberCtx.access, MemberCtx.isOwn]
       split
       · exact foreign r _ rfl (by assumption)
       · rfl

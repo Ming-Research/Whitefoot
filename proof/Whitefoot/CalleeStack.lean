@@ -178,6 +178,41 @@ theorem Homes.ordered (homes : Homes p (f :: fs)) (es : Launch.Entries SourcePt)
     · exact .inl ⟨g, List.mem_append_right _ here, eq⟩
     · exact .inr parent
 
+/-- Frame `h` of a member was made by a launch of frame `g`; that of a call by one
+outside any member. -/
+def Born (code : SiteCode) (g h : Frame SourcePt) : Prop :=
+  (∃ d, h.origin = g.origin ++ [d]) ∧ h.act = (h.origin, 0) ∧
+    (∀ w, h.point.inside = some w → LaunchedAt code g.point.inside g.act w) ∧
+    ∀ a, h.point.callAct? = some a → a = g.act ∧ g.point.memberOf = none
+
+/-- The frame that launched each member lies below the
+member's, or waits at the head of the starter. -/
+def Parents (code : SiteCode) (p : Option (Frame SourcePt)) : Frames → Prop
+  | [] => True
+  | h :: fs => (h.point.memberOf ≠ none → ∃ g, (g ∈ fs ∨ p = some g) ∧ Born code g h) ∧ Parents code p fs
+
+theorem Parents.onward {code : SiteCode} (par : Parents code p (f :: fs)) (act : g.act = f.act)
+    (origin : g.origin = f.origin) (same : SameRole g.point f.point) : Parents code p (g :: fs) := by
+  refine ⟨fun some_ => ?_, par.2⟩
+  obtain ⟨v, here, ⟨d, at_⟩, own, made, called⟩ := par.1 (same.1 ▸ some_)
+  exact ⟨v, here, ⟨d, origin.trans at_⟩, by rw [act, own, origin], fun w eq => made w (same.2 ▸ eq),
+    fun a eq => called a (called_same same eq)⟩
+
+theorem Parents.free {code : SiteCode} (par : Parents code p fs) (plain : f.point.memberOf = none) :
+    Parents code p (f :: fs) := ⟨fun some_ => (some_ plain).elim, par⟩
+
+theorem Parents.children {code : SiteCode} (par : Parents code p (f :: fs)) (es : Launch.Entries SourcePt)
+    (made : ∀ e ∈ es, (∀ w, e.1.inside = some w → LaunchedAt code f.point.inside f.act w) ∧
+      ∀ a, e.1.callAct? = some a → a = f.act ∧ f.point.memberOf = none) (d : Nat) :
+    Parents code p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
+  induction es generalizing d with
+  | nil => exact par
+  | cons e es ih =>
+    obtain ⟨q, args⟩ := e
+    simp only [ReplayEffects.orderedFrames, List.cons_append]
+    refine ⟨fun _ => ⟨f, .inl (List.mem_append_right _ List.mem_cons_self), ⟨d, rfl⟩, rfl,
+      made (q, args) List.mem_cons_self⟩, ih (fun e he => made e (List.mem_cons_of_mem _ he)) (d+1)⟩
+
 structure Stack (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop where
   extend : ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
     Chain c tail → Chain c (xs ++ tail)
@@ -188,7 +223,7 @@ def Onward (c : Started SiteCode) (xs : Frames) (q : SourcePt) : Prop :=
   c.code.Good q ∧ ∀ h rest, xs = h :: rest → SameRole q h.point
 
 def Fits (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (st : Strand SourcePt) : Prop :=
-  Stack ms c p st.frames ∧ st.mode.Onward (Onward c st.frames)
+  Stack ms c p st.frames ∧ st.mode.Onward (Onward c st.frames) ∧ Parents c.code p st.frames
 
 def Aligned (ms : Ledger) (c : Started SiteCode) (m : Machine SourcePt) : Prop :=
   ∀ s st, m.strand? s = some st → ∃ p, Waiting m st p ∧ Fits ms c p st

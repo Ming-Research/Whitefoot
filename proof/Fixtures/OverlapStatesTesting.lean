@@ -115,15 +115,17 @@ def trailingSites : List SourceSite :=
   let parent := SoloMember.statement [1] [1]
   let a := [1, 0, 0]
   let b := [1, 0, 2]
-  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [1, 0, 1]],
-    [parent, .statement b b], [parent, .statement b [1, 0, 3]]]
-  [{ at_ [1] with inner := paths }, { at_ a with outer := [parent] }, { at_ b with outer := [parent] }]
+  let sites : List InnerSite := [
+    { first := a, outer := [parent], members := [.statement a a, .statement a [1, 0, 1]] },
+    { first := b, outer := [parent], members := [.statement b b, .statement b [1, 0, 3]] }]
+  [{ at_ [1] with inner := sites }, { at_ a with outer := [parent] }, { at_ b with outer := [parent] }]
 
 def armSites : List SourceSite :=
   let parent := SoloMember.iteration [2]
   let a := [2, 0, 0, 0, 0]
-  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [2, 0, 0, 0, 1]]]
-  [at_ [0], { fn := "main", first := [2], form := .loop, inner := paths }, { at_ a with outer := [parent] }]
+  let sites : List InnerSite :=
+    [{ first := a, outer := [parent], members := [.statement a a, .statement a [2, 0, 0, 0, 1]] }]
+  [at_ [0], { fn := "main", first := [2], form := .loop, inner := sites }, { at_ a with outer := [parent] }]
 
 #eval show IO Unit from do
   let bad := derived "three members" threeText [at_ [0] 3, at_ [3] 3] (main [[3], [4], [5]]) ++

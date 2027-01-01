@@ -279,7 +279,8 @@ theorem indexedAccesses {g : Given} {p : SourceProgram} {r : Parallel}
     (h : MemberEntry.Indexed r.code pt s k f m) :
     ∃ accesses keys extra, r.accesses s k = some accesses ∧
       accesses.mapM (nodeKey r.calls f.name) = some keys ∧
-      (keys ++ extra).Perm (((r.views pt).member k).accesses.map viewKey) ∧ spare keys extra = true := by
+      (keys ++ (MemberEntry.context r.code s f m).joins.map viewKey ++ extra).Perm
+        (((r.views pt).member k).accesses.map viewKey) ∧ spare keys extra = true := by
   obtain ⟨xs, keys, extra, got, mapped, perm⟩ := accounted (indexedReading read complete h).1
   rw [r.accessesAt h, Parallel.views, h.member]
   exact ⟨xs, keys, extra, got, mapped, perm⟩

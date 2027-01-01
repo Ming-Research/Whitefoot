@@ -199,7 +199,7 @@ theorem MemberLaunch.ordinary_after [DecidableEq T]
     cases q with
     | none => rfl
     | some r =>
-      simp only [regionAccess, MemberCtx.access]
+      simp only [regionAccess, MemberCtx.access, MemberCtx.isOwn]
       split
       · exact external r _ rfl (by assumption)
       · rfl
