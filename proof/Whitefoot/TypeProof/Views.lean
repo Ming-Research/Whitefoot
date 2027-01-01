@@ -251,6 +251,96 @@ private theorem typed_decls (pr : Params) (l3 : L3Params)
     contradiction
   · exact map_decls _ _
 
+/-- A reader of a record holds its own typing of each declaration, and every
+other module holds none. -/
+private theorem filled_or (pr : Params) (l3 : L3Params) (m : ModId) (d : DeclView) :
+    (filled pr l3 p f d).typingIn m = typedDecl pr l3 (Inventory.ofProgram pr l3 p) p m f d ∨
+      (filled pr l3 p f d).typingIn m = {} := by
+  let result := fun n => typedDecl pr l3 (Inventory.ofProgram pr l3 p) p n f d
+  have lookup (ms : List ModId) : (ms.map fun n => (n, result n)).lookup m = some (result m) ∨
+      (ms.map fun n => (n, result n)).lookup m = none := by
+    induction ms with
+    | nil => exact .inr rfl
+    | cons n ms ih =>
+      by_cases eq : m = n
+      · subst n
+        exact .inl (by simp)
+      · rw [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
+        exact ih
+  exact (lookup (p.readers f)).imp
+    (fun h => congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
+    (fun h => congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
+
+/-- The template of a call names no path but the callee its source writes. -/
+private theorem template_path {sc : NameScope} {nt k : Nat} {c : Modules.CallW} {ce : Modules.Callee}
+    (h : calleeView sc nt k c = some ce) : ∀ q ∈ ce.paths, q = c.callee := by
+  have direct : functionView sc nt k c = some ce → ∃ xs ys, ce = .func c.callee xs ys := by
+    intro h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact ⟨_, _, (Option.some.inj h).symm⟩
+  intro q hq
+  unfold calleeView at h
+  repeat' split at h
+  all_goals first
+    | (obtain ⟨_, _, rfl⟩ := direct h
+       exact List.mem_singleton.mp hq)
+    | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+       cases hq)
+    | (cases h
+       cases hq)
+    | cases h
+
+/-- Typing supplies no path that its source does not write. -/
+theorem typed_references (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) (m : ModId) :
+    ((p.typed pr l3).view f).references m ⊆ (p.view f).references m := by
+  intro a ha
+  rw [typed_view] at ha
+  dsimp only [typedRecord] at ha
+  split at ha
+  · exact ha
+  · rw [RecordView.references, map_decls] at ha
+    rcases List.mem_append.mp ha with use | item
+    · exact List.mem_append_left _ use
+    · obtain ⟨_, hd, path⟩ := List.mem_flatMap.mp item
+      obtain ⟨d, mem, rfl⟩ := List.mem_map.mp hd
+      refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨d, mem, ?_⟩)
+      rcases List.mem_append.mp path with call | own
+      · change a ∈ ((filled pr l3 p f d).typingIn m).calls.flatMap (fun c => c.callee.paths) at call
+        rcases filled_or (p := p) (f := f) pr l3 m d with eq | eq
+        · rw [eq] at call
+          by_cases kind : d.kind = .func
+          · obtain ⟨_, hv, hq⟩ := List.mem_flatMap.mp call
+            simp only [typingFillsView pr l3 (Inventory.ofProgram pr l3 p) p m f d kind,
+              List.mem_filterMap] at hv
+            obtain ⟨⟨k, c⟩, written, view⟩ := hv
+            obtain ⟨ce, h, rfl⟩ := Option.map_eq_some_iff.mp view
+            rw [template_path h a hq]
+            exact List.mem_append_right _ (Selection.written_callee written)
+          · exact absurd call (by simp [typedDecl, kind])
+        · rw [eq] at call
+          exact absurd (show a ∈ ([] : List Modules.Path) from call) List.not_mem_nil
+      · exact List.mem_append_right _ own
+
+/-- The typed program's unit has the source's modules and no other. -/
+theorem typed_unit {u : Modules.BoundUnit} (bound : Modules.boundUnit (p.typed pr l3) = .ok u)
+    (source : SourceFormat p) : u.modules ⊆ p.unitModules := by
+  have round := roundTrip pr l3 p source
+  obtain ⟨v, formed⟩ := typedUnitOk bound
+  have back := ReportModules.selected_back (v := v) bound (by rw [round]; exact formed) fun f => by
+    rw [round]
+    exact typed_references pr l3 p f _
+  rw [Modules.Program.unitModules, formed]
+  exact back
+
+/-- A declaration of a typed record is one of the source's, with its typing
+added. -/
+theorem typed_source (hm : m ∈ p.unitModules) (hf : f ∈ p.recordsOf m)
+    (hd : d ∈ ((p.typed pr l3).view f).decls) : ∃ w ∈ (p.view f).decls,
+      w.name = d.name ∧ w.kind = d.kind ∧ w.body = d.body ∧ w.header = d.header := by
+  rw [typed_decls pr l3 hm hf] at hd
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hd
+  exact ⟨w, hw, rfl, rfl, rfl, rfl⟩
+
 /-- A call of a typed declaration is one its source writes, in a module of
 the source's unit. A record that only the typed program's unit selects
 holds no typed call. -/
@@ -344,14 +434,13 @@ private theorem selected_body (selected : ∀ n name, r = .decl n name → n ∈
 
 /-- Project the actual record back to the written calls of its source.
 Each template is interpreted in the scope supplying that definition. -/
-theorem recorded_step {u : Modules.BoundUnit} (bound : Modules.boundUnit p = .ok u)
-    (source : SourceFormat p) (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+theorem recorded_step (source : SourceFormat p) (covered : Covered pr l3 p i)
     (step : Modules.CallStep) :
     step ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
       ∃ sc, Defined pr l3 p i.fn sc ∧ ∃ k c, (k, c) ∈ sc.d.writtenCalls ∧
         ∃ ce, calleeView sc (typeBinders sc.d.header.generics).length k c = some ce ∧
           Modules.stepOf pr p sc.m sc.f (encoding.pack i) ⟨ce, c.site⟩ = some step := by
-  have selected := reachable_module bound entry reach
+  have selected := covered.head.selected
   unfold Modules.callsOf
   rw [show (encoding.pack i).fn = i.fn from rfl, typed_definition pr l3 selected]
   cases found : definitionOf p i.fn with
@@ -1217,13 +1306,13 @@ private theorem supplied_call
     exact eq_of_beq full.1
   | _ => cases full
 
-theorem request_arguments (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
-    (reach : Reachable pr l3 p r i) (step : Requests pr l3 p i j s)
+theorem request_arguments (facts : UnitFacts pr l3 p u) (covered : Covered pr l3 p i)
+    (step : Requests pr l3 p i j s)
     (complete : ∀ sc, Defined pr l3 p i.fn sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true) :
     ∃ sc, Defined pr l3 p i.fn sc ∧ Supplied sc j.fn j.args := by
   obtain ⟨sc, a, body, call, sub⟩ := step
-  have scope := scope_in (reachable_definition_scope facts.bound entry reach body)
+  have scope := scope_in (covered.scope body)
   obtain ⟨kinds, ready⟩ := complete sc body
   obtain ⟨f, ys, eq, ok⟩ := supplied_call kinds ready (checked_call facts scope call) sub
   obtain ⟨rfl, rfl⟩ := Argument.function.inj eq
@@ -1331,8 +1420,7 @@ private theorem template_step (facts : UnitFacts pr l3 p u) (body : Defined pr l
 
 /-- Both directions retain the site, even if two calls have the same
 instance key or one actual is shared by several formal slots. -/
-theorem recorded_calls (facts : UnitFacts pr l3 p u)
-    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
+theorem recorded_calls (facts : UnitFacts pr l3 p u) (covered : Covered pr l3 p i)
     (complete : ∀ sc, Defined pr l3 p i.fn sc →
       i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true)
     (templates : ∀ sc, Defined pr l3 p i.fn sc →
@@ -1340,7 +1428,7 @@ theorem recorded_calls (facts : UnitFacts pr l3 p u)
     (dst : Modules.Inst) (site : Site) :
     Modules.CallStep.inst dst site ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
       ∃ j, Requests pr l3 p i j site ∧ dst = encoding.pack j := by
-  rw [recorded_step facts.bound facts.source entry reach]
+  rw [recorded_step facts.source covered]
   constructor
   · rintro ⟨sc, body, k, c, mem, ce, view, step⟩
     obtain ⟨a, target, tmpl⟩ := (templates sc body k c mem).2 ce view (by
@@ -1349,7 +1437,7 @@ theorem recorded_calls (facts : UnitFacts pr l3 p u)
     have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
     obtain ⟨kinds, args⟩ := complete sc body
     obtain ⟨j, sub, out⟩ := template_step facts body
-      (scope_in (reachable_definition_scope facts.bound entry reach body)) kinds args call tmpl
+      (scope_in (covered.scope body)) kinds args call tmpl
     obtain ⟨eq, rfl⟩ := Modules.CallStep.inst.inj (Option.some.inj (step.symm.trans out))
     exact ⟨j, ⟨sc, a, body, call, sub⟩, eq⟩
   · rintro ⟨j, ⟨sc, a, body, ⟨k, c, mem, rfl, target⟩, sub⟩, rfl⟩
@@ -1357,7 +1445,7 @@ theorem recorded_calls (facts : UnitFacts pr l3 p u)
     have call : Call sc c.site a := ⟨k, c, mem, rfl, target⟩
     obtain ⟨kinds, args⟩ := complete sc body
     obtain ⟨other, sub', out⟩ := template_step facts body
-      (scope_in (reachable_definition_scope facts.bound entry reach body)) kinds args call tmpl
+      (scope_in (covered.scope body)) kinds args call tmpl
     have eq : j = other := by
       obtain ⟨fn, actuals⟩ := Argument.function.inj (Option.some.inj (sub.symm.trans sub'))
       change Instance.mk j.fn j.args = Instance.mk other.fn other.args

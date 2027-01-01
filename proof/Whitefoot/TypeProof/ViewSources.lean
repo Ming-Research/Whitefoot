@@ -88,13 +88,17 @@ theorem entry_header (passed : ModulesPass pr l3 sel p u) (entry : Entry pr l3 p
       rw [header, params]
       rfl
 
-/-- Either declaration of a reachable function is one of the unit's. -/
-theorem reachable_scope (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
-    (reach : Reachable pr l3 p r i) (atDecl : AtDecl pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc := by
+/-- Either declaration of a function the walk holds is one of the unit's. -/
+theorem covered_scope (covered : Covered pr l3 p i) (atDecl : AtDecl pr l3 p i.fn sc) :
+    ScopeOf pr l3 p i.fn sc := by
   rcases atDecl with body | hb
-  · exact reachable_definition_scope bound entry reach body
+  · exact covered.scope body
   · exact GeneratedProof.boundary_scope
-      (fun m n eq => reachable_module bound entry reach m n (GeneratedProof.Head.function.inj eq)) hb
+      (fun m n eq => covered.head.selected m n (GeneratedProof.Head.function.inj eq)) hb
+
+theorem reachable_scope (bound : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r)
+    (reach : Reachable pr l3 p r i) (atDecl : AtDecl pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc :=
+  covered_scope (reachable_covered bound entry reach) atDecl
 
 theorem InProgram.same (v : InProgram pr l3 p sc) (w : InProgram pr l3 p dst) :
     sc.pr = dst.pr ∧ sc.l3 = dst.l3 ∧ sc.p = dst.p :=
@@ -110,14 +114,13 @@ def Complete (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) 
     i.args.map Argument.kind = header sc ∧ fullList sc [] i.args = true
 
 private theorem complete_step (passed : ModulesPass pr l3 sel p u) (facts : UnitFacts pr l3 p v)
-    (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) (whole : Complete pr l3 p i)
+    (covered : Covered pr l3 p i) (whole : Complete pr l3 p i)
     (step : Requests pr l3 p i j s) : Complete pr l3 p j := by
-  obtain ⟨sc, body, args, sup⟩ := request_arguments facts entry reach step
+  obtain ⟨sc, body, args, sup⟩ := request_arguments facts covered step
     fun sc body => whole.2 sc (.inl body)
-  have here := scope_in (reachable_scope facts.bound entry reach (.inl body))
-  have next : Reachable pr l3 p r j := GeneratedProof.joinWalk reach (.next _ _ _ ⟨s, step⟩ (.refl _))
+  have here := scope_in (covered_scope covered (.inl body))
   refine ⟨list_closed _ args, fun dst atDecl => ?_⟩
-  have scope := reachable_scope facts.bound entry next atDecl
+  have scope := covered_scope (covered.step step) atDecl
   refine ⟨?_, by rw [← full_list_in (here.same (scope_in scope))]; exact args⟩
   obtain ⟨m, _, _, d, _, _, name, _⟩ := id scope
   obtain ⟨sb, hb, kinds⟩ := sup m d.name name
@@ -129,19 +132,18 @@ private theorem complete_step (passed : ModulesPass pr l3 sel p u) (facts : Unit
     exact kinds
 
 private theorem complete_walk (passed : ModulesPass pr l3 sel p u) (facts : UnitFacts pr l3 p v)
-    (entry : Entry pr l3 p r) (path : Walk (Calls pr l3 p) i j) :
-    Reachable pr l3 p r i → Complete pr l3 p i → Complete pr l3 p j := by
+    (path : Walk (Calls pr l3 p) i j) :
+    Covered pr l3 p i → Complete pr l3 p i → Complete pr l3 p j := by
   induction path with
   | refl => exact fun _ h => h
-  | next x y _ step _ ih =>
-    intro reach whole
-    obtain ⟨s, request⟩ := id step
-    exact ih (GeneratedProof.joinWalk reach (.next x y y step (.refl _)))
-      (complete_step passed facts entry reach whole request)
+  | next _ _ _ step _ ih =>
+    intro covered whole
+    obtain ⟨s, request⟩ := step
+    exact ih (covered.step request) (complete_step passed facts covered whole request)
 
 theorem complete_of (passed : ModulesPass pr l3 sel p u) (facts : UnitFacts pr l3 p v)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) : Complete pr l3 p i := by
-  refine complete_walk passed facts entry reach (.refl _) ⟨rfl, fun sc atDecl => ?_⟩
+  refine complete_walk passed facts reach (reachable_covered facts.bound entry (.refl _)) ⟨rfl, fun sc atDecl => ?_⟩
   exact ⟨(entry_header passed entry atDecl).symm, rfl⟩
 
 /-- The third clause of ViewOf: a type read from a signature or a constant
@@ -395,7 +397,7 @@ theorem viewOf_of (passed : ModulesPass pr l3 sel p u)
   refine ⟨whole.1, whole.2, fun s a h => inferred_full facts entry reach whole h,
     fun d h => requested_full facts entry reach whole h,
     fun t h => traced_values passed facts entry reach h, applied_actuals facts entry reach,
-    fun j site => recorded_calls facts entry reach (fun sc body => whole.2 sc (.inl body)) templates j site,
+    fun j site => recorded_calls facts (reachable_covered bound entry reach) (fun sc body => whole.2 sc (.inl body)) templates j site,
     fun ref => recorded_types bound entry reach whole.1 passed.source ?_
       (fun sc body => (whole.2 sc (.inl body)).1) ref, rfl⟩
   intro sc body
@@ -408,6 +410,63 @@ theorem viewOf_accepted (passed : ModulesPass pr l3 sel p u) :
     ViewOf encoding pr l3 p :=
   viewOf_of passed fun m hm f d hd =>
     (expandedArguments.1 pr l3 p m hm ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1).2 f d hd
+
+/-! ## Walks from any function without generic parameters -/
+
+/-- The facts of the unit that the reports of its modules give. -/
+theorem unit_facts (passed : ModulesPass pr l3 sel p u) : ∃ v, UnitFacts pr l3 p v := by
+  obtain ⟨v, bound⟩ := typedUnitOk passed.raw.bound
+  exact ⟨v, bound, passed.source, arguments_pass passed, fun m hm f d hd =>
+    (expandedArguments.1 pr l3 p m hm ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1).2 f d hd⟩
+
+/-- An instance a walk over the unit holds, from an entry or not. -/
+structure Walked (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : Prop where
+  covered : Covered pr l3 p i
+  complete : Complete pr l3 p i
+
+theorem Walked.root (passed : ModulesPass pr l3 sel p u) {m : Modules.ModId} {f : Modules.FileId}
+    {d : Modules.DeclView} (hm : m ∈ p.unitModules) (hf : f ∈ p.implRecords m)
+    (hd : d ∈ (p.view f).decls) (kind : d.kind = .func) (body : d.body = true)
+    (empty : d.header.generics = []) : Walked pr l3 p (L3.root (.decl m d.name)) := by
+  have scope : ScopeOf pr l3 p (.decl m d.name) (NameScope.of pr l3 p m f d) :=
+    ⟨m, hm, f, d, List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp hf).1, List.mem_map.mpr ⟨d, hd, rfl⟩⟩,
+      .inl kind, rfl, rfl⟩
+  have found := definitionOfBody passed hm hf hd kind body
+  have none : header (NameScope.of pr l3 p m f d) = [] := by
+    have h : (NameScope.of pr l3 p m f d).d.header.generics = [] := empty
+    rw [header, h]
+    rfl
+  refine ⟨root_covered scope ?_, rfl, fun dst atDecl => ⟨?_, rfl⟩⟩
+  · change (d.kind == .func && d.header.generics.isEmpty) = true
+    rw [kind, empty]
+    rfl
+  · change [] = header dst
+    rcases atDecl with ⟨_, _, _, other, rfl⟩ | hb
+    · cases Option.some.inj (found.symm.trans other)
+      exact none.symm
+    · exact ((boundaryHeaders passed
+        (fun m hm => ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).2.1) scope
+        ⟨m, f, d, found, rfl⟩ hb).trans none).symm
+
+theorem Walked.step (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
+    (request : Requests pr l3 p i j s) : Walked pr l3 p j := by
+  obtain ⟨_, facts⟩ := unit_facts passed
+  exact ⟨h.covered.step request, complete_step passed facts h.covered h.complete request⟩
+
+/-- The calls the typed record holds for such an instance are its requests. -/
+theorem Walked.calls (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
+    (dst : Modules.Inst) (site : Site) :
+    Modules.CallStep.inst dst site ∈ Modules.callsOf pr (p.typed pr l3) (encoding.pack i) ↔
+      ∃ j, Requests pr l3 p i j site ∧ dst = encoding.pack j := by
+  obtain ⟨_, facts⟩ := unit_facts passed
+  refine recorded_calls facts h.covered (fun sc body => h.complete.2 sc (.inl body)) ?_ dst site
+  intro sc body k c mem
+  have scope := h.covered.scope body
+  have reading : RootValues.Reading pr l3 p sc := by
+    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := id scope
+    exact RootValues.readingOf passed facts.arguments facts.applications hm hd
+  exact templates_of passed.source facts.arguments scope mem reading.checked
+    (reads_call passed (scope_in scope) reading mem _)
 
 end Kernel.L3.ViewProof
 

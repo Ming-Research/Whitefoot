@@ -226,6 +226,89 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
       have domEq : dI.kind.domain = d.kind.domain := by rw [kindB, kind]
       exact once (fi, dI) listedB (f, d) dInv nameEq domEq
 
+/-- A module has one body of a name. TYPE-6 rejects a second one the
+inventory lists, and MOD-15 a second definition of an interface function. -/
+theorem bodyOnce {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
+    {m : ModId} {f g : FileId} {d e : DeclView} (hm : m ∈ p.unitModules)
+    (hf : f ∈ p.implRecords m) (hg : g ∈ p.implRecords m)
+    (hd : d ∈ (p.view f).decls) (he : e ∈ (p.view g).decls)
+    (kd : d.kind = .func) (ke : e.kind = .func) (bd : d.body = true) (be : e.body = true)
+    (name : d.name = e.name) : (f, d) = (g, e) := by
+  have inv := (inventorySources.2 pr l3 sel p u pass).2.2.2 m hm
+  have listed {h : FileId} {x : DeclView} (hh : h ∈ p.implRecords m) (hx : x ∈ (p.view h).decls) :
+      (h, x) ∈ moduleDecls p m :=
+    List.mem_flatMap.mpr ⟨h, (List.mem_filter.mp hh).1, List.mem_map.mpr ⟨x, hx, rfl⟩⟩
+  cases declared : ((moduleDecls p m).filter fun x =>
+      Modules.isInterface x.1 && !p.isBundleModule m && x.2.kind == .func).any fun y => y.2.name == d.name with
+  | false =>
+    have kept {h : FileId} {x : DeclView} (mem : (h, x) ∈ moduleDecls p m) (same : x.name = d.name) :
+        (h, x) ∈ Modules.inventory p m := by
+      refine List.mem_filter.mpr ⟨mem, ?_⟩
+      show (Modules.isInterface h || p.isBundleModule m || x.kind != .func ||
+        !(((moduleDecls p m).filter fun x =>
+            Modules.isInterface x.1 && !p.isBundleModule m && x.2.kind == .func).any
+          fun y => y.2.name == x.name)) = true
+      rw [same, declared]
+      simp
+    exact inventoryConditionsGiveOnce pr l3 p m inv.1 _ (kept (listed hf hd) rfl) _
+      (kept (listed hg he) name.symm) name (by rw [kd, ke])
+  | true =>
+    obtain ⟨⟨file, dI⟩, hy, yname⟩ := List.any_eq_true.mp declared
+    obtain ⟨ymem, yprops⟩ := List.mem_filter.mp hy
+    simp only [Bool.and_eq_true] at yprops
+    obtain ⟨⟨iface, ygraph⟩, ykind⟩ := yprops
+    have graph : p.isBundleModule m = false := by simpa using ygraph
+    have named : dI.name = d.name := beq_iff_eq.mp yname
+    obtain ⟨home, hdI⟩ := moduleDecls_mem ymem
+    have fileEq := interfaceRecord graph home iface
+    subst fileEq
+    have clean := inv.2.1
+    let defs := (p.implRecords m).flatMap fun file =>
+      ((p.view file).decls.filter fun x => x.kind == .func && x.body).map (file, ·)
+    have member {h : FileId} {x : DeclView} (hh : h ∈ p.implRecords m) (hx : x ∈ (p.view h).decls)
+        (kind : x.kind = .func) (body : x.body = true) (same : x.name = dI.name) :
+        (h, x) ∈ defs.filter (·.2.name == dI.name) := by
+      apply List.mem_filter.mpr
+      refine ⟨List.mem_flatMap.mpr ⟨h, hh, List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨hx, ?_⟩, rfl⟩⟩, ?_⟩
+      · rw [kind, body]
+        rfl
+      · exact beq_iff_eq.mpr same
+    have one := member hf hd kd bd named.symm
+    have two := member hg he ke be (name.symm.trans named.symm)
+    simp only [Modules.mod15, graph, Bool.false_eq_true, ↓reduceIte] at clean
+    have checked := List.flatMap_eq_nil_iff.mp clean dI (List.mem_filter.mpr ⟨hdI, ykind⟩)
+    cases bodies : defs.filter (·.2.name == dI.name) with
+    | nil =>
+      rw [bodies] at one
+      contradiction
+    | cons first more =>
+      rw [bodies] at one two
+      unfold defs at bodies
+      simp only [bodies] at checked
+      obtain ⟨_, rest⟩ := List.append_eq_nil_iff.mp checked
+      obtain rfl := List.map_eq_nil_iff.mp rest
+      exact (List.mem_singleton.mp one).trans (List.mem_singleton.mp two).symm
+
+/-- So each body is the definition of its name. -/
+theorem definitionOfBody {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
+    {m : ModId} {f : FileId} {d : DeclView} (hm : m ∈ p.unitModules) (hf : f ∈ p.implRecords m)
+    (hd : d ∈ (p.view f).decls) (kind : d.kind = .func) (body : d.body = true) :
+    Modules.definitionOf p (.decl m d.name) = some (m, f, d) := by
+  cases found : Modules.definitionOf p (.decl m d.name) with
+  | none =>
+    rw [Modules.definitionOf] at found
+    have absent := List.find?_eq_none.mp
+      (Option.map_eq_none_iff.mp (List.findSome?_eq_none_iff.mp found f hf)) d hd
+    have hit : (d.name == d.name && d.kind == .func && d.body) = true := by
+      rw [beq_self_eq_true d.name, kind, body]
+      rfl
+    exact (absent hit).elim
+  | some x =>
+    obtain ⟨n, g, e⟩ := x
+    obtain ⟨rfl, hg, he, name, ke, be⟩ := definitionRecord found
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (bodyOnce pass hm hf hg hd he kind ke body be name.symm)
+    rfl
+
 /-! ## (d) Decoding a normalized stream -/
 
 /-- Two lists related element by element. -/

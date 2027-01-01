@@ -42,6 +42,33 @@ theorem loop_keeps : ∀ (fuel : Nat) (qs : List Nat) (vs : List (Inst × Option
       · exact ih _ _ x hx
       · exact ih _ _ x (List.mem_append_left _ hx)
 
+/-- What holds of the roots and passes to each callee holds of every
+instance of the walk, ended or not. -/
+theorem loop_all {P : Inst → Prop} (step : ∀ i, P i → ∀ j ∈ succsOf pr p i, P j) :
+    ∀ (fuel : Nat) (qs : List Nat) (vs : List (Inst × Option Nat)), (∀ x ∈ vs, P x.1) →
+      ∀ x ∈ (closureLoop pr p fuel qs vs).1, P x.1 := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro qs vs all
+    cases qs with
+    | nil => simpa [closureLoop] using all
+    | cons q qs => simpa [closureLoop] using all
+  | succ n ih =>
+    intro qs vs all
+    cases qs with
+    | nil => simpa [closureLoop] using all
+    | cons q qs =>
+      rw [closureLoop]
+      split
+      · exact ih _ _ all
+      · rename_i now found
+        refine ih _ _ fun x hx => ?_
+        rcases List.mem_append.1 hx with old | fresh
+        · exact all x old
+        · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 fresh
+          exact step now.1 (all now (List.mem_of_getElem? found)) j (List.mem_filter.1 hj).1
+
 /-- A walk that ends holds the callees of each instance it holds. -/
 theorem loop_closed : ∀ (fuel : Nat) (qs : List Nat) (vs : List (Inst × Option Nat)),
     (∀ k iv, vs[k]? = some iv → k ∈ qs ∨ ∀ j ∈ succsOf pr p iv.1, j ∈ vs.map (·.1)) →
@@ -145,6 +172,14 @@ end
 /-- Every root is one of the instances. -/
 theorem root_mem {g : Given} {p : Program} {i : Inst} (h : i ∈ roots g p) : i ∈ instancesOf g p :=
   List.mem_map.2 ⟨(i, none), loop_keeps _ _ _ _ (List.mem_map.2 ⟨i, h, rfl⟩), rfl⟩
+
+theorem instances_all {g : Given} {p : Program} {P : Inst → Prop} (start : ∀ i ∈ roots g p, P i)
+    (step : ∀ i, P i → ∀ j ∈ succsOf g.modules p i, P j) : ∀ i ∈ instancesOf g p, P i := by
+  intro i h
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+  refine loop_all step g.fuel _ _ (fun y hy => ?_) x hx
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hy
+  exact start j hj
 
 /-- Where the walk ends, a call in the body of an instance selects an instance
 of the list. -/

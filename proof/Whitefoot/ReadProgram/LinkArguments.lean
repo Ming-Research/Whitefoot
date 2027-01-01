@@ -115,11 +115,11 @@ theorem scalarPageLayout {e : SuccessfulEntry} {i : L3.Instance} {t : Ty}
     | int b s =>
       rw [layoutPair]
       unfold rowOf
-      split <;> exact ⟨_, rfl⟩
+      split <;> first | exact ⟨_, rfl⟩ | contradiction
     | float b =>
       rw [layoutPair]
       unfold rowOf
-      split <;> exact ⟨_, rfl⟩
+      split <;> first | exact ⟨_, rfl⟩ | contradiction
     | unit => exact ⟨_, rfl⟩
     | _ => exact False.elim scalar
   obtain ⟨pair, h⟩ := one

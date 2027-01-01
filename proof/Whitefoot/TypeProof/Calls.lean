@@ -363,10 +363,10 @@ structure Covered (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : P
   generated : Generated pr l3 p (.function i.fn i.args)
   trace : ∀ g zs, Subterm (.function i.fn i.args) (.function g zs) → Traced pr l3 p g zs
 
-private theorem entry_covered {u : BoundUnit} {r : DeclRef}
-    (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :
-    Covered pr l3 p (root r) := by
-  obtain ⟨sc, scope, empty⟩ := entry_scope hu entry
+/-- Any function of the unit without generic parameters can start the
+walk. Selection as an entry plays no part. -/
+theorem root_covered {r : DeclRef} {sc : NameScope} (scope : ScopeOf pr l3 p r sc)
+    (empty : emptyEntryHeader sc.d = true) : Covered pr l3 p (root r) := by
   obtain ⟨hk, hg⟩ := Bool.and_eq_true_iff.mp empty
   have noParams : header sc = [] := by
     rw [header, List.isEmpty_iff.mp hg]
@@ -387,6 +387,12 @@ private theorem entry_covered {u : BoundUnit} {r : DeclRef}
       · intro k f ys h
         simp [actual] at h
     | function => rename_i mem _; cases mem
+
+private theorem entry_covered {u : BoundUnit} {r : DeclRef}
+    (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :
+    Covered pr l3 p (root r) := by
+  obtain ⟨_, scope, empty⟩ := entry_scope hu entry
+  exact root_covered scope empty
 
 theorem Covered.head {i : Instance} (h : Covered pr l3 p i) :
     Traced pr l3 p i.fn i.args :=
@@ -433,6 +439,15 @@ private theorem covered_walk {i j : Instance}
   | next _ _ _ call _ ih =>
     obtain ⟨_, request⟩ := call
     exact fun h => ih (h.step request)
+
+theorem reachable_covered {u : BoundUnit} {r : DeclRef} {i : Instance}
+    (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) :
+    Covered pr l3 p i :=
+  covered_walk reach (entry_covered hu entry)
+
+theorem Covered.scope {i : Instance} {sc : NameScope} (h : Covered pr l3 p i)
+    (defined : Defined pr l3 p i.fn sc) : ScopeOf pr l3 p i.fn sc :=
+  definition_scope defined h.head.selected
 
 /-- The module of a reachable function is selected even when only its
 signature is available. -/

@@ -181,6 +181,44 @@ theorem selected {u : BoundUnit} (bound : Modules.boundUnit q = .ok u) :
         have closed := (steps (names q rs) (q.graphAt q.stdRoot).rows).2
         exact List.mem_cons.mpr (.inr (List.mem_map.mpr ⟨c, closed hc, rfl⟩))
 
+/-- Where the records name no further path after typing, typing selects no
+further module. -/
+theorem selected_back {u v : BoundUnit} (bound : Modules.boundUnit q = .ok u)
+    (source : Modules.boundUnit q.untyped = .ok v)
+    (refs : ∀ f, (q.view f).references ⟨q.ownRoot, []⟩ ⊆ (q.untyped.view f).references ⟨q.ownRoot, []⟩) :
+    u.modules ⊆ v.modules := by
+  have seeds (rs : List FileId) : Modules.bundleSeeds q rs ⊆ Modules.bundleSeeds q.untyped rs := by
+    intro a ha
+    obtain ⟨n, hn, eq⟩ := List.mem_filterMap.mp ha
+    obtain ⟨f, hf, h⟩ := List.mem_flatMap.mp hn
+    refine List.mem_filterMap.mpr ⟨n, List.mem_flatMap.mpr ⟨f, hf, ?_⟩, eq⟩
+    have more := refs f
+    rw [view] at more
+    change n ∈ Modules.recordModules q.untyped ⟨q.ownRoot, []⟩ f
+    simp only [Modules.recordModules, view, aliases, home, prefixEq] at h ⊢
+    rcases List.mem_append.mp h with halias | href
+    · exact List.mem_append_left _ halias
+    · obtain ⟨a, ha, eq⟩ := List.mem_filterMap.mp href
+      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨a, more ha, eq⟩)
+  intro n hn
+  cases hm : q.main with
+  | graph root =>
+    rw [graph hm, bound] at source
+    cases source
+    exact hn
+  | bundle fs =>
+    obtain ⟨rs, hr, hu⟩ := bundle hm bound
+    obtain ⟨rs', hr', hv⟩ := bundle (p := q.untyped) hm source
+    rw [(same q).moduleRecordsEq, (same q).ownRootEq, hr] at hr'
+    cases hr'
+    rw [hu] at hn
+    rw [hv]
+    rcases List.mem_cons.mp hn with root | lib
+    · exact List.mem_cons.mpr (.inl root)
+    · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp lib
+      have closed := (steps (seeds rs) (q.graphAt q.stdRoot).rows).2
+      exact List.mem_cons.mpr (.inr (List.mem_map.mpr ⟨c, closed hc, rfl⟩))
+
 /-! ## Declaration lookup and aliases -/
 
 private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by
