@@ -43,6 +43,7 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryVersion
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_at
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_at
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.atVisit
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryAt
 #print axioms DescribeProof.SavedPlaces.SelectionAt.carried
 #print axioms DescribeProof.SavedPlaces.SelectionAt.argument
