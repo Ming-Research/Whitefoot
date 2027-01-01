@@ -9,7 +9,9 @@ import all Init.Data.String.Pattern.Basic
 import all Whitefoot.ArrayRows
 import all Init.Data.String.Defs
 public import Whitefoot.ThirdCaseStateProof.Sites
-public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.ThirdCaseStateProof.Coverage
+public import Whitefoot.ThirdCaseStateProof.Complete
+public import Whitefoot.ThirdCaseStateProof.Local
 
 /-! State acceptance of the heap program. The header keeps the capacity
 while the append changes the length and the next slot. The callee's four
@@ -22,39 +24,7 @@ namespace HeapCase.StateProof
 
 set_option Elab.async false
 
-private theorem listed {α : Type} {xs : List α} {f : α → Option Bool}
-    (checks : xs.filterMap f = [true]) {x : α} (mem : x ∈ xs) :
-    (f x).getD true = true := by
-  cases h : f x with
-  | none => rfl
-  | some b =>
-    have hb : b ∈ xs.filterMap f := List.mem_filterMap.mpr ⟨x, mem, h⟩
-    rw [checks] at hb
-    exact List.mem_singleton.mp hb
-
-/-- Every header lookup is a table entry. The default transfer is a step,
-so the finite check covers even a point not known in advance. -/
-private theorem headers_of_checks (c : SrcCode setting) (hs : headerChecks c 1 = [true]) :
-    HeadersAccepted setting c derives := by
-  intro q e acts h st into state
-  have mem := DescribeProof.into_mem into (by intros; contradiction)
-  unfold headerChecks at hs
-  have good := listed hs mem
-  simp only [Option.getD_some, state, Option.any_some, Bool.and_eq_true,
-    Option.isNone_iff_eq_none] at good
-  exact good.2
-
-private theorem read_checks (l : Linked) (c : SrcCode setting)
-    (ok : stateRejections (stateParams l) l.src c derives = []) :
-    invariantRejections c derives = [] ∧ subscriptRejections c derives = [] := by
-  simp only [stateRejections, List.append_eq_nil_iff] at ok
-  exact ⟨ok.1.1.1.2, ok.1.1.1.1.1.1.1.2⟩
-
-private theorem settled : complete heap code := by decide +kernel
-
 private theorem headers : headerChecks code 1 = [true] := by decide +kernel
-
-private theorem local_result : localChecks code = [true] := by decide +kernel
 
 private theorem room : requirements code "place_back#1" = [true] := by decide +kernel
 

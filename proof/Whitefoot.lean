@@ -424,6 +424,9 @@ public import Whitefoot.ThirdCaseBodies
 public import Whitefoot.ThirdCaseStatements
 public import Whitefoot.ThirdCaseStateProof.Link
 public import Whitefoot.ThirdCaseStateProof.Sites
+public import Whitefoot.ThirdCaseStateProof.Coverage
+public import Whitefoot.ThirdCaseStateProof.Complete
+public import Whitefoot.ThirdCaseStateProof.Local
 public import Whitefoot.ThirdCaseStateProof
 public import Whitefoot.Prelude.LinkedPoints
 public import Whitefoot.Prelude.LinkedSites
