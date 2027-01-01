@@ -29,11 +29,13 @@ structure Binding where
   after : Machine SourcePt
   frame : Frame SourcePt
   q : String
+  original : Held
 
 def bindingIn (src : Source) (i : Nat) : Option Binding := do
   let site ← LaunchRun.siteIn src
   let code := LaunchRun.codeOf src site
-  let (launch, _) ← SharedOffsets.launched code
+  let prefixMachines := LaunchRun.toLaunch code 200 (Machine.start code)
+  let launch ← prefixMachines.getLast?
   let first ← stepBy code SharedOffsets.env launch []
   let (strand, _) ← first.members.find? fun x =>
     !launch.members.contains x && x.2.taken && x.2.index == i
@@ -41,7 +43,9 @@ def bindingIn (src : Source) (i : Nat) : Option Binding := do
   let before ← stepBy code SharedOffsets.env.solo first strand
   let frame ← rowFrame? before (.strand strand)
   let after ← stepBy code SharedOffsets.env.solo before strand
-  return { code, strand, before, after, frame, q := binderName "q" start.point.pos }
+  let original ← prefixMachines.findSome? fun m =>
+    m.store.get? (memberBinding frame (binderName "a" [0]))
+  return { code, strand, before, after, frame, original, q := binderName "q" start.point.pos }
 
 def binding := bindingIn source
 
@@ -173,10 +177,12 @@ def arrival (b : Binding) : ArrivalAt (siteStateSetting source) :=
   { store := b.before.store, entry := {}, history := ValidityDigest.ofTrace b.before.trace,
     place := fun r => some (memberBinding b.frame r), took := fun _ => none }
 
+/-- The machine supplies the array when first bound and the local index
+at the read. This assignment to the symbolic inputs is a candidate checked
+by coversB, with no claim about valuations on the way to this edge. -/
 def inputs (b : Binding) (st : SiteState source) : SValuation :=
   let q := b.before.store.get? (memberBinding b.frame b.q)
-  let array := Owned.arrayParts 2 (Parts.ofList [some (.int 64 false 0), some (.int 64 false 0)])
-  let own := fun x => if st.tyOf x == some ((siteStateSetting source).int 64 false) then q else some (.owned array)
+  let own := fun x => if st.tyOf x == some ((siteStateSetting source).int 64 false) then q else some b.original
   { (placed LaunchRun.blank (arrival b)) with own, base := fun x => (own x).bind fun
       | .owned n => some n
       | _ => none }
@@ -200,7 +206,7 @@ theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Bind
     {st : SiteState source} {acts : List (Act (siteStateSetting source))}
     (ok : matchesEdge b st acts = true) :
     CoversUnder _ st (arrival b) (inputs b st) ∧
-    ∃ (result : ArrivalAt (siteStateSetting source)) out, result.store = b.after.store ∧
+    ∃ (result : ArrivalAt (siteStateSetting source)) (out : SValuation → Prop), result.store = b.after.store ∧
       SiteEdge [] b.frame.act st acts (arrival b) result (fun v => v = inputs b st) out := by
   simp only [matchesEdge, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨support, shapes⟩, covered⟩, done⟩ := ok
@@ -218,16 +224,11 @@ theorem matchesEdge_sound (laws : StateLaws (siteStateSetting source)) {b : Bind
 def agrees (b : Binding) : Bool :=
   (edge b).any fun (st, acts) => matchesEdge b st acts
 
-#eval show IO Unit from do
-  for i in [0, 1] do
-    let some b := binding i | continue
-    let some (st, _) := edge b | continue
-    for problem in (checkCovers _ st (arrival b) (inputs b st) id).problems do
-      IO.println s!"member {i}: {problem}"
-
 #print axioms matchesEdge_sound
 
-#guard (binding 1).any agrees
+#guard (binding 1).any fun b =>
+  agrees b && b.original == .owned (Owned.fullArray [.int 64 false 0, .int 64 false 0]) &&
+    !agrees { b with original := .owned (Owned.fullArray [.int 64 false 3, .int 64 false 0]) }
 #guard (binding 0).any agrees
 
 #print axioms replay_sound
