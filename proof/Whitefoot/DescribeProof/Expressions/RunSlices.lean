@@ -1069,40 +1069,56 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
         .continuation (SPt.of f.point) args info tail ∧ info.refs = []) ∨
       ∃ inner body acts source suffix, bs = acts ++ suffix ∧
         runActs rd parent (fuel - 1) inner body = some (acts, source) ∧
+        (T.holdersOf parent = [] → ∀ step ∈ suffix ++ (ls ++ us), step.mayEnd = false) ∧
         ∀ t ∈ T.targetsOf T.nodes.length parent, t.capture.isRun = true := by
   intro T
   obtain ⟨_, _, prem⟩ := given.premises
+  have evals : Formed.ArgumentActs (bs ++ (ls ++ us)) := by
+    have walks := Formed.argument_walks rd fuel
+    intro act mem
+    rcases List.mem_append.mp mem with base | ends
+    · exact walks.place _ _ _ parts.base act base
+    rcases List.mem_append.mp ends with lower | upper
+    · exact walks.atom _ _ _ parts.lower act lower
+    · exact walks.atom _ _ _ parts.upper act upper
+  obtain ⟨v, holds, covers⟩ := input
+  obtain ⟨_, _, took⟩ := prepare_one part v holds covers
+  obtain ⟨_, _, _, _, _, _, foundPlace, _⟩ := id took
+  obtain ⟨_, _, _, typed⟩ := through_read_held foundPlace
+  obtain ⟨_, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have found := parts.base
   cases fuel with
   | zero => unfold placeActs at found; cases found
   | succ fuel =>
     obtain ⟨_, r, _, _, scope, ways⟩ := place_cases found
     rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, read, _, goes, _⟩ |
-      ⟨_, _, _, _, _, _, _, _, _, _, _, ran, _, eq, _, goes, _⟩
+      ⟨_, _, _, _, acts, _, suffix, _, _, _, _, ran, _, eq, _, goes, _⟩
     · cases through.symm.trans none_
     · rw [Option.some.inj (goes.symm.trans through)] at read
       obtain ⟨_, _, listed⟩ := given.reads
       have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
       have initial : FirstRead st (bs ++ (ls ++ us)) parent :=
         ⟨r, tail ++ (ls ++ us), own, by rw [read]; rfl⟩
-      have evals : Formed.ArgumentActs (bs ++ (ls ++ us)) := by
-        have walks := Formed.argument_walks rd (fuel + 1)
-        intro act mem
-        rcases List.mem_append.mp mem with base | ends
-        · exact walks.place _ _ _ parts.base act base
-        rcases List.mem_append.mp ends with lower | upper
-        · exact walks.atom _ _ _ parts.lower act lower
-        · exact walks.atom _ _ _ parts.upper act upper
-      obtain ⟨v, holds, covers⟩ := input
-      obtain ⟨_, _, took⟩ := prepare_one part v holds covers
-      obtain ⟨_, _, _, _, _, _, foundPlace, _⟩ := id took
-      obtain ⟨_, _, _, typed⟩ := through_read_held foundPlace
-      obtain ⟨_, type, refers⟩ := Option.bind_eq_some_iff.mp typed
       have holders := given.divided_held (ref := parent) edge before evals initial List.mem_cons_self
         holds covers type refers
       exact (projection_origin (onEdge_after edge before) holders).imp_right fun call => .inl ⟨holders, call⟩
     · rw [Option.some.inj (goes.symm.trans through)] at ran
-      refine .inr (.inr ⟨_, _, _, _, _, eq, ran, ?_⟩)
+      refine .inr (.inr ⟨_, _, _, _, _, eq, ran, ?_, ?_⟩)
+      · intro empty
+        obtain ⟨pre, last, split, main⟩ := run_last ran
+        have whole : bs ++ (ls ++ us) = pre ++ (last :: (suffix ++ (ls ++ us))) := by
+          rw [eq, split]
+          simp only [List.append_assoc, List.cons_append, List.nil_append]
+        unfold T at empty
+        rw [whole, List.append_assoc] at edge
+        rw [whole] at before evals
+        rw [whole, State.applyAll_append] at covers type empty
+        obtain ⟨_, _, first, remaining⟩ := taken_split pre before
+        exact (given.divided_unheld (init := last :: (suffix ++ (ls ++ us)))
+          (act := .refPart ref parent at1.path tr) (rest := later) (ref := parent)
+          (onEdge_after edge first) remaining
+          (fun x mem => evals x (List.mem_append_right _ mem)) rfl main List.mem_cons_self
+          holds covers type refers empty).1
       obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
       have ok := (RootTypes.formed_append formed).1
       unfold T

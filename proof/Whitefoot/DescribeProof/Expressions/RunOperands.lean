@@ -1054,23 +1054,26 @@ private theorem unheld_fresh {σ : StateSetting} {S : State σ} {act : Act σ} {
   rw [empty] at member
   cases member
 
-/-- A division of the reference read at the start must still have a
-holder. An unheld operand would need a live production of its canonical
-name. The first read has a holder, and no later unheld act can reuse it. -/
-theorem OperandPremises.divided_held (given : OperandPremises env start received m prior s f K fn rd q written)
+/-- An unheld reference given by the first action can only be the
+original production. An aliasing read would have a holder, and a
+fresh production cannot reuse its canonical name. Consequently no
+action after the first can end a reference before division. -/
+theorem OperandPremises.divided_unheld (given : OperandPremises env start received m prior s f K fn rd q written)
     {S : State (R.setting src)} {init rest : List (Act (R.setting src))} {act : Act (R.setting src)}
     {a c : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {w : SValuation}
     {ref : String} {tr ty : (R.setting src).Ty}
     (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
     (taken : ActsTaken (R.setting src) S init a c inputs out)
-    (evals : Formed.ArgumentActs init) (bindingRead : FirstRead S init ref)
+    (evals : Formed.ArgumentActs init) {first : Act (R.setting src)} {suffix : List (Act (R.setting src))}
+    (starts : init = first :: suffix) (initial : mainName first = some ref)
     (parent : ref ∈ act.divides)
     (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
     (typed : (S.applyAll init).tyOf ((S.applyAll init).canon ref) = some tr)
-    (refers : (R.setting src).referent tr = some ty) : (S.applyAll init).holdersOf ref ≠ [] := by
-  intro empty
-  obtain ⟨root, rest', plainRoot, starts⟩ := bindingRead
-  have made : ActsMake init ref := by rw [starts]; exact ⟨_, List.mem_cons_self, rfl⟩
+    (refers : (R.setting src).referent tr = some ty)
+    (empty : (S.applyAll init).holdersOf ref = []) :
+    (∀ step ∈ suffix, step.mayEnd = false) ∧
+      ∀ root, S.formal? root = none → first ≠ .read ref root [] := by
+  have made : ActsMake init ref := by rw [starts]; exact ⟨_, List.mem_cons_self, initial⟩
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   obtain ⟨ok, _⟩ := RootTypes.formed_append formed
@@ -1115,26 +1118,45 @@ theorem OperandPremises.divided_held (given : OperandPremises env start received
   | nil =>
     have is := (List.cons.inj starts).1
     subst producer
-    have eqName : ref = name := Option.some.inj main
+    have eqName : ref = name := Option.some.inj (initial.symm.trans main)
     subst name
-    exact unheld_not_read prem.laws well stepOk unheld root plainRoot rfl
+    exact ⟨(List.cons.inj starts).2 ▸ safe, unheld_not_read prem.laws well stepOk unheld⟩
   | cons head tail =>
     have is := (List.cons.inj starts).1
     subst head
     obtain ⟨read, more⟩ := RootTypes.formed_cons firstOk
-    have atRead := main_known prem.laws wf (x := ref) rfl read
+    have atRead := main_known prem.laws wf initial read
     have nextW := (RootTypes.perform_wf prem.laws (wellFormed_iff.mp wf) read).wellFormed
     have keeps := keepsNames_acts prem.laws tail nextW more
     have old := keeps.known atRead
     rcases how with rfl | makes
     · exact gives_fresh stepOk (main_gives main) old
     have fresh := unheld_fresh prem.laws well stepOk (evals producer (by simp)) makes unheld typed refers
-    obtain ⟨_, readTy⟩ := main_typed prem.laws wf (x := ref) rfl read
+    obtain ⟨_, readTy⟩ := main_typed prem.laws wf initial read
     have has := keeps.has _ (has_of_tyOf readTy)
     rw [same, later.names ref ((keepsNames_act prem.laws well stepOk).known old),
       (keepsNames_act prem.laws well stepOk).canon old] at fresh
-    have existing := (congrArg ((S.applyAll (.read ref root [] :: tail)).has) (keeps.canon atRead)).trans has
+    have existing := (congrArg ((S.applyAll (first :: tail)).has) (keeps.canon atRead)).trans has
     cases fresh.symm.trans existing
+
+/-- A division of the reference read at the start must still have a
+holder. An unheld operand would need a live production of its canonical
+name. The first read has a holder, and no later unheld act can reuse it. -/
+theorem OperandPremises.divided_held (given : OperandPremises env start received m prior s f K fn rd q written)
+    {S : State (R.setting src)} {init rest : List (Act (R.setting src))} {act : Act (R.setting src)}
+    {a c : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {w : SValuation}
+    {ref : String} {tr ty : (R.setting src).Ty}
+    (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
+    (taken : ActsTaken (R.setting src) S init a c inputs out)
+    (evals : Formed.ArgumentActs init) (bindingRead : FirstRead S init ref)
+    (parent : ref ∈ act.divides)
+    (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
+    (typed : (S.applyAll init).tyOf ((S.applyAll init).canon ref) = some tr)
+    (refers : (R.setting src).referent tr = some ty) : (S.applyAll init).holdersOf ref ≠ [] := by
+  intro empty
+  obtain ⟨root, tail, plain, starts⟩ := bindingRead
+  have result := given.divided_unheld edge taken evals starts rfl parent holds covered typed refers empty
+  exact result.2 root plain rfl
 
 /-- With a holder established at division, start the paths at its
 selected root in the state after all the operands. -/
