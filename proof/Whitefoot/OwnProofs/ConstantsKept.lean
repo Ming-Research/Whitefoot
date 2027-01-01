@@ -783,7 +783,7 @@ theorem constant_owned [Code C P] {c : C} {env : Env} {m : Machine P} (hr : Reac
     {x : String} {v : Held} (get : m.store.get? ⟨.constant x, []⟩ = some v) : v.targets = none := by
   rw [Store.get?_root, (reaches_keeps_constants hr).1 x] at get
   rcases Machine.start_root?_some get with held | ⟨_, _, _, _, rfl⟩
-  · cases held
+  · exact absurd rfl (held.ne_constant x)
   · rfl
 
 open ConstantsKept in

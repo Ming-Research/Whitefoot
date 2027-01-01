@@ -1,0 +1,45 @@
+name: tmp-lean-errors
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  errors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cd proof && "$HOME/.elan/bin/lake" --version
+          cp ../.github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+        id: tree
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.tree.outputs.tree }}
+          restore-keys: proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - if: steps.start.outputs.key != ''
+        uses: ./.github/actions/proof-restore
+        with:
+          key: ${{ steps.start.outputs.key }}
+          anchor: ${{ steps.start.outputs.anchor }}
+          use: fast
+      - name: Every error
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 9600
+        run: perl ../.github/run-check.pl lean-errors python3 -B ../.github/tmp-lean-errors.py +Whitefoot +Fixtures.RootPlaces +Fixtures.StateCounterexamples +Fixtures.HostConstantPlaces +Fixtures.ProgramStates +Fixtures.Review2428 +Fixtures.ProgramCalls

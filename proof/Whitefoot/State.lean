@@ -312,9 +312,9 @@ theorem constantOfRoot_last {r : String} {front : List Char} {last : Char} (ends
   | some c =>
     have is := congrArg String.toList (constantOfRoot_some found)
     rw [ends, constRootName_chars] at is
-    have is := congrArg List.getLast? is
-    simp at is
-    exact absurd is ne
+    have same := List.append_inj_right'
+      (show front ++ [last] = ('c' :: 'o' :: 'n' :: 's' :: 't' :: ' ' :: c.toList) ++ ['!'] from is) rfl
+    exact absurd (List.cons.inj same).1 ne
 
 /-- A name without the mark is no constant's root. -/
 theorem constantOfRoot_unmarked {r : String} (off : '!' ∉ r.toList) : constantOfRoot r = none := by

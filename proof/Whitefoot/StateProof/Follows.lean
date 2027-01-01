@@ -522,7 +522,7 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
       | none =>
         have cap : a.capture d = some c :=
           (parameters_held hc rooted there formal' d.parameter List.mem_cons_self).2.trans F.parameter
-        have apart := beside root old (mem_of_lookup _ W.rootVer) target p0 W.place (r, o) there d formal' c cap e' inside
+        have apart := beside root old (mem_of_lookup _ W.rootVer) target (plain target) p0 W.place (r, o) there d formal' c cap e' inside
         rw [overlaps_of_common (covers_trans (under target) cov) above] at apart
         cases apart
       | some d0 =>

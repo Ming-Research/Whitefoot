@@ -157,7 +157,7 @@ theorem AtFormals.binding (before : AtFormals st v P) (laws : StateLaws σ)
   | constant name k =>
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     change (st.constRead name k).known.lookup r = some d at known
-    rw [(constRead_from laws well (name := name) formed.2).known] at known
+    rw [(constRead_from well (name := name) formed.2).known] at known
     obtain ⟨_, _, _, _, none_, _⟩ := ValueActs.constantFormed_spec formed.2
     have ne : r ≠ State.constRootName k := by
       intro eq

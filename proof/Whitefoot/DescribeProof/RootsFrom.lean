@@ -329,7 +329,7 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
         exact has_of_isVal formed.1.1.1.2) rfl)).quiet
   | constant name k =>
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    exact constRead_from laws wf formed.2
+    exact constRead_from wf formed.2
   | own name ty => exact addValue_from _ _ _ _
   | form name root path ty extent =>
     simp only [Act.formedIn, Bool.and_eq_true] at formed
