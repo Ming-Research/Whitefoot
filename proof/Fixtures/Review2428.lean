@@ -214,3 +214,50 @@ example (I : ChapterInput) (w : Owned) (ok : I.typed w (.owned (.int 8 false)) =
 #guard complete (carrying "10_u64") && faults (carrying "10_u64") == ["requires","states"]
 
 end Kernel.ReadProgram.Fixtures.Review2428
+
+namespace Kernel.ReadProgram.Fixtures.Review2428
+
+def underRoot (dir body : String) : SourceProgram :=
+  let root := [dir]
+  Kernel.Modules.Fixtures.Forms.inputOf (.graph root) [root]
+    [((root, "modules.wfg"), "pkg: [];\n\nentry main = pkg::run;\n"),
+     ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
+     ((root, "main.wf"), body)]
+
+def namedSize (dir : String) := underRoot dir
+  "const size: u64 = 3_u64;\n\nfn run() -> result: u64 pure {\n  return size;\n}\n"
+
+def sizeKeys (dir : String) : Option (List String) := do
+  let p := namedSize dir
+  let r ← (readParallel (choose p) p).toOption
+  guard r.unread.isEmpty
+  r.built.constants.mapM fun c => do
+    let x := constantName c.id
+    guard ((r.input.consts x).isSome && !(x.toList.any [' ', '#', '?', '^', '&'].contains))
+    return x
+
+#guard ["dir", "x#","x~1","x~~","x#~ ?^&$"].all fun dir =>
+  (sizeKeys dir).any (·.length == 1) && execute (namedSize dir) == "3"
+#guard sizeKeys "x#" != sizeKeys "x~1"
+
+def twoSizes (dir : String) := underRoot dir
+  ("fn f<const n: u64>() -> result: u64 pure contract {\n  ensures result == n;\n} {\n  return n;\n}\n\n" ++
+   "fn run() -> result: u64 pure {\n  let x = f::<4>();\n  let y = f::<3>();\n  return y;\n}\n")
+
+def distinctSizes (dir : String) : Bool :=
+  let p := twoSizes dir
+  execute p == "3" && testRead p fun r =>
+    let keys := r.built.constants.map fun c => constantName c.id
+    keys.eraseDups.length == 2 && keys.all fun x => (r.input.consts x).isSome
+
+#guard distinctSizes "dir"
+#guard distinctSizes "x#~ ?^&$"
+
+def nominalSize (dir : String) := underRoot dir
+  ("struct Cell {\n  v: u64;\n}\n\nfn get(c: Cell) -> result: u64 pure {\n  return c.v;\n}\n\n" ++
+   "fn run() -> result: u64 pure {\n  let c = Cell(v: 3_u64);\n  let n = get(c: c);\n  return n;\n}\n")
+
+#guard execute (nominalSize "dir") == "3"
+#guard execute (nominalSize "x#~ ?^&$") == "3"
+
+end Kernel.ReadProgram.Fixtures.Review2428
