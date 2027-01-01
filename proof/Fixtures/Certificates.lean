@@ -378,7 +378,9 @@ def derivedNoBase : Case :=
   { derivedMultiplicity with state := { derivedState with products := [(v "stride", v "height", v "span")] } }
 #guard failsAt (run derivedNoBase) "PRF-1" (.step 0) "no fold"
 
--- `prf1-pos-binder-multiplicity-comparison-step`, run, exit 0.
+-- The fold in isolation, without bounds on the binder. In the source
+-- case `prf1-pos-binder-multiplicity-comparison-step`, the interval
+-- 3..4 fixes i to 3, so the basis already proves the comparison [PRF-1].
 -- The counted loop's binder `i` is a live binding of `u64`; `i*x` and `i*y`
 -- fold to `scaled_x` and `scaled_y`.
 def binderState : Toy :=
