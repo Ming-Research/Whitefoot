@@ -1,0 +1,21 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn work(cell: &Option<Pair>) -> result: unit writes(cell) {
+  match &cell^ {
+    None() => {
+      return unit;
+    }
+    Some(value: inner) => {
+      set inner^.left = 41_u64;
+      let direct = cell^.Some.value.left;
+    }
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
