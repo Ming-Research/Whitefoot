@@ -348,15 +348,34 @@ theorem roots_apart {R S : Root} (ne : R ≠ S) (a b : Option Sel) (left : ∀ x
       rfl
 
 theorem start_apart {st : Store} {act : ActId} {ps : RPlace String × RPlace String} (h : startApart st act ps = true)
-    (v : Valuation) : (Query.apart ps.1 ps.2).holds siteCells v st act = true := by
+    (v : Valuation) : LaunchApart siteCells v st act ps := by
   unfold startApart at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨one, two⟩, roots⟩ := h
   split at roots
   · rename_i P Q hP hQ
-    exact roots_apart (bne_iff_ne.mp roots) (concretize siteCells v st act ps.1) (concretize siteCells v st act ps.2)
+    have ne := bne_iff_ne.mp roots
+    have off : ∀ a b : Place, b.root ≠ a.root → (Sel.one a).holds b = false := by
+      intro a b away
+      have no : a.covers b = false := Bool.eq_false_iff.mpr fun cov => away (ov_covers_iff.mp cov).1
+      show ((a.covers b || false) || false) = false
+      rw [no]
+      rfl
+    have cut : ∀ {p : RPlace String}, p.steps.all Kernel.isPlain = true →
+        ∀ k, (p.take k).steps.all Kernel.isPlain = true :=
+      fun plain k => List.all_eq_true.mpr fun s mem => List.all_eq_true.mp plain s (List.mem_of_mem_take mem)
+    refine ⟨roots_apart ne (concretize siteCells v st act ps.1) (concretize siteCells v st act ps.2)
       (fun x h => ⟨_, concretize_plain one hP h, rfl⟩)
-      (fun x h => ⟨_, concretize_plain two hQ h, rfl⟩)
+      (fun x h => ⟨_, concretize_plain two hQ h, rfl⟩), fun x y hx hy => ?_⟩
+    obtain rfl := concretize_plain one hP hx
+    obtain rfl := concretize_plain two hQ hy
+    constructor
+    · intro k z hz _
+      obtain rfl := concretize_plain (cut one k) hP hz
+      exact off _ _ ne
+    · intro k z hz _
+      obtain rfl := concretize_plain (cut two k) hQ hz
+      exact off _ _ ne.symm
   · cases roots
 
 /-- What is asked of two places of different members: neither offset stands for

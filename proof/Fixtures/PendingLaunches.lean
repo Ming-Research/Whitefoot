@@ -238,7 +238,7 @@ theorem view_launch {j : Nat} (mem : j ∈ launches) {g : Frame SourcePt} (at_ :
     have ok := (H.apart row).1 wide
     dsimp only
     rw [H.same]
-    show Query.holds siteCells _ (view.store (ms j) g) g.act _ = true
+    show LaunchApart siteCells _ (view.store (ms j) g) g.act _
     rw [store_is F.outside]
     exact start_apart ok _
 

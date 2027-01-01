@@ -105,7 +105,6 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
     unfold Store.root? at none
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ mem
     simp at no
-    exact no rfl
   have root : ∀ x v, (x, v) ∈ passed → first.store.root? (.binding (t, 0) x) = some v := by
     intro x v mem
     rw [← act]
