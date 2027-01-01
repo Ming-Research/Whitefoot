@@ -3632,6 +3632,7 @@ public import Whitefoot.ReadProgram.Started
 public import Whitefoot.ReadProgram.Installed
 public import Whitefoot.ReadProgram.Issue
 public import Whitefoot.ReadProgram.GiveOrigin
+public import Whitefoot.ReadProgram.SuppliedHistory
 public import Whitefoot.ReadProgram.Created
 public import Whitefoot.ReadProgram.SharedEntry
 public import Whitefoot.ReadProgram.Parallel

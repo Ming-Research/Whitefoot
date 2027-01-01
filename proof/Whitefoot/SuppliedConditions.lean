@@ -202,13 +202,15 @@ and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
 of a function that is no row without a premise. #2452 proves it of the
 definitions it links. -/
-def TableRowsFollowed : Prop :=
+def TableRowsFollowedFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
-    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+    SuppliedRunsFor (R := R) src env start code layout m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ store evs rs, execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs (.ret rs) →
       rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
         { name := sig.contract.result, root := .binding f.act sig.contract.result, held := .owned (packResults rs), ty }
         m₀.store store = true
+
+abbrev TableRowsFollowed := TableRowsFollowedFor R src env start (R.code src) (R.layout src)
 
 /-- The state a close hands back in its result `v`, of the type `ty`: the
 payload of `Some`, where it holds that. -/
@@ -220,18 +222,21 @@ def closedState? (σ : RelSetting) (ty : σ.Ty) (v : Owned) : Option Owned :=
 /-- The two obligations of a close concern the same execution. Its lists run
 newest first. The entry is the machine reached by the actual call or start,
 and the final row returns the variant that carries the state [STATE-2]. -/
-def CloseReturns (received : start.Formed)
+def CloseReturnsFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt)
+    (received : start.Formed)
     (P : List (RootEntry (R.setting src).toRelSetting) → List (Machine SourcePt) → List (Machine SourcePt) →
       Owned → (R.setting src).Ty → (R.setting src).Ty → Prop) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
-    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ made earlier later, DescribeProof.Began (R.started src start received) made m₀ s₀ f₀ →
-      Execution (R.started src start received) env (m :: later) →
+    SuppliedRunsFor (R := R) src env start code layout m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ made earlier later, DescribeProof.Began (⟨code, start, received⟩ : Started C) made m₀ s₀ f₀ →
+      Execution (⟨code, start, received⟩ : Started C) env (m :: later) →
       FrameSlot.Same (m₀ :: made :: earlier) (m :: later) s₀ s st₀ st f₀ f →
-    ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+    ∀ store evs rs, execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs (.ret rs) →
     ∀ vs tag i state, (R.setting src).variants ty = some vs → (packResults rs).tag? = some tag →
       indexIn "Some" vs = some tag → (R.setting src).payloadField ty "Some" "value" = some (i, state) →
       P (R.enteredWith src sig m₀ s₀ f₀) (m₀ :: made :: earlier) (m :: later) (packResults rs) ty state
+
+abbrev CloseReturns := CloseReturnsFor R src env start (R.code src) (R.layout src)
 
 /-- The state of the object named by an argument, while unheld during
 this close, is exactly the value handed back. -/
@@ -246,9 +251,12 @@ structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last 
 /-- Every selected Some route gives a handback, including the existence of
 its payload. The invariant follows separately from ObjectStatesHold. #2452
 proves this of the definition it links. -/
-def ClosesHandBackState (received : start.Formed) : Prop :=
-  CloseReturns R src env start received fun args first last result ty _ =>
+def ClosesHandBackStateFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt)
+    (received : start.Formed) : Prop :=
+  CloseReturnsFor R src env start code layout received fun args first last result ty _ =>
     ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
+
+abbrev ClosesHandBackState := ClosesHandBackStateFor R src env start (R.code src) (R.layout src)
 
 /-- A clause that a call's continuation adds reads through the reference the
 parameter named `x` holds, at the return or as it was at the call.
@@ -275,24 +283,27 @@ strand `s`, leaves of the reference `h` that its parameter `x` was passed.
 - `atEnd`: the row that returns keeps the second, up to the end of the
   activation's bindings; and what the reference selects holds values of its
   referent's type then, as at the entry. -/
-structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId)
+structure ParameterKeptFor {C : Type} [Code C SourcePt] (code : C)
+    (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId)
     (depth : Nat) (act : ActId) (x : String) (ty : (R.setting src).Ty) (h : Held) : Prop where
   kept : ∀ m m' by_ before prior,
-    ExecutionFrom (R.code src) env (R.startOf src start) (m' :: m :: prior) →
+    ExecutionFrom code env (startWith code start) (m' :: m :: prior) →
     (m₀ :: before) <:+ (m :: prior) →
     (FrameSlot.mk s depth act).Through (m₀ :: before) (m' :: m :: prior) →
-    by_ = .strand s ∨ by_ = .host s → stepAt (R.code src) env m by_ = some m' →
+    by_ = .strand s ∨ by_ = .host s → stepAt code env m by_ = some m' →
     ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) h
   atEnd : ∀ m (st : Strand SourcePt) f store evs rs before prior,
-    ExecutionFrom (R.code src) env (R.startOf src start) (m :: prior) →
+    ExecutionFrom code env (startWith code start) (m :: prior) →
     (FrameSlot.mk s depth act).Through (m₀ :: before) (m :: prior) →
     st.frames.tail.length = depth →
-    RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
-    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+    RunningFrom code env (startWith code start) m s st f → f.act = act →
+    execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs (.ret rs) →
       ParameterEvents m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) h ∧
         ∀ rty q, (R.setting src).referent ty = some rty →
           captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q h = true →
             captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+
+abbrev ParameterKept := ParameterKeptFor R src env start (R.code src)
 
 /-- A library function keeps each reference it was passed that a clause of a
 call's return reads through (`ParameterKept`). Its declaration does not say so:
@@ -303,12 +314,14 @@ reads through is left out, since a write through another parameter may end it.
 It speaks of the definition's own steps alone: that no other strand ends such a
 reference is proved (`DescribeProof/SuppliedReferences.lean`). #2452 proves it of
 the definitions it links, entered with their conditions met. -/
-def SuppliedKeepsParameters : Prop :=
+def SuppliedKeepsParametersFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt) : Prop :=
   ∀ m₀ s₀ st₀ f₀ fn sig ty written,
-    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
+    SuppliedRunsFor (R := R) src env start code layout m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
     ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
     ∀ x pty h, (x, pty, true) ∈ sig.params → info.readsThrough x → m₀.store.root? (.binding f₀.act x) = some h →
-      ParameterKept R src env start sig m₀ s₀ st₀.frames.tail.length f₀.act x pty h
+      ParameterKeptFor R src env start code sig m₀ s₀ st₀.frames.tail.length f₀.act x pty h
+
+abbrev SuppliedKeepsParameters := SuppliedKeepsParametersFor R src env start (R.code src) (R.layout src)
 
 /-- The guard of an atomic statement that a definition waits at is not
 undefined for a reason of an operation's. `SuppliedConfined` says it for

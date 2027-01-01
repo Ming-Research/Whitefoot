@@ -40,20 +40,23 @@ structure OperationsInOrder : Prop where
 `m`, the definition of the function `fn`, in the activation that frame `f₀` of
 strand `s₀` had at the definition's entry in the machine `m₀`, and what the
 declaration of `fn` asks at its entry held there. -/
-structure SuppliedRuns (m₀ : Machine SourcePt) (s₀ : StrandId) (st₀ : Strand SourcePt) (f₀ : Frame SourcePt)
+structure SuppliedRunsFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt)
+    (m₀ : Machine SourcePt) (s₀ : StrandId) (st₀ : Strand SourcePt) (f₀ : Frame SourcePt)
     (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn : String)
     (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) : Prop where
-  began : RunningFrom (R.code src) env (R.startOf src start) m₀ s₀ st₀ f₀
-  entry : (R.layout src).entry fn = some f₀.point
-  first : (R.layout src).supplied f₀.point = some fn
-  since : Reaches (R.code src) env m₀ m
-  runs : RunningFrom (R.code src) env (R.startOf src start) m s st f
-  invocation : Invocation (R.code src) env (R.startOf src start) m₀ m s₀ s st₀ st f₀ f
-  point : (R.layout src).supplied f.point = some fn
+  began : RunningFrom code env (startWith code start) m₀ s₀ st₀ f₀
+  entry : layout.entry fn = some f₀.point
+  first : layout.supplied f₀.point = some fn
+  since : Reaches code env m₀ m
+  runs : RunningFrom code env (startWith code start) m s st f
+  invocation : Invocation code env (startWith code start) m₀ m s₀ s st₀ st f₀ f
+  point : layout.supplied f.point = some fn
   declared : R.declaration src fn = some (sig, ty, written)
   meets : EntryMeets (R.setting src) sig
     (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)
+
+abbrev SuppliedRuns := SuppliedRunsFor (R := R) src env start (R.code src) (R.layout src)
 
 theorem SuppliedRuns.act {src : SourceProgram} {env : Env} {start : EntryStart}
     {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt} {f₀ f : Frame SourcePt}
