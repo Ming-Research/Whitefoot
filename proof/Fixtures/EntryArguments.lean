@@ -578,7 +578,8 @@ example : lentFrozen.Formed ∧ ¬ EntryStackRoots lentFrozen := by
 the steps before the first position. -/
 private def intervalWriter : Lowered :=
   { prog := [{
-      params := [("r", "Slots<u64>", .ref)], row := [rowWrites "r"],
+      params := [("r", "Slots<u64>", .ref), ("lo", "u64", .own), ("hi", "u64", .own)],
+      row := [rowWrites "r"],
       nodes := [nd [retStatus 0] []] }] }
 
 example : staticSteps [.range "lo" "hi"] = [] := rfl
@@ -588,10 +589,12 @@ private abbrev frozenWindow : Place := ⟨.frozen ([], 0), []⟩
 
 /-- The caller keeps the handle of a frozen window with one filled slot and
 lends the window itself. -/
-private def lentWindow : EntryStart :=
-  { args := passes "r" frozenWindow
+private def lentWindowAt (hi : Int) : EntryStart :=
+  { args := passes "r" frozenWindow ++ [("lo", .owned (.int 64 false 0)), ("hi", .owned (.int 64 false hi))]
     caller := [("keep", .handle ([], 0))]
     objects := [{ object "Slots<u64>" 1 (slotsOf (u 1) (u 2)) with kind := .frozen }] }
+
+private abbrev lentWindow := lentWindowAt 0
 
 example : lentWindow.Formed := formed_of_check (by decide +kernel)
 
@@ -621,14 +624,28 @@ private def intervalWrite : Entry :=
 
 private def intervalRegion : RowRegion := { path := [], selection := .interval "lo" "hi" }
 
+private def intervalBoundary : Boundary T Unit :=
+  ⟨[⟨"r", .ref, "Slots<u64>"⟩, ⟨"lo", .owned, "u64"⟩, ⟨"hi", .owned, "u64"⟩],
+    [], [intervalWrite], false, [], [], false⟩
+
+private def intervalBody : BodyView T :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+    vertices := 3, succ := fun i => if i == 0 then [2] else [],
+    contributes := fun i => if i == 0 then
+      [⟨true, ⟨.refParam "r", [.range "lo" "hi"]⟩⟩] else [] }
+
 private def lentParts (hi : Int) : List ObservedPart :=
   let σ := ComparedCalls.windows [] [(intervalWrite.root, intervalRegion)]
-  let store := (startWith intervalWriter lentWindow).store
-  let contents := (lentWindow.args.lookup intervalWrite.root).bind (captureContents store)
-  let index := fun (x : String) => if x == "lo" then some 0 else if x == "hi" then some hi else none
+  let start := lentWindowAt hi
+  let store := (startWith intervalWriter start).store
+  let contents := (start.args.lookup intervalWrite.root).bind (captureContents store)
+  let index := fun (x : String) => match start.args.lookup x with
+    | some (.owned (.int 64 false z)) => some z
+    | _ => none
   observePath σ index (intervalRegion.region fun _ => none) [] ComparedCalls.window contents false
 
 theorem lentWindowComparison :
+    (eff2Check [] intervalBoundary intervalBody).isNone = true ∧
     writtenAs intervalRegion intervalWrite.steps = true ∧
     (intervalWriter.prog.getD 0 {}).row.any ((ComparedCalls.answers false).sameEntry intervalWrite) = true ∧
     (startWrites (intervalWriter.prog.getD 0 {}) lentWindow).contains frozenWindow = true ∧
