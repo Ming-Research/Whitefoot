@@ -460,7 +460,7 @@ theorem DiffersAt.write {a b c : Owned} {q : Path} {v : Option Owned} (h : Diffe
 theorem DiffersAt.grow {a b c : Owned} {q : Path} {hp : Bool} {t n : Nat} {ps : Parts}
     (closed : ∀ r s, N r → N (r ++ s)) (h : DiffersAt N R a b)
     (named : N (tagsTo (some a) q) ∨ R (tagsTo (some a) q)) (at_ : b.at? q = some (.agg hp t ps))
-    (set : b.setAt q (some (.agg hp t (ps.withRoom n))) = some c) (_plain : b.unmapped q = true) :
+    (set : b.setAt q (some (.agg hp t (ps.withRoom n))) = some c) :
     DiffersAt N R a c := by
   rcases named with named | room
   · exact h.write named set

@@ -378,7 +378,6 @@ theorem takeFrom_mix (o x : Owned) (q : Path) : Mix o x (takeFrom x o q) := by
   unfold takeFrom
   split
   · next hx =>
-    replace hx := (Bool.and_eq_true_iff.1 hx).1
     cases q with
     | nil => exact .right o x
     | cons i rest =>
@@ -426,7 +425,7 @@ theorem roomFrom_mix (o x : Owned) (q : Path) : Mix o x (roomFrom x o q) := by
   · next hp t ps hp' t' qs ho hx =>
     split
     · next h =>
-      obtain ⟨rfl, hl, _⟩ := h
+      obtain ⟨rfl, hl⟩ := h
       cases hs : o.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .left o x
       | some z =>

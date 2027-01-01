@@ -8,7 +8,7 @@ public import Whitefoot.StateProof.Header.OverlayDiffers
 The overlay of a content by another at the places of a list differs from it
 only at what they name (`overlay_differs`). It holds the other's parts
 there and has sequences at least as long as the other's where a measure
-is listed (`overlay_takes`).
+is listed along aggregate paths (`overlay_aggregate`).
 -/
 
 @[expose] public section
@@ -20,12 +20,34 @@ namespace HeaderPlaces
 
 variable {σ : StateSetting}
 
-/-! ## And holds the other's parts there -/
+/-- The paths used by Stands and Holds have aggregate parents. This
+comparison deliberately makes no assertion about an implicit sparse key. -/
+def AggregateTakes (N : PlaceSet) (z x : Owned) : Prop :=
+  ∀ p, N (tagsTo (some z) p) → Reaches z p → HasAbove x p → z.at? p = x.at? p
 
-theorem place_laid (h w : Owned) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) :
-    Laid h w (overlayPlace σ projected w h ty c) (c.partsIn σ projected w ty) (c.roomsIn σ projected w ty) :=
-  Laid.takes (c.partsIn σ projected w ty) [] _
-    (Laid.rooms (c.roomsIn σ projected w ty) [] w (Laid.start h w))
+def AggregateRoomy (R : PlaceSet) (z x : Owned) : Prop :=
+  ∀ p hp hp' t ps qs, R (tagsTo (some z) p) → Reaches z p → z.at? p = some (.agg hp t ps) →
+    x.at? p = some (.agg hp' t qs) → qs.length ≤ ps.length
+
+variable {N R : PlaceSet}
+
+theorem AggregateTakes.child {hp : Bool} {t i : Nat} {rs : Parts} {w u x : Owned}
+    (h : AggregateTakes N (.agg hp t rs) x) (hw : (rs.get? i).join = some w) (hu : x.at? [i] = some u) :
+    AggregateTakes (placesBelow N [(some t, i)]) w u := by
+  intro p n r1 r2
+  have one := h (i :: p) (by rw [tagsTo_agg, hw]; exact n) (r1.cons hw) (r2.cons hu)
+  rw [at_cons, at_part, hw, at_cons, hu] at one
+  exact one
+
+theorem AggregateRoomy.child {hp : Bool} {t i : Nat} {rs : Parts} {w u x : Owned}
+    (h : AggregateRoomy R (.agg hp t rs) x) (hw : (rs.get? i).join = some w) (hu : x.at? [i] = some u) :
+    AggregateRoomy (placesBelow R [(some t, i)]) w u := by
+  intro p hp1 hp2 t1 ps qs r r1 h1 h2
+  refine h (i :: p) hp1 hp2 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) ?_ ?_
+  · rw [at_cons, at_part, hw]
+    exact h1
+  · rw [at_cons, hu]
+    exact h2
 
 /-- What a content has of the other, it keeps. -/
 theorem place_kept {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) {p : Path} (e : w.at? p = h.at? p) :
@@ -46,15 +68,12 @@ theorem place_kept {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
 theorem place_takes (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false) {projected : Bool} {ty : σ.Ty}
     {h w : Owned} {p : Path} (named : namedAt σ [c] projected ty (tagsTo (some w) p)) (r1 : Reaches w p)
     (r2 : HasAbove h p) : (overlayPlace σ projected w h ty c).at? p = h.at? p := by
-  obtain ⟨c', mem, s1, s2, e, n⟩ := named
-  rw [List.mem_singleton.1 mem] at n
-  obtain ⟨p1, p2, rfl, rfl, _⟩ := tags_split e
-  have r1 := r1.above (List.prefix_append p1 p2)
-  have r2 := r2.above (List.prefix_append p1 p2)
-  refine at_below ((place_laid h w projected ty c).own p1 (named_partsIn laws hc n r1) ?_) (List.prefix_append p1 p2)
-  rcases r1.part (h.at? p1) with h0 | ⟨h1, _, h3⟩
+  apply place_takes_listed laws hc named r2
+  intro q pre _
+  refine ⟨listed_of_reaches (r1.above pre), ?_⟩
+  rcases (r1.above pre).part (h.at? q) with h0 | ⟨set, _⟩
   · exact .inl h0
-  · exact .inr ⟨h1, r2, h3⟩
+  · exact .inr set
 
 /-- A slot behind a sequence's own holds nothing after a place is taken, or
 what the other holds there. -/
@@ -111,6 +130,38 @@ theorem place_vacant {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedP
     | cons q l ih => exact fun y e => ih _ (take y q e)
   exact takes _ _ (rooms _ _ (.inr hx))
 
+/-- Trace a reachable path back across one overlay, including paths
+through sparse tables. A newly reached part outside a replacement is
+either already the store's or the final vacant slot of a growth. -/
+theorem place_key_reaches {projected : Bool} {ty : σ.Ty} {c : ChangedPlace}
+    {h w : Owned} {p : Path} (after : ReachesWithKeys (overlayPlace σ projected w h ty c) p)
+    (outside : ¬ namedAt σ [c] projected ty (tagsTo (some w) p)) :
+    ReachesWithKeys w p ∨ (overlayPlace σ projected w h ty c).at? p = h.at? p ∨
+      ∃ q i, p = q ++ [i] ∧ roomsAt σ [c] projected ty (tagsTo (some w) q) ∧
+        w.at? p = none ∧ (overlayPlace σ projected w h ty c).at? p = none := by
+  rcases key_reaches_or (w := w) p with r | ⟨q, i, pre, _, stop⟩
+  · exact .inl r
+  have out : ¬ namedAt σ [c] projected ty (tagsTo (some w) q) := by
+    intro here
+    obtain ⟨s, eq⟩ := (List.prefix_append q [i]).trans pre
+    apply outside
+    rw [← eq, tagsTo_append]
+    exact named_closed _ _ _ _ _ here
+  have d := place_differs (cs := [c]) (List.mem_singleton.2 rfl) (h := h)
+    (DiffersAt.same (N := namedAt σ [c] projected ty) (R := roomsAt σ [c] projected ty) w)
+  obtain ⟨room, vacant⟩ := new_step d (named_closed _ _ _) out stop (after q i pre)
+  rcases place_vacant projected ty c (h := h) vacant with same | empty
+  · exact .inr (.inl (at_below same pre))
+  obtain ⟨r, hr⟩ := pre
+  cases r with
+  | nil =>
+    rw [List.append_nil] at hr
+    subst hr
+    exact .inr (.inr ⟨q, i, rfl, room, vacant, empty⟩)
+  | cons j r =>
+    have next := after (q ++ [i]) j ⟨r, by rw [← hr, List.append_assoc (q ++ [i])]; rfl⟩
+    rcases next with ⟨_, _, _, hit, _⟩ | ⟨_, hit⟩ <;> rw [empty] at hit <;> cases hit
+
 /-- A path that a content does not reach leaves it at some sequence. -/
 theorem reaches_or {w : Owned} : ∀ p : Path, Reaches w p ∨ ∃ q i, q ++ [i] <+: p ∧ Reaches w q ∧
     ¬ ∃ hp t ps, w.at? q = some (.agg hp t ps) ∧ i < ps.length := by
@@ -149,7 +200,7 @@ other has a value directly above is the other's where the place or one before it
 first content did not reach it, the path left it at a sequence the place made
 longer. -/
 theorem place_reaches (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedPlace} (hc : c.everyValue = false)
-    {projected : Bool} {ty : σ.Ty} {h w : Owned} (before : TakesAt (namedAt σ cs projected ty) w h) {p : Path}
+    {projected : Bool} {ty : σ.Ty} {h w : Owned} (before : AggregateTakes (namedAt σ cs projected ty) w h) {p : Path}
     (r1 : Reaches (overlayPlace σ projected w h ty c) p) (r2 : HasAbove h p) :
     (overlayPlace σ projected w h ty c).at? p = h.at? p ∨ Reaches w p ∨
       ∃ q i, p = q ++ [i] ∧ roomsAt σ [c] projected ty (tagsTo (some w) q) ∧
@@ -198,8 +249,8 @@ theorem place_reaches (laws : StateLaws σ) {cs : List ChangedPlace} {c : Change
 
 theorem place_takesAt (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedPlace}
     (hc : (c :: cs).any ChangedPlace.everyValue = false) {projected : Bool} {ty : σ.Ty} {h w : Owned}
-    (before : TakesAt (namedAt σ cs projected ty) w h) :
-    TakesAt (namedAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
+    (before : AggregateTakes (namedAt σ cs projected ty) w h) :
+    AggregateTakes (namedAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
   have plain : ∀ d ∈ c :: cs, d.everyValue = false := fun d hd => Bool.eq_false_iff.2 (List.any_eq_false.1 hc d hd)
   have hc := plain c List.mem_cons_self
   intro p n r1 r2
@@ -273,7 +324,7 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
         have same : roomFrom h x p = x := by
           unfold roomFrom
           rw [e, hh]
-          exact ite_eq_right fun hc => absurd hc.2.1 (by omega)
+          exact ite_eq_right fun hc => absurd hc.2 (by omega)
         exact .inr ⟨ps, by rw [same]; exact e, l⟩
       · obtain ⟨ps', h1, h2⟩ := shaped (room_shape e') e
         exact .inr ⟨ps', h1, by omega⟩
@@ -329,7 +380,7 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
       have made : roomFrom h x p = z := by
         unfold roomFrom
         rw [e, hh]
-        exact (ite_eq_left ⟨rfl, Nat.lt_of_not_le l, u⟩).trans (by rw [hz]; rfl)
+        exact (ite_eq_left ⟨rfl, Nat.lt_of_not_le l⟩).trans (by rw [hz]; rfl)
       rw [made]
       cases p with
       | nil => exact absurd rfl ne
@@ -375,8 +426,8 @@ theorem rooms_ne_nil (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool}
 
 theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedPlace}
     (hc : (c :: cs).any ChangedPlace.everyValue = false) {projected : Bool} {ty : σ.Ty} {h w : Owned}
-    (takes : TakesAt (namedAt σ cs projected ty) w h) (before : Roomy (roomsAt σ cs projected ty) w h) :
-    Roomy (roomsAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
+    (takes : AggregateTakes (namedAt σ cs projected ty) w h) (before : AggregateRoomy (roomsAt σ cs projected ty) w h) :
+    AggregateRoomy (roomsAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
   have hc := Bool.eq_false_iff.2 (List.any_eq_false.1 hc c List.mem_cons_self)
   intro p hp hp' t rs qs room r1 hz hh
   have r2 : HasAbove h p := .of_value hh
@@ -409,7 +460,7 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
     obtain ⟨d', hd, atRoom⟩ := room
     rcases List.mem_cons.1 hd with eq | hd
     · subst d'
-      refine .inr ⟨named_roomsIn laws atRoom r, fun h0 => rooms_ne_nil laws atRoom ?_⟩
+      refine .inr ⟨named_roomsIn laws atRoom (listed_of_reaches r), fun h0 => rooms_ne_nil laws atRoom ?_⟩
       rw [h0]
       rfl
     · exact .inl (before p hp hp' t ps qs ⟨d', hd, atRoom⟩ r hw hh)
@@ -418,15 +469,15 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
 
 /-- The overlay holds the other content's parts at the places listed, and its
 sequences are as long where a measure is listed. -/
-theorem overlay_takes (laws : StateLaws σ) {cs : List ChangedPlace} (hc : cs.any ChangedPlace.everyValue = false)
+theorem overlay_aggregate (laws : StateLaws σ) {cs : List ChangedPlace} (hc : cs.any ChangedPlace.everyValue = false)
     (projected : Bool) (o h : Owned) (ty : σ.Ty) :
-    TakesAt (namedAt σ cs projected ty) (headerOverlay σ projected o h ty cs) h ∧
-      Roomy (roomsAt σ cs projected ty) (headerOverlay σ projected o h ty cs) h := by
+    AggregateTakes (namedAt σ cs projected ty) (headerOverlay σ projected o h ty cs) h ∧
+      AggregateRoomy (roomsAt σ cs projected ty) (headerOverlay σ projected o h ty cs) h := by
   have plain : ∀ d ∈ cs, d.everyValue = false := fun d hd => Bool.eq_false_iff.2 (List.any_eq_false.1 hc d hd)
   have all : ∀ (l done : List ChangedPlace) (w : Owned), (∀ d ∈ l ++ done, d.everyValue = false) →
-      TakesAt (namedAt σ done projected ty) w h → Roomy (roomsAt σ done projected ty) w h →
-      TakesAt (namedAt σ (l ++ done) projected ty) (headerOverlay σ projected w h ty l) h ∧
-        Roomy (roomsAt σ (l ++ done) projected ty) (headerOverlay σ projected w h ty l) h := by
+      AggregateTakes (namedAt σ done projected ty) w h → AggregateRoomy (roomsAt σ done projected ty) w h →
+      AggregateTakes (namedAt σ (l ++ done) projected ty) (headerOverlay σ projected w h ty l) h ∧
+        AggregateRoomy (roomsAt σ (l ++ done) projected ty) (headerOverlay σ projected w h ty l) h := by
     intro l
     induction l with
     | nil => exact fun _ _ _ h1 h2 => ⟨h1, h2⟩

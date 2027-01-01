@@ -210,6 +210,24 @@ theorem ReachesIn.below {o : Option Owned} {x p : Path} (h : ReachesIn o (x ++ p
 def ListedIn (o : Option Owned) (p : Path) : Prop :=
   ∀ q i, q ++ [i] <+: p → ∃ w, (o.bind fun a => a.at? q) = some w ∧ i ∈ w.partNumbers
 
+theorem ListedIn.above {o : Option Owned} {p q : Path} (h : ListedIn o p) (pre : q <+: p) :
+    ListedIn o q := fun x i hx => h x i (hx.trans pre)
+
+theorem ListedIn.value {o : Owned} {x y : Path} (h : ListedIn (some o) (x ++ y)) (hy : y ≠ [] ∨ x = []) :
+    ∃ w, o.at? x = some w := by
+  cases y with
+  | nil =>
+    rw [hy.resolve_left (fun ne => ne rfl)]
+    exact ⟨o, by simp [Owned.at?]⟩
+  | cons i y =>
+    obtain ⟨w, hw, _⟩ := h x i ⟨y, by rw [List.append_assoc]; rfl⟩
+    exact ⟨w, hw⟩
+
+theorem listed_of_reaches {o : Owned} {p : Path} (r : Reaches o p) : ListedIn (some o) p := by
+  intro q i pre
+  obtain ⟨_, _, _, at_, lt⟩ := r q i pre
+  exact ⟨_, at_, List.mem_range.2 lt⟩
+
 theorem ListedIn.below {o : Option Owned} {x p : Path} (h : ListedIn o (x ++ p)) :
     ListedIn (o.bind fun w => w.at? x) p := by
   intro q i pre
@@ -497,19 +515,19 @@ theorem tags_split {o : Option Owned} {p : Path} {s b : Tagged} (h : tagsTo o p 
 /-- What a place's own path names, but the whole of the value it starts from,
 has a value above it. -/
 theorem TagNames.partsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
-    {p : Path} (h : TagNames σ c projected ty (tagsTo (some o) p)) (reach : Reaches o p) :
+    {p : Path} (h : TagNames σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
     p ∈ c.partsFrom σ projected o ty := by
   generalize e : tagsTo (some o) p = s at h
   cases h with
   | part hw hl steps =>
     rw [partsFrom_path hw hl]
-    exact List.mem_map.2 ⟨(p, _), tags_wildParts steps (some o) p e.symm reach, rfl⟩
+    exact List.mem_map.2 ⟨(p, _), tags_listed steps (some o) p e.symm reach, rfl⟩
   | @slots s b t x hw hl steps he hb =>
     obtain ⟨p1, p2, rfl, rfl, rfl⟩ := tags_split e
     rw [tagsTo_numbers] at hb
     rw [partsFrom_slots hw hl]
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 he
-    refine List.mem_filterMap.2 ⟨(p1, t), tags_wildParts steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), ?_⟩
+    refine List.mem_filterMap.2 ⟨(p1, t), tags_listed steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), ?_⟩
     show (σ.wildElement t).map (fun _ => p1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) t) = some (p1 ++ p2)
     rw [hel, hb, steps.empty]
     rfl
@@ -517,14 +535,14 @@ theorem TagNames.partsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected :
     obtain ⟨p1, p2, rfl, rfl, rfl⟩ := tags_split e
     rw [tagsTo_numbers] at hm
     rw [partsFrom_word hw (by rw [← steps.empty]; exact hr)]
-    obtain ⟨u, hu⟩ := Reaches.value reach (.inl fun h0 => laws.measure_inside t w m (by rw [hm, h0]))
+    obtain ⟨u, hu⟩ := ListedIn.value reach (.inl fun h0 => laws.measure_inside t w m (by rw [hm, h0]))
     refine List.mem_flatMap.2
-      ⟨(p1, t), tags_wildParts steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), ?_⟩
+      ⟨(p1, t), tags_listed steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), ?_⟩
     have hm' : σ.measurePath t u m = some p2 := (laws.measure_path t m u w).trans hm
     simp [hu, hm']
 
 theorem TagRooms.roomsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {o : Owned}
-    {p : Path} (h : TagRooms σ c projected ty (tagsTo (some o) p)) (reach : Reaches o p) :
+    {p : Path} (h : TagRooms σ c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
     p ∈ c.roomsFrom σ projected o ty := by
   generalize e : tagsTo (some o) p = s at h
   cases h with
@@ -532,12 +550,12 @@ theorem TagRooms.roomsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected :
     obtain ⟨p1, p2, rfl, rfl, rfl⟩ := tags_split e
     rw [tagsTo_numbers] at hb
     subst hb
-    obtain ⟨u, hu⟩ := Reaches.value reach ((steps.slots_apart laws (StateSetting.wild_some he)).symm.imp id fun h0 => by
+    obtain ⟨u, hu⟩ := ListedIn.value reach ((steps.slots_apart laws (StateSetting.wild_some he)).symm.imp id fun h0 => by
       cases p1 with
       | nil => rfl
       | cons => simp [tagsTo] at h0)
     exact mem_roomsFrom.2 ⟨m, hw, by rw [← steps.empty]; exact hr, (p1, t),
-      tags_wildParts steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), he, u, q, hu,
+      tags_listed steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), he, u, q, hu,
       (laws.measure_path t m u w).trans hm, rfl⟩
 
 /-- A place that is not all of each value below a prefix names, from a value
@@ -581,12 +599,12 @@ theorem TagRooms.proper (laws : StateLaws σ) {c : ChangedPlace} {T : SPath} {pr
 
 theorem fromEach_found (laws : StateLaws σ) {f : Bool → Owned → σ.Ty → List Path} {F : Bool → σ.Ty → Tagged → Prop}
     {c : ChangedPlace}
-    (one : ∀ {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}, F projected ty (tagsTo (some o) p) → Reaches o p →
+    (one : ∀ {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path}, F projected ty (tagsTo (some o) p) → ListedIn (some o) p →
       p ∈ f projected o ty)
     (proper : ∀ {R T : SPath} {projected : Bool} {ty t : σ.Ty} {s r : Tagged}, c.above = some R →
       TagSteps σ projected ty T s t → F (projected && s.isEmpty) t r → s = [] ∨ r ≠ [])
     {projected : Bool} {o : Owned} {ty : σ.Ty} {p : Path} (h : FromEach σ F c projected ty (tagsTo (some o) p))
-    (reach : Reaches o p) : p ∈ c.fromEach σ f projected o ty := by
+    (reach : ListedIn (some o) p) : p ∈ c.fromEach σ f projected o ty := by
   unfold FromEach at h
   unfold ChangedPlace.fromEach
   cases ha : c.above with
@@ -599,23 +617,23 @@ theorem fromEach_found (laws : StateLaws σ) {f : Bool → Owned → σ.Ty → L
     have part := proper ha steps own
     obtain ⟨p1, p2, rfl, rfl, rfl⟩ := tags_split e
     rw [tags_isEmpty] at own
-    obtain ⟨w, hw⟩ := Reaches.value reach (part.symm.imp (fun h h0 => h (by rw [h0]; rfl)) fun h => by
+    obtain ⟨w, hw⟩ := ListedIn.value reach (part.symm.imp (fun h h0 => h (by rw [h0]; rfl)) fun h => by
       cases p1 with
       | nil => rfl
       | cons => simp [tagsTo] at h)
     have listed := below_listed laws
-      (tags_wildParts steps (some o) p1 rfl (reach.above (List.prefix_append _ _))) hw
-    refine List.mem_flatMap.2 ⟨_, listed, List.mem_map.2 ⟨p2, one ?_ (reach.below hw), rfl⟩⟩
+      (tags_listed steps (some o) p1 rfl (reach.above (List.prefix_append _ _))) hw
+    refine List.mem_flatMap.2 ⟨_, listed, List.mem_map.2 ⟨p2, one ?_ (by simpa only [Option.bind_some, hw] using ListedIn.below (x := p1) reach), rfl⟩⟩
     rw [Option.bind_some, hw] at own
     exact own
 
 theorem named_partsIn (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false) {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagNames σ c) c projected ty (tagsTo (some o) p)) (reach : Reaches o p) :
+    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagNames σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
     p ∈ c.partsIn σ projected o ty :=
   fromEach_found laws (fun h r => h.partsFrom laws r) (fun ha steps h => h.proper laws hc ha steps) h reach
 
 theorem named_roomsIn (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {o : Owned}
-    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagRooms σ c) c projected ty (tagsTo (some o) p)) (reach : Reaches o p) :
+    {ty : σ.Ty} {p : Path} (h : FromEach σ (TagRooms σ c) c projected ty (tagsTo (some o) p)) (reach : ListedIn (some o) p) :
     p ∈ c.roomsIn σ projected o ty :=
   fromEach_found laws (fun h r => h.roomsFrom laws r) (fun _ steps h => h.proper laws steps) h reach
 

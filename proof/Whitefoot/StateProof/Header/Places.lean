@@ -352,7 +352,7 @@ theorem unmapped_set {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt
 theorem takeFrom_cases (h w : Owned) (q : Path) : takeFrom h w q = w ∨ (q = [] ∧ takeFrom h w q = h) ∨
     ∃ i rest z, q = i :: rest ∧ w.setAt q (h.at? q) = some z ∧ takeFrom h w q = z := by
   cases q with
-  | nil => exact .inr (.inl ⟨rfl, by simp [takeFrom, Owned.takePart, Owned.at?, unmapped_nil]⟩)
+  | nil => exact .inr (.inl ⟨rfl, by simp [takeFrom, Owned.takePart, Owned.at?]⟩)
   | cons i rest =>
     unfold takeFrom
     split
@@ -398,8 +398,8 @@ theorem take_own {h w : Owned} {q p : Path} (hp : w.at? p = h.at? p) : (takeFrom
       · rw [(setAt_reads rest i w z _ hz).2 p h1 h2, hp]
 
 theorem take_part {h w : Owned} {q p : Path}
-    (hp : (w.setAt p (h.at? p)).isSome = true ∧ w.unmapped p = true) :
-    (((takeFrom h w q).setAt p (h.at? p)).isSome = true ∧ (takeFrom h w q).unmapped p = true) ∨
+    (hp : (w.setAt p (h.at? p)).isSome = true) :
+    ((takeFrom h w q).setAt p (h.at? p)).isSome = true ∨
       (takeFrom h w q).at? p = h.at? p := by
   rcases takeFrom_cases h w q with e | ⟨rfl, e⟩ | ⟨i, rest, z, rfl, hz, e⟩
   · rw [e]
@@ -409,7 +409,7 @@ theorem take_part {h w : Owned} {q p : Path}
   · rw [e]
     by_cases h1 : i :: rest <+: p
     · exact .inr (at_below (setAt_reads rest i w z _ hz).1 h1)
-    · exact .inl ⟨part_kept hz h1 hp.1, unmapped_set hz h1 hp.2⟩
+    · exact .inl (part_kept hz h1 hp)
 
 theorem take_unmapped {h w : Owned} {q p : Path} (hn : ¬ q <+: p) (hw : w.unmapped p = true) :
     (takeFrom h w q).unmapped p = true := by
@@ -420,7 +420,7 @@ theorem take_unmapped {h w : Owned} {q p : Path} (hn : ¬ q <+: p) (hw : w.unmap
   · rw [e]
     exact unmapped_set hz hn hw
 
-theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = true) (hu : w.unmapped q = true)
+theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = true)
     (hw : (w.setAt q (h.at? q)).isSome = true) : (takeFrom h w q).at? q = h.at? q := by
   cases q with
   | nil =>
@@ -430,7 +430,7 @@ theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = tr
     obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1 hw
     have e : takeFrom h w (i :: rest) = z := by
       unfold takeFrom
-      rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨hh, hu⟩)]
+      rw [ite_eq_left hh]
       simp [Owned.takePart, hz]
     rw [e]
     exact (setAt_reads rest i w z _ hz).1
@@ -444,7 +444,7 @@ theorem roomFrom_cases (h w : Owned) (q : Path) : roomFrom h w q = w ∨
   · next hp t ps hp' t' qs hw hh =>
     split
     · next hc =>
-      obtain ⟨_, hl, _⟩ := hc
+      obtain ⟨_, hl⟩ := hc
       cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .inl rfl
       | some z =>
@@ -574,9 +574,9 @@ structure Laid (h o w : Owned) (P R : List Path) : Prop where
   beside : ∀ q, (∀ p ∈ P, ¬ p <+: q ∧ ¬ q <+: p) → (∀ s ∈ R, ¬ q <+: s) → w.at? q = o.at? q
   header : ∀ q, (∀ p ∈ P, ¬ p <+: q) → (w.at? q).map Owned.header = (o.at? q).map Owned.header
   shape : ∀ q, (∀ p ∈ P, ¬ p <+: q) → q ∉ R → shapeAt (some w) q = shapeAt (some o) q
-  own : ∀ p ∈ P, PartOfBoth o h p → w.at? p = h.at? p
-  part : ∀ p, (o.setAt p (h.at? p)).isSome = true ∧ o.unmapped p = true →
-    ((w.setAt p (h.at? p)).isSome = true ∧ w.unmapped p = true) ∨ w.at? p = h.at? p
+  own : ∀ p ∈ P, p = [] ∨ ((o.setAt p (h.at? p)).isSome = true ∧ (h.at? p.dropLast).isSome = true) → w.at? p = h.at? p
+  part : ∀ p, (o.setAt p (h.at? p)).isSome = true →
+    (w.setAt p (h.at? p)).isSome = true ∨ w.at? p = h.at? p
 
 theorem Laid.start (h o : Owned) : Laid h o o [] [] :=
   ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ hp => (nomatch hp), fun _ hp => .inl hp⟩
@@ -597,10 +597,10 @@ theorem Laid.take {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Pa
     rcases List.mem_append.1 hp with hp | hp
     · exact take_own (L.own p hp hb)
     · rw [List.mem_singleton.1 hp] at hb ⊢
-      rcases hb with rfl | ⟨h1, h2, h3⟩
-      · simp [takeFrom, Owned.takePart, Owned.at?, unmapped_nil]
-      · rcases L.part q ⟨h1, h3⟩ with h1 | h1
-        · exact take_taken h2 h1.2 h1.1
+      rcases hb with rfl | ⟨h1, h2⟩
+      · simp [takeFrom, Owned.takePart, Owned.at?]
+      · rcases L.part q h1 with h1 | h1
+        · exact take_taken h2 h1
         · exact take_own h1
   part p hp := by
     rcases L.part p hp with h1 | h1
@@ -617,7 +617,7 @@ theorem Laid.room {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Pa
     (room_shape fun he : x = q => hr (by rw [he]; exact List.mem_append_right _ List.mem_cons_self)).trans
       (L.shape x hx fun hs => hr (List.mem_append_left _ hs))
   own p hp hb := room_own (L.own p hp hb)
-  part p hp := (L.part p hp).imp (fun h1 => ⟨room_part h1.1, room_unmapped h1.2⟩) room_own
+  part p hp := (L.part p hp).imp (fun h1 => room_part h1) room_own
 
 theorem Laid.takes {h o : Owned} {R : List Path} : ∀ (l P : List Path) (w : Owned), Laid h o w P R →
     Laid h o (l.foldl (takeFrom h) w) (P ++ l) R
@@ -1638,7 +1638,7 @@ theorem headerVersionReads : HeaderVersionReads := by
     have L := Laid.overlay (σ := σ) (projected := projected) (ty := cur) pats o [] [] (Laid.start h o)
     rw [List.nil_append, List.nil_append] at L
     exact ⟨overlayParts_named pats o, L.beside, fun q hq => ⟨L.header q hq, L.shape q hq⟩,
-      fun p hp hb q hq => at_below (L.own p hp hb) hq⟩
+      fun p hp hb q hq => at_below (L.own p hp (Or.imp id (fun a => ⟨a.1, a.2.1⟩) hb)) hq⟩
   · have hno : ∀ h, v.own name ≠ some (.owned h) := fun h h1 => hown ⟨h, h1⟩
     refine ⟨o, ?_, fun _ => rfl, fun h h1 => absurd h1 (hno h)⟩
     rw [Iterations.header_entering hw v hn hp (.inr hno)]

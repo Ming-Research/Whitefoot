@@ -302,16 +302,16 @@ structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
   len : ∀ w, σ.measurePath t w "len" = some [Layout.len]
   cap : ∀ w, σ.measurePath t w "cap" = some [Layout.cap]
 
-theorem takeFrom_of {o h z x : Owned} {i : Nat} (ho : ∀ m, o ≠ .keyed m) (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
+theorem takeFrom_of {o h z x : Owned} {i : Nat} (_ho : ∀ m, o ≠ .keyed m) (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
     takeFrom h o [i] = z := by
-  simp [takeFrom, Owned.takePart, Owned.at?, hx, hz, unmapped_one ho i]
+  simp [takeFrom, Owned.takePart, Owned.at?, hx, hz]
 
 theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs : Parts}
     (ho : o.at? q = some (.agg a b ps)) (hh : h.at? q = some (.agg c d qs)) (hl : ps.length = qs.length) :
     roomFrom h o q = o := by
   unfold roomFrom
   rw [ho, hh]
-  exact ite_eq_right fun h => absurd h.2.1 (by omega)
+  exact ite_eq_right fun h => absurd h.2 (by omega)
 
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
@@ -339,20 +339,6 @@ theorem rebox_set (w : Owned) (i : Nat) (q : Path) (x : Option Owned) :
   simp only [rebox, Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Parts.get?]
   cases w.setAt (i :: q) x <;> rfl
 
-theorem rebox_unmapped (w : Owned) (q : Path) : (rebox w).unmapped (0 :: q) = w.unmapped q := by
-  rw [Bool.eq_iff_iff, unmapped_iff, unmapped_iff]
-  constructor
-  · intro h x r e hr m
-    have one := h (0 :: x) r (by rw [e]; rfl) hr m
-    rwa [rebox_at] at one
-  · intro h x r e hr m
-    cases x with
-    | nil => simp [Owned.at?, rebox]
-    | cons a x =>
-      obtain ⟨rfl, e⟩ := List.cons.inj (e : 0 :: q = a :: (x ++ r))
-      rw [rebox_at]
-      exact h x r (List.cons.inj e).2 hr m
-
 theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
     roomFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (roomFrom h w (i :: q)) := by
   unfold roomFrom
@@ -368,8 +354,7 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
         cases d
         case agg hp' t' qs =>
           dsimp only
-          rw [rebox_unmapped]
-          by_cases hc : t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
+          by_cases hc : t = t' ∧ ps.length < qs.length
           · rw [ite_eq_left hc, ite_eq_left hc, rebox_set]
             cases w.setAt (i :: q) (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) <;> rfl
           · rw [ite_eq_right hc, ite_eq_right hc]
@@ -378,12 +363,12 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
 
 theorem rebox_take (h w : Owned) (i : Nat) (q : Path) :
     takeFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (takeFrom h w (i :: q)) := by
-  show (if (((rebox h).at? (0 :: (i :: q).dropLast)).isSome && (rebox w).unmapped (0 :: i :: q)) = true then
+  show (if (((rebox h).at? (0 :: (i :: q).dropLast)).isSome) = true then
       ((rebox w).setAt (0 :: i :: q) ((rebox h).at? (0 :: i :: q))).getD (rebox w) else rebox w) =
-    rebox (if ((h.at? (i :: q).dropLast).isSome && w.unmapped (i :: q)) = true then
+    rebox (if ((h.at? (i :: q).dropLast).isSome) = true then
       (w.setAt (i :: q) (h.at? (i :: q))).getD w else w)
-  rw [rebox_at, rebox_at, rebox_unmapped, rebox_set]
-  by_cases hc : ((h.at? (i :: q).dropLast).isSome && w.unmapped (i :: q)) = true
+  rw [rebox_at, rebox_at, rebox_set]
+  by_cases hc : ((h.at? (i :: q).dropLast).isSome) = true
   · rw [ite_eq_left hc, ite_eq_left hc]
     cases w.setAt (i :: q) (h.at? (i :: q)) <;> rfl
   · rw [ite_eq_right hc, ite_eq_right hc]
@@ -459,7 +444,7 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
     have e : roomFrom w' w [Layout.slots] = u := by
       unfold roomFrom
       rw [s0, s']
-      simp [hlt, hm, hu, unmapped_one hw.2.2 Layout.slots]
+      simp [hlt, hm, hu]
     rw [e, takeFrom_of (still_unkeyed hu hw.2.2) c' hz]
 
 /-- The ring a front row stores is the ring before it with the length, the

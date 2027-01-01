@@ -563,21 +563,20 @@ def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
 slots behind its own holding no value, as a growth leaves them. The number of
 slots is no value a program reads: the capacity is a word [WIN-1]. Neither is how
 its slots are stored, so a sequence keeps its own kind of storage where `h`'s is
-another. A sequence with no fewer slots than `h`'s stays as it is, as does one inside
-a map. -/
+another. A sequence with no fewer slots than `h`'s stays as it is. -/
 def roomFrom (h w : Owned) (q : Path) : Owned :=
   match w.at? q, h.at? q with
   | some (.agg hp t ps), some (.agg _ t' qs) =>
-    if t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
+    if t = t' ∧ ps.length < qs.length then
       (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
     else w
   | _, _ => w
 
 /-- The content `w` with its part at `q` taken from `h`, where `h` holds the
 value the part is directly in. The part comes with `h`'s presence. A content
-without the part stays as it is, as does one with the part inside a map. -/
+that cannot store the replacement stays as it is. -/
 def takeFrom (h w : Owned) (q : Path) : Owned :=
-  if (h.at? q.dropLast).isSome && w.unmapped q then (h.takePart q w).getD w else w
+  if (h.at? q.dropLast).isSome then (h.takePart q w).getD w else w
 
 /-- How a value is stored at its own node: an aggregate's storage kind, tag
 and number of parts, and none for a value that has no parts. -/
