@@ -4,6 +4,7 @@ public import Whitefoot.ReadProgram.Linkable
 public import Whitefoot.ReadProgram.NamelessValues
 public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.WrittenArguments
+public import Whitefoot.ReadRecords.ProgramProof
 
 /-! # Every accepted program links
 
@@ -84,6 +85,38 @@ theorem linkAccepted {r : Parallel} {R : Reader} {formal : String → Nat → Op
   obtain ⟨⟨a, s⟩, hs, rfl⟩ := List.mem_map.mp mem
   exact application_unnamed passed hs
 
-#print axioms linkAccepted
+/-- With a named entry, the check has judged every module of the bound unit,
+the library's selected ones included. Without one it judges only the
+program's own modules. -/
+theorem modulesAccepted {α : Type} {pr : Modules.Params} {l3 : L3Params} {fuel : Nat}
+    {checks : Modules.InstanceChecks α} {supplied : Modules.DeclRef → Bool} {p : Modules.Program}
+    (content : Modules.SelectsByContent sel)
+    (accepted : Modules.check pr fuel sel (chapter6Judgments pr l3) checks supplied (p.typed pr l3) = .accept)
+    (entered : Modules.namedEntries (p.typed pr l3) ≠ []) : ∃ u, RawModulesPass pr l3 sel p u := by
+  simp only [Modules.check] at accepted
+  split at accepted <;> try contradiction
+  rename_i u bound
+  split at accepted <;> try contradiction
+  cases entries : Modules.namedEntries (p.typed pr l3) with
+  | nil => exact (entered entries).elim
+  | cons first rest =>
+    simp only [entries] at accepted
+    exact ⟨u, content, bound, (Modules.composeEntries_accept accepted).1⟩
+
+/-- Linking follows from a reader's own acceptance, where it judges the
+modules of the program read here with the same parameters. -/
+theorem linkReader {r : Parallel} {R : Reader} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r) (library : R.library src = r.library formal)
+    (accepts : R.Accepts src) (params : R.moduleParams = g.modules)
+    (judgments : R.judgments = chapter6Judgments g.modules g.types)
+    (modules : R.modules src = typedProgram g src) (content : Modules.SelectsByContent R.select)
+    (entered : Modules.namedEntries (typedProgram g src) ≠ []) (inputs : Inputs) :
+    ∃ c, R.codeFor src inputs = some c := by
+  have checked := accepts.modules
+  rw [params, judgments, modules] at checked
+  obtain ⟨_, raw⟩ := modulesAccepted (p := ReadRecords.readProgram src) content checked entered
+  exact linkAccepted read library ⟨raw, ReadRecords.readProgram_format src⟩ inputs
+
+#print axioms linkReader
 
 end Kernel.ReadProgram

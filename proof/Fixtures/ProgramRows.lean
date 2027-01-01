@@ -105,7 +105,7 @@ def unlaid (called : Bool) : SourceProgram := bundle
 
 #guard (outerOf (builtOf given (unlaid false))).apps.any fun (a, _) =>
   a.name == "paged_page_len" && a.types.length == 1 &&
-    a.types.all fun t => (L3.layoutOf (builtOf given (unlaid false)).inv t).isNone
+    a.types.all fun t => (layoutOf (builtOf given (unlaid false)).inv t).isNone
 #eval gives "an instance with no layout that nothing calls" (unlaid false) 7
 #guard (runs (unlaid true)).startsWith "stopped: "
 

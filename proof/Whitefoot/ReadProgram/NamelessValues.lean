@@ -12,6 +12,7 @@ are read from it. -/
 @[expose] public section
 
 namespace Kernel.L3.LinkCapacity
+open RootArguments
 open Modules (Params)
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {sel : Modules.Select}
@@ -90,8 +91,8 @@ theorem unnamed_supply (passed : ModulesPass pr l3 sel p u) :
             (.inr item) sub part
       | argument sc hb mem => exact h.plain a mem c part
     const := by
-      intro i sc s a h body use scoped
-      exact ⟨scoped, PlainConst.noName (substitutedPlain passed (h.walked.covered.scope body) h.plain
+      intro i sc s a h body use inScope
+      exact ⟨inScope, PlainConst.noName (substitutedPlain passed (h.walked.covered.scope body) h.plain
         (.inl ⟨s, use⟩) rfl (.self _))⟩
     constScoped := fun h => h.1
     builders := fun _ _ => unnamed_builders
