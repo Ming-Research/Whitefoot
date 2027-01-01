@@ -819,3 +819,35 @@ example {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : St
   exact MemberEntry.declaredRange rules derive counter kept run point formed lower upper
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- Get the declaration from the site table, without assuming a particular
+action suffix or a missing version at the header. -/
+example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) :
+    ∃ edge : SymEdge (siteStateSetting src), e = SPt.of edge.src ∧ acts = edge.acts ∧
+      DescribeProof.RootTypes.Binds n.name n.root y.pos edge :=
+  MemberEntry.siteBinds reads member lookup counter
+
+example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) (rules : SiteRules src)
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop}
+    {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)} {v : SValuation} {lo hi : Int}
+    (derive : SiteState src → Obligation → Bool)
+    (point : SitePoint row alive s a prior v) (edge : SiteSteps.SiteEdge row id s acts a b prior out) :
+    let enter := siteActs s acts
+    (alone h).formedIn enter [] = true →
+    ((enter.names.lookup n.lower).bind b.place).bind b.store.get? = some (.owned (.int 64 false lo)) →
+    ((enter.names.lookup n.upper).bind b.place).bind b.store.get? = some (.owned (.int 64 false hi)) →
+    CountedRange derive enter b h n lo hi :=
+  MemberEntry.siteRange reads member lookup counter rules derive point edge
+
+end LaunchRun
