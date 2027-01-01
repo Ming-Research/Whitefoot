@@ -116,10 +116,8 @@ theorem call_history_start {env : Env} {start : EntryStart} {received : start.Fo
     · simp only [HostWrote, ↓reduceIte, List.tail_cons] at wrote
       obtain ⟨before, ys, _, _, sub, lt, _⟩ := wrote
       exact later atEnd (before :: ys) sub (Nat.lt_succ_of_lt lt)
-  | inPlace c _ _ t own _ _ noJoin _ _ eq _ =>
-    have fromEnd : c.goesOnFrom made atEnd = atEnd := by
-      cases c <;> first | rfl | exact (noJoin _ _ rfl).elim
-    rw [fromEnd, eq]
+  | inPlace _ _ _ _ _ _ _ noJoin _ _ eq _ =>
+    rw [InPlaceCalls.goes_on noJoin, eq]
     exact HeldReferences.afterRow_grows record
 
 /-- Only bindings of fixed parameters need to be followed. A return
