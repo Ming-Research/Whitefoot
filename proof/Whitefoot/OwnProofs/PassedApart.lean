@@ -354,8 +354,9 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : R.PassesAbove s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
+    (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)
     (ht : v.targets = some ts)
@@ -367,7 +368,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
       refValid (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
   have run₀ := SharesKept.running_of made pending mode stack
-  obtain ⟨fn, i, b₁, n₁, a, out, at'⟩ := SharesKept.at_of made.1 run₀ row
+  obtain ⟨fn, i, b₁, n₁, a, out, at'⟩ := SharesKept.at_of_outside made.1 run₀ row
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (caller.symm.trans at'.body)
   obtain rfl := Option.some.inj (node.symm.trans at'.atNode)
@@ -383,7 +384,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no
   have apart := passed_apart d rfl last called body free outside param passed ht (read a at'.state)
-  exact passed_valid made pending mode stack row point caller node last called body path reach run res passed
+  exact passed_valid made pending mode stack row point caller node last called body path reach run res ours passed
     ht (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
 
 end CallWrites

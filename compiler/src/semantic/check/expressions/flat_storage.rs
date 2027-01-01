@@ -284,7 +284,6 @@ impl<'unit> Checker<'_, 'unit> {
         let (path, ty, offsets) =
             self.resolve_storage_path(context, suffixes, value.ty, bindings, loop_depth)?;
         let mut resolved = ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Constant(constant),
             path: Vec::new(),
         };
@@ -1563,7 +1562,6 @@ impl<'unit> Checker<'_, 'unit> {
                     let mut written = ResolvedPlace {
                         root: named.root,
                         path: named.steps,
-                        atomic_aliases: Vec::new(),
                     };
                     written.path.extend(named.suffix);
                     self.require_payload_variant(
@@ -2156,7 +2154,6 @@ impl<'unit> Checker<'_, 'unit> {
         let mut identity = ResolvedPlace {
             root: identity.0,
             path: identity.1,
-            atomic_aliases: Vec::new(),
         };
         let CheckedExpression::BorrowSegment { segment, .. } = &formed.expression else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());

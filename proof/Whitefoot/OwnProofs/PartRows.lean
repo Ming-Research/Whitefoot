@@ -72,7 +72,7 @@ accesses. -/
 theorem select_accesses (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
     evAccesses kw c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
-  simp [evAccesses, leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,
+  simp [evAccesses, leafAccesses, resolveAccesses, resolveWith, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,
     Leaf.consumes]
 
 end Static
@@ -321,7 +321,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
   have value : leafValue d.widths d.context d.input (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0
       (.use (wholeOf y) .move) = some (.owned o) := by
     have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
-      simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
+      simp [leafAccesses, resolveAccesses, resolveWith, holderOf, writtenSteps, wholeOf]
     have found : foundAt (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0 = some (.owned o) := by
       simp [foundAt, rowStoreBefore, thereY, getY]
     simp only [leafValue, len]
@@ -332,7 +332,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
       d.node.evs = true := h
     rw [form, single] at h
     have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
-      simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
+      simp [leafAccesses, resolveAccesses, resolveWith, holderOf, writtenSteps, wholeOf]
     simp only [variantsHeldTo, len, Bool.and_eq_true] at h
     have held := h.1
     simp only [variantHeld, value] at held

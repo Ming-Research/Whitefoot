@@ -164,7 +164,7 @@ theorem begin_records (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
       a.kind = .write ∧ ∃ x, Pr.BeginAt R f x ∧ a.place = Place.binding f.act x := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach run hres
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
     unfold controlMatches at control

@@ -83,7 +83,7 @@ What a split loop may write is recorded on its own instructions where the analys
 - replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
 
 ### decision indexed-reductions-use-private-cells
-A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.
+A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, which touches no element whose private cell is unchanged.
 - rejected: an agent proposed atomic updates of the shared cells; the owner rejected it, because each update pays synchronization and hot-cell contention, and minimum, maximum and wrapping multiplication need compare-and-swap loops (data: `research/investigations/indexed-reductions/DESIGN.md`).
 - rejected: an agent proposed dividing the cells among the workers; the owner rejected it, because every worker then scans every iteration and evaluates its subscript, multiplying that work by the worker count (data: `research/investigations/indexed-reductions/DESIGN.md`).
 
@@ -96,7 +96,7 @@ Each indexed family carries its operation and identity or mark constant, its roo
 - rejected: an agent proposed copying whole records into private storage; the owner rejected it, because packed private scalars and masks must address layouts other than the original elements', and nested joins write into their enclosing private storage.
 
 ### decision call-updated-roots-get-root-shaped-blocks
-When any family of a root has a call update, all its families share one root-shaped private block per leaf, keeping its header and measures; other roots keep dense slabs.
+When a family of a root has a call update, its families share one root-shaped private block per leaf, keeping only lengths and pointers its own cells or the callee need; other roots keep dense slabs.
 - rejected: an agent proposed passing dense family slabs to the callee; the owner rejected it, because a callee indexes the whole root by logical index and may read its measures, so a dense slab cannot stand for the root (data: `research/investigations/indexed-reductions/DESIGN.md`).
 
 ### decision guarded-calls-lower-to-guard-functions
@@ -104,3 +104,7 @@ A one-call `if` with a call-free condition and total-read arguments is a PAR-1 m
 - replaced: Refusing every conditional statement as a group member was on main; the owner changed it, because PAR-1 already admits such a statement, and the refusal blocked every guarded call, not only Snowghost's.
 - rejected: an agent proposed a guarded hand-out operation in the emitter; the owner rejected it, because a guard function keeps every member a call in one block, so hand-out, join, call grain and recursion budget apply unchanged.
 - rejected: an agent proposed admitting every `if` and `match` statement and handing it out as an outlined task; the owner rejected it, because that needs captures, ownership transfer and frame sizing for forms no measured program needs, while a guarded call covers the measured shape.
+
+### decision split-reads-are-checked-against-concurrent-writes
+The scheduler checks necessary split reads against writes with the permission's proofs, using declared rows for calls and retaining a conflict only where a split can make the read.
+- rejected: an agent proposed deferring all pointer loads in every loop; the owner rejected it, because workers repeat loads even for stable pointers and allocating a copy still needs the length up front.

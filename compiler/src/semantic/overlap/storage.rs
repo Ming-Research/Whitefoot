@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use super::recognize::{
     call_projection, conditional_call, container_steps, field_steps, named_binding,
 };
-use super::{ProgramOverlap, Site};
+use super::{ProgramOverlap, Site, added};
 use crate::NodePath;
 use crate::semantic::model::{
     CheckedExpression, CheckedMode, CheckedPlaceStep, CheckedSetTarget, CheckedStatePath,
@@ -287,6 +287,22 @@ pub(crate) fn prepare_storage_ledger<Source: LedgerSource>(
             .chain(function.pairs.iter().flatten())
             .map(|site| &site.statement)
             .collect::<HashSet<_>>();
+        for counted in &mut function.loops {
+            for refusal in &mut counted.added {
+                refusal.ledger = added::ledger(refusal, source)?;
+            }
+        }
+        for pair in &mut function.added {
+            if !grouped.contains(&pair.first) || !grouped.contains(&pair.second) {
+                continue;
+            }
+            let (path, line) = source.location(&pair.first)?;
+            let (_, second_line) = source.location(&pair.second)?;
+            pair.refusal.ledger = format!(
+                "PAR actualization  {path}:{line}  pair through line {second_line}  narrowed: {}",
+                added::ledger(&pair.refusal, source)?
+            );
+        }
         for pair in &mut function.storage {
             let Some(conflict) = &pair.conflict else {
                 continue;
@@ -407,6 +423,9 @@ pub(in crate::semantic) fn statement_storage(
             }
             None => CallStorageEffects::unknown(node_path),
         },
+        // A loop here ends the group before it: the length and the pointers
+        // its split would read first are compared with no earlier member's
+        // writes. Ends described for a loop need that comparison too.
         CheckedStatement::DestructuringLet { node_path, .. }
         | CheckedStatement::PropagateLet { node_path, .. }
         | CheckedStatement::ValueMatchLet { node_path, .. }
@@ -754,7 +773,6 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path,
-                atomic_aliases: Vec::new(),
             }),
             source: NodePath {
                 components: vec![0],
@@ -802,7 +820,6 @@ mod storage_tests {
             place: Some(ResolvedPlace {
                 root: PlaceRoot::Binding(BindingId(0)),
                 path: vec![PlaceStep::Index(index)],
-                atomic_aliases: Vec::new(),
             }),
             source: NodePath {
                 components: vec![0],

@@ -55,11 +55,14 @@ theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name
 
 variable [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
 
-theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
-    Restricts a (s.invalidate c e why) := by
+omit [DecidableEq Ty] in
+/-- Ending some of the references keeps their names and makes none valid. -/
+theorem Restricts.ended (h : Restricts a s) (hit : Holder Ty → Bool) (why : String) :
+    Restricts a { s with holders := s.holders.map fun g =>
+      if g.invalid.isNone && hit g then { g with invalid := some why } else g } := by
   apply h.trans
   let f := fun g : Holder Ty =>
-    if g.invalid.isNone && g.endedBy c e then { g with invalid := some why }
+    if g.invalid.isNone && hit g then { g with invalid := some why }
     else g
   have hn : ∀ g, (f g).name = g.name := by intro g; unfold f; split <;> rfl
   refine ⟨?_, valid_map f hn ?_ s.holders, fun _ h => h⟩
@@ -68,6 +71,12 @@ theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty
   · intro g
     unfold f
     split <;> simp
+
+theorem Restricts.invalidate (h : Restricts a s) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (why : String) :
+    Restricts a (s.invalidate c e why) := h.ended (·.endedBy c e) why
+
+theorem Restricts.takeTarget (h : Restricts a s) (c : Ctx Ty) (l : Loc Ty) (why : String) :
+    Restricts a (s.takeTarget c l why) := h.ended (·.endedByTake c l) why
 
 theorem consumes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Restricts a (consumeEffect c a p) := by
@@ -103,8 +112,7 @@ theorem no_owner (hh : holderOf c p ≠ none) : ownRoot c p = none := by
   cases step <;> try exact (hh rfl).elim
   simp [ownRoot]
 
-theorem access (h : accessRejection c a p = none) : Ready c a p := by
-  replace h := access_placed h
+theorem placed (h : placeRejection c a p = none) : Ready c a p := by
   unfold placeRejection at h
   split at h
   · contradiction
@@ -128,6 +136,8 @@ theorem access (h : accessRejection c a p = none) : Ready c a p := by
       cases hi : g.invalid with
       | none => rfl
       | some why => simp [hh, hf, hi] at h
+
+theorem access (h : accessRejection c a p = none) : Ready c a p := placed (access_placed h)
 
 theorem formation (h : formationRejection c a p = none) : Ready c a p := by
   unfold formationRejection at h
@@ -469,7 +479,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
     exact (access (by simpa using List.filterMap_eq_nil_iff.mp h.1 y hy)).place
-  | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
+  | prepareRef | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -613,7 +623,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | decide | test | storeRef | branch | join => exact h
+  | read | prepareRef | decide | test | storeRef | branch | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)
@@ -971,9 +981,10 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rintro w (hw | ⟨b, es, n, eq, map, rfl⟩)
       · exact outer.1 w (hs ▸ hw)
       · have base : held.base = some b := by cases held <;> cases eq; rfl
-        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨es', eq'⟩
+        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨_, es', eq', hp, hk⟩
         · exact ⟨u, hu, ov_covers_trans cov (ov_covers_below b _)⟩
-        · exact ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩)
+        · rw [← hp]
+          exact ⟨_, .inr ⟨_, es', n, eq', hk.trans map, rfl⟩, ov_covers_refl _⟩)
     rw [hr] at hu
     exact Joins.under_iff.mpr (hu q hq)
 

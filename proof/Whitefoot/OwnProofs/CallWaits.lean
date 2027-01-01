@@ -2373,9 +2373,21 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
       rw [RowOperands.typed_congr same, RowOperands.placed_congr same]
       exact placedNow
 
+/-- The references are checked without binding an activation. A body
+call additionally uses the entry bindings to type the complete list. -/
+def RowDone.OperandFacts (d : RowDone C P Ty) (e : Ev Ty) (cb : Body Ty)
+    (args : List (String × Held)) : Prop :=
+  (∀ (i : Nat) name p t v, (callActuals e)[i]? = some (.ref p) →
+      cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
+      TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+        (stateBeforeLast d.context d.input d.node.evs) p v →
+      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v) ∧
+  ∀ fresh, EntryBindings cb d.store fresh args →
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args
+
 /-- Start the full-fit walk before any argument is evaluated and
 transport only its final selection across the reads and clears. -/
-theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
+theorem CheckedCall.operandsAtCall {G : TargetMap}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (selectedAt : RowBoundarySelected)
@@ -2385,16 +2397,17 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
       d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    (bind : EntryBindings cb d.store fresh args)
     (roots : ArgumentRoots d.context before (d.R.rootTy d.st.frames before) d.f.act
       (stateBeforeLast d.context d.input d.node.evs) (callActuals e)) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+    d.OperandFacts e cb args := by
   have kept := RowDone.callTypesKept (d := d) last callee cut
   suffices refs : ∀ (i : Nat) name p t v, (callActuals e)[i]? = some (.ref p) →
       cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
       TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
         (stateBeforeLast d.context d.input d.node.evs) p v →
       ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v by
+    refine ⟨refs, ?_⟩
+    intro fresh bind
     refine h.values bind refs ?_ (fun i p t v actual typed arg =>
       h.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
         obtain ⟨w, sel, _, _, live⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg hv
@@ -3409,12 +3422,11 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
 
 /-- What the holders a call passes give at the boundary before its event
 (`PassedReady`). -/
-theorem RowDone.passedReady (d : RowDone C P Ty)
+theorem RowDone.passedReadyOfIdle (d : RowDone C P Ty)
     (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
     {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    {entry resume : P} {args : List (String × Held)} {saved : List Place}
-    (ctl : d.ctl = .call entry args saved resume)
+    (idle : d.ctl.waitingBinder d.node = [])
     (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
       ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
         holdsFitExcept d.R.tc before t E [] = true)
@@ -3425,7 +3437,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
     PassedReady d.toRowContext e before G := by
   unfold PassedReady
   intro g _ _ mem valid _ _ _ x lookup _
-  exact d.holderReady selected cut facts.cells facts.ranges (by simp [ctl, Control.waitingBinder]) entries dests
+  exact d.holderReady selected cut facts.cells facts.ranges idle entries dests
     (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact mem) valid lookup
 
 /-- A place a `writes` entry selects below its parameter's entry target

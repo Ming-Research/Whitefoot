@@ -4,13 +4,13 @@ public import Whitefoot.Prelude.LinkedSource
 public import Whitefoot.Prelude.Read
 
 /-!
-# The cancellation functions of `std::time`, by their bodies
+# The functions of `std::time` with bodies: cancellation and the comparisons of instants
 
-Appendix B gives `std::time`'s eight cancellation functions bodies [PRE-2],
-so a call of one is a call of a function with a body and no host call. This
-module holds the bodies' text and links it with a program's: the program's
-paths to the module's cancellation declarations and the names the bodies use
-become one name each, the declarations' full path, and the bodies' functions
+Appendix B gives bodies to `std::time`'s eight cancellation functions and to the
+two that compare instants [PRE-2], so a call of one is a call of a function with
+a body and no host call. This module holds the bodies' text and links it with a
+program's: the program's paths to these declarations and the names the bodies
+use become one name each, the declarations' full path, and the bodies' functions
 follow the program's own. A program's own function `cancel_source` keeps its
 name, so the two are apart.
 
@@ -60,10 +60,11 @@ def cancellationTypeLines : List String := [
 -- spec PRE-2 32284f4b9f5a312c
 -- spec PRE-2 cb8edeaa93705012
 -- spec PRE-2 aae08cd32212bb40
--- spec PRE-2 5398e02c5c8325e3
+-- spec PRE-2 99681beef65378e7
 /-- The eight functions with their bodies. They hold what the appendix says
-of a cancellation state beside them: `cancel_fire` alone writes `fired`, no
-function returns a `CancelState`, and none calls a host function. -/
+of a live object: only `cancel_fire` writes its flag. A last close can
+transfer the state for reuse. Observing true implies an earlier firing
+only when the object started false, as `cancel_source` initializes it. -/
 def cancellationLines : List String := [
   "fn cancel_state(watch: &CancelWatch) -> result: SharedRead<CancelState> reads(watch) {",
   "  return shared_read_share::<CancelState>(shared: &watch^.state);",
@@ -107,6 +108,27 @@ def cancellationLines : List String := [
   "  return unit;",
   "}"]
 
+/-- The struct the comparisons read, as the module's record declares it. -/
+def instantTypeLines : List String := [
+  "public opaque struct Instant {",
+  "  ticks: u64;",
+  "}"]
+
+-- spec PRE-2 70984d5e23d3f85c
+-- spec PRE-2 7e3527266156b9a5
+-- spec PRE-2 68d20c023b51b19b
+-- spec PRE-2 5c16fda7363f2a5f
+-- spec PRE-2 5c4cd6f74b516ada
+/-- The two functions that compare instants, with their bodies. -/
+def instantLines : List String := [
+  "fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure repeatable {",
+  "  return later.ticks -sat earlier.ticks;",
+  "}",
+  "",
+  "fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure repeatable {",
+  "  return instant.ticks >= deadline.ticks;",
+  "}"]
+
 def cancellationPath (name : String) : String := "std::time::" ++ name
 
 def cancelTy (name : String) : Ty := .named (.host (cancellationPath name)) [] [] []
@@ -145,7 +167,7 @@ def mapLeavesList (f : Tok → Tok) : List Tree → List Tree
   | k :: ks => mapLeaves f k :: mapLeavesList f ks
 end
 
-/-- The one token that stands for a written path of a cancellation declaration
+/-- The one token that stands for a written path of a declaration of `std::time`
 `x`: `std::time::x`, or `x` below a module alias of the program [MOD-4, MOD-5].
 A lone name is no such path; where it is an alias of a function or a type, the
 alias's own target is replaced. -/
@@ -156,7 +178,7 @@ def cancellationToken (program : Source) (names : List String) (path : List Tok)
   | _, _, _ => none
 
 mutual
-/-- A program's tree with every path to a cancellation declaration as one
+/-- A program's tree with every path to a declaration of `names` as one
 name: a callee's, a type's and an alias's target. -/
 def namePaths (program : Source) (names : List String) : Tree → Tree
   | .leaf t => .leaf t
@@ -177,11 +199,11 @@ def namePathsList (program : Source) (names : List String) : List Tree → List 
 end
 
 -- spec PRE-2 0e4c285804271309
-/-- The program derivation tree with the cancellation declarations after its
+/-- The program derivation tree with the declarations of `lines` after its
 own, where it names one of them, and as it is where it names none. Their
 tokens lie after the program's, so one offset still names one token. -/
-def withCancellation (program : Tree) : Option Tree := do
-  let library ← parseFence (cancellationTypeLines ++ "" :: cancellationLines)
+def withBodies (lines : List String) (program : Tree) : Option Tree := do
+  let library ← parseFence lines
   let read := readSource library
   let names := read.structs.map (·.1) ++ read.fns.map (·.name)
   let named := namePaths (readSource program) names program
@@ -190,6 +212,15 @@ def withCancellation (program : Tree) : Option Tree := do
   return .node program.prod (named.kids ++ library.kids.map (mapLeaves fun t =>
     { t with text := if names.contains t.text then cancellationPath t.text else t.text,
              start := t.start + past, stop := t.stop + past }))
+
+/-- The program with the cancellation declarations, where it names one. -/
+def withCancellation (program : Tree) : Option Tree :=
+  withBodies (cancellationTypeLines ++ "" :: cancellationLines) program
+
+/-- The program with `Instant` and the functions that compare two instants,
+where it names one. -/
+def withInstants (program : Tree) : Option Tree :=
+  withBodies (instantTypeLines ++ "" :: instantLines) program
 
 /-- Whether a source holds the cancellation functions. -/
 def holdsCancellation (src : Source) : Bool := (src.fn? (cancellationPath "cancel_source")).isSome

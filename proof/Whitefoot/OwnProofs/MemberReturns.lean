@@ -120,27 +120,57 @@ theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
     · simp only [project_last, projectStep, project_set]
       rfl
 
-/-- Every checked control except a launch takes a single projected step.
-A member can only make a call. Its resume point is checked by the member
-relation itself, while ordinary continuations stay in their own frame. -/
-theorem same_checked {ctl seen : Control P} {b : Body Ty} {fn k : Nat} {node : Node Ty}
+/-- The evidence needed to project one control without launching a
+group. A member call needs its checked resume edge. Other controls
+execute in their own activation. -/
+def SingleControl (n : NodeMap P Ty) (f : Frame P) (rest : List (Frame P)) : Control P → Prop
+  | .call p args dests resume =>
+    ∃ store b fn k node seen, MemberControl.read store b fn n f rest k node (.call p args dests resume) = some seen
+  | .overlap .. => False
+  | _ => f.readAct = f.act
+
+theorem SingleControl.of_read {points : NodeMap P Ty} {frame : Frame P} {below : List (Frame P)}
+    {ctl seen : Control P} {store : Store} {b : Body Ty} {fn k : Nat} {node : Node Ty}
+    (read : MemberControl.read store b fn points frame below k node ctl = some seen)
+    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    SingleControl points frame below ctl := by
+  cases ctl with
+  | call => exact ⟨store, b, fn, k, node, seen, read⟩
+  | overlap => exact (single _ _ _ rfl).elim
+  | _ =>
+    change frame.readAct = frame.act
+    apply Classical.byContradiction
+    intro diff
+    simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
+
+/-- A private control needs no source node. Exclude even an empty
+overlap explicitly, since an empty member list alone cannot do so. -/
+theorem SingleControl.of_supplied {points : NodeMap P Ty} {frame : Frame P} {below : List (Frame P)}
+    {ctl : Control P} (own : frame.readAct = frame.act)
+    (privateEnd : ownedByNoKind ctl ∨ ∃ values, ctl = .ret values)
+    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    SingleControl points frame below ctl := by
+  cases ctl with
+  | call =>
+    rcases privateEnd with bad | ⟨_, bad⟩
+    · exact False.elim bad
+    · cases bad
+  | overlap => exact (single _ _ _ rfl).elim
+  | _ => exact own
+
+/-- Every single control projects in one step, including the private
+controls of supplied definitions. -/
+theorem same_checked {ctl : Control P}
     (top : speaks n f rest)
-    (read : MemberControl.read b fn n f rest k node ctl = some seen)
-    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next)
+    (here : SingleControl n f rest ctl)
     (entry : EntryReadsOwn ctl)
     (continues : f.readAct = f.act → ∀ p ∈ ctl.continuations,
       ({ f with point := p } : Frame P).readAct = f.act) :
     SameControl clock n env m st f rest ctl accs eff := by
-  have here : match ctl with
-      | .call .. | .overlap .. => True
-      | _ => f.readAct = f.act := by
-    by_cases eq : f.readAct = f.act
-    · cases ctl <;> first | exact eq | trivial
-    · have different := beq_eq_false_iff_ne.mpr eq
-      cases ctl <;> first | exact True.intro | simp [MemberControl.read, different] at read
   cases ctl with
-  | overlap ms cells next => exact (single ms cells next rfl).elim
+  | overlap => exact False.elim here
   | call p args dests resume =>
+    obtain ⟨_, _, _, _, _, _, read⟩ := here
     exact same_call clock n env m st f rest p args dests resume accs eff top read
       (fun here => continues here resume (by simp [Control.continuations])) (entry _)
   | goto next =>

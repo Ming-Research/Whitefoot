@@ -76,8 +76,12 @@ theorem mem_nodes {as : List (Option Arrival)} {a : Arrival} (h : some a ∈ as)
     c.node a.1.1 a.1.2 ∈ (as.filterMap id).map fun a => c.node a.1.1 a.1.2 :=
   List.mem_map.mpr ⟨a, List.mem_filterMap.mpr ⟨some a, h, rfl⟩, rfl⟩
 
+/-- The edges of the rows are edges of the node. -/
+theorem of_row {n m : FlowNode} (h : m ∈ c.rowEdges n) : m ∈ c.flowEdges n := List.mem_append_left _ h
+
 theorem to_other (at' : stmtAt c.f.body p = some t) : (p, 3) ∈ c.flowEdges (p, k) := by
-  simp only [FnReads.flowEdges, at']
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at']
   exact List.mem_cons_self
 
 /-- The node of a statement that has begun and is at no join and no completion. -/
@@ -93,14 +97,16 @@ theorem Goes.small (h : Goes t k) : ¬ leavePhase 0 ≤ k ∧ k ≠ 1 ∧ k ≠ 
 theorem to_onward (at' : stmtAt c.f.body p = some t) (row : s ∈ rowStmts c.f p t.stmt) (goes : Goes t k) {a : Arrival}
     (h : some a ∈ onwardOf c.f p s) : c.node a.1.1 a.1.2 ∈ c.flowEdges (p, k) := by
   obtain ⟨small, one, two, no⟩ := goes.small
-  simp only [FnReads.flowEdges, at', small, one, two, no, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', small, one, two, no, ↓reduceIte]
   exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (mem_nodes (List.mem_flatMap.mpr ⟨s, row, h⟩)))))
 
 theorem to_leaving (at' : stmtAt c.f.body p = some t) (row : s ∈ rowStmts c.f p t.stmt) (goes : Goes t k)
     (tests : testsValue s = true) {i : Nat} (h : i < testEdges s) : (p, leavePhase i) ∈ c.flowEdges (p, k) := by
   obtain ⟨small, one, two, no⟩ := goes.small
-  simp only [FnReads.flowEdges, at', small, one, two, no, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', small, one, two, no, ↓reduceIte]
   refine List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
     (List.mem_flatMap.mpr ⟨s, row, ?_⟩))))
   rw [tests]
@@ -109,41 +115,47 @@ theorem to_leaving (at' : stmtAt c.f.body p = some t) (row : s ∈ rowStmts c.f 
 theorem to_after (at' : stmtAt c.f.body p = some t) {a : Arrival} (h : followingWith c.f.body p = some a) :
     c.node a.1.1 a.1.2 ∈ c.flowEdges (p, 4) := by
   have small : ¬ leavePhase 0 ≤ 4 := by unfold leavePhase; omega
-  simp only [FnReads.flowEdges, at', small, Nat.reduceEqDiff, false_and, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', small, Nat.reduceEqDiff, false_and, ↓reduceIte]
   exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _
     (mem_nodes (List.mem_singleton.mpr h.symm))))
 
 theorem to_kept (at' : stmtAt c.f.body p = some t) (keeps : c.keepsReferences p = true) :
     (p, 0) ∈ c.flowEdges (p, 0) ∧ (p, 4) ∈ c.flowEdges (p, 0) := by
   have small : ¬ leavePhase 0 ≤ 0 := by unfold leavePhase; omega
-  simp only [FnReads.flowEdges, at', small, keeps, Nat.reduceEqDiff, true_and, and_self, ↓reduceIte]
-  exact ⟨List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self),
-    List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+  refine ⟨of_row ?_, of_row ?_⟩ <;>
+    simp only [FnReads.rowEdges, at', small, keeps, Nat.reduceEqDiff, true_and, and_self, ↓reduceIte]
+  · exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)
+  · exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))
 
 theorem to_test (at' : stmtAt c.f.body p = some t) (row : s ∈ rowStmts c.f p t.stmt) (h : leavePhase 0 ≤ k) {a : Arrival}
     (target : testEdge c.f.body p s (followingWith c.f.body p) (k - leavePhase 0) = some a) :
     c.node a.1.1 a.1.2 ∈ c.flowEdges (p, k) := by
-  simp only [FnReads.flowEdges, at', h, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', h, ↓reduceIte]
   exact List.mem_cons_of_mem _ (mem_nodes (List.mem_map.mpr ⟨s, row, target⟩))
 
 theorem to_joined (at' : stmtAt c.f.body p = some t) (row : s ∈ rowStmts c.f p t.stmt) {a : Arrival}
     (h : some a ∈ joinsOf c.f p s) : c.node a.1.1 a.1.2 ∈ c.flowEdges (p, 1) := by
   have small : ¬ leavePhase 0 ≤ 1 := by unfold leavePhase; omega
-  simp only [FnReads.flowEdges, at', small, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', small, ↓reduceIte]
   exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (mem_nodes (List.mem_flatMap.mpr ⟨s, row, h⟩)))
 
 theorem to_joins (at' : stmtAt c.f.body p = some t) : (p, 1) ∈ c.flowEdges (p, 1) := by
   have small : ¬ leavePhase 0 ≤ 1 := by unfold leavePhase; omega
-  simp only [FnReads.flowEdges, at', small, ↓reduceIte]
+  refine of_row ?_
+  simp only [FnReads.rowEdges, at', small, ↓reduceIte]
   exact List.mem_cons_of_mem _ List.mem_cons_self
 
 theorem to_completed (at' : stmtAt c.f.body p = some t) :
     (p, 2) ∈ c.flowEdges (p, 2) ∧
       ∀ {a : Arrival}, followingWith c.f.body p = some a → c.node a.1.1 a.1.2 ∈ c.flowEdges (p, 2) := by
   have small : ¬ leavePhase 0 ≤ 2 := by unfold leavePhase; omega
-  simp only [FnReads.flowEdges, at', small, Nat.reduceEqDiff, ↓reduceIte]
-  exact ⟨List.mem_cons_of_mem _ List.mem_cons_self, fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-    (mem_nodes (List.mem_singleton.mpr h.symm)))⟩
+  refine ⟨of_row ?_, fun h => of_row ?_⟩ <;>
+    simp only [FnReads.rowEdges, at', small, Nat.reduceEqDiff, ↓reduceIte]
+  · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (mem_nodes (List.mem_singleton.mpr h.symm)))
 
 /-! ## Where a statement goes on -/
 
@@ -544,7 +556,7 @@ local macro "flow_edges" : tactic => `(tactic| first
   | exact either_edge (by flow_binary)
   | exact arm_edge (by assumption))
 
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 800000 in
 /-- The row of a statement at a phase that is no join and no completion. -/
 theorem stmtRow_flows (texts : OwedRows.TargetEntries prm src) (C : Stands c src pt pi t)
     (joins : ¬ (pt.phase = 5 ∨ pt.phase = 6)) (ends : ¬ (pt.phase = 7 ∨ pt.phase = 8))
@@ -675,8 +687,8 @@ theorem stmtRow_flows (texts : OwedRows.TargetEntries prm src) (C : Stands c src
     | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
-         | exact jumpOwn (by decide)
-         | exact jumpOwn ends_
+         | (with_reducible refine jumpOwn ?_
+            first | decide | exact ends_)
          | exact jump (by flow_onward) (plain_ (by assumption) (by decide))
          | exact jumpResume (by flow_onward) (plain_ (by assumption) (by decide)))
     | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)

@@ -15,12 +15,13 @@ label is a source, a strand or one of the host's steps (`StepSource`); a step is
 a step of that source that the inputs allow, that leaves the execution not
 ended and after which the orders of the inputs still cover the machine
 (`innerStep`); a step that ends the execution is one that ends it within the
-orders (`endStep`); the events of a label are a strand's own
-(`sourceEvents`), the host's steps being compared through the external
-history, and every event up to the order of the roots a scope's end names
-(`Event.shape`); two machines are equivalent when
-they hold the same state whatever the order of their lists (`Machine.Same`);
-and a machine is good when an execution with every order open reaches it from
+orders (`endStep`). For each strand the argument compares its own events
+(`sourceEvents`). It drops window records and then compares events in order,
+allowing the roots named by each scope end in any order (`shapes`). It
+compares host steps through the external history. Machine equivalence
+(`Machine.Same`) requires `Machine.Alike`, which also leaves window records
+out, and equal external histories.
+A machine is good when an execution with every order open reaches it from
 the start of code no execution of which has a stuck strand or a race
 (`Good`).
 
@@ -90,10 +91,11 @@ same inputs in the same order, whose orders name every ordered effect each
 took, under one trusted base, and neither of which meets resource
 exhaustion, have the same observable behavior, and execute every context
 alike: each context's steps in one are a prefix of its steps in the other,
-and the same where the context completed in both, the roots a scope's end
-names in any order (`Event.shape`): their order is the store's, which follows
-the order two members of an overlap site write their starter's bindings in,
-and no input fixes that. A prefix is all that holds
+and the same where the context completed in both, its window records left out
+and the roots a scope's end names in any order (`shapes`): what a window
+record reads may be written between two independent steps, and the order of
+the roots is the store's, which follows the order two members of an overlap
+site write their starter's bindings in, and no input fixes either. A prefix is all that holds
 of a context that an end cuts short: how far it has got when another context
 ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
 
@@ -118,10 +120,10 @@ def InputsDetermineContexts : Prop :=
     OrdersCover env m₁ → OrdersCover env m₂ →
     ¬ MeetsExhaustion env m₁ → ¬ MeetsExhaustion env m₂ →
     (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
-      ((strandEvents m₁.trace s).map Event.shape <+: (strandEvents m₂.trace s).map Event.shape ∨
-        (strandEvents m₂.trace s).map Event.shape <+: (strandEvents m₁.trace s).map Event.shape) ∧
+      (shapes (strandEvents m₁.trace s) <+: shapes (strandEvents m₂.trace s) ∨
+        shapes (strandEvents m₂.trace s) <+: shapes (strandEvents m₁.trace s)) ∧
       (CompletedIn m₁ s → CompletedIn m₂ s →
-        (strandEvents m₁.trace s).map Event.shape = (strandEvents m₂.trace s).map Event.shape)) ∧
+        shapes (strandEvents m₁.trace s) = shapes (strandEvents m₂.trace s))) ∧
     observable m₁ = observable m₂
 
 /-! ## The steps, the equivalence and the good machines -/
@@ -267,14 +269,14 @@ def StepsCommute : Prop :=
 /-- Under a trusted base that reports no exhaustion, a step from a good
 machine of code whose strands keep apart that ends the execution within the
 orders is, after a step of another source that does not, still such a step,
-with the same observable behavior and the same events of its source, the roots
-a scope's end names in any order. -/
+with the same observable behavior. After dropping window records, the
+source's events agree in order up to the order of roots at each scope end. -/
 def EndIsKept : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : StepSource),
     env.exhaust = Exhaust.never → StrandsKeepApart c env.unterminated → Good c env m → a ≠ b →
     endStep c env m a = some n → innerStep c env m b = some mb →
       ∃ n', endStep c env mb a = some n' ∧ observable n' = observable n ∧
-        (sourceEvents n'.trace a).map Event.shape = (sourceEvents n.trace a).map Event.shape
+        shapes (sourceEvents n'.trace a) = shapes (sourceEvents n.trace a)
 
 /-! ## Facts of the definitions -/
 
@@ -355,7 +357,7 @@ theorem Machine.Same.trans {m n k : Machine P} (h₁ : Machine.Same m n)
   ⟨h₁.toAlike.trans h₂.toAlike, h₁.external.trans h₂.external⟩
 
 theorem Machine.Same.sourceEvents_eq {m n : Machine P} (h : Machine.Same m n) :
-    ∀ a, (sourceEvents m.trace a).map Event.shape = (sourceEvents n.trace a).map Event.shape
+    ∀ a, shapes (sourceEvents m.trace a) = shapes (sourceEvents n.trace a)
   | .strand s => eventsAlike_iff.mp (h.events s)
   | .host _ => rfl
   | .terminate => rfl
@@ -545,11 +547,11 @@ theorem stepAt_completed [Code C P] (c : C) (env : Env) (m : Machine P) (a : Ste
 /-- A step adds events to its own source only. -/
 theorem sourceEvents_step (hEvents : EventsStayWithTheirStrand) [Code C P] {c : C} {env : Env}
     {m n : Machine P} {a : StepSource} (h : stepAt c env m a = some n) :
-    ∀ b, Confluence.Pre ((sourceEvents m.trace b).map Event.shape) ((sourceEvents n.trace b).map Event.shape) ∧
-      (b ≠ a → (sourceEvents n.trace b).map Event.shape = (sourceEvents m.trace b).map Event.shape)
+    ∀ b, Confluence.Pre (shapes (sourceEvents m.trace b)) (shapes (sourceEvents n.trace b)) ∧
+      (b ≠ a → shapes (sourceEvents n.trace b) = shapes (sourceEvents m.trace b))
   | .strand t =>
     have ⟨⟨es, he⟩, hk⟩ := hEvents C P c env m n a t h
-    ⟨⟨es.map Event.shape, by rw [← List.map_append]; exact congrArg _ he⟩, fun ne => congrArg _ (hk ne)⟩
+    ⟨⟨shapes es, by rw [← shapes_append]; exact congrArg _ he⟩, fun ne => congrArg _ (hk ne)⟩
   | .host _ => ⟨Confluence.Pre.refl _, fun _ => rfl⟩
   | .terminate => ⟨Confluence.Pre.refl _, fun _ => rfl⟩
 
@@ -641,7 +643,7 @@ theorem ending (hKept : EndIsKept) (hSame : SameRespectsSteps)
     (hOneEnd : OneEndInTurn) (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
     (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env.unterminated) :
     Confluence.Ending (innerStep c env) (endStep c env) Machine.Same (Good c env)
-      (fun m a => (sourceEvents m.trace a).map Event.shape) observable (fun m a => SourceCompleted m a) := {
+      (fun m a => shapes (sourceEvents m.trace a)) observable (fun m a => SourceCompleted m a) := {
   exclusive := fun _ _ _ h => innerStep_of_endStep h
   oneEnd := fun m a b na nb g ha hb => hOneEnd C P c env m na nb a b g ha hb
   kept := fun m a b n mb g hab ha hb =>

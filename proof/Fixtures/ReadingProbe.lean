@@ -2,7 +2,6 @@ import Fixtures.ReadingLaws
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Whitefoot.StateReadingProof
-import Whitefoot.RowReasons
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures ReadingExample
@@ -166,6 +165,7 @@ def probe (p : SourceProgram) : List String := Id.run do
 -- What takes `Unit` here is computed only by the checks below. Every file that
 -- imports this one would compute a plain value again as it loads.
 def observations (_ : Unit) := samples.map probe
+-- The length of a fixed array is a stored word [TYPE-12], so `&xs.len` is read.
 #guard (observations ()).all (!·.contains "callee")
 #guard observations () == [
   [], [], [], ["partial"], [], [], [], [], [], [],
@@ -176,7 +176,7 @@ def observations (_ : Unit) := samples.map probe
   ["borrow"], ["expressions","partial"], ["arity","partial"], ["expressions","partial"],
   ["byteConstruct","TYPE-5"], ["passed"], ["list","packing","passed","TYPE-6"], ["TYPE-6"],
   ["expressions","partial"], [], ["place","expressions","partial","TYPE-7"],
-  ["key","expressions","partial","unread"], ["expressions"], [], [], [], ["partial"],
+  ["key","expressions","partial","unread"], ["expressions"], [], [], [], [],
   [], [], ["passed","TYPE-5"]]
 
 -- Choose the step of the actual segment borrow. Its subscript is absent,

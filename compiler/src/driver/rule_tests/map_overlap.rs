@@ -488,7 +488,7 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn absent(slot: &Option<u64>) -> answer: Bool reads(slot) {
+fn absent(slot: &Option<u64>) -> answer: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: seen) => {
       return False();
@@ -545,7 +545,7 @@ fn overlapped(source: &str) -> String {
 }
 
 /// The numbers of locks `read_in_rounds` takes before the call that runs its
-/// loop in parts: of maps, where those of a group count once, and of objects.
+/// loop in parts: of maps and of objects.
 fn locks_before_the_split(source: &str) -> (usize, usize) {
     let module = overlapped(source);
     let (before, _) = module
@@ -560,11 +560,7 @@ fn locks_before_the_split(source: &str) -> (usize, usize) {
             .sum::<usize>()
     };
     (
-        calls(&[
-            "wf__table_hold_take",
-            "wf__atomic_group_acquire",
-            "wf__atomic_group_take",
-        ]),
+        calls(&["wf__table_hold_take"]),
         calls(&["wf__shared_acquire", "wf__shared_take"]),
     )
 }

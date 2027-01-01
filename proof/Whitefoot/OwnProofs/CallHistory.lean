@@ -728,12 +728,12 @@ theorem writes (b : Body Ty) :
   simp only [writeEntryPlaces, h.binding ha]
 
 include ha in
-theorem waits {above : ActId}
+theorem waits {edge : Option WaitEdge} {above : ActId}
     (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
     {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j fa : Nat} {dests : List Place}
-    (hw : waitsHeld tc prog pr u fn j act fa above dests = true) :
-    waitsHeld tc prog pr v fn j act fa above dests = true := by
+    (hw : waitsHeld tc prog pr u fn j act fa above dests edge = true) :
+    waitsHeld tc prog pr v fn j act fa above dests edge = true := by
   cases hf : prog[fn]? <;> cases hg : prog[fa]? <;>
     simp only [waitsHeld, hf, hg, Bool.and_eq_true] at hw ⊢ <;> try contradiction
   refine ⟨hw.1, ?_⟩
@@ -1515,7 +1515,7 @@ theorem SeqRun.Reached.savedResults {fn j : Nat} {cb : Body Ty}
       ∀ (i : Nat) d, f.dests[i]? = some d → ∃ t, cb.results[i]? = some t ∧ R.ResultSite m.store g fn d t := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite live found hs
-  obtain ⟨fi, k, hsite, hz⟩ := realizes_at hprev.1 hrun
+  obtain ⟨fi, k, hsite, hz⟩ := source_of_control hprev.1 hrun hr rfl
   unfold Realized.result at hr
   rw [hr] at hz
   obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok hz

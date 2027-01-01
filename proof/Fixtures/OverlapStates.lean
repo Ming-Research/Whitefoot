@@ -1,3 +1,5 @@
+import Whitefoot.SafetyProof.LaunchRecord
+import Whitefoot.SafetyProof.LaunchSelection
 import Fixtures.ArrivalMoments
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
@@ -7,10 +9,10 @@ import Whitefoot.FirstCaseSchedules
 import Whitefoot.ReadyArrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateAnswers
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Sites
 import Whitefoot.MemberView
 import Fixtures.DerivedSites
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -851,8 +853,9 @@ def morePrograms : List (String × String × List Target) := [
   ("a conditional beside an assignment", text [] (words ++ ["  if x == 0_u64 {", "    set x = 1_u64;", "  }",
     "  set y = 2_u64;"]), [runAt "main" [2]]),
   ("an unchanged reference", text [] (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
-    [loopAt "main" [3] [0, 1]]),
-  ("by its own name", text [] ([array "a" 3, "  let r = &a;"] ++ times 3 ["    set a[i] = i;"]), [loopAt "main" [2]]),
+    [runAt "main" [2], loopAt "main" [3] [0, 1] (some [3])]),
+  ("by its own name", text [] ([array "a" 3, "  let r = &a;"] ++ times 3 ["    set a[i] = i;"]),
+    [runAt "main" [1], loopAt "main" [2] [0, 1, 2] (some [2])]),
   ("three declarations", text [] (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]), [runAt "main" [0] none 3]),
   ("a call with a body", text ["fn one() -> result: u64 pure {", "  return 1_u64;", "}"]
     (words ++ ["  set x = one();", "  set y = 1_u64;"]), [runAt "main" [2]]),
@@ -931,8 +934,8 @@ def accumulatingPrograms : List (String × String × List Target) :=
   let sum := fun body => text [] ("  let s = 10_u64;" :: times 4 body)
   let paired := [loopAt "main" [2] [0, 1, 2, 3], runAt "main" [2, 0, 0] (some [2, 0]) 2 4]
   let besideCase := fun inside other => text [] (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;",
-    "  let z = 5_u64;", "  let r = &s;", "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
-  let besideSites := [runAt "main" [0] none 4, runAt "main" [5]]
+    "  let r = &s;", "  let z = r^ +wrap 4_u64;", "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
+  let besideSites := [runAt "main" [0] none 3, runAt "main" [5]]
   [("saturating sum", text [] ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
     [loopAt "main" [1] [0, 1]]),
    ("Boolean xor", text [] ("  let b = 0_u64 == 0_u64;" :: times 3 ["    let bit = i == 1_u64;",
@@ -942,8 +945,12 @@ def accumulatingPrograms : List (String × String × List Target) :=
    ("right operand", sum ["    set s = i +wrap s;"], four),
    ("minimum", sum ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], four),
    ("mark", sum ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], four),
-   ("unreached mark", sum ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"],
-    [runAt "main" [0], loopAt "main" [1] [0, 1, 2, 3] (some [1])]),
+   -- The join of the loop reads each iteration's copy of `s`, so the loop is no
+   -- site inside the run whose first statement writes `s`.
+   ("unreached mark", sum ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"], [runAt "main" [0]]),
+   ("unreached mark outside a run", text [] (["  let s = 10_u64;", "  let n = 1_u64;"] ++
+    times 4 ["    let k = n;", "    if i == 9_u64 {", "      set s = 7_u64;", "    }"]),
+    [runAt "main" [0], loopAt "main" [2] [0, 1, 2, 3]]),
    ("Boolean mark", text [] ("  let found = False();" :: times 2 ["    set found = True();"]),
     [loopAt "main" [1] [0, 1]]),
    ("conditional Boolean mark", text [] ("  let b = 0_u64 == 1_u64;" ::
@@ -1027,11 +1034,11 @@ def scheduledReferences : List (String × Target) := [
   ("put at the iteration's index", loopAt "main" [1]),
   ("put from the caller's index beside a write", runAt "main" [4]),
   ("a loop over a parameter that is a part of an array", loopAt "pour" [0]),
-  ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [2]),
+  ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [3]),
   ("a declaration by a conditional", runAt "main" [2]),
   ("a loop through a reference that an assignment has rebound", loopAt "main" [4]),
   ("a loop through a reference that a branch has rebound", loopAt "main" [5]),
-  ("a copy of a reference rebound since beside the element that one leads to", runAt "main" [5]),
+  ("a copy of a reference rebound since beside the element that one leads to", runAt "main" [4] none 3),
   ("a loop through a reference that each round rebinds alike",
     { loopAt "main" [3, 0, 0, 0, 0] with repeats := 2 }),
   ("a loop through a reference that each round rebinds to another shape",
@@ -1058,7 +1065,7 @@ def selectedReferences : List (String × List String × Target) :=
     ("an element through it beside the array it led to before", [], runAt "main" [4]),
     ("a parameter rebound to a local", [array "a" 3, array "b" 3, "  pour(a: &a, b: &b);"], loopAt "pour" [2]),
     ("two parts of the one run a reference leads to", [], runAt "main" [5]),
-    ("the copy of one rebound to another array since, beside that array", [], runAt "main" [5]),
+    ("the copy of one rebound to another array since, beside that array", [], runAt "main" [4] none 3),
     ("a part of a run whose reference is rebound since", [], runAt "main" [4]),
     ("the element the round before formed it for beside this round's of another array", [],
       runAt "main" [3, 0, 0] none 2 2),
@@ -1155,6 +1162,25 @@ def sharedPrograms : List (String × Source × List Target) :=
     throw (IO.userError s!"a site of calls alone: {control}")
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
+/-- Compare the original binding in the source reading with the
+private installation in the physical trace. Keep the two indices distinct. -/
+private def copyChecks (c : SiteCode) (region : SPos) : List (Bool × Bool × Bool × Bool) :=
+  let x := binderName "r" [1]
+  let root := Root.binding ([], 0) x
+  (inOrder c).filterMap fun m => do
+    let f ← (m.strand? []).bind (·.frames.head?)
+    let w ← f.point.inside
+    guard (w.region == region && f.point.phase == 0)
+    let privateRoot := Root.binding f.act x
+    let v ← m.store.root? privateRoot
+    let t := (m.asStatements c).trace
+    let (i, _, _) ← lastBind t root
+    let (j, _, _) ← lastBind m.trace privateRoot
+    return (MemberEntry.useAt t root i v root i,
+      MemberEntry.useAt m.trace privateRoot j v privateRoot j,
+      MemberEntry.useAt t root i v privateRoot j,
+      MemberEntry.useAt t root i v root (i + 1))
+
 -- [REF-2] A content write preserves r. Both children read it, but the
 -- source bound it only once, even when all copies name the same target.
 #eval show IO Unit from do
@@ -1175,6 +1201,9 @@ def sharedPrograms : List (String × Source × List Target) :=
       | .refBind q ts _ => if q == r then some ts else none
       | _ => none
     return (w.region, refValid h r, bindings)
+  for region in [[3, 0, 0], [3, 0, 1]] do
+    unless copyChecks S.code region == [(true, true, false, false)] do
+      throw (IO.userError s!"wrong binding evidence at {region}")
   unless whole S.code && seen == [([3, 0, 0], true, [[a]]), ([3, 0, 1], true, [[a]])] do
     throw (IO.userError s!"source bindings at the two reads: {repr seen}")
 
@@ -1219,10 +1248,49 @@ def nestedValidity (c : SiteCode) : List (String × Bool) :=
   let some tree := DeclaredPlaces.treeOf movedNested | throw (IO.userError "no tree for nested references")
   let S := subject tree (some [{ fn := "main", first := [3], count := 2 },
     { fn := "main", first := [3, 0, 0], count := 2 }])
+  unless (copyChecks S.code [3]).head? == some (false, true, false, false) do
+    throw (IO.userError "a private binding must not revive the moved original")
   let seen := nestedValidity S.code
   unless whole S.code && seen.take 3 == [("before", false), ("x", false), ("y", false)] &&
       !(seen.drop 3).isEmpty && (seen.drop 3).all (· == ("after", false)) do
     throw (IO.userError s!"validity of r across the inner launch: {repr seen}, ended: {whole S.code}")
+
+/-- Hold the second member's physical root, selection and original
+index fixed while comparing the installation and the later entry. -/
+private def waitingCopy (c : SiteCode) : Option (Bool × Bool × Bool × Bool) := do
+  let ms := inOrder c
+  let atRegion := fun (region : SPos) => ms.find? fun m =>
+    ((m.strand? []).bind (·.frames.head?)).any fun f =>
+      f.point.phase == 0 && f.point.inside.any fun w => w.region == region
+  let installed ← atRegion [2]
+  let later ← atRegion [3]
+  let f ← (later.strand? []).bind (·.frames.head?)
+  let x := binderName "r" [1]
+  let source := Root.binding ([], 0) x
+  let copy := Root.binding f.act x
+  let v ← installed.store.root? copy
+  guard (later.store.root? copy == some v)
+  let t := (installed.asStatements c).trace
+  let u := (later.asStatements c).trace
+  let (i, _, _) ← lastBind t source
+  let (j, _, _) ← lastBind installed.trace copy
+  guard (lastBind u source == lastBind t source && t.size < u.size)
+  return (MemberEntry.useAt t source i v source i, MemberEntry.useAt installed.trace copy j v copy j,
+    MemberEntry.useAt u source i v source i, MemberEntry.useAt later.trace copy j v copy j)
+
+-- Both members receive r. The first moves the target after installation.
+-- Check the second member before the untaken branch, without claiming acceptance.
+#eval show IO Unit from do
+  let src := text [] [DerivedSites.array "a" 3, "  let r = &a;", "  let b = move a;",
+    "  if 0_u64 == 1_u64 {", "    let v = r^[0_u64];", "  }"]
+  let some tree := DeclaredPlaces.treeOf src | throw (IO.userError "no tree for a move after launch")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 }])
+  let start := copyChecks S.code [2]
+  let later := copyChecks S.code [3]
+  unless whole S.code && waitingCopy S.code == some (true, true, false, false) &&
+      start.head? == some (true, true, false, false) &&
+      later.head? == some (false, false, false, false) do
+    throw (IO.userError s!"move after installation: {repr start} then {repr later}")
 
 #eval show IO Unit from do
   let some tree := DeclaredPlaces.treeOf callsReading | throw (IO.userError "no tree for calls reading r")
@@ -1540,5 +1608,318 @@ def failuresReleasing (what source : String) : List String :=
     failuresReleasing "nested" nestedText ++ failuresReleasing "scope" scopeText ++
     failuresReleasing "join" joinText
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- An owned argument emits nothing. The waiting frame follows two
+bindings, with no start event in the ordered branch. -/
+private def orderedOffsets : Bool :=
+  let a : ActId := ([0], 0)
+  let b : ActId := ([1], 0)
+  let v := Held.ref (Place.binding ([], 0) "x")
+  let args := [("n", Held.owned (.int 64 false 1)), ("r", v), ("q", v)]
+  let t := Creation.appendEvents #[] [] [] (bindEvents a args ++ bindEvents b args)
+  let check := fun (act : ActId) (index : Nat) =>
+    MemberEntry.useAt t (.binding act "r") index v (.binding act "r") index
+  check a 0 && check b 2 && !check a 1 && !check b 1 && !check b 3
+
+private def sameValueWrite : Bool :=
+  let act : ActId := ([], 0)
+  let p := Place.binding act "r"
+  let v := Held.ref (Place.binding act "x")
+  let t := Creation.appendEvents #[] [] [] (bindEvents act [("r", v)])
+  let writes := RowEvent.ofWrite { kind := .write, place := p } p v
+  let u := Creation.appendEvents t [] [] (writes.map RowEvent.toEvKind)
+  MemberEntry.useAt t p.root 0 v p.root 0 &&
+    !MemberEntry.useAt u p.root 0 v p.root 0 &&
+    MemberEntry.useAt u p.root 2 v p.root 2
+
+#guard orderedOffsets
+#guard sameValueWrite
+
+/-- A member formed r itself and handed it to the caller. The caller's
+target survives the scope exit, but the member's holder does not.
+The new outer record alone also passes when the target was consumed. -/
+private def afterHandBack (moved : Bool) : Bool :=
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let x := Place.binding outer "x"
+  let v := Held.ref x
+  let src := Place.binding inner "r"
+  let dst := Place.binding outer "r"
+  let store : Store := { roots := [(src.root, v), (dst.root, v)], acts := [inner, outer] }
+  let formed := bindEvents inner [("r", v)]
+  let loss : List EvKind := if moved then [.access {kind := .consume, place := x}] else []
+  let prior := Creation.appendEvents #[] [] [] (formed ++ loss)
+  let put := RowEvent.ofWrite {kind := .write, place := dst} dst v
+  let handed := Creation.appendEvents prior [] []
+    (.access {kind := .read, place := src} :: put.map RowEvent.toEvKind)
+  let ended := Creation.appendEvents handed [] [] [.scopeEnd (store.activationRoots inner)]
+  (refValid prior src.root == !moved) &&
+    !refValid ended src.root && refValid ended dst.root &&
+    !MemberEntry.useAt ended src.root 0 v src.root 0 &&
+    (MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v dst.root (prior.size + 2) == !moved) &&
+    !MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v dst.root 0 &&
+    !MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v src.root (prior.size + 2)
+
+#guard afterHandBack false
+#guard afterHandBack true
+
+/-- Run both physical rows, including the read on the skipped path.
+The starter already has a different reference, so a skipped write must
+leave both its old value and its old record in place. -/
+private def handBackThenPrepare (skip moved : Bool) : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let member : MemberAt := ⟨"main", [], outer, [("r", outer)], ["r"], [], ["r"]⟩
+  let old := Held.ref (Place.binding outer "y")
+  let target := Place.binding (if skip then inner else outer) "x"
+  let value := Held.ref target
+  let src := Root.binding inner "r"
+  let dst := Root.binding outer "r"
+  let loss : List EvKind := if moved then [.access {kind := .consume, place := target}] else []
+  let prior := Creation.appendEvents #[] [] []
+    (bindEvents outer [("r", old)] ++ bindEvents inner [("r", value)] ++ loss)
+  let roots := [(src, value), (dst, old), (Root.binding outer "y", Held.owned (.int 64 false 1))]
+  let store : Store := { acts := [inner, outer], roots :=
+    if moved then roots else (target.root, Held.owned (.int 64 false 0)) :: roots }
+  let .ok written events (.ret []) := execRow {} (member.handBack inner) store [] | return false
+  let row : Machine SourcePt := { store := written, trace := prior }
+  let handed := row.emit [] (events.map RowEvent.toEvKind)
+  let resumed := (handed.emit [] (activationEnd handed inner)).dropActivation inner
+  let next := readRefs (homeIn none outer) ["r"] [] fun refs =>
+    .finish (.goto {fn := "main", pos := [], caller := some (.launch none refs none)})
+  let .ok _ [.access read none] (.goto pt) := execRow {} next resumed.store [] | return false
+  let [("r", saved)] := pt.refs | return false
+  unless read.place.root == dst && read.kind == .read && (resumed.store.root? src).isNone do
+    return false
+  if skip then
+    return events.length == 1 && saved.sameRef old &&
+      lastBind resumed.trace dst == lastBind prior dst &&
+      MemberEntry.useAt resumed.trace dst 0 old dst 0
+  return events.length == 3 && saved.sameRef value && refValid resumed.trace dst &&
+    (MemberEntry.handBackUse prior resumed.trace [] [] src dst 1 saved dst (prior.size + 2) == !moved)
+
+#guard handBackThenPrepare false false
+#guard handBackThenPrepare false true
+#guard handBackThenPrepare true false
+
+/-- With no old outer value, skipping a first transfer leaves the
+next preparation stuck. This is a machine control, with no site
+permission or source acceptance asserted. -/
+private def skippedDeclaration : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let member : MemberAt := ⟨"main", [], outer, [("r", outer)], [], [], ["r"]⟩
+  let value := Held.ref (Place.binding inner "x")
+  let store : Store := { acts := [inner, outer], roots :=
+    [(.binding inner "r", value), (.binding inner "x", .owned (.int 64 false 0))] }
+  let .ok written [.access a none] (.ret []) := execRow {} (member.handBack inner) store [] | return false
+  let resumed := written.dropActivation inner
+  let next := readRefs (homeIn none outer) ["r"] [] fun refs =>
+    .finish (.goto {fn := "main", pos := [], caller := some (.launch none refs none)})
+  let .stuck _ := execRow {} next resumed [] | return false
+  return a.kind == .read && a.place == Place.binding inner "r" &&
+    (resumed.root? (.binding outer "r")).isNone
+
+#guard skippedDeclaration
+
+/-- Keep the executable function fixed and change only the declaration
+used to read parameter types. The mixed Source is a control for the
+two readers, with no claim that all chapter premises hold. -/
+private def aliasDeclaration (mixed : Bool) : Option Bool := do
+  let program := fun ty => given "  let a = 7_u64;" (ty ++ ") -> result: unit reads(r)")
+    ["  let q = r;", "  let pad = 1_u64;", "  let x = q^;"]
+  let tree ← DeclaredPlaces.treeOf (program "&u64")
+  let other ← DeclaredPlaces.treeOf (program "u64")
+  let original := readSource tree
+  let src := if mixed then {original with decls := (readSource other).decls} else original
+  let f ← src.fn? "f"
+  let q := binderName "q" [0]
+  guard ((boundRefs f [0] [q]).contains q && (usedRefs f [[2]]).contains q)
+  let view := FnReads.of DeclaredPlaces.params src f
+  let t ← view.tys.lookup q
+  return match t with
+    | .owned _ => mixed && (view.formsAt [0]).isNone
+    | .ref _ => !mixed && ((view.formsAt [0]).map Prod.fst == some q)
+    | .unread _ => false
+
+#eval show IO Unit from do
+  for mixed in [false, true] do
+    unless aliasDeclaration mixed == some true do
+      throw (IO.userError s!"alias declaration mismatch control failed with mixed={mixed}")
+
+
+/-- Two explicit sites on one ordered execution. The first member
+rebinds r. A later member reads through the value that left the first
+site. Revival restores the array contents but not the earlier selection. A
+failure names the first requirement the run misses. -/
+private def transferRun (skip moved : Bool) : Except String Unit := do
+  let need := fun (what : String) (held : Bool) => (if held then .ok () else .error what : Except String Unit)
+  let body := if skip then [DerivedSites.array "local_array" 3, "    set r = &local_array;"]
+    else ["    set r = &b;"] ++
+      (if moved then ["    let old = move b;", "    set b = move old;"] else [])
+  let src := text [] ([DerivedSites.array "a" 3, DerivedSites.array "b" 3,
+    "  let r = &a;", "  if 0_u64 == 0_u64 {"] ++ body ++
+    ["  }", "  let pad = 1_u64;", "  let z = r^[0_u64];", "  let last = 2_u64;"])
+  let some tree := DeclaredPlaces.treeOf src | throw "the source has no tree"
+  let c := (subject tree (some [{fn := "main", first := [3], count := 2},
+    {fn := "main", first := [5], count := 2}])).code
+  let ms := inOrder c
+  let atFrame := fun (test : Frame SourcePt → Bool) => ms.find? fun m =>
+    ((m.strand? []).bind (·.frames.head?)).any test
+  let top := fun (m : Machine SourcePt) => (m.strand? []).bind (·.frames.head?)
+  let some returning := atFrame fun f => f.point.phase == memberReturnPhase &&
+    f.point.inside.any (fun w => w.region == [3]) | throw "the first member does not return"
+  let some first := top returning | throw "the first member has no frame"
+  let name := binderName "r" [2]
+  let inner := Root.binding first.act name
+  let outer := Root.binding ([], 0) name
+  let some v := returning.store.root? inner | throw "the member's own name has no value"
+  let some old := returning.store.root? outer | throw "the declaring activation's name has no value"
+  let some (i, _, _) := lastBind returning.trace inner | throw "the member's own name has no record"
+  let some oldRecord := lastBind returning.trace outer | throw "the outer name has no record"
+  let some resumed := stepBy c {} returning [] | throw "the return does not step"
+  need "the member's name ends" ((resumed.store.root? inner).isNone && !refValid resumed.trace inner)
+  let expected := if skip then old else v
+  need "the member rebinds the name" (!v.sameRef old)
+  need "the outer name after the return" (resumed.store.root? outer == some expected)
+  let some prepared := atFrame fun f => f.point.pos == [5] && f.point.caller.isNone && f.point.phase == 0
+    | throw "the second site is not reached"
+  let some launch := stepBy c {} prepared [] | throw "the preparation does not step"
+  let some saved := top launch | throw "the launch has no frame"
+  need "the saved references" (saved.point.refs == [(name, expected)])
+  need "the outer name at the preparation" (prepared.store.root? outer == some expected)
+  let some use := stepBy c {} launch [] | throw "the launch does not step"
+  let some child := top use | throw "the member has no frame"
+  need "the second member begins with the reference" (child.point.inside.any (fun w => w.region == [5]) &&
+    use.store.root? (.binding child.act name) == some expected)
+  let some next := stepBy c {} use [] | throw "the second member does not step"
+  let target := if skip then binderName "a" [0] else binderName "b" [1]
+  need "the read of the target" ((next.trace.toList.drop use.trace.size).any fun e => match e.kind with
+    | .access a => a.kind == .read && a.place.root == .binding ([], 0) target
+    | _ => false)
+  let some (j, _, _) := lastBind use.trace outer | throw "the outer name has lost its record"
+  need "the run is whole" (whole c)
+  need "the outer reference stays valid" (refValid use.trace outer)
+  if skip then
+    need "the outer record stays" (lastBind use.trace outer == some oldRecord)
+    need "the use is of the outer record" (MemberEntry.useAt use.trace outer oldRecord.1 old outer j)
+  else
+    need "the hand-back is the last record" (j == returning.trace.size + 2)
+    need "the use is of the hand-back" (MemberEntry.handBackUse returning.trace use.trace [] first.origin inner outer
+      i v outer j == !moved)
+
+#eval show IO Unit from do
+  for (skip, moved) in [(false, false), (true, false), (false, true)] do
+    if let .error what := transferRun skip moved then
+      throw (IO.userError s!"ordered transfer failed with skip={skip}, moved={moved}: {what}")
+
+/-- The table's own step at `let q = r;`, where an inner reference `r` hides
+an owned one. With the inner root's type in the table `q` is a reference.
+Without it the step reads the owned type of the outer root, the mistake a
+table that lacks a type would make. Only the reading is run, with no claim
+that the source is accepted. -/
+private def filteredAlias (present : Bool) : Option Bool := do
+  let tree ← DeclaredPlaces.treeOf (text [] ["  let a = 7_u64;", "  let r = a;", "  if 0_u64 == 0_u64 {",
+    "    let r = &a;", "    let q = r;", "  }"])
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let d := SiteTypes.read src
+  let step := bindingStep f d.base.field (d.expr DeclaredPlaces.params src f.name)
+    (d.inside DeclaredPlaces.params src f.name)
+  let pos : SPos := [2, 0, 1]
+  let before := ((bindingPositions f).takeWhile (· != pos)).foldl step (d.params src f.name)
+  let inner := binderName "r" [2, 0, 0]
+  let outer := binderName "r" [1]
+  let q := binderName "q" pos
+  guard (((scopeAt f pos).filter (·.1 == "r")).map (·.2) == [inner, outer] &&
+    (before.lookup inner).any (·.same (.ref (.one .u64))) &&
+    (before.lookup outer).any (·.same (.owned .u64)) && (before.lookup q).isNone)
+  let prior := if present then before else before.filter (·.1 != inner)
+  return ((step prior pos).lookup q).any (·.same (if present then .ref (.one .u64) else .owned .u64))
+
+#eval show IO Unit from do
+  for present in [false, true] do
+    unless filteredAlias present == some true do
+      throw (IO.userError s!"wrong type of an alias with present={present}")
+
+/-- The struct makes the site reader resolve signatures. The small
+parameter reader alone does not resolve this two-argument Result. -/
+private def payloadMode (through deliver : Bool) : Option Bool := do
+  let ty := (if through then "&" else "") ++ "Result<u64, u64>"
+  let start := if deliver then "  let x = match &r^ {" else
+    if through then "  match r^ {" else "  match r {"
+  let finish := if deliver then
+    ["      give q;", "    }", "    Err(error: other) => {", "      give other;", "    }",
+     "  }", "  let y = if 0_u64 == 0_u64 {", "    give x;", "  } else {",
+     "    give x;", "  }", "  let n = y^;"]
+    else [if through then "      let n = q^;" else "      let n = q;",
+      "    }", "    Err(..) => {", "    }", "  }"]
+  let tree ← DeclaredPlaces.treeOf (text (["struct Marker {", "  number: u64;", "}",
+    "fn f(r: " ++ ty ++ ") -> result: unit " ++ (if through then "reads(r) {" else "pure {"),
+    start, "    Ok(value: payload) => {", "      let q = payload;"] ++ finish ++
+    ["  return unit;", "}"]) [])
+  let src := readSource tree
+  let f ← src.fn? "f"
+  let sig ← (SiteTypes.read src).signatures.lookup "f"
+  let param ← sig.params.lookup "r"
+  let mode := fun t => if through then MT.ref (.one t) else MT.owned t
+  guard (param.same (mode (Ty.prelude "Result" [.u64, .u64])) && f.refParams.contains "r" == through)
+  let view := FnReads.of DeclaredPlaces.params src f
+  let payload := binderName "payload" [0, 0]
+  let q := binderName "q" [0, 0, 0]
+  let exactType := fun name => (view.tys.lookup name).any (·.same (mode .u64))
+  guard (exactType payload && exactType q &&
+    (scopeAt f [0, 0, 0]).lookup "payload" == some payload &&
+    (((view.formsAt [0, 0, 0]).map Prod.fst == some q) == through))
+  if deliver then
+    let b ← sourceBindingAt f [0, 0, 1]
+    let other ← sourceBindingAt f [1, 0, 0]
+    let receiver := fun (binding : SourceBinding) =>
+      binding.declaration == some [0] && binding.name == binderName "x" [0]
+    guard (receiver b && !receiver other && other.declaration == some [1] &&
+      other.name == binderName "y" [1] && exactType b.name && exactType other.name &&
+      (scopeAt f [0, 0, 1]).lookup "q" == some q)
+    let first ← stmtAt f.body [0, 0, 1]
+    let d := SiteTypes.read src
+    let step := bindingStep f d.base.field (d.expr DeclaredPlaces.params src f.name)
+      (d.inside DeclaredPlaces.params src f.name)
+    let before := fun (pos : SPos) =>
+      ((bindingPositions f).takeWhile (· != pos)).foldl step (d.params src f.name)
+    let prior := before [0, 0, 1]
+    let typesAt := fun (pos : SPos) => (scopeAt f pos).filterMap fun (k, root) =>
+      ((before pos).lookup root).map (k, ·)
+    guard (((typesAt [0, 0, 0]).lookup "payload").any (·.same (mode .u64)) &&
+      ((typesAt [0, 0, 1]).lookup "q").any (·.same (mode .u64)) &&
+      (prior.lookup b.name).isNone && (prior.lookup other.name).isNone)
+    -- Looking up the field before removing the explicit borrow loses the binder.
+    -- formsAt alone cannot distinguish a missing type from a reference.
+    let initial ← stmtAt f.body [0]
+    let m ← valueForm? initial.stmt
+    let e ← m.kids.find? (·.prod == "expr")
+    let readTy := d.expr DeclaredPlaces.params src f.name [("r", param)]
+    let raw ← readTy e
+    let dispatched ← readTy (dispatchedExpr e)
+    let (_, field) ← d.base.payloadField dispatched "Ok" "value"
+    guard (raw.same param && (d.base.payloadField raw "Ok" "value").isNone &&
+      dispatched.same (.owned (Ty.prelude "Result" [.u64, .u64])) &&
+      field.same (.owned .u64))
+    let inserted := step prior [0, 0, 1]
+    let e ← first.stmt.kids.find? (·.prod == "expr")
+    let supplied ← d.expr DeclaredPlaces.params src f.name (typesAt [0, 0, 1]) e
+    guard (supplied.same (mode .u64) &&
+      ((before [0, 1, 0]).lookup b.name).any (·.same supplied) &&
+      ((before [1, 0, 0]).lookup other.name).isNone &&
+      ((typesAt [1, 0, 0]).lookup "x").any (·.same supplied))
+    guard ((inserted.lookup b.name).any (·.same (mode .u64)) &&
+      (inserted.lookup other.name).isNone)
+    let later ← stmtAt f.body [0, 1, 0]
+    let kept := deliveryTypes f [0, 1, 0] later.stmt inserted (fun _ => some (.owned .u64))
+    guard ((kept.lookup b.name).any (·.same (mode .u64)))
+  return true
+
+#eval show IO Unit from do
+  for (through, deliver) in [(true, false), (false, false), (true, true)] do
+    unless payloadMode through deliver == some true do
+      throw (IO.userError s!"wrong match binding with through={through}, deliver={deliver}")
 
 end OverlapStatesProbe

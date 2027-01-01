@@ -1,5 +1,5 @@
 import Whitefoot.SafetyProof.MemberJudgments
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.StateProof.JudgedViews
 

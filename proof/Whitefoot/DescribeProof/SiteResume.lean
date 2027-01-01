@@ -539,7 +539,14 @@ theorem call_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source sr
         exact absurd (off eq (tagClass_entryInvariant n)) (by decide)
     · exact absurd (off (Prod.mk.inj (List.mem_singleton.1 mem)).1 (untagged e0caller)) (by decide)
   · -- The points of the chains.
-    obtain ⟨c0, hc, mem⟩ := List.mem_flatMap.1 mem
+    have key : ({ fn := f.name, pos := pos, tag := "call 0" } : SPt) ∈
+        (fnPointsOnEdges (R.params src) (R.stateParams src) (R.source src) f).map (·.1) :=
+      List.mem_map.mpr ⟨_, mem, rfl⟩
+    unfold fnPointsOnEdges EdgeLayout.chainPoints at key
+    obtain ⟨⟨x, raw⟩, row, eq⟩ := List.mem_map.mp ((assigned_keys _ _).subset key)
+    change x = _ at eq
+    subst x
+    obtain ⟨c0, hc, mem⟩ := List.mem_flatMap.1 row
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
     obtain ⟨here, fn, caller⟩ := live_at _ _ _ f he
     obtain ⟨t, eq, _⟩ := (chain_facts f ((R.stateParams src).localInvariant f) e).1 _ mem
@@ -558,9 +565,9 @@ theorem call_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source sr
         rw [calls]
       obtain ⟨new, list, keys, _⟩ := passChain_facts f ((R.stateParams src).localInvariant f) (SPt.of e.src)
         s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
-      have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), i) ∈ new := by
+      have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), raw) ∈ new := by
         rw [shape] at mem
-        have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), i) ∈
+        have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), raw) ∈
           (passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
             (SPt.of e.src, e.acts) e.passed 0 []).1 := mem
         rw [list, List.nil_append] at mem
@@ -723,7 +730,7 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         unfold chainOf
         rw [given]
         first | done | rfl
-      have way := edge_way accepts reads hf he (outside rfl made he) chain
+      have way := edge_way accepts reads hf he (outside rfl made he) (by simp [given]) rfl chain
       rw [start, made.src, made.dst] at way
       exact way
     · obtain ⟨e, he, made, called, acts⟩ := release_point reads hf at_ member.kind member.whole next state
@@ -735,7 +742,7 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         first
           | done
           | rfl
-      have way := edge_way accepts reads hf he (outside rfl made he) chain
+      have way := edge_way accepts reads hf he (outside rfl made he) (by simp [called]) rfl chain
       rw [made.src, made.dst] at way
       exact way
 

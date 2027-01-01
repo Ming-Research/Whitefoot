@@ -565,8 +565,8 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
           cases fin with
           | one q => cases h2
           | elems b' es' =>
-            have : b' = b := beq_iff_eq.mp h2
-            subst this
+            have same : b'.toPlace = b.toPlace := beq_iff_eq.mp (Bool.and_eq_true_iff.mp h2).1
+            rw [← same] at hzb
             exact hzb
       | none =>
         rcases hne with hne | hne
@@ -721,7 +721,7 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
 theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}
     (he : ConsumeKind d e.kind) (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q ∈ base.places, q.root ≠ d) :
     lastBind (t.push e) R = lastBind t R ∧
-      ∀ ev, invEvOf (fun _ => none) e = some ev →
+      ∀ ev, invEvOf (fun _ => none) e (some (R, ts, base)) = some ev →
         ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
           (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
   obtain ⟨s0, k, o, bh⟩ := e
@@ -730,20 +730,15 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
     obtain ⟨hk, hu, hr⟩ := he
     refine ⟨by rw [Creation.last_push], fun ev hev => ?_⟩
     simp only [invEvOf, hk, hu] at hev
-    cases hev
-    refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
-    · have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
-      simp [invalidates, machineRel, this]
-    · show base.places.any (rangePathEnds (.consume a.place)) = false
-      refine List.any_eq_false.mpr (fun q hq => ?_)
-      have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q hq)
-      simp [rangePathEnds, invalidates, rangePathRel, this]
+    split at hev <;> cases hev
+    all_goals
+      refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
+      · have ne : a.place.root ≠ q.root := by rw [hr]; exact Ne.symm (hts q hq)
+        simp [invalidates, machineRel, Place.covers, ne, ne.symm]
+      · show base.places.any a.place.covers = false
+        exact StrandLocal.any_eq_false_of fun q hq =>
+          StrandLocal.covers_false (by rw [hr]; exact hb q hq)
   | _ => exact absurd he (by simp [ConsumeKind])
-
-theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
-    t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
-  apply Array.ext'
-  simp
 
 theorem append_toArray_append (t : History) (xs ys : List Event) :
     (t ++ xs.toArray) ++ ys.toArray = t ++ (xs ++ ys).toArray := by
@@ -765,12 +760,12 @@ theorem refValid_extend {d R : Root} {ts : List Place} {base : RefSupport}
     rw [append_cons_toArray]
     have he := hh e List.mem_cons_self
     have step : lastBind (t.push e) R = lastBind t R ∧
-        ∀ ev, invEvOf (fun _ => none) e = some ev →
+        ∀ ev, invEvOf (fun _ => none) e (some (R, ts, base)) = some ev →
           ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
             (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
       rcases he with hi | hc
       · obtain ⟨same, none', _⟩ := inert_step (R := R) (t := t) hi
-        exact ⟨same, fun ev hev => by rw [none'] at hev; cases hev⟩
+        exact ⟨same, fun ev hev => by rw [Creation.inv_none none'] at hev; cases hev⟩
       · exact consume_step (R := R) (t := t) hc hts hb
     have calm : completesState R ts base e = false := by
       refine Creation.completes_none fun o kind => ?_
@@ -801,7 +796,7 @@ theorem refValid_extend_inert {R : Root} :
     obtain ⟨same, none', calm⟩ := inert_step (R := R) (t := t) (hh e List.mem_cons_self)
     have hl' : lastBind (t.push e) R = some (i, ts, base) := same.trans hl
     have hv' : refValid (t.push e) R = true :=
-      Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev) (calm ts base)
+      Creation.valid_push hl hv e same (fun ev hev => by rw [Creation.inv_none none'] at hev; cases hev) (calm ts base)
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i ts base hl' hv'
 
 /-- The events of a completion leave valid every reference that lies in no
@@ -825,17 +820,8 @@ theorem refValid_extend_completion {R : Root} {ts : List Place} {base : RefSuppo
       · exact ⟨by simp [Creation.last_push, kind], by simp [invEvOf, kind]⟩
     obtain ⟨same, none'⟩ := step
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i (same.trans hl)
-      (Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
+      (Creation.valid_push hl hv e same (fun ev hev => by rw [Creation.inv_none none'] at hev; cases hev)
         (Creation.completes_away away))
-
-theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
-    ∃ i ts base, lastBind t R = some (i, ts, base) := by
-  unfold refValid refValidWith at hv
-  cases hb : lastBind t R with
-  | none => simp [hb] at hv
-  | some x =>
-    obtain ⟨i, ts, base⟩ := x
-    exact ⟨i, ts, base, rfl⟩
 
 /-! ## A frame agrees after a root it does not read is consumed -/
 
@@ -1291,12 +1277,12 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
     refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
     simp [hx'.1, ← h.root _ hr, hx'.2]
 
-theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
+theorem waitsHeld_release {edge : Option WaitEdge} (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
     (hge : ∀ y, Root.binding actg (entryName y) ≠ d) (hae : ∀ y, Root.binding acta (entryName y) ≠ d)
-    (hw : waitsHeld tc prog pr s fn r actg fa acta dests = true) :
-    waitsHeld tc prog pr s' fn r actg fa acta dests = true := by
+    (hw : waitsHeld tc prog pr s fn r actg fa acta dests edge = true) :
+    waitsHeld tc prog pr s' fn r actg fa acta dests edge = true := by
   unfold waitsHeld at hw ⊢
   cases hbg : prog[fn]? with
   | none => simp [hbg] at hw
@@ -1328,10 +1314,10 @@ section Stacks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
+theorem waitsHeldAt_release {edge : Option WaitEdge} {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) {g above : Frame P}
     (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (ha : ∀ y, Root.binding above.act (entryName y) ≠ d)
-    (hw : R.WaitsHeldAt m g above) : R.WaitsHeldAt m' g above := by
+    (hw : R.WaitsHeldAt m g above edge) : R.WaitsHeldAt m' g above edge := by
   obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
   exact ⟨fn, r, fa, h1, h2, waitsHeld_release h hg ha h3⟩
 

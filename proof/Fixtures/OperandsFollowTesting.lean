@@ -171,8 +171,11 @@ def boxes (n : Nat) : Lowered :=
     [.ltLen 0 (B "w"), .ltLen 1 (B "w"), .ne 0 1, .ne 1 0]
 #eval expectEq "the element beside the one an update took"
   (both (boxes 1) (0, 3) updated "set w[0_u64] = g(w: move w[0_u64], a: &w[1_u64]);") yes
+-- own1-neg-update-forms-a-later-reference-in-its-taken-field: chapter 7
+-- refuses the borrow itself, besides the overlap of the arguments.
 #eval expectEq "the element an update took"
-  (OperandsFollow.refusals (boxes 0)) ["arguments overlap"]
+  (OperandsFollow.refusals (boxes 0))
+  ["OWN-17 at node 3: a later argument refers into the taken update target", "arguments overlap"]
 
 def outer : Lowered :=
   updating "o" "Outer" (strct [strct [u 1], u 2]) (at_ "o" [.field 0]) (at_ "o" [.field 1]) "Inner" "u64" []

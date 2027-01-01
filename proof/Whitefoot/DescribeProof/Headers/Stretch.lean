@@ -52,21 +52,21 @@ theorem return_good (h : StaticPremises w permits src env start received)
     (parts : PartsOnly cs) (hold : (est.applyAll eacts).has old = true)
     (visible : Visible (est.applyAll eacts) previous r plain)
     {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
-    (here : p = q ∨ InLoop q p)
+    (here : p = q ∨ InBody R src q p)
     (back : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 y b after)
     (good : GoodAt R src r pj cs old plain p a before) : GoodAt R src r pj cs old plain y b after := by
   intro T stateT
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have grown := body_grows h.accepts h.reads h.laws outer stateE state here
     have g := Grows.acts h.laws grown.two okPre
     have known : S.known = (est.applyAll eacts).known := by
       obtain ⟨f, hf, pos, eq, _⟩ := loop_header h.reads outer
       have atQ : q.fn = f.name := by rw [eq]
-      have atP : p.fn = f.name := here.elim (fun e => e ▸ atQ) (fun l => l.1.trans atQ)
+      have atP : p.fn = f.name := here.elim (fun e => e ▸ atQ) (fun l => l.1.1.trans atQ)
       obtain ⟨_, _, wf, formed, _⟩ := RootsLive.header_formed h outer stateE
       rw [same_known h.accepts h.reads h.laws hf atP atQ state stateQ, header_state h outer stateE stateQ]
       exact (RootsLive.header_keeps h.laws (R.derives src) wf formed).1.known
@@ -98,7 +98,7 @@ theorem return_good (h : StaticPremises w permits src env start received)
       (acts_good h.laws parts rest called okPost present (no_effect h.accepts h.reads h.laws last) out)
 
 /-- On any stretch up to the edge, the listed versions preserve presence. -/
-theorem stretch_good (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem stretch_good (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (state : R.stateAt src p = some st)
     (taken : ActsTaken (R.setting src) st acts a b before after)
@@ -107,8 +107,8 @@ theorem stretch_good (covered : StepStaysCovered) (h : StaticPremises w permits 
     (visible : Visible (est.applyAll eacts) previous r plain) :
     Good r pj cs old plain (st.applyAll acts) b after := by
   have code := acceptedCodeFormed R src h.accepts h.reads
-  obtain ⟨Q, _, stateQ, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q previous earlier
-    h.laws h.sound h.accepts.headers code (traced_run (since_visit since))
+  obtain ⟨Q, _, stateQ, _⟩ := covered R src h.accepts h.reads h.laws h.sound
+      q previous earlier (traced_run (since_visit since))
   obtain ⟨_, _, wf, formed, _⟩ := RootsLive.header_formed h into stateE
   have hold := RootKeys.version_has (wellFormed_iff.1 wf) root
   have startGood : GoodAt R src r pj cs old plain q previous earlier := by
@@ -134,7 +134,7 @@ theorem stretch_good (covered : StepStaysCovered) (h : StaticPremises w permits 
 open StateProof.Iterations in
 /-- Compare the versions at the first entry and the back edge, under
 the valuations linked by the stretch. -/
-theorem stretch_stay (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem stretch_stay (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (state : R.stateAt src p = some st)
     (taken : ActsTaken (R.setting src) st acts a b before after)

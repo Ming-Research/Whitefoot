@@ -1,4 +1,4 @@
-fn claim(value: &u8) -> result: Bool writes(value) {
+fn claim(value: &u8) -> result: Bool writes(value) repeatable {
   set value^ = 1_u8;
   return True();
 }

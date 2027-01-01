@@ -104,7 +104,7 @@ fn stamp(clock: &std::time::Clock) -> result: std::time::Instant writes(clock) {
 
 ## 守卫不能读会自己变的宿主值
 
-钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。守卫只能读 `atomic` 点名的状态本身；通过辅助函数去读这几样，被拒。
+钟、内存表、句柄工厂由宿主改，程序的写唤不醒等它们的守卫。宿主函数里只有 `std::time::instant_reached` 和 `std::time::nanoseconds_from` 是 `repeatable`；别的值先在语句外取。
 
 能过：守卫读共享状态本身。
 
@@ -117,14 +117,13 @@ fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: u
 }
 ```
 
-被拒：守卫通过 `over` 读内存表。
+被拒：守卫通过 `over` 读内存表。`over` 声明了 `repeatable` 也会被拒。
 
 ```whitefoot reject SHARE-2
 fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(meter) {
   let own = std::process::meter_share(meter: meter);
   let kept = std::process::heap_in_use(meter: &own);
-  let exceeded = kept > limit;
-  return exceeded;
+  return kept > limit;
 }
 
 fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: unit pure waits {
@@ -138,6 +137,8 @@ fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: u
 ## 守卫可以同时等数据和取消，但普通的共享对象只能点名一个
 
 要等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。一个 `atomic` 最多点名一个普通的共享对象，旁边可以再点名几个取消状态，它们只能读，点了名的都要用到。
+
+`cancel_source` 建立的状态初始为假，读到真就能确定它已触发，并看见首次触发前完成的共享更新。初始就为真的对象没有这项保证，它可能由入口传入，或用[取回并改过的值](12-concurrency.md)新建。
 
 能过：等到有活，或者被取消。
 
@@ -162,6 +163,17 @@ fn wait_work(ready: Shared<Bool>, stop: Shared<Bool>) -> result: unit pure waits
 }
 ```
 
+被拒：把第二个普通对象换成只读句柄，仍有两个普通对象。
+
+```whitefoot reject SHARE-2
+fn wait_work(ready: Shared<Bool>, stop: SharedRead<Bool>) -> result: unit pure waits {
+  atomic work = &ready, state = &stop when bor(work^, state^) {
+    set work^ = False();
+  }
+  return unit;
+}
+```
+
 ## 按宿主路径开文件，要的是 `HostPaths`，不是它的 `Option`
 
 `Inputs` 的 `host_paths` 是 `Option<HostPaths>`：有文件系统的宿主给 `Some`，别的宿主给 `None`。`open_host_*` 要的是拿出来的那个 `HostPaths`，先 `match` 再传。
@@ -179,6 +191,83 @@ fn open_it(factory: &std::io::HandleFactory, paths: &std::fs::HostPaths, base: &
 ```whitefoot reject TYPE-5
 fn open_it(factory: &std::io::HandleFactory, paths: &Option<std::fs::HostPaths>, base: &std::fs::DirectoryRead, path: &std::text::HostString) -> result: Result<std::fs::ReadFile, std::io::IoError> reads(paths), reads(base), reads(path), writes(factory) waits {
   return std::fs::open_host_read(factory: factory, paths: paths, base: base, path: path);
+}
+```
+
+## 触发取消只读取消源这个参数
+
+`cancel_fire` 改变的是共享状态。两个只读源参数可以传同一个源。
+
+能过：
+
+```whitefoot
+fn stop_all(source: &std::time::CancelSource) -> result: unit reads(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+被拒：把源本身写进了写效果。
+
+```whitefoot reject EFF-2
+fn stop_all(source: &std::time::CancelSource) -> result: unit writes(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+## 取消状态只能读出字段，点名的状态必须用到
+
+读出 `Bool` 可以带出块。第二个普通对象即使只给读权限也不能加进来。
+
+能过：
+
+```whitefoot
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set done = state^.fired;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：把整个状态复制出来。
+
+```whitefoot reject OWN-16
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    let c = state^;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：没有使用第二个绑定。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：直接改了取消标记。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set state^.fired = True();
+    set work^ = False();
+  }
+  return done;
 }
 ```
 

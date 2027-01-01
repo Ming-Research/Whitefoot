@@ -171,25 +171,45 @@ theorem goes_timed {u : Machine P} {b : Machine (Point P)} {s : StrandId} (goes 
       have calm := Ordered.calm_view (R := R) (sizes := sizes) (last := last) u _ (List.mem_of_find?_eq_some look) _ _ rfl
       exact absurd (moves.symm.trans calm) (by decide)
 
-/-- The step of a frame that runs a node and launches no group is one step of
-the run. -/
+/-- A speaking frame with a single control takes one projected step.
+Only its control and continuation matter here, independently of its source. -/
 theorem Ordered.single (h : Ordered R sizes last) {u w : Machine P} (p : Passed R sizes last u) {s : StrandId}
     {st : Strand P} {f : Frame P} {rest : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest) (top : speaks R.nodeOf f rest)
-    (ran : R.result u st f = .ok store evs ctl) (one : ∀ ms cells next, ctl ≠ .overlap ms cells next)
+    (ran : R.result u st f = .ok store evs ctl) (checked : SingleControl R.nodeOf f rest ctl)
     (timed : Timed R.code R.env sizes u (.strand s) w) :
     stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) (.strand s) = some (view w) := by
   obtain ⟨_, _, next⟩ := stepBy_next timed.1
   obtain ⟨_, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (look.symm.trans running.2.2.1)
-  rcases h.rows u p.reach p.finish (h.untaken p) s x f rest running frames with
-    ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
-  · rw [ran] at ok
-    obtain ⟨seen, read, _⟩ := checked_control ok
-    obtain ⟨entry, continues⟩ := h.points u p.reach p.finish (h.untaken p) s x f rest running frames store evs ctl ran
-    exact row_scheduled R.nodeOf timed running frames active room top ran (no_extra R running frames ran read one)
-      (same_checked _ _ _ _ _ _ _ _ _ top read one entry continues)
-  · exact (ends_silent top ends).elim
+  have plain := (h.rows u p.reach p.finish (h.untaken p) s x f rest running frames).1
+  obtain ⟨entry, continues⟩ := h.points u p.reach p.finish (h.untaken p) s x f rest running frames store evs ctl ran
+  exact row_scheduled R.nodeOf timed running frames plain active room top ran (no_extra R running frames ran checked)
+    (same_checked _ _ _ _ _ _ _ _ _ top checked entry continues)
+
+/-- A supplied row that did not launch a group takes one projected step.
+Keep the continuation mark or the return arity from that same execution.
+An empty overlap is ruled out by the row, not by confinement alone. -/
+theorem Ordered.supplied_step (h : Ordered R sizes last) {u w : Machine P}
+    (p : Passed R sizes last u) {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {T K : Type} {prog : Prog T K} {layout : Realization T P} {name : String} {decl : Fn T K}
+    (confined : SuppliedCodeConfined R.code prog layout)
+    (found : prog.fn? name = some decl) (body : decl.body = none) (host : decl.host = false)
+    (marked : layout.supplied f.point = some name)
+    (running : RunningFrame R.code R.env u s st f) (own : f.readAct = f.act)
+    (ran : R.result u st f = .ok store evs ctl) (one : ∀ ms cells next, ctl ≠ .overlap ms cells next)
+    (timed : Timed R.code R.env sizes u (.strand s) w) :
+    stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) (.strand s) = some (view w) ∧
+    ((ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧ ∀ q ∈ ctl.continuations, layout.supplied q = some name) ∨
+      ∃ values, ctl = .ret values ∧ values.length = decl.boundary.results.length) := by
+  obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+  have ends := ((confined.2 name decl found body host).2 f.point f.act marked).exec
+    (show execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store evs ctl from ran)
+  refine ⟨h.single p running frames (.inl own) ran (SingleControl.of_supplied own ?_ one) timed, ends⟩
+  rcases ends with ⟨kind, _⟩ | ⟨values, eq, _⟩
+  · exact .inl kind
+  · exact .inr ⟨values, eq⟩
 
 /-- A creation the run made on the way to a machine is one of the execution. -/
 theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : ObjId} {t : Ty}
@@ -201,19 +221,15 @@ theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : 
     obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := es) (ctl := .create kind w val d q) ran
     obtain ⟨q', rfl⟩ := control_create eq
     obtain ⟨w₁, timed, _⟩ := goes_timed goes
-    have step := h.single p k.running k.frames k.top row (fun _ _ _ e => by cases e) timed
+    have own := h.creation_own p k.running k.frames row
+    have step := h.single p k.running k.frames k.top row own timed
     have honest : stepBy (S).code (S).env (view u₁) s = some next := SeqRun.At.ran running goes
     obtain rfl : next = view w₁ := Option.some.inj (honest.symm.trans step)
     have after := base_passes path
     rw [base_project, base_project] at after
     refine .inr ⟨u₁, w₁, s, st, f, store, es, kind, w, val, d, q', k.running, row,
       ?_, ?_, timed.1, after⟩
-    · obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
-      change (nodes R.nodeOf).creationType R.prog g.point kind = some t at origin
-      unfold NodeMap.creationType at origin ⊢
-      rw [k.node, at_] at origin
-      rw [at_]
-      exact origin
+    · exact (k.creation_type kind).symm.trans origin
     rw [key, k.origin_eq]
     rfl
 
@@ -227,21 +243,17 @@ theorem Ordered.created_to_view (h : Ordered R sizes last) {before next : Machin
     (path : StepPath (Timed R.code R.env sizes) next last) :
     (S).CreatedAs (view last) (f.origin, (before.counts f.origin).creations) t := by
   obtain ⟨rest, frames⟩ := running.2.2.2.2.2
-  obtain ⟨pos, at_⟩ := h.creation_node p running frames row
-  have top := h.speaks_at p running frames (by rw [at_]; simp)
+  have own := h.creation_own p running frames row
+  have top : speaks R.nodeOf f rest := .inl own
   obtain ⟨g, gs, runs, k⟩ := h.view_faces p running frames top
   have ran := k.runs (last := last) row
-  have single := h.single p running frames top row (fun _ _ _ e => by cases e) timed
+  have single := h.single p running frames top row own timed
   have finish := originalPath R sizes path
   have sim := group_simulation R sizes h.limit h.entry h.rows h.points
   refine .inr ⟨view before, view next, s, _, g, store, es, kind, w, val, d, .own q, runs, ran,
     ?_, ?_, .inl ⟨before, next, p.start, timed, finish, rfl, rfl, single⟩,
     sim.between path (p.start.tail timed) (.refl _)⟩
-  · change (nodes R.nodeOf).creationType R.prog g.point kind = some t
-    unfold NodeMap.creationType at origin ⊢
-    rw [k.node, at_]
-    rw [at_] at origin
-    exact origin
+  · exact (k.creation_type kind).trans origin
   rw [k.origin_eq]
   rfl
 
@@ -746,10 +758,11 @@ theorem facts_of_runs
       ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
     have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
       intro sizes h
-      rcases h.rows last reach (.refl _) limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      rcases (h.rows last reach (.refl _) limit st.id st f rest running frames).2 with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩ | lib
       · exact h.speaks_at h.passed_last running frames (by rw [at_]; simp)
       · rw [(MemberControl.handover ends).1] at row
         cases row
+      · exact .inl lib.own
     have typed : ∀ {sizes : Extra}, Ordered R sizes last → last.walks.any (·.1 == o) = true ∧
         ∀ t, (inOrder R sizes last).CreatedAs (project (ofExtra sizes) R.nodeOf last) o t →
           beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) { f with act := f.readAct } after o t = true := by

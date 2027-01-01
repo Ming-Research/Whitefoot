@@ -43,6 +43,21 @@ theorem taken_leaves {σ : StateSetting} {hist : Array Event → σ.History} (re
       (FromAct st (.leave r) a { a with history := h } prior)
     exact ⟨h', out, one.append rest⟩
 
+/-- The roots that leave scope leave the state one by one, and the validity at
+roots the state does not place stays. -/
+theorem taken_leaves_keeping {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+    (E : List Root) : ∀ (roots : List String) (a : ArrivalAt σ) (st : State σ) (prior : SValuation → Prop),
+      (∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ∉ E) →
+      ∃ h out, ActsTaken σ st (roots.map Act.leave) a { a with history := h } prior out ∧
+        ∀ r ∈ E, σ.refValid h r = σ.refValid a.history r
+  | [], a, st, prior, _ => ⟨a.history, prior, .nil st a prior, fun _ _ => rfl⟩
+  | r :: roots, a, st, prior, apart => by
+    obtain ⟨h, one, keeps⟩ := taken_leave_keeping reads st r a prior E apart
+    obtain ⟨h', out, rest, keeps'⟩ := taken_leaves_keeping reads E roots { a with history := h }
+      (st.applyAll [.leave r]) (FromAct st (.leave r) a { a with history := h } prior)
+      fun x mem p at_ => apart x (List.mem_filter.1 (show x ∈ st.roots.filter (·.1 != r) from mem)).1 p at_
+    exact ⟨h', out, one.append rest, fun x mem => (keeps' x mem).trans (keeps x mem)⟩
+
 theorem normalExit_apart : stuckOwner whyNormalExit ≠ some .operations := by decide +kernel
 
 /-- One release a row leaves of a place that is not redirected. -/
@@ -201,9 +216,10 @@ theorem target_through {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat
 /-- No root leaves scope where a test's row goes on: a way on which one does is
 taken by a row of its own (`leavePhase`). -/
 theorem target_quiet {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat} {target : Option Arrival} {q : Arrival}
-    (quiet : leavingRootsBy posInfo fn pos phase pos (leavePhase i) [] = [])
-    (h : testTarget posInfo fn pos phase [] stmt i target = some q) :
-    leavingRootsBy posInfo fn pos phase q.1.1 q.1.2 [] = [] := by
+    {established : List String}
+    (quiet : leavingRootsBy posInfo fn pos phase pos (leavePhase i) established = [])
+    (h : testTarget posInfo fn pos phase established stmt i target = some q) :
+    leavingRootsBy posInfo fn pos phase q.1.1 q.1.2 established = [] := by
   unfold testTarget at h
   obtain ⟨t, _, eq⟩ := Option.map_eq_some_iff.1 h
   dsimp only at eq
@@ -330,6 +346,18 @@ def WentCut (origin : Option (ArrivalAt (R.setting src))) (r : StrandReach)
     (es : List (SymEdge (R.setting src))) (done : List (Act (R.setting src))) (hidden extra : List String)
     (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   ∃ a held, WentBy R src m prior s f st0 inputs origin done a held hidden extra r es t events c
+
+variable (R src m prior s f st0 inputs) in
+/-- The edge of a `WentBy`, with the order in which its roots leave. Those of
+`extra` are only the acts'. A continuation follows the versions from a call's
+result through exactly these acts. -/
+structure GoingCut (origin : Option (ArrivalAt (R.setting src))) (r : StrandReach)
+    (e : SymEdge (R.setting src)) (t : Store) (events : List RowEvent)
+    (c : Control SourcePt) (made : List (Act (R.setting src))) (own extra roots aside : List String)
+    (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop
+    extends GoingFrom R src m prior s f st0 inputs origin r e t events c made own extra roots aside a out where
+  ordered : e.acts = made ++ (extra ++ roots).map Act.leave
+  only : ∀ x ∈ extra, ActsOnly x
 
 theorem forget_cut {origin : Option (ArrivalAt (R.setting src))} {r : StrandReach}
     {es : List (SymEdge (R.setting src))} {hidden extra : List String}
@@ -466,6 +494,29 @@ theorem does_edge_past {origin : Option (ArrivalAt (R.setting src))}
   obtain ⟨e, mem, call, exit, opens, mine, roots, names, _, _, going⟩ := byEdge.1 t' events c ran
   exact ⟨e, mem, call, exit, opens, done, mine, extra, roots, names, a, held, going⟩
 
+/-- The same where no act taken lets a root leave, from any arrival, with the
+acts before the scope exit kept. -/
+theorem does_edge_cut {origin : Option (ArrivalAt (R.setting src))} {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
+    {hidden established extra aside : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
+    {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
+    {acc : List RowEvent} (named : pt.fn = fn.name) (here : act = f.readAct)
+    (released : ReleasesLeaving prm act) (own : ∀ x ∈ hidden, ¬ OpenName x ∧ ∀ y ∈ (st0.applyAll done).roots, y.1 ≠ x)
+    (away : ∀ x ∈ first, ∀ q ph, ∀ n ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph (hidden ++ established),
+      x.1.root ≠ .binding act n)
+    (bound : ∀ q ph, ∀ x ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph established, referentBinding x = none)
+    (only : ∀ x ∈ extra, ActsOnly x)
+    (within : DescribeProof.Formed.Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside (owedConsumes r [] first))
+    (made : ∀ e ∈ mkEdge fn pt established k target (done ++ extra.map Act.leave) none owns, e ∈ es) :
+    Does r (WentCut R src m prior s f st0 inputs origin r es done hidden extra) Site
+      (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (hidden ++ established) target first) t acc := by
+  have at_ := does_edge_by (Site := Site) (pt := pt) (hidden := hidden) (established := established)
+    (extra := extra) (first := first) (aside := aside) named here released own away bound only
+    (fun _ mem => (within.leaves mem).elim)
+    (fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim) within.unopened places along left made
+  exact ⟨fun t' events c ran => ⟨a, held, at_.1 t' events c ran⟩, at_.2⟩
+
 /-- The same where no act taken lets a root leave. -/
 theorem does_edge {origin : Option (ArrivalAt (R.setting src))}
     {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
@@ -601,6 +652,7 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
     (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src))
     (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  ordinary : (R.code src).preparationNames f.point = none
   opening : pt.phase = 0 → written = id ∨ f.point.phase = afterPartMove ∧
     ∃ move, (none, move) ∈ heldRows (R.params src) (R.source src) fn f.point.pos ∧
       f.point.pos ∈ fnPositions fn ∧ pi.stmt = move.stmt ∧ written = move.written

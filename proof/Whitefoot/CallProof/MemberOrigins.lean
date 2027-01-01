@@ -27,7 +27,7 @@ omit [TypeSys T] [ContractReads K] in
 /-- The prefix relation alone would allow a started context. Each strand
 below this launch is a member, so the chain reaches the initial activation
 even for a pending step that has already removed its frame. -/
-theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.actor_active (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
     BegunFrom c env ms p (y, 0) x ∧
@@ -37,7 +37,7 @@ theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
   have reach := run.started le
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches early le
   obtain ⟨sites, names, permitted⟩ := end_
-  have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path
+  have kept := LaunchAccesses.keptThroughRows sites permitted names occurs starts path
     (run.reaches le (Nat.le_refl _))
   have present := (StrandTrace.growth (run.started L.begins.lt) (run.reaches early le)).present y L.child
   obtain ⟨actor, look, act⟩ := made.actor
@@ -57,7 +57,7 @@ theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
   exact h.mono le
 
 omit [TypeSys T] [ContractReads K] in
-theorem MemberEndpoint.actor (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.actor (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
     BegunFrom c env ms p (y, 0) x :=
@@ -100,12 +100,17 @@ theorem RowPremises.member_body (R : RowPremises prog c r env ms p)
 /-- At a passed place, retain both the actual mode in the first store
 and the node or reduction responsible for the access. -/
 theorem Reading.member (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (from_ : BegunFrom c env ms p (y, 0) x)
     (passed : PassedTo c env r ms p (y, 0) t a.place) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a ∨
     RowCovers c env prog r ms t (y, 0) (ms (j + 1)).store a.writes a.place ∧
     NodeClaim prog c r env ms p t s x j (y, 0) a.writes a.place := by
-  obtain ⟨claim, nodes⟩ := F.both L.begins.begins L.begins.lt (F.all.member_body L) from_ passed
+  rcases F.both ordinary L.begins.begins L.begins.lt (F.all.member_body L) from_ passed with
+      wrapper | ⟨claim, nodes⟩
+  · exact .inl wrapper
+  right
   obtain ⟨e, le, first, row⟩ := claim.resolve_left fun h => L.noResult F.all.run h.1
   have after := first.after
   have eq : e = j + 1 := by

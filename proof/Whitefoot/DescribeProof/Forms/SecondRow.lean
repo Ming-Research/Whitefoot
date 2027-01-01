@@ -54,8 +54,11 @@ structure OpenAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     (s0 : Tree) (pi : PosInfo) (rd : ActReads σ) (fuel : Nat) (written : Tree → Tree) (gone : List String) : Prop where
   row : ∀ act, sourceRowOf prm src posInfo pt act =
     stmtRow (fun q _ => q) prm src posInfo (opening pt) act fn pi
-  edges : ∀ es, stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel = es → (∀ e ∈ es, e.src = opening pt) →
+  edges : ∀ es, stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel = es →
+    (∀ e ∈ es, e.src = opening pt ∧ (e.call = none → e.dst.phase ≠ 16)) →
     symEdgesOf prm sp src fn pt = es.map (leaving pt gone)
+  calls : ∀ e ∈ stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel, e.src = opening pt → e.call ≠ none →
+    leaving pt gone e ∈ symEdgesOf prm sp src fn pt
   some_ : symEdgesOf prm sp src fn pt ≠ [] → stmtEdges prm sp src fn (opening pt) pi.stmt rd fuel ≠ []
   scope : pi.scope = rd.names
   fuels : pi.fuel = fuel
@@ -91,11 +94,13 @@ theorem OpenAt.classify {R : Reader} {source : SourceProgram} {m : Machine Sourc
     {st0 : State (R.setting source)} {inputs : SValuation → Prop} {reads : ActReads (R.setting source)}
     (op : OpenAt (R.params source) (R.stateParams source) (R.source source) fn f.point s0 pi reads fuel written gone)
     (H : Here R source m prior s f strand fn s0 st0 inputs) :
-    Code.rowAt (R.code source) f.point f.act =
-      sourceRowOf (R.params source) (R.source source) posInfo f.point f.act ∨
+    ((R.code source).preparationNames f.point = none ∧ Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.act) ∨
       Prepares f.point (Code.rowAt (R.code source) f.point f.act) := by
+  cases role : (R.code source).preparationNames f.point
+  case some names => exact .inr (H.preparing names role).2
   rcases H.shape with sourceRow | ⟨_, prep⟩ | ⟨header, _⟩
-  · exact .inl sourceRow
+  · exact .inl ⟨rfl, sourceRow⟩
   · exact .inr prep
   · rcases op.either with ⟨first, _⟩ | ⟨_, second, _⟩
     · omega
@@ -114,9 +119,23 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     | mk name pos phase from_ =>
       obtain rfl : phase = 0 := first
       rfl
+  have same : ∀ e : SymEdge σ, e.src = opening pt → leaving pt [] e = e := by
+    intro e source
+    have from_ := source.trans at_
+    unfold leaving
+    split
+    · next c called =>
+      have whole : { c with after := c.after ++ ([] : List String).map .leave } = c := by
+        rw [List.map_nil, List.append_nil]
+      rw [whole, ← called, ← from_]
+    · rw [List.map_nil, List.append_nil, ← from_]
   refine ⟨pi, {
     row := fun act => by rw [at_]; exact read.row act
     edges := fun es eq own => ?_
+    calls := fun e mem source _ => by
+      rw [same e source, read.edges]
+      rw [at_] at mem
+      exact mem
     some_ := fun some_ => by rw [at_, ← read.edges]; exact some_
     scope := read.scope
     fuels := read.fuels
@@ -130,24 +149,22 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     rw [at_] at eq
     exact eq
   rw [read.edges, eq]
-  have same : ∀ e ∈ es, leaving pt [] e = e := by
-    intro e mem
-    have from_ := (own e mem).trans at_
-    unfold leaving
-    split
-    · next c called =>
-      have whole : { c with after := c.after ++ ([] : List String).map .leave } = c := by
-        rw [List.map_nil, List.append_nil]
-      rw [whole, ← called, ← from_]
-    · rw [List.map_nil, List.append_nil, ← from_]
-  exact ((List.map_congr_left same).trans (List.map_id' es)).symm
+  exact ((List.map_congr_left fun e mem => same e (own e mem).1).trans (List.map_id' es)).symm
 
-/-- A statement that moves a part is read so at its second row. -/
-theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+/-- A statement that moves a part is read so at its second row, by what its
+first row reads with the held values in scope. -/
+theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
-    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
+    ∃ pi, OpenAt prm sp src fn pt s0 pi
+        { actReads prm sp src fn pt with
+          names := m.names pt.pos ++ scopeAt fn pt.pos
+          exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
+        (s0.stmt.tokens.length * 4 + 8) m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+      pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
+      statementRead prm src fn pt =
+        some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, s0.stmt.tokens.length * 4 + 8) := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   have first : pt.phase ≠ 0 := by rw [second]; decide
@@ -158,23 +175,44 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     unfold PartMove.names
     rw [List.map_map, List.map_map]
     rfl
-  have edges : symEdgesOf prm sp src fn pt =
-      (stmtEdges prm sp src fn (opening pt) m.stmt
+  have edges : ∀ es, stmtEdges prm sp src fn (opening pt) m.stmt
         { actReads prm sp src fn pt with
           names := m.names pt.pos ++ scopeAt fn pt.pos
           exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
-        (s0.stmt.tokens.length * 4 + 8)).map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
+        (s0.stmt.tokens.length * 4 + 8) = es → (∀ e ∈ es, e.call = none → e.dst.phase ≠ 16) →
+      symEdgesOf prm sp src fn pt = es.map (leaving pt (m.held.map fun x => binderName x.1 pt.pos)) := by
+    intro es eq off
     unfold symEdgesOf
-    simp only [stands, ← named, listed, moved, zero, after, leaves, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
-    { actReads prm sp src fn pt with
-      names := m.names pt.pos ++ scopeAt fn pt.pos
-      exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
-    s0.stmt.tokens.length * 4 + 8, {
+    simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+    refine (congrArg (List.map _) eq).trans (List.map_congr_left fun e mem => ?_)
+    obtain ⟨from_, k, dst, passed, acts, call, owns, start, object, exit⟩ := e
+    cases call with
+    | some c =>
+      have same := congrArg (fun l => (⟨pt, k, dst, passed, acts, some { c with after := c.after ++ l }, owns, start,
+        object, exit⟩ : SymEdge σ)) leaves
+      exact same
+    | none =>
+      have stays : (if dst.phase == 16 then [] else m.names pt.pos) = m.names pt.pos :=
+        ite_eq_right fun is => off _ mem rfl (beq_iff_eq.1 is)
+      have same := congrArg (fun l => (⟨pt, k, dst, passed, acts ++ l, none, owns, start, object, exit⟩ : SymEdge σ))
+        leaves
+      rw [← stays] at same
+      exact same
+  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }, {
     row := fun act => ?_
-    edges := fun es eq _ => by rw [edges, eq]
-    some_ := fun some_ none_ => some_ (by rw [edges, none_]; rfl)
+    edges := fun es eq own => edges es eq fun e mem => (own e mem).2
+    calls := fun e mem _ called => by
+      unfold symEdgesOf
+      simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+      refine List.mem_map.2 ⟨e, mem, ?_⟩
+      obtain ⟨from_, k, dst, passed, acts, call, owns, start, object, exit⟩ := e
+      cases call with
+      | none => exact absurd rfl called
+      | some c =>
+        have same := congrArg (fun l => (⟨pt, k, dst, passed, acts, some { c with after := c.after ++ l }, owns, start,
+          object, exit⟩ : SymEdge σ)) leaves
+        exact same
+    some_ := fun some_ none_ => some_ (edges [] none_ fun _ mem => absurd mem List.not_mem_nil)
     scope := by rw [scope]
     fuels := fuels
     next := next
@@ -182,7 +220,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     types := fun _ => rfl
     kind := Formed.partMove_prod moved
     listed := listed
-    either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }⟩
+    either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }, rfl, by rw [scope], ?_⟩
   · unfold sourceRowOf sourceRowWith opening
     rw [second] at listed
     simp only [caller, fn_, info, stmt, scope, second, listed, moved]
@@ -193,6 +231,27 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     unfold heldMoves
     rw [stands]
     simp [SPt.of_plain caller, ← named, listed, moved]
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+      pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
+      statementRead prm src fn pt = some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, fuel) := by
+  obtain ⟨pi, opened⟩ := open_second_held (sp := sp) caller fn_ stands second listed moved
+  exact ⟨pi, _, _, opened⟩
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) := by
+  obtain ⟨pi, rd, fuel, row, _⟩ := open_second_read (sp := sp) caller fn_ stands second listed moved
+  exact ⟨pi, rd, fuel, row⟩
 
 theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (first : pt.phase = 0) :
     pi.stmt = s0.stmt ∧ partMove? (scopeAt fn pt.pos) s0.stmt = none := by
@@ -343,6 +402,7 @@ structure Evaluates (R : Reader) (src : SourceProgram) (env : Env) (entryStart :
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
     (strand : Strand SourcePt) (fn : SourceFn) (stmt : Tree) (rd : ActReads (R.setting src)) (fuel : Nat)
     (written : Tree → Tree) : Prop where
+  ordinary : (R.code src).preparationNames f.point = none
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
@@ -361,11 +421,12 @@ theorem Evaluates.places (row : Evaluates R src env entryStart m prior s f st0 s
   have formed := row.formed done after mem
   exact (acts_keep row.laws along.taken row.wellFormed formed along.admits).2.2 r (unplaced rootless r)
 
-theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
+theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (ordinary : (R.code src).preparationNames f.point = none) (laws : StateLaws (R.setting src))
     (expressions : ExpressionsTake R src env entryStart m prior)
     {tree : Tree} (listed : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
     Evaluates R src env entryStart m prior s f st0 strand fn tree rd fuel written where
+  ordinary := ordinary
   ready := H.ready
   at_ := H.at_
   fn_ := H.fn_
@@ -414,7 +475,7 @@ theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises
       (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state).acts h.laws
         (Extend.wellFormed_iff.1 H.wellFormed) formed).own (spent.own x mem)
   · obtain ⟨pre, v, more, rfl, quiet⟩ := spent.spends x mem _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (h.runsAt free reach).source) rfl rfl rfl quiet
+    exact unselected_emit (ExitHistory.recording (h.runsAt free reach).source) rfl rfl rfl rfl quiet
 
 /-! ## The arguments -/
 

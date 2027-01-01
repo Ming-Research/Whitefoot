@@ -67,16 +67,17 @@ theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram
   unfold stepRealizes stepRealizesAt at h
   split at h
   · cases h
-  · rename_i c0 st1 node _
+  · rename_i c0 st1 node ctx
     simp only [Bool.and_eq_true] at h
     have acts := h.1.1
     have passed := (stepLeaves_parts h.1.2).callArgsMatch
     simp only [stepActs, Bool.and_eq_true] at acts
     have control := acts.2
+    have matched := control
     unfold controlMatches at control
     generalize nodeReleases c0 st1 node.evs = pair at control
     obtain ⟨_, _⟩ := pair
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · dsimp only at control
       rw [Bool.and_eq_true] at control
       have control := control.2
@@ -115,6 +116,14 @@ theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram
         simp only [Option.map_some, Option.getD_some, Body.boundNames, List.length_map, List.length_append] at names types
         omega
       · cases control
+    · obtain ⟨_, here, names, _⟩ := controlMatches_tail matched
+      obtain ⟨b, hb, _, _, rfl⟩ := nodeAt?_some ctx
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans here))
+      obtain rfl := Option.some.inj (code.symm.trans hb)
+      simp only [callArgsMatch] at passed
+      obtain ⟨_, _, holds⟩ := (Option.any_eq_true _ _).mp passed
+      obtain ⟨v, one, two, _⟩ := entry_pair names (Bool.and_eq_true_iff.1 holds).2 param
+      exact ⟨v, one, two⟩
 
 end Row
 
@@ -344,8 +353,7 @@ private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v c
 
 /-- Compare the actual observations from the caller's judgment without
 requiring an overlap state at the entry of the supplied definition. -/
-theorem direct_apart {passed : List (String × Held)}
-    (judged : ArgumentsApart r m fr fn i site actual passed)
+theorem direct_apart (judged : ComparedPathsApart r m fr fn i site actual)
     (paths : DirectPaths r m fr fn i site actual o v ch targets)
     (parts : ∃ ps, comparisonParts σ sig m.store params = some ps ∧
       ∀ a ∈ ps, EntryApart.ArgumentOrigin actual o v m.store targets a) :

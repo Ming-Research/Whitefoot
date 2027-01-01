@@ -111,12 +111,13 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
           rw [same] at there
           obtain rfl := (out_set there).resolve_right fresh
           exact absurd empty has
-    obtain ⟨store, events, ctl, z, _, row, control, eq'⟩ := ReplaySteps.rowNext own found due mode stack
+    obtain ⟨store, events, ctl, stamp, windows, z, _, row, control, eq'⟩ :=
+      ReplaySteps.rowNextWith own found due mode stack
     have there : y ∈ z.strands := by rw [eq'] at mem; exact mem
-    have new_ : y ∉ (ReplaySteps.rowMachine m x.id store events).strands := by
-      rw [ReplaySteps.rowMachine_strands]
+    have new_ : y ∉ (m.afterStampedRow x.id store events stamp).strands := by
+      rw [ReplaySteps.stamped_strands]
       exact fresh
-    have moved := (control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1 }) stack
+    have moved := (control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1, windows }) stack
       mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there).resolve_left new_
     obtain ⟨move', _⟩ := moved.resolve_right fun born => by
       obtain ⟨_, _, _, _, _, single, _⟩ := born.1
@@ -167,7 +168,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · injection eq with same _
         rw [same]
-        exact gone k
+        exact fun _ => gone k
       · exact ends.last z tail shorter size
     obtain ⟨rows, settle⟩ := JoinStarts.code_kept h
     have owed := Owing.all rows settle (newest_reached before)
@@ -177,7 +178,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       finished step (fun z hz toZ => ((owed z hz).result (by rw [toZ]; rfl)).2) mem old to_ done_ empty
     refine ⟨under, n, prior, k, rs, n.afterRow y.id store events,
       ⟨List.suffix_cons _ _, ready, ?_, found, store, events, ran, rfl⟩, single, target, value⟩
-    intro z tail sub size
+    intro z tail sub size _
     rcases List.suffix_cons_iff.1 sub with eq | shorter
     · injection eq with same _
       rw [same]

@@ -163,6 +163,9 @@
 # the last machine puts the products together, records what they hold and runs
 # the five stages over all of them.
 #
+# WHITEFOOT_PROOF_FILES names sources relative to proof/ on one machine.
+# Only their build runs, and even a pass leaves a partial record.
+#
 # After a verified check, proof.yml sets WHITEFOOT_PROOF_BUILD_ONLY
 # to true to populate the hosted cache with a complete build and its timings.
 #
@@ -245,7 +248,24 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
 fi
-if [ -n "$part_targets" ]; then
+# A single named build needs the full plan for its partial record, but only
+# the requested modules and their imports count toward its budget.
+files=${WHITEFOOT_PROOF_FILES:-}
+if [ -n "$files" ]; then
+    plan=cold
+    [ "${WHITEFOOT_PROOF_CACHE:-}" != restored ] || plan=classify
+    read -r -a paths <<< "$files"
+    selected=$(perl "$sources" "$plan" "$logs/plan" "${paths[@]}") || exit 1
+    read -r build_estimate targets <<< "$selected"
+    [ -n "$targets" ] || exit 1
+    build_class=files
+    build_label=proof-build-part
+    if [ "$build_estimate" = - ]; then
+        build_label=proof-build-unestimated
+        build_estimate=
+    fi
+    echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}"
+elif [ -n "$part_targets" ]; then
     build_label=proof-build-part
     build_class=part
     build_estimate=${WHITEFOOT_PROOF_ESTIMATE:-}
@@ -302,9 +322,20 @@ stages=(
 )
 if [ -n "$part_targets" ]; then
     stages=("$build_label lake build --wfail $part_targets")
+elif [ -n "$files" ]; then
+    stages=("$build_label lake build --wfail $targets")
 elif [ "${WHITEFOOT_PROOF_BUILD_ONLY:-}" = true ]; then
     stages=("$build_label lake build --wfail")
 fi
+# What the build prints, less what Lake says again of modules it did not build:
+# `ℹ [n/m] Replayed M` and the `info:` messages after it, with their indented
+# lines, such as what each `#print axioms` says. They were a sixth of what agents
+# were sent of test results. Any other line is printed, and the log keeps all.
+without_replayed() {
+    awk '/^ℹ \[[0-9]+\/[0-9]+\] Replayed / { again = 1; next }
+        again && /^(info: |[ \t])/ { next }
+        { again = 0; print; fflush() }'
+}
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.
@@ -371,7 +402,9 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        shown=cat
+        [ "$label" != "$build_label" ] || shown=without_replayed
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" | "$shown" || status=$?
         # Lake exits 1 when it has tried every target and some failed. The status
         # run-check.pl prints for it says Lake ran: a stage that could not enter
         # its memory limit also ends with 1.
@@ -402,7 +435,7 @@ for stage in "${stages[@]}"; do
     if [ "$label" = "$build_label" ] && [ -z "$part_targets" ]; then
         # What the directory was built from, and how long each module took,
         # for the next restore of it and for a build from nothing.
-        if [ "$status" -eq 0 ]; then
+        if [ "$status" -eq 0 ] && [ -z "$files" ]; then
             perl "$sources" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times

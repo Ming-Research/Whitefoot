@@ -438,24 +438,24 @@ theorem row_refs {r : StrandReach} {row : Row P} {s t s₀ : Store} {acc evs : L
 
 theorem bind_root {args : List (String × Held)} {t : Store} {act : ActId} {r : Root} {h : Held}
     (found : (bindArgs t act args).root? r = some h) :
-    t.root? r = some h ∨ ∃ n, r = .binding act n ∧ ∃ d ∈ args, d.2 = h := by
+    t.root? r = some h ∨ ∃ n, r = .binding act n ∧ (n, h) ∈ args := by
   suffices ∀ (l : List (String × Held)) (u : Store),
       (l.foldl (fun s d => s.setRoot (.binding act d.1) (some d.2)) u).root? r = some h →
-      u.root? r = some h ∨ ∃ n, r = .binding act n ∧ ∃ d ∈ l, d.2 = h from
+      u.root? r = some h ∨ ∃ n, r = .binding act n ∧ (n, h) ∈ l from
     this args (t.beginActivation act) found
   intro l
   induction l with
   | nil => exact fun _ h => .inl h
   | cons d ds ih =>
     intro u at'
-    rcases ih _ at' with old | ⟨n, e, x, hx, he⟩
+    rcases ih _ at' with old | ⟨n, e, hx⟩
     · by_cases e : r = .binding act d.1
       · rw [e, Store.root?_setRoot_self] at old
         cases old
-        exact .inr ⟨d.1, e, d, List.mem_cons_self, rfl⟩
+        exact .inr ⟨d.1, e, List.mem_cons_self⟩
       · rw [Store.root?_setRoot_other _ _ e] at old
         exact .inl old
-    · exact .inr ⟨n, e, x, List.mem_cons_of_mem _ hx, he⟩
+    · exact .inr ⟨n, e, List.mem_cons_of_mem _ hx⟩
 
 theorem bind_acts (args : List (String × Held)) (t : Store) (act a : ActId) :
     a ∈ (bindArgs t act args).acts ↔ a = act ∨ a ∈ t.acts := by
@@ -614,6 +614,58 @@ def Feeds (m : Machine P) (t : Store) (x : Strand P) : Prop :=
     ∃ a ks A b n, keys x = (a, ks) :: A ∧ x.pending = [] ∧ r = .binding b n ∧
       (b = a ∨ ¬ Allocated m b ∨ ∀ p ∈ h.places, LocalTo [m.store] b [] p) ∧ Named m x a h
 
+/-- Keep the row that installed a reference, including references from
+arguments bound as part of applying the control. -/
+def FromRow [Code C P] (c : C) (m : Machine P) (x : Strand P) (h : Held) : Prop :=
+  ∃ f fs t evs ctl, x.frames = f :: fs ∧ x.mode = .run ∧
+    execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl ∧
+    ((∃ r, t.root? r = some h) ∨ h ∈ ctl.passes)
+
+/-- The arguments a control binds in the activations it begins, each under
+its name. -/
+def binds : Control P → List (String × Held)
+  | .call _ args _ _ => args
+  | .tail _ args _ => args
+  | .start _ args _ _ _ => args
+  | .overlap members _ _ => members.flatMap (·.2)
+  | _ => []
+
+theorem binds_passes {ctl : Control P} {n : String} {h : Held} (mem : (n, h) ∈ binds ctl) : h ∈ ctl.passes := by
+  cases ctl with
+  | overlap members cells next =>
+    obtain ⟨e, he, inside⟩ := List.mem_flatMap.mp mem
+    exact List.mem_flatMap.mpr ⟨e, he, List.mem_map_of_mem (f := Prod.snd) inside⟩
+  | call entry args dests resume => exact List.mem_map_of_mem (f := Prod.snd) mem
+  | tail entry args rel => exact List.mem_map_of_mem (f := Prod.snd) mem
+  | start entry args dest next walk => exact List.mem_map_of_mem (f := Prod.snd) mem
+  | _ => exact absurd mem List.not_mem_nil
+
+/-- Keep the slot with the value. The row left the value in that slot, or
+its control bound it there in an activation that begins. -/
+def SlotFrom [Code C P] (c : C) (m : Machine P) (x : Strand P) (b : ActId) (n : String) (h : Held) : Prop :=
+  ∃ f fs t evs ctl, x.frames = f :: fs ∧ x.mode = .run ∧
+    execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl ∧
+    (t.root? (.binding b n) = some h ∨ (¬ Allocated m b ∧ (n, h) ∈ binds ctl))
+
+theorem SlotFrom.fromRow [Code C P] {c : C} {m : Machine P} {x : Strand P} {b : ActId} {n : String} {h : Held}
+    (made : SlotFrom c m x b n h) : FromRow c m x h := by
+  obtain ⟨f, fs, t, evs, ctl, frames, mode, ran, found | ⟨_, mem⟩⟩ := made
+  · exact ⟨f, fs, t, evs, ctl, frames, mode, ran, .inl ⟨_, found⟩⟩
+  · exact ⟨f, fs, t, evs, ctl, frames, mode, ran, .inr (binds_passes mem)⟩
+
+def RowFeeds [Code C P] (c : C) (m : Machine P) (t : Store) (x : Strand P) : Prop :=
+  ∀ r h, t.root? r = some h → h.places ≠ [] → m.store.root? r = some h ∨
+    ∃ a ks A b n, keys x = (a, ks) :: A ∧ x.pending = [] ∧ r = .binding b n ∧
+      (b = a ∨ ¬ Allocated m b ∨ ∀ p ∈ h.places, LocalTo [m.store] b [] p) ∧
+      Named m x a h ∧ SlotFrom c m x b n h
+
+theorem RowFeeds.feeds [Code C P] {c : C} {m : Machine P} {t : Store} {x : Strand P}
+    (rows : RowFeeds c m t x) : Feeds m t x := by
+  intro r h found ne
+  rcases rows r h found ne with old | ⟨a, ks, A, b, n, top, clear, root, home, named, _⟩
+  · exact .inl old
+  · exact .inr ⟨a, ks, A, b, n, top, clear, root, home, named⟩
+
 /-- The outcome the host produced for a strand's call names no place. -/
 def HostValue (x : Strand P) : Prop :=
   ∀ k d w nx v, x.mode = .host k d w nx (some v) → v.targets = none
@@ -667,7 +719,7 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
           a ∈ B.map (fun z => ((z.id, 0) : ActId)) ∨ a ∈ m.store.acts) ∧
         ∀ q h, (startMembers m s o site cells r i entries).1.store.root? q = some h → h.places ≠ [] →
           m.store.root? q = some h ∨
-            ∃ z ∈ B, ∃ n, q = .binding (z.id, 0) n ∧ ∃ e ∈ entries, ∃ d ∈ e.2, d.2 = h
+            ∃ z ∈ B, ∃ n, q = .binding (z.id, 0) n ∧ ∃ e ∈ entries, (n, h) ∈ e.2
   | [], m, i => ⟨[], by simp [startMembers], rfl, by simp, by simp [startMembers],
       fun _ _ h _ => .inl h⟩
   | (entry, args) :: rest, m, i => by
@@ -718,14 +770,14 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         · exact .inr (.inr h)
     · intro q h found ne
       rw [startMembers_cons] at found
-      rcases roots q h found ne with old | ⟨y, hy, n, e, x, hx, d, hd, eq⟩
+      rcases roots q h found ne with old | ⟨y, hy, n, e, x, hx, hd⟩
       · rw [sto] at old
-        rcases bind_root old with was | ⟨n, e, d, hd, eq⟩
+        rcases bind_root old with was | ⟨n, e, hd⟩
         · exact .inl was
         · rcases List.mem_append.mp hd with given | first
-          · exact .inr ⟨z, List.mem_cons_self, n, e, _, List.mem_cons_self, d, given, eq⟩
-          · exact absurd (eq ▸ plain d first) ne
-      · exact .inr ⟨y, List.mem_cons_of_mem _ hy, n, e, x, List.mem_cons_of_mem _ hx, d, hd, eq⟩
+          · exact .inr ⟨z, List.mem_cons_self, n, e, _, List.mem_cons_self, given⟩
+          · exact absurd (plain (n, h) first) ne
+      · exact .inr ⟨y, List.mem_cons_of_mem _ hy, n, e, x, List.mem_cons_of_mem _ hx, hd⟩
 
 theorem inOrder_frames (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat), Reserved m o →
@@ -736,7 +788,7 @@ theorem inOrder_frames (o : StrandId) (site : Nat) :
         a ∈ (inOrderMembers m o site i entries).2.map (·.act) ∨ a ∈ m.store.acts) ∧
       ∀ q h, (inOrderMembers m o site i entries).1.store.root? q = some h →
         m.store.root? q = some h ∨ ∃ g ∈ (inOrderMembers m o site i entries).2, ∃ n,
-          q = .binding g.act n ∧ ∃ e ∈ entries, ∃ d ∈ e.2, d.2 = h
+          q = .binding g.act n ∧ ∃ e ∈ entries, (n, h) ∈ e.2
   | [], m, i, _ => ⟨by simp [inOrderMembers], by simp [inOrderMembers], by simp [inOrderMembers],
       fun _ _ h => .inl h⟩
   | (entry, args) :: rest, m, i, res => by
@@ -771,12 +823,12 @@ theorem inOrder_frames (o : StrandId) (site : Nat) :
         · exact .inl h
         · exact .inr (.inr h)
     · intro q h found
-      rcases roots q h found with old | ⟨g, hg, n, e, x, hx, d, hd, eq⟩
+      rcases roots q h found with old | ⟨g, hg, n, e, x, hx, hd⟩
       · have old' : (bindArgs m.store (o ++ [(m.counts o).started], 0) args).root? q = some h := old
-        rcases bind_root old' with was | ⟨n, e, d, hd, eq⟩
+        rcases bind_root old' with was | ⟨n, e, hd⟩
         · exact .inl was
-        · exact .inr ⟨_, List.mem_cons_self, n, e, _, List.mem_cons_self, d, hd, eq⟩
-      · exact .inr ⟨g, List.mem_cons_of_mem _ hg, n, e, x, List.mem_cons_of_mem _ hx, d, hd, eq⟩
+        · exact .inr ⟨_, List.mem_cons_self, n, e, _, List.mem_cons_self, hd⟩
+      · exact .inr ⟨g, List.mem_cons_of_mem _ hg, n, e, x, List.mem_cons_of_mem _ hx, hd⟩
 
 /-! ## A step's shape -/
 
@@ -845,11 +897,11 @@ def Runs (env : Env) (m m1 n : Machine P) (x : Strand P) (ctl : Control P) (o : 
   ∃ X new gone B, Moved m n.strands n.store x X new gone B ∧ HostValue X ∧
     (ctl.receivesValue env m1 o = true → ∀ r h, n.store.root? r = some h → h.places ≠ [] →
       m1.store.root? r = some h ∨
-        (∃ v ∈ ctl.passes, v = h) ∧ ∃ b n', r = .binding b n' ∧ ¬ Allocated m b)
+        ∃ b n', r = .binding b n' ∧ ¬ Allocated m b ∧ (n', h) ∈ binds ctl)
 
 section
 variable {env : Env} {m m1 n : Machine P} {x : Strand P} {f : Frame P} {fs : List (Frame P)}
-  {accs : List Access} {eff e : List Effect} {ctl : Control P}
+  {accs : List Access} {eff e : List Effect} {ctl : Control P} {wins : List (ActId × List WindowExtent)}
 
 /-- What a control's step starts from. -/
 structure Ready (m m1 : Machine P) (x : Strand P) (f : Frame P) (fs : List (Frame P)) : Prop where
@@ -933,7 +985,7 @@ theorem idle (w : Ready m m1 x f fs) (hs : n.strands = m1.strands) (still : Stil
     fun _ r h found ne => (still.refs r h found ne).imp_right False.elim⟩
 
 theorem ret (w : Ready m m1 x f fs) {results : List Owned}
-    (h : applyControl env m1 { x with steps := x.steps + 1 } f fs (.ret results) accs eff = .next n e) :
+    (h : applyControl env m1 { x with steps := x.steps + 1, windows := wins } f fs (.ret results) accs eff = .next n e) :
     Runs env m m1 n x (.ret results) f.origin := by
   have values : ∀ ds : List Place, ∀ v : Held,
       (∃ p, (p, v) ∈ ds.zip (results.map Held.owned)) → v.places = [] := by
@@ -967,7 +1019,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
               have q := (Quiet.ofWrite hw).value rfl
               refine ⟨_, [], [], [], Moved.set w.inv w.mem
                 (X := { x with
-                  steps := x.steps + 1
+                  steps := x.steps + 1, windows := wins
                   frames := []
                   resultRelease := none
                   pending := [.release (discardedResultPlace f.act) walk, .drop f.act] })
@@ -985,15 +1037,15 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
           (∀ a, a ∈ (m1.lastReturn x.id f.act).store.acts ↔ a ∈ m.store.acts ∧ a ∉ g) →
           ∀ res : Option Held, (∀ v, res = some v → v.targets = none) →
           Moved m (setL m1.strands { x with
-              steps := x.steps + 1, completed := true, frames := [], result := res })
+              steps := x.steps + 1, windows := wins, completed := true, frames := [], result := res })
             (m1.lastReturn x.id f.act).store x { x with
-              steps := x.steps + 1, completed := true, frames := [], result := res } [] g [] := by
+              steps := x.steps + 1, windows := wins, completed := true, frames := [], result := res } [] g [] := by
         intro g hg acts res hres
         refine Moved.set w.inv w.mem (by rw [w.strands, List.append_nil]) (by simp)
           (.pop w.mode w.pending ks rfl hg w.pending w.mode) w.live rfl rfl
           (fun _ => by simp [owned, keys, w.pending, drops]) (fun _ g hg => by cases hg)
           (fun v h => .inr ⟨hres v h, rfl⟩) (by intro a; rw [acts]; simp)
-      have res : ∀ v, (if (!(({ x with steps := x.steps + 1 } : Strand P).resultTo.toList).isEmpty) = true
+      have res : ∀ v, (if (!(({ x with steps := x.steps + 1, windows := wins } : Strand P).resultTo.toList).isEmpty) = true
           then results.head?.map Held.owned else none) = some v → v.targets = none := by
         intro v hv
         split at hv
@@ -1040,7 +1092,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
           · exact absurd (values _ v ⟨p, hp⟩) ne
           · cases hp
       refine ⟨_, [], [f.act], [], Moved.set w.inv w.mem
-        (X := { x with steps := x.steps + 1, frames := g :: rest })
+        (X := { x with steps := x.steps + 1, windows := wins, frames := g :: rest })
         (by
           rw [Strands.setStrand_strands, writePairs_strands hw, Machine.dropActivation_strands,
             Machine.emit_strands, w.strands, List.append_nil])
@@ -1058,7 +1110,7 @@ theorem ret (w : Ready m m1 x f fs) {results : List Owned}
 
 theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × Held))} {cells : List Cell}
     {next : P}
-    (h : applyControl env m1 { x with steps := x.steps + 1 } f fs (.overlap members cells next) accs eff =
+    (h : applyControl env m1 { x with steps := x.steps + 1, windows := wins } f fs (.overlap members cells next) accs eff =
       .next n e) : Runs env m m1 n x (.overlap members cells next) f.origin := by
   let site := (m1.counts f.origin).sites
   let m1' := m1.setCounts f.origin { m1.counts f.origin with sites := site + 1 }
@@ -1072,15 +1124,14 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
     · rfl
   have back : ∀ z, Reserved m z → Reserved m1' z :=
     fun z r => FrameStep.reservedGrow r fun y => Nat.le_of_eq (started y).symm
-  have passed : ∀ {h : Held}, (∃ e ∈ members, ∃ d ∈ e.2, d.2 = h) →
-      ∃ v ∈ (Control.overlap members cells next).passes, v = h := by
-    rintro h ⟨e, he, d, hd, eq⟩
-    exact ⟨h, List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨d, hd, eq⟩⟩, rfl⟩
+  have passed : ∀ {n : String} {h : Held}, (∃ e ∈ members, (n, h) ∈ e.2) →
+      (n, h) ∈ binds (Control.overlap members cells next) :=
+    fun ⟨e, he, hd⟩ => List.mem_flatMap.mpr ⟨e, he, hd⟩
   simp only [applyControl] at h
   split at h
   · cases h
     obtain ⟨B, hs, hi, born, acts, roots⟩ := startMembers_strands x.id f.origin site cells
-      ({ x with steps := x.steps + 1 } : Strand P).reach members m1' 0
+      ({ x with steps := x.steps + 1, windows := wins } : Strand P).reach members m1' 0
     have born' : ∀ z ∈ B, Born m x.redirect z := by
       intro z hz
       have b := born z hz
@@ -1088,9 +1139,9 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
       exact { b with fresh := fun r => b.fresh (back _ r) }
     refine ⟨_, [], [], B, Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         mode := .joining (startMembers m1' x.id f.origin site cells
-          ({ x with steps := x.steps + 1 } : Strand P).reach 0 members).2 cells next })
+          ({ x with steps := x.steps + 1, windows := wins } : Strand P).reach 0 members).2 cells next })
       (by
         rw [Strands.setStrand_strands]
         show setL (startMembers m1' _ _ _ _ _ _ _).1.strands _ = _
@@ -1121,7 +1172,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
       simp
     · rcases roots r v found ne with old | ⟨z, hz, n', er, given⟩
       · exact .inl old
-      · exact .inr ⟨passed given, _, n', er, fun al => (born' z hz).fresh al.2⟩
+      · exact .inr ⟨_, n', er, fun al => (born' z hz).fresh al.2, passed given⟩
   · cases h
     obtain ⟨each, once, acts, roots⟩ := inOrder_frames f.origin site members m1' 0 (back _ w.reserved)
     have shape : (inOrderMembers m1' f.origin site 0 members).2.map key =
@@ -1136,7 +1187,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
       rfl
     refine ⟨_, _, [], [], Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         frames := (inOrderMembers m1' f.origin site 0 members).2 ++ { f with point := next } :: fs })
       (by
         rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands]
@@ -1172,15 +1223,15 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
       rw [Machine.emit_store] at found'
       rcases roots r v found' with old | ⟨g, hg, n', er, given⟩
       · exact .inl old
-      · exact .inr ⟨passed given, _, n', er, fun al => (each g hg).2.2 (back _ al.2)⟩
+      · exact .inr ⟨_, n', er, fun al => (each g hg).2.2 (back _ al.2), passed given⟩
 
 /-- Each control does what `Runs` says. -/
 theorem control (w : Ready m m1 x f fs)
-    (h : applyControl env m1 { x with steps := x.steps + 1 } f fs ctl accs eff = .next n e) :
+    (h : applyControl env m1 { x with steps := x.steps + 1, windows := wins } f fs ctl accs eff = .next n e) :
     Runs env m m1 n x ctl f.origin := by
   have dropsNil : drops x.pending = [] := by rw [w.pending]; rfl
   have goes : ∀ next : P, keys ({ x with
-      steps := x.steps + 1, frames := { f with point := next } :: fs } : Strand P) = keys x := by
+      steps := x.steps + 1, windows := wins, frames := { f with point := next } :: fs } : Strand P) = keys x := by
     intro next
     rw [w.keyed]
     rfl
@@ -1199,7 +1250,7 @@ theorem control (w : Ready m m1 x f fs)
     cases h
     refine ⟨_, _, [], [], Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         frames := { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests, origin := f.origin } ::
           { f with point := resume } :: fs })
       (by rw [hs, w.strands, List.append_nil]) (by simp)
@@ -1222,9 +1273,9 @@ theorem control (w : Ready m m1 x f fs)
       simp
     · have found' : (Machine.emit _ _ _).store.root? r = some v := found
       rw [Machine.emit_store] at found'
-      rcases bind_root found' with old | ⟨n', er, d, hd, eq⟩
+      rcases bind_root found' with old | ⟨n', er, hd⟩
       · exact .inl old
-      · exact .inr ⟨⟨v, List.mem_map.mpr ⟨d, hd, eq⟩, rfl⟩, _, n', er, w.call⟩
+      · exact .inr ⟨_, n', er, w.call, hd⟩
   | ret results => exact w.ret h
   | tail entry args rel =>
     have hs := Strands.tail_strands h
@@ -1238,11 +1289,11 @@ theorem control (w : Ready m m1 x f fs)
     cases h
     refine ⟨_, _, [], [], Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         frames := { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
                     origin := f.origin } :: fs
         pending := x.pending ++ (rel.map fun y =>
-          (({ x with steps := x.steps + 1 } : Strand P).reached y.1, y.2)).map
+          (({ x with steps := x.steps + 1, windows := wins } : Strand P).reached y.1, y.2)).map
             (fun y => Pending.release y.1 y.2) ++ [Pending.drop f.act] })
       (by rw [hs, w.strands, List.append_nil]) (by simp)
       (.tail w.mode w.pending (by rw [w.keyed, none']) rfl w.org.symm w.call ?_ w.mode) w.live rfl rfl
@@ -1261,9 +1312,9 @@ theorem control (w : Ready m m1 x f fs)
       simp
     · have found' : (Machine.emit _ _ _).store.root? r = some v := found
       rw [Machine.emit_store] at found'
-      rcases bind_root found' with old | ⟨n', er, d, hd, eq⟩
+      rcases bind_root found' with old | ⟨n', er, hd⟩
       · exact .inl old
-      · exact .inr ⟨⟨v, List.mem_map.mpr ⟨d, hd, eq⟩, rfl⟩, _, n', er, w.call⟩
+      · exact .inr ⟨_, n', er, w.call, hd⟩
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -1287,7 +1338,7 @@ theorem control (w : Ready m m1 x f fs)
       rfl
     refine ⟨_, [], [], [S], Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         frames := { f with point := next, children := f.children ++ [S.id] } :: fs })
       (by
         rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
@@ -1304,7 +1355,7 @@ theorem control (w : Ready m m1 x f fs)
         · exact .inl old
         · exact .inr (by simpa using new)
       · rw [show ({ x with
-          steps := x.steps + 1
+          steps := x.steps + 1, windows := wins
           frames := { f with point := next, children := f.children ++ [S.id] } :: fs } : Strand P).mode =
             x.mode from rfl, w.mode] at j
         cases j
@@ -1313,7 +1364,7 @@ theorem control (w : Ready m m1 x f fs)
       exact .inl (List.mem_append_right _ List.mem_cons_self)
     · intro z j _
       rw [show ({ x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         frames := { f with point := next, children := f.children ++ [S.id] } :: fs } : Strand P).mode =
           x.mode from rfl, w.mode] at j
       cases j
@@ -1326,16 +1377,16 @@ theorem control (w : Ready m m1 x f fs)
       exact Iff.rfl
     · have found' : (Machine.emit _ _ _).store.root? r = some v := found
       rw [Machine.emit_store] at found'
-      rcases bind_root found' with old | ⟨n', er, d, hd, eq⟩
+      rcases bind_root found' with old | ⟨n', er, hd⟩
       · exact .inl old
-      · exact .inr ⟨⟨v, List.mem_map.mpr ⟨d, hd, eq⟩, rfl⟩, _, n', er, fun al => fresh al.2⟩
+      · exact .inr ⟨_, n', er, fun al => fresh al.2, hd⟩
   | join next =>
     have hs := Strands.join_strands h
     simp only [applyControl] at h
     cases h
     refine ⟨_, [], [], [], Moved.set w.inv w.mem
       (X := { x with
-        steps := x.steps + 1
+        steps := x.steps + 1, windows := wins
         mode := .joining f.children [] next
         frames := { f with children := [] } :: fs })
       (by rw [hs, w.strands, List.append_nil]) (by simp)
@@ -1357,7 +1408,7 @@ theorem control (w : Ready m m1 x f fs)
       cases h
       refine ⟨_, [], [], [], Moved.set w.inv w.mem
         (X := { x with
-          steps := x.steps + 1
+          steps := x.steps + 1, windows := wins
           mode := .joining [i] [] next
           frames := { f with children := f.children.filter (· != i) } :: fs })
         (by rw [Strands.setStrand_strands, w.strands, List.append_nil]) (by simp)
@@ -1404,7 +1455,7 @@ theorem control (w : Ready m m1 x f fs)
     · rename_i b pend hc
       cases h
       refine w.quiet (X := { x with
-          steps := x.steps + 1
+          steps := x.steps + 1, windows := wins
           frames := { f with point := next } :: fs
           pending := pend ++ x.pending }) ?_ rfl rfl w.live w.runs rfl (goes next) ?_ (orgs next)
           (show Still m1.store b.store from Quiet.ofClose hc)
@@ -1437,7 +1488,7 @@ theorem control (w : Ready m m1 x f fs)
     · split at h
       · rename_i b hb
         cases h
-        exact w.quiet (X := { x with steps := x.steps + 1, mode := .atomic target header [] next })
+        exact w.quiet (X := { x with steps := x.steps + 1, windows := wins, mode := .atomic target header [] next })
           (by rw [Strands.setStrand_strands, OwnStep.begins_strands hb]) rfl rfl w.live ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil
           (fun org => org) (show Still m1.store b.store from Quiet.ofBegins hb)
       · cases h
@@ -1447,7 +1498,7 @@ theorem control (w : Ready m m1 x f fs)
     · rename_i b pend hc
       cases h
       refine w.quiet (X := { x with
-          steps := x.steps + 1
+          steps := x.steps + 1, windows := wins
           holding := []
           readOnly := false
           frames := { f with point := next } :: fs
@@ -1465,7 +1516,7 @@ theorem control (w : Ready m m1 x f fs)
       · cases h
       · cases h
         refine w.quiet (X := { x with
-            steps := x.steps + 1
+            steps := x.steps + 1, windows := wins
             frames := { f with point := next } :: fs
             mode := .host (m1.counts f.origin).hostCalls dest writes next none })
           (by rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live
@@ -1485,7 +1536,7 @@ theorem control (w : Ready m m1 x f fs)
           have q := Quiet.ofPairs hp
           rw [Machine.emit_store] at q
           have q2 := Quiet.ofWrite hw
-          refine w.settle (X := { x with steps := x.steps + 1, frames := { f with point := next } :: fs })
+          refine w.settle (X := { x with steps := x.steps + 1, windows := wins, frames := { f with point := next } :: fs })
             (by
               rw [Strands.setStrand_strands, lifecycleWrite_strands hw, writePairs_strands hp,
                 Machine.emit_strands, Strands.setCounts_strands]) rfl rfl w.live w.runs rfl (goes next) dropsNil
@@ -1530,7 +1581,7 @@ variable [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {x : St
 /-- What a step of a strand whose record is `x` does. -/
 def Steps (c : C) (env : Env) (m n : Machine P) (x : Strand P) : Prop :=
   ∃ X new gone B, Moved m n.strands n.store x X new gone B ∧
-    (Sources c env m x → Feeds m n.store x ∧ HostValue X)
+    (Sources c env m x → RowFeeds c m n.store x ∧ HostValue X)
 
 /-- A step that keeps the frames and the owed drops. -/
 theorem Steps.keep (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (live : x.completed = false)
@@ -1809,39 +1860,38 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
     | host k dest writes next produced => exact resume_steps inv mem hend look live room hp hm raw
     | atomic o header seen next => exact atomic_steps inv mem hend look live room hp hm raw
     | run =>
-      rw [stepStrand_row hend look live room hp hm] at raw
-      unfold rowStep at raw
-      split at raw
-      · cases raw
-      · rename_i f fs frames
-        have frames' : x.frames = f :: fs := frames
-        split at raw
-        · cases raw
-        · rename_i t evs ctl run
-          have rowActs := (FrameStep.execRow_frame _ _ _ _ _ _ run inv.bound).2.1
-          have ready : Ready m (ReplaySteps.rowMachine m x.id t evs) x f fs :=
-            { inv, nd, mem, live, pending := hp, mode := hm, frames := frames'
-              org := org x mem f (by rw [frames']; exact List.mem_cons_self)
-              strands := ReplaySteps.rowMachine_strands _ _ _ _
-              counts := ReplaySteps.rowMachine_counts _ _ _ _
-              acts := by rw [ReplaySteps.rowMachine_store]; exact rowActs }
-          obtain ⟨X, new, gone, B, moved, host, refs⟩ := ready.control raw
-          refine ⟨X, new, gone, B, moved, fun src => ⟨fun r h found ne => ?_, host⟩⟩
-          obtain ⟨value, valid, _, _, localAt⟩ := src.row f fs t evs ctl frames' hm hp run
-          rw [Ready.redirected] at localAt
-          have value' : ctl.receivesValue env (ReplaySteps.rowMachine m x.id t evs) f.origin = true := by
-            cases ctl <;> simp only [Control.receivesValue, ReplaySteps.rowMachine_counts] at value ⊢ <;>
-              exact value
-          rcases refs value' r h found ne with old | ⟨⟨v, hv, same⟩, b, n'', er, new'⟩
-          · rw [ReplaySteps.rowMachine_store] at old
-            rcases (row_refs valid run).2 r h old ne with was | ⟨b'', n'', er, home, places⟩
-            · exact .inl was
-            · refine .inr ⟨f.act, f.children, fs.map key, b'', n'', ready.keyed, hp, er, home.imp id .inr, .inl ?_⟩
-              exact fun p hq => localAt p (by simp [places p hq])
-          · subst same
-            refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr (.inl new'), ?_⟩
-            exact named_of_sources fun q hq =>
-              localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))
+      cases frames : x.frames with
+      | nil =>
+        rw [stepStrand_row hend look live room hp hm] at raw
+        simp [rowStep, frames] at raw
+      | cons f fs =>
+        obtain ⟨t, evs, ctl, run, control⟩ := ReplaySteps.rowRaw raw look hp hm frames
+        have rowActs := (FrameStep.execRow_frame _ _ _ _ _ _ run inv.bound).2.1
+        have ready : Ready m (m.afterStampedRow x.id t evs (rowStamp c m t x f fs ctl)) x f fs :=
+          { inv, nd, mem, live, pending := hp, mode := hm, frames
+            org := org x mem f (by rw [frames]; exact List.mem_cons_self)
+            strands := ReplaySteps.stamped_strands _ _ _ _ _
+            counts := ReplaySteps.stamped_counts _ _ _ _ _
+            acts := by rw [ReplaySteps.stamped_store]; exact rowActs }
+        obtain ⟨X, new, gone, B, moved, host, refs⟩ := ready.control control
+        refine ⟨X, new, gone, B, moved, fun src => ⟨fun r h found ne => ?_, host⟩⟩
+        obtain ⟨value, valid, _, _, localAt⟩ := src.row f fs t evs ctl frames hm hp run
+        rw [Ready.redirected] at localAt
+        have value' : ctl.receivesValue env
+            (m.afterStampedRow x.id t evs (rowStamp c m t x f fs ctl)) f.origin = true := by
+          cases ctl <;> simp only [Control.receivesValue, ReplaySteps.stamped_counts] at value ⊢ <;>
+            exact value
+        rcases refs value' r h found ne with old | ⟨b, n'', er, new', hv⟩
+        · rw [ReplaySteps.stamped_store] at old
+          rcases (row_refs valid run).2 r h old ne with was | ⟨b'', n'', er, home, places⟩
+          · exact .inl was
+          · refine .inr ⟨f.act, f.children, fs.map key, b'', n'', ready.keyed, hp, er, home.imp id .inr, .inl ?_,
+              f, fs, t, evs, ctl, frames, hm, run, .inl (er ▸ old)⟩
+            exact fun p hq => localAt p (by simp [places p hq])
+        · refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr (.inl new'), ?_,
+            f, fs, t, evs, ctl, frames, hm, run, .inr ⟨new', hv⟩⟩
+          exact named_of_sources fun q hq =>
+            localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨h, binds_passes hv, hq⟩))
 
 end
 
@@ -2237,12 +2287,12 @@ def Given (c : C) (env : Env) (m : Machine P) (x : Strand P) : StepSource → Pr
 
 /-- A step of any source: the host's termination changes no strand and no
 store, and any other concerns one strand. -/
-theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
+theorem takenWithRows (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
     (org : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act.1 = g.origin) {src : StepSource}
     (step : stepAt c env m src = some n) :
     (n.strands = m.strands ∧ n.store = m.store) ∨
       ∃ x X new gone B, m.strand? src.concerns = some x ∧ Moved m n.strands n.store x X new gone B ∧
-        (Given c env m x src → Feeds m n.store x ∧ HostValue X) := by
+        (Given c env m x src → RowFeeds c m n.store x ∧ HostValue X) := by
   cases src with
   | strand s =>
     simp only [stepAt] at step
@@ -2309,6 +2359,16 @@ theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
         simp only [Inputs.hostValues, Bool.and_eq_true] at hv
         cases h
         simpa using hv.1
+
+theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
+    (org : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act.1 = g.origin) {src : StepSource}
+    (step : stepAt c env m src = some n) :
+    (n.strands = m.strands ∧ n.store = m.store) ∨
+      ∃ x X new gone B, m.strand? src.concerns = some x ∧ Moved m n.strands n.store x X new gone B ∧
+        (Given c env m x src → Feeds m n.store x ∧ HostValue X) := by
+  rcases takenWithRows inv nd org step with same | ⟨x, X, new, gone, B, look, moved, more⟩
+  · exact .inl same
+  · exact .inr ⟨x, X, new, gone, B, look, moved, fun h => ⟨(more h).1.feeds, (more h).2⟩⟩
 
 /-- Every machine an execution reaches has the structure. -/
 theorem struct_reaches (reach : Reaches c env (Machine.start c) m) : Struct m := by

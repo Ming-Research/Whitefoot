@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.ExitPending
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # One induction over a run for a fact of a frame and its callers
@@ -30,8 +31,9 @@ Root tracking (`ExitFrames.lean`), the origins of state selections
 the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`OpenBelow.lean`), the callers of a function that waits
 (`WaitingAbove.lean`), the authority to write a state
-(`WritableStates.lean`) and the reference variables that hold a run
-(`ReferenceTracking.lean`) are instances of this induction.
+(`WritableStates.lean`), the reference variables that hold a run
+(`ReferenceTracking.lean`) and the records of the bound reference variables
+(`BoundRecords.lean`) are instances of this induction.
 -/
 
 @[expose] public section
@@ -449,7 +451,7 @@ private theorem life_silent {o : ObjId} {recv : Option Place} {sid : StrandId} {
        refine emit_then ?_ _ _ (by simp)
        exact Silent.refl _)
 
-private theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
+theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
     Silent m.trace ((m.emit sid (activationEnd m act)).dropActivation act).trace := by
   unfold Machine.dropActivation
   rw [drops_trace]
@@ -626,6 +628,18 @@ def Lands (At Wait : Store → History → List ObjId → Frame P → List (Fram
   | .atomicEnd n => At u t [] { f with point := n } callers
   | .ret _ | .tail .. | .endExecution .. => True
   | _ => False
+
+/-- A library row waits nowhere, so it leaves a frame's fact where it holds at
+each point the row goes on at. -/
+theorem Lands.library {At Wait : Store → History → List ObjId → Frame P → List (Frame P) → Prop}
+    {u : Store} {t : History} {h : List ObjId} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
+    (kind : ctl.suppliedRow = true)
+    (next : ∀ n ∈ ctl.continuations, At u t h { f with point := n } callers) :
+    Lands At Wait u t h f callers ctl := by
+  cases ctl <;> first
+    | exact (Bool.false_ne_true kind).elim
+    | exact next _ (by simp [Control.continuations])
+    | exact True.intro
 
 variable [Code C P] [DecidableEq Ty]
 
@@ -1290,17 +1304,7 @@ private theorem pending {p : Pending}
 theorem row_binds {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
     (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     ∀ r ts b, RowEvent.refBind r ts b ∈ es → ∃ name, r = .binding f.act name := by
-  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-  unfold Realized.result at res
-  rw [res] at hz
-  obtain ⟨_, _, _, _, _, leaves⟩ := stepRealizes_ok hz
-  have recs := (stepLeaves_parts leaves).refBindsMatch
-  simp only [refBindsMatch, Bool.and_eq_true] at recs
-  intro r ts b mem
-  rcases matchRefRecords_origin recs.2 mem with ⟨_, _, eq, _⟩ | extra
-  · exact ⟨_, eq⟩
-  obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root extra
-  exact ⟨_, eq⟩
+  exact (StackOrder.row_installs reach.1 run res).2
 
 /-- The row's events make no binding of another activation. -/
 theorem row_quiet {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
@@ -1554,16 +1558,14 @@ theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m
           have run : R.Running m st.id st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
-          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-          rw [res] at hz
-          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-          simp only [stepActs, Bool.and_eq_true] at acts
+          replace step := reach.plain run hfr step
+          have admitted := admitted_control reach.1 run res
           have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
             (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
           refine .inr ⟨st, f, store, es, ctl, run, res, fun o hd p eq i held => ?_, ?_⟩
           · rw [eq] at step
             exact StackOrder.noted_recorded (StackOrder.begun_recorded step held)
-          · rcases control_records (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step
+          · rcases control_records (m := m.afterRow st.id store es) admitted vals step
               with silent | ⟨_, args, passes, _, _, _, records⟩
             · exact .inl ((silent r).symm.trans last)
             · refine (records r i ts b last).imp id fun passed => ⟨args, ?_, passed⟩
@@ -1621,13 +1623,11 @@ theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
-          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-          rw [res] at hz
-          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-          simp only [stepActs, Bool.and_eq_true] at acts
+          replace step := reach.plain run hfr step
+          have admitted := admitted_control reach.1 run res
           have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
             (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
-          rcases control_quiet (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step a
+          rcases control_quiet (m := m.afterRow st.id store es) admitted vals step a
             with quiet | ⟨begun, args, begins, passed⟩
           · by_cases same : a = f.act
             · exact .inr (.inr ⟨st, f, store, es, ctl, run, res, same, quiet⟩)
@@ -1843,14 +1843,12 @@ theorem control_after {es : List RowEvent} {ctl : Control P} {m' : Machine P} (r
     rw [show ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach from rfl] at hs
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl := res
     simp only [frames, ran] at hs
-    obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-    rw [ran] at hz
-    obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-    simp only [stepActs, Bool.and_eq_true] at acts
+    replace hs := reach.plain run frames hs
+    have admitted := admitted_control reach.1 run ran
     have vals := HostCalls.supplied_counts (m' := m.afterRow st.id u es)
       (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc ran)
     rw [← sid]
-    rcases control_quiet (m := m.afterRow st.id u es) (controlMatches_realizable acts.2) vals hs a with
+    rcases control_quiet (m := m.afterRow st.id u es) admitted vals hs a with
       quiet | ⟨_, _, begins, _⟩
     · exact quiet
     · exact (begins.fresh ⟨by rw [Machine.afterRow_counts]; exact old.1, FrameStep.reservedGrow old.2 fun z =>
@@ -1994,6 +1992,7 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           exact row k reach run hfr hc res step after live
     · have steps := StackOrder.joining_filled hend hs hc hex hp mode
         (StackOrder.result_plain reach) step

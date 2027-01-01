@@ -202,7 +202,7 @@ the live reference need not still have a holder at this cut. -/
 theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -238,7 +238,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (returning_validity h covered formed free so.execution)
   have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, at_.traced, .inl rfl⟩
-  have points := WithNumbers.standing_points h covered free so know waits plain types returns stands
+  have points := WithNumbers.standing_points h free so know waits plain types returns stands
   obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have wf := know.states _ _ at_.state
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
@@ -352,10 +352,10 @@ prefix, before any callee step or result write. -/
 theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}

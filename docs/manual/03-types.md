@@ -191,22 +191,22 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   let n = r.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：直接写 `len`。
 
 ```whitefoot reject TYPE-2
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   set r.len = 2_u64;
   let n = r.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -252,7 +252,7 @@ fn call() -> result: u8 pure {
 
 ## `T: copy` 的实参要能复制
 
-界写的是实参得有的本事：`copy` 要能复制。没写容量的 `Array<u8>` 不能复制，`Array<u8, 4>` 能。函数体只按界检查一次，所以体里可以把值裸用两次；实参没有这个本事，调用处被拒。
+`copy` 允许反复按值用。`Array<u8, 4>` 能复制，`Array<u8>` 即使经引用传入也不满足这个界，见[存储](04-storage.md)。
 
 能过：
 
@@ -360,7 +360,7 @@ fn check(a: Pair) -> result: Bool pure {
 
 ## 泛型递归：每个实参要么原位转发，要么是不含参数的封闭项
 
-递归调用里，位置 i 的实参要么就是调用者自己的第 i 个参数，原样转发，要么是不含调用者任何参数的类型。换位置、拿参数拼新类型，实例就可能无穷多，被拒。声明引入接口时，接口函数签名里写的类型也算这个声明写的，同样受这条限制。不递归也有上限：到达一个声明的不同实参组，不能超过一路上写下的、实参里带着调用者参数的不同泛型调用数的 16 倍。
+递归只能原位转发或传不含调用者参数的类型，接口签名也算。不递归也有限制：到达同一声明的实参组数至多是沿途含调用者参数的不同泛型调用数的 16 倍。
 
 能过：`i32` 是封闭项。
 
@@ -600,9 +600,205 @@ fn forward<const m: u8>() -> r: u64 pure {
 }
 ```
 
+## `opaque` 要写在 `nodrop` 前面
+
+两种修饰都需要时按这一顺序写。
+
+能过：
+
+```whitefoot
+opaque nodrop struct Ticket {
+  serial: u64;
+}
+```
+
+被拒：把两个修饰词调换了。
+
+```whitefoot reject GRAM-2
+nodrop opaque struct Ticket {
+  serial: u64;
+}
+```
+
+## 返回类型要和交出的值相同
+
+交出 `Box` 的内容时，要写出内容字段。
+
+能过：
+
+```whitefoot
+fn read(holder: Box<i32>) -> result: i32 pure {
+  return holder.inner;
+}
+```
+
+被拒：函数声明返回整数，实际交出的是整个 `Box`。
+
+```whitefoot reject FN-1
+fn read(holder: Box<i32>) -> result: i32 pure {
+  return move holder;
+}
+```
+
+## 一个接口成员的名字要指向唯一的函数
+
+同一作用域中，接口名和成员名应能一起指出唯一的成员。
+
+能过：
+
+```whitefoot
+interface Reader<T: copy> {
+  fn read(value: T) -> result: u64 pure;
+}
+
+fn select<interface Reader<A>>(first: A) -> result: u64 pure {
+  return Reader::read(value: first);
+}
+```
+
+被拒：又声明了一份同名接口参数，成员名因此有两个候选。
+
+```whitefoot reject FN-5
+interface Reader<T: copy> {
+  fn read(value: T) -> result: u64 pure;
+}
+
+fn select<interface Reader<A>, interface Reader<B>>(first: A, second: B) -> result: u64 pure {
+  return Reader::read(value: first);
+}
+```
+
+## 递归字段要隔一层盒子或共享句柄
+
+长度为零的数组也算直接包含。
+
+能过：
+
+```whitefoot
+struct Node {
+  next: Box<Node>;
+}
+```
+
+被拒：字段直接包含自身。
+
+```whitefoot reject TYPE-2
+struct Node {
+  next: Node;
+}
+```
+
+被拒：元素又是自身。
+
+```whitefoot reject TYPE-2
+struct Node {
+  next: Array<Node, 0>;
+}
+```
+
+## 枚举常量的所有变体都要能放进常量
+
+即使只构造一个变体，也检查其他变体的载荷。
+
+能过：
+
+```whitefoot
+enum Item {
+  Code(n: u8);
+  Data(x: u8);
+}
+
+const item: Item = Item::Code(n: 3_u8);
+
+fn get() -> r: u8 pure {
+  match item {
+    Code(n: v) => {
+      return v;
+    }
+    Data(x: d) => {
+      return 0_u8;
+    }
+  }
+}
+```
+
+被拒：另一个变体带窗口。
+
+```whitefoot reject CONST-2
+enum Item {
+  Code(n: u8);
+  Data(x: Slots<u8, 2>);
+}
+
+const item: Item = Item::Code(n: 3_u8);
+
+fn get() -> r: u8 pure {
+  match item {
+    Code(n: v) => {
+      return v;
+    }
+    Data(x: d) => {
+      return 0_u8;
+    }
+  }
+}
+```
+
+## 长数组整体相等，不逐个给出元素相等
+
+每个整数和变体标签各算一部分，所有变体的载荷都计入。数组超过 512 部分或实例不能确定部分数时，按整体算一部分。例如 `Array<Option<u8>, 257>` 有 257 个标签和 257 个整数，按整体比较。一次相等比较超过 4096 部分就超出推导上限。
+
+能过：
+
+```whitefoot
+fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
+  requires a^ == b^;
+} {
+  invariant same: a^ == b^;
+  return unit;
+}
+```
+
+被拒：从整体相等推出首元素相等。
+
+```whitefoot reject REL-6
+fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
+  requires a^ == b^;
+} {
+  invariant same: a^[0_u64] == b^[0_u64];
+  return unit;
+}
+```
+
+## 构造常量也检查整个区间
+
+有一个元素不满足就不行。
+
+能过：
+
+```whitefoot
+struct Row {
+  cells: Array<u8, 2>;
+  invariant(v): forall low(k in 0_u64..2_u64): v^.cells[k] < 4_u8;
+}
+
+const a: Row = Row(cells:[1_u8, 3_u8]);
+```
+
+被拒：第二个元素超界。
+
+```whitefoot reject REL-6
+struct Row {
+  cells: Array<u8, 2>;
+  invariant(v): forall low(k in 0_u64..2_u64): v^.cells[k] < 4_u8;
+}
+
+const a: Row = Row(cells:[1_u8, 4_u8]);
+```
+
 ## 接受了也要看
 
-- 静默（代码和构建变大）：泛型按实参逐组展开，每组不同的实参生成一份代码，调用仍是直接调用。实参组合多时，代码和构建时间成倍增长；查组合数和产物大小。
+- 泛型按实参组合展开，组合多时检查构建时间和产物大小。
 - 静默（逻辑错）：`binding` 不证明任何规律。哈希是否和相等一致、顺序是否传递，编译器都不管，要自己测。
 - 静默（占栈）：能复制的大常量表，裸用一次就复制一份进栈帧；用 `&table` 或区间借用，用 `whitefootc --stack-ledger` 看。
 - 静默（逻辑错）：选 `const` 不免去下标的证明，查表仍要证明下标小于长度。

@@ -39,25 +39,54 @@ theorem completed_stays {s : StrandId} {inside : Machine P → Prop} {a d : Mach
     rw [over] at active
     cases active
 
-/-- Each access of a row is an event of the machine the row leaves. -/
-theorem rowSeen {u d : Machine P} {s : StrandId} {store : Store} {evs : List RowEvent}
-    (record : u.record = true)
-    (later : (ReplaySteps.rowMachine u s store evs).trace.toList <+: d.trace.toList) :
-    ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ d.trace[i]? = some e ∧ e.kind = .access x := by
+/-- Each physical access appears with its deferred holders at the row cut. -/
+theorem stampedSeen {u d : Machine P} {s : StrandId} {store : Store} {evs : List RowEvent}
+    (stamp : WindowStamp) (record : u.record = true)
+    (later : (u.afterStampedRow s store evs stamp).trace.toList <+: d.trace.toList) :
+    ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ d.trace[i]? = some e ∧ e.kind = .access (stamp.access x) := by
   intro x mem
-  have tr : (ReplaySteps.rowMachine u s store evs).trace.toList = u.trace.toList ++
-      (evs.map RowEvent.toEvKind).map fun k =>
+  have tr : (u.afterStampedRow s store evs stamp).trace.toList = u.trace.toList ++
+      (stamp.kinds evs).map fun k =>
         ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event) := by
-    unfold ReplaySteps.rowMachine
+    rw [Machine.afterStampedRow_eq]
     rw [PlaceFrame.trace_note]
-    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) record
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp ((log_row evs x).mp mem)
-  have found : (ReplaySteps.rowMachine u s store evs).trace[u.trace.size + j]? =
-      some ({ strand := s, kind := .access x, origin := ({ u with store } : Machine P).originOf s } : Event) := by
+    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (stamp.kinds evs) record
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp ((stamp.mem (evs := evs) (a := stamp.access x)).mpr ⟨x, mem, rfl⟩)
+  have found : (u.afterStampedRow s store evs stamp).trace[u.trace.size + j]? =
+      some ({ strand := s, kind := .access (stamp.access x), origin := ({ u with store } : Machine P).originOf s } : Event) := by
     rw [← Array.getElem?_toList, tr, ← Array.length_toList, List.getElem?_append_right (Nat.le_add_right _ _),
       Nat.add_sub_cancel_left, List.getElem?_map, hj]
     rfl
   exact ⟨_, _, Nat.le_add_right _ _, trace_prefix later found, rfl⟩
+
+/-- Follow the events emitted by a successful row through control and commit. -/
+theorem rowSeen {u u' : Machine P} {z : StrandId} {t : Strand P} {f : Frame P}
+    {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (inv : FrameStep.Inv u) (step : stepBy c env u z = some u')
+    (look : u.strand? z = some t) (active : t.completed = false) (hp : t.pending = [])
+    (modeT : t.mode = .run) (hfr : t.frames = f :: fs)
+    (rowT : execRow t.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl) :
+    ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ u'.trace[i]? = some e ∧
+      e.kind = .access ((rowStamp c u store t f fs ctl).access x) := by
+  obtain ⟨m₂, e, ctlT, eqU⟩ := ReplaySteps.rowNextOf step look hp modeT hfr rowT
+  let stampU := rowStamp c u store t f fs ctl
+  have relU : FrameStep.Rel z u (u.afterStampedRow t.id store evs stampU) := by
+    rw [Machine.afterStampedRow_eq]
+    exact FrameStep.Rel.row (stamp := stampU) (FrameStep.Rel.refl inv) rowT
+  have tid : t.id = z := ReplaySteps.foundId look
+  have toEnd : (u.afterStampedRow t.id store evs stampU).trace.toList <+: u'.trace.toList := by
+    have lookM : (u.afterStampedRow t.id store evs stampU).strand? z = some t :=
+      (ReplayControl.strand?_congr (ReplaySteps.stamped_strands u t.id store evs stampU) z).trans look
+    have originM : (u.afterStampedRow t.id store evs stampU).originOf z = f.origin := by
+      rw [ChildWrites.found_origin lookM]
+      unfold Strand.origin
+      rw [hfr]
+    have R := (FrameStep.frameWalk c env z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
+      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active rfl rfl
+      (fun _ => rfl) hp modeT rfl
+    rw [eqU]
+    exact R.trace
+  exact stampedSeen stampU inv.record toEnd
 
 end ReplayAccess
 
@@ -135,10 +164,14 @@ theorem memberReplayAccess : MemberReplayAccess := by
   have map : ∀ p : Place, p.outsideCopies = true → b.onStack z (t.reached p) = s.reached p :=
     fun p plain => ReplayPlaces.onStack_reached b z plain run.redirect redirectS
       (ReplayPlaces.layerCells b z) apart
-  have relU : FrameStep.Rel z u (ReplaySteps.rowMachine u t.id store evs) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl invU) rowT
-  have relW : FrameStep.Rel b.starter.id w (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl Fw.frame) rowS
+  let stampU := rowStamp c u store t f fs ctl
+  let stampW := rowStamp c w store₂ s f (fs ++ rest) ctl₂
+  have relU : FrameStep.Rel z u (u.afterStampedRow t.id store evs stampU) := by
+    rw [Machine.afterStampedRow_eq]
+    exact FrameStep.Rel.row (stamp := stampU) (FrameStep.Rel.refl invU) rowT
+  have relW : FrameStep.Rel b.starter.id w (w.afterStampedRow s.id store₂ evs₂ stampW) := by
+    rw [Machine.afterStampedRow_eq]
+    exact FrameStep.Rel.row (stamp := stampW) (FrameStep.Rel.refl Fw.frame) rowS
   have tid : t.id = z := ReplaySteps.foundId look
   have originU : u.originOf z = f.origin := by
     rw [ChildWrites.found_origin look]
@@ -148,28 +181,18 @@ theorem memberReplayAccess : MemberReplayAccess := by
     rw [ChildWrites.found_origin lookS]
     unfold Strand.origin
     rw [framesS]
-  have toEnd : (ReplaySteps.rowMachine u t.id store evs).trace.toList <+: u'.trace.toList := by
-    have lookM : (ReplaySteps.rowMachine u t.id store evs).strand? z = some t :=
-      (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u t.id store evs) z).trans look
-    have originM : (ReplaySteps.rowMachine u t.id store evs).originOf z = f.origin := by
-      rw [ChildWrites.found_origin lookM]
-      unfold Strand.origin
-      rw [hfr]
-    have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
-      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active rfl rfl
-      (fun _ => rfl) hp modeT rfl
-    rw [eqU]
-    exact R.trace
   obtain ⟨sameCtl, stores, accesses, words⟩ := rowMatched frk given path pos step invU.record rowT checked
     rowS map holding (fun x mem o root => ReplaySides.handleLive sources.2.2.1 mem root)
-    (ReplayAccess.rowSeen invU.record toEnd)
-  subst sameCtl
+    stampU (ReplayAccess.rowSeen invU step look active hp modeT hfr rowT)
+  subst ctl₂
+  let child := windowStrand { t with steps := t.steps + 1 } fs ctl stampU.localBoundary
+  let starter := windowStrand { s with steps := s.steps + 1 } (fs ++ rest) ctl stampW.localBoundary
   have named : ctl.outsideCopies = true := ReplayPlaces.checkedControl checked
   have sub : ∀ o ∈ t.writes, o ∈ current.reach.holding := by
     intro o mem
     rw [← holding]
     exact ReplayPlaces.writesHeld mem
-  have S₁ := (Stage.start pos.storage invU.record).row (s := t.id) (s₂ := s.id) stores accesses words
+  have S₁ := (Stage.start pos.storage invU.record).row (s := t.id) (s₂ := s.id) stampU stampW stores accesses words
   refine ⟨w', stepW, ?_, ?_⟩
   · intro f' fs' store' evs' ctl' _ hfr' row'
     have same : f' :: fs' = f :: fs := hfr'.symm.trans hfr
@@ -183,10 +206,10 @@ theorem memberReplayAccess : MemberReplayAccess := by
   subst eqW
   by_cases isRet : ∃ r, ctl = .ret r
   · obtain ⟨r, rfl⟩ := isRet
-    have S₂ : ReplayStorage c env b z v q current (ReplaySteps.rowMachine u t.id store evs)
-        (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
-      S₁.close view.after (row_life _ _ _ _) (row_life _ _ _ _)
-    have V' : ReplayKeep.View b (b.Uses c env) z v current (ReplaySteps.rowMachine u t.id store evs) :=
+    have S₂ : ReplayStorage c env b z v q current (u.afterStampedRow t.id store evs stampU)
+        (w.afterStampedRow s.id store₂ evs₂ stampW) :=
+      S₁.close view.after (row_life _ _ _ _ stampU) (row_life _ _ _ _ stampW)
+    have V' : ReplayKeep.View b (b.Uses c env) z v current (u.afterStampedRow t.id store evs stampU) :=
       viewGrow view relU.trace
     have Fq := ReplaySides.soloFacts given.facts birth given.ready.live
       (ReplayControl.starterPath given (inside := fun _ => True) (.refl q))
@@ -204,7 +227,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
         refine ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
           (fun mem => ?_) x used
         exact (((ReplayEffects.ret_cons ctlT rfl).2.2.2 (z, 0)).mp mem).2 eq.symm
-      exact returned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
+      exact returned (t := child) (s := starter) (f := f)
         (g := g) (gs := gs) (g₂ := g) (gs₂ := gs ++ rest) S₂ V' relU.now.record copiesKept
         entry targets sub
         (fun p mem => map p (D.plain f (by rw [hfr]; exact List.mem_cons_self) p mem)) ctlT ctlS later
@@ -224,14 +247,14 @@ theorem memberReplayAccess : MemberReplayAccess := by
         | nil => exact absurd hz Fz.nonroot
         | cons _ _ => rfl
       obtain ⟨⟨_, strands⟩, _⟩ := ReplayEffects.ret_last ctlT crec.member full
-      have lookX := ReplayAdvance.foundRow e strands look rfl
+      rw [ReplaySteps.stamped_strands] at strands
+      have lookX := ReplayAdvance.foundAt e strands look rfl
       have over := ReplayAccess.completed_stays remaining' lookX rfl
-      exact lastReturned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
+      exact lastReturned (t := child) (s := starter) (f := f)
         (g₂ := g) (gs₂ := gs) S₂ V' relU.now.record entry targets noDests crec.member tid
         full ctlT ctlS (by rw [over]; exact Nat.le_refl _)
-  · have turn : Turn c env b z v q current u w (ReplaySteps.rowMachine u t.id store evs)
-        (ReplaySteps.rowMachine w s.id store₂ evs₂) { t with steps := t.steps + 1 }
-        { s with steps := s.steps + 1 } f ctl :=
+  · have turn : Turn c env b z v q current u w (u.afterStampedRow t.id store evs stampU)
+        (w.afterStampedRow s.id store₂ evs₂ stampW) child starter f ctl :=
       { stage := S₁
         view := view
         relU := relU
@@ -240,11 +263,11 @@ theorem memberReplayAccess : MemberReplayAccess := by
         originW := originW
         foundU := ⟨t, look⟩
         foundW := ⟨s, lookS⟩
-        counts := by rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts, sameCount]
+        counts := by rw [ReplaySteps.stamped_counts, ReplaySteps.stamped_counts, sameCount]
         below := top.1
         young := youngAt given pos.entry pos.begun
         out := by
-          rw [ReplaySteps.rowMachine_counts]
+          rw [ReplaySteps.stamped_counts]
           exact outAt given pos.begun f.origin
         sub := sub
         places := fun p mem => map p

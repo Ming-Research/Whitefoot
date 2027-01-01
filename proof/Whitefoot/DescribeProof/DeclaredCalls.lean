@@ -38,6 +38,13 @@ theorem instance_shape {t : CallTarget} {ts : List Tree} (h : instanceOf? prm sr
       · cases h
   · cases h
 
+/-- A call of an instance that starts nothing is no self-tail transfer. -/
+theorem instance_unmarked {t : CallTarget} {ts ck : List Tree} (h : instanceOf? prm src caller none e = some (t, ts))
+    (kids : e.kids = [.node "call" ck]) : hasLeaf ck "musttail" = false := by
+  cases mark : hasLeaf ck "musttail" with
+  | false => rfl
+  | true => simp [instanceOf?, kids, mark] at h
+
 theorem startInstance_shape {t : CallTarget} {ts : List Tree}
     (h : instanceOf? prm src caller (some "spawn") e = some (t, ts)) :
     ∃ ck n, e.kids = [.node "call" ck] ∧ hasLeaf ck "spawn" = true ∧
@@ -119,6 +126,59 @@ theorem CallEdges.declared_of {dc : DeclaredCall σ} (h : declaredCall? prm sp s
     sp.declared dc.callee = some dc.decl := by
   rcases declared_cases h with ⟨_, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, found, rfl⟩ | ⟨_, _, _, _, _, _, _, _, _, found, rfl⟩
   all_goals exact found
+
+/-- The symbolic declaration passes exactly the operands of the
+physical row. The name check also rules out truncation in either zip. -/
+theorem CallEdges.declared_tail {fn : SourceFn} {dc : DeclaredCall σ}
+    (resolved : declaredTail? prm sp src fn e = some dc) :
+    sp.declared dc.callee = some dc.decl ∧ dc.callee = fn.name ∧
+    dc.args.map (·.1) = fn.modes.map (·.1) ∧
+    tailArgs prm src fn e = some (dc.args.map (·.2)) := by
+  unfold declaredTail? at resolved
+  obtain ⟨as, actual, rest⟩ := Option.bind_eq_some_iff.mp resolved
+  obtain ⟨d, decl, made⟩ := Option.bind_eq_some_iff.mp rest
+  dsimp only at made
+  split at made
+  · rename_i check
+    obtain ⟨order, size⟩ := check
+    obtain rfl := Option.some.inj made
+    exact ⟨decl, rfl, (List.map_fst_zip (Nat.le_of_eq size)).trans order,
+      actual.trans (congrArg some (List.map_snd_zip (Nat.le_of_eq size.symm)).symm)⟩
+  · cases made
+
+theorem CallEdges.declared_tail_ends {fn : SourceFn} {dc : DeclaredCall σ}
+    (resolved : declaredTail? prm sp src fn e = some dc) : dc.endsRow = true := by
+  unfold declaredTail? at resolved
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp resolved
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp rest
+  dsimp only at made
+  split at made <;> cases made
+  rfl
+
+/-- A self-tail transfer is no call that returns to the caller's row. -/
+theorem tail_plain {fn : SourceFn} {as : List Tree} (self : tailArgs prm src fn e = some as) (name : String) :
+    callOf prm src e = none ∧ declaredCall? prm sp src name e = none := by
+  unfold tailArgs at self
+  split at self
+  · rename_i ck kids
+    split at self
+    · rename_i marked
+      split at self
+      · rename_i n resolved
+        have uncalled : callOf prm src e = none := by simp [callOf, kids, marked]
+        have unnamed : instanceOf? prm src name none e = none := by simp [instanceOf?, kids, resolved]
+        exact ⟨uncalled, by simp [declaredCall?, uncalled, unnamed, kids, marked]⟩
+      · cases self
+    · cases self
+  · cases self
+
+/-- A call that returns to the caller's row is no self-tail transfer. -/
+theorem no_transfer {fn : SourceFn} {name : String}
+    (calls : ¬ (callOf prm src e = none ∧ declaredCall? prm sp src name e = none)) :
+    declaredTail? prm sp src fn e = none := by
+  cases self : tailArgs prm src fn e with
+  | none => simp [declaredTail?, self]
+  | some as => exact (calls (tail_plain self name)).elim
 
 /-- A call an expression makes of a function of the source is of its body. -/
 theorem declared_body {g : SourceFn} {as : List (String × Tree)} {dc : DeclaredCall σ}

@@ -50,29 +50,14 @@ private theorem unmarked_map {α : Type} {ls : List α} {f : α → SAccess Ty} 
   obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
   exact h i
 
-private theorem unmarked_sym (b : Body Ty) (i : Sym) : Unmarked (symRead b i) := by
-  unfold symRead
-  split <;> simp [Unmarked]
-
-private theorem unmarked_key (b : Body Ty) (st : AState Ty) (i : Sym) : Unmarked (keyAccesses kw b st i) := by
-  unfold keyAccesses
-  split
-  · exact unmarked_cons.mpr ⟨rfl, unmarked_map fun _ => rfl⟩
-  · exact unmarked_nil
-
-attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatMap unmarked_sym unmarked_key
+attribute [local simp] unmarked_nil unmarked_cons unmarked_append unmarked_flatMap
 
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Unmarked (resolveAccesses kw c st p) := by
-  obtain ⟨d, ss, he⟩ : ∃ d ss, writtenSteps c p = (d, ss) := ⟨(writtenSteps c p).1, (writtenSteps c p).2, rfl⟩
-  simp only [resolveAccesses, he, unmarked_append, unmarked_flatMap]
-  constructor
-  · split <;> simp
-  · intro n _
-    split <;> simp [wordRead] <;> split <;> simp
+    Unmarked (resolveAccesses kw c st p) :=
+  fun _ h => (resolveAccesses_ordinary h).2.1
 
 omit [DecidableEq Ty] in
 private theorem unmarked_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (valueRead kw c st p) :=

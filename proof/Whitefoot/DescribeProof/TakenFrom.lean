@@ -223,7 +223,7 @@ theorem taken_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SP
   have walks : ∀ {e : SymEdge σ}, e ∈ liveEdges prm sp src f → OnWalk e x →
       ∃ d, Toward prm sp src f x d ∧ (tagClass x.tag = 4 → Stays x y) := fun {e} he on =>
     ⟨e.dst, .edge x e he on, on.class.elim (fun c => off c (by decide)) (fun c => off c (by decide))⟩
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem' | ⟨eq, _⟩ | ⟨e, he, mem'⟩ | ⟨q, part, _, found, mem'⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem' | ⟨eq, _⟩ | edgeMem | ⟨q, part, _, found, mem'⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, at'⟩
   · subst eq
     cases taken
@@ -256,12 +256,32 @@ theorem taken_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SP
         rw [at', show (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1 = z.1 from eq.symm]
         exact entryChain_class (sp := sp) (f := f) hz
     exact .inl ⟨entryOf f, .entry x one, off one (by decide)⟩
-  · have on : OnWalk e y := onWalk_of_key (List.mem_map.2 ⟨_, mem', rfl⟩)
-    rcases (chain_within f (sp.localInvariant f) e).1 _ mem' x deps with same | key
-    · refine .inr (.inl ⟨e, he, same, .inr (.edge y e he on), ?_⟩)
+  · rcases edge_input prm sp src f edgeMem taken with ⟨e, he, raw, same⟩ |
+        ⟨a, ha, point, b, hb, key, input⟩
+    · have on : OnWalk e y := onWalk_of_key (List.mem_map.mpr ⟨_, raw, rfl⟩)
+      change x = SPt.of e.src at same
       rw [same] at taken
-      exact (chain_first f (sp.localInvariant f) e (live_at _ _ _ f he).2.2).1 _ mem' acts taken
-    · exact .inl (walks he (onWalk_of_key key))
+      exact .inr (.inl ⟨e, he, same, .inr (.edge y e he on),
+        (chain_first f (sp.localInvariant f) e (live_at _ _ _ f he).2.2).1 _ raw acts taken⟩)
+    obtain ⟨e, he, _, dst, _, row⟩ := read_origin prm sp src f hb
+    rcases input with input | input
+    · have atX : x = EdgeLayout.output (fnReads prm sp src f) b.input.1 := congrArg Prod.fst input
+      rcases output_origin (fnReads prm sp src f) b.input.1 with same | ⟨_, _, _, u, hu, _, out⟩
+      · rw [same] at atX
+        have dep : b.input.1 ∈ (Into.invariant b.input.1 b.input.2 b.inv b.site).deps := List.mem_cons_self
+        rcases (chain_within f (sp.localInvariant f) e).1 _ row _ dep with first | prev
+        · obtain ⟨g, hg, _, dest, _, slot⟩ := read_origin prm sp src f ha
+          have target : e.dst = g.dst := dst.symm.trans ((congrArg Prod.snd key).trans dest)
+          refine .inr (.inl ⟨e, he, atX.trans first, .inr ?_, ?_⟩)
+          · rw [target]
+            exact .edge y g hg (onWalk_of_key (List.mem_map.mpr ⟨_, slot, point⟩))
+          · apply (chain_first f (sp.localInvariant f) e (live_at _ _ _ f he).2.2).1 _ row acts
+            have actsEq : acts = b.input.2 := congrArg Prod.snd input
+            exact List.mem_singleton.mpr (Prod.ext first.symm actsEq)
+        · exact .inl (walks he (onWalk_of_key (atX.symm ▸ prev)))
+      · obtain ⟨g, hg, _, _, _, slot⟩ := read_origin prm sp src f hu
+        exact .inl (walks hg (onWalk_of_key (List.mem_map.mpr ⟨_, slot, (atX.trans out).symm⟩)))
+    · exact .inl (walks he (onWalk_of_key (List.mem_map.mpr ⟨_, row, (congrArg Prod.fst input).symm⟩)))
   · obtain ⟨e0, he0, passes, rest, info, shape, _⟩ := headerPart_whole found
     rw [shape] at mem'
     obtain ⟨headDeps, headLast⟩ :=
@@ -306,9 +326,12 @@ theorem taken_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SP
       exact tag_of (live_arrives _ _ _ f e0 he0).2.2.1
   · have at' : y = SPt.of t := by rw [← joined_key prm src f _ found, eq]
     obtain ⟨e, he, dst, _, last⟩ := joined_last found (x, acts) (by rw [eq]; exact taken)
-    rcases last_from he last with ⟨from_, begins⟩ | on
-    · exact .inr (.inl ⟨e, he, from_, .inl ⟨(live_arrives _ _ _ f e he).2.2.1, by rw [at', dst]⟩, begins⟩)
-    · exact .inl (walks he on)
+    obtain ⟨u, hu, target, raw⟩ := end_origin entry he
+    change (x, acts) = edgeEnd prm sp src f e at last
+    have dst := target.trans dst
+    rcases last_from hu (last.trans raw) with ⟨from_, begins⟩ | on
+    · exact .inr (.inl ⟨u, hu, from_, .inl ⟨(live_arrives _ _ _ f u hu).2.2.1, by rw [at', dst]⟩, begins⟩)
+    · exact .inl (walks hu on)
   · refine .inr (.inr fun d heads => ?_)
     rcases at' with ⟨eq, _⟩ | ⟨five, _⟩
     · have on : OnWalk e y := ⟨_, eq, .inl rfl⟩
@@ -332,11 +355,17 @@ theorem next_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SPt
   obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
   obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
   obtain ⟨_, _, _, _, _, _, at', inputs, _⟩ := headerPart_whole found
-  rw [eq] at at' inputs
-  obtain ⟨e, he, passes, last⟩ := inputs (x, acts) taken
-  have at' : y = headerPt f q := at'
+  have key : part.2.1.1 = y := congrArg Prod.fst eq
+  have list : (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 = ins := congrArg Prod.snd eq
+  rw [← list] at taken
+  obtain ⟨z, hz, same⟩ := back_origin _ _ _ _ taken
+  obtain ⟨e, he, passes, rfl⟩ := inputs z hz
+  obtain ⟨u, hu, target, raw⟩ := end_origin entry he
+  have headed : headerOf u.passed = some q := by
+    rw [(live_arrives _ _ _ f u hu).1.1, target, ← (live_arrives _ _ _ f e he).1.1, passes]
+  have at' : y = headerPt f q := key.symm.trans at'
   have pos : y.pos = q := by rw [at']
-  exact ⟨e, he, by rw [pos]; exact passes, by rw [pos]; exact at', last_from he last⟩
+  exact ⟨u, hu, by rw [pos]; exact headed, by rw [pos]; exact at', last_from hu (same.trans raw)⟩
 
 /-- A call's continuation is taken from the source of an edge, which makes this
 call or ends its activation. -/
@@ -344,13 +373,14 @@ theorem continuation_edge {sig : EntrySig σ} (entry : sp.entry f = some sig) {y
     {info : CallInfo σ} (mem : (y, .continuation p before info after) ∈ (buildFn prm sp src f settled).table) :
     ∃ e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f), p = SPt.of e.src ∧
       ((∃ c, e.call = some c ∧ c.info = info) ∨ e.exit.isSome) := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | edgeMem | ⟨q, part, _, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
   · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
     cases eq
   · cases eq
-  · refine ⟨e, (live_edge he).1, ?_⟩
+  · obtain ⟨e, he, mem⟩ := continuation_origin entry edgeMem rfl
+    refine ⟨e, (live_edge he).1, ?_⟩
     unfold chainOf at mem
     cases called : e.call with
     | none =>

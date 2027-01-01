@@ -460,29 +460,39 @@ theorem pointScope_plain {f : SourceFn} (hf : FnNames f) (pos : SPos) (phase : N
     | exact (posInfo_plain hf (by assumption)).site
     | exact ofPoint hf _ _
 
-/-- The bindings an edge leaves have plain names where those it establishes
-do. -/
-theorem leaving_plain {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
-    {established : List String} (est : NamesPlain established) :
-    NamesPlain (leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established) := by
+/-- Apart from names established by this edge, the leaving bindings
+come from source scope, including the enclosing initializer of a give. -/
+theorem leaving_source {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
+    {established : List String} :
+    ∀ b ∈ leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established,
+      b ∈ established ∨ OpenName b := by
   intro b hb
-  have here := (pointScope_plain hf fromPos fromPhase).plain
+  have here := pointScope_plain hf fromPos fromPhase
   unfold leavingRootsBy at hb
   dsimp only at hb
   have hb := (List.mem_filter.mp hb).1
   split at hb
-  · exact est b hb
+  · exact .inl hb
   · rcases List.mem_append.mp hb with hb | hb
-    · exact est b hb
-    · repeat' split at hb
+    · exact .inl hb
+    · right
+      repeat' split at hb
       all_goals first
         | exact here b hb
         | exact here b (List.mem_of_mem_drop hb)
         | (rcases List.mem_append.mp hb with hb | hb
            · exact here b ((List.takeWhile_sublist _).subset hb)
            · rcases List.mem_cons.mp hb with rfl | hb
-             · exact binder_plain (enclosingInit_plain hf (by assumption)).plain _
+             · exact binder_open (enclosingInit_plain hf (by assumption)) _
              · exact here b (List.mem_of_mem_drop hb))
+
+/-- The bindings an edge leaves have plain names where those it establishes
+do. -/
+theorem leaving_plain {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
+    {established : List String} (est : NamesPlain established) :
+    NamesPlain (leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established) := by
+  intro b hb
+  exact (leaving_source hf b hb).elim (est b) OpenName.plain
 
 /-! ## The arguments a call writes -/
 
@@ -495,7 +505,7 @@ theorem fnOf (hs : Fns src) {name : String} {g : SourceFn} (h : src.fn? name = s
   hs g (List.mem_of_find?_eq_some h)
 
 private theorem written {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) :
-    ∀ a ∈ callArgs ck, (∀ x, a.1 = some x → PlainName x) ∧ a.2.Clean := by
+    ∀ a ∈ callArgs ck, (∀ x, a.1 = some x → OpenName x) ∧ a.2.Clean := by
   intro a ha
   unfold callArgs at ha
   split at ha
@@ -512,22 +522,23 @@ private theorem written {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) :
       refine ⟨fun y eq => ?_, kid xc (by rw [kids]; simp)⟩
       have eq := Option.some.inj eq
       subst eq
-      exact (leaf (kid xc (by rw [kids]; simp))).plain
+      exact leaf (kid xc (by rw [kids]; simp))
     · cases e
   · cases ha
 
 private theorem named {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) {g : SourceFn} (hg : FnNames g) :
     ∀ a ∈ ((callArgs ck).zip g.params).map (fun ((n, a), p) => ((n.getD p, a) : String × Tree)),
-      PlainName a.1 := by
+      OpenName a.1 := by
   intro a ha
   obtain ⟨⟨⟨n, t⟩, p⟩, mem, rfl⟩ := List.mem_map.mp ha
   obtain ⟨left, right⟩ := List.of_mem_zip mem
   cases n with
-  | none => exact (hg.params p right).plain
+  | none => exact hg.params p right
   | some x => exact (written h _ left).1 x rfl
 
-theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+/-- The names a call gives its arguments are open. -/
+theorem call_open (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, OpenName a.1 := by
   unfold callOf at eq
   split at eq
   · rename_i ck kids
@@ -541,8 +552,13 @@ theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree
       · cases eq
   · cases eq
 
-theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 :=
+  fun a ha => (call_open hs eq h a ha).plain
+
+/-- So are those a starting call gives. -/
+theorem spawn_open (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, OpenName a.1 := by
   unfold spawnOf at eq
   split at eq
   · rename_i ck called
@@ -562,20 +578,30 @@ theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tre
     · cases eq
   · cases eq
 
-theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
-    PlainName u.param ∧ ∀ a ∈ u.rest, PlainName a.1 := by
+theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 :=
+  fun a ha => (spawn_open hs eq h a ha).plain
+
+/-- So are those of an in-place update. -/
+theorem update_open (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
+    OpenName u.param ∧ ∀ a ∈ u.rest, OpenName a.1 := by
   unfold updateOf at eq
   split at eq
   · rename_i g x a rest called
     obtain ⟨e, at_, called⟩ := Option.bind_eq_some_iff.mp called
-    have names := call hs called (found h at_)
-    have both : PlainName x ∧ ∀ a ∈ rest, PlainName a.1 :=
+    have names := call_open hs called (found h at_)
+    have both : OpenName x ∧ ∀ a ∈ rest, OpenName a.1 :=
       ⟨names (x, a) List.mem_cons_self, fun a ha => names a (List.mem_cons_of_mem _ ha)⟩
     split at eq
     · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
       exact both
     · cases eq
   · cases eq
+
+theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
+    PlainName u.param ∧ ∀ a ∈ u.rest, PlainName a.1 :=
+  have both := update_open hs h eq
+  ⟨both.1.plain, fun a ha => (both.2 a ha).plain⟩
 
 /-! ## Moves of a part -/
 

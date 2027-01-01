@@ -314,19 +314,343 @@ theorem insideAt {w : Machine P} {y z : StrandId} {s t : Strand P} {rest : List 
   simp only [Machine.originOf, look, Strand.origin, frames, top, List.cons_append]
   exact pre
 
+private theorem removeInside {z : StrandId} {a : ActId} (inside : z <+: a.1)
+    (xs : List (ActId × List WindowExtent)) :
+    (xs.filter (·.1 != a)).filter (outsideWindow z) = xs.filter (outsideWindow z) := by
+  rw [List.filter_filter]
+  refine List.filter_congr fun x _ => ?_
+  by_cases same : x.1 = a
+  · simp [outsideWindow, same, List.isPrefixOf_iff_prefix.mpr inside]
+  · simp [bne_iff_ne.mpr same]
+
+/-- Discharging a member's return and merging the changes into its
+parent preserve every outside entry in order. At a different origin
+there is no merge and the next frame need not belong to the member. -/
+theorem outsideWindows_step {z : StrandId} (s : Strand P) (ctl : Control P)
+    (receiver : Frame P) (rest : List (Frame P)) (b : WindowBoundary)
+    (inside : z <+: b.caller.1)
+    (parent : ∀ p ps, rest = p :: ps → receiver.origin = p.origin → z <+: p.act.1) :
+    (windowStrand s (receiver :: rest) ctl (some b)).windows.filter (outsideWindow z) =
+      s.windows.filter (outsideWindow z) := by
+  let pending := if ctl.returnsWindow then s.windows.filter (·.1 != b.caller) else s.windows
+  have keep : pending.filter (outsideWindow z) = s.windows.filter (outsideWindow z) := by
+    unfold pending
+    split
+    · exact removeInside inside _
+    · rfl
+  cases rest with
+  | nil =>
+    cases ctl <;> first | rfl | exact keep
+  | cons p ps =>
+    by_cases stop : (receiver.origin != p.origin || b.changes.isEmpty) = true
+    · cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_left stop]; exact keep)
+    · have same : receiver.origin = p.origin := by
+        exact Classical.byContradiction fun diff =>
+          stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+      have localAct := parent p ps rfl same
+      have add (ws : List WindowExtent) :
+          ((p.act, ws) :: pending.filter (·.1 != p.act)).filter (outsideWindow z) =
+            s.windows.filter (outsideWindow z) := by
+        rw [List.filter_cons_of_neg (by simp [outsideWindow, List.isPrefixOf_iff_prefix.mpr localAct]),
+          removeInside localAct, keep]
+      cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_right stop]; exact add _)
+
+private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Store}
+    {s : Strand P} {f g : Frame P} {gs : List (Frame P)} {ctl : Control P}
+    {b : WindowBoundary} (recorded : windowBoundary c before after s f (g :: gs) ctl = some b) :
+    f.origin = g.origin ∧ b.caller = g.act := by
+  by_cases same : f.origin = g.origin
+  · refine ⟨same, ?_⟩
+    cases entry : windowApplication c before s f g with
+    | none =>
+      cases ctl <;> simp [windowBoundary, Control.returnsWindow, same, guard, entry, Option.bind_eq_some_iff] at recorded
+      obtain ⟨_, _, rfl⟩ := recorded
+      rfl
+    | some desc =>
+      obtain ⟨op, operands, direct⟩ := desc
+      cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
+  · cases ctl <;> simp [windowBoundary, same, guard] at recorded <;>
+      (change none = some b at recorded; cases recorded)
+
+theorem WaitingWindow.pop {a : ActId} {f g : Frame P} {gs : List (Frame P)}
+    (waiting : WaitingWindow a (f :: g :: gs)) (gone : f.origin = g.origin → a ≠ g.act) :
+    WaitingWindow a (g :: gs) := by
+  cases waiting with
+  | here same receiver => exact (gone same receiver).elim
+  | under tail => exact tail
+
+theorem WaitingWindow.single {a : ActId} {f : Frame P}
+    (waiting : WaitingWindow a [f]) : False := by
+  cases waiting with
+  | under tail => cases tail
+
+theorem WaitingWindow.prepend {a : ActId} {fs : List (Frame P)}
+    (waiting : WaitingWindow a fs) (more : List (Frame P)) :
+    WaitingWindow a (more ++ fs) := by
+  induction more with
+  | nil => exact waiting
+  | cons _ _ ih => exact .under ih
+
+/-- A tail replacement changes the top activation but keeps its origin.
+Calls and in-order launches push frames above the resumed frame. -/
+theorem WaitingWindow.advance {a : ActId} {f : Frame P} {fs : List (Frame P)}
+    {ctl : Control P} {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (waiting : WaitingWindow a (f :: fs))
+    (shape : ReplayEffects.controlEffect f counts ctl = some E) :
+    WaitingWindow a (E.top ++ fs) := by
+  have resume (h : Frame P) (eq : h.origin = f.origin) : WaitingWindow a (h :: fs) := by
+    cases waiting with
+    | here same key => exact .here (eq.trans same) key
+    | under tail => exact .under tail
+  cases ctl
+  case call =>
+    obtain rfl := Option.some.inj shape
+    exact .under (resume _ rfl)
+  case overlap members cells next =>
+    obtain rfl := Option.some.inj shape
+    change WaitingWindow a ((ReplayEffects.orderedFrames f.origin counts.started members ++
+      [{ f with point := next }]) ++ fs)
+    rw [List.append_assoc]
+    exact (resume { f with point := next } rfl).prepend _
+  case host fn args waits dest writes next =>
+    cases waits
+    · obtain rfl := Option.some.inj shape
+      exact resume _ rfl
+    · cases shape
+  all_goals first
+    | (obtain rfl := Option.some.inj shape
+       exact resume _ rfl)
+    | cases shape
+
+/-- Of the non-returning controls only scope exit can add an entry.
+It can do so only through two consecutive calls of the same origin. -/
+private theorem effectWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
+    {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (shape : ReplayEffects.controlEffect f counts ctl = some E)
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } fs ctl
+      (windowBoundary c before after s f fs ctl)).windows) :
+    x ∈ s.windows ∨ ∃ g p ps, fs = g :: p :: ps ∧ f.origin = g.origin ∧
+      g.origin = p.origin ∧ x.1 = p.act := by
+  cases ctl <;> try exact .inl mem
+  case ret => cases shape
+  case scopeExit ends rel next =>
+    cases fs with
+    | nil => exact .inl mem
+    | cons g gs =>
+      cases h : windowBoundary c before after s f (g :: gs) (.scopeExit ends rel next) with
+      | none =>
+        rw [h] at mem
+        exact .inl mem
+      | some b =>
+        rw [h] at mem
+        cases gs with
+        | nil => exact .inl mem
+        | cons p ps =>
+          by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
+          · simp only [windowStrand, ite_eq_left stop] at mem
+            exact .inl mem
+          · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
+            rcases mem with rfl | old
+            · have eq : g.origin = p.origin := by
+                apply Classical.byContradiction
+                intro diff
+                exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+              exact .inr ⟨g, p, ps, rfl, (windowReceiver h).1, eq, rfl⟩
+            · exact .inl (List.mem_filter.mp old).1
+
+theorem waitingWindowEffect {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f : Frame P) (fs rest : List (Frame P))
+    (ctl : Control P) {counts : Counts} {E : ReplayEffects.ControlEffect P}
+    (shape : ReplayEffects.controlEffect f counts ctl = some E)
+    (inside : z <+: f.origin) (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (prior : ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 (f :: fs))
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (fs ++ rest) ctl
+      (windowBoundary c before after s f (fs ++ rest) ctl)).windows)
+    (localKey : z <+: x.1.1) : WaitingWindow x.1 (E.top ++ fs) := by
+  refine WaitingWindow.advance ?_ shape
+  rcases effectWindowKey c before after s f (fs ++ rest) ctl shape x mem with
+    old | ⟨g, p, ps, stack, same, joined, key⟩
+  · exact prior x old localKey
+  · have under : z <+: g.origin := same ▸ inside
+    cases fs with
+    | nil =>
+      rw [List.nil_append] at stack
+      exact (apart g (by rw [stack]; exact List.mem_cons_self) under).elim
+    | cons h hs =>
+      obtain ⟨rfl, tail⟩ := List.cons.inj stack
+      cases hs with
+      | nil =>
+        change rest = p :: ps at tail
+        exact (apart p (by rw [tail]; exact List.mem_cons_self) (joined ▸ under)).elim
+      | cons q qs =>
+        have eq : q = p := (List.cons.inj tail).1
+        subst p
+        exact .under (.here joined key)
+
+/-- A return within one origin removes all entries owed to the receiver.
+The only possible insertion is for its own caller. This also covers a
+supplied final row following an earlier operation in the same call. -/
+theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f g : Frame P) (gs : List (Frame P)) (results : List Owned)
+    (same : f.origin = g.origin) (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (g :: gs) (.ret results)
+      (windowBoundary c before after s f (g :: gs) (.ret results))).windows) :
+    (x ∈ s.windows ∧ x.1 ≠ g.act) ∨
+      ∃ p ps, gs = p :: ps ∧ g.origin = p.origin ∧ x.1 = p.act := by
+  cases h : windowBoundary c before after s f (g :: gs) (.ret results) with
+  | none =>
+    rw [h] at mem
+    change x ∈ s.windows at mem
+    have absent : s.windows.lookup g.act = none := by
+      cases app : windowApplication c before s f g with
+      | none =>
+        cases prior : s.windows.lookup g.act with
+        | none => rfl
+        | some old => simp [windowBoundary, same, guard, app, Control.returnsWindow, prior] at h
+      | some desc =>
+        obtain ⟨op, operands, direct⟩ := desc
+        simp [windowBoundary, same, guard, app] at h
+    left
+    refine ⟨mem, fun eq => ?_⟩
+    have off := List.lookup_eq_none_iff.mp absent x mem
+    simp [eq] at off
+  | some b =>
+    rw [h] at mem
+    have caller := (windowReceiver h).2
+    have kept (hx : x ∈ s.windows.filter (·.1 != b.caller)) :
+        x ∈ s.windows ∧ x.1 ≠ g.act := by
+      rw [caller] at hx
+      exact ⟨(List.mem_filter.mp hx).1, bne_iff_ne.mp (List.mem_filter.mp hx).2⟩
+    cases gs with
+    | nil => exact .inl (kept mem)
+    | cons p ps =>
+      by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
+      · simp only [windowStrand, ite_eq_left stop] at mem
+        exact .inl (kept mem)
+      · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
+        rcases mem with rfl | old
+        · have eq : g.origin = p.origin := by
+            apply Classical.byContradiction
+            intro diff
+            exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+          exact .inr ⟨p, ps, rfl, eq, rfl⟩
+        · exact .inl (kept (List.mem_filter.mp old).1)
+
+/-- Returning from a member to a sibling or the starter delivers no
+ordinary call boundary, even if the resumed point names a window row. -/
+theorem windowBoundary_other {C : Type} [Code C P] (c : C) (before after : Store)
+    (s : Strand P) (f g : Frame P) (gs : List (Frame P)) (ctl : Control P)
+    (apart : f.origin ≠ g.origin) :
+    windowBoundary c before after s f (g :: gs) ctl = none := by
+  cases recorded : windowBoundary c before after s f (g :: gs) ctl with
+  | none => rfl
+  | some b => exact (apart (windowReceiver recorded).1).elim
+
+/-- Pop one member frame. A return to a sibling leaves the pending list
+alone. Within the same origin, a newly propagated entry must have a
+waiting frame in the member stack, since the suffix lies outside it. -/
+theorem waitingWindowReturn {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f g : Frame P) (gs rest : List (Frame P))
+    (results : List Owned) (inside : z <+: g.origin)
+    (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (prior : ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 (f :: g :: gs))
+    (x : ActId × List WindowExtent)
+    (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (g :: (gs ++ rest)) (.ret results)
+      (windowBoundary c before after s f (g :: (gs ++ rest)) (.ret results))).windows)
+    (localKey : z <+: x.1.1) : WaitingWindow x.1 (g :: gs) := by
+  by_cases same : f.origin = g.origin
+  · rcases returnWindowKey c before after s f g (gs ++ rest) results same x mem with
+      ⟨old, diff⟩ | ⟨p, ps, tail, joined, key⟩
+    · exact (prior x old localKey).pop (fun _ => diff)
+    · cases gs with
+      | nil =>
+        have hp : p ∈ rest := by rw [List.nil_append] at tail; rw [tail]; exact List.mem_cons_self
+        exact (apart p hp (joined ▸ inside)).elim
+      | cons h hs =>
+        have eq : h = p := (List.cons.inj tail).1
+        subst p
+        exact .here joined key
+  · rw [windowBoundary_other _ _ _ _ _ _ _ _ same] at mem
+    exact (prior x mem localKey).pop (fun eq => (same eq).elim)
+
+/-- Apply the separation result to the boundary actually produced by the
+row. Only frames sharing the executing frame's origin need to belong to
+the member. The suffix can contain siblings and the starter. -/
+theorem outsideWindows_row {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s : Strand P) (f : Frame P) (fs : List (Frame P))
+    (ctl : Control P) (localFrames : ∀ g ∈ fs, f.origin = g.origin → z <+: g.act.1) :
+    (windowStrand { s with steps := s.steps + 1 } fs ctl
+      (windowBoundary c before after s f fs ctl)).windows.filter (outsideWindow z) =
+      s.windows.filter (outsideWindow z) := by
+  cases fs with
+  | nil => cases ctl <;> rfl
+  | cons g gs =>
+    cases recorded : windowBoundary c before after s f (g :: gs) ctl with
+    | none => cases ctl <;> rfl
+    | some b =>
+      obtain ⟨same, caller⟩ := windowReceiver recorded
+      refine outsideWindows_step { s with steps := s.steps + 1 } ctl g gs b ?_ ?_
+      · rw [caller]
+        exact localFrames g List.mem_cons_self same
+      · intro p ps tail parent
+        subst gs
+        exact localFrames p (List.mem_cons_of_mem _ List.mem_cons_self) (same.trans parent)
+
+/-- At the last return every temporary entry must have been discharged.
+Together with preservation of the outside entries this recovers the
+starter's entire list, including its order. -/
+theorem outsideWindows_back {z : StrandId} {s current : Strand P}
+    (kept : s.windows.filter (outsideWindow z) = current.windows)
+    (done : ∀ x ∈ s.windows, ¬ z <+: x.1.1) : s.windows = current.windows := by
+  rw [← kept]
+  symm
+  apply List.filter_eq_self.mpr
+  intro x hx
+  have away : z.isPrefixOf x.1.1 = false :=
+    Bool.eq_false_iff.mpr fun h => done x hx (List.isPrefixOf_iff_prefix.mp h)
+  simp [outsideWindow, away]
+
+/-- When the last helper returns to the member's only frame, all local
+entries are owed to that frame. No change can pass into the paused suffix. -/
+theorem lastHelperWindows {C : Type} [Code C P] {z : StrandId} (c : C)
+    (before after : Store) (s current : Strand P) (f g : Frame P) (rest : List (Frame P))
+    (results : List Owned) (same : f.origin = g.origin) (inside : z <+: g.origin)
+    (act : g.act.1 = g.origin) (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
+    (kept : s.windows.filter (outsideWindow z) = current.windows)
+    (owed : ∀ x ∈ s.windows, z <+: x.1.1 → x.1 = g.act) :
+    (windowStrand { s with steps := s.steps + 1 } (g :: rest) (.ret results)
+      (windowBoundary c before after s f (g :: rest) (.ret results))).windows =
+      current.windows := by
+  have away (p : Frame P) (hp : p ∈ rest) (eq : g.origin = p.origin) : False :=
+    apart p hp (eq ▸ inside)
+  apply outsideWindows_back (z := z)
+  · refine (outsideWindows_row c before after s f (g :: rest) (.ret results) ?_).trans kept
+    intro p hp eq
+    rcases List.mem_cons.mp hp with rfl | tail
+    · exact act.symm ▸ inside
+    · exact (away p tail (same.symm.trans eq)).elim
+  · intro x hx localKey
+    rcases returnWindowKey c before after s f g rest results same x hx with
+      ⟨old, diff⟩ | ⟨p, ps, tail, eq, _⟩
+    · exact diff (owed x old localKey)
+    · exact away p (by rw [tail]; exact List.mem_cons_self) eq
+
 /-- The starter's record keeps following the child's frames and mode. -/
 theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps })
-    (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) :
-    ({ s with steps := k, frames := F, pending := pend } : Strand P) =
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows })
+    (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) (ws : List (ActId × List WindowExtent)) :
+    ({ s with steps := k, frames := F, pending := pend, windows := ws } : Strand P) =
       { current with
         frames := tf ++ rest, mode := tm, pending := pend, holding := s.holding,
-        readOnly := s.readOnly, steps := k } := by
+        readOnly := s.readOnly, steps := k, windows := ws } := by
   subst frames
   subst mode
-  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := tf ++ rest, pending := pend } : Strand P))
+  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := tf ++ rest, pending := pend, windows := ws } : Strand P))
     hs).trans rfl
 
 /-- Once the child has returned, the starter's record is the one it had on
@@ -334,11 +658,11 @@ entry but its steps. -/
 theorem stackBack {current s t : Strand P} {rest : List (Frame P)}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps })
-    (mode : t.mode = current.mode) (pending : s.pending = current.pending)
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows })
+    (windows : s.windows = current.windows) (mode : t.mode = current.mode) (pending : s.pending = current.pending)
     (holding : s.holding = current.holding) (readOnly : s.readOnly = current.readOnly) (k : Nat) :
     ({ s with steps := k, frames := rest } : Strand P) = { current with frames := rest, steps := k } := by
-  rw [mode, pending, holding, readOnly] at hs
+  rw [windows, mode, pending, holding, readOnly] at hs
   exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := rest } : Strand P)) hs).trans rfl
 
 end ReplayPlaces

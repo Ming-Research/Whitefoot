@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescriptorShape
 public import Whitefoot.RowWalks
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.DescribeProof.Expressions.AtomForms
 public import Whitefoot.DescribeProof.Forms.Evaluating
 

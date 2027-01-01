@@ -20,7 +20,7 @@ namespace Kernel.FormsProof.ListStage
 
 open DescribeProof SourceCopies
 
-private theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
+theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
     p.overlaps (listSlot act j) = false := by
   have reserved : ¬ OpenName s!"#list{j}" := fun h =>
     h.apart "#list" (List.mem_cons_of_mem _ (by decide +kernel)) (by
@@ -160,8 +160,8 @@ theorem arguments_kept {prm : RowParams} {src : Source} {scope : List (String ×
     (ran : execRow r (withAtoms prm src act scope fuel args k) u acc = .ok t events ctl) :
     ∃ hs v more, StorePlain v ∧ execRow r (k hs) v more = .ok t events ctl ∧
       ∀ j, v.get? (listSlot act j) = u.get? (listSlot act j) := by
-  obtain ⟨hs, v, more, _, clean, rest, same⟩ := arguments_plain sc straight plain ran
-  exact ⟨hs, v, more, clean, rest, same⟩
+  obtain ⟨hs, v, more, _, safe, run, kept⟩ := arguments_plain sc straight plain ran
+  exact ⟨hs, v, more, safe, run, kept⟩
 
 private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
     {fuel : Nat} {pos : SPos} {held : List (String × Tree)} {c : Control SourcePt}
@@ -216,7 +216,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   have phase := (stage_phase stageAt).2
   unfold leavePhase at phase
-  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, row⟩ | blocked
   rotate_left
   · exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info here.stands
@@ -242,7 +242,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
     obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
-    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording here.ready here.at_ ran step
+    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording (reached_bare reach) here.ready here.at_ ran step
     obtain rfl := Option.some.inj (found.symm.trans at_)
     refine ⟨by unfold Strand.goesOn; rw [mode, frames]; rfl, ?_⟩
     rw [store]

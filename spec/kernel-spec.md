@@ -84,6 +84,7 @@ A call that does not start a context executes in its caller's strand, in order, 
 A strand waits legally at a host call until the host has produced its outcome [HOST-2], at an atomic statement until the statement takes effect [SHARE-3], and at a join until the strand it joins has completed.
 A strand reaches a legal wait at each waiting host call, atomic statement and join it begins, also where that wait ends at once.
 An overlapped member accesses, for each cell it accumulates [PAR-4], a copy of its own, a binding new to that member: for an operation accumulation the copy starts at the row's accumulation identity [OP-17] and the join combines the members' copies into the cell in member order; for a mark the copy records whether the member marked the cell, starting unmarked, and the join writes the mark to each cell some member marked and to no other.
+For an operation accumulation into array elements, the join combines for each element only the copies to which a member contributed an accumulating write of that element, and reads and writes the destination element only where there is such a copy.
 For progress, a step of an overlapped member is a step of the context within which it was started, and the join of an overlapped run is no wait of that context. While, at every point of the execution, the contexts that from that point never reach their completion or a legal wait are at most as many as the invocation's runtime driver count [PRE-2], each context that does not wait, or waits for a host outcome that has been produced or for a context that has completed, eventually takes its next step. While, in addition, every evaluation of an atomic statement's guard and every execution of its block [SHARE-2] ends in finitely many steps, each atomic statement that has begun, and that has no guard or whose guard is true in the states of the objects it names at every point from some point on, eventually takes effect.
 No overlapped strand contains a waiting call [PAR-1, PAR-2], so an overlapped strand never waits for the host.
 Rejection: none.
@@ -285,13 +286,13 @@ vfield_list  := vfield ("," vfield)*
 vfield       := "public"? IDENT ":" type
 fn_decl      := "fn" IDENT generics? "(" param_list? ")"
                 "->" ( result_binding | "(" result_binding ("," result_binding)+ ")" )
-                effects "waits"? contract_block? ( ";" | doc | "{" doc? stmt* "}" )
+                effects ("waits" | "repeatable")? contract_block? ( ";" | doc | "{" doc? stmt* "}" )
 result_binding:= IDENT ":" rtype
 interface_decl  := "interface" TYPEID generics? "{" doc? (fn_sig ";")* "}"
 binding_decl  := "binding" TYPEID ":" (pack_use | type_path targs?) "{" doc? fn_bind* "}"
 fn_sig       := "fn" IDENT "(" param_list? ")"
                 "->" (result_binding | "(" result_binding ("," result_binding)+ ")")
-                effects "waits"? contract_block?
+                effects ("waits" | "repeatable")? contract_block?
 pack_use     := TYPEID targs?
 function_arg := "fn" callee ("::" targs)?
 const_decl   := "const" IDENT ":" type "=" cvalue ";"
@@ -830,11 +831,6 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Release does work | `handle` | Its release does work: its action ends the handle [EXEC-2], and the walk never enters the object the handle names. |
 | Release does work | `by bound` | Its release does work unless its bound grants copy [FN-2]. |
 | Release does work | `-` | The column does not apply, as for Copy. |
-| Changes by itself | `yes` | A host function given the value observes a value that the host changes with no write by the program, so an atomic statement's guard reaches none [SHARE-2]. |
-| Changes by itself | `no` | Nothing but a write by the program changes what a value of the type names. |
-| Changes by itself | `by host table` | The `yes` or `no` that the table of the host module declaring the type gives it [PRE-2], and `no` for a type no such table names; the cell holds that value. |
-| Changes by itself | `by argument` | Its argument's, in each instance. |
-| Changes by itself | `-` | The column does not apply, as for Copy. |
 | Settles once | `yes` | The state of a shared object of the type changes at most once, and only by a function of the host module that declares the type, so an atomic statement may name the object beside another [SHARE-2]. |
 | Settles once | `no` | Nothing bounds how often such a state changes. |
 | Settles once | `by host table` | The `yes` or `no` that the table of the host module declaring the type gives it [PRE-2], and `no` for a type no such table names; the cell holds that value. |
@@ -857,38 +853,38 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Reference origin | `range` | A range step over a place of the type forms a contiguous range reference `&[T]` [REF-4]. |
 | Reference origin | `run` | A range step over a place of the type forms a run reference `&Run<T>`, which may cross page boundaries [REF-4]. |
 
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (1, 1) | none |
-| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (2, 2) | none |
-| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (4, 4) | none |
-| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (8, 8) | none |
-| `f32` | none | yes | yes | no | any | inline | none | none | no | no | no | none | (4, 4) | none |
-| `f64` | none | yes | yes | no | any | inline | none | none | no | no | no | none | (8, 8) | none |
-| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | no | none | (1, 1) | none |
-| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | no | none | fields in sequence | none |
-| an enum | payload fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | no | none | tag then payloads | none |
-| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | by host table | none | fields in sequence | none |
-| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | by host table | none | (32, 16) | none |
-| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | no | none | elements repeated | range |
-| `Array<T>` | elements owned | no | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | no | none | (16, 8) | range |
-| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | no | none | elements repeated, then a word | range |
-| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | no | none | (24, 8) | range |
-| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | no | none | elements repeated, then two words | none |
-| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | no | none | (32, 8) | none |
-| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | no | none | (16, 8) | none |
-| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | no | none | (32, 8) | run |
-| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | no | none | (8, 8) | none |
-| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | no | shared handle | (8, 8) | none |
-| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | shared handle | (8, 8) | none |
-| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | none | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | any but const item | runtime | key | none | parts, then storage | no | no | none | (8, 8) | none |
-| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | no | none | (24, 8) | none |
-| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | no | one-word cell | (8, 8) | none |
-| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | - | range |
-| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | - | run |
-| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | no | by argument | by argument | none |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | none | (2, 2) | none |
+| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | none | (4, 4) | none |
+| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | none | (8, 8) | none |
+| `f32` | none | yes | yes | no | any | inline | none | none | no | no | none | (4, 4) | none |
+| `f64` | none | yes | yes | no | any | inline | none | none | no | no | none | (8, 8) | none |
+| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | fields in sequence | none |
+| an enum | payload fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | tag then payloads | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | none | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | none | (32, 16) | none |
+| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | none | elements repeated | range |
+| `Array<T>` | elements owned | no | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | none | (16, 8) | range |
+| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | none | elements repeated, then a word | range |
+| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | none | (24, 8) | range |
+| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | none | elements repeated, then two words | none |
+| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | none | (32, 8) | none |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | none | (16, 8) | none |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | none | (32, 8) | run |
+| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | none | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | any but const item | runtime | key | none | parts, then storage | no | none | (8, 8) | none |
+| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | none | (24, 8) | none |
+| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
+| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
+| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | no | by argument | by argument | none |
 
 Rejection: none.
 
@@ -1181,6 +1177,7 @@ Rejection: [FN-3] at the failed condition's site, payload the condition and its 
 Parameter and result counts, modes and exact types agree in order, and parameter and result binder spellings take no part.
 The actual's declared row is a subset of the formal's after parameter-ordinal and path normalization, a proper subset or the empty row included, since a row states exactly what a body does [EFF-2], and the actual's own declaration satisfies [EFF-1] and exhibits exactly its own row [EFF-2].
 An actual that waits [WAIT-1] needs a formal that waits, and a formal that waits admits an actual that does not.
+A repeatable formal [REP-1] needs a repeatable actual, and a formal that is not repeatable admits either.
 The formal's relations bind each actual bound to it [REL-6], and each actual keeps its own formation and verification, prelude and host declarations included.
 Each place the actual's requirements and postconditions read through a reference parameter [EFF-5] lies at or below a path that the formal's row or contract-read footprint names at the same parameter ordinal, after the same normalization.
 A call through the formal compares only the formal's row and its contract-read footprint [EFF-5], and that suffices for the actual's own proof: that proof knows the referents of its parameters only along the paths that [STATE-6] names, the formal names every place its contract reads, its row is a subset of the formal's and its parameter types are the formal's, so every place whose value it depends on is one that the call compares. For the same reason the judgment of the binding itself [REL-6] compares no two of those paths: it holds for every call that keeps them apart, and each call through the formal is one.
@@ -1190,7 +1187,8 @@ The rejected conditions, each judged in the semantic stage [DIAG-4] at the offen
 1. a parameter or a result whose count, mode or type differs from the formal's;
 2. a declared row that is no subset of the formal's;
 3. an actual that waits for a formal that does not;
-4. a place that the actual's requirements or postconditions read and no path that the formal names covers.
+4. an actual that is not repeatable for a formal that is;
+5. a place that the actual's requirements or postconditions read and no path that the formal names covers.
 
 Rejection: [FN-4] at the failed condition's site, payload the condition, the member or the raw argument, and the differing parameter, result ordinal, row entry or read place, with a repair [DIAG-5].
 
@@ -1198,7 +1196,7 @@ Rejection: [FN-4] at the failed condition's site, payload the condition, the mem
 An unqualified callee name may name an in-scope function parameter [OP-7].
 A qualified member call such as `Key::hash(...)` names the member of that spelling of the one in-scope application of the interface, and where two applications of it are in scope it writes the full application, as `Key<K1, E1>::hash(...)`. Selection uses the written applications before substitution, even where their concrete types coincide, and two identically written applications need separately named function parameters instead of a group.
 A member call names its arguments by the formal's parameter names in declared order, not the actual's. The selected function's arguments were written at the binding or at the group's instantiation [FN-2], so a bound member takes no further argument.
-The relations, the effect attribution and the waiting of a bound call are the instantiated formal's [REL-6, EFF-5, WAIT-1]: a concrete instance uses the formal's contract and its authoritative row at each bound call, while the selected actual is checked on its own against them [FN-4], and a bare measure rooted at a reference parameter whose row writes it denotes the exit version, the entry former the entry version [MSR-3].
+The relations, the effect attribution, the waiting and the repeatability of a bound call are the instantiated formal's [REL-6, EFF-5, WAIT-1, REP-1]: a concrete instance uses the formal's contract and its authoritative row at each bound call, while the selected actual is checked on its own against them [FN-4], and a bare measure rooted at a reference parameter whose row writes it denotes the exit version, the entry former the entry version [MSR-3].
 Every concrete function binding resolves to one ordinary function instance before the IR, and lowering emits a direct call to that instance with its ordinary signature, ownership and calling convention; group expansion emits no adapter call, storage, dispatch, dependency or runtime proof check.
 Function-kind instantiation keeps the source identity of each written parameter, group application and member, its complete concrete substitution, the selected instance and its [FN-4] checks, and each bound call has one direct target and its instantiated formal [DIAG-2].
 A symbolic template may assume a function parameter's formal contract while its spelling is judged; that hypothesis proves no actual body and is never published in a concrete checked program, whose bound calls use the formal's postconditions, which the binding derived from what the actual gives [REL-6], and no algebraic law yields an optimization.
@@ -1312,7 +1310,7 @@ A consumption [EXEC-3] ends the consumed place and its owned parts [OWN-15]. An 
 Resolving and evaluating the target of an assignment [SET-1] does not by itself read, copy or consume the selected value or its owner.
 An exchange [OP-11] is not a consumption: it exchanges the values its two places hold, leaves both roots live, and leaves each root the sole owner of the value the other held.
 A consumption of a place rooted in no own-mode binding, such as a place reached through a reference [TYPE-7], is the rejection; whether an own-mode root is still live is judged by [OWN-17] alone.
-This rule forms no rejection [DIAG-4] at the consumed operand of an atomic update, whose target [OP-12] judges; at a place whose path is formed through the target binding of a shared read, whose consumption [SHARE-2] refuses; or at a window slot or an array element, whose consumption [WIN-3] refuses.
+This rule forms no rejection [DIAG-4] at the consumed operand of an atomic update, whose target [OP-12] judges; at a place whose path is read-only by the authority of an atomic binding [SHARE-2], whose consumption [SHARE-2] refuses; or at a window slot or an array element, whose consumption [WIN-3] refuses.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [OWN-1] at the complete consumed `place`, payload the place and the kind of its root, with a repair.
 
@@ -1727,7 +1725,7 @@ Rejection: [OP-14] at the call, payload the argument's shape and the row's admit
 
 This chapter owns the callable boundary and function completion, effect rows and their exactness, the interference of a call's arguments, recursion and guaranteed self-tail calls, waiting functions, failures as values with match coverage and the forwarding of a failure, the host call model, and host execution events: a context starts a host call, the host produces its outcome, the context resumes with that outcome, a context ends the execution, or the host terminates it. Each event names its source, its context, the outstanding call it concerns and its change of state.
 
-[FN-1] A function's callable boundary is everything a caller reads of it: its parameters' modes and types, its ordered results' modes and types, its effect row [EFF-1], whether it waits [WAIT-1], and its ordered requirements and ordered postconditions [REL-1].
+[FN-1] A function's callable boundary is everything a caller reads of it: its parameters' modes and types, its ordered results' modes and types, its effect row [EFF-1], whether it waits [WAIT-1], whether it is repeatable [REP-1], and its ordered requirements and ordered postconditions [REL-1].
 Every caller, a recursive one included, reads the callee's boundary and never its definition, so a call is checked through the boundary and never by unfolding a body.
 A function returns owned values only [GRAM-3, REF-3]; a position found by a search is returned as an index with its bounds relation as a postcondition.
 A function writes one result or a list of two or more [GRAM-2]. Each result is one result ordinal, numbered from zero in written order, and the binder spellings of a list are distinct [TYPE-6]; every result judgment applies to each ordinal on its own. A binder's spelling is required, takes no part in the equality of callable signatures, and denotes no runtime storage.
@@ -1780,6 +1778,21 @@ A waiting function is an ordinary function in every other judgment: its paramete
 The entry [FN-7] may be a waiting function, and a waiting entry runs in the root context [WAIT-2].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [WAIT-1] at the waiting call or atomic statement in a function that does not wait, payload the callee or the atomic statement, and a repair [DIAG-5].
+
+[REP-1] A function that declares that it is repeatable [GRAM-2] is a repeatable function: a call of it with the same argument values, made where every place it reads holds the same value, gives the same results and writes the same values, or runs without end alike, however often it is made.
+The declaration is part of the callable boundary [FN-1] and is not an effect entry [EFF-1]; a function that does not declare it may be one whose calls repeat all the same, and no judgment infers that it is.
+An evaluation is repeatable when it takes no input of the execution [EXEC-7], makes no host call [HOST-2] and starts no strand, reads, claims and makes no one-word cell [SHARE-3], and makes, grows and releases no storage of the heap, no object and no handle [EXEC-2, STOR-8]. The storage of its own bindings is not the heap's, and it may read and write what the heap already holds.
+The body of a repeatable function has none of these, on any path:
+
+1. a call whose callee's boundary is not repeatable, a call of a function parameter reading the instantiated formal's boundary [FN-5] and a recursive call the declared one;
+2. a write of an entry of a keyed collection [PRE-1], or of the entries a key set selects, by an assignment [SET-1] or by an entry of a call's substituted row [EFF-5], where the written path is that of the whole entry or is known only to lie at or below a place that holds a keyed collection;
+3. a release that does work [TYPE-12], of a value an assignment replaces [SET-1] or of one an edge or a statement releases [STOR-3];
+4. a move out of a box's content, which frees the box's cell [WIN-3].
+
+A repeatable function does not wait [GRAM-2, WAIT-1], so its body has no atomic statement and no starting call [WAIT-3].
+A definition the build supplies for a repeatable declaration satisfies it as it satisfies the rest of the boundary [SCOPE-3]. No host function is repeatable, each call of one being an event whose outcome is an input of the execution [HOST-2, HOST-3].
+This rule is judged in the semantic stage [DIAG-4].
+Rejection: [REP-1] at the call, the written place, or the statement that releases or moves, payload the condition and the callee or the released type, and a repair [DIAG-5].
 
 [EFF-1] An effect row is written by the productions of the fence below, and each of its entries names one path rooted at a reference parameter of the same callable, appears once in its category, is covered by no other entry of the row, and names a part or a page of a window only where the row names that window's length.
 
@@ -2023,7 +2036,7 @@ Rejection: none.
 - Two values are one without a proof exactly when they are the results of one row of the operation table [OP-17] applied to operands that are one, which for the exact multiplication row may stand in either order, the reads of one version along one path, the read of a written version along a path and the value its case gives where the steps of the two paths alone settle that case, or the value of a join whose every remaining input passes that one value [STATE-4], as a read does which a write through a reference of several paths leaves one value whichever of them is its target. The steps alone settle a case where no condition on a join or on a reference's target selects it and each comparison of two steps that selects it is of identical steps, of steps that name different fields or different variants of one enum, or of offsets and endpoints that are the values of integer literals or the sums of such values that a rule forms, which are the offset of a slice's element in its base [REF-4], a window's length after a row of the operation table and the offset an element had before such a row [OP-17]. The element that `place_back` or `place_front` adds and the one that `take_back` hands over are compared by their offsets in the window. A case that anything else selects, a fact of the state, the value of a named const [CONST-2], the result of an operation the program writes, a comparison with a part of a window [WIN-2] and one with the index operand of `insert_at`, `remove_at` or `split_off` among them, is one the one derivation opens [DER-1]. The result of a call [CALL-6], unless an operation table row's Result value cell [OP-17] or a construction [OP-13] gives it, and the read of a version that the state does not know along a path are values of their own, which only the facts of their sources bound [STATE-2].
 - The places a step changes are the places it writes [EXEC-3] or, for a call of an operation table row through its record, those at or below the places its substituted effect row writes [EFF-5] whose value after the call the row's Result value and Result facts cells do not give as the value the same place held before it [OP-17].
 - A step that changes a place gives the place's root a new version, whose read along a path is defined by cases over where the path meets the changed place, by [OWN-7]'s comparison of the two paths, each case under the relation of their subscripts that selects it: along a path at or below the changed place, the written value read along the rest of the path when the step writes a value, as each of an exchange's two writes does [OP-11]; the value the row's Result value and Result facts cells give there after the call, where they give one, when the step is a call of an operation table row through its record [OP-17]; otherwise a value of its own when a call's substituted effect row writes it [EFF-5]; and no value when it is a consumption, a consumed place being read nowhere [OWN-17]; along a path disjoint from the changed place, the old version's read along that path; and along a path above the changed place, the value whose read along each path below it these cases give. Along a path that parts from the changed place at two payload steps naming different variants of one enum, every step before them being the same, the read is the old version's read along that path: a value holds one variant, and a write through a payload does not change which. [OWN-7] still has the two places overlap, for validity and for permission.
-- A write through a reference whose value is several paths [REF-1] gives each target's root such a new version under the condition that selects that target, and its old version under the others.
+- A write through a reference whose value is several paths [REF-1] gives each target's root such a new version under the condition that selects that target, and its old version under the others. In the comparison for a changed place, each unknown tail [REF-1] of its path stands for any path from the known prefix to a place of the retained referent type.
 - A write removes no fact: a fact about a value of an old version stays a fact about that value, and the one derivation opens a version's cases where a problem reaches a read of it [DER-1].
 - A constant's root [CONST-2] holds at every point the one version its declaration gives.
 - At each arrival at an atomic statement [SHARE-2], the state each of its bindings names is a root of its own, as a reference parameter's referent is at a function's entry [STATE-6], known along no path: a fact from before the statement, about an earlier statement on the same object among them, stays a fact about the values it names and none about this version, which the guard and the block's entry read.
@@ -2078,7 +2091,7 @@ A form that is a state form and also of another kind is a state form. For each f
 A state form F <= k, k the least that the comparisons and carried forms it comes from state, has as its margin the sum, over the bounded places it names, of the bound this join records of v - x0 where the place's coefficient is 1 and of x0 - v where it is -1, and has no margin where one of those is not recorded. A state form whose margin m is at most 0 is not bounded: the join carries F <= k, and records F <= k + m where every value F names is one of the join's joined values and k + m is below the greatest value that the ranges of the types of F's values give F. Every other state form is bounded as above, and the join also carries its F <= c where c is at most k. A carried form is no fact: a later join reads it as a state form, and in that form's supremum as a fact of each input. A join tries no case, and its joined versions are opened only by the one derivation, which probes them [DER-1].
 Rejection: none.
 
-[STATE-5] At a loop's header the state gives each root one header version for every iteration, whose read along a path is defined by [STATE-3]'s cases over each place that a step on some path from the header to a next-header input may change [STATE-3], with each subscript, a constant one included, standing for any offset, each unknown tail [REF-1] for any of its paths, and no fact of the state separating two paths [OWN-7, WIN-2]: along a path that may be at or below such a place, a value of its own; along a path that may be above such a place and may be at or below none, the value whose read along each path below it these cases give; and along every other path, the read along that path of the version the root has on entering the loop.
+[STATE-5] At a loop's header the state gives each root one header version for every iteration, whose read along a path is defined by [STATE-3]'s cases over each place that a step on some path from the header to a next-header input may change [STATE-3], with each subscript, a constant one included, standing for any offset, and no fact of the state separating two paths [OWN-7, WIN-2]: along a path that may be at or below such a place, a value of its own; along a path that may be above such a place and may be at or below none, the value whose read along each path below it these cases give; and along every other path, the read along that path of the version the root has on entering the loop.
 - The next-header inputs are the end of the loop's body and each edge that continues this loop [GRAM-13]; a step only on paths that leave the loop and reach no next-header input changes nothing for this rule.
 - A reference's value at the header is its summary [REF-1].
 - A counted loop's binder holds at the header a value b of its own. The lower endpoint's value, evaluated once before the loop, is at or below b, and where the one derivation proves, in the state on entering the loop, that the lower endpoint's value is at or below the upper's, b is at or below the upper endpoint's value. The edge that enters the body adds that b is below the upper endpoint's value, the edge that leaves the header adds that b is at or above it, and the binder's value at the next iteration is b + 1.
@@ -2187,6 +2200,7 @@ The machine executes each strand's steps one at a time in the order they define 
 
 [PAR-1] Two members of one strand may be executed overlapped when each pair of their accesses of which at least one writes is either disjoint or a pair of accumulating accesses of one cell.
 A member's accesses are the accesses its construct-table rows give in their parallel-footprint column [GRAM-13], its own operand evaluations included, the accesses each of its calls makes through the callee's declared effect row with the actual paths substituted [EFF-5], and a read of each key-set place on which a reference the member forms or names depends [PRE-1]; a consumption is a write [EXEC-3]. A reference variable is a root of its own in this rule: an assignment that rebinds it [REF-1] writes it, and every use of its name, alone or before a referent step, reads it. An access whose place is not resolved overlaps every place.
+The accesses of a join [WAIT-2] within a member count as accesses of that member under the conditions of the accumulating writes that contribute to the join.
 Two accesses are disjoint when the one derivation [DER-1] proves that their places do not overlap [OWN-7] whenever both are made: its problem holds the facts of the state before the first member and, for each of the two members, the facts that member itself establishes up to the access, under the conditions of the branches it takes to reach it, and no fact a member before it establishes. Read and read never conflict. A fact that rests on an obligation of the member is one the member itself establishes only where that obligation is derived the same way: what a call in it ensures [CALL-6], where each of the call's requirements is; the relation of a local invariant in it [REL-3], where that relation is; and the invariants of the loops inside it [STATE-5], the largest set of them each of which is, at its base input and at each next-header input, with no other of those invariants as a fact.
 Each obligation [DER-1] of a member is derived with no fact a member before it establishes: its problem holds the facts of the state before the first member and those the member itself establishes up to the obligation's point, so a member one of whose obligations is not so derived has no permission. A local invariant in a member, its certificate included, is no obligation of this rule, for it is erased before lowering and guards no step of the member.
 Where a member executed overlapped lies inside another member executed overlapped, their permissions are taken together only where each obligation and each disjointness they rest on is derived with no fact established by a member before any of the overlapped members that the obligation or the access lies in.
@@ -2256,10 +2270,10 @@ Rejection: [SHARE-1] at the type argument or place, payload the failed condition
 [SHARE-2] An atomic statement names one or more handles and gives its guard and block one binding for each, a reference to the whole state of the object that handle names.
 At most one of the handles names an object whose state has a type whose settles-once cell does not hold `yes` [TYPE-12], judged at each instance [FN-2]. Two of the others may name one object, and no relation between the handles' places is an obligation.
 Each binding's path is its state [REF-1], so every place the guard and the block reach in that state, the entries of a keyed collection in it among them, is a path from that one root, told apart from the others by [OWN-7].
-Every path formed through a binding whose handle is read-only is read-only, its root and every selected descendant included; reads, and calls whose substituted rows only read those paths, are admitted, while writing, whole-value replacement, exchange and consumption through them are refused. This authority follows reference aliases, projections and call substitution [EFF-5].
+At each instance [FN-2], a binding gives read-only authority if its handle is read-only or if the state type's settles-once cell holds `yes` and the statement is outside the module declaring that type. Every path formed through such a binding is read-only, its root and every selected descendant included; reads, and calls whose substituted rows only read those paths, are admitted, while writing, whole-value replacement, exchange and consumption through them are refused. This authority follows reference aliases, projections and call substitution [EFF-5].
 The statement reads its handles in written order when it begins, before it holds a state, so no handle forms a path through a binding. Each object stays live until the statement completes, whatever the block does with the handle's place [EXEC-2]. Each binding is in scope in the guard and the block, and its root leaves scope when the block ends by any edge [REF-2].
 The guard and block of an atomic statement contain no waiting call [WAIT-1] and no atomic statement.
-The guard has the condition judgment of a branch, writes no path, and reaches no path any owned part of whose type [OWN-15], the type itself among them, has a changes-by-itself cell that holds `yes` [TYPE-12]. Every call in the guard has a declared boundary that reaches no type whose shared-access cell is one-word cell [TYPE-12], judged as [PAR-1] judges the calls of a member. The block may read and claim one-word cells, each read and claim taking effect on its own [SHARE-3].
+The guard has the condition judgment of a branch and writes and consumes no path, and its evaluation is repeatable: every call in it has a repeatable boundary, judged as [REP-1] judges the calls of a repeatable function's body. What the types a call reaches hold takes no part in this judgment. The block may read and claim one-word cells, each read and claim taking effect on its own [SHARE-3].
 The guard and the block together name each binding.
 The statement's accesses are its handles, each read, and the accesses of its guard and block from which every path that starts at a state it names is removed.
 This rule is judged in the semantic stage [DIAG-4].
@@ -2270,7 +2284,7 @@ Its guard and block execute with exclusive access to the states of the objects i
 The shared effects are atomic statements, closes [EXEC-2], and the reads and claims of one-word cells [EXEC-2]. They take effect in one total order across strands [WAIT-2], respecting the order of members that are not overlapped in each strand and the order of effects whose calls have returned before another begins.
 Each read or claim of a one-word cell takes effect at its own point, separate from the point of an atomic statement that contains it; the value read is the cell's value immediately after that point. Two reads of one cell in one statement may therefore observe different values. A one-word cell publishes no contents of any state.
 A statement whose guard is false at every point after it begins does not complete, as a waiting host operation whose outcome never arrives does not complete [WAIT-2]; a statement that has begun and has not taken effect waits while its guard is false, and [WAIT-2] states when it takes effect.
-A guard writes nothing and reaches neither state that changes by itself nor a one-word cell [SHARE-2], and its strand executes nothing else while it waits, so its value changes only when an atomic statement changes the state of an object it names. How many times an implementation evaluates a guard is not observable.
+A guard writes nothing and its evaluation is repeatable [SHARE-2, REP-1], and its strand executes nothing else while it waits, so its value changes only when an atomic statement changes the state of an object it names. How many times an implementation evaluates a guard is not observable.
 An implementation may hold less than the states a statement names, or hold them together with other statements, wherever the program's outcomes are those it has when every statement's guard and block execute with exclusive access to those whole states; a part of a state that a fact of the statement's checking names counts as accessed by the statement, whether or not its code reads it.
 Rejection: none.
 

@@ -40,7 +40,7 @@ theorem spares_of_valid {i : Nat} {ts : List Place} {base : RefSupport} (last : 
     (same : lastBind (t.push e) r = lastBind t r) (valid : refValid (t.push e) r = true) :
     OtherSteps.Spares r ts base e := by
   have lt := OtherSteps.last_below last
-  simp only [refValid, refValidWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
+  simp only [refValid, refValidWith, survivesWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
     Array.size_push] at valid
   have new := valid t.size ⟨Nat.lt_succ_self _, decide_eq_true lt⟩
   rw [show (t.push e)[t.size]? = some e by simp] at new
@@ -224,7 +224,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 bindings empty, and the arrival counts as valid the references that the row and
 all it owes leave valid. `pre` are the consumptions the strand owes before
 these. -/
-theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+theorem releases_taken_from {origin : Option (ArrivalAt (R.setting src))}
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
@@ -233,13 +234,13 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
     (ver : String → String) :
     ∀ (rs : List String) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
       {held : SValuation → Prop} {pre : List RowEvent},
-      Along R src m prior s f st0 inputs done a held →
+      AlongFrom R src m prior s f st0 inputs origin done a held →
       OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) →
       ValidAs m s f.readAct (events ++ pre) (st0.applyAll done) a →
       KeepsReferences (st0.applyAll done) f.readAct t a.store → (∀ r ∈ rs, referentBinding r = none) →
       (∀ r ∈ rs, a.place r = some (Place.binding f.readAct r)) →
       owedConsumes strand.reach [] rel = pre ++ rs.map (consumed f.readAct) →
-      ∃ b out, Along R src m prior s f st0 inputs (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) b out ∧
+      ∃ b out, AlongFrom R src m prior s f st0 inputs origin (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) b out ∧
         ActsTaken (R.setting src) (st0.applyAll done) (rs.map fun r => Act.write r [] .consumed (ver r)) a b held out ∧
         b.place = a.place ∧ b.store = a.store.emptied (rs.map (Place.binding f.readAct)) ∧
         ValidAs m s f.readAct (events ++ owedConsumes strand.reach [] rel)
@@ -294,7 +295,7 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       rfl
     rw [state, List.append_assoc] at valid'
     rw [state, ← store] at kept
-    obtain ⟨c, out', along', tail, placed', store', valid''⟩ := releases_taken writes ready at_ formed ran ver rs
+    obtain ⟨c, out', along', tail, placed', store', valid''⟩ := releases_taken_from writes ready at_ formed ran ver rs
       (along.step taken fun _ => placed) edge valid' kept (fun x mem => own x (List.mem_cons_of_mem _ mem))
       (fun x mem => by rw [placed]; exact places x (List.mem_cons_of_mem _ mem))
       (owes.trans (List.append_assoc pre [consumed f.readAct r] (rs.map (consumed f.readAct))).symm)
@@ -305,6 +306,29 @@ theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready
       exact taken.append tail
     · rw [store', store]
       rfl
+
+/-- The same from the start of the row. -/
+theorem releases_taken (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (at_ : m.strand? s = some strand)
+    (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
+      st0.actsFormed acts = true)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok t events (.scopeExit gone rel next))
+    (ver : String → String) :
+    ∀ (rs : List String) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
+      {held : SValuation → Prop} {pre : List RowEvent},
+      Along R src m prior s f st0 inputs done a held →
+      OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) →
+      ValidAs m s f.readAct (events ++ pre) (st0.applyAll done) a →
+      KeepsReferences (st0.applyAll done) f.readAct t a.store → (∀ r ∈ rs, referentBinding r = none) →
+      (∀ r ∈ rs, a.place r = some (Place.binding f.readAct r)) →
+      owedConsumes strand.reach [] rel = pre ++ rs.map (consumed f.readAct) →
+      ∃ b out, Along R src m prior s f st0 inputs (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) b out ∧
+        ActsTaken (R.setting src) (st0.applyAll done) (rs.map fun r => Act.write r [] .consumed (ver r)) a b held out ∧
+        b.place = a.place ∧ b.store = a.store.emptied (rs.map (Place.binding f.readAct)) ∧
+        ValidAs m s f.readAct (events ++ owedConsumes strand.reach [] rel)
+          (st0.applyAll (done ++ rs.map fun r => Act.write r [] .consumed (ver r))) b :=
+  releases_taken_from (origin := none) writes ready at_ formed ran ver
 
 end Taken
 

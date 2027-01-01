@@ -1,0 +1,30 @@
+enum Tree {
+  Leaf();
+  Node(next: Box<Tree>);
+}
+
+fn walk(t: &Tree, n: u64) -> done: unit writes(t) {
+  match t^ {
+    Leaf() => {
+    }
+    Node(next: p) => {
+      let x = t;
+      for (i in 0_u64..n) {
+        match x^ {
+          Leaf() => {
+          }
+          Node(next: below) => {
+            set x = &below^.inner;
+          }
+        }
+      }
+      set x^ = Tree::Leaf();
+      invariant held: t^ is Node;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

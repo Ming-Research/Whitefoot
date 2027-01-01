@@ -155,7 +155,8 @@ def atEnd : Act σ :=
     (.sub (.name "hi") (.name "hi"))
 
 #guard atEnd.formedIn (before 1)
-#guard takesSelection atEnd (.range base.run [])
+#guard takesSelection atEnd (.range (base.run.advance 1) [])
+#guard !takesSelection atEnd (.range base.run [])
 #guard !takesSelection atEnd first
 #guard takesSelection form first
 #guard !takesSelection form (.range base.run [base.below [Layout.slots, 1]])

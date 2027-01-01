@@ -195,7 +195,7 @@ def secondCasePointOf : Nat × Nat → Option SPt
 ordinary and referent roots in the activation [STATE-1]. -/
 def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
   history := ValidityDigest.ofTrace
-  joinOf _ := none
+  joinOf := { terminal := fun _ => none }
   preds _ := []
   opens _ := []
   referent := referentBinding

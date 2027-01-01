@@ -150,7 +150,7 @@ def OperandMatch (prog : Prog T K) (c : Started SiteCode) (r : Realization T Sou
     (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
     (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
   ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    (RowEvent.accesses evs)[n]? = some a →
+    ((RowEvent.accesses evs)[n]?).map (rowStamp c m store z fr z.frames.tail ctl).access = some a →
     ∀ S, rowStoreBefore c m z fr n = some S →
     PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
     (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
@@ -170,7 +170,7 @@ def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T S
     (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
     (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
   ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    (RowEvent.accesses evs)[n]? = some a →
+    ((RowEvent.accesses evs)[n]?).map (rowStamp c m store z fr z.frames.tail ctl).access = some a →
     ∀ S, rowStoreBefore c m z fr n = some S →
       PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
       (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
@@ -202,6 +202,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr) (first : fr.act = (y, 0))
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (function : FunctionAt c env ms p fr.act)
     (summary : SummaryOperand prog c r (ms t) z fr fn i b n a) :
     FullNode prog r (ms t) fr ((ms t).store.recall (ms t).store fr.act) fn i b a.writes a.place := by
   apply FullNode.recalled
@@ -220,16 +221,17 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans ran.frames)
     exact ⟨rfl, run, _, _, ran.row⟩
   cases why with
-  | row ran here =>
+  | row ran stamped =>
+    obtain ⟨physical, here, rfl⟩ := Option.map_eq_some_iff.mp stamped
     obtain ⟨rfl, _⟩ := rowOf ran
     obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
     obtain ⟨now, hnow⟩ := prefix_store (point := fr.point) ran.row less
     have hnow : rowStoreBefore c (ms t) z fr n = some now := hnow
     have pin := passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)
-    have reaches := R.rows t lt s z fr fn i f b _ _ _ n a now run at_ ran.row here hnow
-      pin passed.1
-    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow pin passed.1)
-    exact R.operand (a := a) lt run at_ (.inr ⟨s, z, fr, run, mine,
+    have reaches := R.rows t lt s z fr fn i f b _ _ _ n physical now run at_ ran.row here hnow
+      pin passed.1 function
+    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row (by rw [ran.frames, here]; rfl) now hnow pin passed.1)
+    exact R.operand (a := physical) lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
   | control ran made _ =>
     obtain ⟨rfl, row⟩ := rowOf ran
@@ -241,8 +243,8 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
         rintro ⟨u, m, _, _, _, after, pre, _⟩
         unfold Precedes at pre
         omega
-      · exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
-    | closed q mem adm => exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
+      · exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
+    | closed q mem adm => exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
     | returned q mem vs ret adm =>
       have starts : BeginsAt c env (ms j) st.id st g (ms (j + 1)) fr.act := first.symm ▸ L.begins.begins
       have dest := (kept R.run t le z hy).dests fr hh q mem j st.id st g early starts

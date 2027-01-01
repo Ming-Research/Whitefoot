@@ -21,18 +21,6 @@ namespace Kernel.DescribeProof.CalleeEnds
 
 open ClauseReads StateProof
 
-variable {σ : StateSetting}
-
-private theorem all_derived {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
-    {os : List Obligation} (ok : firstRefused derives asked os = []) :
-    ∀ o ∈ os, derives (asked o) o = true := by
-  unfold firstRefused at ok
-  cases found : os.find? (fun o => !derives (asked o) o) with
-  | some o => rw [found] at ok; cases ok
-  | none =>
-    intro o ho
-    simpa using List.find?_eq_none.1 found o ho
-
 variable {R : Reader} {src : SourceProgram} {f : SourceFn} {sig : EntrySig (R.setting src)}
   {info : CallInfo (R.setting src)}
 
@@ -93,6 +81,6 @@ theorem checked_exit (accepts : R.Accepts src) (reads : R.Reads src) (hf : f ∈
       exact read
     · unfold invariantsOwedAtExit CallInfo.carriedPosts
       rw [ty, ctx, contract]
-      exact all_derived ok
+      exact firstRefused_nil ok
 
 end Kernel.DescribeProof.CalleeEnds

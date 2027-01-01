@@ -68,6 +68,8 @@ comparisons. -/
 
 namespace ValueEquality
 
+deriving instance BEq for Der.EqShape
+
 def pairs : St := stateAtEntry stSetting (sig [("p", .pair, false), ("q", .pair, false)]
   [.rel (eq (n "p") (n "q")), .rel (ge (lo (n "q")) (lit 5))])
 #guard derived pairs (.rel (ge (lo (n "p")) (lit 5)))
@@ -79,12 +81,106 @@ def flags : St := stateAtEntry stSetting (sig [("a", .bool, false), ("b", .bool,
 #guard !derived flags (.rel (.isV (n "b") false "False"))
 
 /-- `let q = p;`, and `q == p` as the goal. A goal needs the converse of what a
-fact does, that values whose compared integers agree are equal: the law
-`equal_values` of `StateLaws`, which the derivation does not use yet (#2305). -/
+fact does, that values whose compared parts agree are equal: the law
+`equal_values` of `StateLaws`. -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
-#guard limit copied (.rel (eq (n "q") (n "p")))
+#guard derived copied (.rel (eq (n "q") (n "p")))
 #guard !derived copied (.rel (eq (n "q") (n "r")))
+
+def whole : Rel := eq (n "p") (n "r")
+def differ : Rel := .cmp .ne (n "p") (n "r")
+def two (ty : T) (reqs : List Rel) : St :=
+  stateAtEntry stSetting (sig [("p", ty, false), ("r", ty, false)] (reqs.map .rel))
+/-- `p` and `r` agree in the named fields. -/
+def agree (fields : List String) : St := two .pair (fields.map fun f => eq (.field (n "p") f) (.field (n "r") f))
+
+/-! Every field counts, `secret`, which no code outside its module reads, among them. -/
+
+#guard derived (agree ["lo", "hi", "secret"]) (.rel whole)
+#guard !derived (agree ["hi", "secret"]) (.rel whole)
+#guard !derived (agree ["lo", "secret"]) (.rel whole)
+#guard !derived (agree ["lo", "hi"]) (.rel whole)
+#guard derived (two .pair [.cmp .ne (hi (n "p")) (hi (n "r"))]) (.rel differ)
+#guard !derived (two .pair []) (.rel differ)
+#guard !derived (two .pair [.cmp .ne (hi (n "p")) (hi (n "r"))]) (.rel whole)
+
+/-- `p unchanged` between two versions whose fields all agree is not what `==` of
+them is: DER-1 does not open it. -/
+def kept : Stated := .rel (.paired (n "p") (n "r"))
+#guard !derived (agree ["lo", "hi", "secret"]) kept
+
+/-! Two enums are equal where both hold one variant and its payloads agree. -/
+
+def holds_ (x v : String) : Rel := .isV (n x) false v
+def sameLoad (v f : String) : Rel := eq (.payload (n "p") v f) (.payload (n "r") v f)
+def insns (reqs : List Rel) : St := two .insn reqs
+def branches : List Rel := [holds_ "p" "Branch", holds_ "r" "Branch"]
+#guard derived (insns (branches ++ [sameLoad "Branch" "t", sameLoad "Branch" "c"])) (.rel whole)
+#guard !derived (insns (branches ++ [sameLoad "Branch" "t"])) (.rel whole)
+#guard !derived (insns (branches ++ [sameLoad "Branch" "c"])) (.rel whole)
+#guard derived (insns [holds_ "p" "Halt", holds_ "r" "Halt"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Halt"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Jump", holds_ "r" "Jump"]) (.rel whole)
+#guard !derived (insns [holds_ "p" "Halt", holds_ "r" "Jump"]) (.rel whole)
+#guard derived (insns [holds_ "p" "Halt", holds_ "r" "Jump"]) (.rel differ)
+#guard !derived (insns []) (.rel whole)
+#guard !derived (insns []) (.rel differ)
+
+/-! Beside another relation of a truth value. -/
+
+def fewKnown : St := agree ["lo", "hi"]
+def allKnown : St := agree ["lo", "hi", "secret"]
+def secretDiffers : St := two .pair [.cmp .ne (.field (n "p") "secret") (.field (n "r") "secret")]
+#guard derived allKnown (.rel (.truth2 .band whole (eq (lo (n "p")) (lo (n "r")))))
+#guard !derived fewKnown (.rel (.truth2 .band whole (eq (lo (n "p")) (lo (n "r")))))
+#guard derived allKnown (.rel (.truth2 .bor whole (eq (lo (n "p")) (lit 3))))
+#guard !derived fewKnown (.rel (.truth2 .bor whole (eq (lo (n "p")) (lit 3))))
+#guard derived secretDiffers (.rel (.truth1 .bnot whole))
+#guard !derived fewKnown (.rel (.truth1 .bnot whole))
+
+/-- `forall (k in 0..xs.len): xs[k] == ys[k]` from the clauses of the fields. -/
+def rows (fields : List String) : St :=
+  stateAtEntry stSetting (sig [("xs", .arr .pair, false), ("ys", .arr .pair, false)]
+    (.rel (eq (len (n "xs")) (len (n "ys"))) ::
+      fields.map fun f => all "k" (len (n "xs")) (eq (.field (at_ "xs" "k") f) (.field (at_ "ys" "k") f))))
+def sameRows : Stated := all "k" (len (n "xs")) (eq (at_ "xs" "k") (at_ "ys" "k"))
+#guard derived (rows ["lo", "hi", "secret"]) sameRows
+#guard !derived (rows ["lo", "secret"]) sameRows
+
+/-- The ends of a chain of equalities, each stated as its flag says. -/
+def chain (flips : List Bool) (names : List String := ["a", "b", "c", "d", "e"]) : St :=
+  stateAtEntry stSetting (sig (names.map fun x => (x, .insn, false))
+    (((names.zip (names.drop 1)).zip flips).map fun ((x, y), f) => .rel (if f then eq (n y) (n x) else eq (n x) (n y))))
+#guard derived (chain [false, false, false, false]) (.rel (eq (n "a") (n "e")))
+#guard derived (chain [true, false, true, false]) (.rel (eq (n "e") (n "a")))
+#guard !derived (chain [false, false, false]) (.rel (eq (n "a") (n "e")))
+
+/-! What has no comparison: a value not known to be of its type, a type with a
+part that is neither a field nor a payload, and a type with more parts than are
+listed. -/
+
+/-- `v` and `w` agree in every field; `known` are those known to hold a `Pair`. -/
+def valuesOf (known : List String) : Bool :=
+  let st := (two .pair []).applyAll [.read "v" "p" [], .read "w" "r" []]
+  ObligationProblem.derivesValues st known (["lo", "hi", "secret"].map fun f => .rel (eq (.field (n "v") f) (.field (n "w") f)))
+    (.rel (eq (n "v") (n "w")))
+#guard valuesOf ["v", "w"]
+#guard !valuesOf ["v"]
+
+def shapeOf (ty : T) (left : Nat := ObligationProblem.shapeMost) : Option (Der.EqShape × Nat) :=
+  let E : ObligationProblem.Env stSetting := { st := agree [], typed := [], labels :=
+    [.field "lo", .field "hi", .field "secret", .tag, .payload "Jump" "t", .payload "Branch" "t", .payload "Branch" "c"] }
+  (E.shapeOf left left ty).toOption
+
+open Der.EqShape in
+#guard (shapeOf .pair).map (·.1) == some (field 0 int (field 1 int (field 2 int empty)))
+open Der.EqShape in
+#guard (shapeOf .insn).map (·.1) ==
+  some (field 3 int (payload 3 0 (field 4 int empty) (payload 3 1 (field 5 int empty) (payload 3 1 (field 6 int empty) empty))))
+#guard (shapeOf .pair 4).isSome
+#guard (shapeOf .pair 3).isNone
+#guard (shapeOf (.arr u64)).isNone
 
 end ValueEquality
 
@@ -239,6 +335,44 @@ def both : State cfg :=
 #guard derived both (.rel (.isV (n "a") false "True"))
 #guard derived both (.rel (.isV (n "b") false "True"))
 #guard !derived both (.rel (.isV (n "b") false "False"))
+
+/-- Two exits passed the comparison x < 5, the third assigned y < 9.
+Only one input is feasible, but all three supply a version of b. -/
+private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
+  let fork := base [.rel (le (n "x") (lit 3))]
+  let namesX := fun (f : Fact) => f.source == .type && f.stated.names.contains "x5"
+  let fork := { fork with facts := fork.facts.filter (!namesX ·),
+                          nodes := fork.nodes.filter (·.name != "x5") }
+  let inputs := (if reverse then [1, 0, 2] else [0, 1, 2]).map fun i =>
+    let st := if i == 2 then fork else fork.applyAll [.row "x5" "<" ["vx", "five"] T.bool]
+    let st := st.applyAll [.declare "b" "b" (if i == 2 then "y9" else "x5") s!"b{i}"]
+    if i == input then st else st.addFact s!"out{i}" [] (.rel (lt (n "five") (n "five"))) .branch
+  let live := joinInputs inputs
+  let st := joinVersions "pick" inputs [("b", "b0")] (joinBase "pick" fork inputs live live (inputs.headD fork))
+  let st := st.applyAll [.read "vb" "b" []]
+  let goal := Stated.rel (.isV (n "vb") false "True")
+  let E := ObligationProblem.envOf st [] [] st.facts [] false goal
+  -- Checking only b on the bypass would miss an unconditional link on x5.
+  let guarded := (st.node? "x5").any fun node =>
+    let defs := ObligationProblem.orNone (ObligationProblem.truthTr E node)
+    (ObligationProblem.distinctTruths defs).length == 1 &&
+    match ObligationProblem.tagTr E node with
+    | .error _ => false
+    | .ok links =>
+      links.length == 2 && (st.facts.filter namesX).all fun fact =>
+        match ObligationProblem.condTr E fact.cond with
+        | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
+        | .error _ => false
+  guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
+    limit st (.rel (.isV (n "b") false "False")) &&
+    (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
+
+#guard conditionalTruth false 0
+#guard conditionalTruth false 1
+#guard conditionalTruth false 2
+#guard conditionalTruth true 0
+#guard conditionalTruth true 1
+#guard conditionalTruth true 2
 
 def not_ : State cfg :=
   (base [.rel (ge (n "x") (lit 6))]).applyAll [.row "v" "bnot" ["x5"] T.bool, .declare "b" "b" "v" "b0"]

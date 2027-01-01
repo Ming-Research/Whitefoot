@@ -269,7 +269,7 @@ fn keep(not: u8) -> result: u8 pure {
 保留字表，由门禁对着编译器和规范核对：
 
 ```text
-grammar: alias apart atomic band binding bnot bor break bxor const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
+grammar: alias apart atomic band binding bnot bor break bxor const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads repeatable requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
 operations: band bnot bor bxor cvt fabs fceil fcopysign feq ffloor fge fgt finf fle flt fmax fmin fnan fne fneg frem froundeven ftrunc iabs iand ibswap iclz ictz imax imin imulhi ineg inot ior ipopcount irotl irotr ishl ishr ixor reinterpret
 modes: checked defined nearest sat strict wrap
 ```
@@ -378,6 +378,91 @@ const text: Array<u8, 2> = "hi";
 fn size() -> result: u8 pure {
   let other = "hi";
   return 2_u8;
+}
+```
+
+## 程序声明放在函数以前
+
+`program no_heap;` 在程序的源文件开头声明。
+
+能过：
+
+```whitefoot
+program no_heap;
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：把声明搬到函数后面。
+
+```whitefoot reject PROG-4
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+
+program no_heap;
+```
+
+## 函数声明前不写 `service`
+
+能过：
+
+```whitefoot
+fn start() -> result: u64 pure {
+  return 0_u64;
+}
+```
+
+被拒：加了语言没有定义的 `service`。
+
+```whitefoot reject FORM-1
+service fn start() -> result: u64 pure {
+  return 0_u64;
+}
+```
+
+## 入口的 `no_heap` 管到被调用的函数
+
+从入口能叫到的函数也受这条限制，即使入口自己不分配。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg: [std::process];
+
+entry small = pkg::main;
+```
+
+```whitefoot part=main.wf
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn boxed() -> result: u8 pure {
+  let cell = box_new::<u8>(value: 1_u8);
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  let code = boxed();
+  return exit_status(code: code);
+}
+```
+
+```whitefoot part=module.wfm
+alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+```
+
+被拒：给这个入口加了 `no_heap`，它仍会调用分配盒子的函数。
+
+```whitefoot part=modules.wfg over=previous reject MOD-17
+pkg: [std::process];
+
+entry small = pkg::main {
+  no_heap;
 }
 ```
 

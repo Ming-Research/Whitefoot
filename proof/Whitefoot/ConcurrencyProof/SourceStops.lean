@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Defs
 public import Whitefoot.ConcurrencyProof.FirstFrames
 public import Whitefoot.ConcurrencyProof.MembersNeverWait
 public import Whitefoot.ConcurrencyProof.RunningFrames
@@ -634,10 +634,6 @@ private theorem row_fine {K : Control P → Prop} {r : StrandReach} {row : Row P
     intro t acc h
     simp [execRow] at h
 
-private theorem afterRow_strand (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
-    (i : StrandId) : (m.afterRow s store evs).strand? i = m.strand? i := by
-  simp only [Machine.strand?, Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
-
 private theorem not_empty {l : List StrandId} (some_ : l ≠ []) : l.isEmpty = false := by
   cases l with
   | nil => exact absurd rfl some_
@@ -806,17 +802,20 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · rename_i row
           cases h
           exact .inl (row_fine ends row)
-        · rename_i row
+        · rename_i store evs ctl row
           have running : RunningFrame c env m s st f := ⟨reach, live, hs, owes, mode, callers, eq⟩
           rcases control_reason h (ends.exec row) with fine | ⟨rfl, member, waits⟩ | ⟨mem, o, hd, n, rfl, at_⟩ |
             ⟨some_, left_⟩ | ⟨rfl, d, n, rfl, no⟩
           · exact .inl fine
           · exact .inr (.member ⟨by simpa using live, st, f, callers, _, _, _, hs, member, by simpa using active,
               mode, owes, eq, row, waits⟩ rfl)
-          · exact .inr (.beginning running eq row at_ mem)
+          · refine .inr (.beginning running eq row (at_.imp id fun failed => ?_) mem)
+            rw [rowStamp_plain c m store _ f callers rfl, WindowStamp.kinds_none] at failed
+            exact failed
           · exact .inr (.leaving running eq row some_ left_)
           · exact .inr (.joining running eq row
-              (fun i mem x found => no i mem x ((afterRow_strand m st.id _ _ i).trans found)) rfl)
+              (fun i mem x found => no i mem x ((StrandOrigins.strand?_same
+                (by rw [Machine.noteClaims_strands, Machine.emit_strands]) i).trans found)) rfl)
     · rename_i ids cells next eq
       have eq : st.mode = .joining ids cells next := eq
       split at h

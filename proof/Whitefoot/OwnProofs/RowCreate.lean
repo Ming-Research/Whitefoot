@@ -19,106 +19,6 @@ and keep both away from an object that has not yet been created.
 namespace Kernel
 namespace Creation
 
-/-! ## Extending the history -/
-
-private theorem fold_eq {α β : Type} {f g : α → β → α} (xs : List β)
-    (h : ∀ x ∈ xs, ∀ a, f a x = g a x) (a : α) :
-    xs.foldl f a = xs.foldl g a := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.foldl_cons, List.foldl_cons, h x (by simp)]
-    exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy)) _
-
-theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
-    (t.push e)[i]? = t[i]? := by
-  rw [← Array.getElem?_toList, Array.toList_push, List.getElem?_append_left (by simpa using hi),
-    Array.getElem?_toList]
-
-private theorem get_new (t : History) (e : Event) : (t.push e)[t.size]? = some e := by
-  simp
-
-theorem last_push (t : History) (e : Event) (r : Root) :
-    lastBind (t.push e) r =
-      match e.kind with
-      | .refBind q ts b => if q == r then some (t.size, ts, b) else lastBind t r
-      | _ => lastBind t r := by
-  let read := fun (u : History) (acc : Option (Nat × List Place × RefSupport)) (i : Nat) =>
-    match (u[i]? : Option Event) with
-    | some x =>
-      match x.kind with
-      | .refBind q ts b => if q == r then some (i, ts, b) else acc
-      | _ => acc
-    | none => acc
-  have he : (List.range t.size).foldl (read (t.push e)) none =
-      (List.range t.size).foldl (read t) none := by
-    apply fold_eq
-    intro i hi acc
-    simp only [read, get_old t e (List.mem_range.mp hi)]
-  unfold lastBind
-  change (List.range (t.push e).size).foldl (read (t.push e)) none = _
-  rw [Array.size_push, List.range_succ, List.foldl_append, he, List.foldl_cons, List.foldl_nil]
-  simp only [read, get_new]
-  cases e with
-  | mk s k a _ => cases k <;> rfl
-
-/-- An event that completes no atomic statement completes none a reference was
-formed under. -/
-theorem completes_none {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
-    (h : ∀ o, e.kind ≠ .atomicEnd o) : completesState r ts base e = false := by
-  unfold completesState
-  split
-  · rename_i o kind
-    exact absurd kind (h o)
-  · rfl
-
-/-- The completion of a statement ends no reference that lies in no object's
-state. -/
-theorem completes_away {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
-    (h : ∀ q ∈ ts ++ base.places, ∀ o, q.root ≠ .state o) : completesState r ts base e = false := by
-  unfold completesState
-  split
-  · rename_i o _
-    have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
-      List.any_eq_false.mpr fun q hq hit => h q hq o (beq_iff_eq.mp hit)
-    rw [none, Bool.and_false]
-  · rfl
-
-/-- The completion of a statement by another strand ends no reference of this
-one. -/
-theorem completes_other {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
-    (h : ∀ o, e.kind = .atomicEnd o → r.strand? ≠ some e.strand) : completesState r ts base e = false := by
-  unfold completesState
-  split
-  · rename_i o kind
-    rw [beq_false_of_ne (h o kind), Bool.false_and]
-  · rfl
-
-/-- A new event that neither binds nor invalidates the reference, and does not
-complete its statement, keeps validity. The index recorded for the binding is
-unchanged. -/
-theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
-    (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (e : Event)
-    (same : lastBind (t.push e) r = lastBind t r)
-    (ok : ∀ ev, invEvOf (fun _ => none) e = some ev →
-      ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
-        (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false)
-    (calm : completesState r ts base e = false := by rfl) :
-    refValid (t.push e) r = true := by
-  simp only [refValid, refValidWith, same, hb, List.all_eq_true, List.mem_filter,
-    List.mem_range, Array.size_push] at hv ⊢
-  intro k hk
-  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hk.1) with lt | eq
-  · rw [get_old t e lt]
-    exact hv k ⟨lt, hk.2⟩
-  · subst k
-    simp only [get_new, calm, Bool.not_false, Bool.true_and]
-    cases h : invEvOf (fun _ => none) e with
-    | none => rfl
-    | some ev =>
-      obtain ⟨h₁, h₂, h₃⟩ := ok ev h
-      cases ev <;> simp_all only [Bool.not_false, Bool.and_true]
-
 /-- The same strand and origin label all events of one emission. -/
 def appendEvents (t : History) (s a : StrandId) (ks : List EvKind) : History :=
   t ++ (ks.map fun k => (⟨s, k, a, false⟩ : Event)).toArray
@@ -243,7 +143,8 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   have h := List.all_eq_true.mp hf.1.1.1.1 fn (List.mem_range.mpr lf)
   simp only [hb, List.all_eq_true, List.mem_range] at h
   have he := h j lj
-  simpa only [hi, hn, Option.bind_some, id, ctxAt] using he
+  simp only [hi, hn, Option.bind_some, id] at he
+  exact (Bool.and_eq_true_iff.mp he).1
 
 omit [Code C P] in
 theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}
@@ -319,24 +220,25 @@ def RootsAt (pred : Root → Prop) (sel : Option Sel) : Prop :=
 variable {pred : Root → Prop} {sel : Option Sel}
 
 theorem RootsAt.none : RootsAt pred none := by
-  rintro q (⟨p, hp, _⟩ | ⟨es, he⟩)
+  rintro q (⟨p, hp, _⟩ | ⟨_, es, he, place, _⟩)
   · exact (ov_cell_none hp).elim
   · cases he
 
 theorem RootsAt.one {p : Place} (h : pred p.root) : RootsAt pred (some (.one p)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1, ov_cell_one.mp hx]
     exact h
   · cases he
 
 theorem RootsAt.elems {p : RunBase} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
     RootsAt pred (some (.elems p ts)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1]
     rcases ov_cell_elems.mp hx with hx | ⟨_, n, rfl⟩
     · exact hs x hx
     · exact hb
   · cases he
+    rw [← place]
     exact hb
 
 theorem RootsAt.step (h : RootsAt pred sel) {step : StepR Ty} (hd : step ≠ .deref) :

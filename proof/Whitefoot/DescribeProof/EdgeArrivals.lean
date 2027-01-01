@@ -102,7 +102,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) : st.actsFormed made = true := by
   have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, TransfersInto (R.symbolic src) p (made ++ now) q →
@@ -114,7 +114,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     exact all.1
   cases legs with
   | last _ _ _ _ _ enters _ _ _ => exact one enters
-  | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
+  | via _ _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Only a row beginning an atomic statement can open roots. -/
 theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
@@ -140,7 +140,7 @@ theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w
 
 /-! ## The way of an edge to the next arrival -/
 
-/-- The entry, opened states and join input recorded on arriving from a
+/-- The entry, opened states and ordered join inputs recorded on arriving from a
 statement, whether its row called a function or went on directly. -/
 theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {f : Frame SourcePt}
@@ -149,9 +149,7 @@ theorem record_step {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (statementG : PointReading.statement p = p) (statementF : PointReading.statement f.point = f.point) :
     ∃ r', recordOf R src (m :: prior) s f.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.opened = openedAfter m.store f.readAct ((R.symbolic src).opens p) r.opened ∧
-      r'.took = match (R.symbolic src).joinOf f.point with
-        | some j => setTook r.took j (((R.symbolic src).preds f.point).findIdx? (· == p))
-        | none => r.took := by
+      r'.took = (R.symbolic src).joinOf.record (R.symbolic src).preds p f.point r.took := by
   obtain ⟨r', record', entry', opened'⟩ := record_after ex (arrives_any arrives) record
   obtain ⟨r'', record'', took'⟩ := SiteSteps.member_record ex arrives record (by
     unfold joinPoint
@@ -168,7 +166,7 @@ the row of the frame `g`, or the one that tested the guard at which the strand
 waited since. `m1` is the machine after the step, whose strand `st1` goes on by
 the frame `g1`, and `m` the one at the arrival, whose store has what that of
 `m1` has at each root the strand can read (`kept`). An edge opening roots arrives immediately (`begun`). -/
-theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : StaticPremises w permits src env start received) (covered : StepStaysCovered) (known : CodeKnown R src)
+theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : StaticPremises w permits src env start received) (covered : RunsCovered) (known : CodeKnown R src)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     {f : Frame SourcePt} (ready : Ready m s f) (plainF : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g)
@@ -398,7 +396,7 @@ def ArrivalEdges (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 theorem arrivals_of_edges {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (h : StaticPremises w permits src env start received)
-    (covered : StepStaysCovered) (known : CodeKnown R src)
+    (covered : RunsCovered) (known : CodeKnown R src)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (ex : Execution (R.started src start received) env (m :: prior))
     (within : ∀ u ∈ m :: prior, HoldsWithin u.store)
@@ -417,7 +415,7 @@ theorem arrivals_of_edges {w : Witness R} {permits : HostPermits} {m : Machine S
   rw [← holds]
   exact fun o no => keep.apart s f st rest o found frames no
 
-theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem arrival_edges (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later) :
@@ -462,7 +460,9 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
   subst st
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
-    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ := runs_after left.2.1 running row step once
+    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ :=
+      runs_after (reached_bare (newest_reached (execution_suffix (m :: prior) made earlier ex
+        (left.1.trans (List.suffix_cons m prior))))) left.2.1 running row step once
     obtain ⟨z, foundZ, _, framesZ, holds, _, kept⟩ :=
       store_since (R := w.realized src env start received) found1 mode1 frames1 cleans prior m ex h.landed sub1 live
         fun n rest sub size there => quiet n rest sub size g1 act1 there
@@ -603,7 +603,7 @@ theorem arrival_edges (covered : StepStaysCovered) {w : Witness R} {permits : Ho
 row's edge is asked at its own machine (`steps`). A strand that has just read a
 run's references does not arrive (`Reader.Prepares`); of the others nothing is
 asked. -/
-theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
+theorem arrivals_reached (covered : RunsCovered) (known : CodeKnown R src)
     (parts' : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)

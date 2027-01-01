@@ -1,6 +1,5 @@
 import Whitefoot.DescribeProof.CreationTypes
 import Fixtures.SafetyControls
-import Whitefoot.DescribeStatements
 
 /-!
 # Controls for a shared object's state (#2011)

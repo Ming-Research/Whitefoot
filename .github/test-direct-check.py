@@ -48,8 +48,10 @@ class Direct(unittest.TestCase):
             task = proc / "31"
             task.mkdir()
             (task / "cmdline").write_bytes(b"lean\0/w/proof/Whitefoot/A.lean\0--json\0")
-            for name, peak, over in (("lake", 13, False), ("lean", 12, False), ("lean", 13, True)):
-                (task / "status").write_text(f"Name:\t{name}\nVmHWM:\t{peak * 1024**2} kB\n")
+            # The mapped build files are not the process's own memory.
+            for name, peak, mapped, over in (("lake", 16, 3, False), ("lean", 15, 3, False), ("lean", 16, 3, True)):
+                (task / "status").write_text(
+                    f"Name:\t{name}\nVmHWM:\t{peak * 1024**2} kB\nRssFile:\t{mapped * 1024**2} kB\n")
                 state = {}
                 message = direct["lean_over_limit"](12, state, proc)
                 if over:
@@ -686,6 +688,9 @@ print('b'*50000)"""
                     self.assertEqual((manifest["base"], manifest["tail"]), (base, tip))
                     with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(tip)):
                         lot_manifest.checked_batch()
+                self.assertEqual(landings(main), landings(base))
+                at(commit(again, main, said="ordinary merge"))
+                self.assertEqual(landings(main), "")
                 with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(commit(mend, works[0]))), \
                         self.assertRaisesRegex(ValueError, "after a repair"):
                     lot_manifest.checked_batch()

@@ -109,6 +109,17 @@ def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitef
     | none, none => []
   | _ => []
 
+/-- Whether a type is an equality type [OP-16]: an integer type, `Bool`, `unit`,
+an array of integers or of such a declared type, or a declared struct or enum
+whose parts all are. `fuel` bounds the nesting. -/
+def TypeDecls.equality (d : TypeDecls) : Nat → Whitefoot.Ty → Bool
+  | _, .int _ | _, .bool | _, .unit | _, .array .. => true
+  | fuel + 1, .named ["Array", e, _] => d.equality fuel (.named [e])
+  | fuel + 1, .named [n] =>
+    ((d.structs.lookup n).isSome || (d.enums.lookup n).isSome) &&
+      (d.partSteps (.named [n])).all fun (_, ty) => d.equality fuel ty
+  | _, _ => false
+
 /-- A type by the names that write it, which a type made of it begins or ends
 with: an integer type by its own, an array of integers as `Array`, its element
 and its length. A reference type and `Bool` have none here. -/
@@ -185,9 +196,7 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   unsigned
     | .int t => !t.signed
     | _ => false
-  isEquality
-    | .int _ | .bool | .unit => true
-    | _ => false
+  isEquality := d.equality 16
   variants
     | .bool => (Inventory.of []).variantNames Kernel.Ty.bool
     | .named [e] => (d.enums.lookup e).map fun vs => vs.map (·.1)
@@ -539,12 +548,12 @@ def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :
       return (d, ← atomTy (bound ++ fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
 
 /-- How the measure a place's step names is read [TYPE-12, OP-15], from the
-type of the place the step is taken of: an array's length is the constant its
-type gives, a run's the number of its elements. -/
+type of the place the step is taken of. The array stores its type's length
+at the length word. A run counts its elements. -/
 def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
   match (← stepBase src step).2 with
-  | .array _ n => some (.constant n)
-  | ty => ((namedArray ty).map fun (n, _) => .constant n).or ((runElement ty).map fun _ => .elements)
+  | .array _ _ => some (.word [Layout.len])
+  | ty => ((namedArray ty).map fun _ => .word [Layout.len]).or ((runElement ty).map fun _ => .elements)
 
 /-- The path step of a field or payload field, by the type of the place it is
 taken of. -/

@@ -114,11 +114,11 @@ theorem Control.count_le_of_perm {P : Type} {ctl : Control P} {before after : St
   omega
 
 theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
-  intro C P Ty _ _ _ R m m₀ st f callers fn j s' evs ctl keeps none_ taken mem mode pending frames point row o
+  intro C P Ty _ _ _ R m m₀ st f callers s' evs ctl keeps none_ taken mem mode pending frames row o
   obtain ⟨reach, m₁, step, _⟩ := taken
   have look := strand?_of_nodup (strandIds_nodup reach) mem
-  have perm := (keeps m₀ st.id st f fn j s' evs ctl
-    ⟨⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩, none_⟩ point row).1
+  have perm := (keeps m₀ st.id st f s' evs ctl
+    ⟨⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩, none_⟩ row).1
   exact Control.count_le_of_perm perm o
 
 end Kernel

@@ -1970,7 +1970,6 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             .iter()
             .map(|step| active_step(*step, formation))
             .collect(),
-        atomic_aliases: Vec::new(),
     };
     let mut pairs = 0;
     for read in paths {
@@ -2020,6 +2019,9 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                             "the question's proved answer separates the pair: {pair}"
                         );
                     }
+                }
+                Overlap::Alternatives(_) => {
+                    panic!("a single path comparison cannot align an unknown tail: {pair}")
                 }
                 Overlap::Possible => {}
             }

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.StampedRow
 
 /-!
 # Part L4, block F, part 4 (#1148): what a call selects for its callee
@@ -512,9 +513,7 @@ theorem call_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀
         ∃ ts, h.targets = some ts ∧
           ∃ l ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) p,
             argLocHolds R.tc (R.val m₀ g₀) store₀ g₀.act l ts h.base = true := by
-  obtain ⟨fn, j, hn0, hz⟩ := realizes_at hreal hrun
-  rw [hnode] at hn0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn0)
+  have hz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -654,7 +653,7 @@ theorem call_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
         ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
+  obtain ⟨fn, j, _, hz⟩ := source_of_control hreal hrun hres rfl
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -706,8 +705,7 @@ theorem tail_binds {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ 
         tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
         argsMatch (ctxAt R.tc (R.pr fn) b j) (R.val m₀ g₀) store₀ g₀.act st (b.params.map (·.2.1)) eargs
           ((args.take b.params.length).map (·.2)) = true := by
-  obtain ⟨fn', j', hn0, hz⟩ := realizes_at hreal hrun
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hnode.symm.trans hn0))
+  have hz := realizes_at_node hreal hrun hnode
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node', hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -742,7 +740,7 @@ theorem tail_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
         ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
-  obtain ⟨fn, j, hnode, hz⟩ := realizes_at hreal hrun
+  obtain ⟨fn, j, hnode, hz⟩ := source_of_control hreal hrun hres rfl
   have hres' := hres
   unfold Realized.result at hres'
   rw [hres'] at hz
@@ -797,8 +795,9 @@ private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandI
     (hres : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (hstep : stepBy R.code R.env m s = some m') :
     ∃ callers m'' e, st.frames = f :: callers ∧ m' = commit m'' e ∧
-      applyControl R.env (m.afterRow s store evs) { st with steps := st.steps + 1, frames := f :: callers }
-        f callers ctl (RowEvent.accesses evs)
+      applyControl R.env (m.afterStampedRow s store evs (rowStamp R.code m store st f callers ctl))
+        (windowStrand { st with steps := st.steps + 1, frames := f :: callers } callers ctl
+          (windowBoundary R.code m.store store st f callers ctl)) f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m'' e := by
   obtain ⟨_, hend, hs, hp, hm, callers, hfr⟩ := hrun
   have hid : st.id = s := by
@@ -821,7 +820,7 @@ private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandI
   rw [hreach] at hss
   simp only [hfr, hres] at hss
   refine ⟨callers, m'', e, hfr, hm', ?_⟩
-  rw [← hid]
+  rw [← hid, Machine.afterStampedRow_eq]
   exact hss
 
 /-- A call binds its arguments in the next activation of its frame's origin. -/
@@ -860,12 +859,15 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧ m₁.strands = Strands.setL m₀.strands st₁ := by
   obtain ⟨callers, m'', e, hfr, rfl, hac⟩ := call_applied hrun hres hstep
   have hs : m₀.strand? s = some st₀ := hrun.2.2.1
-  have hstrands : (m₀.afterRow s store₀ evs₀).strands = m₀.strands := by
-    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
-  have hstore : (m₀.afterRow s store₀ evs₀).store = store₀ := by
-    simp only [Machine.afterRow, Machine.noteClaims_store, Machine.emit_store]
+  have hstrands : (m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).strands = m₀.strands := by
+    simp only [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
+  have hstore : (m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).store = store₀ := by
+    simp only [Machine.afterStampedRow_eq, Machine.noteClaims_store, Machine.emit_store]
   have h₁ : (commit m'' e).strand? s = some { st₀ with steps := st₀.steps + 1, frames :=
-      { point := entry, act := (g₀.origin, ((m₀.afterRow s store₀ evs₀).counts g₀.origin).acts),
+      { point := entry, act := (g₀.origin, ((m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).counts g₀.origin).acts),
         dests := dests, origin := g₀.origin } :: { g₀ with point := resume } :: callers } := by
     show Strands.strandAt m''.strands s = _
     rw [Strands.call_strands hac, hstrands]
@@ -874,10 +876,10 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
   · simp [hfr]
   · show m''.store = _
     simp only [call_store hac, hstore]
-  · simp only [Machine.afterRow, Strands.noteClaims_counts, StepWalk.counts_emit]
+  · simp only [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]
     rfl
   · show m''.strands = _
-    rw [Strands.call_strands hac, hstrands]
+    exact (Strands.call_strands hac).trans (congrArg (fun x => Strands.setL x _) hstrands)
 
 /-- The places each `writes` entry of the callee selects in the machine the
 call step leaves are the places one of the call's written paths selects in

@@ -27,12 +27,12 @@ namespace CallProof
 variable {T K C P : Type}
 
 /-- Point `pt` belongs to function `fn`: it is at a node the entry of the
-function's body reaches, where a member of the function ends, or in its
-supplied definition. -/
+function's body reaches, where a member of the function ends, which only a
+function with a body has, or in its supplied definition. -/
 inductive At (prog : Prog T K) (r : Realization T P) (pt : P) (fn : String) : Prop where
   | node {f : Fn T K} {b : BodyView T} {i : Nat} : prog.fn? fn = some f → f.body = some b →
       r.site pt = some (fn, i) → i ∈ reachableVertices b → At prog r pt fn
-  | ended : r.memberEnd pt = some fn → At prog r pt fn
+  | ended : r.memberEnd pt = some fn → (∃ f b, prog.fn? fn = some f ∧ f.body = some b) → At prog r pt fn
   | supplied {f : Fn T K} : prog.fn? fn = some f → f.body = none → f.host = false → r.supplied pt = some fn →
       At prog r pt fn
 
@@ -191,12 +191,12 @@ theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control
       intro n hn
       rcases next n hn with ⟨j, site, edge⟩ | ended
       · exact .node hf hb site (reachable_succ numbered hi edge)
-      · exact .ended ended
+      · exact .ended ended ⟨_, _, hf, hb⟩
     have member : ∀ n ∈ ctl.memberEntries, At prog r n fn := by
       intro n hn
       rcases member n hn with ⟨j, site, reached⟩ | ended
       · exact .node hf hb site reached
-      · exact .ended ended
+      · exact .ended ended ⟨_, _, hf, hb⟩
     obtain ⟨_, ok⟩ := h.node hf hb hi
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
         ⟨site, x, e, args, rel, node, rfl, entry⟩ | ⟨vs, rfl, _⟩ | ⟨other, _⟩
@@ -238,9 +238,8 @@ theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control
     · exact .quiet on member (.inl other)
   | ended e =>
     have row := (h.members.1 f.point fn e).2.2.2 f.act
-    rw [row] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs ctl := ran
-    cases ran
+    have returned := row.ends.exec ran
+    cases returned
     exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, none_, on⟩ | ⟨vs, rfl, _⟩

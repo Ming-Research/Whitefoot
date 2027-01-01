@@ -365,7 +365,7 @@ theorem return_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
   subst eq
   obtain ⟨w, from_⟩ := some_
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken returned _ _ _ rest =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -516,7 +516,7 @@ structure RunsKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧ inputs v ∧
     CoversUnder (R.setting src) st a v
 
-theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
+theorem runsKnown (covered : RunsCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) : RunsKnown R src where
   laws := h.laws
@@ -524,8 +524,7 @@ theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w 
   formed := formed R src h.accepts h.reads
   states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
   covered := fun p a inputs run => by
-    obtain ⟨st, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      h.laws h.sound h.accepts.headers (formed R src h.accepts h.reads) run
+    obtain ⟨st, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound p a inputs run
     exact ⟨st, v, state, holds, covers⟩
 
 theorem traced_apart (know : RunsKnown R src) {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}

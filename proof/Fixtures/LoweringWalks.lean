@@ -187,6 +187,7 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
     | exact fin_readRow fun _ => h
+    | exact .read _ _ fun _ => h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
     | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>
@@ -257,7 +258,7 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
         .finish _ ⟨(by intro _ _ _ _ _ h; cases h; exact ⟨_, _, _, rfl, rfl⟩), True.intro⟩
     | (rename_i f args dest
        exact fin_leavesRow _ _ fun _ =>
-         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), by intro g hg; cases hg; cases dest <;> rfl⟩)
+         .finish _ ⟨(by intro _ _ _ _ _ h; cases h), ⟨f, rfl, by cases dest <;> rfl⟩⟩)
     | exact fin_leavesRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>

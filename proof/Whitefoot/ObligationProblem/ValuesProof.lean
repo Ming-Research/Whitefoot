@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ObligationProblem.ClauseProof
-public import Whitefoot.ObligationProblem.LeftProof
+public import Whitefoot.ObligationProblem.SlotProof
 public import Whitefoot.DerivationProof.Compose
 
 /-!
@@ -55,6 +55,8 @@ theorem settleEach_same {α β : Type} (tr : Env σ → α → Tr σ β) : ∀ (
 theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) :
     Same E (E.fill facts held shown goal) := by
   unfold Env.fill
+  refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
@@ -171,14 +173,26 @@ theorem Base.defs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
   obtain ⟨ds, ho, h⟩ := orNone_mem h
   exact B.passes hJ (reached_mem hn) ho d h
 
+theorem Base.originDefs_pass (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) : ∀ d ∈ E.originDefs, Passes J d := by
+  intro d hd
+  unfold Env.originDefs at hd
+  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hd
+  rcases List.mem_append.1 h with frame | ordinary
+  · obtain ⟨_, ok, mem⟩ := orNone_mem frame
+    exact B.slot_pass hJ (reached_mem hn) ok d mem
+  · apply B.defs_pass hJ d
+    unfold Env.defs
+    exact List.mem_flatMap.2 ⟨n, hn, ordinary⟩
+
 /-- What a problem states of the parts versions left as they were holds. -/
 theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
   intro l hl
   obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
-    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.defs (plainDefs E.defs) k)) from hl)
+    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.originDefs (plainDefs E.defs) k)) from hl)
   obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-  exact B.left_holds hJ (B.defs_pass hJ) ho l hl
+  exact B.left_holds hJ (B.originDefs_pass hJ) ho l hl
 
 /-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
@@ -228,6 +242,9 @@ theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
     ∀ l ∈ E.partLits s, l.holds J := by
   intro l hl
   unfold Env.partLits at hl
+  rcases List.mem_append.1 hl with hl | hl
+  · obtain ⟨r, _, hl⟩ := List.mem_flatMap.1 hl
+    exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading r l hl
   obtain ⟨t, _, hl⟩ := List.mem_flatMap.1 hl
   split at hl
   · next r ho => exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ho).2 l hl
@@ -243,13 +260,16 @@ theorem Base.type_lits (B : Base E v entry now hist) {J : Interp}
   rcases List.mem_append.1 hl with hl | hl
   · rcases List.mem_append.1 hl with hl | hl
     · rcases List.mem_append.1 hl with hl | hl
-      · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
-        obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
-        exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
-      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-        exact B.typed_facts hJ ho l hl
-    · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
-      exact B.part_lits hJ l hl
+      · rcases List.mem_append.1 hl with hl | hl
+        · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
+          exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+        · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+          exact B.typed_facts hJ ho l hl
+      · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
+        exact B.part_lits hJ l hl
+    · obtain ⟨n, _, hl⟩ := List.mem_flatMap.1 hl
+      exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading _ l hl
   · split at hl
     · exact hmore l (List.mem_filter.1 hl).1
     · cases hl
@@ -387,9 +407,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   truths := by
     intro t ht
     obtain ⟨n, _, h⟩ := List.mem_flatMap.1
-      (show t ∈ E.reached.flatMap (fun n => orNone (truthTr E n)) from ht)
-    obtain ⟨ts, ho, h⟩ := orNone_mem h
-    exact B.truth_holds hJ ho t h
+      (show t ∈ E.reached.flatMap (fun n => distinctTruths (orNone (truthTr E n))) from ht)
+    unfold distinctTruths at h
+    obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp h
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hp)
+    obtain ⟨ts, ho, h⟩ := orNone_mem hu
+    exact B.truth_holds hJ ho u h
   joins := by
     intro jn hj
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1

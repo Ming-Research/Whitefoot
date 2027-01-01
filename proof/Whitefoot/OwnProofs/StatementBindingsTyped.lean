@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitHolding
 public import Whitefoot.OwnProofs.WalkOrder
 public import Whitefoot.OwnProofs.RowPrefixBindings
@@ -233,7 +234,10 @@ theorem entry_args (reach : R.Reached m) (run : R.Running m s st f)
     (∀ entry args dest n walk, ctl = .start entry args dest n walk →
       ∃ fn', R.nodeOf entry = some (fn', 0) ∧
         args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD []) := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  by_cases library : ctl.suppliedRow = true
+  · refine ⟨fun _ _ _ _ eq => ?_, fun _ _ _ _ _ eq => ?_⟩ <;>
+      (subst eq; exact (Bool.false_ne_true library).elim)
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res (Bool.eq_false_iff.mpr library)
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -264,7 +268,7 @@ theorem tail_args (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rs)) :
     ∃ fn', R.nodeOf entry = some (fn', 0) ∧
       args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD [] := by
-  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn0, j0, point, hz⟩ := source_of_control reach.1 run res rfl
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -742,6 +746,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain hrun hfr hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               M1.store = store ∧

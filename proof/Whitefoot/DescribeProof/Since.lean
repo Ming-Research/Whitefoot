@@ -560,27 +560,52 @@ private theorem noteClaims_record {P : Type} (as : List Access) (m : Machine P) 
     split <;> (try split) <;> rfl
 
 /-- The step that executes a row is what the row's control does in the machine
-that has the row's store and records. -/
-theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+that has the row's store and records, where the row neither returns nor ends a
+scope. -/
+theorem row_step_stack {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
     {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
     (running : n.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
-    (step : stepBy c env n s = some n1) :
+    (step : stepBy c env n s = some n1) (plain : control.endsWindow = false := by rfl) :
     strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
-      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+      ∃ callers eff N es, strand.frames = g :: callers ∧
+        applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
         callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   have sid : strand.id = s := ExitOthers.strand_id running
-  obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
-  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row live running going room pending mode] at raw
-  unfold rowStep at raw
-  rw [show ({ strand with steps := strand.steps + 1 } : Strand P).reach = strand.reach from rfl] at raw
-  simp only [frames, row] at raw
-  rw [← frames] at raw
+  obtain ⟨N, es, raw, rfl⟩ := ReplaySteps.rowNextOfPlain step running pending mode frames row plain
   subst sid
-  exact ⟨rfl, mode, pending, callers, _, N, es, raw, rfl⟩
+  exact ⟨rfl, mode, pending, callers, _, N, es, frames, raw, rfl⟩
+
+/-- `row_step` of any row, from a machine that holds no window record. -/
+theorem bare_step {C P : Type} [Code C P] [RecordFree C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (bare : n.unrecorded = n)
+    (ready : Ready n s g) (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
+    (step : stepBy c env n s = some n1) :
+    strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
+      ∃ callers eff N es, strand.frames = g :: callers ∧
+        applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+        callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
+  obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
+  obtain rfl := Option.some.inj (running.symm.trans hz)
+  have sid : strand.id = s := ExitOthers.strand_id running
+  obtain ⟨N, es, raw, rfl⟩ :=
+    ReplaySteps.rowNextOfBare bare (appliesNoWindow_free c g callers) step running pending mode frames row
+  subst sid
+  exact ⟨rfl, mode, pending, callers, _, N, es, frames, raw, rfl⟩
+
+theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
+    (step : stepBy c env n s = some n1) (plain : control.endsWindow = false := by rfl) :
+    strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
+      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+        callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
+  obtain ⟨sid, mode, idle, callers, eff, N, es, _, raw, eq⟩ := row_step_stack ready running row step plain
+  exact ⟨sid, mode, idle, callers, eff, N, es, raw, eq⟩
 
 /-- After a row that goes on at a point the strand runs there and owes nothing,
 and the machine has the row's store and records. -/
@@ -656,9 +681,10 @@ theorem join_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
 /-- The first machine after a row that ends scopes or leaves releases: the
 strand runs in the activation still, its store is the row's, its trace has the
 row's events and then the end of the scopes, and it owes the releases. -/
-theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+theorem exit_step {C P : Type} [Code C P] [RecordFree C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
     {strand : Strand P} {store : Store} {events : List RowEvent} {gone : List String}
-    {rel : List (Place × (Owned → List ObjId))} {next : P} (recording : n.record = true) (ready : Ready n s g)
+    {rel : List (Place × (Owned → List ObjId))} {next : P} (recording : n.record = true)
+    (bare : n.unrecorded = n) (ready : Ready n s g)
     (running : n.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.scopeExit gone rel next))
     (step : stepBy c env n s = some n1) :
@@ -668,7 +694,7 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
       ∃ new : List Event, n1.trace = (n.afterRow s store events).trace ++ new.toArray ∧
         (∀ e ∈ new, Unbinding e) ∧
         (gone ≠ [] → ∃ e ∈ new, e.kind = .scopeEnd (gone.map (Root.binding g.act))) := by
-  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  obtain ⟨sid, mode, pending, callers, eff, N, es, _, raw, rfl⟩ := bare_step bare ready running row step
   have strands : ∀ M : Machine P, M.strands = n.strands → M.strand? s = some strand := by
     intro M same
     unfold Machine.strand?

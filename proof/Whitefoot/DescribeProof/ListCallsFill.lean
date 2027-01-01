@@ -33,7 +33,7 @@ Only the expression rules are needed for the arguments at that continuation. -/
 theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
@@ -51,8 +51,7 @@ theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   have plain := Others.ready_plain (h.runsAt free (newest_reached prefixSo.execution)) row.ready
   obtain ⟨inputs, walked, follow, slots, started⟩ :=
     described.1 s g row.ready (SiteCode.has_of_ran h.contexts.sites plain row.row)
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ _ h.laws h.sound
-    h.accepts.headers (formed R src h.accepts h.reads) (traced_run walked.traced)
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ _ (traced_run walked.traced)
   refine ⟨st, inputs, state, follow, slots, ?_⟩
   intro q before info after into evaluates
   have walks := expressions R w permits src env start received h free made earlier prefixSo
@@ -125,6 +124,40 @@ theorem list_continuation {R : Reader} {src : SourceProgram} (accepts : R.Accept
 /-- Starting with the slots left by argument evaluation, carry each earlier
 slot through both waits and the actual prefix of host writes. The result
 write itself leaves the frame ready at the next stage. -/
+theorem host_slot_values {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool} {i : Nat}
+    {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.host fn args waits (listSlot f.readAct i) writes next))
+    (same : next.caller = g.point.caller) (straight : strand.redirect = [])
+    (slots : Earlier f.readAct i made.store store)
+    (apart : ∀ j, j < i → ∀ p ∈ writes, p.overlaps (listSlot f.readAct j) = false) :
+    Earlier f.readAct i made.store m.store ∧
+      m.store.get? (listSlot f.readAct i) = some (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls) := by
+  obtain ⟨_, _, _, _, _, before, after, first, puts, second, _, _, put⟩ :=
+    HostCalls.host_arrived h free ex ready arrives row same
+  have mine : f.readAct.1 = s := by
+    rw [Others.read_ready (h.lands free ex) ready]
+    exact ready_own (h.lands free ex) ready
+  rw [Strand.reached_nil straight] at put
+  refine ⟨?_, StateProof.get?_put_self put⟩
+  intro j lt
+  refine (earlier_slot put lt).trans (Eq.trans ?_ (slots j lt))
+  have written : after.get? (listSlot f.readAct j) = _ :=
+    second.get? (r := .binding f.readAct s!"#list{j}") [] mine
+  refine written.trans ((HostCalls.puts_apart _ _ puts ?_).trans
+    (first.get? (r := .binding f.readAct s!"#list{j}") [] mine))
+  intro p mem
+  obtain ⟨q, inWrites, rfl⟩ := List.mem_map.mp mem
+  rw [Strand.reached_nil straight]
+  exact apart j lt q inWrites
+
+/-- The exact delivered value has the declared type of the list item. -/
 theorem host_filled {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
@@ -142,22 +175,9 @@ theorem host_filled {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     {ty : Option (R.setting src).Ty}
     (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
-  obtain ⟨_, _, _, _, before, after, first, puts, second, _, put⟩ :=
-    HostCalls.host_arrived h free ex ready arrives row same
-  have mine : f.readAct.1 = s := by
-    rw [Others.read_ready (h.lands free ex) ready]
-    exact ready_own (h.lands free ex) ready
-  rw [Strand.reached_nil straight, answer] at put
-  refine delivery_filled (slots.kept ?_) typed put
-  intro j lt
-  have written : after.get? (listSlot f.readAct j) = _ :=
-    second.get? (r := .binding f.readAct s!"#list{j}") [] mine
-  refine written.trans ((HostCalls.puts_apart _ _ puts ?_).trans
-    (first.get? (r := .binding f.readAct s!"#list{j}") [] mine))
-  intro p mem
-  obtain ⟨q, inWrites, rfl⟩ := List.mem_map.mp mem
-  rw [Strand.reached_nil straight]
-  exact apart j lt q inWrites
+  obtain ⟨old, written⟩ := host_slot_values h free ex ready arrives row same straight slots apart
+  rw [answer] at written
+  exact ⟨old, v, written, typed⟩
 
 /-- An operation that delivers its item by a direct jump has no releases
 pending. The last ready row of the activation therefore sees the write. -/
@@ -209,7 +229,7 @@ theorem goto_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
 
 /-- Use the very walk that evaluated the operation, with the list row's
 continuation. Its only remaining action is the write to the item's slot. -/
-theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+theorem in_place_put {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
@@ -228,9 +248,10 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
-    (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
-    Filled (R.setting src) f.readAct i made.store m.store ty := by
+    (sc : ScopePlain scope) :
+    Earlier f.readAct i made.store m.store ∧
+      u.put (listSlot f.readAct i) (some (.owned v)) = some m.store ∧
+      events = own ++ [.access { kind := .write, place := listSlot f.readAct i } none] := by
   rw [(goto_arrival h free ex ready arrives row same).2.1]
   obtain ⟨_, _, _, _, _, _, _, found, named', read', item', ⟨_, decl, here, _⟩, _, walk⟩ := called
   cases row.running.symm.trans found
@@ -253,8 +274,66 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     rw [Strand.reached_nil straight] at put
     rw [execRow] at ran
     cases ran
-    exact delivery_filled slots typed put
+    refine ⟨fun j lt => (earlier_slot put lt).trans (slots j lt), put, ?_⟩
+    let p := listSlot f.readAct i
+    change own ++ RowEvent.ofWrite { kind := .write, place := strand.reached p }
+      (strand.reached p) (.owned v) = _
+    rw [Strand.reached_nil straight]
+    rfl
   · cases ran
+
+/-- Read back the value delivered by the operation at the next ready frame. -/
+theorem in_place_written {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (same : next.caller = g.point.caller)
+    {fn : SourceFn} {stmt e : Tree} {scope : List (String × String)} {fuel i : Nat}
+    (named : (R.source src).fn? g.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto next)))
+    (straight : strand.redirect = [])
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
+    (called : CalledInPlace R src made s g callee targs u own v)
+    (sc : ScopePlain scope) :
+    Earlier f.readAct i made.store m.store ∧
+      m.store.get? (listSlot f.readAct i) = some (.owned v) := by
+  obtain ⟨slots, put, _⟩ := in_place_put h free ex ready arrives row same named read item shape straight called sc
+  exact ⟨slots, StateProof.get?_put_self put⟩
+
+/-- The type-only list interface forgets the identity of the delivered value.
+The continuation uses `in_place_written` directly to compare the named result. -/
+theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (same : next.caller = g.point.caller)
+    {fn : SourceFn} {stmt e : Tree} {scope : List (String × String)} {fuel i : Nat}
+    (named : (R.source src).fn? g.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto next)))
+    (straight : strand.redirect = [])
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
+    (called : CalledInPlace R src made s g callee targs u own v)
+    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
+    (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
+    Filled (R.setting src) f.readAct i made.store m.store ty := by
+  obtain ⟨slots, written⟩ := in_place_written h free ex ready arrives row same named read item shape straight called sc
+  exact ⟨slots, v, written, typed⟩
 
 /-- A host target supplies the declared result type directly. No postcondition
 or fact about another call's return is needed to type its list slot. -/
@@ -306,7 +385,7 @@ The remaining walk writes that value to the original expression's slot. -/
 theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -330,7 +409,8 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
     {ty : Option (R.setting src).Ty} (types : ∀ t, ty = some t → t = info.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨_, v, _, called, _, _, _, _, _, _, value, good⟩ :=
-    InPlaceCalls.returned (h.lands free so.execution) covered so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
+    InPlaceCalls.returned (h.lands free so.execution) covered so ready arrives row (by intro _ _ _ _; nofun)
+      (by intro _ _; nofun)
       (by intro _ _ _ _ _ _; nofun) (by intro _ _ _ _; nofun) at_ given
   obtain ⟨_, _, _, held, typed⟩ := good.typed
   cases value.symm.trans held
@@ -366,7 +446,7 @@ needs the symbolic continuation to find the value produced in this row. -/
 theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -422,7 +502,7 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
       (Q := fun x => x = .goto { g.point with phase := afterListed es.length i }) strand.reach
       (RowFinishes.of_withExpr fun v => .write _ v _ (.finish _ rfl)) ran
     subst c
-    obtain ⟨_, _, state, _, _, take⟩ := call_inputs h free covered formed expressions so row
+    obtain ⟨_, _, state, _, _, take⟩ := call_inputs h free covered expressions so row
     rw [scope] at listed
     rw [here.named] at atStmt
     obtain ⟨q, before, info, after, into, result⟩ :=
@@ -451,7 +531,7 @@ theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have own := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨_, _, found, mode, frames, _⟩ :=
-    exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
+    exit_step (ExitHistory.recording (h.runsAt free reach).source) (reached_bare reach) row.ready row.running row.row step
   obtain ⟨_, last, _, top, _⟩ :=
     runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex (h.lands free ex).landed sub ready.1
       fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)
@@ -511,7 +591,7 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
     split at impossible <;> omega
   | some value =>
     obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp called
-    obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered formed
+    obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered
       (expressions covered formed roots ways select typed referentsKnown led keys writes others)
       so ready arrives row noBody here pos plain scope stmt stage item decl listed actual
     exact ⟨earlierSlots, .owned v, stored, fit⟩

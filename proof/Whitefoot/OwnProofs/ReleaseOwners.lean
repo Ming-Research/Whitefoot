@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Std.Data.String.ToNat
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.RowSteps
 
 /-!
@@ -1084,7 +1085,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simp only [evAccesses, targets_append, targets_flatMap]
     refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
     exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
-  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | prepareRef | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
@@ -2004,9 +2005,7 @@ private theorem row_facts (row : RowEventsAgree)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
     ∃ b node a, RowFacts R m f fn j store ctl b node a := by
-  obtain ⟨fn', j', hn', hstep⟩ := realizes_at hr.1 run
-  rw [hn] at hn'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn')
+  have hstep := realizes_at_node hr.1 run hn
   unfold Realized.result at hres
   rw [hres] at hstep
   obtain ⟨c, a, node, hat, hacts, leaves⟩ := stepRealizes_ok hstep
@@ -2996,7 +2995,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     · rw [eq] at mode
       have at_ : (Mode.host _ dest writes next none : Mode P) = .host k d ws n v := mode
       cases at_
-      obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 made.running
+      obtain ⟨fn, j, hn, _⟩ := source_of_control reached.1 made.running made.row rfl
       obtain ⟨_, _, _, facts⟩ := row_facts row frames reached made.running hn
         (ih made.running.2.1 st (List.mem_of_find?_eq_some made.running.2.2.1)).stack made.row
       obtain ⟨_, safe⟩ := facts.route
@@ -3039,14 +3038,17 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
           have run : R.Running y s st f := ⟨⟨hy, hy.busy_row hex, hy.calm hexh⟩, hend, hs, hp, mode, callers, hfr⟩
           obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 run
           simp only [hfr, hex] at hss
+          replace hss := reached.plain run hfr hss
           obtain ⟨b, node, a, facts⟩ := row_facts row frames reached run hn mine.stack hex
           have stack := mine.stack
           rw [hfr] at stack
           have active := stack.row facts.bindings
           obtain ⟨hstore, _, hstr⟩ := after_row y st.id store evs
           have hf := own st mem f (by rw [hfr]; exact .head _)
-          have now : FrameStep.Inv (y.afterRow st.id store evs) :=
-            ((FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) hex).now
+          have now : FrameStep.Inv (y.afterRow st.id store evs) := by
+            have rel := (FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) (stamp := ⟨none, [], none⟩) hex
+            rw [WindowStamp.kinds_none] at rel
+            exact rel.now
           refine control_keeps (m := y.afterRow st.id store evs)
             (st := {st with steps := st.steps + 1, frames := f :: callers})
             now (by rw [hstr]; exact own) ?_ hf rfl form.redirect mine.to ?_ hn ?_

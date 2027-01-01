@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.WholeTyped
 public import Whitefoot.WriteBackStatements
+public import Whitefoot.RowActsStatements.WriteComposition
 
 /-!
 # What a state observes after a row's own write is typed (part L8, #2010)
@@ -794,11 +795,10 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
   have runs := h.runsAt free (newest_reached ex)
-  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes⟩
-  have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt ex ready) changes⟩
+  have outside := EntryRecords.reading_outside runs.toLandsAt ex ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view

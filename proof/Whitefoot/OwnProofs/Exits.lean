@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.StackNext
 public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # Part L4, block E: a scope exit keeps the frame invariant
@@ -227,7 +228,8 @@ theorem frameAgrees_push {tc : TypeCells Ty} {val : Valuation} {store : Store} {
         refine Creation.valid_push hb hr.1.2 ev ?_ ?_ (Creation.completes_none fun o kind => by simp [he] at kind)
         · simp [Creation.last_push, he]
         · intro v hv'
-          have hinv' : invEvOf (fun _ => none) ev = some (InvEv.scopeEnd ends) := by
+          have hinv' : ∀ b, invEvOf (fun _ => none) ev b = some (InvEv.scopeEnd ends) := by
+            intro b
             simp [invEvOf, he]
           rw [hinv'] at hv'
           obtain rfl := Option.some.inj hv'
@@ -246,8 +248,8 @@ section Waiting
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
-    (hs : y.store = x.store) : R.WaitsHeldAt y g above ↔ R.WaitsHeldAt x g above := by
+theorem waitsHeldAt_store {edge : Option WaitEdge} {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame P}
+    (hs : y.store = x.store) : R.WaitsHeldAt y g above edge ↔ R.WaitsHeldAt x g above edge := by
   unfold SeqRun.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 
@@ -363,10 +365,7 @@ theorem scopeExitStepAgrees_of_obligations
   have hw : (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [] f callers :=
     waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
-  obtain ⟨g, i, hg, hz⟩ := realizes_at real run
-  rw [hj] at hg
-  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
-  subst g i
+  have hz := realizes_at_node real run hj
   have res := hres
   unfold Realized.result at res
   rw [res] at hz

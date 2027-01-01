@@ -74,15 +74,11 @@ theorem OpenAt.sharing_kids (row : OpenAt prm sp src fn pt s0 pi rd fuel written
   rcases row.either with ⟨_, _, _, same, _⟩ | ⟨mv, _, moved, _, _, same, _⟩
   · rw [same] at mem single
     exact ⟨e, row_kids grown form mem single⟩
-  · by_cases ret : s0.stmt.prod = "return_stmt"
-    · have one := single (row.kind.trans ret)
-      rw [same] at one
-      obtain ⟨original, _, back, _⟩ := SourceStarts.moved_return moved ret one
-      refine ⟨original, row_kids grown form ?_ (fun _ => back)⟩
-      rw [SourceStarts.return_rows ret, back]
-      exact List.mem_singleton.2 rfl
-    · obtain ⟨original, inside⟩ := List.exists_mem_of_ne_nil _ (SourceStarts.moved_rows moved)
-      exact ⟨original, row_kids grown form inside (fun eq => absurd eq ret)⟩
+  · apply moved_row_kids grown form moved
+    intro ret
+    have one := single (row.kind.trans ret)
+    rw [same] at one
+    exact ⟨_, one⟩
 
 open DeliveryProof in
 /-- Only the tuple production has a call as an immediate child. -/

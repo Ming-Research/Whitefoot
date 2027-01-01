@@ -25,7 +25,7 @@ fn decided(cell: &DecisionCell) -> result: Bool reads(cell) {
   return verdict != open;
 }
 
-fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
+fn full(observed: &Option<u64>) -> result: Bool reads(observed) repeatable {
   match observed^ {
     Some(value: unused) => {
       return True();
@@ -36,7 +36,7 @@ fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
   }
 }
 
-fn either(stopped: &Bool, observed: &Option<u64>) -> result: Bool reads(stopped), reads(observed) {
+fn either(stopped: &Bool, observed: &Option<u64>) -> result: Bool reads(stopped), reads(observed) repeatable {
   if stopped^ {
     return True();
   }

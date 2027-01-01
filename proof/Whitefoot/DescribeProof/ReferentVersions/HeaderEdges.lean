@@ -26,15 +26,14 @@ variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {a 
 
 /-- The physical facts still needed for one selected input. What the store
 holds at a place a header lists is asked only of the parameters followed: where
-one ended there can be nothing, or a value of another type. A list of parts of a
-referent comes of the parameter's own writes, which its row names. -/
+one ended there can be nothing, or a value of another type. That the rebuilt
+version holds at each declared cut what the store does follows from the
+incoming comparison (`ComparedAt.overlay`), and is not asked. -/
 structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (v : SValuation) : Prop where
   stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
       Tracked row alive r d → ReferentThere σ a.store ty c
-  partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
-      (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
   cuts : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∀ ev ty c o x,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
@@ -42,11 +41,9 @@ structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering i
       contentValue (evalAll σ v entering) ev = some o → captureContents a.store c = some x →
       let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
       (d.mode.isSome = true ∧ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) ∨
-      (∀ p, HeaderChange (namedAt σ (h.placesOf r) d.mode.isSome ty)
+      ∀ p, HeaderChange (namedAt σ (h.placesOf r) d.mode.isSome ty)
         (roomsAt σ (h.placesOf r) d.mode.isSome ty) o m p →
-        ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
-      (input ∈ nexts → ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-        ∀ cut z, CutPath e c cut z → StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
+        ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p
 
 theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     (laws : StateLaws σ) (wf : entering.WellFormed = true)
@@ -73,8 +70,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     exact backedge_nodes laws kept next
   have rooted := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp kept).1).1
   refine AtFormals.atHeader laws derives wf formed shares rooted values kept edge start cover incoming
-    keeps own facts.stored (fun r d formal written part => .inr (facts.partly r d formal written part)) ?_
-  intro r d formal written partial_ ev ty c prev first type last entryTy cap now there range x actual
+    keeps own facts.stored ?_
+  intro r d formal written partial_ tracked ev ty c prev first type last entryTy cap now there range x actual
   obtain ⟨old, t, saved, oldRoot, oldType, oldCap, before⟩ := start r d formal
   have same := Option.some.inj (oldRoot.symm.trans first)
   subst old
@@ -85,7 +82,6 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have inputTy := (tyOf_cases wf shares.wf values (.inl hasTy)).trans oldType
   have typeEq := Option.some.inj (inputTy.symm.trans entryTy)
   subst t
-  have tracked : Tracked row alive r d := .inr (facts.partly r d formal written partial_)
   obtain ⟨o, oldVal⟩ := Option.isSome_iff_exists.mp (before.present tracked)
   rw [oldVal] at before
   refine ⟨o, oldVal, ?_⟩
@@ -94,8 +90,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have mix := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r)
   let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
   suffices agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt a.store e c (some m) by
-    rcases evidence with run | ⟨paths, _⟩
+      ComparedAt a.store e c (some m) by
+    rcases evidence with run | paths
     · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).assembled before actual there mix agree
     obtain ⟨_, plan⟩ := CallCuts.of_paths range paths
     exact before.assembled laws actual there (named_closed _ _ _) laid mix plan agree
@@ -104,12 +100,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     have eqVer := Option.some.inj (last.symm.trans first)
     subst prev
     rw [oldVal] at now
-    intro e mem cat param cut z path
-    have left : o.at? cut = ownedAt a.store z := now.agrees e mem cat param cut z path
-    have right := agrees_entry a.store e c cut z path
-    rw [actual] at right
-    change x.at? cut = ownedAt a.store z at right
-    exact (mix.at_same (left.trans right.symm)).trans left
+    intro e mem cat param
+    exact (now.compared e mem cat param).initial_overlay actual mix
   have part := (partial_list formed formal written (by
     intro b hb eq
     exact Bool.eq_false_iff.mpr (List.any_eq_false.mp partial_ b.2
@@ -120,16 +112,11 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   rw [projection_mode formal] at change
   have listed := (backedge_listed kept next part first last).1
   obtain ⟨takes, room⟩ := overlay_takes laws listed d.mode.isSome o x ty
-  intro e mem cat param cut z path
-  have right := agrees_entry a.store e c cut z path
-  rw [actual] at right
-  change x.at? cut = ownedAt a.store z at right
-  have reach : StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
-    rcases evidence with run | ⟨_, reach⟩
-    · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path
-    exact reach next e mem cat param cut z path
-  exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
-    reach.1 reach.2
+  intro e mem cat param
+  refine (now.compared e mem cat param).overlay actual (named_closed _ _ _) change laid takes room mix ?_
+  intro base es ks eq cut z path
+  exact projected_reaches ⟨base, es, ks, eq, entering_count laws wf entry.cover entry.keeps formal first oldCap oldVal
+    base es ks eq⟩ actual mix path
 
 /-- The transfer quantifies over the valuation chosen by FromHeader.
 Only a back edge needs a separate entering version. -/

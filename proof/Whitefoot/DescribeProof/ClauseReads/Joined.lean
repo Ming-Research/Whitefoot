@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.Points
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.SourceRowsProof
 
 /-!
@@ -229,8 +229,7 @@ theorem table_continuation (prm : RowParams) (sp : SourceStateParams σ) (src : 
               exact walk_none h
           · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
         · -- The points of the chains.
-          obtain ⟨c, hc, h⟩ := List.mem_flatMap.1 h
-          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+          obtain ⟨e, he, h⟩ := continuation_origin entry h rfl
           have h : (q, Into.continuation p before info after) ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
           cases called : e.call with
           | none =>
@@ -323,27 +322,7 @@ theorem table_entry (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
           · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
         · -- The points of the chains.
           exfalso
-          obtain ⟨c, hc, h⟩ := List.mem_flatMap.1 h
-          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-          have h : (q, Into.entry sig') ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
-          cases called : e.call with
-          | none =>
-            have shape : chainOf f (sp.localInvariant f) e =
-                (e, passChain f (sp.localInvariant f) (SPt.of e.src) s!"edge {e.k}" (SPt.of e.src, e.acts)
-                  e.passed 0 []) := by
-              unfold chainOf
-              rw [called]
-            rw [shape] at h
-            exact walk_entry h
-          | some c =>
-            obtain ⟨leaves, after', shape⟩ : ∃ leaves after', chainOf f (sp.localInvariant f) e =
-                (e, passChain f (sp.localInvariant f) (SPt.of e.src) s!"edge {e.k}" (e.callPoint, leaves) e.passed 0
-                  [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after')]) :=
-              ⟨_, _, by unfold chainOf; rw [called]⟩
-            rw [shape] at h
-            rcases passChain_points f _ _ _ _ _ _ _ _ h with h | ⟨_, _, _, _, eq⟩
-            · cases (Prod.mk.inj (List.mem_singleton.1 h)).2
-            · cases eq
+          rcases edge_row entry h with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
       · -- A header's points.
         exfalso
         obtain ⟨part, hp, h⟩ := List.mem_flatMap.1 h

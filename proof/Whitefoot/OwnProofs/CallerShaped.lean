@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitOthers
 public import Whitefoot.OwnProofs.OpenStateShaped
 public import Whitefoot.OwnProofs.StartStore
@@ -52,7 +53,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The control of a row, but for a host call, writes a binding of the entry's
 caller only as a return to a place in it. -/
-theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_caller (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
@@ -98,12 +99,12 @@ theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers 
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | close handle dest n =>
-    obtain ⟨y, place, _⟩ := S.rf.closes _ _ _ rfl
+    obtain ⟨y, place⟩ := S.closes _ _ _ rfl
     exact close_ctl_same hss S.hred (.other fun root => away y (by rw [← root, place]; rfl))
   | create kind w v dest n =>
     exact create_ctl_same hss (by cases kind <;> intro same <;> cases same) S.hred
       (.other (off dest List.mem_cons_self rfl))
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Controls
 
@@ -354,7 +355,7 @@ theorem row_caller (reach : R.Reached m) (run : R.AgreedRun m)
 theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R m)
     (from_ : R.StepFrom m s st m') (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
-    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (host : ∀ name args waits d ws n, ctl = .host name args waits d ws n → CallerFit R m₂) : CallerFit R m₂ := by
@@ -526,7 +527,8 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         rw [List.getLast?_cons_cons]
         exact last
       · have lent := StackOrder.callerAct_of_typed reach typed
-        refine return_root reach run from_ running stack res S hss
+        obtain ⟨_, _, _, _, rf⟩ := row_facts reach running res
+        refine return_root reach run from_ running stack res ⟨S, rf⟩ hss
           (outer_binding reach S.hmem here (.inr ⟨_, x, rfl, lent⟩)) (fun _ h => nomatch h) ?_ ?_
         · rw [caller_type reach S.hmem (gs := g :: rest) (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ hk) lent]
           exact typed
@@ -547,7 +549,7 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
     · rw [strand_eq_of_id reach hy S.hmem same, stack, Strand.awaited_run S.hmode]
       exact stays (fun _ h => nomatch h) rfl
     · exact callerKept_same (others y hy same) (old y hy)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Rows
 
@@ -602,6 +604,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
         | ok store evs ctl =>
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               M1.store = store ∧
@@ -610,10 +613,8 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          have S : Hold.RowRan R m st f callers store ctl M1 :=
+            row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c
           have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩
           refine control_kept reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl

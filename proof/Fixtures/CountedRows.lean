@@ -82,6 +82,18 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 
 variable {R : Realized C P Ty} {m : Machine P}
 
+/-- The private return must transfer the same handles even when there
+is no source node. A missing handle contradicts the row premise alone. -/
+example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : List RowEvent}
+    {values : List Owned} {o : ObjId} (run : R.run.Running m s st f)
+    (ran : R.result m st f = .ok out events (.ret values))
+    (lost : o ∈ storeHandles m.store) (gone : o ∉ storeHandles out)
+    (missing : o ∉ (Control.ret values : Control P).carriedHandles) :
+    ¬ R.run.RowsKeepHandlesAt m := by
+  intro keeps
+  have perm := (keeps s st f out events (.ret values) run ran).1
+  exact missing ((List.mem_append.mp (perm.mem_iff.mpr lost)).resolve_left gone)
+
 theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)}
     (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
     (same : ∀ (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P)
@@ -96,12 +108,13 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
   have all : ∀ s st f, R.run.Running m s st f → rowCounted R m st f walks = true :=
     fun s st f run => all s st f (Realized.run_running.mp run)
   refine ⟨⟨reached, agreed, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · intro s st f fn j store evs ctl run point ok
-    change R.nodeOf f.point = some (fn, j) at point
+  · intro s st f store evs ctl run ok
     change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
-    simp only [rowCounted, ok, point, Bool.and_eq_true, decide_eq_true_eq] at kept
-    refine ⟨kept.1.1.1.1, fun b node a body at_ state x t mem none_ v got => ?_⟩
+    simp only [rowCounted, ok, Bool.and_eq_true, decide_eq_true_eq] at kept
+    refine ⟨kept.1.1.1.1, fun fn j point b node a body at_ state x t mem none_ v got => ?_⟩
+    change R.nodeOf f.point = some (fn, j) at point
+    simp only [point] at kept
     change R.prog[fn]? = some b at body
     change R.stateAt fn j = some a at state
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
@@ -145,5 +158,21 @@ theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m
     CountSteps.SourceEvidence R.run m ∧ R.run.RowsKeepHandleTypesAt m :=
   evidence_of_exits (walks := fun _ => false) rfl reached agreed
     (fun _ _ _ _ _ _ no => (Bool.false_ne_true no).elim) all
+
+/-- A mismatched walk fails at the creation row even without a later
+machine or any source node at that point. -/
+example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : List RowEvent}
+    {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned} {dest : Place} {next : P} {ty : Ty}
+    (law : LawfulCells R.tc) (running : R.run.Running m s st f)
+    (ran : R.result m st f = .ok out events (.create kind walk v dest next))
+    (mapped : R.nodeOf.creationType R.prog f.point kind = some ty)
+    (fit : fitsTy R.tc ty v = true) (bad : ¬ (walk v).Perm v.handles) :
+    ¬ R.run.creationsWalkAt m := by
+  intro walks
+  exact bad (CountRows.creation_visits_of_fit law walks running ran mapped fit).1
+
+#print axioms Kernel.CountRows.creation_visits_of_fit
+#print axioms Kernel.CountControls.creation_moves
+#print axioms Kernel.CountRows.binding_moves
 
 end OwnFixture

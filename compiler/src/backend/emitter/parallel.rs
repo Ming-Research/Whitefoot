@@ -40,8 +40,8 @@
 //! that actualizes nothing — the sequential lowering, byte for byte, so that
 //! every transform the default build gets fires on it. The bootstrap asks the
 //! runtime once whether this run was asked for a pool, and enters one world or
-//! the other. In the default policy neither calls into the other, so nothing
-//! below that branch tests anything again. The experimental refusal policy
+//! the other. A call whose split reads conflict with another iteration
+//! enters the sequential clone directly, with no further pool test. The experimental refusal policy
 //! also permits the already-required null branch to enter a sequential clone.
 //! [`sequential_clone_set`] explains the second copy, the default selection, and
 //! why the set is exactly that closure.
@@ -325,6 +325,20 @@ pub(crate) fn sequential_clone_symbol(name: &str) -> String {
     format!("wf__par_seq_{name}")
 }
 
+/// The functions whose clone a marked call enters, whatever world the call
+/// is in: every one with a clone where the program marks a call, so that no
+/// clone is looked for where none is.
+pub(crate) fn entered_clone_set(program: &IrProgram) -> HashSet<u32> {
+    if program
+        .functions()
+        .iter()
+        .all(|function| function.sequential_calls.is_empty())
+    {
+        return HashSet::new();
+    }
+    sequential_clone_set(program)
+}
+
 /// The functions that need a sequential clone: every function on some path
 /// from the entry to a handed-out call.
 ///
@@ -584,6 +598,28 @@ pub(crate) struct ComputeHandedOut {
 pub(crate) type HandedOut = ComputeHandedOut;
 
 impl FunctionEmitter<'_, '_> {
+    pub(super) fn callee_symbol(&self, ordinal: u32, name: &str, site: IrValueId) -> String {
+        self.callee_entry(ordinal, name, site).0
+    }
+
+    /// The symbol one call names, and whether it stays inside this function's
+    /// budgeted component and so carries a budget. A call the lowering marks
+    /// enters the callee's clone from every world; a callee with none hands
+    /// nothing out and has one copy.
+    pub(super) fn callee_entry(&self, ordinal: u32, name: &str, site: IrValueId) -> (String, bool) {
+        if self.entered_clones.contains(&ordinal) && self.function.sequential_calls.contains(&site)
+        {
+            return (sequential_clone_symbol(name), false);
+        }
+        match (self.sequential_clones, self.grain) {
+            (Some(clones), _) if clones.contains(&ordinal) => {
+                (sequential_clone_symbol(name), false)
+            }
+            (None, Some(grain)) => self.frontiers.callee(ordinal, name, grain),
+            _ => (super::source_symbol(name), false),
+        }
+    }
+
     /// A split operand's name: a record slot is loaded in the block that
     /// reads it, every other operand is the value the operation's operands
     /// were materialized to before the splitter's blocks.
@@ -855,7 +891,7 @@ impl FunctionEmitter<'_, '_> {
             });
         }
 
-        let callee = self.callee_symbol(target, function.name());
+        let callee = self.callee_symbol(target, function.name(), result);
         if self.sequential_clones.is_some() {
             let arguments = self.resolve_split_arguments(arguments)?;
             return self.emit_split_call(result, abi.result(), &callee, arguments);

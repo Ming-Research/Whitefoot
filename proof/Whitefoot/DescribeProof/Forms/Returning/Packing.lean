@@ -159,7 +159,8 @@ one that stops needs nothing of the places of those before it. -/
 theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) (laws : StateLaws (R.setting src))
     (wf : st0.WellFormed = true)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
-      st0.actsFormed acts = true) (ready : Ready m s f)
+      st0.actsFormed acts = true)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (nm : Nat → String) : ∀ (l : List (Tree × Nat)) {parts : List (List (Act (R.setting src)) × String)},
@@ -219,10 +220,10 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
     show Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
       fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map fun x => x.1)
         fun hs => k (h :: hs)) a.store acc
-    refine does_expr_typed expressions ready at_ fn_ reads here (origins (e, i) List.mem_cons_self) one along edge.before stood
+    refine does_expr_typed expressions ordinary ready at_ fn_ reads here (origins (e, i) List.mem_cons_self) one along edge.before stood
       (fun borrow => absurd (values (e, i) List.mem_cons_self) borrow) ?_
     intro h b out acc along' taken stood says
-    refine does_exprs expressions laws wf formed ready at_ fn_ reads nm l
+    refine does_exprs expressions laws wf formed ordinary ready at_ fn_ reads nm l
       (fun x mem => inside x (List.mem_cons_of_mem _ mem)) (fun x mem => origins x (List.mem_cons_of_mem _ mem))
       (fun x mem => values x (List.mem_cons_of_mem _ mem)) others along' edge stood ?_
     intro hs b' out' acc' len along'' taken' stood' typed says'

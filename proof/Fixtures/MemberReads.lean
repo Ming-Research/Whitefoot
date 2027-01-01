@@ -1,5 +1,5 @@
 import Fixtures.ArgumentRuns
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.CalleeCover
 import Whitefoot.CalleeStatements
 import Fixtures.ConcurrencyPremises

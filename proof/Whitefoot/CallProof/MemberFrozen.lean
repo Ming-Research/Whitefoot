@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.MemberHolderAccess
 public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CallProof.MixedArguments
 
 /-! # Reading a frozen object through an earlier handle [EXEC-2] -/
 
@@ -103,12 +104,12 @@ theorem MemberEndpoint.frozen_source (end_ : MemberEndpoint c env J view (ms p))
     exact ⟨reach, _, step, run.reaches lt (Nat.le_refl _)⟩
   have from_ := here.src
   rw [kind] at from_ uses
-  have quiet := end_.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
+  have quiet := end_.rows.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
   cases from_ with
   | idle h => rw [h o] at uses; cases uses
   | made | release | emptied => cases read
   | word _ mode _ _ | test _ mode _ _ _ _ => exact (quiet _ _ _ _ look mode).elim
-  | @row f _ _ _ _ acc _ _ ran split seen =>
+  | @row f _ _ _ _ acc _ _ _ ran split seen =>
     have sources := (rows.1 _ _ _ _ _ _ _ taken (List.mem_of_find?_eq_some look)
       ran.mode ran.owes ran.frames ran.row).2.2.1
     have both := sources.1 _ _ _ split
@@ -131,7 +132,7 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   by_cases mine : OwnRoot y a.place.root
   · exact .inl mine
-  have busy := (end_.actor_active R.run L jt lt ys made).2
+  have busy := (end_.rows.actor_active R.run L jt lt ys made).2
   obtain ⟨z, f, source, sel, prior, links, live⟩ := end_.frozen_source R.run I.rows L jt lt ys made root read
   refine .inr ⟨?_, by rw [root]; exact read⟩
   intro v l mem origin site own
@@ -156,17 +157,18 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
-    (inputs : CallLocal prog c env r view ms p) :
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     CallStep prog c env r view ms p := by
   have reads : HolderReads prog c env r view ms p := by
     intro u m w d b lt made named mutable _ history
-    exact ⟨I.mutable_step R cut end_ tails lt made named history mutable inputs,
+    exact ⟨I.mutable_step R cut end_ tails kept lt made named history mutable inputs returns,
       copies u m w d b lt made named history, other u m w d b lt made named history⟩
   intro t n s x a lt made named history
   cases mode : a.place.root.immutableB with
-  | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs
+  | false => exact I.mutable_step R cut end_ tails kept lt made named history mode inputs returns
   | true =>
     intro j st g members cells next y k L jt free ys _ _ _ _
     suffices ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a from
@@ -183,20 +185,50 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
     · exact I.frozen_listed R cut end_ reads L jt lt ys made free history root read
 
 theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
+    (facts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
+    (M : MixedInputs prog c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
-    (inputs : CallLocal prog c env r view ms p) :
+    (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails copies other inputs) other
+  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps cut end_.rows (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs returns) other
+
+/-- Check an indexed write or consumption at its common launch with
+a sibling. The sibling listing may be prospective. The writer's
+listing is physical, including the first redirect for a copy. This
+uses the result of the access induction only after preservation. -/
+theorem MemberResult.physical_write (joint : MemberResult prog c env r view ms p)
+    (I : MemberInputs c env r J view ms p) (run : RunTo c env ms p)
+    {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (under : y <+: s)
+    (made : MadeAt ms t n s x a) (writes : a.writes = true) (named : ¬ OwnRelease (ms t) s a) :
+    (CopyRoot a.place.root → CopyOrigin (ms t) y s a) ∧
+    ∀ z l, MemberLaunch c env ms p j st g members cells next z l → l.index ≠ k.index →
+      ∀ d, ListedAt view.views (physical c view.views (launchDenotes view)) (ms p) (ms j) g z l d →
+        d.place.overlaps a.place = false := by
+  have free := L.free_of_descendant run cut lt made under
+  have layer := (joint.accesses t lt n s x a made named).2 _ _ _ _ _ _ _ _ L jt free under
+  refine ⟨layer.origin, ?_⟩
+  intro z l B ne d listed
+  obtain ⟨_, _, turn, kind, strand⟩ := turn_of_made made
+  have W := end_.writer (I.redirects.cells _ (run.started (Nat.le_of_lt L.begins.lt)) free) run L (turn.endpoint run lt) kind (by rw [strand]; exact under)
+  have launch : LaunchingAt c env (ms j) g :=
+    ⟨run.started (Nat.le_of_lt L.begins.lt), free, _, _, _, _, L.site⟩
+  exact listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) B L ne listed layer.actual writes
+
+#print axioms MemberResult.physical_write
 
 /-- Obligations on a path to the chosen endpoint. The non-call
 branch can use the same induction hypotheses as the call branch. -/
 structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
-    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
+    (r : Realization T SourcePt) (J : Judges Q) (view : LaunchReading SourcePt Q T)
     (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  mixed : MixedInputs prog c env r J view ms p
   row : RowPremises prog c r env ms p
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   other : LayerStep false prog c env r view ms p
@@ -206,6 +238,7 @@ structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
   reserved : ReservedCells c env ms p
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes view (ms j) g) k.index
+  returns : CallReturnsInside prog c env r ms p
 
 /-- Pick the execution for the endpoint reading before applying the
 joint induction, so the place and its position words share a launch. -/
@@ -214,10 +247,11 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
     (counted : HandlesAreCounted (P := SourcePt) c env)
     (tails : FirstFramesMakeNoTail c env view.views)
     (values : StartArgsAreValues (P := SourcePt) c)
+    (launchFacts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
     (spared : WritesSpareWords c env view)
     (localFacts : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) →
-      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p) :
+      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r J view ms p) :
     MemberAccessesCovered c env view.views (physical c view.views (launchDenotes view)) := by
   have extra : AfterRaceFree c env (fun m => RowsStayLocalIn c env m ∧
       (∀ u, PassesThrough c env m u → HandlesCountedIn u) ∧
@@ -228,9 +262,9 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   intro ms p run end_ facts before last cut
   have L := localFacts ms p run end_ before last cut
   have I : MemberInputs c env r J view ms p :=
-    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.joint⟩
-  have joint := I.result L.row cut end_ facts.2.2
-    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls
+    ⟨values, facts.1, L.states, facts.2.1, D.rows, grounds, spared, L.joint⟩
+  have joint := I.result launchFacts own7 L.mixed L.row cut end_ facts.2.2
+    (I.copy_step L.row end_.rows L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 

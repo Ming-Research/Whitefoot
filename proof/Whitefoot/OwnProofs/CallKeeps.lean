@@ -139,6 +139,11 @@ structure Fixed (w : Ongoing R) (r₀ : Root) (v : Held) (ts : List Place) : Pro
   binders : ∀ k ∈ w.below, ∀ fk jk bk, R.nodeOf k.point = some (fk, jk) → R.prog[fk]? = some bk →
     ∀ x ∈ bk.atomicBinders, w.Old (.binding k.act x) ∧ ∀ c, w.chosen c → c.root ≠ .binding k.act x
 
+omit [Code C P] [DecidableEq Ty] in
+theorem Fixed.atNumber (fixed : Fixed w r₀ v ts) (k : Nat) (le : w.call.act.2 ≤ k) :
+    Fixed (w.atNumber k le) r₀ v ts :=
+  ⟨fixed.targets, fixed.waiting, fixed.old, fixed.free, fixed.roots, fixed.binders⟩
+
 /-- At a machine of the call the binding `r₀` holds the reference `v`, and it is
 valid. Of each place `v` names, no place the call selects lies strictly above
 it, or it is formed and none the structural entries of the callee select does
@@ -355,6 +360,9 @@ private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Sp
       spares.ends rs kind x hx (.inl (by rw [← same]; exact fixed.support hq))⟩
   · intro o kind q hq same
     exact spares.completes o kind (.inl (by rw [← same]; exact fixed.support hq))
+  · intro b kind
+    exact Bool.eq_false_iff.mpr fun has =>
+      spares.windows b kind r₀ (List.contains_iff_mem.mp has) (.inl fixed.old)
   · intro a kind ne
     obtain ⟨_, all⟩ := leaves a kind ne
     refine ⟨fun q hq => Bool.eq_false_iff.mpr fun hit => ?_, fun q hq => ?_⟩
@@ -373,7 +381,7 @@ theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
     (hq : q ∈ dest :: writes) : q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z := by
   have run : R.Running m w.call.strand st f :=
     ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, calm⟩, live, found, pending, mode, callers, stack⟩
-  obtain ⟨fn, j, b, node, i, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, i, out, here⟩ := SharesKept.at_of_outside reach run res
   exact t.row_host (SharesKept.contextOf reach history run stack res here) fixed rfl stack rfl hq
 
 /-- An event of a step of the call leaves the places the reference names: it
@@ -428,8 +436,7 @@ theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v
 
 /-- The places frames of the call save stay off the reference: a step saves a new
 one only where the running row makes a call. -/
-theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
-    (direct : RunDirect R m) :
+theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m') :
     ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z := by
   intro y there up shape k hk d hd
@@ -440,7 +447,7 @@ theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m
     exact t.saved _ found up shape k hk d hd
   subst same
   have found := h.2.2.1
-  obtain ⟨X, now, move⟩ := own_move h direct
+  obtain ⟨X, now, move⟩ := own_move h
   obtain rfl := Option.some.inj (now.symm.trans there)
   cases move with
   | same frames _ => exact t.saved _ found up (frames.symm.trans shape) k hk d hd
@@ -506,15 +513,16 @@ theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m
 /-- A step that keeps the call under way, and whose events leave the places the
 reference names, leaves the reference as it was. -/
 theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
-    (live : m.ended = none) (history : R.AgreedRun m) (next : w.At m') {new : List Event}
+    (live : m.ended = none) (history : R.AgreedRun m) (k : Nat) (le : w.call.act.2 ≤ k)
+    (next : (w.atNumber k le).At m') {new : List Event}
     (grows : m'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m m' e) (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →
       Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
-    (within : CallScope.Within S (w.body.structuralRow R.tc) w.call.act m'.store)
+    (within : CallScope.Within S (w.body.structuralRow R.tc) (w.atNumber k le).call.act m'.store)
     (saved : ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z)
     (hosts : ∀ y, m'.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
-      q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z) : Tracked w S r₀ v m' := by
+      q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z) : Tracked (w.atNumber k le) S r₀ v m' := by
   have leaves : ∀ e ∈ new, ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a := fun e he a kind ne =>
     t.event_leaves fixed reach live history (all e he) kind ne
   have events : stepEvents m m' = new := stepEvents_append (by rw [grows]; simp)
@@ -547,31 +555,68 @@ theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (re
     have edits := rel.edits z.root fun act name eq =>
       ⟨there act name eq, (moves _ (fixed.roots z named).1 there).1 act name eq⟩
     rw [events] at edits
+    change Formed R.tc m'.store (R.rootTy w.below m'.store) z
     rw [types]
     refine formed.edits edits ?_
     rintro p u ⟨e, he, a, kind, writes, rfl, _⟩
     exact ((leaves e he a kind fun read => by simp [Access.writes, read] at writes).2 z named).1
 
-/-- A step of any strand that leaves the callee on its stack leaves the reference
-as it was. -/
+/-- At a transfer the substituted structural entries, separately from
+the full row, remain below the original structural selection. -/
+theorem Tracked.transfer (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
+    {k : Nat} (le : w.call.act.2 ≤ k) (transfer : w.Transfer m s st k) :
+    CallScope.Within S (w.body.structuralRow R.tc) (w.atNumber k le).call.act m'.store := by
+  obtain ⟨rfl, rfl, f, store, evs, entry, args, rel, stack, act, run, row⟩ := transfer
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of h.1 run row
+  obtain ⟨above, g, shape, _, i, _, _⟩ := t.during.parts h.2.2.1
+  have empty : above = [] := by
+    have size := congrArg List.length (stack.symm.trans shape)
+    simp only [List.length_cons, List.length_append] at size
+    exact List.length_eq_zero_iff.mp (by omega)
+  subst above
+  have same : f = g := (List.cons.inj (stack.symm.trans shape)).1
+  subst g
+  obtain ⟨j', point⟩ := i
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
+  obtain rfl := Option.some.inj (here.body.symm.trans t.during.body)
+  let d := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run stack row here
+  have ctl : d.ctl = .tail entry args rel := rfl
+  have bind := TailSteps.entry_bindings (d := d) ctl (TailSteps.free (d := d) h stack).2
+  obtain ⟨stored, _⟩ := h.tailControl run.2.2.2.1 run.2.2.2.2.1 stack row
+  have origin := (h.1.2.2.1.1.1.2.2 m h.1.2.2.1.2 run.1.2.2 run.2.1 _ st run.2.2.1 run.2.2.2.1 run.2.2.2.2.1 f _ stack
+    (StackOrder.frameOrigin h.1 (List.mem_of_find?_eq_some h.2.2.1) f (by rw [stack]; exact List.mem_cons_self))
+    _ _ _ _ _ row).trans (congrArg Prod.fst act)
+  have fresh : (w.call.act.1, (m.counts w.call.act.1).acts) = TailSteps.fresh d := by
+    change _ = (f.origin, ((m.afterRow w.call.strand store evs).counts f.origin).acts)
+    rw [Machine.afterRow_counts, origin]
+  change CallScope.Within S _ (w.call.act.1, (m.counts w.call.act.1).acts) _
+  rw [stored, fresh]
+  apply TailSteps.structuralWithin (d := d) ctl bind
+  change CallScope.Within S (w.body.structuralRow R.tc) f.act m.store
+  rw [act]
+  exact t.within
+
+/-- A strand step keeps the waiting reference through a replacement,
+a nested call or cleanup, with the appropriate structural row. -/
 theorem Tracked.step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
-    (direct : RunDirect R m)
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
-    (goes : w.below = [] → m'.ended = none) : Tracked w S r₀ v m' := by
-  obtain ⟨next, new, grows, all⟩ := t.during.step h direct stays goes
+    (goes : w.below = [] → m'.ended = none) : ∃ k le, Tracked (w.atNumber k le) S r₀ v m' := by
+  obtain ⟨new, grows, all⟩ := t.during.events h stays goes
   have reach := h.1
   have rel := FrameStep.stepAt_rel (src := .strand s)
     reach.2.2.1.inv h.2.2.2.1
-  refine t.after fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 next grows all rel (fun r old there => ?_) ?_
-    (t.saved_step fixed h direct) (t.hosts_step fixed h)
-  · obtain ⟨stands, edits, _⟩ := t.during.move h direct stays goes old there
-    exact ⟨stands, edits⟩
-  · obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit h.2.2.2.1
+  have moves := fun r (old : w.Old r) (there : Standing r m.store) =>
+    And.intro (t.during.move h stays goes old there).1 (t.during.move h stays goes old there).2.1
+  have after := fun k le next within => t.after fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 k le next
+    grows all rel moves within (t.saved_step fixed h) (t.hosts_step fixed h)
+  rcases t.during.follow h stays with next | ⟨k, lt, row, next⟩
+  · refine ⟨_, Nat.le_refl _, after _ (Nat.le_refl _) next ?_⟩
+    obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit h.2.2.2.1
     subst eq
     obtain ⟨y, above, g, found, shape, act, _⟩ := next.stack
-    exact (CallScope.part_kept (u := n) reach (fun run res => (direct.rows run res).elim)
-      t.within t.during.live.2 taken (fun y hy => .inl (stays y hy))
+    exact (CallScope.part_kept (u := n) reach t.within t.during.live.2 taken (fun y hy => .inl (stays y hy))
       ⟨y, List.mem_of_find?_eq_some found, g, by rw [shape]; simp, act⟩).1
+  · exact ⟨k, Nat.le_of_lt lt, after _ (Nat.le_of_lt lt) next (t.transfer h _ row)⟩
 
 /-- So does the host's production of an outcome. -/
 theorem Tracked.produce (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
@@ -605,7 +650,7 @@ theorem Tracked.produce (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (
         exact strandAt_setL_other was same
       obtain rfl := Option.some.inj (now.symm.trans there)
       exact ⟨rfl, fun k' d ws p u eq => ⟨u, eq⟩⟩
-  refine t.after fixed reach live history next grows all rel (fun r old there => ?_) ?_ (fun y there up shape => ?_)
+  refine t.after fixed reach live history _ (Nat.le_refl _) next grows all rel (fun r old there => ?_) ?_ (fun y there up shape => ?_)
     fun y there k d ws p u eq => ?_
   · obtain ⟨stands, edits, _⟩ := t.during.produce reach step old there
     exact ⟨stands, edits⟩
@@ -624,27 +669,36 @@ theorem Tracked.produce (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (
 /-- So does the call as far as it goes. -/
 theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
     (start : R.At m)
-    (path : RunDirectPath R w.call.strand w.call.depth m n) (reach : R.Reached n)
-    (goes : w.below = [] → n.ended = none) : Tracked w S r₀ v n := by
+    (path : R.PassesAbove w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none) : ∃ k le, Tracked (w.atNumber k le) S r₀ v n := by
+  suffices ∀ k le, Tracked (w.atNumber k le) S r₀ v m → ∃ j hj, Tracked (w.atNumber j hj) S r₀ v n from
+    this _ (Nat.le_refl _) t
+  clear t
+  change PathAbove R.Goes w.call.strand w.call.depth m n at path
   induction path with
-  | refl => exact t
-  | step m m' n src step deep direct rest ih =>
-    have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest.above))
-    have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest.above)
-    refine ih ?_ (start.tail step) reach goes
+  | refl => exact fun k le now => ⟨k, le, now⟩
+  | step m m' n src step deep rest ih =>
+    intro k le t
+    have fixed₁ := fixed.atNumber k le
+    have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
+    have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
+    have edge := next.edge here.2.2.1 step
+    have lives : (w.atNumber k le).below = [] → m'.ended = none :=
+      fun empty => goes_before next.2.2.1 rest (goes empty)
     have goesStep := step
     cases start.steps step with
     | @shift sid _ sh =>
       have now := (t.during.shift here sh deep).1
       obtain ⟨new, grows, apart⟩ :=
         (OtherStrands.shift_quiet_of start sh (t.during.unchanged here sh)).events
-      refine t.after fixed here sh.live (allAgree_of_agreeing returnAgrees R m here) now grows
+      refine ih (start.tail goesStep) reach goes k le ?_
+      refine t.after fixed₁ here sh.live (allAgree_of_agreeing returnAgrees R m here) _ (Nat.le_refl _) now grows
         (fun e he => .of_apart (apart e he).1) ((SeqRun.Steps.shift sh).rel start.inv)
         (fun r old there => ?_) ?_ ?_ ?_
-      · exact (t.during.moves start (.step _ _ _ _ goesStep deep direct (.refl _)) next
-          (fun empty => goes_before next.2.2.1 rest.above (goes empty)) old there).imp_right And.left
+      · exact (t.during.moves start (.step _ _ _ _ goesStep deep (.refl _)) next lives old there).imp_right And.left
       · exact (CallScope.shiftFixed start ⟨t.within, t.during.live.2⟩ sh (fun y hy => .inl (deep y hy))).1
       · intro y hy up shape k hk d hd
+        replace hy : m'.strand? w.call.strand = some y := hy
         by_cases same : w.call.strand = sid
         · rw [same] at hy
           obtain rfl := Option.some.inj (hy.symm.trans sh.now)
@@ -652,12 +706,13 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
           | nil => cases hk
           | cons u up =>
             obtain ⟨eq, tail⟩ := List.cons.inj shape
-            have prev := t.saved sh.st (by rw [same]; exact sh.found) (sh.f :: up) (by rw [sh.frames, tail]; rfl)
+            have prev := t.saved sh.st (show m.strand? w.call.strand = _ by rw [same]; exact sh.found) (sh.f :: up) (by rw [sh.frames, tail]; rfl)
             rcases List.mem_cons.mp hk with rfl | hk
             · exact prev sh.f List.mem_cons_self d (by rw [← eq] at hd; exact hd)
             · exact prev k (List.mem_cons_of_mem _ hk) d hd
         · exact t.saved y ((sh.others same).symm.trans hy) up shape k hk d hd
       · intro y hy k d ws p u mode
+        replace hy : m'.strand? w.call.strand = some y := hy
         by_cases same : w.call.strand = sid
         · rw [same] at hy
           obtain rfl := Option.some.inj (hy.symm.trans sh.now)
@@ -672,17 +727,26 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 goesStep, goesStep⟩ direct deep
-          fun empty => goes_before next.2.2.1 rest.above (goes empty)
-      | host s => exact t.produce fixed here (allAgree_of_agreeing returnAgrees R m here) step
+        obtain ⟨j, hj, after⟩ := t.step fixed₁ ⟨here, run.agree, found, byStep, run.share, run, edge, goesStep⟩ deep lives
+        exact ih (start.tail goesStep) reach goes j (Nat.le_trans le hj) after
+      | host s =>
+        exact ih (start.tail goesStep) reach goes k le
+          (t.produce fixed₁ here (allAgree_of_agreeing returnAgrees R m here) step)
       | terminate =>
-        have now := (t.during.steps start (.step _ _ _ .terminate goesStep deep direct (.refl _)) next
-          fun empty => goes_before next.2.2.1 rest.above (goes empty)).1
+        obtain ⟨j, hj, now⟩ := t.during.forward here edge goesStep deep
+        refine ih (start.tail goesStep) reach goes j (Nat.le_trans le hj) ?_
         obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
         have found : ∀ y, m'.strand? w.call.strand = some y → m.strand? w.call.strand = some y := fun y hy => by
           rw [← hy]
           exact congrArg (Strands.strandAt · w.call.strand) strands.symm
         obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt here r₀ v ts t.root fixed.targets
+        have same : j = k := by
+          obtain ⟨y, above, g, look, frames, act, _⟩ := now.stack
+          obtain ⟨up, f, before, was, _⟩ := t.during.parts (found y look)
+          have eq := List.append_inj' (frames.symm.trans before) (by rfl)
+          obtain ⟨rfl, _⟩ := List.cons.inj eq.2
+          exact congrArg Prod.snd (act.symm.trans was)
+        subst j
         refine ⟨now, by rw [store]; exact t.within, by rw [store]; exact t.root, ?_, by rw [store]; exact t.standing,
           by rw [store]; exact t.kept, fun y hy => t.saved y (found y hy),
           fun y hy => t.hosts y (found y hy)⟩
@@ -704,17 +768,19 @@ private theorem passes_end {e : Event} {roots : List Root} {base : RefSupport} (
     cases is
     exact off
   completes _ no := by rw [kind] at no; cases no
+  windows _ no := by rw [kind] at no; cases no
   written _ no := by rw [kind] at no; cases no
   taken _ no := by rw [kind] at no; cases no
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A write strictly above no place the reference names does not end it. -/
 private theorem passes_write (fixed : Fixed w r₀ v ts) {e : Event} {q : Place}
-    (kind : e.kind = .access ⟨.write, q, false, false⟩) (all : ∀ z, Names v z → Protected q z) :
+    (kind : e.kind = .access ⟨.write, q, false, false, []⟩) (all : ∀ z, Names v z → Protected q z) :
     CallWrites.PreservesRef r₀ ts v.support e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends _ no := by rw [kind] at no; cases no
   completes _ no := by rw [kind] at no; cases no
+  windows _ no := by rw [kind] at no; cases no
   written a is _ := by
     rw [kind] at is
     cases is
@@ -752,7 +818,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have apart : ∀ x, r₀ ≠ .binding g.act x := fun x same => away x (by rw [← same]; exact fixed.old)
   -- The row leaves the binding.
   have rowRoot : store.root? r₀ = some v :=
-    (edits_none (t.during.last reach h.2.2.2.2.2.1 run res act fixed.old).1 fun p _ ⟨c, hc, over⟩ same =>
+    (edits_none (t.during.last reach h.2.2.2.2.2.1 run res rfl act fixed.old).1 fun p _ ⟨c, hc, over⟩ same =>
       fixed.free c hc ((ov_covers_iff.mp over).1.symm.trans same)).trans t.root
   have dropped : (store.dropActivation g.act).root? r₀ = some v :=
     (FrameStep.root?_drop_other store g.act apart).trans rowRoot

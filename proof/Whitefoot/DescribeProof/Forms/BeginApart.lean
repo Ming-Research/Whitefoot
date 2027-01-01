@@ -45,7 +45,7 @@ private theorem binder_invalid (d : RowDone C P Ty)
 private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : SAccess Ty}
     (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
     (at' : x.atEvent [] (.atomicBegin n p guard) sa)
-    {q : RPlace Ty} (mem : sa ∈ resolveAccesses d.widths d.context d.input q) (byte : KeyByte sa)
+    {q : RPlace Ty} (mem : sa ∈ directAccesses d.widths d.context d.input q) (byte : KeyByte sa)
     (judged : EventCut.Judges d.context d.input d.input [] q) :
     ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
   obtain ⟨k, b, es, ref, _, fresh, inside, _⟩ := byte_place mem byte (x.positions.2 _ _ _ at').2.2.1
@@ -79,8 +79,20 @@ theorem begin_apart (d : RowDone C P Ty)
       d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.toRowWhole.atNode (Realized.ins_of_stateAt d.body d.state) split
   have clean := J.clean
   simp only [evStep, List.append_eq_nil_iff] at clean
-  have judged := J.bare (p := handle.2) (FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside))
-    (J.named handle.2 (List.mem_map.mpr ⟨handle, inside, rfl⟩))
+  have base := J.named handle.2 (List.mem_map.mpr ⟨handle, inside, rfl⟩)
+  have ready := FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside)
+  obtain ⟨q, hq, src⟩ := OffsetReads.source (c := d.context) (a := d.input) (kw := d.widths)
+    (s := sa) (p := handle.2) (List.mem_append_left _ res)
+  have judged : EventCut.Judges d.context d.input d.input [] q := by
+    rcases List.mem_cons.mp hq with eq | inner
+    · subst q
+      exact J.bare ready base
+    · exact (bare_inner (.start J.inv J.good.liveNodup) base q inner).1
+  have res : sa ∈ directAccesses d.widths d.context d.input q := by
+    rcases List.mem_append.mp src with direct | value
+    · exact direct
+    · rw [valueRead_mem value] at absent
+      cases absent
   have binder := RowShares.binder_mem (d := d.toRowRun) only begun
   rcases resolve_kinds res with ⟨z, locs, _, why⟩ | ⟨_, _, _, eq, _⟩ | ⟨byte, _⟩
   · have hit := at_binding (x.positions.2 _ _ _ at').2.1 locs

@@ -47,7 +47,7 @@ def ActiveCallTables (R : Reader) (src : SourceProgram) (ms : List (Machine Sour
   ∀ m prior, m :: prior <:+ ms → ∀ s act e sig first, SymCode.into (R.symbolic src) e = .entry sig →
     EntryArrival (R.setting src) sig first → R.BeginsAt src s act (m :: prior) e first →
     ∀ p a inputs, R.Traced src s act (m :: prior) p a inputs → a.entry = first.store →
-    ∀ param (w : EntriesWord) xs, first.store.get? (.binding act param) = some (.range ⟨w.map, true⟩ xs w.keys) →
+    ∀ param (w : EntriesWord) xs, first.store.get? (.binding act param) = some (.range ⟨w.map, none⟩ xs w.keys) →
     w.count = xs.length → w.count < 2 ^ 64 →
     ∀ r, a.store.get? (.binding act r) = some w.held → m.store.get? (.binding act r) = some w.held →
     (R.setting src).refValid a.history (.binding act r) = true →

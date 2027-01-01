@@ -38,8 +38,7 @@ theorem values_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
   have same := Option.some.inj (parts.capture.symm.trans cap)
   subst c
   have contents := captureContents_same (kept _ mem p placed) parts.held
-  intro e _ _ _ q z cut
-  rw [← agrees_entry s e h q z cut, contents, agrees_entry a.store e h q z cut]
+  exact contents
 
 /-- The evidence specific to a store act. A write of a parameter's referent
 puts an owned value where one is (`WritesFilled`). The value's own type is not

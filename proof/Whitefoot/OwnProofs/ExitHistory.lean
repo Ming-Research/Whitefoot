@@ -74,9 +74,7 @@ theorem scopeOfTracks
       Tracks d.store d.f.act d.output) : ScopeExitRecords := by
   intro C P Ty _ _ R m s st f callers fn j o store es ends rs n reach run frames point out res
   refine ⟨?_, fun _ mem => callerRecords reach run frames mem res⟩
-  obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
-  obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
-  subst fn' j'
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -86,7 +84,7 @@ theorem scopeOfTracks
   let d : RowWhole C P Ty := StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
-      runs := reach.bare, running := run, point := pt, body := hb, atNode := hn
+      runs := reach.bare, running := run, point := point, body := hb, atNode := hn
       state := Realized.stateAt_of hb hi, out := out, result := res }
   exact rowRecords d rfl (rows C P Ty d)
 

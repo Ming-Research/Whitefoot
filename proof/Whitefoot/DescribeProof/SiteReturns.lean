@@ -137,19 +137,16 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
   rw [← resumed.point] at way follows
   -- The machine's arrival is the way's last.
   have tookOne : (R.reading src m (made :: earlier) s f).took = took := by
-    funext x
-    show (recordOf R src (m :: made :: earlier) s f.readAct).bind (·.took.lookup x) = took x
-    have before : (R.reading src made earlier s g).took x = r.took.lookup x := by
+    obtain ⟨log, itinerary, eq⟩ := joined
+    have before : (R.reading src made earlier s g).took = fun x => r.took.lookup x := by
+      funext x
       rw [tookBefore]
       show (recordOf R src (made :: earlier) s f.readAct).bind (·.took.lookup x) = _
       rw [record, Option.bind_some]
-    rw [record', Option.bind_some, took']
-    rcases joined with ⟨alone, same⟩ | ⟨j, i, join, index, same⟩
-    · rw [alone, same, before]
-    · rw [join, last, index, same]
-      show (setTook r.took j (some i)).lookup x = if x == j then some i else (R.reading src made earlier s g).took x
-      rw [before]
-      exact took_lookup j i x r.took
+    rw [eq, before, ← recordEdge_lookup]
+    funext x
+    show (recordOf R src (m :: made :: earlier) s f.readAct).bind (·.took.lookup x) = _
+    rw [record', Option.bind_some, took', last, JoinMap.record, itinerary]
   have earlierRun := (execution_tail ex).2
   obtain ⟨settles, _, keeps⟩ := kept_reading (Z := AboveOrigin f.readAct.1) (c := R.symbolic src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })

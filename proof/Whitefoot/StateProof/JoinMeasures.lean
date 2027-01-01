@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateProof.WholeMeasures
+public import Whitefoot.StateProof.MeasuredState
 public import Whitefoot.StateProof.JoinParts
 public import Whitefoot.StateProof.Identities
 public import Whitefoot.StateProof.SourceMeasures
@@ -91,10 +92,6 @@ theorem placed (cells : SourceCells σ) (j : String) (fork : State σ)
 end NoDemand
 
 open BoundReads
-
-/-- A later join may reuse a carried relation as a source of state forms. -/
-def CarriedTyped (s : State σ) (v : SValuation) : Prop :=
-  ∀ c ∈ s.carried, ∀ p ∈ c.rel.valueMeasures, TypedName s v p.1
 
 theorem CarriedTyped.inherited (typed : CarriedTyped st v) (hs : WF st) (ht : WF J)
     (sub : ∀ n ∈ st.nodes, n ∈ J.nodes) (keep : KeepsInputs st v w)

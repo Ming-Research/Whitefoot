@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.AlikeOverlay
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.StateProof.CallWrites
 public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.DescribeStatements.Headers
 
 /-!
 # A partially written referent at a loop's header (part L8, #2128)

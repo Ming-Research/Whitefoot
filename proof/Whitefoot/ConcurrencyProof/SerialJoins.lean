@@ -232,10 +232,10 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
         · cases raw
         · rename_i store evs ctl row
           have origin : x.origin = f.origin := by simp only [Strand.origin, frames]
-          obtain ⟨M, accs, eff, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
-              applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+          obtain ⟨M, accs, eff, pendingWindows, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
+              applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f fs ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl, raw⟩
           have here : strandAt M.strands s = some x := by
             rw [hMs]
@@ -652,10 +652,12 @@ variable {P : Type} {m n u m' n' : Machine P} {s y y' : StrandId} {r : StrandRea
 
 open StrandLocal (SameOn)
 
-/-- `n` is `m` but for the roots in `W`, the trace and the ends of bindings,
+/-- `n` is `m` but for the roots in `W`, the trace, binding ends and member notifications,
 with `m`'s history and activations. -/
 structure Changed (W : Root → Prop) (m n : Machine P) : Prop where
-  rest : n = { m with store := n.store, trace := n.trace, endedBindings := n.endedBindings }
+  rest : n = { m with
+    store := n.store, trace := n.trace, endedBindings := n.endedBindings
+    memberWindows := n.memberWindows }
   history : history n.trace = history m.trace
   acts : n.store.acts = m.store.acts
   roots : ∀ x, ¬ W x → n.store.root? x = m.store.root? x

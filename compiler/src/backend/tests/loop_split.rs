@@ -214,7 +214,7 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
     );
 }
 
-/// Two affine maps through potentially identical atomic roots may conflict,
+/// Two affine maps through references to the same atomic root may conflict,
 /// while writes at the same iteration index still own one element each.
 #[test]
 fn split_loop_keeps_atomic_aliases_in_element_prefixes() {

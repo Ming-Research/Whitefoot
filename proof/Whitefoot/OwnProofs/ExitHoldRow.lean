@@ -88,10 +88,12 @@ structure RowFacts (R : SeqRun C P Ty) (f : Frame P) (u : Store) (ctl : Control 
   tail : ∀ entry args rel, ctl = .tail entry args rel → LastPlain node ∧
     ∀ x, (b.opensOnEntry[j]?).bind id ≠ some (some x)
 
-theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
-    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
-    (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+/-- The facts of a row whose point has a known source node. -/
+theorem row_facts_at {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} {fn j : Nat} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b node, RowFacts R f u ctl fn j b node := by
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -103,7 +105,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   have edge := controlMatches_edge hnd hcm
   have closed := closed_of_form reach.1.2.1 hb
   have ct := reach.1.2.2.2.1
-  refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
+  refine ⟨b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
     ?_, ?_, ?_, ?_, ?_⟩⟩
@@ -163,6 +165,32 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     · have quiet := Guards.open_label_noTail closed hnd label formed
       rw [edge.1] at quiet
       cases quiet
+
+/-- A completed row has the facts of its source node, or is a library body's. -/
+theorem row_facts_cases {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) :
+    (∃ fn j b node, RowFacts R f u ctl fn j b node) ∨ R.SuppliedRow m st f := by
+  rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+  · obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+    exact .inl ⟨fn, j, b, node, facts⟩
+  · exact .inr library
+
+/-- A row whose control no library body has is a source node's. -/
+theorem row_facts_outside {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) (outside : ctl.suppliedRow = false := by rfl) :
+    ∃ fn j b node, RowFacts R f u ctl fn j b node := by
+  obtain ⟨fn, j, point, _⟩ := source_of_control reach.1 run res outside
+  obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+  exact ⟨fn, j, b, node, facts⟩
+
+theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
+  obtain ⟨fn, j, point, _⟩ := realizes_at reach.1 run
+  obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+  exact ⟨fn, j, b, node, facts⟩
 
 /-! ## Where a frame is -/
 
@@ -295,21 +323,28 @@ theorem da_new {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now 
 
 /-! ## What a row leaves -/
 
-/-- What a row step of a running strand leaves, as every control's proof reads it. -/
-structure RowStep (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
-    (callers : List (Frame P)) (u : Store) (ctl : Control P) (M1 : Machine P)
-    (fn j : Nat) (b : Body Ty) (node : Node Ty) : Prop where
+/-- What a completed row of a running strand leaves, at a source node and in a
+library body alike. -/
+structure RowRan (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
+    (callers : List (Frame P)) (u : Store) (ctl : Control P) (M1 : Machine P) : Prop where
   hmem : st ∈ m.strands
   hfr : st.frames = f :: callers
   hmode : st.mode = .run
   hred : st.redirect = []
   hpend0 : st.pending = []
-  rf : RowFacts R f u ctl fn j b node
   roots : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store u ∧
     ∀ q ∈ ctl.pendingDest, q.path = [] → q.root ≠ .binding a x
   hM1s : M1.strands = m.strands
   hM1 : M1.store = u
   hM1c : ∀ o, M1.counts o = m.counts o
+  admitted : (ctl.realizable || ctl.concurrent) = true
+  closes : ∀ handle dest n, ctl = .close handle dest n → ∃ y, handle = Place.binding f.act y
+
+/-- What a row step at a source node leaves, as every control's proof reads it. -/
+structure RowStep (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
+    (callers : List (Frame P)) (u : Store) (ctl : Control P) (M1 : Machine P)
+    (fn j : Nat) (b : Body Ty) (node : Node Ty) : Prop extends RowRan R m st f callers u ctl M1 where
+  rf : RowFacts R f u ctl fn j b node
 
 /-- A row keeps the root of an open or awaited statement's binding, and no place its
 control writes after the row is such a root. -/
@@ -379,6 +414,77 @@ theorem host_avoids {K : Machine P → Prop} {s : StrandId} {st : Strand P} {f :
     rw [there] at held'
     cases held'
 
+omit [DecidableEq Ty] in
+/-- A row of a library body keeps a reference that a root outside its
+activation holds. -/
+theorem library_keeps {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {ctl : Control P}
+    (library : R.SuppliedRow m st f) (res : R.result m st f = .ok u es ctl) {r : Root}
+    (other : ∀ x, r ≠ .binding f.act x) {q : Place} (held : m.store.root? r = some (.ref q)) :
+    RootKept.Same r m.store u := by
+  refine execRow_induction st.reach (Code.rowAt R.code f.point f.act) m.store u es ctl res
+    (fun t _ => RootKept.Same r m.store t) (RootKept.Same.refl _ _) ?_
+  intro row t acc a added next v _ move run ih
+  have mem : a ∈ RowEvent.accesses es := by
+    obtain ⟨more, eq⟩ := own_execRow_extends _ next v (acc ++ added) u es ctl run
+    have one : RowEvent.accesses added = [a] := move.one_access
+    rw [eq]
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one]
+    simp
+  rcases move.storeEffect with ⟨rfl, _⟩ | ⟨w, put, written, _⟩
+  · exact ih
+  · have now : t.root? r = some (.ref q) := Eq.trans (show t.root? r = m.store.root? r from ih) held
+    exact ih.trans (StoreSame.put_spare put (.under now (library.spares res mem written other held)))
+
+/-- No open or awaited statement is of a library frame's activation. -/
+theorem library_other {now : Prop} {K : Machine P → Prop} {st : Strand P} {f : Frame P}
+    (reach : R.ReachedOver now K m) (mem : st ∈ m.strands) (here : f ∈ st.frames)
+    (absent : R.nodeOf f.point = none) {a : ActId} {x : String} (hpr : Pr R m a x) : a ≠ f.act := by
+  intro eq
+  rcases pr_frame reach hpr mem here eq.symm with opened | ⟨_, _, _, begins⟩
+  · exact opened.not_library absent
+  · exact begins.not_library absent
+
+/-- `row_roots` of a row of a library body. -/
+theorem library_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) (library : R.SuppliedRow m st f)
+    {a : ActId} {x : String} (hpr : Pr R m a x) :
+    RootKept.Same (.binding a x) m.store u ∧
+      ∀ q ∈ ctl.pendingDest, q.path = [] → q.root ≠ .binding a x := by
+  obtain ⟨callers, stack⟩ := run.2.2.2.2.2
+  have ne := library_other reach (List.mem_of_find?_eq_some run.2.2.1)
+    (by rw [stack]; exact List.mem_cons_self) library.absent hpr
+  obtain ⟨o, ho⟩ := pr_ref hinv hpr
+  refine ⟨library_keeps library res (fun y eq => ne (Root.binding.inj eq).1) ho, fun q mem _ eq => ?_⟩
+  obtain ⟨y, rfl⟩ := library.dests res q mem
+  have eq : Root.binding f.act y = .binding a x := eq
+  exact ne (Root.binding.inj eq).1.symm
+
+/-- The handle a row closes is a binding of its activation. -/
+theorem closed_own {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es (.close handle dest n)) : ∃ y, handle = Place.binding f.act y := by
+  rcases row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+  · obtain ⟨y, eq, _⟩ := rf.closes _ _ _ rfl
+    exact ⟨y, eq⟩
+  · exact (library.closed res).1
+
+/-- What a completed row of a running strand leaves, whichever body it is of. -/
+theorem row_ran {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+    {es : List RowEvent} {ctl : Control P} {M1 : Machine P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (hinv : HoldInv R m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
+    (hfr : st.frames = f :: callers) (hM1s : M1.strands = m.strands) (hM1 : M1.store = u)
+    (hM1c : ∀ o, M1.counts o = m.counts o) : RowRan R m st f callers u ctl M1 := by
+  have hmem := List.mem_of_find?_eq_some run.2.2.1
+  refine ⟨hmem, hfr, run.2.2.2.2.1, ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st hmem).redirect, run.2.2.2.1,
+    fun a x hpr => ?_, hM1s, hM1, hM1c, admitted_control reach.1 run res, ?_⟩
+  · rcases row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    · exact row_roots reach hinv run res rf hfr hpr
+    · exact library_roots reach hinv run res library hpr
+  · rintro handle dest n rfl
+    exact closed_own reach run res
+
 omit [Code C P] [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
 theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
@@ -406,6 +512,23 @@ theorem open_moved {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u :
   obtain ⟨k, hk, edge⟩ := edge
   obtain ⟨ha, t, hl, bound⟩ := openAt_node (g := { f with point := n }) hk rf.body h
   exact ⟨fn, j, b, rf.point, rf.body, ha, t, (lab_edge hinv hmem hfr rf lp edge ha).symm.trans hl, bound⟩
+
+/-- A step takes a frame from its point to `n` with no statement begun or
+ended: both are points of a library body, or nodes of a function with the same
+label. -/
+def Goes (R : SeqRun C P Ty) (f : Frame P) (n : P) : Prop :=
+  (R.nodeOf f.point = none ∧ R.nodeOf n = none) ∨
+  ∃ fn j k b, R.nodeOf f.point = some (fn, j) ∧ R.nodeOf n = some (fn, k) ∧ R.prog[fn]? = some b ∧
+    (b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- An edge of a node that neither begins nor ends a statement does. -/
+theorem RowStep.goes {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M1 : Machine P}
+    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {n : P}
+    (S : RowStep R m st f callers u ctl M1 fn j b node) (hinv : HoldInv R m) (lp : LastPlain node)
+    (edge : EdgeTo R.nodeOf fn node n) : Goes R f n := by
+  obtain ⟨k, hk, hedge⟩ := edge
+  exact .inr ⟨fn, j, k, b, S.rf.point, hk, S.rf.body, lab_edge hinv S.hmem S.hfr S.rf lp hedge⟩
 
 /-! ## Small facts about modes and queues -/
 
@@ -450,21 +573,40 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A step of a running strand that moves its head frame within the function and leaves its
 mode running. -/
 theorem run_head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
-    {fn j k : Nat} {b : Body Ty} (hinv : HoldInv R m) (hmem : st ∈ m.strands)
+    (hinv : HoldInv R m) (hmem : st ∈ m.strands)
     (hs : m₂.strands = setL m.strands st') (hid : st'.id = st.id)
     (hfr : st.frames = f :: callers) (hfr' : st'.frames = f' :: callers)
     (hact : f'.act = f.act) (hdests : f'.dests = f.dests) (hh : st'.holding = st.holding)
-    (h1 : R.nodeOf f.point = some (fn, j)) (h1' : R.nodeOf f'.point = some (fn, k))
-    (hb : R.prog[fn]? = some b)
-    (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id)
-    (hmode' : st'.mode = .run)
+    (goes : Goes R f f'.point) (hmode' : st'.mode = .run)
     (hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
-      ∀ q w, it = Pending.release q w → ∀ x, q.root = .binding f.act x → x ∉ b.atomicBinders)
+      ∀ q w, it = Pending.release q w → ∀ x, q.root = .binding f.act x →
+        ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → x ∉ b.atomicBinders)
     (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store) :
-    HoldInv R m₂ :=
-  head_inv hinv hmem hs hid hfr hfr' hact hdests hh h1 h1' hb hlab
-    (fun o hd seen next h => by rw [hmode'] at h; cases h)
-    (fun ids next g rest h _ => by rw [hmode'] at h; cases h) hpend same
+    HoldInv R m₂ := by
+  rcases goes with ⟨absent, after⟩ | ⟨fn, j, k, b, h1, h1', hb, hlab⟩
+  rotate_left
+  · exact head_inv hinv hmem hs hid hfr hfr' hact hdests hh h1 h1' hb hlab
+      (fun o hd seen next h => by rw [hmode'] at h; cases h)
+      (fun ids next g rest h _ => by rw [hmode'] at h; cases h)
+      (fun it hit => (hpend it hit).imp id fun new q w eq x root => new q w eq x root fn j b h1 hb) same
+  have hprS : ∀ a x, PrS R st' a x → Pr R m a x := by
+    rintro a x ⟨g, hg, act, opened | ⟨⟨_, _, _, _, waits⟩, _⟩⟩
+    · rw [hfr'] at hg
+      rcases List.mem_cons.mp hg with rfl | below
+      · exact (opened.not_library after).elim
+      · exact ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ below, act, .inl opened⟩
+    · rw [hmode'] at waits
+      cases waits
+  have sh' : stackHolding R m₂.store st'.frames st'.holding := by
+    have old := hinv.sh st hmem
+    rw [hfr, sh_cons_library absent] at old
+    rw [hfr', hh]
+    refine sh_congr (store := m.store) _ _ (fun g hg x opened => ?_) ((sh_cons_library after).mpr old)
+    exact same g.act x (hprS g.act x ⟨g, by rw [hfr']; exact hg, rfl, .inl opened⟩)
+  refine set_inv hinv hmem hs hid same hprS (da_head hfr hfr' hdests) sh' (wr_run hmode') (wl_run hmode') ?_
+  intro g rest hfr2 p w _ x _ fn j b point _
+  obtain ⟨rfl, _⟩ := List.cons.inj (hfr'.symm.trans hfr2)
+  exact nomatch after.symm.trans point
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The label of the node a join goes on at is the label of the node. -/
@@ -511,7 +653,7 @@ variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M
 
 omit [Code C P] [DecidableEq Ty] in
 theorem goto_inv {n : P} (hinv : HoldInv R m)
-    (S : RowStep R m st f callers u (.goto n) M1 fn j b node)
+    (S : RowRan R m st f callers u (.goto n) M1) (goes : Goes R f n)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.goto n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := goto_strands hss
@@ -522,14 +664,8 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((goto_store hss).trans S.hM1))
-  have sh0 := hinv.sh st S.hmem
-  rw [S.hfr] at sh0
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  have hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
-      ∀ q w, it = Pending.release q w → ∀ x, q.root = .binding f.act x → x ∉ b.atomicBinders :=
-    fun it hit => Or.inl (by rw [hp'] at hit; exact hit)
-  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode'
+    (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
@@ -543,11 +679,14 @@ theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List Ob
     | (cases h; done)
     | (cases h; first | rfl | (simp only [setStrand_strands, Machine.emit_strands] <;> rfl))
 
+omit [Code C P] [DecidableEq Ty] in
+/-- The places the exit releases are of no binding an atomic statement of the
+frame's body binds. -/
 theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
-    (run : R.Running m s st f)
-    (res : R.result m st f = .ok u es' (.scopeExit es rs n))
-    (S : RowStep R m st f callers u (.scopeExit es rs n) M1 fn j b node)
+    (hinv : HoldInv R m)
+    (S : RowRan R m st f callers u (.scopeExit es rs n) M1) (goes : Goes R f n)
+    (own : ∀ pw ∈ rs, ∀ x, pw.1.root = .binding f.act x →
+      ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → x ∉ b.atomicBinders)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := scopeExit_out hss
@@ -559,14 +698,7 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
     ⟨_, h2, rfl, rfl, rfl, rfl, S.hmode⟩
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((scopeExit_store hss).trans S.hM1))
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  obtain ⟨fn', j', b', hn', hb', hown⟩ := ScopeOwn.scope_places_own reach run res rfl
-  have e3 : (fn, j) = (fn', j') := Option.some.inj (S.rf.point.symm.trans hn')
-  have efn : fn = fn' := (Prod.mk.inj e3).1
-  rw [← efn] at hb'
-  have eb : b = b' := Option.some.inj (S.rf.body.symm.trans hb')
-  refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' ?_ same
+  refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode' ?_ same
   intro it hit
   rw [hpe] at hit
   rcases List.mem_append.mp hit with hold | hnew
@@ -574,18 +706,15 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
   · right
     intro q w hq x hroot
     obtain ⟨pw, hpw, hpweq⟩ := mem_scope_pending hnew
-    obtain ⟨x', hx', hx'n⟩ := hown pw hpw
     have hq'' : q = pw.1 := by
       rw [(Pending.release.inj (hq.symm.trans hpweq)).1]
       exact Strand.reached_nil S.hred pw.1
     rw [hq''] at hroot
-    obtain ⟨_, e2⟩ := Root.binding.inj (hroot.symm.trans hx')
-    rw [eb, e2]
-    exact hx'n
+    exact own pw hpw x hroot
 
 omit [Code C P] [DecidableEq Ty] in
 theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
-    (hinv : HoldInv R m) (S : RowStep R m st f callers u (.create kind w v dest n) M1 fn j b node)
+    (hinv : HoldInv R m) (S : RowRan R m st f callers u (.create kind w v dest n) M1) (goes : Goes R f n)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.create kind w v dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlCreate_strands hss
@@ -606,9 +735,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
       (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 omit [Code C P] [DecidableEq Ty] in
@@ -634,15 +761,32 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
       (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' (S.goes hinv S.rf.edge.1 S.rf.edge.2) hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 /-- The root an open or awaited statement binds is a binder of the body, and a
 close's handle is not. -/
-theorem close_inv {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
-    (hinv : HoldInv R m) (S : RowStep R m st f callers u (.close handle dest n) M1 fn j b node)
+theorem close_apart {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (S : RowStep R m st f callers u (.close handle dest n) M1 fn j b node) {a : ActId} {x : String}
+    (hp : Pr R m a x) : handle.root ≠ .binding a x := by
+  obtain ⟨y, place, binder⟩ := S.rf.closes _ _ _ rfl
+  intro root
+  rw [place] at root
+  obtain ⟨e1, e2⟩ := Root.binding.inj root
+  have top : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
+  obtain ⟨fn', j', b', hn', hb', hx'⟩ : ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧
+      R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
+    rcases pr_frame reach hp S.hmem top e1 with ho | ⟨_, rest, _, hbg⟩
+    · exact ho.binder
+    · exact hbg.binder
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (S.rf.point.symm.trans hn'))
+  obtain rfl := Option.some.inj (S.rf.body.symm.trans hb')
+  exact binder (e2 ▸ hx')
+
+omit [Code C P] [DecidableEq Ty] in
+theorem close_inv {handle dest : Place} {n : P} (hinv : HoldInv R m)
+    (S : RowRan R m st f callers u (.close handle dest n) M1) (goes : Goes R f n)
+    (apart : ∀ a x, Pr R m a x → handle.root ≠ .binding a x)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.close handle dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨m', pend, closed, _, h2⟩ := ctlClose_strands hss
@@ -651,27 +795,13 @@ theorem close_inv {handle dest : Place} {n : P} {K : Machine P → Prop} (reach 
       st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.mode = .run ∧
       st'.holding = st.holding ∧ st'.pending = pend ++ st.pending :=
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
-  obtain ⟨y, place, binder⟩ := S.rf.closes _ _ _ rfl
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     refine (S.roots a x hp).1.trans ?_
-    have hc := close_ctl_same (r := .binding a x) hss S.hred (.other fun root => by
-      rw [place] at root
-      obtain ⟨e1, e2⟩ := Root.binding.inj root
-      have top : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
-      obtain ⟨fn', j', b', hn', hb', hx'⟩ : ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧
-          R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
-        rcases pr_frame reach hp S.hmem top e1 with ho | ⟨_, rest, _, hbg⟩
-        · exact ho.binder
-        · exact hbg.binder
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (S.rf.point.symm.trans hn'))
-      obtain rfl := Option.some.inj (S.rf.body.symm.trans hb')
-      exact binder (e2 ▸ hx'))
+    have hc := close_ctl_same (r := .binding a x) hss S.hred (.other (apart a x hp))
     rw [S.hM1] at hc
     exact hc
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' ?_ same
+  refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode' ?_ same
   intro it hit
   rw [hp'] at hit
   rcases List.mem_append.mp hit with new | old
@@ -685,7 +815,7 @@ theorem close_inv {handle dest : Place} {n : P} {K : Machine P → Prop} (reach 
 
 omit [Code C P] [DecidableEq Ty] in
 theorem input_inv {dest : Place} {n : P} (hinv : HoldInv R m)
-    (S : RowStep R m st f callers u (.input dest n) M1 fn j b node)
+    (S : RowRan R m st f callers u (.input dest n) M1) (goes : Goes R f n)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.input dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlInput_strands hss
@@ -706,9 +836,7 @@ theorem input_inv {dest : Place} {n : P} (hinv : HoldInv R m)
       (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc
-  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 omit [Code C P] [DecidableEq Ty] in

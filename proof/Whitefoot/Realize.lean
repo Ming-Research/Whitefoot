@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HandBack
 public import Whitefoot.Judge
 public import Whitefoot.Host
 public import Whitefoot.Realizes
@@ -404,10 +405,10 @@ def PositionIs (val : Valuation) (v : String) (z : Int) : RStep → StepR T → 
   | .range a b, .range _ lo hi => (a = v → (val lo : Int) = z) ∧ (b = v → (val hi : Int) = z)
   | _, _ => True
 
-/-- The bindings a control passes to the activation it begins: a call's and a
-start's. -/
+/-- The bindings a control passes to the activation it begins, including the
+replacement activation of a self-tail transfer [FN-10]. -/
 def Control.passed : Control P → Option (List (String × Held))
-  | .call _ args _ _ | .start _ args _ _ _ => some args
+  | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => some args
   | _ => none
 
 /-- The places a call node's control leaves to be written after its row: the
@@ -430,7 +431,7 @@ def Control.callWrites : Control P → List Place
   | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
   | .endExecution _ _ _ _ => []
 
-/-- The integer a call or a start passes for a by-value argument is the value
+/-- The integer a call, start or transfer passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
 frame of a reachable machine whose row ends with one, a path of the node whose
 last position is that name resolves to a step whose symbol stands for the
@@ -657,6 +658,27 @@ def Control.leaves : Control P → Bool
 def Realization.memberPoint (r : Realization T P) (fn : String) (pt : P) : Prop :=
   r.inMember pt = some fn ∨ r.memberEnd pt = some fn
 
+/-- A member may read and hand back its references before returning.
+The empty list is the immediate return of an ordinary call member. -/
+def MemberEndRow (act : ActId) (row : Row P) : Prop :=
+  ∃ owner names, row = Row.handBackEach act owner names
+
+theorem MemberEndRow.empty {act : ActId} {row : Row P} (eq : row = .finish (.ret [])) :
+    MemberEndRow act row :=
+  ⟨fun _ => act, [], eq⟩
+
+theorem MemberEndRow.ends {act : ActId} {row : Row P} (h : MemberEndRow act row) :
+    RowEnds (fun ctl => ctl = .ret []) (fun _ => False) row := by
+  obtain ⟨owner, names, rfl⟩ := h
+  induction names with
+  | nil => exact .finish _ rfl
+  | cons n ns ih =>
+    unfold Row.handBackEach
+    refine .read _ _ fun v => ?_
+    split
+    · exact ih
+    · exact .write _ _ _ ih
+
 /-- Owed by part L2 [WAIT-2, GRAM-13]: the members of an overlapped run stay
 at their own points and end where the layout says. A member is a statement of
 a run or an iteration of a counted loop, in a new activation of the
@@ -664,7 +686,7 @@ starter's function whether the run is overlapped or executed in order, so it
 ends by a return that gives no value, which no node of the body is.
 
 - A member's end is at no node, in no supplied definition and no point a
-  member goes on from, and its row returns nothing and does nothing else.
+  member goes on from. Its row hands back the surviving references and returns no results.
 - A point members execute at is a node's of the same function. Its rows go on
   only at such points or at a member's end, and none leaves the activation: a
   statement that can leave its run is no member of one [PAR-1].
@@ -677,7 +699,7 @@ ends by a return that gives no value, which no node of the body is.
 def MembersRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∀ (pt : P) (fn : String), r.memberEnd pt = some fn →
     r.site pt = none ∧ r.supplied pt = none ∧ r.inMember pt = none ∧
-      ∀ act : ActId, Code.rowAt c pt act = .finish (.ret [])) ∧
+      ∀ act : ActId, MemberEndRow act (Code.rowAt c pt act)) ∧
   (∀ (pt : P) (fn : String), r.inMember pt = some fn → ∃ i, r.site pt = some (fn, i)) ∧
   (∀ (fn : String) (e : P), r.entry fn = some e → r.inMember e = none ∧ r.memberEnd e = none) ∧
   ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
@@ -1000,7 +1022,7 @@ def constWritesOf (prog : Prog T K) : List String :=
 /-- The points of the code of the functions a call of `callee` may run
 (`fnReach`): those the layout places at a node of one, and those of one whose
 definition the build supplies (`Realization.supplied`). A member's end is
-none: its row returns nothing and does nothing else (`MembersRealized`). -/
+none: its row hands back references and returns no results (`MembersRealized`). -/
 def CalleePoint (prog : Prog T K) (r : Realization T P) (callee : String) (pt : P) : Prop :=
   ∃ g ∈ fnReach prog callee, (∃ i, r.site pt = some (g, i)) ∨ r.supplied pt = some g
 

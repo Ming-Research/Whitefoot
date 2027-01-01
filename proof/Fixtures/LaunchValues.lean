@@ -83,7 +83,9 @@ example : refValid #[bindEmpty holder] holder = true ∧
     refValid #[bindEmpty holder, wholeWrite, bindEmpty holder] holder = true ∧
     refValid #[{ strand := [], origin := [], kind := .refBind holder [w] (Held.ref w).support },
       wholeWrite] holder = true ∧
-    emptySelection.support.endedBy (.other (fun _ => true)) = false := by decide +kernel
+    -- An empty range has no target, but a window operation can end it at its base.
+    emptySelection.support.endedBy (.other (fun _ => true)) = true ∧
+    emptySelection.support.endedBy (.other (fun _ => false)) = false := by decide +kernel
 
 example : (2 : Int) + (2 : Nat) = 4 ∧ (2 : Int) + (2 : Nat) ≠ 2 ∧
     ¬ 3 < ((5 : Int) - 2).toNat ∧ ((2 : Int) - 2).toNat = 0 ∧
@@ -124,9 +126,12 @@ example : (launched [markCell, opCell]).reached storage = fresh ∧
     opCell.initialCopy = some (.owned (u64V 0)) ∧ opCell.initialCopy ≠ some (.owned (u64V 7)) ∧
     markCell.initialCopy = none := by decide +kernel
 
-example (old new : Owned) (next : Row Pt) :
-    Prelude.writeWindows .clear none 0 [(storage,old)] [new] next =
-      .write storage (.owned new) next := rfl
+-- Clear consumes the filled slot and publishes only the new length.
+example (old : Owned) :
+    (Prelude.windowEdit winClear [] [.ref storage] [1, 2, 0]).map
+      (fun edit => (edit.inputs, edit.finish [old])) =
+    some ([(storage.below [Layout.slots, 0], true)],
+      some ([(storage.below [Layout.len], u64V 0)], Owned.unit)) := rfl
 
 private def slot (i : Nat) : Place := ⟨storage.root,[i]⟩
 private def chosen := Held.ref (slot 1) [storage]
@@ -319,6 +324,9 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   cases chain with
   | original => exact (other rfl).elim
   | copy _ earlier _ _ read source _ _ current =>
+    exact ⟨_,_,rfl,current,_,_,_,_,_,earlier,read,source⟩
+  | ordered _ _ _ earlier _ frame _ _ read source _ _ _ current =>
+    subst frame
     exact ⟨_,_,rfl,current,_,_,_,_,_,earlier,read,source⟩
 
 example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {h : Holder Ty}

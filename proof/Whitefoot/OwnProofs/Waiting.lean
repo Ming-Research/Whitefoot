@@ -221,9 +221,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   have run : R.Running u.before u.strand u.st u.caller :=
     ⟨⟨u.step.1.2.2.1, u.step.1.2.2.1.still u.step.2.2.2.1 u.step.2.2.1 u.pending u.mode u.frames⟩,
       (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
-  obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
-  rw [u.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have rz := realizes_at_node u.step.1.1 run u.point
   have res := u.result
   unfold Realized.result at res
   rw [res] at rz
@@ -330,7 +328,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
     simp only [hu] at step
     split at step
     · cases step
-      exact CallScope.step_kept (u := u) reach body within_writes loc hu deep there
+      exact CallScope.part_kept (u := u) reach within_writes loc hu deep there
     · cases step
   obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
   have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)

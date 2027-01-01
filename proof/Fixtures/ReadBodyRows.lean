@@ -88,7 +88,30 @@ def withMain (fns body : String) : String :=
 /-- The second whole program (`secondCaseLines`). -/
 def secondText : String := "\n".intercalate (secondCaseLines.filter fun l => !l.startsWith "alias")
 
+private def nestedText := withMain
+  ("fn f(xs: &Array<u64, 4>, i: u64) -> result: u64 reads(xs) " ++
+   "{ let r = &i; let y = xs^[r^]; set r = &y; return xs^[xs^[r^]]; }")
+  "let xs = array_filled::<u64, 4>(value: 1_u64); let x = f(xs: &xs, i: 2_u64);"
+
+/-- The first statement's selector survives the ordered pass. At the
+return the new read of r precedes the inner element it selects. -/
+private def nestedCaptures : Option (List Sym × List (List Sym) × Bool) := do
+  let inp ← inputsFrom (headText ++ nestedText)
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "f").bind id
+  let deps := b.body.offsets.toList.filterMap fun slot =>
+    slot.map fun (p, _) => p.steps.flatMap StepR.syms
+  return (b.captures.map (·.1), deps, b.body.offsetsFormed)
+
+#eval expectEq "nested operands keep their occurrence numbers across statements"
+  nestedCaptures (some ([0, 1, 2], [[], [], [1]], true))
+
 def programs : List (String × String) := [
+  ("nested selectors after rebinding", nestedText),
+  ("reference base before offset", withMain
+    "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }"
+    ("let a = array_filled::<u64, 2>(value: 1_u64); let i = 0_u64; " ++
+     "let x = f(p: &a, r: &i);")),
   ("the second case", secondText),
   ("a truth application", withMain "fn negate(x: Bool) -> result: Bool pure { return bnot(x); }"
     "let a = 1_u64 < 2_u64; let b = negate(x: a);"),
@@ -179,6 +202,17 @@ def programs : List (String × String) := [
   ("array elements", withMain ("fn f(xs: &Array<u64, 4>, i: u64) -> result: u64 reads(xs), writes(xs) " ++
       "{ set xs^[i] = xs^[0_u64]; return xs^[i]; }")
     "let xs = array_filled::<u64, 4>(value: 1_u64); let x = f(xs: &xs, i: 2_u64);"),
+  -- A fixed array's length is read as a stored word [TYPE-12, OWN-17].
+  ("the length of an owned array", withMain
+      "fn f(xs: Array<u64, 3>) -> result: u64 pure { let n = xs.len; return n; }"
+    "let xs = array_filled::<u64, 3>(value: 1_u64); let x = f(xs: xs);"),
+  ("the length of an array behind a reference", withMain
+      "fn f(p: &Array<u64, 3>) -> result: u64 reads(p) { let n = p^.len; return n; }"
+    "let xs = array_filled::<u64, 3>(value: 1_u64); let x = f(p: &xs);"),
+  ("the length of an array in an array", withMain
+      "fn f(ys: Array<Array<u8, 2>, 1>) -> result: u64 pure { let n = ys[0_u64].len; return n; }"
+    ("let xs = array_filled::<u8, 2>(value: 1_u8); let ys = array_filled::<Array<u8, 2>, 1>(value: xs); " ++
+      "let x = f(ys: ys);")),
   ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
       "let b = a -wrap 1_u64; return musttail f(a: b); }")
     "let x = f(a: 2_u64);"),
@@ -289,6 +323,11 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #eval expectEq "swapped arguments" (differences "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
   | e => [e]) ["f [1] 0: [accessesHeld, accessesMatch]"]
+-- a length taken from the type, which reads nothing of the array
+#eval expectEq "a length read on one side" (differences "the length of an owned array" fun
+  | .init x (.leaf (.use p s)) =>
+    [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
+  | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"

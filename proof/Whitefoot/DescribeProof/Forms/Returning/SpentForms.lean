@@ -136,7 +136,8 @@ theorem spent_rest {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f 
     {events : List RowEvent} {c : Control SourcePt} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {names : List (String × String)} {fuel : Nat} {value : Tree} {x : String} (there : names.lookup x = some y)
     (used : ∃ a ∈ operandsOf value, UsesSlot x a)
     (rest : Settles m s strand.reach (Code.rowAt (R.code src) f.point f.act) (.binding f.readAct y) k)
@@ -145,7 +146,7 @@ theorem spent_rest {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f 
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
   have recording := ExitHistory.recording (row_runs (h.runsAt free reach) ready found).1
-  have reads := reads_off h free reach ready found plain (.binding f.readAct y)
+  have reads := reads_off h free reach ordinary ready found plain (.binding f.readAct y)
   have comes : ComesOff m s strand.reach (Code.rowAt (R.code src) f.point f.act) (.binding f.readAct y)
       (Code.rowAt (R.code src) f.point f.act) →
       Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) :=
@@ -529,9 +530,9 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
+  obtain ⟨role, source⟩ := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row role premises expressions writes none_ moves second
   obtain ⟨e, he, _⟩ := partMove_moves moves
   have kids : RowKids e s0.stmt :=
     row_kids (statement_grown premises.reads h.mem h.stands) form he fun ret => absurd ret other
@@ -557,13 +558,13 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
   rcases row_settles (m := m) (s := s) (start := Code.rowAt (R.code src) f.point f.act)
       (X := .binding f.readAct (binderName z.1 f.point.pos)) (prm := R.params src) (src := R.source src)
       (act := f.readAct) (fn := fn) (pi := pi) (name := fn.name) (pos := f.point.pos) (caller := none)
-      h.reach_plain (reads_off premises free reach h.ready h.at_ h.reach_plain _) displaced_apart
+      h.reach_plain (reads_off premises free reach role h.ready h.at_ h.reach_plain _) displaced_apart
       (by rw [stmt]; exact moved) (by rw [stmt, partMove_prod moves]; exact other) (by rw [stmt]; exact passed)
       (runs _ (by rw [moved.rows]; exact List.mem_singleton.2 rfl)) (second_direct moves kids written moved.rows) with
     ⟨why, out⟩ | ⟨k, settles, is⟩
   · rw [code, out] at ran
     exact absurd ran (stops_outside why _ _ _ _ _)
-  · refine spent_rest (fuel := fuel) premises free reach h.ready h.at_ h.reach_plain named used settles ?_ ran
+  · refine spent_rest (fuel := fuel) premises free reach role h.ready h.at_ h.reach_plain named used settles ?_ ran
     rw [code, is, row.scope, row.fuels]
 
 /-! ## A destructuring -/
@@ -700,9 +701,9 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
+  obtain ⟨role, source⟩ := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row role premises expressions writes none_ moves second
   obtain ⟨e, he, _⟩ := partMove_moves moves
   have derived := stmt_derived premises.reads h.mem h.stands
   obtain ⟨moved, rows⟩ := apart_moves derived.self kind inside place he
@@ -730,6 +731,6 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
         (moveOf z.1) onward) := spends_move h.reach_plain named quiet
   obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
   rw [after_trace]
-  exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl silent
+  exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl rfl silent
 
 end Kernel.FormsProof

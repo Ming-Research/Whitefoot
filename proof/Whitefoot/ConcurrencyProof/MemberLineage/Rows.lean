@@ -118,12 +118,14 @@ theorem Turn.firstFrameKept (d : Turn c env last m n st) (facts : MemberFacts c 
 /-- Each case of applyControl sees the same pre-row strand and the
 accesses emitted by the successful row. -/
 def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
-  ∀ m n u st f fs ctl accs eff, Executing c env last m n u st f fs ctl →
-    Yields n (applyControl env u (running st) f fs ctl accs eff) →
+  ∀ m n u st f fs ctl accs eff (b : Option WindowBoundary), Executing c env last m n u st f fs ctl →
+    Yields n (applyControl env u (windowStrand (running st) fs ctl b) f fs ctl accs eff) →
       Advance c env last m n st.id
 
-theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
-    (fit : LaunchesFitIn c J V den env last) (waits : WaitingRowsIn c V env last) (permitted : PermittedChoice J V env)
+theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (waits : ∀ f fs, st.frames = f :: fs → ∀ store evs ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      ctl.waits = true → st.member = false)
     (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
     Advance c env last m n st.id := by
@@ -143,13 +145,24 @@ theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStay
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe := d.ok.safe
     rw [origin] at safe
-    obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
+    let b := windowBoundary c m.store store (running st) f fs control
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) (rowStamp c m store (running st) f fs control) d.state.roots act safe row src
     rw [← origin] at q
-    refine controls m n _ st f fs control _ _
-      ⟨d, frames, pending, q, ops, d.state.contextOfWaitingRows d.get d.live d.path fit waits permitted mode pending frames row, ?_⟩ run
+    refine controls m n _ st f fs control _ _ b
+      ⟨d, frames, pending, q, ops, waits f fs frames store evs control row, ?_⟩ run
     intro entries cells next eq take
     subst control
     exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩
+
+theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (fit : LaunchesFitIn c J V den env last) (waits : WaitingRowsIn c V env last) (permitted : PermittedChoice J V env)
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
+    (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
+    Advance c env last m n st.id :=
+  d.rowWithWait localRows
+    (fun _ _ frames _ _ _ row =>
+      d.state.contextOfWaitingRows d.get d.live d.path fit waits permitted mode pending frames row)
+    controls mode pending run
 
 theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)

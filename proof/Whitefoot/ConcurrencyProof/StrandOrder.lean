@@ -396,22 +396,21 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
     have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
       frames exec
-    have quietRow := (rowQuiet (N := Any) state.roots act safe exec sources).2
+    obtain ⟨stamp, windows, m₂, effs, control, eq⟩ :=
+      ReplaySteps.rowNextOfWith (show stepBy c env u s = some n from step) look pending mode frames exec
+    have quietRow := (rowQuiet (N := Any) stamp state.roots act safe exec sources).2
+    rw [← Machine.afterStampedRow_eq] at quietRow
     have row := quietRow.trace
-    obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
-      ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames
-    rw [exec] at exec'
-    cases exec'
     show Trace Any (u.originOf s) [] u n ∧ n.store.acts = u.store.acts
     rw [here, eq]
     have kept (v : List Held) (y : StrandId) (ks : List EvKind) :
-        (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks).store.acts =
+        (({ u.afterStampedRow st.id store evs stamp with ended := some v } : Machine P).emit y ks).store.acts =
           u.store.acts := by
       rw [Machine.emit_store]
       exact (quietRow.store state.roots).2
     have more (v : List Held) (y : StrandId) (ks : List EvKind)
         (quiet : ∀ k ∈ ks, Lineage.Kind Any f.origin [] k) : Trace Any f.origin [] u
-          (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
+          (({ u.afterStampedRow st.id store evs stamp with ended := some v } : Machine P).emit y ks) :=
       (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
@@ -429,7 +428,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
       · cases control
       · cases control
         obtain ⟨es, grown, fine⟩ := more [status] st.id
-          [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
+          [.hostCall fn args ((u.afterStampedRow st.id store evs stamp).counts f.origin).hostCalls, .ended]
           (fun k hk => by
             rcases List.mem_cons.mp hk with rfl | hk
             · trivial

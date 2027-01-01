@@ -116,7 +116,7 @@ private theorem belowCompleted {t : StrandId} {z : Strand P} (log : StrandTrace.
 /-- While running cleanup or joining whole-statement starts, the forwarding
 strand has no active member below it. The event-name theorem then excludes
 even reads of its binding by an independently stepping source. -/
-private theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSource}
+theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSource}
     (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) (live : src ≠ .terminate) (ne : src.concerns ≠ s)
     (here : m.strand? s = some x) (frame : f ∈ x.frames)
@@ -516,7 +516,7 @@ theorem savedFailureQuietJoinEntry {f : Frame P} {name : String} {next : P}
   obtain ⟨y, there, landed, mode, same, pending, children⟩ :=
     savedFailureJoinEntry running step eval unbound contexts
   obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
-  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOfPlain step here empty run frames eval rfl
   refine ⟨⟨?_, remainsLive root reach step here there (inFrame (f := f) (by rw [frames]; exact List.mem_cons_self))
     (inFrame (f := { f with children := [] }) (by rw [landed]; exact List.mem_cons_self))⟩,
     y, there, landed, mode, same, pending, children⟩
@@ -542,7 +542,7 @@ theorem savedFailureGoto {f : Frame P} {name : String} {next : P}
   obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
   have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] =
       .ok m.store [] (.goto next) := by rw [row]; rfl
-  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOfPlain step here empty run frames eval rfl
   let y : Strand P := { x with steps := x.steps + 1, frames := { f with point := next } :: fs }
   have strands := Strands.goto_strands control
   rw [ReplaySteps.rowMachine_strands] at strands
@@ -579,11 +579,12 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
   obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
   have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] =
       .ok m.store [] (.scopeExit ends rel sink) := by rw [row]; rfl
-  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  obtain ⟨stamp, windows, raw, effects, control, done⟩ := ReplaySteps.rowNextOfWith step here empty run frames eval
   have strands := ReplaySteps.scopeExit_exact control
-  rw [ReplaySteps.rowMachine_strands, empty, List.nil_append, List.map_map] at strands
+  rw [ReplaySteps.stamped_strands, empty, List.nil_append, List.map_map] at strands
   let y : Strand P := { x with
     steps := x.steps + 1
+    windows := windows
     frames := { f with point := sink } :: fs
     pending := rel.map fun r => Pending.release (x.reached r.1) r.2 }
   have sid := ReplaySteps.foundId here
@@ -601,14 +602,19 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
     split at control
     · cases control
       rw [done]
-      have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
-        simp only [ReplaySteps.rowMachine, PlaceFrame.trace_note, List.map_nil, Machine.emit_nil]
+      have trace : JoinWrites.Log (fun p => p.overlaps q = false) m.trace
+          (m.afterStampedRow x.id m.store [] stamp).trace := by
+        rw [Machine.afterStampedRow_eq]
+        refine (JoinWrites.Log.emit (m := { m with store := m.store }) rfl x.id (stamp.kinds [])
+          (JoinWrites.quiet fun a mem => ?_)).claims _
+        obtain ⟨_, no, _⟩ := stamp.mem.mp mem
+        cases no
       change JoinWrites.Log (fun p => p.overlaps q = false) m.trace
-        (if (ends.map (Root.binding f.act)).isEmpty then ReplaySteps.rowMachine m x.id m.store []
-         else (ReplaySteps.rowMachine m x.id m.store []).emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).trace
+        (if (ends.map (Root.binding f.act)).isEmpty then m.afterStampedRow x.id m.store [] stamp
+         else (m.afterStampedRow x.id m.store [] stamp).emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).trace
       split
-      · rw [trace]; exact JoinWrites.Log.refl
-      · exact JoinWrites.Log.emit trace _ _ (JoinWrites.quiet (by simp))
+      · exact trace
+      · exact trace.trans (JoinWrites.Log.emit rfl _ _ (JoinWrites.quiet (by simp)))
     · cases control
   · refine ⟨y, there, run, rfl, ?_, fun k hk => ?_⟩
     · simp [y, frames]
@@ -763,7 +769,7 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
   have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok m.store [] (.atomicEnd next) := by
     rw [row]
     rfl
-  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOfPlain step here empty run frames eval rfl
   simp only [applyControl] at control
   split at control
   · rename_i u jobs completion

@@ -4,11 +4,11 @@
 
 - `Array`：槽永远是满的，只有 `len`（槽数）。
 - `Slots`：前缀窗口，前 `len` 个槽有值，度量是 `len` 和 `cap`。
-- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（窗口起点）。
+- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（起点，至多等于容量，容量为零时也为零）。
 - `Segments`：一整块元素按段计数，外层 `len` 是段数，每一段有自己的 `len`。
 - `Paged`：元素按页存放的窗口，度量是 `len` 和 `cap`。
 
-前三种有两种形式：容量写在类型里的内联形式（`Slots<u8, 4>`，直接放在栈帧或所有者里），和运行时才定容量的堆上形式（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
+前三种可内联（`Slots<u8, 4>`）或在堆上运行时定容量（`Slots<u8>`）。`Segments` 和 `Paged` 只有堆上形式。
 
 `Box<T>` 不是形状：它是装单个值的堆单元，没有度量，内容是字段 `inner`。运行时容量的形式、`Segments` 和 `Paged` 只能住在 `Box` 里。
 
@@ -19,26 +19,26 @@
 能过：`clear` 清的是窗口。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let a = array_filled::<u8, 4>(value: 0_u8);
   set a[1_u64] = 7_u8;
   let w = slots_new::<u8, 4>();
   place_back(window: &w, value: a[1_u64]);
   clear(window: &w);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`clear` 清数组。
 
 ```whitefoot reject OP-10
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let a = array_filled::<u8, 4>(value: 0_u8);
   set a[1_u64] = 7_u8;
   let w = slots_new::<u8, 4>();
   place_back(window: &w, value: a[1_u64]);
   clear(window: &a);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -49,22 +49,22 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 11_u64);
   let seen = r[0_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`r[2]` 在 `cap` 以内，却不在 `len` 以内。
 
 ```whitefoot reject OP-4
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 11_u64);
   let seen = r[2_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -90,7 +90,7 @@ fn get(b: &[i32], i: u64) -> result: i32 reads(b) {
 }
 ```
 
-对于无符号整数，若能证明 `1 <= d` 和 `n < 4*d`，则 `q = n / d` 可以索引长度为 4 的数组。用 `k = q / 2_u64` 索引长度为 2 的数组时，第一轮要证明 `k <= 1`，它的前提让第二轮去证 `q <= 3`。每条事实两轮合计最多取 256 个不同实例。再除一次若需要第三轮，就要另给中间界。
+无符号整数若证明了 `1 <= d` 和 `n < 4*d`，`q = n / d` 可索引长度为 4 的数组。用 `k = q / 2_u64` 索引长度为 2 的数组时，第一轮证 `k <= 1`，其前提让第二轮证 `q <= 3`。每条事实两轮合计最多取 256 个不同实例。再除一次若需第三轮，要另给中间界。
 
 ## 计数循环的上界不能超过长度
 
@@ -136,10 +136,6 @@ fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
   }
   return 0_u64;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：只知道至少有一个元素，`k` 却可以是区间里任何一个值。
@@ -156,10 +152,6 @@ fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
   }
   return 0_u64;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 ## 往窗口放元素以前，要证明有空槽
@@ -169,23 +161,23 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：两个槽，放两个。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：放第三个时已经满了。
 
 ```whitefoot reject REL-6
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
   place_back(window: &r, value: 3_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -196,48 +188,20 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：`Paged` 末尾放一个。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   place_back(window: &p.inner, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`Paged` 不能在中间插入。
 
 ```whitefoot reject OP-10
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   insert_at(window: &p.inner, index: 0_u64, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-## `Ring` 不能取区间引用
-
-环形窗口回绕时是两段，一个 `&[T]` 只有一段，所以按逻辑下标一个一个读，不取区间。
-
-能过：
-
-```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let first = r[0_u64];
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-被拒：
-
-```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let part = &r[0_u64..2_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -248,22 +212,22 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &heap.inner, value: 9_u8);
   let first = heap.inner[0_u64];
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：把内容移出 `Box`。
 
 ```whitefoot reject TYPE-9
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &heap.inner, value: 9_u8);
   let n = move heap.inner;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -282,22 +246,22 @@ fn count(segments: Segments<u64>) -> result: u64 pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 8_u64);
   place_back(window: &heap.inner, value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：新容量 2 比旧容量 4 小。
 
 ```whitefoot reject REL-6
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 2_u64);
   place_back(window: &heap.inner, value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -340,26 +304,26 @@ fn element(values: &Box<Segments<u64>>, item: u64, slot: u64) -> result: u64 rea
 能过：增长以后再取。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 1_u64);
   place_back(window: &p.inner, value: 3_u64);
   grow_paged(cell: &p, capacity: 1_u64);
   let selected = &p.inner[0_u64];
   let seen = selected^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：增长以前取的引用，增长以后再读。
 
 ```whitefoot reject REF-2
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 1_u64);
   place_back(window: &p.inner, value: 3_u64);
   let selected = &p.inner[0_u64];
   grow_paged(cell: &p, capacity: 1_u64);
   let seen = selected^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -374,14 +338,14 @@ nodrop struct Token {
   value: u64;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let b = box_slots_new::<Token>(capacity: 2_u64);
   let t = Token(value: 1_u64);
   place_back(window: &b.inner, value: move t);
   let back = take_back(window: &b.inner);
   let Token(value: v) = move back;
   free_empty(window: move b);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -392,12 +356,12 @@ nodrop struct Token {
   value: u64;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn show() -> result: unit pure {
   let b = box_slots_new::<Token>(capacity: 2_u64);
   let t = Token(value: 1_u64);
   place_back(window: &b.inner, value: move t);
   free_empty(window: move b);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -430,10 +394,219 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## `free_empty` 只用于窗口
+
+空的 `Slots` 或 `Ring` 可以用 `free_empty` 交出去。
+
+能过：
+
+```whitefoot
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = slots_new::<u64, 4>();
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+被拒：实参换成了普通结构体。
+
+```whitefoot reject OP-14
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = Frame(count: 4_u64);
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+## 窗口的下一格用窗口操作填入
+
+`next` 用来描述效果行中的访问范围。用 `place_back` 填入下一格。
+
+能过：
+
+```whitefoot
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 5_u64);
+  return unit;
+}
+```
+
+被拒：把效果行里的部分当作赋值目标。
+
+```whitefoot reject TYPE-10
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  set r.next = 5_u64;
+  return unit;
+}
+```
+
+## 字段存拥有的存储，不能存 `Run`
+
+`Run` 是区间引用所指的形状。结构体可以拥有装分页存储的 `Box`。
+
+能过：
+
+```whitefoot
+struct Stored {
+  run: Box<Paged<u64>>;
+}
+```
+
+被拒：把字段改成了运行时区间引用所指的形状。
+
+```whitefoot reject TYPE-8
+struct Stored {
+  run: Run<u64>;
+}
+```
+
+## 引用记录的长度能读，不能取引用
+
+直接读取 `len` 得到长度值。
+
+能过：
+
+```whitefoot
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  return bytes^.len;
+}
+```
+
+被拒：先对长度取引用再读。
+
+```whitefoot reject MSR-1
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  let n = &bytes^.len;
+  return n^;
+}
+```
+
+## 运行时长度的数组不能满足复制界
+
+即使只传引用，类型实参仍须满足界。
+
+能过：
+
+```whitefoot
+fn look<T>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+被拒：要求数组能整体复制。
+
+```whitefoot reject FN-2
+fn look<T: copy>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+## 非空才有第零页
+
+页数不超过长度。要读后续页，先查页数；装了 512 个元素也未必有两页。
+
+能过：
+
+```whitefoot
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[0_u64];
+  return unit;
+}
+```
+
+被拒：不能由元素个数推算页边界。
+
+```whitefoot reject OP-4
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[1_u64];
+  return unit;
+}
+```
+
+## 带不变式的分页元素按区间交接
+
+`&Run<T>` 对应原位置。用页号取一页，无法从原下标推出页内元素的不变式。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &Run<Id>) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
+  requires 0_u64 < a^.len;
+} {
+  let n = a^.len;
+  need(p: &a^[0_u64..1_u64]);
+  return unit;
+}
+```
+
+被拒：改传一页。
+
+```whitefoot reject REL-6
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &[Id]) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a.len) contract {
+  requires 0_u64 < a^.len;
+} {
+  let n = a^.len;
+  need(p: &a^.pages[0_u64]);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（占栈）：固定容量的窗口把整个容量内联在栈帧或所有者里，`Slots<u8, 65536>` 就占 64 KiB；接受不证明栈够用，用 `whitefootc --stack-ledger` 看。
-- 静默（逻辑错误）：下标在 `len` 以内只说明槽里有值，不说明还是原来那个元素。`take_back`、`remove_at`、`insert_at` 之后同一个下标可能换了元素；要认出过期的句柄，把代数（generation）和元素存在一起。
+- 下标仍在界内，元素却可能因 `take_back`、`remove_at`、`insert_at` 换过。用代际数识别过期句柄。
 - 静默（慢）：`insert_at` 和 `remove_at` 每次都搬动后面所有已填的槽，在中间反复做是平方级。
 
 ## 怎样选

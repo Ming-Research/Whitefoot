@@ -62,7 +62,7 @@ def needs (pos : Term) (block : ContractBlock := emptyBlock) : RelClause :=
 /-- `h(v, w, t, u, i, j)` with the row `writes(w)`. -/
 def callee (reqs : List RelClause) (ens : List RelClause := []) : Boundary FTy RelClause :=
   ⟨[refP "v", refP "w", refP "t", refP "u", valP "i", valP "j"], [.u64], [ent .writes "w" []], false, reqs,
-    ens, false⟩
+    ens, false, false⟩
 
 def value (x : String) : CallArg := .byValue false none [] x
 
@@ -219,11 +219,11 @@ The positions `v[r1.len - 1]` and `v[r2.len - 1]` of `f`'s requirements stand fo
 two elements of `a`. A footprint that gives both one path has them compared
 with `a[k]` as one. -/
 
-def ranged (x : String) : BoundaryParam FTy := { refP x with mode := .rangeRef }
+def ranged (x : String) : BoundaryParam FTy := { refP x with mode := .rangeRef, type := .run }
 
 def ofPages : Boundary FTy RelClause :=
   ⟨[refP "v", refP "w", ranged "r1", ranged "r2"], [], [ent .writes "w" []], false,
-    [needs (.sub (lenOf "r1") one), needs (.sub (lenOf "r2") one)], [], false⟩
+    [needs (.sub (lenOf "r1") one), needs (.sub (lenOf "r2") one)], [], false, false⟩
 
 def page : CodePath := loc "p" [.page "z"]
 

@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.Owed
 public import Whitefoot.OwnProofs.ExitStoreSame
 public import Whitefoot.OwnProofs.CountHost
 public import Whitefoot.OwnProofs.WordsKept
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -722,7 +723,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
     (run : R.Running m s st f) (h : Safe m (f :: fs))
     {e : List Effect} (he : rowStep R.code R.env m {st with steps := st.steps + 1} = .next m' e) :
     Inv m' := by
-  obtain ⟨fn, j, node, hrz⟩ := realizes_at reach.1 run
+  obtain ⟨_, _, _, hrz⟩ := realizes_at reach.1 run
   have same : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
   unfold rowStep at he
   rw [same] at he
@@ -731,7 +732,8 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
   | ok store evs ctl =>
     rw [hx] at hrz
     simp only [hf, hx] at he
-    have perm := (hr m s st f fn j store evs ctl run node hx).1
+    replace he := reach.plain run hf he
+    have perm := (hr m s st f store evs ctl run hx).1
     have hb : Below (m.counts []).creations (storeHandles store ++ ctl.carriedHandles) :=
       fun o ho => h.below o (perm.mem_iff.mp ho)
     obtain ⟨hb₁, hb₂⟩ := below_append.mp hb

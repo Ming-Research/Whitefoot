@@ -76,7 +76,7 @@ theorem opened_named {t : Store} {act : ActId} : ∀ (pairs : List (String × St
 
 section Records
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 /-- Every record of a list has opened atomic statements' roots alone. -/
@@ -169,11 +169,10 @@ variable {w : Witness R} {permits : HostPermits}
 /-- `given` at any machine: the step that ends an execution keeps the strands. -/
 theorem given_here {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
-    (noTail : EntryRecords.NoTransfer R src entryStart received prior)
     {y : Strand SourcePt} (mem : y ∈ m.strands) {g : Frame SourcePt} {rest : List (Frame SourcePt)}
-    (sub : (g :: rest) <:+ y.frames) : Parameters.Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
+    (sub : (g :: rest) <:+ y.frames) : Parameters.Offered R src m prior (w.realized src env entryStart received) y g rest := by
   by_cases live : m.ended = none
-  · exact given prior m h ex noTail live y mem g rest sub
+  · exact given prior m h ex live y mem g rest sub
   cases prior with
   | nil =>
     have start : m = Machine.start (R.started src entryStart received) := ex
@@ -182,41 +181,65 @@ theorem given_here {m : Machine SourcePt} (h : LandsAt w permits src env entrySt
   | cons m0 before =>
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
-    rw [ending_strands step live0 live] at mem
-    obtain ⟨r, record, facts, objects⟩ := given before m0 (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
-      (fun n l sub => noTail n l (sub.trans (List.suffix_cons _ _))) live0 y mem g rest sub
-    obtain ⟨r', record', entry⟩ := Parameters.record_kept m m0 before record
-    exact ⟨r', record', by rw [entry]; exact facts, by rw [entry]; exact objects⟩
+    have old := mem
+    rw [ending_strands step live0 live] at old
+    rcases given before m0 (h.earlier ex (List.suffix_refl _)).toLandsAt earlier live0 y old g rest sub with
+      ⟨r, record, facts, objects⟩ | wait
+    · obtain ⟨r', record', entry⟩ := Parameters.record_kept m m0 before record
+      exact .inl ⟨r', record', by rw [entry]; exact facts, by rw [entry]; exact objects⟩
+    · exact Awaiting.next h ex mem old sub rfl wait (fun empty => (wait.due empty).elim)
 
-/-- What the record of a strand's top frame `f`, above the frames `rest`, places the
-roots of the state at the frame's point at. -/
+/-- Where the reader places the roots of the top frame. Before its
+first arrival the reader uses the current store and no openings. -/
 structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C SourcePt] [DecidableEq Ty]
     (Q : Realized C SourcePt Ty) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
-    (holding : List ObjId) (f : Frame SourcePt) (rest : List (Frame SourcePt)) (q : ArrivalRecord SourcePt) : Prop where
+    (holding : List ObjId) (f : Frame SourcePt) (rest : List (Frame SourcePt)) (t : Store) : Prop where
   own : f.readAct = f.act
   origin : f.readAct.1 = s
-  record : recordOf R src (m :: prior) s f.readAct = some q
-  given : ∀ z p, PointsTo q.entry f.readAct z p →
-    Pointed Q holding f.readAct rest p ∧ ∀ v, q.entry.get? p = some v → v.targets = none
+  entry : (R.reading src m prior s f).entry = t
+  places : ∃ opened, (R.reading src m prior s f).place = placesAt t opened f.readAct referentBinding
+  given : ∀ z p, PointsTo t f.readAct z p → Pointed Q holding f.readAct rest p
   roots : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
     (R.reading src m prior s f).place x.1 = some p →
-      p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
+      p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo t f.readAct z p
 
-theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) :
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
   have mem := List.mem_of_find?_eq_some look
   have top : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
   obtain ⟨own, point⟩ := at_home h look top
-  obtain ⟨q, record, facts, _⟩ := given_here h so.execution
-    (EntryRows.noTransfer_before h covered so) mem (g := f) (rest := rest)
-    (by rw [frames]; exact List.suffix_refl _)
   have origin : f.act.1 = s := (act_own h so mem f top).trans (ExitOthers.strand_id look)
+  rcases given_here h so.execution mem (g := f) (rest := rest)
+      (by rw [frames]; exact List.suffix_refl _) with ⟨q, record, facts, _⟩ | wait
+  rotate_left
+  · have absent := wait.absent
+    rw [origin] at absent
+    rw [← own] at absent origin
+    have read : (R.reading src m prior s f).entry = m.store ∧
+        (R.reading src m prior s f).place = placesAt m.store [] f.readAct referentBinding := by
+      unfold recordOf at absent
+      unfold Reader.reading arrivalRead recordKey
+      simp only [absent, Option.map_none, Option.getD_none, and_self]
+    refine ⟨m.store, own, origin, read.1, ⟨[], read.2⟩, ?_, fun _ _ x _ p at_ => ?_⟩
+    · rw [own]
+      exact wait.points
+    rw [read.2] at at_
+    cases ref : referentBinding x.1 with
+    | none =>
+      simp only [placesAt, ref] at at_
+      exact .inl (Option.some.inj at_).symm
+    | some z =>
+      simp only [placesAt, ref, List.lookup_nil] at at_
+      split at at_
+      · exact .inl (Option.some.inj at_).symm
+      · exact .inr (.inr ⟨z, referred_points at_⟩)
   rw [origin] at record
   rw [← own] at record facts origin
-  refine ⟨q, own, origin, record, facts, fun state at' x xmem p at_ => ?_⟩
-  obtain ⟨_, place, _⟩ := reading_record record
+  obtain ⟨entry, place, _⟩ := reading_record record
+  refine ⟨q.entry, own, origin, entry, ⟨_, place⟩, fun z p pts => (facts z p pts).1,
+    fun state at' x xmem p at_ => ?_⟩
   rw [place] at at_
   unfold placesAt at at_
   cases ref : referentBinding x.1 with
@@ -318,17 +341,17 @@ section Facts
 
 variable {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {Q : Realized C SourcePt Ty} {m : Machine SourcePt}
   {prior : List (Machine SourcePt)} {s : StrandId} {holding : List ObjId} {f : Frame SourcePt}
-  {rest : List (Frame SourcePt)} {q : ArrivalRecord SourcePt} {state : State (R.setting src)}
+  {rest : List (Frame SourcePt)} {t : Store} {state : State (R.setting src)}
 
 /-- The strand can read each root of its state. -/
-theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest q)
+theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest t)
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
     ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable id s holding p.root := by
   intro x mem p place
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, held, rfl⟩ | ⟨z, points⟩
   · exact at_.origin
   · exact held
-  · have pointed := (at_.given z p points).1
+  · have pointed := (at_.given z p points)
     refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.reaches ?_
     cases root : p.root with
     | state o => exact (pointed.states o root).1
@@ -336,7 +359,7 @@ theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest q)
 
 /-- The roots of a strand's state, and what its reference parameters' referents
 were captured at, sit where `RootsSit` says. -/
-theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest q)
+theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest t)
     (known : ∀ state, R.stateAt src (SPt.of f.point) = some state → FormsProof.FormalsNamed state)
     (plain : ∀ state, R.stateAt src (SPt.of f.point) = some state →
       ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none) :
@@ -348,15 +371,16 @@ theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest q)
     · refine .inr ⟨fun _ no => (by cases no), fun o' root => ?_⟩
       cases root
       exact held
-    · have pointed := (at_.given z p points).1
+    · have pointed := (at_.given z p points)
       exact .inr ⟨pointed.away, fun o root => (pointed.states o root).1⟩
   captures := by
     intro state state_ x mem d formal v capture p mem' o root
     have own : referentBinding d.parameter = none := by
       refine plain state state_ x mem d.parameter ?_
       rw [(known state state_).named formal, referentBinding_referentName]
-    obtain ⟨entry, place, _⟩ := reading_record at_.record
-    have bound : q.entry.root? (.binding f.readAct d.parameter) = some v := by
+    have entry := at_.entry
+    obtain ⟨_, place⟩ := at_.places
+    have bound : t.root? (.binding f.readAct d.parameter) = some v := by
       unfold ArrivalAt.capture at capture
       rw [entry, place] at capture
       simp only [placesAt, own, Option.bind_some] at capture
@@ -371,11 +395,11 @@ theorem PlacedAt.sits (at_ : PlacedAt R src Q m prior s holding f rest q)
         · exact .inl mem'
         · exact .inr (Option.mem_toList.1 mem')
     obtain ⟨ts, targets, at'⟩ := points
-    exact ((at_.given d.parameter p ⟨v, ts, bound, targets, at'⟩).1.states o root).1
+    exact ((at_.given d.parameter p ⟨v, ts, bound, targets, at'⟩).states o root).1
 
 /-- Where the store holds something at the place of a root outside the
 activation's own bindings, that is no reference. -/
-theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ : PlacedAt R src Q m prior s holding f rest q)
+theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ : PlacedAt R src Q m prior s holding f rest t)
     {now : Prop} {K : Machine SourcePt → Prop} (reach : Q.run.ReachedOver now K m)
     (run : RunningFrame Q.code Q.env m s st f) (frames : st.frames = f :: rest)
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
@@ -386,7 +410,7 @@ theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ :
   · exact absurd rfl (away x.1)
   · rw [StackOrder.object_owned reach (k := .shared) (o := o) get]
     rfl
-  · rw [pointed_owned reach (Realized.run_running.mpr run) frames (at_.given z p points).1 get]
+  · rw [pointed_owned reach (Realized.run_running.mpr run) frames (at_.given z p points) get]
     rfl
 
 end Facts

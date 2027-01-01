@@ -39,7 +39,10 @@ variable {σ : StateSetting}
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
-  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t ||
+      match w.at? path with
+      | some (.int 64 false z) => σ.measure t m w == some z
+      | _ => false
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -58,8 +61,8 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     cases ht : σ.typed w t with
     | false => rfl
     | true =>
-      obtain ⟨z, _, hz⟩ := each w ht
-      simp [hz]
+      obtain ⟨z, word, hz⟩ := each w ht
+      simp [word, hz]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
 no word of the value. -/
@@ -326,6 +329,7 @@ def problemsWith (measure : Whitefoot.Ty → String → Owned → Option Int)
   | some (src, fis, d) =>
     let sp := sourceParams src fis d
     let σ : StateSetting := { sourceStateSettingOf d with
+      listedLayout := fun _ => none
       measure := measure, slot := slot, field := fields (sourceStateSettingOf d).field, range := range }
     readingProblems DeclaredPlaces.params src σ (samples d 5) sp.exprTy
       (fun f => (sp.declared f).map (·.resultTy))

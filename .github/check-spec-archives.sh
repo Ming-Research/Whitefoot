@@ -8,7 +8,11 @@
 # merge base taken here is that commit itself; a ref that is not an ancestor of
 # HEAD is reduced to the one that is. An engine batch is checked at each
 # landing against the previous landing, starting at the manifest's base. A
-# merge of a main that moved must only join the two logs.
+# merge of a main that moved must only join the two logs. When a work conflicts,
+# the union driver can put its new entry below older ones. A repair must restore
+# the order before the batch ends. The repair may follow a merge of main only
+# if main left its log unchanged and the merge preserved the batch's log.
+# If main changed its log, the repair must precede the merge.
 # The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
 # version of an entry is derived from spec/log.md (spec-version.sh). The
@@ -122,7 +126,29 @@ canonical_entries() {
         END { flush() }'
 }
 
-check() {
+# Divides the entries of canonical log HEAD into those also in BASE and the
+# others, each in HEAD's order.
+divide_entries() { # divide_entries BASE HEAD KNOWN FRESH
+    : > "$3"
+    : > "$4"
+    awk -v known="$3" -v fresh="$4" '
+        { entry = entry $0 "\n" }
+        $0 == "@@end-of-entry@@" {
+            if (FILENAME == ARGV[1]) held[entry] = 1
+            else if (entry in held) printf "%s", entry > known
+            else printf "%s", entry > fresh
+            entry = ""
+        }' "$1" "$2"
+}
+
+# Whether COMMIT, if one is named, is a merge.
+is_merge() {
+    test -n "${1:-}" && git rev-parse --verify --quiet "$1^2" > /dev/null
+}
+
+# Each boundary of a batch is given ORDER, a file that exists while a merged
+# entry waits for its repair and then holds the log in its right order.
+check() { # check BASE-REF [COMMIT [ORDER]]
     base_ref=$1
     tip=${2:-}
     git rev-parse --verify --quiet "$base_ref^{commit}" >/dev/null ||
@@ -157,9 +183,23 @@ $changed"
     new=$((head_count - base_count))
     test "$new" -ge 0 ||
         fail "spec/log.md has fewer entries than at $short"
-    base_lines=$(wc -l < "$tmp/base-log" | tr -d ' ')
-    tail -n "$base_lines" "$tmp/head-log" | cmp -s - "$tmp/base-log" ||
-        fail "spec/log.md changes or reorders an entry that exists at $short; an entry stays as written and a new one goes first"
+    order=${3:-}
+    right=$tmp/base-log
+    test -z "$order" || test ! -e "$order" || right=$order
+    right_lines=$(wc -l < "$right" | tr -d ' ')
+    newest=$tmp/head-log
+    if tail -n "$right_lines" "$tmp/head-log" | cmp -s - "$right"; then
+        test -z "$order" || rm -f "$order"
+    else
+        divide_entries "$tmp/base-log" "$tmp/head-log" "$tmp/known" "$tmp/fresh"
+        # The old entries stand as they did, and a new one came with a merge.
+        test -n "$order" && cmp -s "$tmp/known" "$tmp/base-log" &&
+            { test ! -s "$tmp/fresh" || is_merge "$tip"; } ||
+            fail "spec/log.md changes or reorders an entry that exists at $short; an entry stays as written and a new one goes first"
+        test ! -s "$tmp/fresh" || newest=$tmp/fresh
+        cat "$tmp/fresh" "$right" > "$tmp/order"
+        cp "$tmp/order" "$order"
+    fi
 
     if ! active_changed_since "$base" "$tmp" "$tip"; then
         test "$new" -eq 0 ||
@@ -184,7 +224,7 @@ $added"
 $added"
     test "$new" -eq 1 ||
         fail "the active specification changed since $short, so spec/log.md must gain exactly one entry; it gained $new"
-    heading=$(grep -m 1 '^## ' "$tmp/head-log")
+    heading=$(grep -m 1 '^## ' "$newest")
     printf '%s\n' "$heading" | grep -q '^## [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\} [^ ]' ||
         fail "the new spec/log.md heading must be '## YYYY-MM-DD <title>'"
     named=$(printf '%s\n' "$heading" | awk '$3 ~ /^v[0-9]+\.[0-9]+:?$/ { sub(/:$/, "", $3); print $3 }')
@@ -200,16 +240,23 @@ $added"
 
 # A merge of a main that moved adds nothing of its own to the log: main's
 # entries, checked when they landed there, come below those the batch added.
-joined() { # joined BEFORE LANDING MAIN
+joined() { # joined BEFORE LANDING MAIN ORDER
     base=$(git merge-base "$1" "$3") || fail "no merge base of $1 and $3"
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-joined.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     for commit in "$base" "$1" "$2" "$3"; do
         spec_file spec/log.md "$commit" | canonical_entries > "$tmp/$commit"
     done
-    own=$(($(wc -l < "$tmp/$1") - $(wc -l < "$tmp/$base")))
-    { head -n "$own" "$tmp/$1"; cat "$tmp/$3"; } | cmp -s - "$tmp/$2" ||
-        fail "the merge of main at $3 must keep the batch's new spec/log.md entries first and then main's log"
+    if test -e "$4"; then
+        # An unchanged log on both sides carries the outstanding order
+        # through the merge. The batch must still repair it before landing.
+        cmp -s "$tmp/$base" "$tmp/$3" && cmp -s "$tmp/$1" "$tmp/$2" ||
+            fail "a repair before the merge of main at $3 must put the new spec/log.md entries first"
+    else
+        own=$(($(wc -l < "$tmp/$1") - $(wc -l < "$tmp/$base")))
+        { head -n "$own" "$tmp/$1"; cat "$tmp/$3"; } | cmp -s - "$tmp/$2" ||
+            fail "the merge of main at $3 must keep the batch's new spec/log.md entries first and then main's log"
+    fi
     changed=$(git diff --name-only "$3" "$2" -- 'spec/kernel-spec-v*.md' | while read -r file; do
         ! git cat-file -e "$3:$file" 2>/dev/null || printf '%s\n' "$file"
     done)
@@ -233,6 +280,13 @@ readiness() {
     spec_exists spec/log.md "$tip" ||
         fail "the active specification changed since $short, but spec/log.md is missing"
     spec_file spec/log.md "$tip" > "$tmp/log.md"
+    # Where the entry of a merged work stands is what `check` judges.
+    if is_merge "$tip"; then
+        git show "$base:spec/log.md" 2>/dev/null | canonical_entries > "$tmp/base-log" || :
+        canonical_entries < "$tmp/log.md" > "$tmp/head-log"
+        divide_entries "$tmp/base-log" "$tmp/head-log" "$tmp/known" "$tmp/fresh"
+        test ! -s "$tmp/fresh" || grep -vxF '@@end-of-entry@@' "$tmp/fresh" > "$tmp/log.md"
+    fi
     heading=$(grep -m 1 '^## ' "$tmp/log.md") ||
         fail "the active specification changed since $short, but spec/log.md has no entry"
     printf '%s\n' "$heading" | grep -q '^## [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\} [^ ]' ||
@@ -554,6 +608,56 @@ self_test() {
     WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$tail" "$(git rev-parse HEAD)") \
         expect reject 'must gain exactly one entry; it gained 0' 'an unlogged mend' '' "$base"
 
+    # A work merged into the batch by hand has its entry below the batch's.
+    low=$(git commit-tree "$(
+        git checkout -q --detach "$tail"
+        awk '/^## / { n++ } { part[n] = part[n] $0 "\n" }
+             END { printf "%s%s%s", part[0], part[2], part[1]; for (i = 3; i <= n; i++) printf "%s", part[i] }' \
+            spec/log.md > "$work/low-log"
+        cp "$work/low-log" spec/log.md
+        git add spec/log.md
+        git write-tree
+        git reset -q --hard)" -p "$first" -p second^1 -m 'land second by hand')
+    raise() { # raise TREE: a repair after that merge
+        raised=$(git commit-tree "$1" -p "$low" -m 'put the entry first')
+        git checkout -q --detach "$raised"
+        batch=$(batch_input "$first" "$low" "$raised")
+    }
+    git checkout -q --detach "$low"
+    expect reject 'changes or reorders an entry' 'an entry below an old one outside a batch' '' "$first"
+    WHITEFOOT_LOT_MANIFEST=$(batch_input "$first" "$low") \
+        expect reject 'must put the new spec/log.md entries first' 'a low entry that no repair raises' '' "$base"
+    raise "$low^{tree}"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect reject 'must put the new spec/log.md entries first' 'a repair that leaves the entry low' '' "$base"
+    raise "$tail^{tree}"
+    WHITEFOOT_LOT_MANIFEST=$batch expect pass 'one new log entry' 'a low entry that a repair raises' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect pass 'is new and complete' 'readiness of a low entry that a repair raises' --require-approval "$base"
+    sed 's/^Rules: X-2$/Rules: X-8/' spec/log.md > "$work/rewritten"
+    cp "$work/rewritten" spec/log.md
+    git add spec/log.md
+    raise "$(git write-tree)"
+    WHITEFOOT_LOT_MANIFEST=$batch \
+        expect reject 'changes or reorders an entry' 'a repair that raises one entry and rewrites another' '' "$base"
+
+    # Main moves before the repair without touching the log.
+    quiet=$(git commit-tree 'main^{tree}' -p main -m 'main moves')
+    quiet_join=$(git commit-tree "$low^{tree}" -p "$low" -p "$quiet" -m "Merge main at $quiet")
+    quiet_batch() {
+        input=$(batch_input "$first" "$low" "$quiet_join" "$@")
+        envelope "$(printf '%s' "$input" | jq -c --arg head "$quiet" '.manifest | .works[2].head = $head')"
+    }
+    git checkout -q --detach "$quiet_join"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch) \
+        expect reject 'must put the new spec/log.md entries first' 'main cannot clear a pending repair' '' "$base"
+    fixed=$(git commit-tree "$tail^{tree}" -p "$quiet_join" -m 'raise after main')
+    git checkout -q --detach "$fixed"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch "$fixed") \
+        expect pass 'keeps every log entry' 'raise after an unchanged main log' '' "$base"
+    WHITEFOOT_LOT_MANIFEST=$(quiet_batch "$fixed") \
+        expect pass 'keeps every log entry' 'readiness after raising across main' --require-approval "$base"
+
     # Main moves on by an amendment of its own, and the batch takes it in.
     git checkout -q --detach main
     amend 4
@@ -655,16 +759,28 @@ check_change() { # check_change MODE BASE
         return
     fi
     boundaries=$(python3 -B "$HERE/lot_manifest.py" boundaries)
+    track_order=false
+    if test "$1" = readiness && printf '%s\n' "$boundaries" | grep -q ' [^ ]* [^ ]'; then
+        track_order=true
+    fi
+    orders=$(mktemp -d "${TMPDIR:-/tmp}/spec-order.XXXXXX")
+    trap 'rm -rf "$orders"' EXIT
     while read -r before landing main; do
         # Each check owns and removes a scratch directory.
         if test -n "$main"; then
-            (joined "$before" "$landing" "$main")
+            (joined "$before" "$landing" "$main" "$orders/log")
         else
-            ("$1" "$before" "$landing")
+            ("$1" "$before" "$landing" "$orders/log")
+            # Readiness also needs the expected order across merges of main.
+            if "$track_order"; then
+                (check "$before" "$landing" "$orders/log")
+            fi
         fi
     done <<EOF
 $boundaries
 EOF
+    test ! -e "$orders/log" ||
+        fail 'a repair of the batch must put the new spec/log.md entries first, the last merged on top'
 }
 
 case "${1:-}" in

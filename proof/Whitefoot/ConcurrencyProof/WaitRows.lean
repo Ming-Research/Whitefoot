@@ -42,7 +42,7 @@ private theorem explained_stmt {t : Tree} {scope : List (String × String)} {ph 
     (calls : CallsDeclareWaits prm src = true) (texts : ReaderTexts prm src)
     (hf : f ∈ src.fns) (at' : stmtAt f.body p.pos = some s) (fits : Fits f.body p.pos p.phase)
     (carries : SourceStarts.Carries scope s.stmt t) (phase : ph = 14 → p.phase = 14)
-    (ctl : Control SourcePt) (h : Called prm src f.name ph t ctl) : Explained prm src f p s ctl := by
+    (ctl : Control SourcePt) (h : Called prm src f f.name ph t ctl) : Explained prm src f p s ctl := by
   have own : ∀ {e}, RowCall t e → Occurs s e := fun {_} call {_} kids => rowCall_own carries call kids
   cases ctl with
   | call entry _ _ _ =>
@@ -66,7 +66,7 @@ private theorem explained_stmt {t : Tree} {scope : List (String × String)} {ph 
     · exact (fits.whole (phase joined)).2 s at'
     · exact carried_return carries can
   | tail _ _ _ =>
-    obtain ⟨kind, _⟩ := h
+    obtain ⟨_, kind, _⟩ := h
     exact carried_return carries (.inl kind)
   | close _ _ _ | input _ _ | overlap _ _ _ => exact h.elim
   | _ => exact True.intro
@@ -99,7 +99,7 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
       have why := entry_reason texts at' (own listed) enters
       exact ⟨why.1, fun w => why.2.2 (.inr w)⟩
     | host _ _ waits _ _ _ =>
-      obtain ⟨e, listed, host⟩ := h
+      obtain ⟨e, listed, host, _⟩ := h
       intro w
       subst waits
       exact host_reason calls hf at' (own listed) host

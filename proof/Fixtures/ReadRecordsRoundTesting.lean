@@ -96,7 +96,7 @@ def signature (s : FnSigW) : String :=
   (match s.results with
     | [r] => param r
     | rs => "(" ++ joined (rs.map param) ++ ")") ++
-  effects s.row ++ (if s.waits then "waits" else "") ++
+  effects s.row ++ (if s.waits then "waits" else "") ++ (if s.repeatable then "repeatable" else "") ++
   if s.clauses.isEmpty then "" else "contract{" ++ String.join (s.clauses.map clause) ++ "}"
 
 /-- A group introduction's arguments in their written order: those apart at
@@ -142,7 +142,7 @@ def atom : AtomW → String
 end
 
 def call (c : CallW) : String :=
-  path c.callee ++ types c.bare ++ (c.member.map ("::" ++ ·)).getD "" ++
+  (if c.spawnSite.isSome then "spawn" else "") ++ path c.callee ++ types c.bare ++ (c.member.map ("::" ++ ·)).getD "" ++
   (if c.targs.isEmpty then "" else "::" ++ types c.targs) ++
   "(" ++ joined (c.args.map fun (n, a) => (if n.isEmpty then "" else n ++ ":") ++ atom a) ++ ")"
 
@@ -184,6 +184,14 @@ partial def stmt (all : List StmtW) (s : StmtW) : String :=
   | .forLoop l x lo hi k => "for" ++ label l ++ "(" ++ x ++ "in" ++ atom lo ++ ".." ++ atom hi ++ "){" ++ inside k ++ "}"
   | .brk l => "break" ++ label l ++ ";"
   | .cont l => "continue" ++ label l ++ ";"
+  | .guardS e => "when" ++ expr e
+  | .atomicS hs k =>
+    let body := all.filter (·.scope == s.scope ++ [k])
+    let g := match body.head?.map (·.kind) with
+      | some (.guardS e) => "when" ++ expr e
+      | _ => ""
+    "atomic" ++ joined (hs.map fun h => h.name ++ "=&" ++ place h.source) ++ g ++
+      "{" ++ String.join ((body.drop (if g.isEmpty then 0 else 1)).map (stmt all)) ++ "}"
   | .ifS e a b => "if" ++ expr e ++ "{" ++ inside a ++ "}" ++ (if (inside b).isEmpty then "" else "else{" ++ inside b ++ "}")
   | .matchS e arms => "match" ++ expr e ++ "{" ++
       String.join (arms.map fun a => head a.head ++ "=>{" ++ inside a.inner ++ "}") ++ "}"
@@ -239,7 +247,7 @@ def decl (d : DeclView) : String :=
   match d.kind with
   | .func => "fn" ++ d.name ++ generics d.header.generics ++
       signature { params := d.header.params, results := d.header.results, row := d.header.row, waits := d.header.waits,
-                  clauses := d.header.clauses } ++
+                  repeatable := d.header.repeatable, clauses := d.header.clauses } ++
       if d.body then "{" ++ block d.stmts [] ++ "}" else if d.doc then "doc" else ";"
   | .struct => "struct" ++ d.name ++ generics d.header.generics ++ "{" ++ String.join (d.fields.map field) ++ "}"
   | .enum => "enum" ++ d.name ++ generics d.header.generics ++ "{" ++ String.join (d.variants.map fun v =>
@@ -336,7 +344,7 @@ def atomSites : AtomW → List (Site × String)
 end
 
 def callSites (c : CallW) : List (Site × String) :=
-  (c.site, Back.call c) :: (c.calleeSite.toList.map (·, Back.path c.callee)) ++ c.args.flatMap (atomSites ·.2)
+  (c.site, Back.call c) :: c.spawnSite.toList.map (·, "spawn") ++ (c.calleeSite.toList.map (·, Back.path c.callee)) ++ c.args.flatMap (atomSites ·.2)
 
 def exprSites : ExprW → List (Site × String)
   | .atom a => atomSites a
@@ -355,7 +363,8 @@ def stmtSites (s : StmtW) : List (Site × String) :=
   | .ret es => whole :: es.flatMap exprSites
   | .brk _ | .cont _ => [whole]
   | .forLoop _ _ lo hi _ => atomSites lo ++ atomSites hi
-  | .ifS e _ _ | .matchS e _ => exprSites e
+  | .atomicS hs _ => hs.flatMap fun h => (h.site, h.name) :: placeSites h.source
+  | .guardS e | .ifS e _ _ | .matchS e _ => exprSites e
   | .letValue .. | .loop .. => []
 
 def useText (u : Use) : List (Site × String) := match u.kind with
@@ -407,7 +416,10 @@ def declSites (d : DeclView) : List (Site × String) :=
   d.entries.map (fun e => (e.site, Back.entry e)) ++
   d.header.generics.flatMap (fun g => (g.site.toList.map (·, Back.generic g)) ++
     g.groupSite.toList.map (·, (g.group.map Back.path).getD "")) ++
-  d.clientNames.flatMap (fun (u, _) => useText u) ++ d.stmts.flatMap stmtSites
+  d.clientNames.flatMap (fun (u, _) => useText u) ++
+  d.selections.flatMap (fun a => a.steps.filterMap fun
+    | .field _ x site => some (site, x)
+    | _ => none) ++ d.stmts.flatMap stmtSites
 
 /-- What is wrong with an item's view and uses against its source. An item
 with a form the view does not hold is not compared. -/

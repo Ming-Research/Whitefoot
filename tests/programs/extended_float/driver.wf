@@ -1,0 +1,735 @@
+alias ExitStatus = std::process::ExitStatus;
+alias Extended = std::extended::Extended;
+alias HandleFactory = std::io::HandleFactory;
+alias Inputs = std::process::Inputs;
+alias IoError = std::io::IoError;
+alias NonFinite = std::float_text::NonFinite;
+alias OutputStream = std::io::OutputStream;
+alias close_directory = std::fs::close_directory;
+alias exit_status = std::process::exit_status;
+alias extended_add = std::extended::extended_add;
+alias extended_ceiling = std::extended::extended_ceiling;
+alias extended_divide = std::extended::extended_divide;
+alias extended_from_i64 = std::extended::extended_from_i64;
+alias extended_infinity = std::extended::extended_infinity;
+alias extended_multiply = std::extended::extended_multiply;
+alias extended_nan = std::extended::extended_nan;
+alias extended_read = std::float_text::extended_read;
+alias extended_round = std::extended::extended_round;
+alias extended_subtract = std::extended::extended_subtract;
+alias extended_text_max = std::float_text::extended_text_max;
+alias extended_to_i64 = std::extended::extended_to_i64;
+alias extended_write_fixed = std::float_text::extended_write_fixed;
+alias extended_zero = std::extended::extended_zero;
+alias read_next = std::io::read_next;
+alias write_once = std::io::write_once;
+
+const word_ok: Array<u8, 3> = "ok ";
+
+const word_syntax: Array<u8, 6> = "syntax";
+
+const word_overflow: Array<u8, 9> = "overflow ";
+
+const word_underflow: Array<u8, 10> = "underflow ";
+
+const word_inf: Array<u8, 3> = "inf";
+
+const word_minus_inf: Array<u8, 4> = "-inf";
+
+const word_nan: Array<u8, 3> = "nan";
+
+const word_none: Array<u8, 4> = "none";
+
+const word_refused: Array<u8, 7> = "refused";
+
+const word_small: Array<u8, 6> = "small ";
+
+const word_corrupt: Array<u8, 7> = "corrupt";
+
+const word_unknown: Array<u8, 7> = "unknown";
+
+fn publish_all(factory: &HandleFactory, output: &OutputStream, source: &[u8], length: u64) -> result: Result<unit, IoError> reads(source), writes(factory), writes(output) waits contract {
+  define source_length = source^.len;
+  requires length <= source_length;
+} {
+  doc "Publishes one prefix of the source range, reattempting until the host has accepted every byte or refused it.";
+  let sent = 0_u64;
+  loop @publish {
+    let pending = sent < length;
+    if pending {
+    } else {
+      break @publish;
+    }
+    let no_deadline = None<std::time::Instant>();
+    let wait_cancel_1 = std::time::cancel_never();
+    let wait_outcome_1 = write_once(factory: factory, output: output, source: source, start: sent, end: length, deadline: no_deadline, cancel: &wait_cancel_1);
+    std::time::close_cancel_watch(watch: move wait_cancel_1);
+    match wait_outcome_1 {
+      Ok(value: next) => {
+        set sent = next;
+      }
+      Err(error: problem) => {
+        return Err<unit, IoError>(error: problem);
+      }
+    }
+  }
+  return Ok<unit, IoError>(value: unit);
+}
+
+fn put_word(out: &[u8], at: u64, word: &[u8]) -> next: u64 reads(word), writes(out) contract {
+  requires at <= 32_u64;
+  requires word^.len <= 16_u64;
+  requires 64_u64 <= out^.len;
+  ensures next == at + word^.len;
+} {
+  doc "Copies a word of at most 16 bytes to the output from at and returns the index after it.";
+  let length = word^.len;
+  for (index in 0_u64..length) {
+    let byte = word^[index];
+    let slot = at + index;
+    set out^[slot] = byte;
+  }
+  return at + length;
+}
+
+fn put_hex(out: &[u8], at: u64, value: u64, count: u64) -> next: u64 writes(out) contract {
+  requires at <= 48_u64;
+  requires count <= 16_u64;
+  requires 64_u64 <= out^.len;
+  ensures next == at + count;
+} {
+  doc "Writes the count lowest hexadecimal digits of value, most significant first, from at and returns the index after them.";
+  for (index in 0_u64..count) {
+    let after = count - index;
+    let place_from_end = after - 1_u64;
+    let amount_wide = place_from_end * 4_u64;
+    let amount = cvt::<u64, u32>(amount_wide);
+    let shifted = ishr(value, amount);
+    let nibble = shifted % 16_u64;
+    let code = if nibble < 10_u64 {
+      give nibble + 48_u64;
+    } else {
+      give nibble + 87_u64;
+    }
+    let slot = at + index;
+    set out^[slot] = cvt::<u64, u8>(code);
+  }
+  return at + count;
+}
+
+fn put_value(out: &[u8], at: u64, value: Extended) -> next: u64 writes(out) contract {
+  requires at <= 16_u64;
+  requires 64_u64 <= out^.len;
+  ensures next <= 37_u64;
+} {
+  doc "Writes the word nan for the library's one NaN, and otherwise the sign and exponent field as four hexadecimal digits, a space and the significand as sixteen.";
+  let undefined = extended_nan();
+  if value == undefined {
+    return put_word(out: out, at: at, word: &word_nan[0_u64..3_u64]);
+  }
+  let word = if value.negative {
+    give value.exponent + 32768_u64;
+  } else {
+    give value.exponent;
+  }
+  let separator = put_hex(out: out, at: at, value: word, count: 4_u64);
+  set out^[separator] = 32_u8;
+  let digits_at = separator + 1_u64;
+  return put_hex(out: out, at: digits_at, value: value.significand, count: 16_u64);
+}
+
+fn put_integer(out: &[u8], value: Option<i64>) -> next: u64 writes(out) contract {
+  requires 64_u64 <= out^.len;
+  ensures next <= 37_u64;
+} {
+  doc "Writes an integer's 64 bits as sixteen hexadecimal digits, or the word none.";
+  match value {
+    None() => {
+      return put_word(out: out, at: 0_u64, word: &word_none[0_u64..4_u64]);
+    }
+    Some(value: integer) => {
+      let bits = reinterpret::<i64, u64>(integer);
+      return put_hex(out: out, at: 0_u64, value: bits, count: 16_u64);
+    }
+  }
+}
+
+fn parse_hex(line: &[u8], start: u64, end: u64) -> parsed: u64 reads(line) contract {
+  requires start <= end;
+  requires end <= line^.len;
+} {
+  doc "Reads lowercase hexadecimal digits as one u64.";
+  let accumulated = 0_u64;
+  for (index in start..end) {
+    let byte = line^[index];
+    let base = if byte < 97_u8 {
+      give 48_u8;
+    } else {
+      give 87_u8;
+    }
+    let nibble = byte -wrap base;
+    let wide = cvt::<u8, u64>(nibble);
+    let shifted = ishl(accumulated, 4_u32);
+    set accumulated = ior(shifted, wide);
+  }
+  return accumulated;
+}
+
+fn parse_count(line: &[u8], start: u64, end: u64) -> parsed: u64 reads(line) contract {
+  requires start <= end;
+  requires end <= line^.len;
+  ensures parsed <= 16445_u64;
+} {
+  doc "Reads decimal digits as a number of at most 16445.";
+  let accumulated = 0_u64;
+  for (
+    index in start..end,
+    invariant bounded: accumulated <= 16445_u64
+  ) {
+    let byte = line^[index];
+    let digit = byte -wrap 48_u8;
+    let wide = cvt::<u8, u64>(digit);
+    let scaled = accumulated * 10_u64;
+    let total = scaled + wide;
+    set accumulated = imin(total, 16445_u64);
+  }
+  return accumulated;
+}
+
+fn find_space(line: &[u8], start: u64, end: u64) -> index: u64 reads(line) contract {
+  requires start <= end;
+  requires end <= line^.len;
+  ensures start <= index;
+  ensures index <= end;
+} {
+  doc "The index of the first space in the window, or its end.";
+  for (at in start..end) {
+    if line^[at] == 32_u8 {
+      return at;
+    }
+  }
+  return end;
+}
+
+fn past(index: u64, end: u64) -> next: u64 pure contract {
+  requires index <= end;
+  ensures index <= next;
+  ensures next <= end;
+} {
+  doc "The index after a separator, or the end where there is none.";
+  if index < end {
+    return index + 1_u64;
+  }
+  return end;
+}
+
+fn accepted(line: &[u8], start: u64, end: u64) -> value: Option<Extended> reads(line) contract {
+  requires start <= end;
+  requires end <= line^.len;
+} {
+  doc "A number under the conditions of Redis's string2ld: the whole window, in range and no NaN.";
+  match extended_read(input: line, start: start, end: end) {
+    Ok(value: number) => {
+      let undefined = extended_nan();
+      if number == undefined {
+        return None<Extended>();
+      }
+      return Some<Extended>(value: number);
+    }
+    Err(error: unused_failure) => {
+      return None<Extended>();
+    }
+  }
+}
+
+fn operand(line: &[u8], start: u64, end: u64) -> value: Option<Extended> reads(line) contract {
+  requires start <= end;
+  requires end <= line^.len;
+} {
+  doc "An operand of an arithmetic request, written so that reading it needs no rounding.";
+  match extended_read(input: line, start: start, end: end) {
+    Ok(value: number) => {
+      return Some<Extended>(value: number);
+    }
+    Err(error: unused_failure) => {
+      return None<Extended>();
+    }
+  }
+}
+
+fn read_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Reports the kind of a read and the number it gives or carries.";
+  match extended_read(input: line, start: 1_u64, end: end) {
+    Ok(value: number) => {
+      let at = put_word(out: out, at: 0_u64, word: &word_ok[0_u64..3_u64]);
+      return put_value(out: out, at: at, value: number);
+    }
+    Err(error: failure) => {
+      match failure {
+        ReadSyntax() => {
+          return put_word(out: out, at: 0_u64, word: &word_syntax[0_u64..6_u64]);
+        }
+        ReadOverflow(value: infinite) => {
+          let at = put_word(out: out, at: 0_u64, word: &word_overflow[0_u64..9_u64]);
+          return put_value(out: out, at: at, value: infinite);
+        }
+        ReadUnderflow(value: zero) => {
+          let at = put_word(out: out, at: 0_u64, word: &word_underflow[0_u64..10_u64]);
+          return put_value(out: out, at: at, value: zero);
+        }
+      }
+    }
+  }
+}
+
+fn nonfinite_line(value: NonFinite, out: &[u8]) -> length: u64 writes(out) contract {
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Writes C's name of an infinity or a NaN.";
+  match value {
+    Infinite(negative: below_zero) => {
+      if below_zero {
+        return put_word(out: out, at: 0_u64, word: &word_minus_inf[0_u64..4_u64]);
+      }
+      return put_word(out: out, at: 0_u64, word: &word_inf[0_u64..3_u64]);
+    }
+    NotANumber() => {
+      return put_word(out: out, at: 0_u64, word: &word_nan[0_u64..3_u64]);
+    }
+  }
+}
+
+fn small_line(required: u64, out: &[u8]) -> length: u64 writes(out) contract {
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Reports a window too small and the length the text needs.";
+  let at = put_word(out: out, at: 0_u64, word: &word_small[0_u64..6_u64]);
+  return put_hex(out: out, at: at, value: required, count: 16_u64);
+}
+
+fn fixed_line(value: Extended, places: u64, out: &[u8]) -> length: u64 writes(out) contract {
+  requires places <= 16445_u64;
+  requires 22000_u64 <= out^.len;
+  ensures length <= 21380_u64;
+} {
+  doc "Writes a number's text into a window of extended_text_max bytes, which every text fits.";
+  match extended_write_fixed(value: value, places: places, destination: out, start: 0_u64, end: extended_text_max) {
+    Ok(value: next) => {
+      return next;
+    }
+    Err(error: failure) => {
+      match failure {
+        FixedTooSmall(required: needed) => {
+          return small_line(required: needed, out: out);
+        }
+        FixedNotFinite(value: unusual) => {
+          return nonfinite_line(value: unusual, out: out);
+        }
+      }
+    }
+  }
+}
+
+fn guard_intact(guard: &[u8], from_index: u64, to_index: u64) -> intact: Bool reads(guard) contract {
+  requires 64_u64 <= guard^.len;
+} {
+  doc "Whether every byte of the guard outside from_index up to to_index is still the X it was filled with.";
+  for (index in 0_u64..64_u64) {
+    let at_or_after = from_index <= index;
+    let before_end = index < to_index;
+    let inside = band(at_or_after, before_end);
+    if inside {
+    } else if guard^[index] != 88_u8 {
+      return False();
+    }
+  }
+  return True();
+}
+
+fn window_line(value: Extended, places: u64, capacity: u64, out: &[u8]) -> length: u64 writes(out) contract {
+  requires places <= 16445_u64;
+  requires capacity <= 60_u64;
+  requires 22000_u64 <= out^.len;
+  ensures length <= 21380_u64;
+} {
+  doc "Writes a number's text into a window of capacity bytes that starts at byte 3 of a guard of 64 X bytes, and reports the text there, or small and the length the text needs, or corrupt when a byte outside the text changed.";
+  let guard = array_filled::<u8, 64>(value: 88_u8);
+  let window_end = 3_u64 + capacity;
+  match extended_write_fixed(value: value, places: places, destination: &guard[0_u64..64_u64], start: 3_u64, end: window_end) {
+    Ok(value: next) => {
+      if guard_intact(guard: &guard[0_u64..64_u64], from_index: 3_u64, to_index: next) {
+        let length = next - 3_u64;
+        for (index in 0_u64..length) {
+          let source = 3_u64 + index;
+          let byte = guard[source];
+          set out^[index] = byte;
+        }
+        return length;
+      }
+      return put_word(out: out, at: 0_u64, word: &word_corrupt[0_u64..7_u64]);
+    }
+    Err(error: failure) => {
+      if guard_intact(guard: &guard[0_u64..64_u64], from_index: 0_u64, to_index: 0_u64) {
+        match failure {
+          FixedTooSmall(required: needed) => {
+            return small_line(required: needed, out: out);
+          }
+          FixedNotFinite(value: unusual) => {
+            return nonfinite_line(value: unusual, out: out);
+          }
+        }
+      }
+      return put_word(out: out, at: 0_u64, word: &word_corrupt[0_u64..7_u64]);
+    }
+  }
+}
+
+fn timeout_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Turns seconds into whole milliseconds, rounded up, as Redis's getTimeoutFromObjectOrReply does.";
+  match accepted(line: line, start: 1_u64, end: end) {
+    None() => {
+      return put_word(out: out, at: 0_u64, word: &word_refused[0_u64..7_u64]);
+    }
+    Some(value: seconds) => {
+      let thousand = extended_from_i64(value: 1000_i64);
+      let product = extended_multiply(left: seconds, right: thousand);
+      let whole = extended_ceiling(value: product);
+      let milliseconds = extended_to_i64(value: whole);
+      return put_integer(out: out, value: milliseconds);
+    }
+  }
+}
+
+fn increment_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 22000_u64 <= out^.len;
+  ensures length <= 21380_u64;
+} {
+  doc "Adds two texts and writes the sum at 17 places, as Redis's INCRBYFLOAT does before it drops trailing zeros.";
+  let middle = find_space(line: line, start: 1_u64, end: end);
+  let second = past(index: middle, end: end);
+  match accepted(line: line, start: 1_u64, end: middle) {
+    None() => {
+    }
+    Some(value: left) => {
+      match accepted(line: line, start: second, end: end) {
+        None() => {
+        }
+        Some(value: right) => {
+          let sum = extended_add(left: left, right: right);
+          return fixed_line(value: sum, places: 17_u64, out: out);
+        }
+      }
+    }
+  }
+  return put_word(out: out, at: 0_u64, word: &word_refused[0_u64..7_u64]);
+}
+
+fn arithmetic(opcode: u8, left: Extended, right: Extended) -> result: Extended pure {
+  doc "The sum, difference, product or, for any other byte, quotient.";
+  if opcode == 43_u8 {
+    return extended_add(left: left, right: right);
+  }
+  if opcode == 45_u8 {
+    return extended_subtract(left: left, right: right);
+  }
+  if opcode == 42_u8 {
+    return extended_multiply(left: left, right: right);
+  }
+  return extended_divide(left: left, right: right);
+}
+
+fn operation_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Applies an arithmetic operation to two operands apart by a space.";
+  let middle = find_space(line: line, start: 1_u64, end: end);
+  let second = past(index: middle, end: end);
+  match operand(line: line, start: 1_u64, end: middle) {
+    None() => {
+    }
+    Some(value: left) => {
+      match operand(line: line, start: second, end: end) {
+        None() => {
+        }
+        Some(value: right) => {
+          let result = arithmetic(opcode: line^[0_u64], left: left, right: right);
+          return put_value(out: out, at: 0_u64, value: result);
+        }
+      }
+    }
+  }
+  return put_word(out: out, at: 0_u64, word: &word_unknown[0_u64..7_u64]);
+}
+
+fn write_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 22000_u64 <= out^.len;
+  ensures length <= 21380_u64;
+} {
+  doc "Writes an operand at a number of places, given first; W gives the length of the window next.";
+  let first_space = find_space(line: line, start: 1_u64, end: end);
+  let places = parse_count(line: line, start: 1_u64, end: first_space);
+  let second = past(index: first_space, end: end);
+  if line^[0_u64] == 70_u8 {
+    match operand(line: line, start: second, end: end) {
+      None() => {
+      }
+      Some(value: number) => {
+        return fixed_line(value: number, places: places, out: out);
+      }
+    }
+  } else {
+    let second_space = find_space(line: line, start: second, end: end);
+    let raw = parse_count(line: line, start: second, end: second_space);
+    let capacity = imin(raw, 60_u64);
+    let third = past(index: second_space, end: end);
+    match operand(line: line, start: third, end: end) {
+      None() => {
+      }
+      Some(value: number) => {
+        return window_line(value: number, places: places, capacity: capacity, out: out);
+      }
+    }
+  }
+  return put_word(out: out, at: 0_u64, word: &word_unknown[0_u64..7_u64]);
+}
+
+fn single_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Rounds one operand up to an integral number for C, or converts it to an integer.";
+  match operand(line: line, start: 1_u64, end: end) {
+    None() => {
+      return put_word(out: out, at: 0_u64, word: &word_unknown[0_u64..7_u64]);
+    }
+    Some(value: number) => {
+      if line^[0_u64] == 67_u8 {
+        let whole = extended_ceiling(value: number);
+        return put_value(out: out, at: 0_u64, value: whole);
+      }
+      let integer = extended_to_i64(value: number);
+      return put_integer(out: out, value: integer);
+    }
+  }
+}
+
+fn round_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "Rounds a magnitude given as a sign, sixteen hexadecimal digits each of its high and its low word, its sticky note as 0 or 1, a space and the exponent in decimal. A request outside extended_round's contract is unknown.";
+  if 37_u64 <= end {
+    let high = parse_hex(line: line, start: 2_u64, end: 18_u64);
+    let low = parse_hex(line: line, start: 18_u64, end: 34_u64);
+    let sticky = line^[34_u64] == 49_u8;
+    let negative = line^[1_u64] == 45_u8;
+    let below_zero = line^[36_u64] == 45_u8;
+    let first = if below_zero {
+      give 37_u64;
+    } else {
+      give 36_u64;
+    }
+    let size = 0_i64;
+    for (
+      index in first..end,
+      invariant size_floor: 0_i64 <= size,
+      invariant size_ceiling: size <= 6000000000_i64
+    ) {
+      let byte = line^[index];
+      let digit = byte -wrap 48_u8;
+      let wide = cvt::<u8, i64>(digit);
+      let scaled = size * 10_i64;
+      let total = scaled + wide;
+      set size = imin(total, 6000000000_i64);
+    }
+    let exponent = if below_zero {
+      give 0_i64 - size;
+    } else {
+      give size;
+    }
+    if 9223372036854775808_u64 <= high {
+      let value = extended_round(negative: negative, exponent: exponent, high: high, low: low, sticky: sticky);
+      return put_value(out: out, at: 0_u64, value: value);
+    }
+  }
+  return put_word(out: out, at: 0_u64, word: &word_unknown[0_u64..7_u64]);
+}
+
+fn signed_line(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 64_u64 <= out^.len;
+  ensures length <= 37_u64;
+} {
+  doc "The zero, for Z, or the infinity of the sign that follows.";
+  let negative = if 2_u64 <= end {
+    give line^[1_u64] == 45_u8;
+  } else {
+    give False();
+  }
+  if line^[0_u64] == 90_u8 {
+    let zero = extended_zero(negative: negative);
+    return put_value(out: out, at: 0_u64, value: zero);
+  }
+  let infinite = extended_infinity(negative: negative);
+  return put_value(out: out, at: 0_u64, value: infinite);
+}
+
+fn answer(line: &[u8], end: u64, out: &[u8]) -> length: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= end;
+  requires end <= line^.len;
+  requires 22000_u64 <= out^.len;
+  ensures length <= 21380_u64;
+} {
+  doc "Answers one request, whose first byte names it: R reads the rest as text; T reads seconds and gives milliseconds; J adds two texts; N converts an i64 given as sixteen hexadecimal digits; C and I take one operand, F and W a number of places before it, and W a window length between them; B rounds a wider magnitude; Z and Y give the zero and the infinity of a sign; the arithmetic signs take two operands.";
+  let opcode = line^[0_u64];
+  if opcode == 82_u8 {
+    return read_line(line: line, end: end, out: out);
+  }
+  if opcode == 84_u8 {
+    return timeout_line(line: line, end: end, out: out);
+  }
+  if opcode == 74_u8 {
+    return increment_line(line: line, end: end, out: out);
+  }
+  if opcode == 78_u8 {
+    let bits = parse_hex(line: line, start: 1_u64, end: end);
+    let integer = reinterpret::<u64, i64>(bits);
+    let value = extended_from_i64(value: integer);
+    return put_value(out: out, at: 0_u64, value: value);
+  }
+  if opcode == 66_u8 {
+    return round_line(line: line, end: end, out: out);
+  }
+  let is_zero = opcode == 90_u8;
+  let is_infinite = opcode == 89_u8;
+  let is_signed = bor(is_zero, is_infinite);
+  if is_signed {
+    return signed_line(line: line, end: end, out: out);
+  }
+  let is_ceiling = opcode == 67_u8;
+  let is_integer = opcode == 73_u8;
+  let is_single = bor(is_ceiling, is_integer);
+  if is_single {
+    return single_line(line: line, end: end, out: out);
+  }
+  let is_fixed = opcode == 70_u8;
+  let is_window = opcode == 87_u8;
+  let is_write = bor(is_fixed, is_window);
+  if is_write {
+    return write_line(line: line, end: end, out: out);
+  }
+  return operation_line(line: line, end: end, out: out);
+}
+
+fn handle_line(line: &[u8], length: u64, out: &[u8]) -> total: u64 reads(line), writes(out) contract {
+  requires 1_u64 <= length;
+  requires length <= line^.len;
+  requires 22000_u64 <= out^.len;
+  ensures total <= 21381_u64;
+} {
+  doc "Answers one request line and ends the reply with a newline.";
+  let reply = answer(line: line, end: length, out: out);
+  set out^[reply] = 10_u8;
+  return reply + 1_u64;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Reads request lines from standard input and writes one reply line to standard output for each, as handle_line describes. A byte past the 20480th of a line is dropped, which the generator of the requests never makes necessary.";
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: out, stderr: unused_stderr, handles: entry_factory, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
+  std::fs::close_directory_write(factory: &entry_factory, directory: move unused_cwd_write);
+  close_directory(factory: &entry_factory, directory: move unused_cwd);
+  let chunk = slots_new::<u8, 4096>();
+  for @fill (
+    at in 0_u64..4096_u64,
+    invariant grown: chunk.len == at
+  ) {
+    place_back(window: &chunk, value: 0_u8);
+  }
+  let window_length = 4096_u64;
+  let sink = &chunk[0_u64..4096_u64];
+  let line = array_filled::<u8, 20480>(value: 0_u8);
+  let reply = array_filled::<u8, 22000>(value: 0_u8);
+  let used = 0_u64;
+  let outcome = 0_u8;
+  loop @chunks (
+    invariant partial_line: used <= 20480_u64
+  ) {
+    let available = 0_u64;
+    let ended = 0_u8;
+    let no_deadline = None<std::time::Instant>();
+    let wait_cancel_2 = std::time::cancel_never();
+    let wait_outcome_2 = read_next(factory: &entry_factory, input: &input, destination: sink, start: 0_u64, end: window_length, deadline: no_deadline, cancel: &wait_cancel_2);
+    std::time::close_cancel_watch(watch: move wait_cancel_2);
+    match wait_outcome_2 {
+      Ok(value: endpoint) => {
+        set available = endpoint;
+      }
+      Err(error: read_stop_14) => {
+        match read_stop_14 {
+          ReadEnd() => {
+            set ended = 1_u8;
+          }
+          ReadFailed(error: problem) => {
+            set outcome = 3_u8;
+            set ended = 2_u8;
+          }
+        }
+      }
+    }
+    if ended == 0_u8 {
+      for (
+        offset in 0_u64..available,
+        invariant line_bound: used <= 20480_u64
+      ) {
+        let byte = sink^[offset];
+        if byte == 10_u8 {
+          if 0_u64 < used {
+            let finished = handle_line(line: &line[0_u64..20480_u64], length: used, out: &reply[0_u64..22000_u64]);
+            match publish_all(factory: &entry_factory, output: &out, source: &reply[0_u64..22000_u64], length: finished) {
+              Ok(value: published) => {
+              }
+              Err(error: failure) => {
+                set outcome = 4_u8;
+                set ended = 2_u8;
+              }
+            }
+          }
+          set used = 0_u64;
+        } else if used < 20480_u64 {
+          set line[used] = byte;
+          set used = used + 1_u64;
+        }
+      }
+    }
+    if ended == 0_u8 {
+    } else {
+      break @chunks;
+    }
+  }
+  return exit_status(code: outcome);
+}

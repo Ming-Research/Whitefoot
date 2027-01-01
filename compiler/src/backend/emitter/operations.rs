@@ -190,7 +190,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         // A call inside this function's recursive group names the callee's
         // internal form and passes this activation's own environment record
         // in place of the arguments it holds (compiler/recursive-environment).
-        let internal = self.internal_call(function, &self.callee_symbol(function, target.name()));
+        let internal = self.internal_call(
+            function,
+            &self.callee_symbol(function, target.name(), result),
+        );
         if internal.is_some() {
             rendered.push(format!("ptr {}", call_entries::ENVIRONMENT));
         }

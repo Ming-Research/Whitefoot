@@ -231,7 +231,7 @@ inductive PositionPair : RStep → StepR T → String → Sym → Prop
 /-- The name chapter 9 gives a position term of the function's own row or contract:
 that of the term with each parameter read as the call passed it (`selfFootprint`). -/
 def ownKey (self : Boundary T K) (e : Term) : String :=
-  termKey (positionAtCall true self (selfArgs self) (self.refParams.map fun x => (x, ⟨.refParam x, []⟩)) e)
+  termKey (positionAtEntry self (selfArgs self) (self.refParams.map fun x => (x, ⟨.refParam x, []⟩)) e)
 
 /-- Two readings give the positions of a path one value each: `eval` reads the terms
 the state names them by, of which `terms` lists all, and `val` the symbols the

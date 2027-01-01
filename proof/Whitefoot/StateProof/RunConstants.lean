@@ -69,9 +69,10 @@ theorem acts_keepConstants {st : State σ} {acts : List (Act σ)} {a a' : Arriva
 named constants as the setting folds them, where each arrival of a run with
 that agreement is covered by its point's state. -/
 theorem storesFold_of_run {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives : State σ → Obligation → Bool}
-    (covered : ∀ q b inputs, SymRun σ c derives q b inputs → StoresFold b → (∃ v, inputs v) →
+    {good : P → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (covered : ∀ q b inputs, SymRun σ c derives good q b inputs → StoresFold b → (∃ v, inputs v) →
       ∃ st v, stateAt c derives q = some st ∧ inputs v ∧ CoversUnder σ st b v)
-    {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop} (h : SymRun σ c derives p a inputs) :
+    {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop} (h : SymRun σ c derives good p a inputs) :
     (∃ v, inputs v) → StoresFold a := by
   induction h with
   | entry p sig a _ he => exact fun _ => constantsInStore_stores he.2.2.2.2.1 rfl rfl
@@ -83,21 +84,23 @@ theorem storesFold_of_run {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw
     exact storesFold_kept (a := a) (ih hv) he hk
-  | headerEnter q p acts h st a a' prior out _ _ _ ht _ _ _ _ _ _ _ ih =>
+  | headerEnter q p acts h st a a' prior out _ _ _ ht _ _ _ _ _ _ _ _ ih =>
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw
     exact storesFold_kept (ih hv) he hk
-  | headerNext q p e acts eacts h st est prev a a' last prior out _ _ _ _ _ _ ht _ _ _ _ _ _ _ _ _ ih =>
+  | headerNext q p e acts eacts h st est prev a a' last prior out _ _ _ _ _ _ ht _ _ _ _ _ _ _ _ _ _ ih =>
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw
     exact storesFold_kept (ih hv) he hk
-  | continuation q p before after info st a a1 a2 a' prior args out params result _ _ _ hb hcall _ _ _ hafter ih =>
-    rintro ⟨w, hw⟩
-    obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, hk⟩ := acts_keepConstants hafter hw
-    obtain ⟨hsame, _⟩ := (hcall v hv hc).1
-    obtain ⟨hu, he', hk'⟩ := acts_keepConstants hb hv
-    exact storesFold_kept (storesFold_kept (storesFold_kept (ih hu) he' hk') hsame.1 hsame.2.2.2) he hk
-  | invariant q p acts inv site st a a' prior out _ _ _ ht _ _ _ ih =>
+  | continuation q p a a1 a2 a' prior args out _ back ih =>
+    cases back with
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ _ _ hb hcall _ _ _ hafter =>
+      rintro ⟨w, hw⟩
+      obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, hk⟩ := acts_keepConstants hafter hw
+      obtain ⟨hsame, _⟩ := (hcall v hv hc).1
+      obtain ⟨hu, he', hk'⟩ := acts_keepConstants hb hv
+      exact storesFold_kept (storesFold_kept (storesFold_kept (ih hu) he' hk') hsame.1 hsame.2.2.2) he hk
+  | invariant q p acts inv site st a a' prior out _ _ _ ht _ _ _ _ ih =>
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw
     exact storesFold_kept (ih hv) he hk

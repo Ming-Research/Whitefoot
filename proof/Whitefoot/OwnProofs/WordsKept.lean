@@ -138,9 +138,7 @@ theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (o : ObjId) : Kept o m.store u := by
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-  rw [← h1, ← h2] at hz
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

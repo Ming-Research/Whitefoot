@@ -256,18 +256,18 @@ private theorem handWrite {own owner a : ActId} {n x : String} {t : Store} {v : 
 private theorem handBackHeld (w : MemberAt) (own : ActId)
     (whole : ∀ a n, ∃ act name, child.reached (.binding a n) = Place.binding act name)
     {t : Store} {events : List RowEvent} {vs : List Owned} (names : List String) :
-    ∀ store acc, execRow child.reach (w.handBackEach own names) store acc = .ok t events (.ret vs) →
+    ∀ store acc, execRow child.reach (Row.handBackEach (P := SourcePt) own (w.owner own) names) store acc = .ok t events (.ret vs) →
       ∀ h ∈ t.held own (child.redirect.map Prod.snd),
         h ∈ store.held own (child.redirect.map Prod.snd) := by
   induction names with
   | nil =>
     intro store acc ran
-    simp only [MemberAt.handBackEach, execRow] at ran
+    simp only [Row.handBackEach, execRow] at ran
     cases ran
     exact fun _ h => h
   | cons n ns ih =>
     intro store acc ran
-    rw [MemberAt.handBackEach] at ran
+    rw [Row.handBackEach] at ran
     simp only [execRow] at ran
     split at ran
     · rename_i v _ read

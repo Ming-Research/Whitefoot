@@ -409,12 +409,12 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
       unfold State.tyOf
       rw [node?_of_sub (fun _ h => hS.nodes.subset h) (wf_parts hP.jwf).1 hn]
       rfl
-    rw [← hname] at hty' h
+    rw [← hname] at hty'
     rw [h1] at hty'
     rw [← Option.some.inj hty'] at h
     have hmade := hsp.made n.ty (by rw [← hname]; exact h1)
-    rw [← hname] at hmade
     have hmJ := hT.nodes.subset hmade
+    rw [← hname] at hmJ
     have hJt : J.tyOf n.name = some n.ty := tyOf_of_mem (wf_parts hP.jwf).1 hnJ
     have hcm : contentIn (evalAll σ v J) measured = some (.owned (.int 64 false z)) := by
       have h2 : contentIn (evalAll σ v J) measured =
@@ -425,6 +425,7 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
         simp only [nodeContent, contentValue_of hc, hJt, hz, Option.map_some]
       rw [h2, evalNode_val rfl, h3]
       exact filter_some_of hrange
+    rw [← hname] at h
     exact Or.inr (measure_facts_true hP.laws hP.jwf a hnJ hk hJt hmJ (by rw [hcm]; rfl) h)
 
 /-! ### The facts of the bounded places -/
@@ -956,7 +957,7 @@ theorem chooses (h : Take j fork inputs i k st first J v) (hrem : (i, st) ∈ jo
     · rw [he]
       exact ⟨i, List.mem_map.2 ⟨(i, st), hrem, rfl⟩, h.took⟩
     · obtain ⟨hm, hall⟩ := List.mem_filter.1 he
-      exact hc e (h.formed.joins first h.firstMem st h.mem e hm (List.all_eq_true.1 hall (i, st) h.taken)) hh
+      exact hc e (List.contains_iff_mem.1 (List.all_eq_true.1 hall (i, st) h.taken)) hh
   · obtain ⟨⟨i', s⟩, hs, he⟩ := List.mem_flatMap.1 he
     obtain ⟨⟨c, j', ins⟩, hm, he'⟩ := List.mem_map.1 he
     rw [← he'] at hh ⊢
@@ -971,7 +972,7 @@ theorem plainBase (h : Take j fork inputs i k st first J v) {f : Fact}
     (hf : f ∈ (baseOf j fork inputs first).facts) (hp : f.plain = true) : f ∈ st.facts := by
   rcases List.mem_append.1 hf with hf | hf
   · obtain ⟨hm, hall⟩ := List.mem_filter.1 hf
-    exact h.formed.fact first h.firstMem st h.mem f hm (List.all_eq_true.1 hall (i, st) h.taken)
+    exact mem_same_fact (List.all_eq_true.1 hall (i, st) h.taken)
   · obtain ⟨⟨_, _⟩, _, hf⟩ := List.mem_flatMap.1 hf
     obtain ⟨g, _, he⟩ := List.mem_map.1 hf
     rw [← he] at hp
@@ -986,7 +987,7 @@ theorem baseFacts (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ}
   rcases List.mem_append.1 hm with hm | hm
   · obtain ⟨hm, hall⟩ := List.mem_filter.1 hm
     exact fact_grow v hw h.jwf h.sub hf
-      (h.formed.fact first h.firstMem st h.mem f hm (List.all_eq_true.1 hall (i, st) h.taken)) hh
+      (mem_same_fact (List.all_eq_true.1 hall (i, st) h.taken)) hh
   · obtain ⟨⟨i', s⟩, hs, hm⟩ := List.mem_flatMap.1 hm
     obtain ⟨g, hg, he⟩ := List.mem_map.1 hm
     subst he

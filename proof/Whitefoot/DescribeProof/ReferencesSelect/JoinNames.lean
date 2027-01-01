@@ -7,7 +7,7 @@ public import Whitefoot.TypeProof.BoundaryDecode
 /-!
 # A join's name and the function it is in
 
-A join is named by the position and the phase of its point (`joinedOf`), and the
+Terminal joins use the destination and intermediate joins use the tagged read slot. The
 name is one point's within a function (`join_one`): a position's text is its
 numbers between brackets, so it says where it ends (`shown_inj`). Two functions can
 each have a join of one name. What a run of an activation took at a name is of
@@ -171,18 +171,18 @@ theorem joined_name {chains : List (EdgeChain σ)} {t : SourcePt} {r} (h : joine
       exact is.1.symm
     · cases h
 
-/-- A join of a function's code is at a machine point that is no member's, and is
-named by it. -/
+/-- A join is named by its machine destination or by its intermediate slot. -/
 theorem join_made {sig : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt} {j : String} {fork : SPt}
     {ins : List (SPt × List (Act σ))} (mem : (y, .join j fork ins) ∈ (buildFn prm sp src f settled).table) :
-    ∃ t : SourcePt, y = SPt.of t ∧ t.caller = none ∧ j = s!"J{t.pos}.{t.phase}" := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
+    (∃ t : SourcePt, y = SPt.of t ∧ t.caller = none ∧ j = s!"J{t.pos}.{t.phase}") ∨
+      j = s!"I{y.phase :: y.pos}.{y.tag}" := by
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | edgeRow | ⟨q, part, _, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
   · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
     cases eq
   · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
+  · exact .inr (staged_join entry edgeRow).1
   · obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
     rw [shape] at mem
     rcases List.mem_append.1 mem with mem | mem
@@ -192,11 +192,11 @@ theorem join_made {sig : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt} 
         cases eq
     · cases List.mem_singleton.1 mem
   · obtain ⟨c, hc, dst⟩ := joined_arrives found
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-    rw [chainOf_edge] at dst
+    obtain ⟨e, he, edge, _⟩ := distinct_origin prm sp src f hc
+    rw [edge] at dst
     have key := joined_key _ _ _ _ found
     rw [eq] at key
-    exact ⟨t, key, dst ▸ (live_arrives prm sp src f e he).2.2.1, joined_name found (by rw [eq])⟩
+    exact .inl ⟨t, key, dst ▸ (live_arrives prm sp src f e he).2.2.1, joined_name found (by rw [eq])⟩
   · cases eq
   · cases eq
 
@@ -208,7 +208,8 @@ variable {R : Reader} {src : SourceProgram}
 
 theorem join_point (reads : R.Reads src) {q : SPt} {j : String} {fork : SPt}
     {ins : List (SPt × List (Act (R.setting src)))} (into : SymCode.into (R.symbolic src) q = .join j fork ins) :
-    ∃ t : SourcePt, q = SPt.of t ∧ t.caller = none ∧ j = s!"J{t.pos}.{t.phase}" := by
+    (∃ t : SourcePt, q = SPt.of t ∧ t.caller = none ∧ j = s!"J{t.pos}.{t.phase}") ∨
+      j = s!"I{q.phase :: q.pos}.{q.tag}" := by
   obtain ⟨g, hg, _, mem⟩ := in_function reads into (by intro h; cases h)
   obtain ⟨settled, table, _, _⟩ := part_nexts R src g
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
@@ -219,12 +220,32 @@ theorem join_point (reads : R.Reads src) {q : SPt} {j : String} {fork : SPt}
 theorem join_one (reads : R.Reads src) {p q : SPt} {j : String} {fork fork' : SPt}
     {ins ins' : List (SPt × List (Act (R.setting src)))} (one : SymCode.into (R.symbolic src) p = .join j fork ins)
     (two : SymCode.into (R.symbolic src) q = .join j fork' ins') (fn : p.fn = q.fn) : p = q := by
-  obtain ⟨s, rfl, sc, named⟩ := join_point reads one
-  obtain ⟨t, rfl, tc, named'⟩ := join_point reads two
-  obtain ⟨pos, phase⟩ := joinName_inj (named.symm.trans named')
-  rw [SPt.of_plain sc, SPt.of_plain tc] at fn ⊢
-  have fn : s.fn = t.fn := fn
-  rw [fn, pos, phase]
+  have apart : ∀ (s : SourcePt) (v : SPt), s!"J{s.pos}.{s.phase}" ≠ s!"I{v.phase :: v.pos}.{v.tag}" := by
+    intro s v eq
+    have text := congrArg String.toList eq
+    change ("J" ++ toString s.pos ++ "." ++ toString s.phase).toList =
+      ("I" ++ toString (v.phase :: v.pos) ++ "." ++ v.tag).toList at text
+    simp only [String.toList_append, show "J".toList = ['J'] by decide, show "I".toList = ['I'] by decide,
+      List.cons_append] at text
+    exact absurd (List.cons.inj text).1 (by decide)
+  rcases join_point reads one with ⟨s, rfl, sc, named⟩ | named <;>
+    rcases join_point reads two with ⟨t, rfl, tc, named'⟩ | named'
+  · obtain ⟨pos, phase⟩ := joinName_inj (named.symm.trans named')
+    rw [SPt.of_plain sc, SPt.of_plain tc] at fn ⊢
+    have fn : s.fn = t.fn := fn
+    rw [fn, pos, phase]
+  · exact absurd (named.symm.trans named') (apart s q)
+  · exact absurd (named'.symm.trans named) (apart t p)
+  · have text := congrArg String.toList (named.symm.trans named')
+    change ("I" ++ toString (p.phase :: p.pos) ++ "." ++ p.tag).toList =
+      ("I" ++ toString (q.phase :: q.pos) ++ "." ++ q.tag).toList at text
+    simp only [String.toList_append, List.append_assoc, shown_eq] at text
+    obtain ⟨pos, tail⟩ := shown_inj _ _ (List.append_cancel_left text)
+    have tag := String.toList_injective (List.append_cancel_left tail)
+    cases p
+    cases q
+    rw [SPt.mk.injEq]
+    exact ⟨fn, (List.cons.inj pos).2, (List.cons.inj pos).1, tag⟩
 
 /-! ## The function of a transfer's points -/
 
@@ -255,7 +276,8 @@ theorem next_fn (reads : R.Reads src) {p q : SPt} {acts : List (Act (R.setting s
   obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
   obtain ⟨x, _, found⟩ := List.mem_filterMap.1 hp
   obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-  rw [eq] at at'
+  have key : part.2.1.1 = q := congrArg Prod.fst eq
+  rw [key] at at'
   rw [fn, show q = headerPt g x from at']
 
 theorem step_fn (reads : R.Reads src) {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}

@@ -9,7 +9,7 @@ struct State {
   nested: ConcurrentHashMap<ConcurrentHashMap<u64>>;
 }
 
-fn holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
+fn holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return found^ == value;
@@ -20,12 +20,12 @@ fn holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
   }
 }
 
-fn map_holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+fn map_holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) repeatable {
   doc "Looks the entry up itself, so a guard that calls it selects no entry in its own statement.";
   return holds(slot: &map^[key], value: value);
 }
 
-fn nested_holds(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, key: &[u8], value: u64) -> result: Bool reads(outer), reads(key) {
+fn nested_holds(outer: &ConcurrentHashMap<ConcurrentHashMap<u64>>, key: &[u8], value: u64) -> result: Bool reads(outer), reads(key) repeatable {
   match &outer^[key] {
     Some(value: inner) => {
       return holds(slot: &inner^[key], value: value);

@@ -394,16 +394,14 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-          rw [hex] at hrz
+          have admitted := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
-          have walks := control_walks (stepRealizes_controls hrz) hss
+          have walks := control_walks admitted hss
           rw [claims_walks, emit_walks] at walks
           by_cases creates : ∃ k w v d n, ctl = .create k w v d n
           · obtain ⟨k, w, v, d, n, rfl⟩ := creates
             refine .inr ⟨st, f, store, evs, k, w, v, d, n, hrun, hex, walks.trans ?_⟩
-            show _ ++ [((f.origin, ((m.afterRow st.id store evs).counts f.origin).creations), w)] = _
-            rw [Machine.afterRow_counts]
+            simp only [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
           · refine .inl ⟨?_, fun st' f' _ _ _ _ _ _ _ run other => creates ?_⟩
             · split at walks
               · exact (creates ⟨_, _, _, _, _, rfl⟩).elim
@@ -487,7 +485,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (by
       intro o w hw
       obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
-      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      obtain ⟨t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
       exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ past
   intro m m' s hrm here _ ih goes o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :

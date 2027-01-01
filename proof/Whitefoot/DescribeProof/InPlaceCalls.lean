@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.PassedRows
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.CallPoints
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
@@ -334,6 +335,22 @@ theorem arguments_rooted (formed : info.argumentsFormed st = true) : st.formalsR
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
   exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
 
+/-- A call that passes values only has no range argument, so no clause of it
+reads a count one captured. -/
+theorem values_uncounted (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st info v params)
+    (owned : ∀ e ∈ params, ∃ w, e.held = .owned w) (u : ReadUse) : info.capturedCount u = false := by
+  apply Bool.eq_false_iff.mpr
+  intro count
+  have kind := (Bool.and_eq_true_iff.mp count).2
+  unfold EntrySig.captures CallInfo.sig at kind
+  obtain ⟨_, listed, yes⟩ := List.any_eq_true.mp kind
+  obtain ⟨⟨x, ty⟩, param, rfl⟩ := List.mem_map.mp listed
+  rw [← args.1] at param
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp param
+  cases eq
+  have noRef := (value_passed formed args owned he).1
+  simp [noRef] at yes
+
 /-- A call that passes values only leaves its caller the arrival its arguments
 are evaluated at, with any history: it wrote nothing there. -/
 theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
@@ -342,7 +359,7 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
     {result : RootEntry σ.toRelSetting} {history : σ.History}
     (executed : rowExecuted σ info.callee params result a.store a.store = true)
     (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-      u.available σ (returnFrame σ params result a.store a.store history)) :
+      info.capturedCount u = false → u.available σ (returnFrame σ params result a.store a.store history)) :
     CallReturned σ st info v a { a with history } params result := by
   have refs := refs_none formed args owned
   have rooted := arguments_rooted formed
@@ -356,7 +373,7 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
   refine returned_unchanged typed folds writes (compared_none accesses plain _) executed
     (row_agrees formed args owned _ _) ?_
   · intro s tag mem u hu
-    refine ⟨reads s tag mem u hu, fun _ _ r passed => ?_⟩
+    refine Or.inl ⟨reads s tag mem u hu (values_uncounted formed args owned u), fun _ _ r passed => ?_⟩
     rw [refs] at passed
     cases passed
 
@@ -536,8 +553,10 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
+  rcases CallEdges.symEdges_sited stands here (.inl call) with
+      ⟨_, _, _, _, _, _, _, measure, _, _, _, _, _, _, _, _, _, _, _, _, _, made, _, read⟩ | ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
+  · exact (CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1).rootless
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
@@ -551,19 +570,29 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
-theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+      FormsProof.ScopeOwn names ∧ CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   subst at_
+  have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨_, _, _, _, _, _, place, measure, scope, _, _, _, _, _, _, _, _, _, _, _, _, made, called', read⟩ | ⟨joins, _⟩ |
+      ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, scope, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+  · rw [called] at called'
+    cases called'
+    have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
+    rw [place] at one
+    rw [acts, given]
+    refine ⟨_, _, ?_, one⟩
+    rw [scope.names]
+    exact EntryCalls.rowNames_own own _ s0
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -573,10 +602,20 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
       have one := read.given measure making
       rw [place] at one
       rw [acts, given]
-      exact ⟨_, dc, one⟩
+      refine ⟨_, dc, ?_, one⟩
+      rw [scope.names]
+      exact EntryCalls.rowNames_own own _ s0
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
-    exact ⟨_, dc, one⟩
+    exact ⟨_, dc, EntryCalls.stageNames_own own _ _ _, one⟩
+
+theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
+      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+        info := by
+  obtain ⟨f, hf, name, names, dc, _, given⟩ := continuation_scoped reads into five
+  exact ⟨f, hf, name, names, dc, given⟩
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
@@ -628,7 +667,7 @@ section Return
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : StaticPremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
+    (covered : RunsCovered) {ms prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -656,7 +695,7 @@ theorem kept_with_refs :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     info.refs = [] ∧ ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   intro a2
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans within))
@@ -709,7 +748,8 @@ theorem kept_with_refs :
       cases hp
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
-      cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
+      cases hx
+    tabled := fun _ _ => rfl }, rfl, ⟨entry, posts, invariants⟩⟩
 
 /-- A call that a row makes in place leaves its caller the arrival its
 arguments are evaluated at, with the history of the machine in which the call's
@@ -720,7 +760,7 @@ theorem kept :
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
-        (made.afterRow s a1.store own) ∧
+        (made.afterRow s a1.store own) a2.history ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result :=
   (kept_with_refs h covered ex within row noCall noJoin at_ given owed here ran each).2
 

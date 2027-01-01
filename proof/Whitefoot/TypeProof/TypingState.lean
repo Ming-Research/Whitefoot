@@ -342,6 +342,14 @@ private theorem growsReferences {cx pt s} : Grows (checkReferences cx pt s) := b
     | with_reducible exact growsOffsetLiterals
     | grow_step
 
+private theorem growsAtomic {cx i scope hs} : Grows (atomicTy cx i scope hs) := by
+  induction hs with
+  | nil => rw [atomicTy]; exact growsPure _
+  | cons h hs ih =>
+    rw [atomicTy]
+    refine growsBind growsExpr fun _ => growsBind ih fun _ => ?_
+    split <;> exact growsPure _
+
 local syntax "grow_body" : tactic
 local macro_rules
   | `(tactic| grow_body) => `(tactic| repeat' first
@@ -354,6 +362,7 @@ local macro_rules
     | with_reducible exact growsAtom
     | with_reducible exact growsExpect
     | with_reducible exact growsJump
+    | with_reducible exact growsAtomic
     | with_reducible exact growsMatch
     | with_reducible exact growsReferences
     | grow_step)
@@ -973,6 +982,7 @@ def groupKeys (i : Nat) (s : StmtW) : List Key :=
   match s.kind with
   | .letList xs _ => xs.map (blockKey i s.scope)
   | .letDestr _ _ bs _ _ _ => fieldKeys i s.scope bs
+  | .atomicS hs inner => hs.map fun h => blockKey i (s.scope ++ [inner]) h.name
   | .matchS _ arms => arms.flatMap (armKeys i s.scope)
   | _ => []
 
@@ -1012,6 +1022,12 @@ private theorem uniqueGroup {sc inv} (checked : L3.CheckedScope sc inv)
     apply keysNumbered
     rintro _ ⟨_, _⟩
     rfl
+  case atomicS hs inner =>
+    rw [kind] at part
+    refine uniqueOfKeys part ?_
+    apply keysMap
+    intro h
+    rfl
   case matchS e arms =>
     rw [kind] at part
     refine uniqueOfKeys part ?_
@@ -1028,6 +1044,18 @@ private theorem uniqueGroup {sc inv} (checked : L3.CheckedScope sc inv)
 A failed lookup may omit a binder. A sublist keeps both order and
 multiplicity, so it transfers the uniqueness proved above.
 -/
+
+private theorem atomicKeys {cx i scope hs} :
+    Returns (atomicTy cx i scope hs)
+      (fun ls => List.Sublist (ls.map Prod.fst) (hs.map fun h => blockKey i scope h.name)) := by
+  induction hs with
+  | nil => rw [atomicTy]; exact returnsPure (by simp)
+  | cons h hs ih =>
+    rw [atomicTy]
+    refine returnsAfter fun m => returnsBind ih fun rest sub => ?_
+    split
+    · exact returnsPure (List.Sublist.cons_cons _ sub)
+    · exact returnsPure (List.Sublist.cons _ sub)
 
 private theorem listKeys (i : Nat) (scope : List Nat) (xs : List String) (ms : List MT) :
     List.Sublist
@@ -1225,6 +1253,9 @@ private theorem groupPoint (i : Nat) (s : StmtW) :
   case letDestr =>
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     rfl
+  case atomicS =>
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    rfl
   case matchS =>
     obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp mem
     unfold armKeys at ha
@@ -1358,6 +1389,7 @@ private theorem uniqueBody {sc inv} (checked : L3.CheckedScope sc inv) :
     all_goals repeat' first
       | with_reducible refine returnsYield ?_
       | with_reducible refine returnsBind destrKeys (fun ls sub => ?_)
+      | with_reducible refine returnsBind atomicKeys (fun ls sub => ?_)
       | with_reducible refine returnsBind matchKeys (fun ls sub => ?_)
       | with_reducible refine returnsAfter (fun _ => ?_)
       | with_reducible refine returnsPure ?_

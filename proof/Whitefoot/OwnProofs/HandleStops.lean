@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.Stops
 public import Whitefoot.OwnProofs.CountSteps
 public import Whitefoot.OwnProofs.ReturnStep
@@ -169,7 +170,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
   case share o dest n =>
     simp only [controlSite] at hsite
     cases hsite
-    obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
+    obtain ⟨_, J⟩ := T.judgment
     obtain ⟨q, get⟩ := share_names J
     obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
     have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
@@ -300,6 +301,7 @@ theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
           unfold rowStep at step
           rw [reach_] at step
           simp only [frames, ran] at step
+          replace step := reach.plain running frames step
           exact control_excluded T step hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite

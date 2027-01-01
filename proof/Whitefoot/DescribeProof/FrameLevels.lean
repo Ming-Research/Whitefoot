@@ -168,12 +168,12 @@ theorem level_kept {m₀ : Machine P} {before : List (Machine P)} (first : Frame
       exact ⟨level_step reach step at_ (stays n _ since (List.suffix_refl _)),
         fun i b lt h => FrameReach.stays_one reach step lt at_.deep (lower i b lt h)⟩
 
-/-- A step that changes a strand that executes a row next, and does not end the
-execution, is the strand's own. -/
-theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (ready : Ready m s g)
+/-- A strand in run mode can change only by its own step, including
+when it still owes pending releases. -/
+theorem run_step (reach : Reaches c env (Machine.start c) m) {st : Strand P}
+    (running : m.strand? s = some st) (hm : st.mode = .run)
     (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
     stepBy c env m s = some n := by
-  obtain ⟨_, st, running, _, _, hm, _⟩ := ready
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
@@ -195,6 +195,14 @@ theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (read
     obtain rfl : t = s := own
     exact step
 
+/-- A step that changes a strand that executes a row next, and does not end the
+execution, is the strand's own. -/
+theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (ready : Ready m s g)
+    (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
+    stepBy c env m s = some n := by
+  obtain ⟨_, st, running, _, _, hm, _⟩ := ready
+  exact run_step reach running hm step live changed
+
 /-- The frames that a call leaves its strand. -/
 theorem call_stack (step : stepBy c env m s = some n) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
@@ -202,22 +210,11 @@ theorem call_stack (step : stepBy c env m s = some n) {st : Strand P} {f : Frame
     ∃ X, n.strand? s = some X ∧ X.frames =
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } ::
         { f with point := resume } :: callers := by
-  obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  rw [ReplaySteps.commitOf step raw]
-  obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
+  obtain ⟨_, x, look, _, owes, mode, _⟩ := row.ready
   obtain rfl := Option.some.inj (row.found.symm.trans look)
-  obtain ⟨_, y, found, _, owes, mode, _⟩ := row.ready
-  obtain rfl := Option.some.inj (row.found.symm.trans found)
-  rw [stepStrand_row hend look active room owes mode] at raw
-  unfold rowStep at raw
-  have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [same] at raw
-  simp only [row.frames, row.ran] at raw
-  obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
-      applyControl env (m.afterRow st.id store events) { st with steps := st.steps + 1, frames := f :: callers } f callers
-        (.call entry args dests resume) accs eff = .next m₂ e := ⟨_, _, raw⟩
+  obtain ⟨m₂, e, raw, rfl⟩ := ReplaySteps.rowNextOfPlain step look owes mode row.frames row.ran rfl
   have hs := Strands.call_strands raw
-  rw [Machine.afterRow_strands, Machine.afterRow_counts] at hs
+  rw [ReplaySteps.rowMachine_strands, ReplaySteps.rowMachine_counts] at hs
   refine ⟨{ st with steps := st.steps + 1, frames :=
     { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } ::
       { f with point := resume } :: callers }, ?_, rfl⟩

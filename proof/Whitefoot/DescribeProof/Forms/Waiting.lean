@@ -6,7 +6,6 @@ public import Whitefoot.ConcurrencyProof.StepHistory
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeProof.StartedCalls
 public import Whitefoot.OwnProofs.Strands
-public import Whitefoot.RowActsStatements
 
 /-!
 # From the row of an atomic statement to its guard (part L8, #2123)

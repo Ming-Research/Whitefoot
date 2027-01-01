@@ -107,7 +107,10 @@ theorem sh_open_root {store : Store} :
         ∃ o, store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩)
   | [], _, _, g, hg, _, _ => by cases hg
   | f :: rest, objs, h, g, hg, x, hopen => by
-    obtain ⟨fn, j, b, h1, h2⟩ := sh_node h
+    rcases sh_node h with absent | ⟨fn, j, b, h1, h2⟩
+    · rcases List.mem_cons.mp hg with rfl | hg'
+      · exact (hopen.not_library absent).elim
+      · exact sh_open_root rest objs ((sh_cons_library absent).mp h) g hg' x hopen
     rcases List.mem_cons.mp hg with hgf | hg'
     · subst hgf
       obtain ⟨fn', j', b', h1', h2', ha, t, hl, mem⟩ := hopen

@@ -1,0 +1,8 @@
+fn none_held() -> result: u64 pure repeatable {
+  let spare = slots_new::<Box<u64>, 0>();
+  return spare.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

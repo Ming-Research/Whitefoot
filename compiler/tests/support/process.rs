@@ -9,6 +9,26 @@ use std::time::{Duration, Instant};
 /// finishes.
 pub(crate) const PROGRAM_DEADLINE: Duration = Duration::from_secs(60);
 
+/// When the reading thread saw the program's output reach the count asked
+/// for, and how long that thread had by then waited for a processor, where
+/// the host says.
+pub(crate) struct Reached {
+    #[allow(dead_code)] // Only a case that times its input reads these.
+    pub(crate) at: Instant,
+    #[allow(dead_code)]
+    pub(crate) waited: Option<Duration>,
+}
+
+/// How long the calling thread has been runnable without a processor.
+fn thread_waited() -> Option<Duration> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let nanoseconds = text.split_whitespace().nth(1)?.parse().ok()?;
+    Some(Duration::from_nanos(nanoseconds))
+}
+
 /// A test owns its process group, continuously drains both output channels,
 /// and reaps it on success, timeout or panic. This bounds native test execution,
 /// not any source-language proof or acceptance decision.
@@ -117,7 +137,7 @@ impl ProgramChild {
     /// spawn, which a loaded host may delay without bound.
     pub(crate) fn spawn_signalling_first_output(
         command: &mut Command,
-    ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
+    ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<Reached>)> {
         Self::spawn_signalling_output(command, 1)
     }
 
@@ -127,7 +147,7 @@ impl ProgramChild {
     pub(crate) fn spawn_signalling_output(
         command: &mut Command,
         bytes: usize,
-    ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
+    ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<Reached>)> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let child = Self::spawn_reporting_output(command, PROGRAM_DEADLINE, Some((bytes, sender)))?;
         Ok((child, receiver))
@@ -136,7 +156,7 @@ impl ProgramChild {
     fn spawn_reporting_output(
         command: &mut Command,
         limit: Duration,
-        output_reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+        output_reached: Option<(usize, std::sync::mpsc::Sender<Reached>)>,
     ) -> std::io::Result<Self> {
         #[cfg(unix)]
         {
@@ -151,7 +171,7 @@ impl ProgramChild {
         let mut child = start_when_not_busy(command)?;
         fn drain(
             reader: impl Read + Send + 'static,
-            reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+            reached: Option<(usize, std::sync::mpsc::Sender<Reached>)>,
             seen: Option<Arc<Seen>>,
         ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
             std::thread::spawn(move || collect_output(reader, reached, seen))
@@ -393,7 +413,7 @@ pub(crate) fn retry_interrupted<T>(
 /// arrived, and an error ends the channel.
 fn collect_output(
     mut reader: impl Read,
-    mut reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
+    mut reached: Option<(usize, std::sync::mpsc::Sender<Reached>)>,
     seen: Option<Arc<Seen>>,
 ) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -423,7 +443,11 @@ fn collect_output(
             .is_some_and(|(count, _)| bytes.len() >= *count)
             && let Some((_, sender)) = reached.take()
         {
-            let _ = sender.send(());
+            let at = Instant::now();
+            let _ = sender.send(Reached {
+                at,
+                waited: thread_waited(),
+            });
         }
     }
 }

@@ -9,14 +9,17 @@
 #                       proof/.lake/whitefoot-sources (`SHA1 PATH`) and the time
 #                       of each module to proof/whitefoot-times
 #                       (`MILLISECONDS PATH`).
-#   classify PLAN       For a restored directory, prints `K C N CLASS ESTIMATE`:
+#   classify PLAN [FILE...]
+#                       For a restored directory, prints `K C N CLASS ESTIMATE`:
 #                       K of N modules to build, C of them changed, the class
 #                       and the estimated seconds (`-` where there is none),
 #                       then the diagnostic; or `unknown` where the directory has
 #                       no valid record. Writes the modules the build may have to
 #                       make to PLAN, as `MILLISECONDS PATH` of their last times.
-#   cold PLAN           The same for a build from nothing, or `unknown` where
-#                       no module timings are kept.
+#   cold PLAN [FILE...] The same for a build from nothing, or `unknown` where
+#                       no module timings are kept. With files both commands
+#                       still write the full plan for the partial record but
+#                       print only the named estimate and Lake targets.
 #   partial CHECK BUILD PLAN LOG
 #                       After a build that failed or was stopped, of a check that
 #                       began at CHECK and a build stage that began at BUILD
@@ -68,7 +71,12 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
-#   share KEY MACHINES SECONDS BASE
+#   files               Read fast test names from TESTS. Write the requested
+#                       Lake sources relative to proof/ to the output files.
+#   report FILE...      Give junit.py each file's imports and recorded progress.
+#   share KEY MACHINES SECONDS BASE [FILE...]
+#                       With files, divide only what they need, including roots
+#                       since no other machine will finish the build.
 #                       Decides whether several machines build, as `split` does,
 #                       where each module is given to one machine, which takes what
 #                       it imports from the others while they build
@@ -115,15 +123,23 @@
 #                       these sources finished as much. A directory to be kept
 #                       loses `build/bin`: Lake links the executables again in
 #                       seconds, and they were a sixth of an entry.
-#   supersede KEY COMMIT
-#                       After fast.yml saved KEY from a check of COMMIT, deletes
-#                       the fast entries of this ref that it supersedes: those of
-#                       sources that only commits of COMMIT's work have, among its
-#                       commits off main. The work is the commit's `Work:` trailer,
-#                       and a commit without one supersedes nothing. Of COMMIT's
-#                       own sources, a passed build stays, and so does a failed one
-#                       that finished more than KEY. A failure to read or delete
-#                       is said and is no failure of the check.
+#   sweep [KEY COMMIT]
+#                       Deletes the fast entries of this ref that another one
+#                       supersedes: those of sources that only commits of its
+#                       commit's work have, among that commit's history off main.
+#                       The work is the commit's `Work:` trailer, and a commit
+#                       without one supersedes nothing. Of an entry's own sources,
+#                       a passed build stays, and so does a failed one that
+#                       finished more. KEY is the build fast.yml just saved from
+#                       a check of COMMIT. The commit of any other entry is the
+#                       newest of a work off main on a remote branch that has its
+#                       sources; without one it supersedes nothing yet, since the branch
+#                       of a request is deleted once its run is read and the
+#                       work's next request brings the commit back. A failure to
+#                       read or delete is said and is no failure of the check.
+#   estimate REQUEST    Before a check is sent, says from which kept build it would
+#                       start and how much it would build again. See "The
+#                       estimate before a check" below.
 #
 # CONFIG is the runner's system and the hash of the toolchain and the lakefile.
 # USE is `formal` or `fast`. An entry is named by the Git tree of `proof/`:
@@ -148,10 +164,105 @@
 # keys asked for are that of the checked sources and those of main's newest
 # sources. The decision is lean-builds-start-from-the-closest-history in
 # design/decisions/development/verification.md.
+#
+# The estimate before a check
+#
+# `estimate REQUEST` reads the JSON file REQUEST and prints a JSON object. It
+# makes the choice with the code that `select` and `share` run. It reads the
+# commit through Git's objects alone: it runs and writes no file of the commit,
+# fetches nothing and asks GitHub nothing. Take this script and change-scope.sh,
+# which has to lie beside it, from the commit of main whose workflow will run,
+# never from the commit to check:
+#
+#   git show MAIN:.github/proof-sources.pl > DIR/proof-sources.pl
+#   git show MAIN:.github/change-scope.sh > DIR/change-scope.sh
+#   perl DIR/proof-sources.pl estimate REQUEST
+#
+# The same command over a saved request gives the same answer again. The exit
+# status is 0 for every answer, `unknown` included, and 2 for a request that is
+# not of this form. REQUEST holds:
+#
+#   version     1
+#   repository  the path of a repository with the full history of both commits
+#   commit      the commit to check, by its full id
+#   main        main's newest commit, by its full id
+#   check       `fast` or `formal`
+#   requested   for `fast`, whether `proof` is among the checks named; true if absent
+#   base        for `formal`, the commit CI will compare with: the manifest's base
+#               of a batch, otherwise the merge base with main
+#   ref         the ref the run will have, `refs/heads/main` if absent
+#   system      the runner's system, `Linux` if absent
+#   caches      `read_at`, when the lists were read, and `pages`: for each of the
+#               prefixes `proof-lake-v2-SYSTEM-`, `fast-proof-v3-SYSTEM-` (a fast
+#               check only) and `proof-times-SYSTEM-` the array of the bodies, as
+#               they came, of all pages of
+#               GET /repos/OWNER/REPO/actions/caches?per_page=100&key=PREFIX
+#               Where a list could not be read, `error` says why instead.
+#   timings     optional: `path`, a file with the module timings, and `key`, the
+#               key of the cache entry they are of. Outside a run they come from
+#               the artifact of that name which proof.yml leaves.
+#
+# The answer holds, with null for what is not known, never 0:
+#
+#   state       `not_needed`  the check does not build the Lean model
+#               `complete`    a passed build of the same sources is kept
+#               `partial`     it starts from what a failed build finished
+#               `rebuild`     it starts from a passed build of other sources
+#               `cold`        the lists are complete and hold no start
+#               `unknown`     the lists or the history do not tell; `reason` says why
+#   start       the first choice: `key`, `tree`, `build` (`passed` or `failed`) and
+#               `commit`, the newest commit of the searched history that has the
+#               tree. A key names no commit: the build may be of another with the
+#               same tree.
+#   candidates  at most ten in CI's order, the start first, each with `modules` and
+#               `work_seconds`. Where the first is gone, CI restores the next.
+#   modules     `rebuild`, the modules to make by CI's choice, of `total`. It counts
+#               all that import a changed or unfinished module. Lake makes fewer
+#               where a module it makes again comes out as it was or does not
+#               compile, so the real build may be far smaller. Read `rebuild`
+#               with `uncounted` as the most there is to make. The seconds are
+#               those of `rebuild` alone.
+#   uncounted   how many more may be made at most, which CI's choice does not
+#               know, for two reasons. The files that proof/fixture-inputs lists
+#               for a module, or their contents, differ from those of a commit in
+#               the searched history with the start's tree, so the module and what
+#               imports it are made; a build of the same tree from a commit
+#               outside that history cannot be excluded. And where a module of the
+#               shared library is made, so is every module outside it that imports
+#               any of the library, as it loads the library's compiled code.
+#   work_seconds         the last times of the modules to make, added up. This is
+#                        work of a processor and not how long the check takes.
+#   chain_seconds        the longest chain of imports among them
+#   one_machine_seconds  the compiling on one machine of four processors
+#   division    `one_machine`, why one machine builds all, or `by_machines`: for
+#               each number of machines CI may take, how many get a module (`used`)
+#               and when the last one ends (`seconds`), if all are as fast
+#   timings     `key` as given, `ci_key`, the entry CI would restore, and how many
+#               (`known`) of the modules to make have a time
+#   missing     `cache_list`, `history`, `base` or `timings`
+#   uncertain   `importers_may_stay`   `rebuild` is not 0 and is an upper bound, as
+#                                      said at `modules`
+#               `failed_build_without_roots`  the key does not name what the build
+#                                      left, so more may be made than `rebuild`
+#               `fixture_inputs`       `uncounted` holds readers whose listed files
+#                                      or their contents changed
+#               `shared_library`       `uncounted` holds modules that load the library
+#               `order_by_module_count`  no times, so the candidates' order may
+#                                      differ from CI's
+#               `median_times`         a module has no time and takes the median
+#               `timings_differ`       the times given are not of `ci_key`
+#               `import_cycle`         the imports have a cycle, so no seconds
+#               `caches_may_change`    entries come and go until the run reads them
+#               `machine_speed`        the times are of other machines and loads
+#               `excluded_time`        the queue, the set-up, the restore, the C
+#                                      objects, linking, joining and the later stages
+#   commit, proof_tree, config, check, main, read_at, and `rules`, the Git blob id
+#   of the script that answered
 use strict;
 use warnings;
 use Digest::SHA;
 use Encode qw(decode_utf8 encode_utf8);
+use File::Basename qw(dirname);
 use File::Find;
 use File::Path qw(remove_tree);
 use List::Util qw(max min sum0);
@@ -159,13 +270,22 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, supersede => 2, share => 4, assign => 3, 'main-keys' => 1);
+my %arguments = (record => 0, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+    keep => 5, files => 0, assign => 3, 'main-keys' => 1, estimate => 1);
 my $mode = shift @ARGV // '';
-defined $arguments{$mode} && @ARGV == $arguments{$mode}
-    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
+$mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @ARGV >= 1 ||
+    defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
+    or die "usage: proof-sources.pl record | classify PLAN [FILE...] | cold PLAN [FILE...] | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
+        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
+
+# When a check's build is divided, by its use: at least so many estimated seconds,
+# over at most so many machines, the first number that finds room. The workflows
+# name the same numbers (.github/test-proof-check.sh compares them).
+my %limits = (
+    fast => { seconds => 600, machines => [8, 6, 3] },
+    formal => { seconds => 300, machines => [8] },
+);
 
 my %sha;
 sub read_sources {
@@ -299,11 +419,19 @@ sub header_keyword {
     return 1;
 }
 
+# The imports of the modules of a commit that is not checked out (`estimate`).
+my %commit_imports;
+
 sub header_imports {
     my ($path) = @_;
+    return @{ $commit_imports{$path} } if exists $commit_imports{$path};
     open my $file, '<:raw', $path or die "read $path: $!\n";
     local $/;
-    my $source = decode_utf8(<$file> // '');
+    return imports_of(<$file> // '');
+}
+
+sub imports_of {
+    my $source = decode_utf8($_[0]);
     my @paths;
     skip_header_space(\$source);
     header_keyword(\$source, 'module');
@@ -334,6 +462,12 @@ sub read_imports {
             $importers{$imported}{$path} = 1;
         }
     }
+}
+
+sub read_model {
+    return if %sha;
+    read_sources();
+    read_imports();
 }
 
 # The changed modules and every module that imports one, directly or not.
@@ -388,7 +522,7 @@ sub estimate {
     # one-third boundary in integer arithmetic.
     my $full_score = max($work, $processors * $longest);
     my $rebuild_score = max($rebuild_work, $processors * $rebuild_longest);
-    return (undef, $rebuild_score, $full_score, $processors, scalar keys %interval);
+    return (undef, $rebuild_score, $full_score, $processors, scalar(keys %interval), $rebuild_longest);
 }
 
 # The sources the directory's build was made from, by path, or undef where it
@@ -409,7 +543,7 @@ sub changed_since {
 }
 
 sub classify {
-    my ($plan) = @_;
+    my ($plan, @files) = @_;
     read_sources();
     # A build from nothing builds every module, so nothing is kept. A restored
     # directory lacks the time of a module its build did not finish.
@@ -418,15 +552,22 @@ sub classify {
     %interval = (%interval, stamp_intervals()) if $mode eq 'classify';
     $kept = read_record() if $mode eq 'classify';
     my %weight = weights(%interval);
-    unless ($mode eq 'cold' ? %interval : defined $kept) {
+    unless (@files || ($mode eq 'cold' ? %interval : defined $kept)) {
         write_times($plan, %weight);
         print "unknown\n";
         return;
     }
     read_imports();
-    my @changed = changed_since($kept);
+    my @changed = changed_since($kept // {});
     my %rebuilt = with_importers(@changed);
     write_times($plan, map { $_ => $weight{$_} } keys %rebuilt);
+    if (@files) {
+        restrict_build(\%rebuilt, @files);
+        my ($why, $score) = estimate(\%rebuilt, 4, %interval);
+        print defined $why ? '-' : sprintf('%.3f', $score / 4000);
+        print " ", join(' ', map { lake_target($_) } @files), "\n";
+        return;
+    }
 
     my $module_count = keys %sha;
     my $rebuild_count = keys %rebuilt;
@@ -629,29 +770,50 @@ sub parse_key {
     return \%entry;
 }
 
+# The cache's entries whose key begins with the prefix, as GitHub lists them.
+sub list_caches {
+    my ($prefix) = @_;
+    require JSON::PP;
+    my @listed;
+    open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
+        "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$prefix"
+        or return (undef, "gh did not start: $!");
+    my $text = do { local $/; <$list> };
+    close $list or return (undef, 'gh ended with status ' . ($? >> 8));
+    my $pages = eval { JSON::PP::decode_json($text // '') };
+    return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
+    for my $page (@$pages) {
+        return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
+        push @listed, @{ $page->{actions_caches} };
+    }
+    return (\@listed, undef);
+}
+
+# Adds the entries of a list's pages that a run of $ref may read. Returns why the
+# pages are not such a list, or undef.
+sub read_pages {
+    my ($pages, $config, $use, $ref, $entries, $only_ref) = @_;
+    for my $page (@$pages) {
+        return 'the list has no actions_caches' unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
+        for my $listed (@{ $page->{actions_caches} }) {
+            next if defined $only_ref && $listed->{ref} ne $only_ref;
+            # A run can restore only its own ref's entries and main's.
+            next unless $listed->{ref} eq 'refs/heads/main' || $listed->{ref} eq $ref;
+            my $entry = parse_key($listed->{key}, $config, $use) or next;
+            @$entry{qw(id ref)} = @$listed{qw(id ref)};
+            $entries->{ $entry->{key} } = $entry;
+        }
+    }
+    return undef;
+}
+
 sub list_entries {
     my ($config, $use, $only_ref) = @_;
-    require JSON::PP;
     my %entries;
     for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
-        open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$space-$config-"
-            or return (undef, "gh did not start: $!");
-        my $text = do { local $/; <$list> };
-        close $list or return (undef, 'gh ended with status ' . ($? >> 8));
-        my $pages = eval { JSON::PP::decode_json($text // '') };
-        return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
-        for my $page (@$pages) {
-            return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
-            for my $listed (@{ $page->{actions_caches} }) {
-                next if defined $only_ref && $listed->{ref} ne $only_ref;
-                # A run can restore only its own ref's entries and main's.
-                next unless $listed->{ref} eq 'refs/heads/main' || $listed->{ref} eq $ENV{GITHUB_REF};
-                my $entry = parse_key($listed->{key}, $config, $use) or next;
-                @$entry{qw(id ref)} = @$listed{qw(id ref)};
-                $entries{ $entry->{key} } = $entry;
-            }
-        }
+        my ($caches, $failure) = list_caches("$space-$config-");
+        $failure //= read_pages([{ actions_caches => $caches }], $config, $use, $ENV{GITHUB_REF}, \%entries, $only_ref);
+        return (undef, $failure) if defined $failure;
     }
     return ([values %entries], undef);
 }
@@ -670,13 +832,14 @@ sub changed_files {
     return git_lines('diff-tree', '-r', '-z', '--no-renames', '--name-only', @_);
 }
 
-# The distinct `proof/` trees of a commit and its history, newest first, each
+# The distinct `proof/` trees of a commit and its history, or of what the
+# arguments of `git rev-list` name, newest first, each
 # with the newest commit that has it and its place in that order.
 sub history {
-    my ($revision) = @_;
+    my (@revisions) = @_;
     my (@trees, %commit, %place);
     open my $out, '-|', 'sh', '-c',
-        'git rev-list "$1" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', $revision
+        'git rev-list "$@" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', @revisions
         or die "start git: $!\n";
     while (my $line = <$out>) {
         $line =~ /\A([0-9a-f]{40,64}) ([0-9a-f]{40,64})\n\z/ or next;
@@ -684,7 +847,7 @@ sub history {
         push @trees, $1;
         ($commit{$1}, $place{$1}) = ($2, scalar @trees);
     }
-    close $out or die "the history of $revision could not be read\n";
+    close $out or die "the history of @revisions could not be read\n";
     return (\@trees, \%commit, \%place);
 }
 
@@ -735,6 +898,48 @@ sub main_keys {
     write_outputs(key => $first, restore_keys => join("\n", @keys));
 }
 
+# The entries that a check of $revision, whose sources are $tree, may start from,
+# the one with the least work first, and the revision whose history has them. Each
+# gets its `commit`, the modules to make (`rebuilt`), their number and the `cost`
+# in milliseconds.
+sub ranked_starts {
+    my ($entries, $tree, $revision, $main) = @_;
+    my $searched = $revision;
+    my (undef, $commit, $place) = history($revision);
+    my @starts = grep { $commit->{ $_->{tree} } } @$entries;
+    if (!@starts && defined $main) {
+        $searched = $main;
+        (undef, $commit, $place) = history($main);
+        @starts = grep { $_->{space} eq 'proof-lake-v2' && $commit->{ $_->{tree} } } @$entries;
+    }
+    return ([], $searched) unless @starts;
+    read_model();
+    my %weight = weights(kept_intervals());
+    my %changed;
+    my %named = map { module_hash($_) => $_ } keys %sha;
+    for my $start (@starts) {
+        my $rebuilt = $changed{ $start->{tree} } //= do {
+            my %set = with_importers(grep { exists $sha{$_} }
+                $start->{tree} eq $tree ? () : changed_files($start->{tree}, $tree));
+            \%set;
+        };
+        if (defined $start->{roots}) {
+            my @roots = grep { exists $named{$_} } split /\./, $start->{roots};
+            my %both = (%$rebuilt, with_importers(@named{@roots}));
+            $rebuilt = \%both;
+        }
+        $start->{commit} = $commit->{ $start->{tree} };
+        $start->{rebuilt} = $rebuilt;
+        $start->{modules} = keys %$rebuilt;
+        $start->{cost} = sum0(@weight{ keys %$rebuilt });
+        $start->{cost} = max($start->{cost}, 1000 * $start->{unfinished})
+            if defined $start->{unfinished} && !defined $start->{roots};
+    }
+    @starts = sort { $a->{cost} <=> $b->{cost} || defined $a->{unfinished} <=> defined $b->{unfinished}
+        || $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $b->{key} cmp $a->{key} } @starts;
+    return (\@starts, $searched);
+}
+
 sub choose {
     my ($config, $use) = @_;
     check_use($use);
@@ -758,40 +963,13 @@ sub choose {
         my @same = grep { $_->{tree} eq $tree } @$entries;
         $kept = (grep { !defined $_->{unfinished} } @same) ? 'full'
             : @same ? 'partial-' . min(map { $_->{unfinished} } @same) : 'none';
-        my (undef, $commit, $place) = history('HEAD');
-        my @starts = grep { $commit->{ $_->{tree} } } @$entries;
-        if (!@starts && $have_main) {
-            print "No kept build is of these sources' history; reading main's.\n";
-            (undef, $commit, $place) = history($main);
-            @starts = grep { $_->{space} eq 'proof-lake-v2' && $commit->{ $_->{tree} } } @$entries;
-        }
+        my ($starts, $searched) = ranked_starts($entries, $tree, 'HEAD', $have_main ? $main : undef);
+        my @starts = @$starts;
+        print "No kept build is of these sources' history; reading main's.\n" if $searched ne 'HEAD';
+        splice @starts, 10 if @starts > 10;
         if (@starts) {
-            read_sources();
-            read_imports();
-            my %weight = weights(kept_intervals());
-            my %changed;
-            my %named = map { module_hash($_) => $_ } keys %sha;
-            for my $start (@starts) {
-                my $rebuilt = $changed{ $start->{tree} } //= do {
-                    my %set = with_importers(grep { exists $sha{$_} }
-                        $start->{tree} eq $tree ? () : changed_files($start->{tree}, $tree));
-                    \%set;
-                };
-                if (defined $start->{roots}) {
-                    my @roots = grep { exists $named{$_} } split /\./, $start->{roots};
-                    my %both = (%$rebuilt, with_importers(@named{@roots}));
-                    $rebuilt = \%both;
-                }
-                $start->{modules} = keys %$rebuilt;
-                $start->{cost} = sum0(@weight{ keys %$rebuilt });
-                $start->{cost} = max($start->{cost}, 1000 * $start->{unfinished})
-                    if defined $start->{unfinished} && !defined $start->{roots};
-            }
-            @starts = sort { $a->{cost} <=> $b->{cost} || defined $a->{unfinished} <=> defined $b->{unfinished}
-                || $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $b->{key} cmp $a->{key} } @starts;
-            splice @starts, 10 if @starts > 10;
             printf "%s of %.12s: %d modules changed or import a change, %.0f s of work\n",
-                $_->{key}, $commit->{ $_->{tree} }, $_->{modules}, $_->{cost} / 1000 for @starts;
+                $_->{key}, $_->{commit}, $_->{modules}, $_->{cost} / 1000 for @starts;
         } else {
             print "No kept build is of these sources' history or main's; the build starts from nothing.\n";
         }
@@ -818,12 +996,66 @@ sub library_roots { return grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.l
 # The modules of the shared library: its roots and what they import, directly or
 # not.
 sub library {
-    my @queue = library_roots();
+    return dependencies(library_roots());
+}
+
+sub dependencies {
+    my @queue = @_;
     my %library = map { $_ => 1 } @queue;
     while (defined(my $name = shift @queue)) {
         push @queue, grep { !$library{$_}++ } keys %{ $imports{$name} // {} };
     }
     return %library;
+}
+
+# The default roots and the Fixtures glob in proof/lakefile.lean. A source
+# under Whitefoot/ can exist without any target importing it.
+sub files {
+    read_model();
+    my %built = dependencies(grep { exists $sha{$_} }
+        qw(Whitefoot.lean StandardAxioms.lean Coverage.lean Theorems.lean Runs.lean Syntax.lean),
+        grep { m{\AFixtures(?:/|\.lean\z)} } keys %sha);
+    my $tests = $ENV{TESTS} // '';
+    my %seen;
+    my @files;
+    my $only = 'true';
+    for my $name ($tests =~ /\n/ ? split(/\n/, $tests) : split(/\s+/, $tests)) {
+        $name =~ s/^\s+|\s+$//g;
+        next unless length $name;
+        unless ($name =~ m{\Aproof/}) {
+            $only = 'false';
+            next;
+        }
+        if ($name =~ m{\Aproof/([\w'!?-]+(?:/[\w'!?-]+)*\.lean)\z} && $built{$1} && !-l $name) {
+            push @files, $1 unless $seen{$1}++;
+        } else {
+            print "No test is named $name\n";
+        }
+    }
+    write_outputs(files => join(' ', @files), only_files => $only);
+}
+
+sub lake_target {
+    my ($path) = @_;
+    return '+' . ($path =~ s/\.lean\z//r =~ tr{/}{.}r);
+}
+
+sub restrict_build {
+    my ($rebuilt, @files) = @_;
+    my %needed = dependencies(@files);
+    delete $rebuilt->{$_} for grep { !$needed{$_} } keys %$rebuilt;
+}
+
+sub report {
+    require JSON::PP;
+    read_model();
+    my $done = read_record() // {};
+    my %files;
+    for my $path (@_) {
+        my %needed = dependencies($path);
+        $files{$path} = { needs => [sort keys %needed], built => ($done->{$path} // '') eq $sha{$path} ? 1 : 0 };
+    }
+    print JSON::PP->new->encode(\%files);
 }
 
 # A machine builds the modules assigned to it and every module to rebuild that
@@ -919,7 +1151,7 @@ sub joined {
 # The modules to rebuild from the entry KEY, the known times, and why one machine
 # builds them all, where one does.
 sub to_divide {
-    my ($key, $machines, $seconds) = @_;
+    my ($key, $machines, $seconds, @files) = @_;
     $machines =~ /\A[1-9][0-9]*\z/ && $seconds =~ /\A[0-9]+\z/
         or die "split takes whole numbers, not '$machines' and '$seconds'\n";
     my $processors = 4;
@@ -937,11 +1169,17 @@ sub to_divide {
         }
     }
     my %rebuilt = with_importers(@changed);
+    restrict_build(\%rebuilt, @files) if @files;
     my %interval = kept_intervals();
     my ($why, $score) = estimate(\%rebuilt, $processors, %interval);
-    $why //= sprintf 'the build is estimated at %.0f s, under %d s', $score / (1000 * $processors), $seconds
-        if ($score // 0) < 1000 * $processors * $seconds;
+    $why //= under_limit($score, $processors, $seconds);
     return (\%rebuilt, \%interval, $why);
+}
+
+sub under_limit {
+    my ($score, $processors, $seconds) = @_;
+    return undef if $score >= 1000 * $processors * $seconds;
+    return sprintf 'the build is estimated at %.0f s, under %d s', $score / (1000 * $processors), $seconds;
 }
 
 sub split_build {
@@ -1057,7 +1295,7 @@ sub division {
             number => $number,
             modules => scalar @own,
             estimate => sprintf('%.3f', max(@$end{@own}) / 1000),
-            targets => join(' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
+            targets => join(' ', map { lake_target($_) }
                 sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own),
         };
     }
@@ -1082,30 +1320,37 @@ sub sample {
     return @sample;
 }
 
+# The division over at most $machines machines, all as fast: the milliseconds of the
+# modules they make and what each gets, or else why one machine builds them all.
+sub equal_division {
+    my ($rebuilt, $interval, $machines, $named) = @_;
+    my %last = $named ? () : left_to_last();
+    my %all = weights(%$interval);
+    my %weight = map { $_ => $all{$_} } grep { !$last{$_} } keys %$rebuilt;
+    return ({}, [], 'only files that the last machine builds changed') unless %weight;
+    # A machine that would end nothing sooner is left out.
+    my $used = @{ (division(\%weight, [(1) x $machines], 1))[1] };
+    # One machine would only be a stop before the last one, which builds all.
+    return ({}, [], 'a second machine would not end it sooner') if $used < 2;
+    return (\%weight, (division(\%weight, [(1) x $used]))[1]);
+}
+
 # Decides whether several machines build, and gives them what they divide by.
 sub share {
-    my ($key, $machines, $seconds, $base) = @_;
-    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
-    my (%weight, @equal);
-    if (!defined $why) {
-        my %last = left_to_last();
-        my %all = weights(%$interval);
-        %weight = map { $_ => $all{$_} } grep { !$last{$_} } keys %$rebuilt;
-        $why = 'only files that the last machine builds changed' unless %weight;
-    }
-    if (!defined $why) {
-        # A machine that would end nothing sooner is left out.
-        @equal = @{ (division(\%weight, [(1) x $machines], 1))[1] };
-        my $used = @equal;
-        @equal = $used < 2 ? () : @{ (division(\%weight, [(1) x $used]))[1] };
-        # One machine would only be a stop before the last one, which builds all.
-        $why = 'a second machine would not end it sooner' unless @equal;
-    }
-    my @sample = @equal ? sample($interval) : ();
+    my ($key, $machines, $seconds, $base, @files) = @_;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds, @files);
+    my ($weight, $equal) = ({}, []);
+    ($weight, $equal, $why) = equal_division($rebuilt, $interval, $machines, scalar @files) if !defined $why;
+    my %weight = %$weight;
+    my @equal = @$equal;
+    my %sample_times = @files ? (map { $_ => $interval->{$_} } grep { exists $weight{$_} } keys %$interval) : %$interval;
+    my @sample = @equal ? sample(\%sample_times) : ();
     open my $out, '>', $base or die "write $base: $!\n";
     if (@equal) {
         printf {$out} "machines %d\n", scalar @equal;
         print {$out} "sample $_\n" for @sample;
+        # Ask Lake to verify even a named target estimated to be current.
+        print {$out} "check $_\n" for grep { !exists $weight{$_} } @files;
         print {$out} "$weight{$_} $_\n" for sort keys %weight;
     }
     close $out or die "write $base: $!\n";
@@ -1124,11 +1369,12 @@ sub share {
 # The division by the speeds that the machines measured.
 sub assign {
     my ($base, $speeds, $file) = @_;
-    my ($machines, %weight, %seconds);
+    my ($machines, %weight, %seconds, @check);
     open my $in, '<', $base or die "read $base: $!\n";
     while (my $line = <$in>) {
         if ($line =~ /\Amachines ([1-9][0-9]*)\n\z/) { $machines = $1 }
         elsif ($line =~ /\A([1-9][0-9]*) (.+)\n\z/) { $weight{$2} = $1 }
+        elsif ($line =~ /\Acheck (.+)\n\z/) { push @check, lake_target($1) }
         elsif ($line !~ /\Asample .+\n\z/) { die "$base has the line $line" }
     }
     defined $machines && %weight or die "$base divides nothing\n";
@@ -1146,6 +1392,7 @@ sub assign {
     read_sources();
     read_imports();
     my ($plan, $division) = division(\%weight, \@speeds);
+    $division->[0]{targets} .= " $_" for @check;
     @$division == $machines or die "the plan has no module for a machine\n";
     require JSON::PP;
     open my $out, '>', $file or die "write $file: $!\n";
@@ -1175,6 +1422,8 @@ sub keep {
     # A driver older than build-class says a small rebuild by its label.
     my $class = $read->('build-class') // (($label // '') eq 'proof-build-cached' ? 'narrow' : 'wide');
     chomp $class;
+    # Even if every requested target passed, only a whole build can pass.
+    $passed = 0 if $class eq 'files';
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
     chomp $unfinished;
@@ -1227,15 +1476,13 @@ sub keep {
     write_outputs(key => $key, passed => $passed ? 'true' : 'false');
 }
 
-# The `proof/` trees that only commits of the work of COMMIT have, among its
+# The `proof/` trees that only commits of the work of a commit have, among its
 # commits off main, and that no commit of main has.
 sub superseded_trees {
-    my ($revision) = @_;
-    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
-    die "the history is shallow\n" if $shallow ne 'false';
+    my ($revision, $in_main) = @_;
     my $main = 'refs/remotes/origin/main';
     my ($work) = git_lines('log', '-1', '--format=%(trailers:key=Work,valueonly,separator=%x2C)', $revision, '--');
-    return (undef, "$revision has no Work trailer") if !$work;
+    return {} if !$work;
     # The work of each commit off main, empty where its message names none.
     my %work = map { (split /\t/, $_, 2) }
         git_lines('log', '--format=%H%x09%(trailers:key=Work,valueonly,separator=%x2C)', "$main..$revision", '--');
@@ -1251,37 +1498,445 @@ sub superseded_trees {
         }
         close $out or die "the history of $revision could not be read\n";
     }
-    my (undef, $in_main) = history($main);
-    return ({ map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners });
+    return { map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners };
 }
 
-sub supersede {
-    my ($kept_key, $revision) = @_;
-    my ($config) = $kept_key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/
-        or die "not the key of a fast build: $kept_key\n";
-    my $kept = parse_key($kept_key, $config, 'fast') or die "not the key of a fast build: $kept_key\n";
-    my ($trees, $why) = superseded_trees($revision);
-    if (!$trees) {
-        print "No kept build is deleted: $why.\n";
-        return;
-    }
-    my ($entries, $failure) = list_entries($config, 'fast');
+# A fast entry's key, read as `parse_key` does, with the configuration it names.
+sub parse_fast_key {
+    my ($key) = @_;
+    my ($config) = $key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/ or return;
+    my $entry = parse_key($key, $config, 'fast') or return;
+    $entry->{config} = $config;
+    return $entry;
+}
+
+sub sweep {
+    my ($saved, $revision) = @_;
+    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
+    die "the history is shallow\n" if $shallow ne 'false';
+    my ($listed, $failure) = list_caches('fast-proof-v3-');
     if (defined $failure) {
         print "No kept build is deleted: they could not be listed: $failure.\n";
         return;
     }
-    my ($head) = git_lines('rev-parse', "$revision:proof");
-    for my $entry (sort { $a->{key} cmp $b->{key} } @$entries) {
-        next if $entry->{space} ne 'fast-proof-v3' || $entry->{ref} ne $ENV{GITHUB_REF};
-        next if $entry->{key} eq $kept_key || !$trees->{ $entry->{tree} };
-        # Two checks of the same sources may finish in either order: of them, a
-        # build supersedes only one that finished no more than it did.
-        next if $entry->{tree} eq $head && (!defined $entry->{unfinished}
-            || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
-        my $status = system('gh', 'api', '--method', 'DELETE',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
-        print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+    my @entries;
+    for my $cache (sort { $a->{key} cmp $b->{key} } @$listed) {
+        next if $cache->{ref} ne $ENV{GITHUB_REF};
+        my $entry = parse_fast_key($cache->{key}) or next;
+        $entry->{id} = $cache->{id};
+        push @entries, $entry;
     }
+    my (undef, $in_main) = history('refs/remotes/origin/main');
+    # The works' commits off main that remote branches hold, by their sources. A
+    # trial merge names no work, and may have the sources of a work's own commit.
+    my (undef, $commit, $place) = history('--date-order', '--grep=^Work: ', '--remotes', '--not', 'refs/remotes/origin/main');
+    my @kept = map { { %$_, commit => $commit->{ $_->{tree} } } }
+        sort { $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $a->{key} cmp $b->{key} }
+        grep { !$in_main->{ $_->{tree} } && $commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries;
+    if (defined $saved) {
+        my $entry = parse_fast_key($saved) or die "not the key of a fast build: $saved\n";
+        unshift @kept, { %$entry, commit => $revision };
+    }
+    printf "%d kept builds, %d of sources main has, %d of no work's commit on a branch now.\n", scalar @entries,
+        scalar(grep { $in_main->{ $_->{tree} } } @entries),
+        scalar(grep { !$in_main->{ $_->{tree} } && !$commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries);
+    # Newest first, and an entry that is deleted supersedes nothing after that,
+    # so that two entries never delete each other.
+    my %gone;
+    for my $kept (@kept) {
+        next if $gone{ $kept->{key} };
+        my $trees = superseded_trees($kept->{commit}, $in_main);
+        for my $entry (@entries) {
+            next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
+            next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
+            # Two checks of the same sources may finish in either order: of them,
+            # a build supersedes only one that finished no more than it did.
+            next if $entry->{tree} eq $kept->{tree} && (!defined $entry->{unfinished}
+                || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
+            $gone{ $entry->{key} } = 1;
+            my $status = system('gh', 'api', '--method', 'DELETE',
+                "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
+            print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+        }
+    }
+}
+
+# The output of `git cat-file` with @options, asked for each of $names.
+sub git_objects {
+    my ($names, @options) = @_;
+    return git_given($names, 'cat-file', @options);
+}
+
+# The output of the Git command given $lines. They go through a file, as a pipe to
+# and from one program can block.
+sub git_given {
+    my ($lines, @command) = @_;
+    open my $in, '+>', undef or die "make a temporary file: $!\n";
+    print {$in} "$_\n" for @$lines;
+    seek $in, 0, 0 or die "rewind a temporary file: $!\n";
+    my $pid = open(my $out, '-|') // die "start git: $!\n";
+    if (!$pid) {
+        open STDIN, '<&', $in or die "read a temporary file: $!\n";
+        exec 'git', @command or die "start git: $!\n";
+    }
+    binmode $out;
+    return $out;
+}
+
+# Reads the model from the objects of $commit, regular files alone: the modules
+# with their imports, and the text of the other files named, by path.
+sub read_commit {
+    my ($commit, @others) = @_;
+    my %wanted = map { $_ => 1 } @others;
+    my @files;
+    {
+        local $/ = "\0";
+        for my $line (git_lines('ls-tree', '-r', '-z', '--full-tree', $commit, '--', 'proof', @others)) {
+            my ($type, $object, $path) = $line =~ /\A100[0-7]{3} (blob) ([0-9a-f]+)\t(.+)\z/s or next;
+            my $module = $path =~ m{\Aproof/.+\.lean\z}s && $path ne 'proof/lakefile.lean' && $path !~ m{/\.lake/};
+            push @files, [$path, $object, $module] if $module || $wanted{$path};
+        }
+    }
+    my %text;
+    my $objects = git_objects([map { $_->[1] } @files], '--batch');
+    for my $file (@files) {
+        my ($path, $object, $module) = @$file;
+        my $head = <$objects> // '';
+        my ($size) = $head =~ /\A\Q$object\E blob ([0-9]+)\n\z/ or die "the object of $path is missing\n";
+        my $text = '';
+        (read($objects, $text, $size + 1) // -1) == $size + 1 or die "the object of $path could not be read\n";
+        chop $text;
+        $text{$path} = $text if $wanted{$path};
+        next unless $module;
+        $sha{ substr $path, length 'proof/' } = $object;
+        $commit_imports{$path} = [imports_of($text)];
+    }
+    close $objects or die "git cat-file failed\n";
+    read_imports();
+    return \%text;
+}
+
+# The files that each module named in the text of a proof/fixture-inputs reads.
+sub inputs_of {
+    my ($text) = @_;
+    my %inputs;
+    for my $line (split /\n/, $text) {
+        my ($path, @names) = split ' ', $line;
+        push @{ $inputs{$_} }, $path =~ s/^\?//r for @names;
+    }
+    return \%inputs;
+}
+
+# The object of each of @paths that is a file in $tree. It asks for no file's
+# contents, which a repository may lack.
+sub objects_in {
+    my ($tree, @paths) = @_;
+    local $/ = "\0";
+    return map { /\A1[0-7]+ blob ([0-9a-f]+)\t(.+)\z/s ? ($2 => $1) : () }
+        git_lines('ls-tree', '-z', '--full-tree', $tree, '--', @paths);
+}
+
+# The modules whose listed inputs differ, as paths or in contents, between $commit
+# and some commit of the history of $searched whose `proof/` is $tree, and all
+# that import one. $text is the list of $commit.
+sub input_readers {
+    my ($text, $commit, $searched, $tree) = @_;
+    my $inputs = inputs_of($text);
+    my $listed = 'fixture-inputs';
+    my %list = objects_in($tree, $listed);
+    my $kept = '';
+    if (defined $list{$listed}) {
+        my $object = git_objects([$list{$listed}], '--batch');
+        my $head = <$object> // '';
+        $head =~ / blob [0-9]+\n\z/ or die "the repository lacks proof/fixture-inputs of the kept build\n";
+        $kept = do { local $/; <$object> } // '';
+        close $object or die "git cat-file failed\n";
+    }
+    $kept = inputs_of($kept);
+    my %paths = map { $_ => 1 } map { @$_ } values %$inputs, values %$kept;
+    my @paths = sort keys %paths or return;
+
+    my @commits = git_lines('rev-list', $searched, '--');
+    my $trees = git_objects(["$commit^{tree}", map { ("$_:proof", "$_^{tree}") } @commits], '--batch-check=%(objectname)');
+    chomp(my ($own, @trees) = <$trees>);
+    close $trees or die "git cat-file failed\n";
+    my %whole = map { $trees[2 * $_] eq $tree ? ($trees[2 * $_ + 1] => 1) : () } 0 .. $#commits;
+
+    # Each such commit's files are those of $commit but for what differs.
+    my %now = objects_in($commit, @paths);
+    my @then;
+    my $changes = git_given([map { "$_ $own" } sort keys %whole],
+        qw(--literal-pathspecs -c core.quotePath=false diff-tree --stdin -r --raw --no-abbrev --no-renames --), @paths);
+    while (my $line = <$changes>) {
+        if ($line =~ /\A[0-9a-f]+ [0-9a-f]+\n\z/) {
+            push @then, {%now};
+        } elsif (@then && $line =~ /\A:([0-7]+) [0-7]+ ([0-9a-f]+) [0-9a-f]+ [A-Z]\t(.+)\n\z/) {
+            my ($mode, $object, $path) = ($1, $2, $3);
+            if ($mode =~ /\A1[02]/) { $then[-1]{$path} = $object } else { delete $then[-1]{$path} }
+        } else {
+            die "git diff-tree said: $line";
+        }
+    }
+    close $changes && @then == keys %whole or die "git diff-tree failed\n";
+
+    my $read = sub {
+        my ($paths, $objects) = @_;
+        return join "\n", map { exists $objects->{$_} ? "$_ $objects->{$_}" : () } @{ $paths // [] };
+    };
+    my %differs;
+    for my $name (keys %{ { %$inputs, %$kept } }) {
+        my $is = $read->($inputs->{$name}, \%now);
+        $differs{$name} = 1 if grep { $read->($kept->{$name}, $_) ne $is } @then;
+    }
+    # The lakefile goes by the last part of a module's name.
+    return with_importers(grep { m{\AFixtures/(?:.*/)?([^/]+)\.lean\z} && $differs{$1} } keys %sha);
+}
+
+# Whether change-scope.sh, as the job `scope` of proof.yml asks it, has the change
+# from $base to $commit checked.
+sub in_scope {
+    my ($base, $commit) = @_;
+    open my $in, '+>', undef or die "make a temporary file: $!\n";
+    print {$in} "$_\n" for git_lines('-c', 'core.quotePath=false', 'diff-tree', '-r', '--name-only', '--no-renames', $base, $commit);
+    seek $in, 0, 0 or die "rewind a temporary file: $!\n";
+    my $pid = open(my $out, '-|') // die "start sh: $!\n";
+    if (!$pid) {
+        open STDIN, '<&', $in or die "read a temporary file: $!\n";
+        open STDERR, '>', '/dev/null' or die "open /dev/null: $!\n";
+        exec 'sh', dirname(__FILE__) . '/change-scope.sh', '--decide', 'proof', $base or die "start sh: $!\n";
+    }
+    my $said = do { local $/; <$out> } // '';
+    close $out or die "change-scope.sh beside this script failed\n";
+    my ($needed) = $said =~ /^needed=(true|false)$/m or die "change-scope.sh said nothing of the change\n";
+    my ($why) = $said =~ /^why=(.*)$/m;
+    return ($needed eq 'true', $why);
+}
+
+# Whether the pages are the whole list: every entry they count, each once.
+sub whole_list {
+    my ($pages) = @_;
+    return 0 unless ref $pages eq 'ARRAY' && @$pages;
+    my %seen;
+    for my $page (@$pages) {
+        return 0 unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY' && defined $page->{total_count};
+        for my $listed (@{ $page->{actions_caches} }) {
+            return 0 unless ref $listed eq 'HASH' && !grep { !defined $listed->{$_} || ref $listed->{$_} } qw(id key ref);
+            $seen{ $listed->{id} } = 1;
+        }
+    }
+    return !grep { $_->{total_count} ne keys %seen } @$pages;
+}
+
+# The key of the module timings a run of $ref restores: those of $tree, else the
+# newest, of its own ref before main's.
+sub timings_key {
+    my ($pages, $prefix, $ref, $tree) = @_;
+    my @listed = sort { ($b->{created_at} // '') cmp ($a->{created_at} // '') }
+        grep { index($_->{key}, $prefix) == 0 } map { @{ $_->{actions_caches} } } @$pages;
+    for my $of ($ref, 'refs/heads/main') {
+        my @own = grep { $_->{ref} eq $of } @listed or next;
+        my ($same) = grep { $_->{key} eq "$prefix$tree" } @own;
+        return ($same // $own[0])->{key};
+    }
+    return undef;
+}
+
+# The request, or undef and what is wrong with it.
+sub read_request {
+    my ($path) = @_;
+    require JSON::PP;
+    open my $in, '<:raw', $path or return (undef, "read $path: $!");
+    my $request = eval { JSON::PP::decode_json(do { local $/; <$in> } // '') };
+    return (undef, 'it is not a JSON object') unless ref $request eq 'HASH';
+    my $text = sub { defined $_[0] && !ref $_[0] && $_[0] =~ $_[1] };
+    my $id = qr/\A[0-9a-f]{40,64}\z/;
+    $request->{ref} //= 'refs/heads/main';
+    $request->{system} //= 'Linux';
+    return (undef, 'version is not 1') unless $text->($request->{version}, qr/\A1\z/);
+    return (undef, 'repository is no path') unless $text->($request->{repository}, qr/./);
+    for my $name (qw(commit main)) {
+        return (undef, "$name is no full commit id") unless $text->($request->{$name}, $id);
+    }
+    return (undef, 'base is no full commit id') if defined $request->{base} && !$text->($request->{base}, $id);
+    return (undef, 'check is neither fast nor formal') unless $text->($request->{check}, qr/\A(?:fast|formal)\z/);
+    return (undef, 'ref is no full ref') unless $text->($request->{ref}, qr{\Arefs/.});
+    return (undef, 'system is no name') unless $text->($request->{system}, qr/\A[A-Za-z]+\z/);
+    my $caches = $request->{caches};
+    return (undef, 'caches has neither pages nor error')
+        unless ref $caches eq 'HASH' && (ref $caches->{pages} eq 'HASH' || $text->($caches->{error}, qr/./));
+    my $timings = $request->{timings};
+    return (undef, 'timings needs a path and a key') if defined $timings
+        && !(ref $timings eq 'HASH' && $text->($timings->{path}, qr/./) && $text->($timings->{key}, qr/./));
+    return $request;
+}
+
+# Fills the answer in. Sets `missing` before it dies where something is not there.
+sub answer {
+    my ($request, $answer) = @_;
+    my ($commit, $main, $use, $ref) = @$request{qw(commit main check ref)};
+    my $lacks = sub { push @{ $answer->{missing} }, $_[0]; die "$_[1]\n" };
+    my $finish = sub { @$answer{qw(state reason)} = @_ };
+    return $finish->('not_needed', 'proof is not among the checks named')
+        if $use eq 'fast' && exists $request->{requested} && !$request->{requested};
+
+    # Git may neither fetch what is missing nor read another repository.
+    delete @ENV{qw(GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX)};
+    @ENV{qw(GIT_NO_LAZY_FETCH GIT_OPTIONAL_LOCKS GIT_NO_REPLACE_OBJECTS)} = (1, 0, 1);
+    delete $ENV{GIT_DIR};
+    my ($directory, $shallow) = eval { git_lines('-C', $request->{repository}, 'rev-parse', '--absolute-git-dir', '--is-shallow-repository') };
+    $lacks->('history', 'the repository could not be read') unless defined $directory;
+    $ENV{GIT_DIR} = $directory;
+    eval {
+        die "the history is shallow\n" if $shallow ne 'false';
+        # Such a clone lacks directories, and a commit without proof/ looks the same.
+        my @filters = split /\n/, qx(git config --get-regexp '^remote\\..*\\.partialclonefilter\$');
+        die "the repository lacks directories\n" if grep { / (?:tree|sparse|combine):/ } @filters;
+        git_lines('rev-list', '--count', $commit, $main, '--');
+        1;
+    } or $lacks->('history', "the history of the commits could not be read: $@" =~ s/\n\z//r);
+    my ($tree) = eval { git_lines('rev-parse', '--verify', '--quiet', "$commit:proof") };
+    $lacks->('history', 'the commit has no proof directory') unless defined $tree;
+    $answer->{proof_tree} = $tree;
+    if ($use eq 'formal') {
+        $lacks->('base', 'the request names no base') unless defined $request->{base};
+        eval { git_lines('cat-file', '-e', "$request->{base}^{commit}"); 1 } or $lacks->('base', 'the base is not in the repository');
+        my ($needed, $why) = in_scope($request->{base}, $commit);
+        return $finish->('not_needed', $why) unless $needed;
+    }
+
+    my @configured = qw(proof/lean-toolchain proof/lakefile.lean);
+    my $text = read_commit($commit, @configured, qw(proof/fixture-inputs .github/proof-check.sh));
+    # As the function hashFiles of the workflows' expressions.
+    my @digests = map { Digest::SHA::sha256($text->{$_}) } grep { exists $text->{$_} } @configured;
+    my $config = $answer->{config} = "$request->{system}-" . (@digests ? Digest::SHA::sha256_hex(@digests) : '');
+
+    my $caches = $request->{caches};
+    $lacks->('cache_list', "the kept builds could not be listed: $caches->{error}") if defined $caches->{error};
+    my %entries;
+    for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
+        my $pages = $caches->{pages}{"$space-$request->{system}-"};
+        $lacks->('cache_list', "the list of $space-$request->{system}- is not whole") unless whole_list($pages);
+        my $failure = read_pages($pages, $config, $use, $ref, \%entries);
+        $lacks->('cache_list', $failure) if defined $failure;
+    }
+
+    my $uncertain = $answer->{uncertain};
+    my $prefix = "proof-times-$request->{system}-";
+    my $timings = $request->{timings};
+    my $listed = $caches->{pages}{$prefix};
+    my $ci_key = whole_list($listed) ? timings_key($listed, $prefix, $ref, $tree) : undef;
+    # No file of the commit or the working directory is read for the times.
+    $times = defined $timings ? $timings->{path} : '/dev/null';
+    my %interval = kept_intervals();
+    if (%interval) {
+        push @$uncertain, 'timings_differ' if !defined $ci_key || $ci_key ne $timings->{key};
+    } else {
+        push @{ $answer->{missing} }, 'timings';
+        push @$uncertain, 'order_by_module_count';
+    }
+
+    my ($starts, $searched) = ranked_starts([values %entries], $tree, $commit, $main);
+    my $start = $starts->[0];
+    my $rebuilt = $start ? $start->{rebuilt} : { map { $_ => 1 } keys %sha };
+    my $limit = $limits{$use};
+    my ($unavailable, $score, undef, $processors, undef, $chain) = estimate($rebuilt, 4, %interval);
+    push @$uncertain, 'import_cycle' if %interval && defined $unavailable;
+    my $seconds = sub { defined $unavailable ? undef : 0 + sprintf '%.3f', $_[0] / 1000 };
+
+    my @first = @$starts > 10 ? @$starts[0 .. 9] : @$starts;
+    $answer->{candidates} = [map { +{
+        key => $_->{key}, tree => $_->{tree}, commit => $_->{commit},
+        build => defined $_->{unfinished} ? 'failed' : 'passed',
+        modules => 0 + $_->{modules}, work_seconds => $seconds->($_->{cost}),
+    } } @first];
+    $answer->{start} = { map { $_ => $answer->{candidates}[0]{$_} } qw(key tree commit build) } if $start;
+    $answer->{modules} = { rebuild => scalar(keys %$rebuilt), total => scalar(keys %sha) };
+    my %readers = $start ? input_readers($text->{'proof/fixture-inputs'} // '', $commit, $searched, $start->{tree}) : ();
+    delete @readers{ keys %$rebuilt };
+    # A module outside the precompiled library that imports some of it loads the
+    # whole library, and Lake makes it again with any change of the library.
+    my %library = library();
+    my %loading;
+    if (grep { $library{$_} } keys %$rebuilt, keys %readers) {
+        %loading = with_importers(keys %library);
+        delete @loading{ keys %library, keys %$rebuilt, keys %readers };
+    }
+    $answer->{uncounted} = keys(%readers) + keys %loading;
+    push @$uncertain, 'importers_may_stay' if %$rebuilt;
+    push @$uncertain, 'fixture_inputs' if %readers;
+    push @$uncertain, 'shared_library' if %loading;
+    my $known = grep { exists $interval{$_} } keys %$rebuilt;
+    push @$uncertain, 'median_times' if %interval && $known < keys %$rebuilt;
+    $answer->{timings} = { key => %interval ? $timings->{key} : undef, ci_key => $ci_key, known => $known };
+
+    my $cost;
+    if (!defined $unavailable) {
+        my %weight = weights(%interval);
+        $cost = $start ? $start->{cost} : sum0(@weight{ keys %$rebuilt });
+        # What a failed build left is at least this much, though its key names none.
+        $score = max($score, 1000 * $start->{unfinished}) if $start && defined $start->{unfinished} && !defined $start->{roots};
+        $answer->{work_seconds} = $seconds->($cost);
+        $answer->{chain_seconds} = $seconds->($chain);
+        $answer->{one_machine_seconds} = $seconds->($score / $processors);
+    }
+    push @$uncertain, 'failed_build_without_roots' if $start && defined $start->{unfinished} && !defined $start->{roots};
+
+    # The workflows' conditions, in their order.
+    my ($why, @divided);
+    if (($text->{'.github/proof-check.sh'} // '') !~ /WHITEFOOT_PROOF_TARGETS/) {
+        $why = "the commit's check cannot build a part";
+    } elsif (defined $unavailable) {
+        # Without an estimate no build is divided.
+        $why = $unavailable;
+    } elsif ($use eq 'fast' && $start && sprintf('%.0f', $cost / 1000) < $limit->{seconds}) {
+        $why = sprintf '%.0f s of work are left, under %d s', $cost / 1000, $limit->{seconds};
+    } else {
+        $why = under_limit($score, $processors, $limit->{seconds});
+        for my $machines (defined $why ? () : @{ $limit->{machines} }) {
+            my (undef, $equal, $one) = equal_division($rebuilt, \%interval, $machines);
+            if (!@$equal) {
+                $why = $one;
+                @divided = ();
+                last;
+            }
+            push @divided, { machines => $machines, used => scalar(@$equal), seconds => 0 + max(map { $_->{estimate} } @$equal) };
+        }
+    }
+    # Of times that the request lacks, CI may have some and divide.
+    $answer->{division} = @divided ? { by_machines => \@divided } : { one_machine => $why }
+        if %interval || $why ne ($unavailable // '');
+    push @$uncertain, qw(caches_may_change machine_speed excluded_time);
+    return $finish->('cold', 'no kept build is of the history of the commit or of main') unless $start;
+    return $finish->('partial', 'a failed build is the closest') if defined $start->{unfinished};
+    return $finish->('complete', 'a passed build of the same sources is kept') if $start->{tree} eq $tree;
+    return $finish->('rebuild', 'a passed build of other sources is the closest');
+}
+
+sub estimate_check {
+    my ($request, $wrong) = read_request(@_);
+    if (!$request) {
+        print STDERR "proof-sources.pl: not a request: $wrong\n";
+        exit 2;
+    }
+    open my $own, '<:raw', __FILE__ or die "read this script: $!\n";
+    my $script = do { local $/; <$own> };
+    my %answer = (
+        (map { $_ => undef } qw(state reason start proof_tree config modules uncounted work_seconds chain_seconds
+            one_machine_seconds division timings)),
+        candidates => [], missing => [], uncertain => [], version => 1,
+        (map { $_ => $request->{$_} } qw(commit main check)), read_at => $request->{caches}{read_at},
+        rules => Digest::SHA::sha1_hex('blob ' . length($script) . "\0$script"),
+    );
+    if (!eval { answer($request, \%answer); 1 }) {
+        chomp(my $why = $@);
+        # What was worked out before the fault is no estimate. A fault that names
+        # nothing else is of reading the repository.
+        push @{ $answer{missing} }, 'history' if !grep { $_ ne 'timings' } @{ $answer{missing} };
+        @answer{qw(state reason)} = ('unknown', $why);
+        @answer{qw(start modules uncounted work_seconds chain_seconds one_machine_seconds division timings)} = ();
+        @answer{qw(candidates uncertain)} = ([], []);
+    }
+    print JSON::PP->new->canonical->pretty->encode(\%answer);
 }
 
 if ($mode eq 'record') {
@@ -1297,19 +1952,25 @@ if ($mode eq 'record') {
     joined(@ARGV);
 } elsif ($mode eq 'failed') {
     failed(@ARGV);
+} elsif ($mode eq 'estimate') {
+    estimate_check(@ARGV);
 } elsif ($mode eq 'main-keys') {
     main_keys(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {
     split_build(@ARGV);
+} elsif ($mode eq 'files') {
+    files();
+} elsif ($mode eq 'report') {
+    report(@ARGV);
 } elsif ($mode eq 'share') {
     share(@ARGV);
 } elsif ($mode eq 'assign') {
     assign(@ARGV);
-} elsif ($mode eq 'supersede') {
+} elsif ($mode eq 'sweep') {
     # Nothing here is a failure of the check whose build was kept.
-    eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";
+    eval { sweep(@ARGV); 1 } or print "No more kept builds are deleted: $@";
 } else {
     keep(@ARGV);
 }

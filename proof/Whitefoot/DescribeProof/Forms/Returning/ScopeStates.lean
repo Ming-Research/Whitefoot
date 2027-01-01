@@ -352,7 +352,7 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
     rintro x (⟨at', all, _⟩ | ⟨⟨n, at'⟩, all⟩)
     · exact ⟨still all, by rw [at'], by rw [at']; exact tagClass_entry⟩
     · exact ⟨still all, by rw [at'], by rw [at']; exact tagClass_entryInvariant n⟩
-  rcases table_cases entry hi with ⟨at', eq⟩ | mem' | ⟨at', _⟩ | ⟨e, he, mem'⟩ | ⟨q, part, _, found, mem'⟩ |
+  rcases table_cases entry hi with ⟨at', eq⟩ | mem' | ⟨at', _⟩ | edgeMem | ⟨q, part, _, found, mem'⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, at'⟩
   · -- The entry.
     subst eq
@@ -393,7 +393,68 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
     have none' : (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2 = [] := none'
     rw [none'] at m
     exact root_measured laws m (P.wf _ _ hs) (good named _ (.inr (.entry _ one)) need)
-  · -- The points of an edge's walk.
+  · -- The points of the edges' walks.
+    rcases assigned_stage entry edgeMem with ⟨e, he, mem', _⟩ | ⟨a, ha, point, _, _, made, row⟩
+    rotate_left
+    · -- A read that walks share, or the join before it.
+      obtain ⟨g, hg, _, dest, _, slot⟩ := read_origin prm sp src f ha
+      have same : d = g.dst := headsFor_same heads
+        (.inr (.edge p g hg (onWalk_of_key (List.mem_map.2 ⟨_, slot, point⟩))))
+      subst same
+      have arrives : ∀ x ∈ takes i, ∀ s, stateAt c derives x.1 = some s →
+          (x.1.fn = f.name → ∀ d, HeadsFor prm sp src f x.1 d → due d.pos d.phase → HasRoot s z) →
+          s.actsFormed x.2 = true → HasRoot (s.applyAll x.2) z := by
+        intro x hx s hs good formed
+        obtain ⟨_, _, _, _, b, hb, key, input⟩ := stage_input prm src f (fnReads prm sp src f) made row hx
+        have to_ : b.key.2 = g.dst := (congrArg Prod.snd key).trans dest
+        rcases input with input | input
+        · -- The acts before the read are the walk's of an edge that goes to the same point.
+          obtain ⟨b', hb', key', raw⟩ := read_input_key entry hb
+          obtain ⟨u, hu, _, dst, _, slot'⟩ := read_origin prm sp src f hb'
+          have target : u.dst = g.dst := dst.symm.trans (key'.trans to_)
+          have part : PartOf u b'.input := by
+            rcases (edge_parts f (sp.localInvariant f) u).1 _ slot' with
+              ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, part⟩
+            · dsimp only at eq
+              cases eq
+            · dsimp only at eq
+              cases eq
+              exact part
+          exact walk hu (by rw [target]; exact need) (by rw [input, raw]; exact part) s hs good formed
+        · -- The read takes the join before it with no acts.
+          subst input
+          obtain ⟨u, hu, _, dst, _, slot'⟩ := read_origin prm sp src f hb
+          have target : u.dst = g.dst := dst.symm.trans to_
+          have on : OnWalk u b.point := onWalk_of_key (List.mem_map.2 ⟨_, slot', rfl⟩)
+          have named : b.point.fn = f.name := by
+            obtain ⟨t, eq, _⟩ := on
+            rw [eq]
+            exact (live_at prm sp src f hu).2.1
+          exact good named u.dst (.inr (.edge _ u hu on)) (by rw [target]; exact need)
+      have form : (∃ q now inv site, i = .invariant q now inv site) ∨ ∃ j fk ins, i = .join j fk ins := by
+        obtain ⟨_, _, direct | ⟨_, _, _, _, _, shape, _⟩⟩ := stage_slot entry ha made
+        · rw [direct] at row
+          have is := congrArg Prod.snd (List.mem_singleton.1 row)
+          exact .inl ⟨_, _, _, _, is⟩
+        · rw [shape] at row
+          rcases List.mem_cons.1 row with eq | row
+          · have is := congrArg Prod.snd eq
+            exact .inr ⟨_, _, _, is⟩
+          · have is := congrArg Prod.snd (List.mem_singleton.1 row)
+            exact .inl ⟨_, _, _, _, is⟩
+      rcases form with ⟨q, now, inv, site, is⟩ | ⟨j, fk, ins, is⟩
+      · subst is
+        obtain ⟨s, hs, good, formed, m⟩ := from_
+        exact stated hs formed (arrives (q, now) (List.mem_singleton.2 rfl) s hs good formed) m
+      · subst is
+        obtain ⟨fs, sts, joined, inputs, m⟩ := from_
+        have all : ∀ s ∈ sts, WF s ∧ HasRoot s z := by
+          intro s hs
+          obtain ⟨x, hx, s0, h0, good, formed, rfl⟩ := inputs s hs
+          exact ⟨applyAll_wf laws (P.wf _ _ h0) formed, arrives x hx s0 h0 good formed⟩
+        exact root_measured laws m (wellFormed_iff.1 ((transfersExtend σ derives laws).2.2.2.2.2.2 j fs sts joined
+          fun s hs => (all s hs).1.wellFormed).1) (join_root laws joined fun s hs => (all s hs).2)
+    -- The return of a call.
     have on : OnWalk e p := onWalk_of_key (List.mem_map.2 ⟨_, mem', rfl⟩)
     have same : d = e.dst := headsFor_same heads (.inr (.edge p e he on))
     subst same
@@ -475,10 +536,13 @@ theorem due_rooted (laws : StateLaws σ) (P : RootTypes.Placed prm sp src f sett
         s.actsFormed x.2 = true → HasRoot (s.applyAll x.2) z := by
       intro x hx need s hs good formed
       obtain ⟨e, he, dst, _, last⟩ := joined_last found x (by rw [eq]; exact hx)
-      have same : d = e.dst := headsFor_same heads
-        (.inl ⟨(live_arrives _ _ _ f e he).2.2.1, by rw [at', dst]⟩)
+      -- The end the edges share is the end of one of their walks.
+      obtain ⟨u, hu, target, raw⟩ := end_origin entry he
+      have same : d = u.dst := headsFor_same heads
+        (.inl ⟨(live_arrives _ _ _ f u hu).2.2.1, by rw [at', target, dst]⟩)
       subst same
-      exact walk he need (by rw [last]; exact (edge_parts f (sp.localInvariant f) e).2) s hs good formed
+      have ends : x = (chainOf f (sp.localInvariant f) u).2.2.1 := Eq.trans last raw
+      exact walk hu need (by rw [ends]; exact (edge_parts f (sp.localInvariant f) u).2) s hs good formed
     rcases joined_form found with ⟨q, acts, is⟩ | ⟨j, fk, ins, is⟩
     · rw [eq] at is
       dsimp only at is

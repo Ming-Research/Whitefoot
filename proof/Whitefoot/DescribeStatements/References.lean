@@ -171,8 +171,8 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     R.CallEnded src s act (m :: prior) p q a a1 args a2 →
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st → ActsTaken (R.setting src) st before a a1 inputs args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (st.applyAll before) info v params) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
@@ -216,11 +216,11 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
         (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount)) := by
   intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
   cases back with
-  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result view into' at' taken returned _ _ _ _ =>
     rw [into] at into'
     cases into'
     cases Option.some.inj (at_.symm.trans at')
-    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
+    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result view returned
 
 /-- Values of one tag and one number of parts have one tag. -/
 theorem tagAt_of_heads {s t : Store} {d : Place}
@@ -274,7 +274,7 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
 and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
 /-- Each element of the run a reference holds lies in a slot of the storage that
 the path of a target the reference selects names below its root, where that
@@ -389,20 +389,20 @@ def KeepsTargets (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (
 of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.lean`
 (#2196). -/
 def SelectedTargetsKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
 `Reader.NoEntrySelections` and table preservation during calls, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
 
 /-- What the pieces take of a reference. `referencesSelect_of_halves`
 (`DescribeProof/ReferencesSelect/Halves.lean`) proves it from `SelectedTargetsKept` and
 `ReferencesSelectSources`. A clause added to `SelectsAs` is a clause of both this
 statement and the second. -/
 def ReferencesSelect : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
 
 /-- At each arrival the second clause of `SelectsReferences` speaks of, the
 store has values of the referent's type where a root's valid reference refers
@@ -427,7 +427,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 `Reader.NoEntrySelections` and table preservation during calls, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents
 
 end Kernel

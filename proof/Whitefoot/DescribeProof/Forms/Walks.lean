@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Walks
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # A row's walks end (part L8, #2000)

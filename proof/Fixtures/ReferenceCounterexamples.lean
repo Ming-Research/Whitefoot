@@ -1,6 +1,7 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeStatements.References
+import Whitefoot.RowActsStatements.Common
 
 /-!
 # Controls of what an arrival says of ended references

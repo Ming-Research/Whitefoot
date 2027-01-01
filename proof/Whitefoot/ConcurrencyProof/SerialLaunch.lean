@@ -337,7 +337,7 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
         (.overlap es cells next) (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := fun room =>
     (stepStrand_row h.live h.look h.active room owed mode).trans
-      (rowStep_of (st := { x with steps := x.steps + 1 }) frames row)
+      (rowStep_launch (st := { x with steps := x.steps + 1 }) frames row)
   have took := FrameSites.taken_shape (m := FrameSample.afterRow n x.id store evs)
     (st := { x with steps := x.steps + 1 }) (f := f) (callers := fs) (members := es) (cells := cells) (next := next)
     (accs := RowEvent.accesses evs)

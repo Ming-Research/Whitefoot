@@ -69,7 +69,7 @@ theorem Here.past_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 13) (kind : pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt")
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
-  rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
+  rcases h.source_or_blocked (by rw [phase]; decide) jumps with ⟨_, source⟩ | blocked
   case inr => exact blocked _ _
   have row := h.atPoint premises.static read
   have begun := h.begun premises.validity source read
@@ -110,7 +110,7 @@ theorem Here.join_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 14) (kind : s0.stmt.prod ≠ "give_stmt")
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
-  rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
+  rcases h.source_or_blocked (by rw [phase]; decide) jumps with ⟨_, source⟩ | blocked
   case inr => exact blocked _ _
   have row := h.atPoint premises.static read
   have begun := h.begun premises.validity source read

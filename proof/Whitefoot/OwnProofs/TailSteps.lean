@@ -144,7 +144,7 @@ theorem entered_types {g : Frame P} (point : g.point = entry) (here : g.act = ac
 
 /-- Each argument the transfer passes to a parameter a row entry names is
 formed before the call as after the row. -/
-private theorem formed_before (ctl : d.ctl = .tail entry bindings rel) {pre post : List (Ev Ty)}
+theorem formed_before (ctl : d.ctl = .tail entry bindings rel) {pre post : List (Ev Ty)}
     {eargs : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call d.fn eargs ws dest true :: post) (exits : ∀ y ∈ post, y.isScopeExit = true)
     (bind : EntryBindings d.b d.store act bindings)
@@ -230,6 +230,21 @@ private theorem entry_under (ctl : d.ctl = .tail entry bindings rel) (bind : Ent
       w := ⟨⟨t, param, typed⟩, actual, arg⟩
   exact cover _ (CallScope.tail_under_structural d.toRowWhole first written (row.structural bind.distinct hq parts)) q
     (held_places hq)
+
+/-- Carry the original caller's structural write boundary across a replacement.
+The full row checks the transfer, even when only a subset of its entries
+selects the places that can invalidate a waiting reference. -/
+theorem structuralWithin (ctl : d.ctl = .tail entry bindings rel)
+    (bind : EntryBindings d.b d.store act bindings) {chosen : Place → Prop}
+    (old : CallScope.Within chosen (d.b.structuralRow d.R.tc) d.f.act d.m.store) :
+    CallScope.Within chosen (d.b.structuralRow d.R.tc) act (bindArgs d.store act bindings) := by
+  intro r hr writes h found q hq
+  obtain ⟨inRow, parts⟩ := List.mem_filter.mp hr
+  have selected := CallScope.held_places (path := r.path) hq
+  rw [← found] at selected
+  obtain ⟨e, he, hw, z, hz, covers⟩ := (entry_under ctl bind inRow writes selected).2 parts
+  obtain ⟨c, hc, above⟩ := old.entry he hw hz
+  exact ⟨c, hc, ov_covers_trans above covers⟩
 
 /-- The new activation may write only under what the replaced one may, and at
 structural paths only under what it may there. -/
@@ -338,13 +353,13 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
 
 /-- The condition a waiting frame was called under stays under a frame above it
 that may write less. -/
-theorem waits_narrow {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {store : Store}
+theorem waits_narrow {edge : Option WaitEdge} {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {store : Store}
     {fn r fa : Nat} {actg old new : ActId} {dests : List Place} {b : Body Ty} (body : prog[fa]? = some b)
     (writes : WritesNarrow (writeEntryPlaces store b old) (writeEntryPlaces store b new))
     (parts : WritesNarrow (writeEntryPlaces store (b.structuralRow tc) old)
       (writeEntryPlaces store (b.structuralRow tc) new))
-    (held : waitsHeld tc prog pr store fn r actg fa old dests = true) :
-    waitsHeld tc prog pr store fn r actg fa new dests = true := by
+    (held : waitsHeld tc prog pr store fn r actg fa old dests edge = true) :
+    waitsHeld tc prog pr store fn r actg fa new dests edge = true := by
   unfold waitsHeld at held ⊢
   cases hb : prog[fn]? with
   | none => simp [hb] at held
@@ -567,7 +582,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
   have reached := hfrom.next_reached
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside reach run hres
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have ctl : row.ctl = .tail entry args rel := rfl
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun fun _ _ _ eq => by cases eq)

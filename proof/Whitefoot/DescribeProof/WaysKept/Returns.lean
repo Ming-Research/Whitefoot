@@ -21,9 +21,9 @@ it had. So the head of a value above a place a reference holds is told by two
 readings: where a written place covers the value, by the machine that made the
 call and the one in which it ended, between which no such value changes its head
 while the reference stays valid (`called_heads`); elsewhere by `head_unwritten`.
-A call that passes no reference, as each started one is, leaves the store
-(`joined_keeps`). The row itself evaluates only operations in place
-(`inPlace_operation`), with values for arguments (`inPlace_keeps`).
+A call that passes no reference leaves the store (`unwritten_keeps`). Each started
+one is such, and so is one the row itself evaluates, which is an operation in place
+(`inPlace_operation`) with values for arguments (`return_kinds`).
 -/
 
 @[expose] public section
@@ -86,24 +86,6 @@ theorem unwritten_keeps {σ : StateSetting} {st : State σ} {info : CallInfo σ}
   rw [writes_none none_] at mem
   cases mem
 
-/-- So does the join of a started call, which passes values alone [WAIT-3]. -/
-theorem joined_keeps {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q : SPt}
-    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {prior : List (Machine SourcePt)}
-    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
-    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
-    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
-    (source : g.point.sourcePhase = g.point.phase)
-    (row : CallRow R src prior s act made earlier g strand store events (.joinOne dest next))
-    {st : State (R.setting src)} {v : SValuation} {a a' : ArrivalAt (R.setting src)}
-    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) st info v a a' params result) {held : Held} :
-    (∀ (t : RefTarget) (ty : (R.setting src).Ty), targetAt (R.setting src) st v a.store t held ty = true →
-        targetAt (R.setting src) st v a'.store t held ty = true) ∧
-      (∀ ty : (R.setting src).Ty, ReferentThere (R.setting src) a.store ty held →
-        ReferentThere (R.setting src) a'.store ty held) ∧
-      ∀ d : Place, RowKept.SameHead (a.store.get? d) (a'.store.get? d) :=
-  unwritten_keeps returned (ClauseReads.joined_passes_none reads source into row.row)
-
 /-- The expression whose evaluation ends a call in place resolves to an
 operation. In particular this case cannot stand for a call resolved to
 `.external`, which could have written through references [HOST-3]. -/
@@ -116,20 +98,6 @@ theorem inPlace_operation {R : Reader} {src : SourceProgram} {m : Machine Source
   obtain ⟨_, fn, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, declared, runs, rfl, _⟩, _⟩ := here
   obtain ⟨ck, kids, resolves, _⟩ := declaredCall_operation declared runs
   exact ⟨fn, stmt, scope, fuel, e, ck, found, read, first, kids, resolves⟩
-
-/-- With the parameter list from the end of an operation, the caller has
-the same store after it as after evaluating the arguments. The frame used
-by the symbolic return need not be the witness of the call's end. -/
-theorem inPlace_keeps {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
-    {a a' : ArrivalAt σ} {passed params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    (formed : info.argumentsFormed st = true) (given : ReturnArgs σ st info v passed)
-    (owned : ∀ e ∈ passed, ∃ w, e.held = .owned w)
-    (returned : CallReturned σ st info v a a' params result) {held : Held} :
-    (∀ (t : RefTarget) (ty : σ.Ty), targetAt σ st v a.store t held ty = true →
-        targetAt σ st v a'.store t held ty = true) ∧
-      (∀ ty : σ.Ty, ReferentThere σ a.store ty held → ReferentThere σ a'.store ty held) ∧
-      ∀ d : Place, RowKept.SameHead (a.store.get? d) (a'.store.get? d) :=
-  unwritten_keeps returned (InPlaceCalls.refs_none formed given owned)
 
 /-! ## A call that ran a body -/
 
@@ -193,7 +161,8 @@ theorem body_heads (h : DescribePremises w permits src env start received)
     (wf : WF st) (formed : st.actsFormed before = true) (reads : ArgumentActs before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     (history : a2.history = R.history src atEnd.trace)
     (written : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       a2.store.get? x.2 = atEnd.store.get? x.2)
@@ -225,11 +194,62 @@ def HostReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
     (∀ z : Place, (store.get? dest = none → dest.overlaps z = false) → a1.store.get? z = store.get? z) ∧
     fn = info.callee
 
+/-- A call that ran a body keeps its row and its return in the same execution prefix. -/
+def BodyReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId) (act : ActId)
+    (p q : SPt) (a a1 a2 : ArrivalAt (R.setting src)) (args : SValuation → Prop) : Prop :=
+  ∃ now prior made earlier g strand store events entry passed dests resume top rs atEnd,
+    (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
+    SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
+    CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
+    R.BodyArguments src p q a1 args store passed dests ∧
+    R.BodyStore src prior s earlier g (.call entry passed dests resume) store atEnd a2
+
+/-- **How a call ended**: at the host, in a body, or without a reference passed. The join
+of a started call passes values alone [WAIT-3], and so does an operation in place. -/
+theorem return_kinds (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {args : SValuation → Prop} (ended : R.CallEnded src s act ms p q a a1 args a2)
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v ∨
+      BodyReturn R src ms s act p q a a1 a2 args ∨ info.refs = [] := by
+  obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
+    ends, given, leaves, body, hostArgs⟩ := ended
+  have sub := (List.suffix_cons now prior).trans within
+  have know := FormalsApart.runsKnown covered formed h.static
+  cases ends with
+  | body entry passed dests resume top rs ends _ =>
+    change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
+    exact .inr (.inl ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests,
+      resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves,
+      (body _ _ _ _ rfl).1, (body _ _ _ _ rfl).2⟩)
+  | host fn inputs waits dest writes next running result values found host wrote =>
+    obtain rfl := Option.some.inj (row.running.symm.trans found)
+    have actual := hostArgs _ _ _ _ _ _ rfl
+    exact .inl ⟨now, prior, made, earlier, g, strand, store, events, fn, inputs, waits, dest, writes, next,
+      passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers,
+      leaves, actual.1, (actual.2 _ _ _ _ into state v admits covers).1⟩
+  | joined =>
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    have plain := Others.ready_plain (h.runsAt free reach) row.ready
+    exact .inr (.inr (ClauseReads.joined_passes_none h.reads (by simp [SourcePt.sourcePhase, plain]) into row.row))
+  | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
+    have call := ClauseReads.continuation_formed know.formed into state
+    exact .inr (.inr (InPlaceCalls.refs_none (Bool.and_eq_true_iff.1 call).1
+      (given _ _ _ _ into state v admits covers) owned))
+
 /-- Separate host writes from body returns and the cases with no
 reference argument. The body case retains the row and the return in
 the same execution prefix. -/
 theorem return_cases (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
@@ -239,7 +259,8 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -249,49 +270,21 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     (((∀ t ty, targetAt (R.setting src) (st.applyAll before) v a1.store t held ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t held ty = true) ∧
       (∀ ty, ReferentThere (R.setting src) a1.store ty held → ReferentThere (R.setting src) a2.store ty held)) ∨
-      ∃ now prior made earlier g strand store events entry passed dests resume top rs atEnd,
-        (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
-        SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
-        CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
-        R.BodyArguments src p q a1 args store passed dests ∧
-        R.BodyStore src prior s earlier g (.call entry passed dests resume) store atEnd a2) := by
-  obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
-    ends, given, leaves, body, hostArgs⟩ := ended
-  have sub := (List.suffix_cons now prior).trans within
-  have know := FormalsApart.runsKnown covered formed h.static
-  cases ends with
-  | body entry passed dests resume top rs ends _ =>
-    right
-    change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
-    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
+      BodyReturn R src ms s act p q a a1 a2 args) := by
+  rcases return_kinds h covered formed free ex ended into state admits covers with host | body | none_
+  · exact .inl host
+  · right
+    refine ⟨fun z d above hz => ?_, .inr body⟩
+    obtain ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests, resume, top, rs, atEnd, within,
+      row, rfl, rfl, ends, leaves, _⟩ := body
+    have know := FormalsApart.runsKnown covered formed h.static
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-    refine ⟨fun z d above hz => ?_, .inr ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests,
-      resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves,
-      (body _ _ _ _ rfl).1, (body _ _ _ _ rfl).2⟩⟩
-    exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
-      (wellFormed_iff.1 (know.states _ _ state)) acts
+    exact body_heads h free ex ((List.suffix_cons now prior).trans within) row ends (a := R.reading src made earlier s g)
+      rfl taken (wellFormed_iff.1 (know.states _ _ state)) acts
       (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
       mem place holds valid1 valid2 above hz
-  | host fn inputs waits dest writes next running result values found host wrote =>
-    obtain rfl := Option.some.inj (row.running.symm.trans found)
-    have actual := hostArgs _ _ _ _ _ _ rfl
-    exact .inl ⟨now, prior, made, earlier, g, strand, store, events, fn, inputs, waits, dest, writes, next,
-      passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers,
-      leaves, actual.1, (actual.2 _ _ _ _ into state v admits covers).1⟩
-  | joined =>
-    right
-    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    have plain := Others.ready_plain (h.runsAt free reach) row.ready
-    obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into
-      (by simp [SourcePt.sourcePhase, plain]) row returned
-    exact ⟨fun _ d _ _ => heads d, .inl ⟨targets, typed⟩⟩
-  | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
-    right
-    have call := ClauseReads.continuation_formed know.formed into state
-    have argsAt := given _ _ _ _ into state v admits covers
-    obtain ⟨targets, typed, heads⟩ :=
-      inPlace_keeps (held := held) (Bool.and_eq_true_iff.1 call).1 argsAt owned returned
+  · right
+    obtain ⟨targets, typed, heads⟩ := unwritten_keeps (held := held) returned none_
     exact ⟨fun _ d _ _ => heads d, .inl ⟨targets, typed⟩⟩
 
 end Body

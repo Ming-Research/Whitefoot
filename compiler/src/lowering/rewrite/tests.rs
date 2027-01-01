@@ -2,6 +2,8 @@
 //! output passes the validator for its phase and differs from its input
 //! only as the step says.
 
+mod added_reads;
+
 use super::expand::Layout;
 use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};
@@ -1091,23 +1093,21 @@ fn counted() -> result: u64 pure {
 }
 "#;
 
-/// [PAR-1] An inner split takes a `Box` owner from the slot the outer loop's
-/// chunk has it in: one of the chunk's own where the outer loop leaves the
-/// owner alone, and the function's where it may replace it. An inner loop that
-/// replaces the owner makes the outer one do so too, so the pairs below are
-/// all there are.
+/// [PAR-1] An inner split takes a `Box` owner by value where no loop around it
+/// may replace it, and otherwise by the address of the slot that holds it: the
+/// pointer is then loaded where the source uses it, which is all the
+/// permission has compared with the replacement. An inner loop that replaces
+/// the owner makes the outer one do so too, so the pairs below are all there
+/// are.
 #[test]
 fn an_inner_split_takes_a_box_owner_from_where_the_outer_one_has_it() {
     let functions = NESTED_OWNERS.split_inclusive("\n}\n").collect::<Vec<_>>();
     let expected: [(&str, [&[&str]; 2]); 5] = [
         ("read", [&["owner"], &["owner"]]),
         ("run_read", [&["elements"], &["elements"]]),
-        ("swapped", [&["owner"], &["slot", "slot"]]),
         // The small frame also keeps the captures the loop does not use: `two`.
-        (
-            "run_swapped",
-            [&["elements", "elements"], &["slot", "slot"]],
-        ),
+        ("swapped", [&["slot", "slot"], &["slot", "slot"]]),
+        ("run_swapped", [&["slot", "slot"], &["slot", "slot"]]),
         ("swapped_inside", [&["slot", "slot"], &["slot", "slot"]]),
     ];
     let captured = |name: &str| {
@@ -2748,7 +2748,7 @@ const MAPS: &[u8] = br#"struct Store {
 
 const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn full(observed: &Option<u8>) -> result: Bool reads(observed) {
+fn full(observed: &Option<u8>) -> result: Bool reads(observed) repeatable {
   match observed^ {
     Some(value: unused) => {
       return True();
@@ -2883,7 +2883,7 @@ const TWO_OBJECT_GUARD: &[u8] =
   return unit;
 }
 
-fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) {
+fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) repeatable {
   let some = count^ > 0_u64;
   return band(some, fired);
 }
@@ -3015,7 +3015,7 @@ struct Connection {
   stop: CancelSource;
 }
 
-fn input_ready(inbox: &InputQueue, cancelled: Bool) -> ready: Bool reads(inbox) {
+fn input_ready(inbox: &InputQueue, cancelled: Bool) -> ready: Bool reads(inbox) repeatable {
   let pending = inbox^.chunks.inner.len > 0_u64;
   let ended = bor(inbox^.ended, cancelled);
   return bor(pending, ended);

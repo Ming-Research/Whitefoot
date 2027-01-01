@@ -79,6 +79,54 @@ def formed (inputs : List Cx) : Bool :=
 #guard formed [entering, entering]
 #guard !formed [entering, unrooted]
 
+/-- Both inputs encountered the same earlier join. Only one required
+another branch to get there. The fork itself has neither record. -/
+private def prior (c : Cond) : Cx :=
+  { joins := [([], "outer", [0, 1]), (c, "inner", [0, 1])]
+    facts := [{ id := "test", cond := c, stated := .rel (.bare (.name "b")), source := .branch }] }
+
+private def nested : Cond := [⟨"outer", 0⟩]
+
+private def keeps (a b : Cond) : Bool :=
+  let xs := [prior a, prior b]
+  let live := joinInputs xs
+  let st := joinBase "J" {} xs live live (prior a)
+  let left := (⟨"J", 0⟩ : Took) :: a
+  let right := (⟨"J", 1⟩ : Took) :: b
+  joinFormed "J" {} xs &&
+    st.joins == [([], "J", [0, 1]), ([], "outer", [0, 1]), (left, "inner", [0, 1]), (right, "inner", [0, 1])] &&
+    st.facts.map (·.cond) == [left, right] && joinFormed "later" {} [st, st]
+
+#guard keeps [] nested
+#guard keeps nested []
+#guard !joinFormed "J" {} [prior [], { prior nested with joins := [(nested, "inner", [1])] }]
+#guard !joinFormed "J" {} [prior [], { prior nested with facts :=
+  [{ id := "test", cond := nested, stated := .rel (.bare (.name "other")), source := .branch }] }]
+
+/-- Project both kinds of record, comparing complete facts in both
+directions. An excluded input contributes only when all are excluded. -/
+private def projects {σ : StateSetting} (xs : List (State σ)) (remaining : List Nat) : Bool := Id.run do
+  let live := liveInputs σ xs
+  let some (_, first) := live.head? | return false
+  let st := joinBase "J" {} xs (joinRemaining σ xs) live first
+  unless st.joins.head? == some ([], "J", remaining) do return false
+  return live.all fun (i, s) =>
+    let allows := fun (c : Cond) => c.all fun k => k.join != "J" || k.input == i
+    let trim := fun (c : Cond) => c.filter (·.join != "J")
+    let facts := (st.facts.filter fun f => allows f.cond).map fun f => { f with cond := trim f.cond }
+    let joins := (st.joins.tail.filter fun e => allows e.1).map fun e => (trim e.1, e.2)
+    facts.all (fun f => s.facts.any (Fact.same f)) && s.facts.all (fun f => facts.any (Fact.same f)) &&
+      joins.all s.joins.contains && s.joins.all joins.contains
+
+private def repeated : Cx :=
+  { prior [] with facts := (prior []).facts ++ (prior nested).facts
+                  joins := (prior []).joins ++ (prior nested).joins.tail }
+
+#guard joinFormed "J" {} [repeated, prior nested, {}]
+#guard projects [repeated, prior nested, {}] [0, 1, 2]
+#guard projects [{}, prior nested, repeated] [0, 1, 2]
+#guard !joinFormed "J" {} [{ repeated with joins := repeated.joins ++ [(nested, "inner", [0])] }]
+
 end JoinInputs
 
 /-! ## The root of a counted loop's binder
@@ -137,6 +185,21 @@ def formed (sts : List CxI) : Bool :=
 #guard ((join cxI "J" fork unrooted).rootVer "y").isSome
 #guard formed rooted
 #guard !formed unrooted
+
+#guard JoinInputs.projects rooted [0, 1]
+#guard JoinInputs.projects rooted.reverse [1, 2]
+#guard JoinInputs.projects (rooted.map absurd) []
+
+/-- A different value on an impossible edge does not change the read. -/
+private def equalLive : Bool :=
+  let other := fork.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "other"]
+  let xs := [first, absurd second, other]
+  let st := join cxI "J" fork xs
+  joinFormed "J" fork xs && (joinRemaining cxI xs).map Prod.fst == [0, 2] &&
+    first.rootVer "x" != other.rootVer "x" &&
+    ((st.rootVer "x").bind st.valueOf).any fun v => st.oneValue st.nodes.length v "two"
+
+#guard equalLive
 
 end LeftOutInputs
 end StateCounter

@@ -258,6 +258,7 @@ structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (r
   last : Machine SourcePt
   earlier : List (Machine SourcePt)
   strand : Strand SourcePt
+  initial : first.act = (b.g.origin, (b.made.counts b.g.origin).acts)
   target : SuppliedAt R src b.g.point b.entry b.passed
   interval : CallInterval R src env start received b.s b.made b.earlier b.strand b.store b.entry b.passed
     last earlier b.k next top first
@@ -318,7 +319,7 @@ def writes (b : BodyReturn R src m prior) (x : String) : Prop :=
 
 /-- Facts from argument checking and the definition, indexed by the
 physical capture. Coverage is per root so private writes need no row
-entry. The final typing implication is the return case of #2302. -/
+entry. The final typing implication is the return case of #2452. -/
 structure Capture (run : Run b env start received) (x : String) (v : Held) (ty : (R.setting src).Ty) where
   body : Body R.BodyTy
   t : R.BodyTy
@@ -352,9 +353,14 @@ structure Capture (run : Run b env start received) (x : String) (v : Held) (ty :
 
 variable {run : Run b env start received} {x : String} {ty : (R.setting src).Ty}
 
+/-- The supplied definition runs in its original activation. -/
+theorem Run.act (run : Run b env start received) : b.k.act = run.first.act := by
+  obtain ⟨_, _, inst⟩ := run.instanceRun
+  exact inst.act
+
 theorem Run.bound (run : Run b env start received) :
     EntryRows.Bound run.next b.store b.k.act b.passed :=
-  run.interval.act.symm ▸ run.interval.bound
+  run.act.symm ▸ run.interval.bound
 
 /-- The same argument supplies both names. No inference from equality
 of the values in two different slots is needed. -/
@@ -419,7 +425,7 @@ theorem read_passed (h : StaticPremises w permits src env start received)
     heads c.edits c.protectedParts ok.support⟩
   intro p hp
   refine ⟨ok.readable p hp, fun y eq => run.interval.fresh ?_⟩
-  rw [← run.interval.act]
+  rw [← run.act]
   exact ok.old p hp _ y eq
 
 end Kernel.DescribeProof.Returns.Supplied

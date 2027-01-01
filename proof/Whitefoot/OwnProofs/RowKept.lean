@@ -518,15 +518,18 @@ theorem trace_after (m : Machine P) (hr : m.record = true) (id : StrandId) (u : 
 omit [DecidableEq Ty] in
 theorem valid_access {r : Root} {tr : History} {i : Nat} {a : Access} {id origin : StrandId}
     (last : lastBind tr r = some (i, w.targets, w.held.support)) (old : refValid tr r = true)
-    (keep : keepsTests id origin a w = true) :
+    (keep : keepsTests id origin a w = true) (raw : a.deferred = []) :
     refValid (tr.push ⟨id, .access a, origin, false⟩) r = true := by
   refine valid_push last old _ (by rw [last_push]) ?_
   intro ev he
+  have same : invEvOf (fun _ => none) (⟨id, .access a, origin, false⟩ : Event) =
+      invEvOf (fun _ => none) (⟨id, .access a, origin, false⟩ : Event) (some (r, w.targets, w.held.support)) := by
+    simp [invEvOf, raw]
   unfold keepsTests at keep
-  rw [he] at keep
+  rw [same, he] at keep
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at keep
   refine ⟨keep.1, keep.2, ?_⟩
-  cases ha : a.kind <;> cases hm : a.updateTarget <;> simp [invEvOf, ha, hm] at he <;> subst ev <;> rfl
+  cases ha : a.kind <;> cases hm : a.updateTarget <;> simp [invEvOf, ha, hm, raw] at he <;> subst ev <;> rfl
 
 omit [DecidableEq Ty] in
 theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId} {a : Access}
@@ -535,7 +538,13 @@ theorem valid_advance {r : Root} {tr : History} {i : Nat} {id origin : StrandId}
     (keep : keepsTests id origin a w = true) (adv : RowAdvance reach row s a added next t)
     (free : ¬ BindsRoot r added) :
     refValid (appendEvents tr id origin (added.map RowEvent.toEvKind)) r = true := by
-  have valid := valid_access last old keep
+  have raw : a.deferred = [] := by
+    cases adv with
+    | read ha => rw [ha]
+    | consume ha => rw [ha]
+    | write ha => rw [ha]
+    | claim ha => rw [ha]
+  have valid := valid_access last old keep raw
   have form : (∃ v, added = [.access a v]) ∨
       ∃ r' ts base, added = [.access a none, .refBind r' ts base] := by
     cases adv with

@@ -75,7 +75,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
     obtain ⟨fuel', fin, walk, rest⟩ := callRow_evaluates (R := R) (src := src) (r := strand.reach) (rd := rd)
       (act := f.readAct) (fuel' := pi.fuel) (g := g) (as := dc.args) (dests := [listSlot f.readAct i])
       (resume := some next)
-    have ends := (arguments_read H ready found call.found reading state stands listed
+    have ends := (arguments_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found call.found reading state stands listed
       (fun n hn => typed n (sub n hn)) (fun n hn => call_origins origin kids n (sub n hn)) args (full.trans walk) rest
       (entered_present H ready found ran fuel' fin (full.trans walk) rest)).ok ran
     exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans callee) ran ends
@@ -86,7 +86,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       rw [stage]
       exact ⟨rfl, item⟩) inst'
     refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside origin
-      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
+      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran evaluates
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩
     · rw [row, shape]
@@ -109,8 +109,12 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
     have ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
         (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
         (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-        (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
-      refine ⟨?_, ?_, ?_, ?_⟩
+        (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+        (∀ entry args rel, c ≠ .tail entry args rel) := by
+      have noTail : ∀ entry args rel, c ≠ .tail entry args rel := by
+        rintro entry args rel rfl
+        exact fired
+      refine ⟨?_, ?_, ?_, ?_, noTail⟩
       · rintro entry args dest resume rfl
         obtain ⟨e', is, enters, _⟩ := fired
         obtain rfl := same is
@@ -118,14 +122,14 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       · rintro entry args dest next walk rfl
         exact fired
       · rintro fn args waits dest writes next rfl
-        obtain ⟨e', is, host⟩ := fired
+        obtain ⟨e', is, host, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
       · rintro fn args status dest rfl
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
-    exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside origin
+    exact operation_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found mem call.found reading state stands listed stmtRead first call.inside origin
       (by rw [call.name]; exact declared) runs kids (by rw [callee]; exact resolved) args full ends ran
 
 end Kernel.DescribeProof.CallTaken

@@ -1,0 +1,10 @@
+fn asked(clock: &std::time::Clock) -> result: Bool reads(clock) repeatable {
+  let own = std::time::clock_share(clock: clock);
+  let reading = std::time::now(clock: &own);
+  let zero = std::time::instant_reached(deadline: reading, instant: reading);
+  return zero;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

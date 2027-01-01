@@ -439,6 +439,81 @@ def Control.concurrent : Control P → Bool
   | .atomicEnd _ => true
   | _ => false
 
+/-- The controls the row of a library definition's body may end with: going
+on, leaving scopes, a creation, a close, an input and a return. A library body
+calls and starts nothing, asks the host for nothing and has no atomic
+statement. -/
+def Control.suppliedRow : Control P → Bool
+  | .goto _ => true
+  | .scopeExit .. => true
+  | .create .. => true
+  | .close .. => true
+  | .input .. => true
+  | .ret _ => true
+  | _ => false
+
+theorem Control.suppliedRow_admitted {ctl : Control P} (h : ctl.suppliedRow = true) :
+    (ctl.realizable || ctl.concurrent) = true := by
+  cases ctl <;> first | rfl | (simp [Control.suppliedRow] at h)
+
+/-- Whether a place is a whole binding of the activation. -/
+def Place.ownBinding (act : ActId) (q : Place) : Bool :=
+  match q.root, q.path with
+  | .binding a _, [] => a == act
+  | _, _ => false
+
+theorem Place.ownBinding_eq {act : ActId} {q : Place} (h : q.ownBinding act = true) :
+    ∃ x, q = Place.binding act x := by
+  obtain ⟨root, path⟩ := q
+  cases root with
+  | binding a x =>
+    cases path with
+    | nil =>
+      have same : a = act := beq_iff_eq.mp h
+      exact ⟨x, by rw [same]; rfl⟩
+    | cons => exact (Bool.false_ne_true h).elim
+  | _ => exact (Bool.false_ne_true h).elim
+
+/-- Whether a root is a binding of the activation. -/
+def Root.bindingOf (act : ActId) : Root → Bool
+  | .binding a _ => a == act
+  | _ => false
+
+theorem Root.bindingOf_eq {act : ActId} {r : Root} (h : r.bindingOf act = true) : ∃ x, r = .binding act x := by
+  cases r with
+  | binding a x =>
+    have same : a = act := beq_iff_eq.mp h
+    exact ⟨x, by rw [same]⟩
+  | _ => exact (Bool.false_ne_true h).elim
+
+/-- Where a row of a library body may write or consume: at a binding of its
+own activation, and under one of the `places` its declaration lets it write.
+It replaces no reference another activation holds in a binding. -/
+def suppliedWriteOk (act : ActId) (before : Store) (places : List Place) (a : Access) : Bool :=
+  a.kind == .read || a.place.root.bindingOf act ||
+    (places.any fun q => q.covers a.place) &&
+      (!a.place.path.isEmpty || ((before.root? a.place.root).bind Held.targets).isNone)
+
+/-- A library row records accesses only, and a claim in it reads no
+reference. -/
+def RowEvent.suppliedOk : RowEvent → Bool
+  | .access a v => !a.claim || (v.bind Held.targets).isNone
+  | .refBind .. => false
+
+/-- The handle a close consumes and the place its state goes to. -/
+def Control.closedPlaces : Control P → List Place
+  | .close handle dest _ => [handle, dest]
+  | _ => []
+
+/-- What a completed row of a library body keeps to: its events install no
+reference, it ends with a control such a body has, and every place that
+control writes, closes or releases is a binding of the body's own
+activation. -/
+def suppliedRowOk (act : ActId) (evs : List RowEvent) (ctl : Control P) : Bool :=
+  ctl.suppliedRow && evs.all RowEvent.suppliedOk && ctl.pendingDest.all (Place.ownBinding act) &&
+    ctl.closedPlaces.all (Place.ownBinding act) &&
+    (ctl.exitReleases.getD []).all fun r => r.1.ownBinding act
+
 end
 
 section
@@ -830,6 +905,26 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
       rw [hce] at this
       cases this
 
+/-- Both projections use the grounds of this frame's source node.
+A member handover has no source answers to transport. -/
+theorem RowsRealizeAt.turn {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {rest : List (Frame P)}
+    (rows : RowsRealizeAt c env tc pr prog nodeOf val m)
+    (run : OrderedFrame c env m s st f) (frames : st.frames = f :: rest) :
+    (∃ fn j, nodeOf f.point = some (fn, j) ∧
+      frameRealizes tc (val m f) prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
+        (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
+        apartGround tc (pr fn j) b (val m f) m.store f.readAct p q = true) ∨
+    ∃ below tail, rest = below :: tail ∧
+      MemberControl.ends nodeOf f below (Code.rowAt c f.point f.act) = true := by
+  rcases (rows.1 run.2 s st f rest run.1 frames).2 with ⟨fn, j, point, ok, joins⟩ | ends
+  · exact .inl ⟨fn, j, point, ok, joins, rows.2 s st f fn j run point⟩
+  · exact .inr ends
+
 /-- The step clause of `RealizesProgram` at a running frame that is at a node, with
 the row as the activation the frame is read in sees it. -/
 theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
@@ -844,7 +939,7 @@ theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C}
         (readFrames nodeOf st.frames) seen = true := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
   obtain ⟨rest, frames⟩ := hrun.1.2.2.2.2.2
-  rcases ((rows m trivial).1 hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
+  rcases RowsRealizeAt.turn (rows m trivial) hrun frames with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
     unfold frameRealizes frameRealizesAt at ok
     obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp ok
@@ -865,7 +960,7 @@ omit [DecidableEq Ty] in
 theorem seenResult_ok {P : Type} [PointReading P] {b : Body Ty} {fn started : Nat} {nodeOf : NodeMap P Ty} {f : Frame P}
     {rest : List (Frame P)} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {seen : RowResult P} (saw : seenResult b fn nodeOf f rest started node (.ok store evs ctl) = some seen) :
-    ∃ ctl', MemberControl.read b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
+    ∃ ctl', MemberControl.read store b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
   obtain ⟨ctl', read, eq⟩ := Option.map_eq_some_iff.mp saw
   exact ⟨ctl', read, eq.symm⟩
 
@@ -881,6 +976,208 @@ theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact ⟨fn, j, hn, hz⟩
+
+/-- A running frame at a point of a library definition's body. The point has
+no source node and is marked with the definition it belongs to, a function of
+the program. A completed row keeps to `suppliedRowOk` and goes on among the
+points of that function, and a return carries one value for each of its
+results, of the declared type. Outside its own bindings it writes only under
+the places the entries of its declaration's row select from what it was passed
+(`suppliedWriteOk`). -/
+structure SeqRun.SuppliedRow {C P : Type} [Code C P] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) : Prop where
+  absent : R.nodeOf f.point = none
+  marked : ∃ a, R.nodeOf.supplied f.point = some a ∧ (R.prog[a.fn]?).isSome = true
+  row : ∀ store evs ctl, R.result m st f = .ok store evs ctl → suppliedRowOk f.act evs ctl = true
+  input : ∀ store evs dest next, R.result m st f = .ok store evs (.input dest next) →
+    (R.env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
+  stays : ∀ store evs ctl, R.result m st f = .ok store evs ctl → ∀ n ∈ ctl.continuations,
+    R.nodeOf n = none ∧ R.nodeOf.functionAt n = R.nodeOf.functionAt f.point
+  returns : ∀ store evs values, R.result m st f = .ok store evs (.ret values) →
+    ∀ fn b, R.nodeOf.functionAt f.point = some fn → R.prog[fn]? = some b →
+      values.length = b.results.length ∧ ∀ x ∈ values.zip b.results, fitsTy R.tc x.2 x.1 = true
+  writes : ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+    ∀ fn b, R.nodeOf.functionAt f.point = some fn → R.prog[fn]? = some b →
+      (RowEvent.accesses evs).all (suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act)) = true
+
+namespace SeqRun.SuppliedRow
+variable {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+  {store : Store} {evs : List RowEvent} {ctl : Control P}
+
+omit [DecidableEq Ty] in
+theorem parts (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) :
+    (((ctl.suppliedRow = true ∧ evs.all RowEvent.suppliedOk = true) ∧
+      ctl.pendingDest.all (Place.ownBinding f.act) = true) ∧
+      ctl.closedPlaces.all (Place.ownBinding f.act) = true) ∧
+      ((ctl.exitReleases.getD []).all fun r => r.1.ownBinding f.act) = true := by
+  have ok := h.row _ _ _ res
+  simpa only [suppliedRowOk, Bool.and_eq_true] using ok
+
+omit [DecidableEq Ty] in
+theorem control (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) :
+    ctl.suppliedRow = true := (h.parts res).1.1.1.1
+
+omit [DecidableEq Ty] in
+theorem claims (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) :
+    ∀ a w, RowEvent.access a (some w) ∈ evs → a.claim = true → w.targets = none := by
+  intro a w mem claim
+  have ok : (!a.claim || ((some w).bind Held.targets).isNone) = true :=
+    List.all_eq_true.mp (h.parts res).1.1.1.2 _ mem
+  simpa [claim] using ok
+
+omit [DecidableEq Ty] in
+theorem noBinds (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl)
+    {r : Root} {ts : List Place} {base : RefSupport} : RowEvent.refBind r ts base ∉ evs := fun mem =>
+  Bool.false_ne_true (List.all_eq_true.mp (h.parts res).1.1.1.2 _ mem)
+
+omit [DecidableEq Ty] in
+theorem dests (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) :
+    ∀ q ∈ ctl.pendingDest, ∃ x, q = Place.binding f.act x := fun q mem =>
+  Place.ownBinding_eq (List.all_eq_true.mp (h.parts res).1.1.2 q mem)
+
+omit [DecidableEq Ty] in
+theorem closed {handle dest : Place} {next : P} (h : R.SuppliedRow m st f)
+    (res : R.result m st f = .ok store evs (.close handle dest next)) :
+    (∃ x, handle = Place.binding f.act x) ∧ ∃ x, dest = Place.binding f.act x := by
+  have own := List.all_eq_true.mp (h.parts res).1.2
+  exact ⟨Place.ownBinding_eq (own handle List.mem_cons_self),
+    Place.ownBinding_eq (own dest (List.mem_cons_of_mem _ List.mem_cons_self))⟩
+
+omit [DecidableEq Ty] in
+theorem exits (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl)
+    {rs : List (Place × (Owned → List ObjId))} (releases : ctl.exitReleases = some rs) :
+    ∀ r ∈ rs, ∃ x, r.1 = Place.binding f.act x := by
+  intro r mem
+  have all := (h.parts res).2
+  rw [releases] at all
+  exact Place.ownBinding_eq (List.all_eq_true.mp all r mem)
+
+omit [DecidableEq Ty] in
+/-- The definition a library row belongs to is a function of the program. -/
+theorem function (h : R.SuppliedRow m st f) :
+    ∃ fn b, R.nodeOf.functionAt f.point = some fn ∧ R.prog[fn]? = some b := by
+  obtain ⟨a, mark, there⟩ := h.marked
+  obtain ⟨b, body⟩ := Option.isSome_iff_exists.mp there
+  exact ⟨a.fn, b, by simp only [NodeMap.functionAt, h.absent, mark, Option.map_some], body⟩
+
+omit [DecidableEq Ty] in
+/-- It writes a binding of its own activation, or under a place its
+declaration lets it write. -/
+theorem under (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) {a : Access}
+    (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) : (∃ x, a.place.root = .binding f.act x) ∨
+      ∃ fn b, R.nodeOf.functionAt f.point = some fn ∧ R.prog[fn]? = some b ∧
+        ∃ q ∈ writeEntryPlaces m.store b f.act, q.covers a.place = true := by
+  obtain ⟨fn, b, at_, body⟩ := h.function
+  have ok : suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act) a = true :=
+    List.all_eq_true.mp (h.writes _ _ _ res fn b at_ body) a mem
+  simp only [suppliedWriteOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+  rcases ok with (read | own) | ⟨under, _⟩
+  · exact (written read).elim
+  · exact .inl (Root.bindingOf_eq own)
+  · exact .inr ⟨fn, b, at_, body, List.any_eq_true.mp under⟩
+
+omit [DecidableEq Ty] in
+/-- It replaces no reference that a root outside its activation holds. -/
+theorem spares (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) {a : Access}
+    (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) {r : Root}
+    (other : ∀ x, r ≠ .binding f.act x) {q : Place} {ks : List Place} (held : m.store.root? r = some (.ref q ks))
+    (whole : a.place.path = []) : a.place.root ≠ r := by
+  intro root
+  obtain ⟨fn, b, at_, body⟩ := h.function
+  have ok : suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act) a = true :=
+    List.all_eq_true.mp (h.writes _ _ _ res fn b at_ body) a mem
+  simp only [suppliedWriteOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+  rcases ok with (read | own) | ⟨_, free⟩
+  · exact written read
+  · obtain ⟨x, eq⟩ := Root.bindingOf_eq own
+    exact other x (root.symm.trans eq)
+  · simp [whole, root, held, Held.targets] at free
+
+end SeqRun.SuppliedRow
+
+/-- A running row is a source node's, matched against that node's events, or a
+library body's. -/
+theorem running_cases {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (here : R.At m → on m := by realized_here) :
+    (∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+      stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
+        (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true) ∨
+    R.SuppliedRow m st f :=
+  .inl (realizes_at hreal hrun here)
+
+/-- A completed row ends with a control the machine's proofs cover, in a
+source body and in a library body alike. -/
+theorem admitted_control {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
+    (here : R.At m → on m := by realized_here) : (ctl.realizable || ctl.concurrent) = true := by
+  rcases running_cases hreal hrun here with ⟨_, _, _, hz⟩ | row
+  · rw [res] at hz
+    exact stepRealizes_controls hz
+  · exact Control.suppliedRow_admitted (row.control res)
+
+/-- A control that no library body has comes from a source node: a call, a
+start, a self-tail transfer, a host call or a part of an atomic statement. -/
+theorem source_of_control {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (outside : ctl.suppliedRow = false)
+    (here : R.At m → on m := by realized_here) :
+    ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+      stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
+        (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  rcases running_cases hreal hrun here with source | row
+  · exact source
+  · exact (Bool.false_ne_true (outside.symm.trans (row.control res))).elim
+
+/-- Read the step at a known source node. Callers with this lookup
+need no assertion that every running point has a node. -/
+theorem source_row_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (here : R.At m → on m := by realized_here) :
+    stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act
+      (rowStoreBefore R.code m st f) st.frames
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+    joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+    ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
+      apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
+  obtain ⟨g, i, at_, step, joins, _, grounds⟩ := rows m (here hrun.1.1) s st f hrun
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
+  exact ⟨step, joins, grounds⟩
+
+theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (here : R.At m → on m := by realized_here) :
+    stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act
+      (rowStoreBefore R.code m st f) st.frames
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true :=
+  (source_row_at hreal hrun point here).1
+
+/-- A comparison at a source access uses the very body named by
+the running point, at the store and activation of that frame. -/
+theorem source_ground_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
+    (real : R.RealizesOn on over) (run : R.Running m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (here : R.At m → on m := by realized_here) :
+    ∀ p q, R.pr fn j (.apart p q) = true →
+      apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
+  intro p q yes
+  obtain ⟨_, lookup, ground⟩ := (source_row_at real run point here).2.2 p q yes
+  rw [body] at lookup
+  cases lookup
+  exact ground
 
 /-- A strand that owes nothing and runs has its top frame at a node of the
 program, whether a row runs there or not. -/

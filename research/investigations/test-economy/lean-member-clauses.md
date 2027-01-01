@@ -196,3 +196,10 @@ module (3.6 s). The slow module's compiled file retained its timestamp.
 This isolates ordinary edits while changes to shared definitions still
 require both evaluations. These commands target the fixtures directly
 and exclude the fixture root and the rest of the proof check.
+
+## The slow case since
+
+A new evaluator of the derivation (#2137) answers the question of the
+mismatched divisors in 205 ms, with the same verdict
+([readings](../spec-redesign/LEAN-L9/2137.md#every-question-before-and-after)).
+The build times above are those of the evaluator before it.

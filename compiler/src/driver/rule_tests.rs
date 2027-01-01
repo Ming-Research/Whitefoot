@@ -1381,3 +1381,213 @@ fn main() -> status: std::process::ExitStatus pure waits {
     );
     assert!(text.contains("let pending = spawn worker();"), "{text}");
 }
+
+#[test]
+fn cancellation_target_failures_cite_the_offending_place() {
+    macro_rules! case {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../tests/conformance/cases/share2-neg-",
+                $name,
+                ".wf"
+            ))
+        };
+    }
+    for (source, site, place, kind) in [
+        (
+            case!("second-target"),
+            "b = &second",
+            "second",
+            "AtomicTargetNotShared",
+        ),
+        (
+            case!("second-object-of-a-type-parameter"),
+            "seen = &other^",
+            "other^",
+            "AtomicTargetNotShared",
+        ),
+        (
+            case!("a-programs-own-cancel-state-is-ordinary"),
+            "state = &stop",
+            "stop",
+            "AtomicTargetNotShared",
+        ),
+        (
+            case!("cancellation-binding-unused"),
+            "state = &stop",
+            "stop",
+            "AtomicBindingUnused",
+        ),
+        (
+            case!("cancellation-flag-written"),
+            "set state^.fired",
+            "state^.fired",
+            "ReadonlyWriteTarget",
+        ),
+    ] {
+        let (failure, cited) = rejected(source);
+        assert_eq!(failure.rule_id(), Some("SHARE-2"), "{failure}");
+        assert_eq!(failure.kind_name(), Some(kind), "{failure}");
+        let reason = match kind {
+            "AtomicTargetNotShared" => "a second target whose state may change more than once",
+            "AtomicBindingUnused" => "binding: state",
+            "ReadonlyWriteTarget" => "SharedRead state",
+            _ => unreachable!(),
+        };
+        assert!(failure.to_string().contains(reason), "{failure}");
+        let start = source.find(site).unwrap() + site.len() - place.len();
+        assert_eq!(span(&failure), start..start + place.len(), "{failure}");
+        assert_eq!(cited, place);
+    }
+}
+
+/// [OWN-7, SHARE-2] each state an atomic statement opens is a root of its own,
+/// so a write to a state of a type parameter reaches no place of the
+/// cancellation state beside it: a generic update beside a fired one, with `before` and `after`
+/// around the write of the whole ordinary state.
+fn update_beside_a_cancellation(before: &str, after: &str) -> String {
+    format!(
+        "fn require_same(left: Bool, right: Bool) -> result: unit pure contract {{
+  requires left == right;
+}} {{
+  return unit;
+}}
+
+fn put<T: drop>(object: &Shared<T>, stop: &SharedRead<std::time::CancelState>, value: T) -> result: unit reads(object), reads(stop) waits {{
+  let fresh = move value;
+  let yes = True();
+  atomic inside = &object^, state = &stop^ when state^.fired {{
+{before}    swap(first: inside, second: &fresh);
+    require_same(left: {after}, right: yes);
+  }}
+  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure waits {{
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  std::time::cancel_fire(source: &source);
+  let number = shared_new::<u8>(value: 0_u8);
+  put::<u8>(object: &number, stop: &stop, value: 2_u8);
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+#[test]
+fn a_write_to_a_generic_state_keeps_the_guards_fact_of_a_cancellation() {
+    assert_accepted(&update_beside_a_cancellation("", "state^.fired"));
+}
+
+#[test]
+fn a_write_to_a_generic_state_keeps_a_reference_into_a_cancellation() {
+    assert_accepted(&update_beside_a_cancellation(
+        "    let flag = &state^.fired;\n",
+        "flag^",
+    ));
+}
+
+/// The write still ends what is known of its own root: the same statement
+/// with one struct state, whose replacement takes its flag's fact away.
+#[test]
+fn a_write_to_a_state_ends_the_guards_fact_of_that_state() {
+    let source = "struct Row {
+  ready: Bool;
+}
+
+fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn put(object: &Shared<Row>, value: Row) -> result: unit reads(object) waits {
+  let yes = True();
+  atomic inside = &object^ when inside^.ready {
+    set inside^ = value;
+    require_same(left: inside^.ready, right: yes);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let (failure, cited) = rejected(source);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(cited, "require_same(left: inside^.ready, right: yes)");
+}
+
+/// [OWN-7, EFF-5] the same two roots are apart at one call, which writes the
+/// whole generic state and reads the cancellation beside it.
+#[test]
+fn a_call_writes_a_generic_state_and_reads_the_cancellation_beside_it() {
+    assert_accepted(
+        "fn note<T: drop>(target: &T, stopped: &Bool, value: T) -> result: unit reads(stopped), writes(target) {
+  if stopped^ {
+    set target^ = move value;
+  } else {
+    release::<T>(value: move value);
+  }
+  return unit;
+}
+
+fn put<T: drop>(object: &Shared<T>, stop: &SharedRead<std::time::CancelState>, value: T) -> result: unit reads(object), reads(stop) waits {
+  atomic inside = &object^, state = &stop^ {
+    note::<T>(target: inside, stopped: &state^.fired, value: move value);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+",
+    );
+}
+
+/// [OWN-7, SHARE-2] two states of one type are apart too: a write through a
+/// writable cancellation formal keeps the guard's fact of the view beside it.
+/// Only `std::time` may write such a state, so the definition is one of that
+/// module's.
+#[test]
+fn a_write_to_a_cancellation_formal_keeps_the_guards_fact_of_another() {
+    let inputs = crate::library::beside_cancellation(
+        "fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn update(a: Shared<CancelState>, b: SharedRead<CancelState>) -> result: unit pure waits {
+  let yes = True();
+  atomic x = &a, y = &b when y^.fired {
+    set x^.fired = False();
+    require_same(left: y^.fired, right: yes);
+  }
+  return unit;
+}
+",
+    );
+    check(&inputs, CompilerLimits::default()).expect("the fact of the other state is kept");
+}
+
+/// [OP-5, OWN-7] the guard's fact about the cancellation outlives the write of
+/// the generic state beside it, so a test of the flag after the write is
+/// decided and is rejected.
+#[test]
+fn a_test_of_the_cancellation_after_a_write_to_a_generic_state_is_decided() {
+    let kept = "    require_same(left: state^.fired, right: yes);\n";
+    let source = update_beside_a_cancellation("", "state^.fired").replace(
+        kept,
+        "    if state^.fired {\n      require_same(left: state^.fired, right: yes);\n    }\n",
+    );
+    let (failure, cited) = rejected(&source);
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{failure}");
+    assert_eq!(cited, "state^.fired", "{failure}");
+    let test = source.find("if state^.fired").unwrap() + "if ".len();
+    assert_eq!(span(&failure).start, test, "{failure}");
+}
