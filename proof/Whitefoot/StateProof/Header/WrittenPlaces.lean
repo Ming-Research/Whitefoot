@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.Lands
 
 /-!
 # Places kept by one write [REF-1, STATE-3]
@@ -42,22 +43,6 @@ namespace SavedInput
 variable {σ : StateSetting} {projection : Option String} {base : Option Place} {parent : Option Held}
   {p z : Place}
 
-theorem lands_unique (h : LandsFrom projection base parent p q) (h' : LandsFrom projection base parent z q) :
-    p = z := by
-  cases projection with
-  | none =>
-    obtain ⟨b, hb, rfl⟩ := h
-    obtain ⟨c, hc, rfl⟩ := h'
-    obtain rfl := Option.some.inj (hb.symm.trans hc)
-    rfl
-  | some _ =>
-    obtain ⟨b, es, ks, i, e, tail_, hp, he, rfl, rfl⟩ := h
-    obtain ⟨b', es', ks', i', e', tail', hp', he', eq, rfl⟩ := h'
-    obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (hp.symm.trans hp'))
-    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-    obtain rfl := Option.some.inj (he.symm.trans he')
-    rfl
-
 /-- A path below another leads to a place below the other's. -/
 theorem lands_below {s : Path} (h : LandsFrom projection base parent p q)
     (h' : LandsFrom projection base parent z (q ++ s)) : p.covers z = true ∧ (p = z → s = []) := by
@@ -67,18 +52,6 @@ theorem lands_below {s : Path} (h : LandsFrom projection base parent p q)
   have len := congrArg (fun a : Place => a.path.length) eq
   simp only [List.length_append] at len
   exact List.eq_nil_of_length_eq_zero (by omega)
-
-theorem landsFrom_of {S : State σ} {memo : List (String × Option Held)} {p0 : Place} {root : String}
-    (h : Writes.Lands S memo p0 root p q) :
-    LandsFrom (S.projectionOf root) (some p0) ((S.projectionOf root).bind (contentIn memo)) p q := by
-  unfold Writes.Lands at h
-  cases proj : S.projectionOf root with
-  | none =>
-    rw [proj] at h
-    exact ⟨p0, rfl, h⟩
-  | some c =>
-    rw [proj] at h
-    exact h
 
 variable {locs : List HeaderLoc} {root : String} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
 

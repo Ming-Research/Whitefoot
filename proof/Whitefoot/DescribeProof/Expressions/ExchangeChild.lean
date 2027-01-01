@@ -1,10 +1,12 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeClear
-public import Whitefoot.DescribeProof.Expressions.ExchangeDestination
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
 public import Whitefoot.DescribeProof.HeldReferences.Resolved
-public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.HeldReferences.Kept
+public import Whitefoot.DescribeProof.HeldReferences.Spots
+public import Whitefoot.DescribeProof.SavedPlaces.CaptureType
+public import Whitefoot.StateProof.Lands
 
 /-!
 # The second operand's path after the first write [REF-2, OP-11]
