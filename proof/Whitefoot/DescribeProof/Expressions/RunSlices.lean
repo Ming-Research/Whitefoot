@@ -323,6 +323,71 @@ theorem projected_slice_taken (given : OperandPremises env start received m prio
   | none => simp [tagsAlike, formal]
   | some d => exact tags v holds covers _ one d formal
 
+/-- At a nonempty projection the source contains at least one place.
+For a temporary, recover its paths from its producer on this same edge.
+For a binding the holder itself supplies a root spot. -/
+theorem projected_slice_paths (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    {tree : Tree} {at_ : PlaceAt} {parent : String} {tr : (R.setting src).Ty}
+    (cut : ThroughCut R src m prior s f fn rd q written tree at_ parent []
+      (.refPart ref parent at_.path tr :: .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later)
+      st a out)
+    (steps : at_.path ≠ []) (refers : (R.setting src).referent tr = some base)
+    {mid : SValuation → Prop} (taken : ActsTaken (R.setting src) st [.refPart ref parent at_.path tr] a a out mid)
+    {w : SValuation} (holds : mid w) :
+    let T := st.perform (.refPart ref parent at_.path tr)
+    CoversUnder (R.setting src) T a w →
+    contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
+    SpotPaths (R.setting src) T w a ref (.ref p ks) base := by
+  intro T covers value t one
+  obtain ⟨_, _, prem⟩ := given.premises
+  have edge := cut.stands.edge
+  rw [List.nil_append] at edge
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  obtain ⟨part, rest⟩ := RootTypes.formed_cons formed
+  have slice := (RootTypes.formed_cons rest).1
+  have after := (RootTypes.perform_wf prem.laws (wellFormed_iff.mp wf) part).wellFormed
+  obtain ⟨node, singles⟩ := KnownReferents.FixedSource.part part
+  have typed : (T.tyOf (T.canon ref)).bind (R.setting src).referent = some base := by
+    unfold State.tyOf
+    rw [node.canon, node.node]
+    exact refers
+  have member := (List.mem_filter.mp (show t ∈ (T.targetsOf T.nodes.length ref).filter
+    (RefTarget.selected w (evalAll (R.setting src) w T)) by rw [one]; exact List.mem_cons_self)).1
+  have single := member
+  rw [produced_targets (T := T) after node.node] at single
+  have notCount := RunOrigins.slice_not_count prem.laws slice member (singles t single) typed
+  have selects : BindingSelects st a out parent := by
+    intro v admitted before g rt b content type refer known valid holders
+    exact (P.live.held _ _ _ _ edge v admitted before parent g rt b content type refer known valid holders).1
+  suffices origin : RunOrigins T w a t.root (.ref p ks) base by
+    obtain ⟨_, _, _, _, paths⟩ := origin
+    exact paths
+  refine RunOrigins.projected_part prem.laws wf part steps notCount (given.projects_at edge parent)
+    selects (from_one taken w holds) covers value refers one ?_
+  intro v admitted before valid places source ver current g rt b content type refer picked occupied
+  by_cases empty : st.holdersOf parent = []
+  · have still : ∃ e ∈ heldPlaces g, (a.store.root? e.root).isSome = true := by
+      obtain ⟨e, mem⟩ := occupied
+      obtain ⟨x, found, fit⟩ := P.live.typed cut v admitted before g rt b content type refer
+      refine ⟨e, mem, ?_⟩
+      cases g with
+      | owned => cases mem
+      | ref y keys =>
+        have equal : e = y := List.mem_singleton.mp mem
+        subst e
+        exact owned_root (show ownedAt a.store y = some x from found)
+      | range rb es keys =>
+        obtain ⟨_, _, _, _, all⟩ := fit
+        obtain ⟨_, got, _⟩ := all e mem
+        exact owned_root got
+    have known := through_known given targets P cut admitted before content type refer still
+      (fun nil => (steps nil).elim)
+    obtain ⟨rootTy, rootType⟩ := tyOf_of_has (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ current)))
+    exact ⟨⟨ver, rootTy, current, rootType, known.paths empty source picked⟩, .inr known.selected⟩
+  obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
+  exact ⟨RunOrigins.held prem.laws wf ready.plain valid empty places content type refer picked current, .inl empty⟩
+
 /-- Read the storage type from the reference at the endpoint cut. One
 covered valuation suffices to recover the element check, which applies
 to all the other valuations of the same symbolic state. -/

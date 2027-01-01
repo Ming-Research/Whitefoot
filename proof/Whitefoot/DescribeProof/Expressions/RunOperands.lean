@@ -443,7 +443,9 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       ∀ g rt base, contentIn (evalAll σ u st) (st.canon ref) = some g →
       st.tyOf (st.canon ref) = some rt → σ.referent rt = some base →
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected u (evalAll σ u st)) = [parent] →
-      RunOrigins st u a parent.root g base ∧ st.holdersOf ref ≠ []) :
+      (∃ e, e ∈ heldPlaces g) →
+      RunOrigins st u a parent.root g base ∧
+        (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base)) :
     RunOrigins (st.perform (.refPart name ref path tr)) w c t.root h ty := by
   let T := st.perform (.refPart name ref path tr)
   obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
@@ -481,11 +483,19 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
   have k : Known st ref := RootTypes.known_of_ty (st := st) (x := ref) typed
   have inputValue := (prior.content (has_of_isVal read)).symm.trans value
   have inputOne := (filter_later prior k (has_of_isVal read)).symm.trans selected
-  obtain ⟨paths, holders⟩ :=
-    earlier u admitted before valid known parent ver current g rt base inputValue typed refer inputOne
+  have occupied : ∃ e, e ∈ heldPlaces g := by
+    rcases SavedPaths.selected_covers sel with ⟨e, _, rfl, _⟩ | ⟨_, _, _, e, rfl, inside, _⟩
+    · exact ⟨e, List.mem_singleton_self _⟩
+    · exact ⟨e, inside⟩
+  obtain ⟨paths, selection⟩ :=
+    earlier u admitted before valid known parent ver current g rt base inputValue typed refer inputOne occupied
   have origin := paths.later prior
-  obtain ⟨actual, picked, resolved⟩ := selects u admitted before g rt base inputValue typed refer known
-    (PassedLive.holder_valid_of valid canon holders) holders
+  have selectedInput : SelectedSource σ st u a.store ref g base := by
+    rcases selection with holders | picked
+    · exact selects u admitted before g rt base inputValue typed refer known
+        (PassedLive.holder_valid_of valid canon holders) holders
+    · exact picked
+  obtain ⟨actual, picked, resolved⟩ := selectedInput
   have sameParent : actual = parent := (List.cons.inj (picked.symm.trans inputOne)).1
   subst actual
   have fit := PartSourceTyped.of_target (path := path.canonical st.canon) laws src resolved

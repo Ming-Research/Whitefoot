@@ -364,12 +364,13 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           ((KnownReferents.FixedSource.part partOk).2 target single) typed
         refine RunOrigins.projected_part prem.laws well partOk nonempty notCount (given.projects_at earlier source)
           selects produced before value refersPart selected ?_
-        intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
+        intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked _
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
         have preEvals : Formed.ArgumentActs pre := fun x mem => evals x (List.mem_append_left _ mem)
-        exact given.divided_paths (act := .refPart parent source path partTy)
+        obtain ⟨paths, holders⟩ := given.divided_paths (act := .refPart parent source path partTy)
           full first preEvals available List.mem_cons_self prem.laws well ready.plain
           valid places current input cover sourceValue sourceTy refer picked
+        exact ⟨paths, .inl holders⟩
 
 /-- Carry a selection across operand evaluation. A nonempty suffix rules out a count,
 as does a storage type when the endpoints follow the reference directly. -/
