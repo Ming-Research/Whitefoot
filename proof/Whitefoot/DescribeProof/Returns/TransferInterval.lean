@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Source
 public import Whitefoot.DescribeProof.Returns.TransferSlots
 public import Whitefoot.DescribeProof.Returns.TransferWindows
+public import Whitefoot.OwnProofs.RowEntriesTyped
 public import Whitefoot.OwnProofs.WordPlaces
 
 /-!
@@ -517,7 +518,8 @@ def FailedBase {T : Type} (tc : TypeCells T) (v : Valuation) (st : Store) (q d :
   (∃ t n h c, step.baseTy? = some t ∧ descriptor st q = some (n, h, c) ∧
     filledEnd tc t n c ≤ c ∧ (tc.segmented t = false →
       (∀ i, step ≠ .part t i) ∧ (∀ i, step ≠ .page t i) ∧
-      (∀ i, step = .index t i → n ≤ v i) ∧
+      (∀ i, step = .index t i → n ≤ v i ∧
+        (q.below (Layout.slotPath ((tc.subscript t).slot h c (v i)))).covers d = true) ∧
       ∀ lo hi, step = .range t lo hi →
         ∃ j, v lo ≤ j ∧ j < v hi ∧ n ≤ j ∧
           (q.below (Layout.slotPath ((tc.subscript t).slot h c j))).covers d = true))
@@ -555,7 +557,10 @@ private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : V
       simp [tagHeld, Sel.stepBound, Sel.pageBound, Sel.stepShaped, good, size, len, counted] at bad
     · rintro i rfl
       simp [tagHeld, Sel.stepBound, Sel.stepShaped, good, Sel.len?, len] at bad
-      exact bad
+      simp [selStep, desc, slotPlaces] at atStep
+      subst u
+      simp [Over, Sel.reach] at above
+      exact ⟨bad, above⟩
     · rintro lo hi rfl
       simp only [selStep, desc, Option.map_some, Option.some.injEq] at atStep
       subst u
@@ -716,6 +721,74 @@ def FailedSelection {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         FailedCut tc v m.store x ss d ∧
         NoStandingCover tc v m.store x ss d
 
+/-- A write under a vacant entry slot must fill the slot itself.
+In particular, a claim and a consumption already require a value. -/
+def FillsVacancy (initial now : Store) (x : Access) : Prop :=
+  ∀ q, q.covers x.place = true → initial.get? q = none →
+    x.place = q ∧ x.kind = .write ∧ x.claim = false ∧ now.get? q = none ∧
+      ∃ v t, now.put q (some v) = some t
+
+private theorem below_of_coverage {q p : Place} (over : q.covers p = true) :
+    ∃ l, p = q.below l := by
+  obtain ⟨root, l, path⟩ := ov_covers_iff.mp over
+  refine ⟨l, ?_⟩
+  cases p
+  cases q
+  simpa only [Place.below, Place.mk.injEq] using And.intro root path.symm
+
+private theorem vacant_below {s : Store} {q p : Place}
+    (empty : s.get? q = none) (over : q.covers p = true) : s.get? p = none := by
+  obtain ⟨l, rfl⟩ := below_of_coverage over
+  cases l with
+  | nil => simpa [Place.below] using empty
+  | cons i rest =>
+    cases get : s.get? (q.below (i :: rest)) with
+    | none => rfl
+    | some h =>
+      obtain ⟨v, rfl⟩ := ov_get_deep (ov_below_ne_nil q i rest) get
+      obtain ⟨_, held⟩ := EntriesTyped.get_owned_of_below (by simp) get
+      rw [empty] at held
+      cases held
+
+private theorem vacant_advance {P : Type} {r : StrandReach} {row next : Row P}
+    {s t : Store} {x : Access} {added : List RowEvent} {q : Place}
+    (move : RowAdvance r row s x added next t) (empty : s.get? q = none) (over : q.covers x.place = true) :
+    x.place = q ∧ x.kind = .write ∧ x.claim = false ∧ ∃ v u, s.put q (some v) = some u := by
+  have missing := vacant_below empty over
+  cases move with
+  | read _ _ get | consume _ _ get _ | claim _ _ get _ _ => rw [missing] at get; cases get
+  | write eq _ put =>
+    have same : x.place = q := by
+      obtain ⟨l, atPath⟩ := below_of_coverage over
+      rw [atPath] at put ⊢
+      cases l with
+      | nil => simp [Place.below]
+      | cons i rest =>
+        obtain ⟨_, _, _, held, _⟩ := FitEdit.put_below (by simp) put
+        rw [empty] at held
+        cases held
+    rw [same] at put
+    exact ⟨same, by subst x; rfl, by subst x; rfl, _, _, put⟩
+
+private theorem fills_vacancy {C P T : Type} [Code C P] [DecidableEq T] (d : RowRun C P T)
+    {i : Nat} {x : Access} {initial now : Store} (at_ : (RowEvent.accesses d.events)[i]? = some x)
+    (before : d.snapshot i = some now)
+    (heads : ∀ q : Place, q.covers x.place = true → RowKept.SameHead (initial.get? q) (now.get? q)) :
+    FillsVacancy initial now x := by
+  obtain ⟨a, idx⟩ := d.access_at i (List.getElem?_eq_some_iff.mp at_).1
+  have access := a.traceAccess
+  have snap : d.snapshot (RowEvent.accesses a.prior).length = some a.before := a.path.storeBefore (point := d.f.point)
+  rw [idx] at access snap
+  obtain rfl := Option.some.inj (at_.symm.trans access)
+  obtain rfl := Option.some.inj (before.symm.trans snap)
+  intro q over empty
+  have same := heads q over
+  rw [empty] at same
+  have missing : a.before.get? q = none := by
+    exact Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp same.present.symm)
+  obtain ⟨eq, kind, claim, put⟩ := vacant_advance a.advance missing over
+  exact ⟨eq, kind, claim, missing, put⟩
+
 /-- The actual returning node and the access in its own prefix store.
 Follow the node path while the returning activation is present and
 the declared row across handoffs to the first replacement. -/
@@ -738,6 +811,8 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
       (∀ q : Place, q.covers x.place = true → RowKept.SameHead ((ms e).store.get? q) (now.get? q)) ∧
       (∀ q : Place, q.covers x.place = true → ∀ n, wordAt (ms e).store q n ≠ wordAt now q n →
         EarlierWrite evs i (q.below [n])) ∧
+      (∀ q : Place, q.covers x.place = true → RowKept.SameHead ((ms first).store.get? q) (now.get? q)) ∧
+      FillsVacancy (ms first).store now x ∧
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
           (PrefixStorage model.tc (model.rootTy st.frames now) (ms e).store now) →
@@ -829,7 +904,19 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         rw [P.act]
         obtain ⟨root, heads, changed⟩ := before_first_write (point := f.point) rowN
           (List.getElem?_eq_some_iff.mp at_).1 before untouched
-        refine ⟨chain, passed, _, fn, body, now, node, before, reaches, root, heads, changed, ?_⟩
+        have fromEntry : ∀ q : Place, q.covers x.place = true →
+            RowKept.SameHead ((turn last history prior.length).store.get? q) (now.get? q) := by
+          intro q above
+          have onRoot : F.Kept q.root := by rw [← (ov_covers_iff.mp above).1]; exact old
+          refine RowKept.SameHead.trans ((F.beforeRow _ F.ran (Nat.le_refl _)).head onRoot ?_) (heads q above)
+          intro p hp
+          apply Bool.eq_false_iff.mpr
+          intro hit
+          apply stands
+          rw [P.act]
+          exact F.covered_below hp (ov_covers_trans hit above)
+        refine ⟨chain, passed, _, fn, body, now, node, before, reaches, root, heads, changed, fromEntry,
+          fills_vacancy D.toRowContext.toRowRun at_ before fromEntry, ?_⟩
         intro evidence
         suffices path : NodePath (R.functions src) (w.realization src) (turn last history later.length) f
             (turn last history later.length).store (w.views.name W.call.fn) (w.views.node W.call.fn j)
