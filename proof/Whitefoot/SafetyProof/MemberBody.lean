@@ -470,7 +470,7 @@ theorem body_carries (laws : StateLaws (siteStateSetting src)) {derive : SiteSta
 
 /-- The input taken at a join is live. Its records and facts need not
 survive verbatim, but adding the arm literal preserves every old name. -/
-theorem taken_names {σ : StateSetting} {j x : String} {fork s first J : State σ}
+theorem live_input_names {σ : StateSetting} {j x : String} {fork s first J : State σ}
     {inputs : List (State σ)} {i k : Nat} {v : SValuation}
     (take : JoinCovered.Take j fork inputs i k s first J v) (named : s.namesJoin x = true) :
     J.namesJoin x = true := by
@@ -532,9 +532,9 @@ theorem joined_names {row : List RowEntry} {alive : String → Prop} {s fork : S
   have parts := join_parts_wf rules.laws (wellFormed_iff.1 take.jwf)
   have more := parts.1.adds.trans (readMeasures_more rules.laws parts.2).quiet.adds
   exact DescribeProof.Headers.names_join more.nodes ((DescribeProof.Headers.Records.refl _).adds more)
-    (taken_names take named)
+    (live_input_names take named)
 
-#print axioms taken_names
+#print axioms live_input_names
 #print axioms joined_names
 
 #print axioms member_body_edge
