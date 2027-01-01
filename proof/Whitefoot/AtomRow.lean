@@ -401,7 +401,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                 cases above with
                 | nil =>
                   simp only [List.drop_succ_cons, List.drop_zero, List.getLast?_singleton, Option.any_some, referent,
-                    ↓reduceIte, Option.getD_some, Option.isSome_some, List.dropLast_cons₂, List.dropLast_singleton]
+                    ↓reduceIte, Option.getD_some, Option.isSome_some, List.dropLast_cons_cons, List.dropLast_singleton]
                   refine single ?_
                   rw [withRunBase, ite_eq_left rfl]
                   obtain ⟨y', found', listed⟩ := through_listed by_
@@ -413,7 +413,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                     intro yes
                     obtain ⟨z, is_, ref⟩ := any_some yes
                     exact no_referent ref _ _ _ (List.mem_append_left _ (List.mem_of_getLast? is_)) read
-                  have same : (((first :: e :: e' :: above).drop 1).getLast?.any isReferentStep) = false := by
+                  have same : (((Tree.node "pbase" [.leaf y] :: e :: e' :: above).drop 1).getLast?.any isReferentStep) = false := by
                     rw [List.drop_succ_cons, List.drop_zero, List.getLast?_cons_cons]
                     exact no
                   simp only [same, Bool.false_eq_true, ↓reduceIte, Option.getD_none, Option.isSome_none]
@@ -470,10 +470,13 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
                   unfold FnReads.readFrom
                   simp only [Tree.kids, scope, Option.bind_some, types]
                   rw [ite_eq_right referent]
-                  split
-                  · exact (no _ rfl).elim
-                  · exact (unread _ rfl).elim
-                  · exact base
+                  cases ty with
+                  | none => exact base
+                  | some u =>
+                    cases u <;> first
+                      | exact base
+                      | exact (no _ rfl).elim
+                      | exact (unread _ rfl).elim
                 have agree' : PlaceWalk.PlaceAgrees x.toFnReads p (.node t.prod (.node "pbase" [.leaf y] :: e :: above)) := by
                   intro y' ss' b' kids' scope'
                   cases kids'
