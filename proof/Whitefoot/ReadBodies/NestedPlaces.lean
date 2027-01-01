@@ -341,9 +341,10 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         rw [withAtom, offset_literal slot sym]
         simp only [Tree.kids, value]
         exact .done ⟨rfl, v, num, rfl⟩
-      | named plain place slot sym word =>
+      | @named name b ks _ plain place slot sym word =>
         rw [withAtom_place plain, offset_variable slot sym]
-        have all := (places _ _ (fun q => .read q.place k) place).append (L' := [⟨.read, [bindingLoc _], false, none, none⟩])
+        have all := (places _ _ (fun q => .read q.place k) place).append
+          (L' := [⟨.read, [bindingLoc b], false, none, none⟩])
           (K' := fun row now => now = s ∧ ∃ n : Int, n.toNat = N.val i ∧ row = k (.owned (.int 64 false n)))
           fun row now at_ => by
             obtain ⟨rfl, q, stands, rfl⟩ := at_
@@ -396,13 +397,13 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
     · cases h with
       | binding found tail =>
         rw [withPlace]
-        simp only [found]
+        simp only [Tree.kids, found]
         have list := tail.list (off := offsetReads N.kw N.c N.st) ends_root
         rw [resolveWith_binding, List.nil_append] at list
         exact list ▸ walks _ _ _ _ k tail stands_binding
       | constant free found tail =>
         rw [withPlace]
-        simp only [free, found]
+        simp only [Tree.kids, free, found]
         have list := tail.list (off := offsetReads N.kw N.c N.st) ends_root
         rw [resolveWith_constant, List.nil_append] at list
         exact list ▸ walks _ _ _ _ k tail stands_constant
@@ -426,7 +427,6 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         refine (offsets _ _ _ offset).append fun row' now at_ => ?_
         obtain ⟨rfl, n, num, rfl⟩ := at_
         obtain ⟨len, hd, cp, desc, below, fits⟩ := sup.room _ _ _ _ slot here
-        dsimp only
         rw [num]
         refine (here.subscript (k := fun q' => withSteps N.prm N.src act N.scope fuel { place := q', keys := q.keys } rest k)
           straight sup.kept desc below fits whole flat one).append fun row' now at_ => ?_
@@ -435,7 +435,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
       | @deref b _ up rest es shape ref through tail =>
         simp only [withSteps, shape]
         rw [here.at_binding]
-        refine .read (by rw [readAt_straight straight]; exact stands_binding.reads) fun v got => ?_
+        refine .read (by rw [readAt_straight straight]; exact (stands_binding (st := N.st)).reads) fun v got => ?_
         rw [readAt_straight straight] at got
         obtain ⟨q', keys, rfl, next⟩ := sup.leads _ _ through got
         exact walks _ _ _ ⟨q', _⟩ k tail next
