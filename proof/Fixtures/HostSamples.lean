@@ -35,7 +35,7 @@ private def check (inspect : HostReplay.Invocation → Frozen → IO Unit) (exe 
 def withHost (useHost : String → IO Unit) : IO Unit := IO.FS.withTempDir fun dir => do
   let out ← IO.FS.realPath dir
   let build ← IO.Process.output {
-    cmd := "make", args := #["-C", "../compiler", "CC=clang", s!"COMPLETION_TMP={out}", "lean-host"] }
+    cmd := "make", args := #["-C", "../compiler", "-f", "../proof/host.mk", "CC=clang", s!"COMPLETION_TMP={out}", "lean-host"] }
   unless build.exitCode == 0 do throw (IO.userError build.stderr)
   let exe := out / "lean-host"
   useHost exe.toString

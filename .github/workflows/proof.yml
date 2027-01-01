@@ -87,7 +87,42 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - compiler/Makefile
+      - compiler/runtime-units.mk
+      - compiler/src/backend/completion/bridge.c
+      - compiler/src/backend/completion/bridge.h
+      - compiler/src/backend/completion/contract.h
+      - compiler/src/backend/completion/file_adapter.c
+      - compiler/src/backend/completion/file_adapter.h
+      - compiler/src/backend/completion/file_posix.c
+      - compiler/src/backend/completion/file_posix.h
+      - compiler/src/backend/completion/linux_io_uring.c
+      - compiler/src/backend/completion/linux_io_uring.h
+      - compiler/src/backend/completion/runtime.c
+      - compiler/src/backend/completion/socket_address.h
+      - compiler/src/backend/completion/stop_signals.c
+      - compiler/src/backend/completion/wait_host.c
+      - compiler/src/backend/concurrent_map.c
+      - compiler/src/backend/concurrent_map.h
+      - compiler/src/backend/concurrent_map_layout.h
+      - compiler/src/backend/heap.c
+      - compiler/src/backend/keyed_table.c
+      - compiler/src/backend/ordinary_values.c
+      - compiler/src/backend/ordinary_values.h
+      - compiler/src/backend/sched/core.c
+      - compiler/src/backend/sched/core.h
+      - compiler/src/backend/sched/entry.c
+      - compiler/src/backend/sched/entry.h
+      - compiler/src/backend/sched/prim.h
+      - compiler/src/backend/sched/prim_host.c
+      - compiler/src/backend/wf_floor.c
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -105,7 +140,42 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - compiler/Makefile
+      - compiler/runtime-units.mk
+      - compiler/src/backend/completion/bridge.c
+      - compiler/src/backend/completion/bridge.h
+      - compiler/src/backend/completion/contract.h
+      - compiler/src/backend/completion/file_adapter.c
+      - compiler/src/backend/completion/file_adapter.h
+      - compiler/src/backend/completion/file_posix.c
+      - compiler/src/backend/completion/file_posix.h
+      - compiler/src/backend/completion/linux_io_uring.c
+      - compiler/src/backend/completion/linux_io_uring.h
+      - compiler/src/backend/completion/runtime.c
+      - compiler/src/backend/completion/socket_address.h
+      - compiler/src/backend/completion/stop_signals.c
+      - compiler/src/backend/completion/wait_host.c
+      - compiler/src/backend/concurrent_map.c
+      - compiler/src/backend/concurrent_map.h
+      - compiler/src/backend/concurrent_map_layout.h
+      - compiler/src/backend/heap.c
+      - compiler/src/backend/keyed_table.c
+      - compiler/src/backend/ordinary_values.c
+      - compiler/src/backend/ordinary_values.h
+      - compiler/src/backend/sched/core.c
+      - compiler/src/backend/sched/core.h
+      - compiler/src/backend/sched/entry.c
+      - compiler/src/backend/sched/entry.h
+      - compiler/src/backend/sched/prim.h
+      - compiler/src/backend/sched/prim_host.c
+      - compiler/src/backend/wf_floor.c
+      - lib/std/fs/module.wfm
+      - lib/std/io/module.wfm
+      - lib/std/modules.wfg
+      - lib/std/net/module.wfm
       - lib/std/process/module.wfm
+      - lib/std/text/module.wfm
+      - lib/std/time/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml

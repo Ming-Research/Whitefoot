@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo sysctl -w kernel.core_pattern=core
-      - run: perl .github/run-check.pl build-host make -C compiler CC=clang lean-host
+      - run: perl .github/run-check.pl build-host make -C compiler -f ../proof/host.mk CC=clang lean-host
       - shell: bash
         run: |
           set -eu

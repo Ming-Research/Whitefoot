@@ -56,13 +56,43 @@ path                                            sanitizers  io-hosts  proof  map
 # runs, so both read all of them. The map's sanitizers compile only the map,
 # its test and the headers named here.
 compiler                                        read        read      -      -
-compiler/Makefile                               read        read      -      read
-compiler/src/backend/completion/bridge.h        read        read      -      read
-compiler/src/backend/concurrent_map.c           read        read      -      read
-compiler/src/backend/concurrent_map.h           read        read      -      read
-compiler/src/backend/concurrent_map_layout.h    read        read      -      read
+compiler/Makefile                               read        read      read   read
+compiler/src/backend/completion/bridge.h        read        read      read   read
+compiler/src/backend/concurrent_map.c           read        read      read   read
+compiler/src/backend/concurrent_map.h           read        read      read   read
+compiler/src/backend/concurrent_map_layout.h    read        read      read   read
 compiler/src/backend/concurrent_map_test.c      read        read      -      read
-compiler/src/backend/keyed_table.c              read        read      -      read
+compiler/src/backend/keyed_table.c              read        read      read   read
+# POSIX runtime and standard interfaces read by the Lean host fixtures.
+compiler/runtime-units.mk                       read        read      read   -
+compiler/src/backend/completion/bridge.c        read        read      read   -
+compiler/src/backend/completion/contract.h      read        read      read   -
+compiler/src/backend/completion/file_adapter.c  read        read      read   -
+compiler/src/backend/completion/file_adapter.h  read        read      read   -
+compiler/src/backend/completion/file_posix.c    read        read      read   -
+compiler/src/backend/completion/file_posix.h    read        read      read   -
+compiler/src/backend/completion/linux_io_uring.c read        read      read   -
+compiler/src/backend/completion/linux_io_uring.h read        read      read   -
+compiler/src/backend/completion/runtime.c       read        read      read   -
+compiler/src/backend/completion/socket_address.hread        read      read   -
+compiler/src/backend/completion/stop_signals.c  read        read      read   -
+compiler/src/backend/completion/wait_host.c     read        read      read   -
+compiler/src/backend/heap.c                     read        read      read   -
+compiler/src/backend/ordinary_values.c          read        read      read   -
+compiler/src/backend/ordinary_values.h          read        read      read   -
+compiler/src/backend/sched/core.c               read        read      read   -
+compiler/src/backend/sched/core.h               read        read      read   -
+compiler/src/backend/sched/entry.c              read        read      read   -
+compiler/src/backend/sched/entry.h              read        read      read   -
+compiler/src/backend/sched/prim.h               read        read      read   -
+compiler/src/backend/sched/prim_host.c          read        read      read   -
+compiler/src/backend/wf_floor.c                 read        read      read   -
+lib/std/fs/module.wfm                           read        read      read   -
+lib/std/io/module.wfm                           read        read      read   -
+lib/std/modules.wfg                             read        read      read   -
+lib/std/net/module.wfm                          read        read      read   -
+lib/std/text/module.wfm                         read        read      read   -
+lib/std/time/module.wfm                         read        read      read   -
 rust-toolchain.toml                             read        read      -      -
 .cargo/config.toml                              read        read      -      -
 lib                                             read        read      -      -

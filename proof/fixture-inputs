@@ -1,5 +1,34 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
+compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/runtime-units.mk HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/bridge.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/bridge.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/contract.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/file_adapter.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/file_adapter.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/file_posix.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/file_posix.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/linux_io_uring.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/linux_io_uring.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/runtime.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/socket_address.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/stop_signals.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/wait_host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/concurrent_map.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/concurrent_map.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/concurrent_map_layout.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/heap.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/keyed_table.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/ordinary_values.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/ordinary_values.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/core.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/core.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/entry.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/entry.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/prim.h HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/sched/prim_host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/wf_floor.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 lib/std/fs/module.wfm HostRunSource
 lib/std/io/module.wfm HostRunSource
 lib/std/modules.wfg HostRunSource
@@ -41,8 +70,12 @@ proof/Whitefoot/Prelude/MapRows.lean StuckOwners
 proof/Whitefoot/Rows.lean StuckOwners
 proof/Whitefoot/SourceSites.lean StuckOwners
 proof/Whitefoot/Step.lean StuckOwners
+proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+proof/host.mk HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 tests/conformance/JoinMeasures.txt JoinMeasures
 tests/conformance/cases/call4-pos-indexed-writable-set-result.wf ProgramCalls
+tests/conformance/cases/cancel-run-fired-before-wait.wf HostSleepTesting
+tests/conformance/cases/cancel-run-never-is-independent.wf HostSleepTesting
 tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf FirstCaseCorners
 tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf ProgramCalls
 tests/conformance/cases/eff1-pos-index-parameter-written-before-break.wf DeclaredHeaderWrites
@@ -59,34 +92,29 @@ tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
 tests/conformance/cases/run-sysarg-count-and-get.wf HostArguments HostNativeTesting
+tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting
+tests/conformance/cases/run-syshost-copyutf8-invalid-unchanged.wf HostTextTesting
+tests/conformance/cases/run-syshost-copyutf8-toosmall-unchanged.wf HostTextTesting
+tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
+tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
 tests/conformance/cases/run-sysout-redirect-same-sink-order.wf HostRunSource HostNativeTesting
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
 tests/conformance/cases/state5-pos-front-loop-keeps-capacity.wf DeclaredHeaderWrites
+tests/conformance/cases/systcp-run-accepted-addresses-match-the-client.wf HostTcpTesting
+tests/conformance/cases/systcp-run-address-components-read-back.wf HostTcpTesting
 tests/conformance/cases/systime-run-deadline-ends-accept.wf HostRunSource HostDeadlineTesting
-tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
-tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
-tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
-tests/programs/bound_context_block_end.wf ProgramCalls
-tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
-tests/programs/payload_subruns.wf SubRunsTesting
-tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
-proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
-compiler/src/backend/completion/bridge.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
-compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
-tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
-tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
-tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting
-tests/conformance/cases/run-syshost-copyutf8-invalid-unchanged.wf HostTextTesting
-tests/conformance/cases/run-syshost-copyutf8-toosmall-unchanged.wf HostTextTesting
 tests/conformance/cases/systime-run-reads-and-sleep.wf HostSleepTesting
-tests/conformance/cases/cancel-run-fired-before-wait.wf HostSleepTesting
-tests/conformance/cases/cancel-run-never-is-independent.wf HostSleepTesting
 tests/conformance/cases/wait2-run-exit-beside-false-guard.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-from-entry.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-from-nested-call.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-max.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-zero.wf HostExitTesting
-tests/conformance/cases/systcp-run-accepted-addresses-match-the-client.wf HostTcpTesting
-tests/conformance/cases/systcp-run-address-components-read-back.wf HostTcpTesting
+tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
+tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
+tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
+tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+tests/programs/bound_context_block_end.wf ProgramCalls
+tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
+tests/programs/payload_subruns.wf SubRunsTesting
