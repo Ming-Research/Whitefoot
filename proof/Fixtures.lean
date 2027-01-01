@@ -130,6 +130,7 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
+import Fixtures.MemberRunKept
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
@@ -385,6 +386,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -740,6 +742,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
+import Fixtures.BorrowRoots
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections

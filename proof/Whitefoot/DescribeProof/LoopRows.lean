@@ -14,7 +14,7 @@ namespace Kernel.DescribeProof.Loop
 variable {w : MemberAt} {own : ActId} {r : StrandReach} {t u : Store}
   {acc evs : List RowEvent} {ctl : Control SourcePt}
 
-private theorem read_ok {p : Place} {k : Held → Row SourcePt}
+theorem read_ok {p : Place} {k : Held → Row SourcePt}
     (h : execRow r (.read p k) t acc = .ok u evs ctl) :
     ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
   simp only [execRow] at h
@@ -176,7 +176,7 @@ theorem saved {pt : SourcePt} {lo hi : Int} {refs : List (String × Held)} {insi
     pt.sourcePhase = 2 ∧ pt.inside = inside ∧ c.between pt = false := by
   simp [SourcePt.sourcePhase, SourcePt.inside, SiteCode.between, role]
 
-private theorem prepared {names : List String} {home : String → ActId}
+theorem prepared {names : List String} {home : String → ActId}
     {args : List (String × Held)} {k : List (String × Held) → SourcePt}
     (h : execRow r (readRefs home names args (fun refs => .finish (.goto (k refs)))) t acc = .ok u evs ctl) :
     u = t ∧ ∃ refs, ctl = .goto (k refs) ∧ refs.map Prod.fst = args.map Prod.fst ++ names ∧
@@ -209,16 +209,16 @@ def withinFrame (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) :=
 
 variable {inside : Option MemberAt}
 
-private theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
+theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
     withinFrame inside a (.read (Place.binding a n) k) =
     .read (Place.binding (homeIn inside a n) n) fun v => withinFrame inside a (k v) := by
   cases inside <;> simp [withinFrame, MemberAt.row, MemberAt.place, Place.binding, homeIn]
 
-private theorem gotoIn (a : ActId) (p : SourcePt) :
+theorem gotoIn (a : ActId) (p : SourcePt) :
     withinFrame inside a (.finish (.goto p)) = .finish (.goto (backTo inside p)) := by
   cases inside <;> rfl
 
-private theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
+theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
     (k : List (String × Held) → SourcePt) :
     withinFrame inside a (readRefs (fun _ => a) names args (fun xs => .finish (.goto (k xs)))) =
     readRefs (homeIn inside a) names args (fun xs => .finish (.goto (backTo inside (k xs)))) := by
