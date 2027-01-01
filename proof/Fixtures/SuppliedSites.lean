@@ -297,31 +297,32 @@ def execution (takeSite : Bool) : Option Bool := do
 
 /-- Both tokens resolve to one definition. The formal binding is supplied
 here so this comparison tests the rows independently of module selection. -/
-private def deliveryCode : Option LinkedSites := do
-  let src ← FirstCaseCorners.sourceOf (FirstCaseCorners.textOf [
+private def deliveryCode : Except String LinkedSites := do
+  let some src := FirstCaseCorners.sourceOf (FirstCaseCorners.textOf [
     "fn choose(w: &Slots<u8, 2>, b: Bool, first: &u8) -> result: u8 writes(w) {",
     "  let x = if b {", "    give take_back(window: w);", "  } else {",
-    "    give pop(window: w);", "  }", "  return x;", "}"])
+    "    give pop(window: w);", "  }", "  return x;", "}"]) | throw "cannot parse choose"
   let byte := Ty.int 8 false
   let types := [Ty.prelude "Slots" [byte] [.lit 2], byte]
-  let prm := { CallForms.params [] with callee := fun source path =>
-    if path == ["pop"] || path == ["take_back"] then .external "take_back"
-    else CallForms.callee source path }
-  let [((_, direct), _), ((_, formal), _)] ← CallForms.namedCalls src false
-    [("take_back", types, [])] prm [0, 0] | none
-  guard (direct < formal)
-  let c ← LinkedSites.ofSource (Inventory.of []) {} prm src
+  let resolve := fun (source : Source) (path : List String) =>
+    if path == ["pop"] || path == ["take_back"] then Callee.external "take_back"
+    else CallForms.callee source path
+  let prm := { CallForms.params [] with callee := resolve }
+  let some [(("choose", direct), _), (("choose", formal), _)] := CallForms.namedCalls src false
+    [("take_back", types, [])] prm [0, 0] | throw "expected both take_back tokens"
+  unless direct < formal do throw "wrong token order"
+  let some c := LinkedSites.ofSource (Inventory.of []) {} prm src
     [{ id := "chosen", name := "take_back", types }]
-    [(("choose", direct), .supplied 0), (("choose", formal), .supplied 0)]
-  let f ← src.fn? "choose"
-  return { c with indirect := fun pt =>
+    [(("choose", direct), .supplied 0), (("choose", formal), .supplied 0)] | throw "cannot specialize take_back"
+  let some f := src.fn? "choose" | throw "missing choose"
+  let indirect := fun (pt : SourcePt) =>
     pt.fn == f.name && pt.phase == 1 && (posInfo f pt.pos).any fun i =>
-      i.stmt.own.any fun call => call.prod == "call" && call.tokens.head?.any (·.start == formal) }
+      i.stmt.own.any fun call => call.prod == "call" && call.tokens.head?.any (·.start == formal)
+  return { c with indirect }
 
 /-- Check the call, its receiver and the common successor separately
 from the caller identity recovered at the supplied entry. -/
-private def delivery (direct two : Bool) : Option (Bool × Bool × Bool) := do
-  let c ← deliveryCode
+private def delivery (c : LinkedSites) (direct two : Bool) : Except String (Bool × Bool × Bool) := do
   let w := Place.binding ([], 0) "data"
   let one := Owned.int 8 false 1
   let second := Owned.int 8 false 2
@@ -334,34 +335,39 @@ private def delivery (direct two : Bool) : Option (Bool × Bool × Bool) := do
   let first := Root.binding input.act "first"
   let point := FirstCaseCorners.sp "choose" [0, if direct then 0 else 1, 0]
   let start := Machine.startAt point [] input
-  guard (refValid start.trace first)
-  let entered ← stepBy c {} start []
-  let st ← entered.strand? []
-  let [callee, caller] := st.frames | none
-  guard (callee.point == suppliedPt 0 && caller.act == input.act)
-  let (.takeBack, ["window"], bit) ← Code.windowEntry c callee.point caller.point | none
+  unless refValid start.trace first do throw "invalid reference before delivery"
+  let some entered := stepBy c {} start [] | throw "delivery did not enter the call"
+  let some st := entered.strand? [] | throw "missing caller strand"
+  let [callee, caller] := st.frames | throw "expected two frames"
+  unless callee.point == suppliedPt 0 && caller.act == input.act do throw "wrong entry or caller"
+  let some (.takeBack, ["window"], bit) := Code.windowEntry c callee.point caller.point
+    | throw "wrong operation or operand"
   let successor := FirstCaseCorners.sp "choose" [1]
   let localPoint := { point with phase := 1 }
-  let .finish (.goto next) := Code.rowAt c localPoint input.act | none
-  guard (next == successor)
-  let after ← (FirstCaseCorners.picked c {} 12 entered).find? fun m =>
-    (m.strand? []).any fun strand => strand.frames.head?.any (·.point == successor)
+  let .finish (.goto next) := Code.rowAt c localPoint input.act | throw "local continuation is not a jump"
+  unless next == successor do throw "wrong successor"
+  let some after := (FirstCaseCorners.picked c {} 12 entered).find? (fun m =>
+    (m.strand? []).any fun strand => strand.frames.head?.any (·.point == successor))
+    | throw "did not reach return"
   let [event] := after.trace.toList.filterMap (fun e => match e.kind with
     | .window b => some b
-    | _ => none) | none
+    | _ => none) | throw "expected one window event"
   let result := Place.binding input.act (binderName "x" [0])
-  guard (after.store.get? result == some (.owned (if two then second else one)) &&
-    event.operation == some .takeBack && event.operands == [w] && event.direct == bit &&
-    (ValidityDigest.ofTrace after.trace).valid first == refValid after.trace first)
+  unless after.store.get? result == some (.owned (if two then second else one)) do
+    throw "wrong result binding"
+  unless event.operation == some .takeBack && event.operands == [w] && event.direct == bit do
+    throw "window event disagrees with entry"
+  unless (ValidityDigest.ofTrace after.trace).valid first == refValid after.trace first do
+    throw "digest disagrees with trace"
   return (caller.point == localPoint, bit, refValid after.trace first)
 
 #eval show IO Unit from do
-  unless deliveryCode.isSome do throw (IO.userError "the two deliveries did not link")
+  let c ← IO.ofExcept deliveryCode
   let mut errors := []
   for direct in [true, false] do
     for two in [true, false] do
-      let got := delivery direct two
-      let want := some (true, direct, two && !direct)
+      let got ← IO.ofExcept (delivery c direct two)
+      let want := (true, direct, two && !direct)
       unless got == want do
         errors := s!"direct={direct}, two={two}: (local return, direct, valid) {repr got}, expected {repr want}" :: errors
   unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors.reverse))
