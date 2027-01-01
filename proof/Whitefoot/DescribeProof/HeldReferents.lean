@@ -228,6 +228,22 @@ theorem row_unselected (h : DescribePremises w permits src env start received)
   rw [trace, read_ready here.toLandsAt ready]
   exact (old.append (row_recorded here old ready found ran).1 _ _).unselected (lent_apart reach ready) slot
 
+/-- So none points to a binding that holds an operand of a part move, whether
+the row moved the value or read it. -/
+theorem names_unselected (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some st)
+    (ran : execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t evs ctl)
+    {scope : List (String × String)} {tree : Tree} {move : PartMove} (moved : partMove? scope tree = some move) :
+    ∀ name ∈ move.names f.point.pos,
+      Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  intro name mem
+  obtain ⟨⟨z, a⟩, held, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨i, at_⟩ := List.getElem?_of_mem held
+  exact row_unselected h free reach ready found ran
+    ⟨i, f.point.pos, congrArg (binderName · f.point.pos) (RootTypes.partMove_numbered moved i (z, a) at_)⟩
+
 #print axioms recorded
 #print axioms row_unselected
 

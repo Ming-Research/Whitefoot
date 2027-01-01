@@ -265,6 +265,76 @@ theorem holdOperand_restores {held : List (String × Tree)} {ak : List Tree} (n 
     exact congrArg (fun l => Tree.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: l)]]) steps'
   · exact holdAs_restores (.inl rfl) n fit
 
+/-! ## The numbers alone -/
+
+theorem holdAs_numbered {as : String → Tree} {held : List (String × Tree)} (n : Numbered held) (a : Tree) :
+    Numbered (holdAs as scope ended held a).2 := by
+  unfold holdAs
+  split
+  · exact n
+  · exact n.snoc a
+
+theorem holdOperand_numbered {held : List (String × Tree)} (n : Numbered held) (a : Tree) :
+    Numbered (holdOperand scope ended held a).2 := by
+  unfold holdOperand
+  split
+  · next amp base steps _ =>
+    exact folded_along (I := fun _ st => Numbered st.2) steps [] ([], held) n
+      (f := fun (done, held) step =>
+        match step.kids with
+        | bracket :: .node "atom" ks :: rest =>
+          let (offset, held) := holdAs readOf scope ended held (.node "atom" ks)
+          match rest with
+          | .node "range_tail" [dots, hi] :: close =>
+            let (upper, held) := holdAs readOf scope ended held hi
+            (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
+          | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
+        | _ => (done ++ [step], held))
+      (by
+        rintro _ ⟨done, held⟩ step _ n
+        dsimp only
+        split
+        · next bracket ks rest _ =>
+          have offset := holdAs_numbered (scope := scope) (ended := ended) (as := readOf) n (.node "atom" ks)
+          revert offset
+          generalize holdAs readOf scope ended held (.node "atom" ks) = one
+          obtain ⟨lo, held₁⟩ := one
+          intro offset
+          dsimp only
+          split
+          · next dots hi close =>
+            have upper := holdAs_numbered (scope := scope) (ended := ended) (as := readOf) offset hi
+            revert upper
+            generalize holdAs readOf scope ended held₁ hi = two
+            obtain ⟨up, held₂⟩ := two
+            exact id
+          · exact offset
+        · exact n)
+  · exact holdAs_numbered n a
+
+/-- Any statement that moves a part names the values it holds by their order. -/
+theorem partMove_numbered {s : Tree} (moves : partMove? scope s = some m) : Numbered m.held := by
+  unfold partMove? at moves
+  generalize endedOwners scope s = owners at moves
+  cases owners with
+  | nil => cases moves
+  | cons owner owners =>
+    cases moves
+    exact folded_along (I := fun _ st => Numbered st.2) (rowExprs s) [] ([], []) Numbered.nil
+      (f := fun (done, held) e =>
+        let ops := operandsOf e
+        let (ops', held) := (ops.drop (updateOperands s)).foldl (init := (ops.take (updateOperands s), held))
+          fun (done, held) a =>
+            let (a', held) := holdOperand scope (owner :: owners) held a
+            (done ++ [a'], held)
+        (done ++ [withOperands e ops'], held))
+      fun _ st e _ n => folded_along (I := fun _ st => Numbered st.2) ((operandsOf e).drop (updateOperands s)) []
+        ((operandsOf e).take (updateOperands s), st.2) n
+        (f := fun (done, held) a =>
+          let (a', held) := holdOperand scope (owner :: owners) held a
+          (done ++ [a'], held))
+        fun _ st a _ n => holdOperand_numbered n a
+
 /-! ## The source's tree for an expression -/
 
 theorem refill_written {is : Tree → Bool} : ∀ (ks ns : List Tree), ns.map m.written = ks.filter is →
