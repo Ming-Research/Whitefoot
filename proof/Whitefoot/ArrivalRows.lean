@@ -382,6 +382,49 @@ def PartTurn (c : C) (env : Env) (m u : Machine P) (a : ActId) (x : String) : Pr
     RangeEdits m.store (.binding a x) evs ∧
     controlAway m st k a x ctl
 
+/-- An ordinary reference formation and an atomic binding both write
+the executing activation. This uses only the records and the claim
+check, independently of which valuation will be used at the landing. -/
+theorem NoRangeWrite.ofRecords {T : Type} {tc : TypeCells T} {val : Valuation}
+    {s : Store} {act owner : ActId} {x : String} {evs : List (Ev T)}
+    {captures : List (RefCapture T)} {events : List RowEvent}
+    (apart : owner ≠ act) (initial : rangeInfo (s.root? (.binding owner x)) = none)
+    (records : matchRefRecords tc val s act (atomicBindMatches act evs) captures events = true)
+    (claims : ∀ a v, RowEvent.access a v ∈ events → a.claim = true → (v.bind Held.targets).isNone = true) :
+    NoRangeWrite s (.binding owner x) events := by
+  refine ⟨initial, ?_, claims⟩
+  intro ts support mem
+  rcases matchRefRecords_origin records mem with ⟨_, _, same, _⟩ | begun
+  · exact apart (Root.binding.inj same).1
+  · obtain ⟨_, _, _, _, same⟩ := atomicBindMatches_root begun
+    exact apart (Root.binding.inj same).1
+
+/-- On a checked row, whole-slot exclusion for a lower frame is needed
+only at slots that already carry numerical range information. -/
+theorem PartTurn.ofStepRow {T : Type} [DecidableEq T] (d : StepRow C P T)
+    {u : Machine P} {owner : Frame P} {fs : List (Frame P)} {x : String}
+    (reach : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (step : stepBy d.R.code d.R.env d.m d.strand = some u)
+    (stack : d.st.frames = d.f :: fs) (caller : owner ∈ fs)
+    (saved : rangeInfo (d.m.store.root? (.binding owner.act x)) ≠ none →
+      ∀ access ∈ RowEvent.accesses d.events, access.kind ≠ .read →
+        access.place.root = .binding owner.act x → access.place.path ≠ [])
+    (away : controlAway d.m d.st d.f owner.act x d.ctl) :
+    PartTurn d.R.code d.R.env d.m u owner.act x := by
+  obtain ⟨_, _, look, empty, mode, _⟩ := d.running
+  refine ⟨d.strand, d.st, d.f, fs, d.store, d.events, d.ctl, step, look, empty, mode,
+    stack, d.result, ?_, away⟩
+  by_cases initial : rangeInfo (d.m.store.root? (.binding owner.act x)) = none
+  · have member : d.st ∈ d.m.strands := List.mem_of_find?_eq_some look
+    have nd := (List.nodup_append.mp ((FrameReach.struct_reaches reach).once d.st member)).1
+    simp only [FrameReach.keys, stack, List.map_cons, List.nodup_cons] at nd
+    have apart : owner.act ≠ d.f.act := fun eq => nd.1 (List.mem_map.mpr
+      ⟨FrameReach.key owner, List.mem_map.mpr ⟨owner, caller, rfl⟩, eq⟩)
+    exact .inr (NoRangeWrite.ofRecords apart initial d.records.2 d.claims)
+  · exact .inl (saved initial)
+
+#print axioms PartTurn.ofStepRow
+
 theorem PartTurn.info {c : C} {env : Env} {m u : Machine P} {a : ActId} {x : String}
     (turn : PartTurn c env m u a x) :
     rangeInfo (u.store.root? (.binding a x)) = rangeInfo (m.store.root? (.binding a x)) := by
