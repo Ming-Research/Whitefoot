@@ -224,6 +224,10 @@ are available. Exhaustion and host termination remain external stops.
 
 `Scan.lean` computes a comparison sequence with the linked constructor
 and append bodies, ignoring turn restrictions and exhaustion.
+`Windows.lean` proves that restoring caller storage preserves the window
+operands, descriptor changes and bindings of the waiting activation.
+`Steps.lean` uses the resulting boundary and event stamp to replay the
+row with the same trace events and pending window changes.
 `Simulation.lean` relates actual executions to prefixes of that sequence,
 allowing a final host termination. The kernel checks that the scan reaches
 completion within its bound. The historical probe's length plays no part

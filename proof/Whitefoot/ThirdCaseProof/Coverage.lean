@@ -76,7 +76,7 @@ theorem extend_digest {start : EntryStart} (args : start.args = []) (m : M) :
       have rest := List.filterMap_eq_nil_iff.mpr (fun x hx =>
         List.filterMap_eq_nil_iff.mp empty x (List.mem_cons_of_mem e hx))
       have step : ValidityDigest.step [] e = [] := by
-        cases h : e.kind <;> simp [keep, h] at quiet <;> simp [ValidityDigest.step, invEvOf, h]
+        cases h : e.kind <;> simp [keep, h] at quiet <;> simp [ValidityDigest.step, h]
       rw [List.foldl_cons, step, ih rest]
   simp only [ValidityDigest.ofTrace, extend, Array.toList_append, List.foldl_append, unchanged _ init]
 
