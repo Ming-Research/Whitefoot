@@ -1,3 +1,4 @@
+import Whitefoot.Render
 import Fixtures.ProgramCalls
 
 /-! The syntax failure must disappear when the one offending token is
@@ -32,8 +33,7 @@ private def placement (text : String) (reject : Bool) : IO Unit := do
     | _ => false
   unless ok do throw (IO.userError s!"unexpected placement verdict {reprStr issues}")
 
-private def optional := emptyArray.replace "Array<Hidden, 0> =[]" "Option<Hidden> = None<Hidden>()"
-#eval placement optional true
-#eval placement (optional.replace "opaque struct" "struct") false
+#eval placement (include_str "../../tests/conformance/cases/const2-neg-opaque-part-of-none.wf") true
+#eval placement (include_str "../../tests/conformance/cases/const2-pos-ordinary-part-of-none.wf") false
 
 end Kernel.ReadProgram.Fixtures.IsolatedConditions

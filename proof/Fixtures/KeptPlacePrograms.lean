@@ -27,9 +27,34 @@ private def calls (label text : String) (requirement later : Bool) : IO Unit := 
     let plain := run (text.replace "  invariant ordered(pair): pair.lo <= pair.hi;\n" "")
     throw (IO.userError s!"{label}: five {five}, four {four}, without ordered {plain}")
 
-#eval calls "4a" (include_str "../../research/investigations/kept-place-facts/programs/4a-two-ifs.wf") true true
-#eval calls "4e" (include_str "../../research/investigations/kept-place-facts/programs/4e-two-bool-parameters.wf") true true
-#eval calls "4n" (include_str "../../research/investigations/kept-place-facts/programs/4n-helper-with-ensures.wf") false false
-#eval calls "4q" (include_str "../../research/investigations/kept-place-facts/programs/4q-arms-fixed-by-one-item.wf") false true
+private def two := (include_str "../../tests/conformance/cases/der1-neg-bound-after-two-conditional-calls.wf")
+private def case4e := two
+  |>.replace "a: u64, b: u64)" "a: u64, b: u64, s: Bool, t: Bool)"
+  |>.replace "if a < 10_u64" "if s"
+  |>.replace "if b < 10_u64" "if t"
+
+private def case4q := two.replace "  if a < 10_u64 {
+    bump(p: &ws^[i]);
+  }
+  if b < 10_u64 {
+    bump(p: &ws^[i]);
+  }
+  need(v: ws);" "  let one = a < 10_u64;
+  let other = b < 10_u64;
+  let odd = bxor(one, other);
+  if odd {
+    if one {
+      bump(p: &ws^[i]);
+    }
+    if other {
+      bump(p: &ws^[i]);
+    }
+    need(v: ws);
+  }"
+
+#eval calls "4a" two true true
+#eval calls "4e" case4e true true
+#eval calls "4n" (include_str "../../tests/conformance/cases/der1-pos-promised-after-two-conditional-calls.wf") false false
+#eval calls "4q" case4q false true
 
 end Kernel.ReadProgram.Fixtures.KeptPlacePrograms

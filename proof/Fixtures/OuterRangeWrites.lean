@@ -7,8 +7,8 @@ namespace Kernel.ReadProgram.Fixtures.OuterRangeWrites
 
 private def held := [("state", "invariant held: v[0_u64] is Held;")]
 
-#eval judged "1a" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1a-original.wf")) held
-#eval judged "1c" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1c-join-no-nesting.wf")) []
-#eval judged "1e" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1e-one-range-element.wf")) held
+#eval judged "1a" (processBundle (include_str "../../tests/conformance/cases/own7-neg-nested-slice-beside-base-element.wf")) held
+#eval judged "1c" (processBundle (include_str "../../tests/conformance/cases/own7-pos-direct-slice-beside-base-element.wf")) []
+#eval judged "1e" (processBundle (include_str "../../tests/conformance/cases/own7-neg-single-slice-beside-base-element.wf")) held
 
 end Kernel.ReadProgram.Fixtures.OuterRangeWrites

@@ -41,14 +41,6 @@ proof/Whitefoot/Prelude/MapRows.lean StuckOwners
 proof/Whitefoot/Rows.lean StuckOwners
 proof/Whitefoot/SourceSites.lean StuckOwners
 proof/Whitefoot/Step.lean StuckOwners
-research/investigations/kept-place-facts/programs/1a-original.wf OuterRangeWrites
-research/investigations/kept-place-facts/programs/1c-join-no-nesting.wf OuterRangeWrites
-research/investigations/kept-place-facts/programs/1e-one-range-element.wf OuterRangeWrites
-research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf PayloadWrites
-research/investigations/kept-place-facts/programs/4a-two-ifs.wf KeptPlacePrograms
-research/investigations/kept-place-facts/programs/4e-two-bool-parameters.wf KeptPlacePrograms
-research/investigations/kept-place-facts/programs/4n-helper-with-ensures.wf KeptPlacePrograms
-research/investigations/kept-place-facts/programs/4q-arms-fixed-by-one-item.wf KeptPlacePrograms
 tests/conformance/JoinMeasures.txt JoinMeasures
 tests/conformance/cases/call4-pos-indexed-writable-set-result.wf ProgramCalls
 tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf FirstCaseCorners
@@ -94,3 +86,10 @@ tests/programs/payload_subruns.wf SubRunsTesting
 tests/conformance/cases/form5-neg-missing-suffix.wf IsolatedConditions
 tests/conformance/cases/form5-pos-suffixed-literal.wf IsolatedConditions
 tests/conformance/cases/const2-neg-fielded-opaque-zero-array.wf IsolatedConditions
+tests/conformance/cases/const2-neg-opaque-part-of-none.wf IsolatedConditions
+tests/conformance/cases/const2-pos-ordinary-part-of-none.wf IsolatedConditions
+tests/conformance/cases/own7-neg-nested-slice-beside-base-element.wf OuterRangeWrites
+tests/conformance/cases/own7-neg-single-slice-beside-base-element.wf OuterRangeWrites
+tests/conformance/cases/own7-pos-direct-slice-beside-base-element.wf OuterRangeWrites
+tests/conformance/cases/der1-neg-bound-after-two-conditional-calls.wf KeptPlacePrograms
+tests/conformance/cases/der1-pos-promised-after-two-conditional-calls.wf KeptPlacePrograms

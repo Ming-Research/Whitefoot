@@ -4,7 +4,13 @@ import Whitefoot.ReadProgram.PayloadWrites
 
 namespace Kernel.ReadProgram.Fixtures.PayloadWrites
 
-private def payload := include_str "../../research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf"
+private def joined := include_str "../../tests/conformance/cases/ref1-neg-reselect-after-joined-write.wf"
+private def payload := joined.replace "      let part = &p^[0_u64..3_u64];
+      let x = &part^[0_u64..1_u64];
+      if a == 1_u64 {
+        set x = &part^[1_u64..2_u64];
+      }
+      set x^[0_u64].left = 9_u64;" "      set b.side.Held.cells[0_u64].left = 9_u64;"
 
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -66,7 +72,7 @@ private def overwritten := include_str "../../tests/conformance/cases/ref1-neg-b
 #eval reselected overwritten "set inner^ = 41_u64;" "let direct = cell^.Some.value;" none
 #eval saved (overwritten.replace "let direct = cell^.Some.value;" "let direct = inner^;")
 
-#eval reselected (include_str "../../tests/conformance/cases/ref1-neg-reselect-after-joined-write.wf")
+#eval reselected joined
   "set x^[0_u64].left = 9_u64;" "let last = &b.side.Held.cells[2_u64];" (some "set last^.right = 4_u64;")
 
 
