@@ -113,7 +113,7 @@ variable {r : Realization String SourcePt} {J : Judges SitePlace}
 /-- An access of a join of cells is, as the machine makes it, one that each enclosing
 member's view lists at the member's launch. -/
 theorem join_recorded (I : MemberInputs c env r J (siteReading c env) ms p)
-    (end_ : MemberEndpoint c env J (siteReading c env) (ms p)) (reserved : ReservedCells c env ms p)
+    (end_ : MemberRows c env J (siteReading c env) (ms p)) (reserved : ReservedCells c env ms p)
     (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))
@@ -163,7 +163,7 @@ theorem join_recorded (I : MemberInputs c env r J (siteReading c env) ms p)
 /-- An access of a join of cells, of an operation or of a mark, and an access another
 strand makes are ordered or at places apart, where one of them writes. -/
 theorem join_ordered (I : MemberInputs c env r J (siteReading c env) ms p)
-    (end_ : MemberEndpoint c env J (siteReading c env) (ms p)) (reserved : ReservedCells c env ms p)
+    (end_ : MemberRows c env J (siteReading c env) (ms p)) (reserved : ReservedCells c env ms p)
     (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))

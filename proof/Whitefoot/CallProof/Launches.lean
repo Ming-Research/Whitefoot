@@ -50,6 +50,48 @@ theorem prepared_members (m : Machine P) (s o : StrandId) (store : Store) (evs :
   show (m.afterRow s store evs).members = m.members
   exact (Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl
 
+/-- A member that the step of a launch adds is one of those the launch lists,
+numbered below the frame that launched it. -/
+theorem members_after_launch {m m' : Machine P} {st : Strand P} {g : Frame P}
+    {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    (site : AtSite c m st g members cells next) (step : stepBy c env m st.id = some m')
+    {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ m'.members) :
+    (y, key) ∈ m.members ∨ ∃ i, i < members.length ∧ y = g.origin ++ [(m.counts g.origin).started + i] ∧
+      key = ⟨g.origin, (m.counts g.origin).sites, i, env.overlap g.origin (m.counts g.origin).sites⟩ := by
+  obtain ⟨here, pend, mode, ⟨callers, frames⟩, store, evs, row⟩ := site
+  obtain ⟨_, _, hs⟩ := stepBy_next step
+  obtain ⟨live, ⟨st', here', active⟩, room⟩ := stepStrand_next_shape hs
+  obtain rfl := Option.some.inj (here.symm.trans here')
+  have R : Launch.Running c env m st g callers store evs (.overlap members cells next) :=
+    ⟨live, here, active, room, pend, mode, frames, row⟩
+  have starts : ((Launch.prepare m st.id g.origin store evs).counts g.origin).started =
+      (m.counts g.origin).started := by
+    rw [Launch.preparedCount]
+  -- A new member is one of those the launch lists.
+  have listed : ∀ taken', (y, key) ∈ Launch.records g.origin (m.counts g.origin).sites taken'
+      (m.counts g.origin).started 0 members.length →
+      ∃ i, i < members.length ∧ y = g.origin ++ [(m.counts g.origin).started + i] ∧
+        key = ⟨g.origin, (m.counts g.origin).sites, i, taken'⟩ := by
+    intro taken' new
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp new
+    have lt := (List.getElem?_eq_some_iff.mp hi).1
+    rw [Launch.recordSize] at lt
+    rw [Launch.recordAt _ _ _ _ _ _ _ lt, Nat.zero_add] at hi
+    obtain ⟨e, e'⟩ := Prod.mk.inj (Option.some.inj hi)
+    exact ⟨i, lt, e.symm, e'.symm⟩
+  by_cases choice : env.overlap g.origin (m.counts g.origin).sites = true
+  · have left := Launch.takenExact R choice step
+    obtain ⟨_, batch, _, all, _⟩ := left.batch
+    rw [all, batch.members, prepared_members, starts] at mem
+    rw [choice]
+    exact (List.mem_append.mp mem).imp_right (listed true)
+  · have ordered := Bool.eq_false_iff.mpr choice
+    have left := Launch.orderedExact R ordered step
+    obtain ⟨_, batch, _, all, _⟩ := left.batch
+    rw [all, batch.members, prepared_members, starts] at mem
+    rw [ordered]
+    exact (List.mem_append.mp mem).imp_right (listed false)
+
 /-- Each member of a taken run was begun by the step that launched the run. -/
 theorem member_launched_of_choice (run : RunTo c env ms n) {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ (ms n).members)
     (taken : key.taken = true ∨ env.overlap key.origin key.site = true) :
@@ -75,50 +117,25 @@ theorem member_launched_of_choice (run : RunTo c env ms n) {y : StrandId} {key :
     obtain rfl := Option.some.inj (here.symm.trans here')
     have R : Launch.Running c env (ms n) st g callers store evs (.overlap members cells next) :=
       ⟨live, here, active, room, pend, mode, frames, row⟩
-    have starts : ((Launch.prepare (ms n) st.id g.origin store evs).counts g.origin).started =
-        ((ms n).counts g.origin).started := by
-      rw [Launch.preparedCount]
-    -- A new member is one of those the launch lists.
-    have listed : ∀ taken', (y, key) ∈ Launch.records g.origin ((ms n).counts g.origin).sites taken'
-        ((ms n).counts g.origin).started 0 members.length →
-        ∃ i, i < members.length ∧ y = g.origin ++ [((ms n).counts g.origin).started + i] ∧
-          key = ⟨g.origin, ((ms n).counts g.origin).sites, i, taken'⟩ := by
-      intro taken' new
-      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp new
-      have lt := (List.getElem?_eq_some_iff.mp hi).1
-      rw [Launch.recordSize] at lt
-      rw [Launch.recordAt _ _ _ _ _ _ _ lt, Nat.zero_add] at hi
-      obtain ⟨e, e'⟩ := Prod.mk.inj (Option.some.inj hi)
-      exact ⟨i, lt, e.symm, e'.symm⟩
-    by_cases choice : env.overlap g.origin ((ms n).counts g.origin).sites = true
-    · have left := Launch.takenExact R choice step'
-      obtain ⟨_, batch, _, all, _⟩ := left.batch
-      have mem' := mem
-      rw [all, batch.members, prepared_members, starts] at mem'
-      rcases List.mem_append.mp mem' with old | new
-      · exact before old
-      obtain ⟨i, lt, id_, key_⟩ := listed true new
-      have ok := Launch.reachedValid reach
-      have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some here)).1
-        (List.getElem?_eq_getElem lt)
-      refine ⟨n, st, g, members, cells, next, ⟨Nat.lt_succ_self n, ⟨?_, step', ?_, ?_⟩, mem, by rw [key_]⟩, site, choice,
-        by rw [key_], by rw [key_], by rw [id_]; exact ⟨_, child⟩, by rw [key_]; exact lt, by rw [key_]; exact id_⟩
-      · exact ⟨reach, live, here, pend, mode, callers, frames⟩
-      · intro z hz h hh e
-        have al := frame_allocated reach hz (mem_framed.mpr ⟨h, hh, e⟩)
-        have used := al.2 g.origin (((ms n).counts g.origin).started + i) (by rw [id_]; exact List.prefix_refl _)
-        omega
-      · refine ⟨_, List.mem_of_find?_eq_some child, _, List.mem_singleton.mpr rfl, ?_⟩
-        rw [id_]
-        rfl
-    · have left := Launch.orderedExact R (Bool.eq_false_iff.mpr choice) step'
-      obtain ⟨_, batch, _, all, _⟩ := left.batch
-      rw [all, batch.members, prepared_members, starts] at mem
-      rcases List.mem_append.mp mem with old | new
-      · exact before old
-      obtain ⟨i, _, _, key_⟩ := listed false new
+    rcases members_after_launch site step' mem with old | ⟨i, lt, id_, key_⟩
+    · exact before old
+    have choice : env.overlap g.origin ((ms n).counts g.origin).sites = true := by
       rw [key_] at taken
-      exact (taken.elim Bool.false_ne_true choice).elim
+      exact taken.elim id id
+    have left := Launch.takenExact R choice step'
+    have ok := Launch.reachedValid reach
+    have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some here)).1
+      (List.getElem?_eq_getElem lt)
+    refine ⟨n, st, g, members, cells, next, ⟨Nat.lt_succ_self n, ⟨?_, step', ?_, ?_⟩, mem, by rw [key_]; exact choice⟩, site, choice,
+      by rw [key_], by rw [key_], by rw [id_]; exact ⟨_, child⟩, by rw [key_]; exact lt, by rw [key_]; exact id_⟩
+    · exact ⟨reach, live, here, pend, mode, callers, frames⟩
+    · intro z hz h hh e
+      have al := frame_allocated reach hz (mem_framed.mpr ⟨h, hh, e⟩)
+      have used := al.2 g.origin (((ms n).counts g.origin).started + i) (by rw [id_]; exact List.prefix_refl _)
+      omega
+    · refine ⟨_, List.mem_of_find?_eq_some child, _, List.mem_singleton.mpr rfl, ?_⟩
+      rw [id_]
+      rfl
 
 /-- Each member of a taken run was begun by the step that launched the run. -/
 theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ (ms n).members)

@@ -41,6 +41,18 @@ structure RedirectInputs (c : Started SiteCode) (env : Env) (J : Judges Q)
   permitted : PermittedLaunches c env J r.views (Machine.start c)
   cells : CellsAtLaunch c env r
 
+structure RedirectRows (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (r : LaunchReading SourcePt Q T) : Prop where
+  fits : LaunchesFitTheirViews c env J r.views (launchDenotes r)
+  waits : MembersWaitAsTold c env r.views
+  copies : CopiesAreUnnamed c env
+  permitted : PermittedLaunches c env J r.views (Machine.start c)
+  cells : CellsAtLaunch c env r
+
+theorem RedirectInputs.rows (D : RedirectInputs c env J r) : RedirectRows c env J r :=
+  ⟨D.fits, fun m n src path free step => (D.waits m n src path free step).1,
+    D.copies, D.permitted, D.cells⟩
+
 /-- Both comparisons use the same facts of the right-hand access.
 The left-hand location need not yet have been accessed. -/
 structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machine SourcePt)
@@ -86,9 +98,20 @@ def MemberEndpoint (c : Started SiteCode) (env : Env) (J : Judges Q)
   SitesFaithfulIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
     CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
 
+/-- Launch and waiting facts independent of decision-cell confinement. -/
+def MemberRows (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
+  (LaunchesFitIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
+    WaitingRowsIn c (viewsAt c view.views m) env m) ∧
+    CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
+
+theorem MemberEndpoint.rows {m : Machine SourcePt} (h : MemberEndpoint c env J r m) :
+    MemberRows c env J r m :=
+  ⟨⟨h.1.1, h.1.2.1⟩, h.2⟩
+
 /-- Use the endpoint's site and copy facts even when this occurrence
 is in the single-strand suffix of the trace cut. -/
-theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
+theorem MemberRows.writer (end_ : MemberRows c env J r (ms p))
     (atLaunch : CellsNamedAt c env r (ms j)) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
     {i : Nat} {e : Event}
@@ -97,7 +120,7 @@ theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
   obtain ⟨sites, names, permitted⟩ := end_
   obtain ⟨b, occurs, starts, _, _, entries, targets⟩ :=
     L.occurs run L.begins.lt (Nat.le_refl _)
-  obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
+  obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFactsOfFit sites.1 permitted occurs starts
   have atView := launch_view (views := r.views) run L.site L.begins.begins.step L.begins.lt
   rw [L.origin, L.count, atView] at fits ok active named
   rw [entries] at fits
@@ -120,11 +143,19 @@ theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
       (fun _ state => by rw [root] at state; cases state)
     have owner := (StrandTrace.logged (run.started (Nat.le_refl _))).homes i e seen
       (fun _ h => by rw [kind] at h; cases h)
-    have far := LaunchAccesses.accessFar sites permitted names occurs starts seen kind
+    have far := LaunchAccesses.accessFarOfRows sites permitted names occurs starts seen kind
       (ov_prefix_trans below owner.under) program
     exact (far.resolve_left own) cl (targets.symm ▸ mem) covered
 
-theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+theorem MemberEndpoint.writer (end_ : MemberEndpoint c env J r (ms p))
+    (atLaunch : CellsNamedAt c env r (ms j)) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next z l)
+    {i : Nat} {e : Event}
+    (seen : (ms p).trace[i]? = some e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    WriterFacts J r (ms j) g members.length cells z l d :=
+  end_.rows.writer atLaunch run L seen kind below
+
+theorem RedirectRows.writer (D : RedirectRows c env J r) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
     {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
     (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
@@ -132,16 +163,24 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   obtain ⟨src, step⟩ := run.2 u lt
   have reach := run.started (Nat.le_of_lt lt)
   have path := run.before (show u + 1 ≤ p from lt)
-  have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
+  have sites : LaunchesFitIn c J (viewsAt c r.views (ms (u + 1)))
       (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
-    ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
+    D.fits _ _ src reach free step
   have permitted := LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)
   have names := D.copies _ _ src reach free step
   have start := L.begins.begins.running.1
   have clear : ¬ Race (ms j).trace :=
     fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
-  have end_ : MemberEndpoint c env J r (ms (u + 1)) := ⟨sites, names, permitted⟩
+  have end_ : MemberRows c env J r (ms (u + 1)) :=
+    ⟨⟨sites, D.waits _ _ src reach free step⟩, names, permitted⟩
   exact end_.writer (D.cells _ start clear) path (L.within (Nat.lt_succ_of_lt earlier)) event.seen kind below
+
+theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next z l)
+    {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
+    (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    WriterFacts J r (ms j) g members.length cells z l d :=
+  D.rows.writer run L earlier lt free event kind below
 
 theorem WriterFacts.ordinary {D : PlaceReading Q} {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)

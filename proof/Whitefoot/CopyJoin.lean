@@ -262,7 +262,7 @@ theorem copy_local (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c
 
 /-- The two branches together give the step of the induction on copies. -/
 theorem MemberInputs.copy_step_joins {J : Judges SitePlace} (I : MemberInputs c env r J (siteReading c env) ms p)
-    (R : RowPremises prog c r env ms p) (end_ : MemberEndpoint c env J (siteReading c env) (ms p))
+    (R : RowPremises prog c r env ms p) (end_ : MemberRows c env J (siteReading c env) (ms p))
     (reserved : ReservedCells c env ms p) (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf c.code.base)
     (names : ReaderNames c.code.base.params c.code.base.source)
     (un : ∀ f ∈ c.code.base.source.fns, MemberNames.Unkeyed f) (unnamed : CopiesUnnamedIn c env (ms p))

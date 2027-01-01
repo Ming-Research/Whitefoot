@@ -24,6 +24,12 @@ private theorem flagged_later {m m' : Machine SourcePt}
     exact ih (reach.tail step) (ChildEvents.flag_step (OtherStep.Inv.path reach (OtherStep.Inv.start c))
       (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step flag)
 
+theorem RedirectRows.endpoint (D : RedirectRows c env J view) :
+    AfterRaceFree c env (MemberRows c env J view) := by
+  intro m m' src reach free step
+  exact ⟨⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩,
+    D.copies _ _ src reach free step, LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)⟩
+
 theorem RedirectInputs.endpoint (D : RedirectInputs c env J view) :
     AfterRaceFree c env (MemberEndpoint c env J view) := by
   intro m m' src reach free step
@@ -33,7 +39,7 @@ theorem RedirectInputs.endpoint (D : RedirectInputs c env J view) :
 /-- No close below this launch can receive an object's state. An ordinary
 queued consumption needs write permission, which is impossible at a
 handle-free object's root. Only the machine's marked cleanup remains. -/
-theorem MemberEndpoint.program (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.program (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p)
     (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m)
     {j st g members cells next y k} (L : MemberLaunch c env ms p j st g members cells next y k)
@@ -48,7 +54,7 @@ theorem MemberEndpoint.program (end_ : MemberEndpoint c env J view (ms p))
   have rest := run.reaches le (Nat.le_refl _)
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches early le
   obtain ⟨sites, names, permitted⟩ := end_
-  have record := (LaunchAccesses.keptThrough sites permitted names occurs starts path rest).records
+  have record := (LaunchAccesses.keptThroughRows sites permitted names occurs starts path rest).records
     _ _ look below
   obtain ⟨src, step⟩ := run.2 t lt
   obtain ⟨same, live, _⟩ := cause reach step made.listed
@@ -88,7 +94,7 @@ theorem RedirectInputs.covered (D : RedirectInputs c env J view)
   obtain ⟨counted, all⟩ := indexed ms p run end_.1 end_.2 before last cut
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   obtain ⟨early, below⟩ := L.before_access run lt event kind under
-  have named := end_.1.program run counted L lt event kind under made program
+  have named := end_.1.rows.program run counted L lt event kind under made program
   exact (all t lt n _ x a made named _ _ _ _ _ _ _ _ L early free below).actual
 
 end Kernel.CallProof
