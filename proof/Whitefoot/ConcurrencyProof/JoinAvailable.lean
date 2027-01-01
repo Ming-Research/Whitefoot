@@ -314,6 +314,7 @@ theorem launchStep (launch : b.Occurs c env m) :
           .ok b.store evs (.overlap b.entries b.cells b.next) := row
       simp only [Strand.reach] at ran step
       rw [ran] at step
+      simp only [rowStamp_overlap, WindowStamp.kinds_none, windowStrand_overlap] at step
       have same : a.counts o = cs := Machine.afterRow_counts ..
       simp only [applyControl] at step
       change a.counts b.frame.origin = b.before.counts b.frame.origin at same

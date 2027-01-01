@@ -173,7 +173,7 @@ theorem stepAt_nil (m : Machine SourcePt) (src : StepSource) :
 
 theorem stepStrand_nil (m : Machine SourcePt) (s : StrandId) :
     stepStrand (⟨c, []⟩ : SiteCode) env m s = stepStrand c env m s :=
-  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) rfl _ act) env m s
+  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) rfl _ act) rfl env m s
 
 theorem reaches_nil {m n : Machine SourcePt} (h : Reaches (⟨c, []⟩ : SiteCode) env m n) : Reaches c env m n := by
   induction h with
@@ -510,6 +510,8 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
+    read := rfl
+    invariants := rfl
     binds := rfl
     records := by
       intro r mem
@@ -1333,6 +1335,7 @@ def rangeSetting : StateSetting :=
       | .ref (.one t) => some (MT.owned t)
       | .ref (.run paged t) => some (MT.owned (.run paged t))
       | _ => none
+    listedLayout := fun _ => none
     element := fun
       | .owned (.run _ t) => some (MT.owned t)
       | _ => none

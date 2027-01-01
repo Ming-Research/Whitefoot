@@ -334,8 +334,8 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
 
 /-- A step of a strand below the member that owes nothing. Each access it makes
 is far: none is the release of an object. -/
-theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
-    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem rowNewsOfRows {u v : Machine P} {s : StrandId} {t : Strand P}
+    (sites : LaunchesFitIn c J V den env m ∧ WaitingRowsIn c V env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
@@ -365,9 +365,9 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
       | true =>
         have inside : z <+: f.origin := Lineage.chain below
           (StrandOrigins.frameOwner reach get (by rw [frames]; exact List.mem_cons_self)).under
-        have may := sites.2.1 u t f fs store evs ctl z k ⟨reach, .step _ _ _ (.strand s) step rest⟩
+        have may := sites.2 u t f fs store evs ctl z k ⟨reach, .step _ _ _ (.strand s) step rest⟩
           mem mode pending frames row wait kept.member inside
-        have unbarred := MemberSite.unbarred launch sites permitted starts.2.2.2.1
+        have unbarred := MemberSite.unbarredOfFit launch sites.1 permitted starts.2.2.2.1
         rw [← starts.1, ← starts.2.1] at unbarred
         simp [Member.barred, may] at unbarred
     · intro o to ps ob pend
@@ -448,6 +448,16 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     · omega
     · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind).1
 
+theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
+    (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
+    (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
+    (below : z <+: s) (empty : t.pending = []) :
+    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+      Far b z a.place ∧ JoinWrites.StepFits Never z t a.place :=
+  rowNewsOfRows ⟨sites.1, sites.2.1⟩ permitted names launch starts reach step rest kept get below empty
+
 /-- A step of a strand not below the member adds nothing below it: a strand
 it starts below the member would be the member itself or run in an origin of
 a strand below it. -/
@@ -491,8 +501,8 @@ theorem outsideNews {u v : Machine P} {src : StepSource}
     · rw [term] at kind
       cases kind
 
-theorem Kept.step {u v : Machine P} {src : StepSource}
-    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem Kept.stepOfRows {u v : Machine P} {src : StepSource}
+    (sites : LaunchesFitIn c J V den env m ∧ WaitingRowsIn c V env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) : Kept b z k v := by
@@ -533,7 +543,7 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
           exact ⟨added.records, fun i e a ge seen kind under =>
             (added.events i e a ge seen kind under).imp_left And.left⟩
         | nil =>
-          exact (rowNews sites permitted names launch starts reach step' rest kept get below owed).1
+          exact (rowNewsOfRows sites permitted names launch starts reach step' rest kept get below owed).1
     · exact outsideNews reach step (Birth.listed reach z k kept.member starts.2.2.1) below
   refine ⟨rel.members _ kept.member, ?_, ?_⟩
   · intro y t found below
@@ -550,6 +560,13 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
     rcases traceAt tr.symm found with ⟨_, old⟩ | ⟨ge, _⟩
     · exact (kept.events i e a old kind below).imp id (ChildEvents.flag_step other inv step)
     · exact news.events i e a ge found kind below
+
+theorem Kept.step {u v : Machine P} {src : StepSource}
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (kept : Kept b z k u) : Kept b z k v :=
+  Kept.stepOfRows ⟨sites.1, sites.2.1⟩ permitted names launch starts reach step rest kept
 
 private theorem freshAtLaunch (starts : b.Starts z k) :
     ∀ w, Lineage.Reserved b.before w → ¬ z <+: w := by
@@ -603,7 +620,7 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
 
 /-- What a taken launch keeps of a member it started holds at the machine it is
 on the path to. -/
-theorem keptThrough (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem keptThroughRows (sites : LaunchesFitIn c J V den env m ∧ WaitingRowsIn c V env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
     ∀ {n}, Reaches c env b.start n → Reaches c env n m → Kept b z k n := by
   intro n path rest
@@ -618,7 +635,12 @@ theorem keptThrough (sites : SitesFaithfulIn c J V den env m) (permitted : Permi
   | step a d w src step later ih =>
     intro pre post kept
     exact ih (pre.tail step) post
-      (kept.step sites permitted names launch starts pre step (Lineage.append later post))
+      (kept.stepOfRows sites permitted names launch starts pre step (Lineage.append later post))
+
+theorem keptThrough (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
+    ∀ {n}, Reaches c env b.start n → Reaches c env n m → Kept b z k n :=
+  keptThroughRows ⟨sites.1, sites.2.1⟩ permitted names launch starts
 
 theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
@@ -627,14 +649,21 @@ theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedC
 
 /-- An access made below a member of a taken launch, not an object's release,
 is at a root the member owns or under none of the launch's cells. -/
-theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem accessFarOfRows (sites : LaunchesFitIn c J V den env m ∧ WaitingRowsIn c V env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
     {i : Nat} {e : Event} {a : Access} (found : m.trace[i]? = some e) (kind : e.kind = .access a)
     (below : z <+: e.origin) (rel : m.objectReleaseAt i = false) : Far b z a.place := by
-  rcases (keptAt sites permitted names launch starts).events i e a found kind below with far | flagged
+  rcases (keptThroughRows sites permitted names launch starts
+      launch.2.2.2.2.2.2.2.2 (.refl _)).events i e a found kind below with far | flagged
   · exact far
   · rw [rel] at flagged
     cases flagged
+
+theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k)
+    {i : Nat} {e : Event} {a : Access} (found : m.trace[i]? = some e) (kind : e.kind = .access a)
+    (below : z <+: e.origin) (rel : m.objectReleaseAt i = false) : Far b z a.place :=
+  accessFarOfRows ⟨sites.1, sites.2.1⟩ permitted names launch starts found kind below rel
 
 /-- What `sharedLaunch` carries: a taken site is one its origin has counted,
 and two taken members of one site are of one launch. -/

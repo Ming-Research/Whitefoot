@@ -26,9 +26,9 @@ open StartState
 variable {C P Ty : Type} [Code C P]
 
 /-- The entry's activation, whose body is `b`. -/
-def starting (R : SeqRun C P Ty) (b : Body Ty) : Ongoing R where
+def starting {R : SeqRun C P Ty} (here : R.At (Machine.start R.code : Machine P)) (b : Body Ty) : Ongoing R where
   call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0⟩
-  positive := .inr rfl
+  rising := .of_lawful here.lawful (.inr here.root)
   body := b
   chosen := fun c =>
     c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act
@@ -39,11 +39,12 @@ variable [DecidableEq Ty] {R : SeqRun C P Ty} {b : Body Ty}
 
 /-- The start begins the entry's activation. -/
 theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
-    Begun (starting R b) (Machine.start R.code : Machine P) (before (P := P) R.code)
+    Begun (starting reach.2.2.1 b) (Machine.start R.code : Machine P) (before (P := P) R.code)
       (Code.entryStart (P := P) R.code).args := by
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨⟨body, ⟨within_writes, ?_, ?_⟩, rfl,
-    ?_⟩, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
+    Ongoing.drops_empty (running (R := R) reach.2.2.1).2.2.1 (running (R := R) reach.2.2.1).2.2.2.1,
+    ?_⟩, rfl, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
     store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
   · exact ⟨{ id := [], frames := [frame R.code] }, rfl, [], frame R.code, [], rfl, rfl,
       fun _ h => (by cases h), fun _ h => (by cases h), rfl, 0, point⟩
@@ -57,7 +58,7 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
     rw [trace_eq]
     exact bindEvents_valid _ _ _ _ _ rfl (.inr ⟨x, v, ts, arg, ht, rfl⟩)
 
-private theorem checked_inputs (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
+private theorem checked_inputs (here : R.At (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
     {support : String → Held → Prop}
     (args : EntryInputs R.tc (Machine.start R.code : Machine P).store
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
@@ -66,8 +67,8 @@ private theorem checked_inputs (body : R.prog[0]? = some b) (rows : rowsOnRefPar
     (ranges : rangesWellFormed (Machine.start R.code : Machine P).store = true)
     (values : ArgumentValues R.tc (before (P := P) R.code)
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
-      (Code.entryStart (P := P) R.code).args ((starting R b).argumentSupport (before (P := P) R.code))) :
-    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+      (Code.entryStart (P := P) R.code).args ((starting here b).argumentSupport (before (P := P) R.code))) :
+    Checked (starting here b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have bound : EntryBindings b (before (P := P) R.code) (Code.entryStart (P := P) R.code).act
       (Code.entryStart (P := P) R.code).args :=
@@ -104,19 +105,19 @@ private theorem checked_inputs (body : R.prog[0]? = some b) (rows : rowsOnRefPar
 
 /-- Check the external activation directly from the entry inputs. The
 saved copy of an unused argument needs its actual source only at entry. -/
-theorem external_checked (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
+theorem external_checked (here : R.At (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
     (args : EntryInputs R.tc (Machine.start R.code : Machine P).store
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
       (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args
       (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start R.code : Machine P).store.get? a) = true))
     (keys : entryKeysApart (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act)
     (kept : FrozenKept b (Code.entryStart (P := P) R.code)) :
-    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+    Checked (starting here b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have frameOk := (external_frame R.code args kept (R.val (Machine.start R.code) (frame R.code))).1
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at frameOk
   have values := (EntryInputs.external (c := R.code) args kept).2
-  refine checked_inputs (R := R) body rows args keys frameOk.1.2.2.2
+  refine checked_inputs here body rows args keys frameOk.1.2.2.2
     ⟨values.owned, values.reference, ?_, values.parts⟩
   intro x t param v arg
   have src := values.selectors x t param v arg
@@ -130,7 +131,7 @@ theorem external_checked (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.
 
 /-- What the implementation establishes of the entry's arguments. -/
 theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
-    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+    Checked (starting reach.2.2.1 b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have real := reach.1
   have args := (realized real).args b body
@@ -148,7 +149,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
     obtain ⟨_, _, _, _, _, _, _, held⟩ := agrees.1
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at held
     exact held.1.2.2.2
-  exact checked_inputs (R := R) body (reached_rows reach) args.toEntryInputs args.keys ranges
+  exact checked_inputs reach.2.2.1 body (reached_rows reach) args.toEntryInputs args.keys ranges
     ⟨values.owned, values.reference, fun x t p v a => .inl (values.selectors x t p v a), values.parts⟩
 
 end CallWrites

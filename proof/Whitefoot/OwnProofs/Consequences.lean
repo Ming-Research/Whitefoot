@@ -550,13 +550,13 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSum
   obtain ⟨l, hl, hlh⟩ := List.any_eq_true.mp hany
   exact ⟨l, hl, locHolds_concretizesB hlh q hq⟩
 
-/-- REF-3: every reference a realized step writes into a root is a binding of
-the step's own activation (`refBindsMatch`). -/
-theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
-  intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
-  obtain ⟨hp, ⟨s, hrun⟩, point⟩ := hr
-  unfold SeqRun.premises at hp
-  obtain ⟨hreal, _⟩ := hp
+/-- Where a running frame's row realizes its node, each reference it binds goes
+to a binding of the activation the node is read in (`refBindsMatch`). -/
+theorem SeqRun.refBinds_own {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (hreal : R.RealizesOn (R.UpTo m) (R.Crossed m))
+    (hrun : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent}
+    {ctl : Control P} (hres : R.result m st f = .ok store evs ctl) {r : Root} {ts : List Place} {base : RefSupport}
+    (hmem : RowEvent.refBind r ts base ∈ evs) : ∃ x, r = .binding f.act x := by
   have hrz := realizes_at_node hreal hrun point
   unfold Realized.result at hres
   rw [hres] at hrz
@@ -567,6 +567,13 @@ theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
   · exact ⟨b.name, he⟩
   · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root hx
     exact ⟨x, he⟩
+
+/-- REF-3: every reference a realized step writes into a root is a binding of
+the step's own activation. -/
+theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
+  intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
+  obtain ⟨hp, ⟨s, hrun⟩, point⟩ := hr
+  exact SeqRun.refBinds_own hp.1 hrun point hres hmem
 
 end
 

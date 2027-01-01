@@ -629,6 +629,47 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
 
+/-- The value restriction at invocation, independent of the types chosen
+for the caller. It applies even to objects kept only by the caller. -/
+def FrozenContents (s : EntryStart) : Prop :=
+  ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.kind = .frozen →
+    ∀ o ∈ x.value.handles, ∀ (j : Nat) (y : StartObject),
+      o = ([], j) → s.objects[j]? = some y → y.kind ≠ .shared
+
+theorem FrozenContents.excludes (safe : FrozenContents (Code.entryStart (P := P) c))
+    {i : Nat} {x : StartObject} (get : (Code.entryStart c).objects[i]? = some x)
+    (frozen : x.kind = .frozen) :
+    (Machine.start c : Machine P).holdsShared (.owned x.value) = false := by
+  apply List.any_eq_false.mpr
+  intro o mem
+  cases found : (Machine.start c : Machine P).obj? o with
+  | none => simp
+  | some ob =>
+    obtain ⟨j, y, eq, atIndex, rfl⟩ := Machine.start_obj?_some found
+    simpa using safe i x get frozen o mem j y eq atIndex
+
+/-- One-word objects have no handles by their actual declaration and
+positive count. Only frozen contents need the invocation restriction. -/
+theorem initial_frozen (agree : HandleTypeAgreement tc table number valid decision)
+    {ct : String → T} {ot : Nat → T} {H : CreationList T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart (P := P) c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
+    (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
+    (safe : FrozenContents (Code.entryStart c)) :
+    FrozenHoldsNoShared (Machine.start c : Machine P) := by
+  rintro r h lookup ⟨o, root⟩
+  rcases Machine.start_root?_some lookup with source | ⟨_, _, _, eq, _⟩
+  · rcases root with frozen | word
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .frozen) (o := o) frozen
+      exact safe.excludes get kind
+    · obtain ⟨i, x, _, get, kind, rfl⟩ := source.objectRoot (k := .word) (o := o) word
+      have fit := startValue_fits (typed.objects i x get).1
+      rw [entry_word agree (Code.entryStart_formed c) held types get kind] at fit
+      simp [Machine.holdsShared, Held.handleList, decision_empty agree fit]
+  · rw [eq] at root
+    rcases root with frozen | word <;> contradiction
+
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)
@@ -636,8 +677,8 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
     (typed : StartTyped tc entry constants (Code.entryStart c) ct ot)
     (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
     (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
-    (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
-      FrozenTypeCases table number valid (ot i))
+    (checked : ∀ (i : Nat) (x : StartObject), (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+      (Machine.start c : Machine P).holdsShared (.owned x.value) = false)
     (i : Nat) (x : StartObject) (get : (Code.entryStart c).objects[i]? = some x) :
     match x.kind with
     | .shared => True
@@ -651,7 +692,7 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
   split
   · trivial
   · rename_i frozen
-    exact ⟨walks.1 law _ fit, entry_frozen agree (checked i x get frozen) value⟩
+    exact ⟨walks.1 law _ fit, checked i x get frozen⟩
   · rename_i word
     rw [entry_word agree formed held types get word] at fit
     exact ⟨decision_empty agree fit, walks.2⟩
@@ -674,7 +715,8 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
         (Machine.start c : Machine P).holdsShared (.owned x.value) = false
     | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
   obtain ⟨_, _, _, typed, _, types, held, checked⟩ := source
-  exact chosen_lists law agree formed.formed typed types held checked i x get
+  exact chosen_lists law agree formed.formed typed types held
+    (fun j y found kind => entry_frozen agree (checked j y found kind) (typed.objects j y found).1) i x get
 
 end HandleOrigin
 
@@ -722,6 +764,10 @@ def EntryWriteObserved (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ
       ∃ y ∈ observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents a.entry e.held)
           (match e.held with | .range .. => true | _ => false),
         y.support = false ∧ ∃ p, physicalObservation e.held y = some p ∧ p.covers q = true
+
+private theorem filtered {α β γ : Type} {f : α → γ → β} {g : α → Option γ} {l : List α} {y : α} {p : γ}
+    (mem : y ∈ l) (some_ : g y = some p) : f y p ∈ l.filterMap fun x => (g x).map (f x) :=
+  List.mem_filterMap.mpr ⟨y, mem, by rw [some_]; rfl⟩
 
 /-- Use the actual parameter lookup at the arrival. Only the path from
 the declared row to the observation depends on the particular selection. -/
@@ -812,14 +858,14 @@ theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a :
   obtain ⟨_, _, located⟩ := Option.bind_eq_some_iff.mp locate
   have out : groups.flatten = parts := Option.some.inj done
   have inner : (rows ++ contracts).flatten = group := Option.some.inj finish
+  have seen : ∃ z ∈ items, z.writes = true ∧ z.place.covers q = true := by
+    rw [← Option.some.inj located]
+    exact ⟨_, filtered observed physical, by simp [direct, written], cover⟩
+  obtain ⟨z, among, writes, covers⟩ := seen
   rw [← out]
-  refine ⟨⟨d.parameter, p, true, y.prefixOnly, y.descriptor, false, some row⟩,
-    List.mem_flatten.mpr ⟨group, member, ?_⟩, rfl, cover⟩
+  refine ⟨z, List.mem_flatten.mpr ⟨group, member, ?_⟩, writes, covers⟩
   rw [← inner]
-  refine List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, ?_⟩
-  rw [← Option.some.inj located]
-  refine List.mem_filterMap.mpr ⟨y, observed, ?_⟩
-  simp [physical, direct, written]
+  exact List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, among⟩
 
 /-- A physical write from any declared region excludes both readonly
 roots, even when the static row stops above the selected place. -/
@@ -956,13 +1002,13 @@ private theorem spared_edits {s t : Store} {q : Place} {k : ObjId} {chosen : Pla
     exact ⟨stable _ head, (RowEdit.addressTy_put (q := q) (tc := tc) (rt := rt)
       put (fun hit => (off hit).elim)).trans ih.2⟩
 
-/-- At each live machine along a direct entry call, writes in the caller
+/-- At each live machine along an entry call, writes in the caller
 binding are under the entry's saved writes. Transport the particular
 source path, including its address type, even across calls above it. -/
 theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine P}
     {b : Body T} {x : String} {v : Owned} {q : Place} {k : ObjId} {e : T} {rt : Root → Option T}
     (body : R.prog[0]? = some b) (reach : R.Reached n) (running : n.ended = none)
-    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) n)
+    (path : R.PassesAbove [] 0 (Machine.start R.code) n)
     (caller : (x, v) ∈ (Code.entryStart (P := P) R.code).caller)
     (root : q.root = .binding ([], 0) x)
     (free : ∀ w ∈ startWrites b (Code.entryStart R.code), w.covers q = false)
@@ -973,7 +1019,7 @@ theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine
   have args := (StartState.realized initial.1).args b body
   have writes := entry_writes_eq_start (c := R.code) (CallWrites.reached_rows initial) body args.names args.copies
   have name : x ∈ (Code.entryStart (P := P) R.code).caller.map Prod.fst := List.mem_map_of_mem caller
-  have old : (CallWrites.starting R b).Old q.root := by
+  have old : (CallWrites.starting initial.2.2.1 b).Old q.root := by
     rw [root]
     change R.order.home [] = R.order.home (Code.entryStart (P := P) R.code).act.1 ∧
       R.order.rank ([], 0) < R.order.rank (Code.entryStart (P := P) R.code).act

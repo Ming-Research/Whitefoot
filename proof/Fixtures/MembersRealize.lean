@@ -509,11 +509,11 @@ example (m : Machine GPt) (none : NoneTaken m) :
 -- The stage-one progress consumer gets waiting exclusion on the
 -- supplied history without a whole-run premise or a successful next step.
 example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
-    (basis : i.Basis d) (localSteps : i.Local d i.sourceStore) (covered : StepStaysCovered)
+    (basis : i.Basis d) (localSteps : i.Local d i.sourceStore)
     (sites : PrefixInduction.OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     {m xs} (ex : Execution i.code i.env (m :: xs)) (clean : NoneTaken m) :
     i.Done d i.sourceStore m xs ∧ ¬ Race m.trace ∧ ∀ s, ¬ MemberWaits i.code m s := by
-  obtain ⟨now, finished, waits⟩ := i.atHistory d basis localSteps covered sites ex clean
+  obtain ⟨now, finished, waits⟩ := i.atHistory d basis localSteps sites ex clean
   exact ⟨now, finished.order.1, waits⟩
 
 #print axioms SafetyAssembly.Input.atHistory

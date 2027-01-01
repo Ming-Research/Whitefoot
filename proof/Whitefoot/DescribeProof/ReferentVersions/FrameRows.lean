@@ -25,12 +25,14 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
 
 /-- The two source views have the same row at the node of a ready frame, and
-the frame keeps the places of different parameters' entries apart. -/
+the frame keeps the places of different parameters' entries apart, and the elements of
+a parameter's range from being replaced by a write above them. -/
 theorem frame_rows (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (node : NodeRow R w src m f i j body fn b n o) :
-    (∃ a, body.nodes[j]? = some a) ∧ ParameterWritesApart m.store body f.act ∧
+    (∃ a, body.nodes[j]? = some a) ∧
+      (ParameterWritesApart m.store body f.act ∧ ElementsKept m.store body f.act) ∧
       (letI := R.bodyTypes src; o.sameRow fn.boundary.row body.row = true) := by
   letI := R.bodyTypes src
   obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := ready
@@ -50,8 +52,9 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
     rw [frames] at below
     have all := agree.2 running.2.1 s st running.2.2.1
     rw [running.2.2.2.1, frames] at all
-    exact .of_frame (SharesKept.agrees_top agree running frames point code state).1
-      (writesNotFrozen rest st.awaited f _ all.2 below _ _ _ point code)
+    have agrees := (SharesKept.agrees_top agree running frames point code state).1
+    have unfrozen := writesNotFrozen rest st.awaited f _ all.2 below _ _ _ point code
+    exact ⟨.of_frame agrees unfrozen, .of_frame agrees unfrozen⟩
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
     have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn)).1
     exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)

@@ -1014,7 +1014,7 @@ theorem enclosed_fold (tc : TypeCells Ty) (v : Valuation) (store : Store) (ts : 
           ⟨fun w hw => .inl (.of_mem hw (ov_covers_refl w)), fun b hb => .inr (by
             cases x with
             | one => cases hb
-            | elems base es => cases hb; exact ⟨es, rfl⟩)⟩
+            | elems base es => cases hb; exact ⟨_, es, rfl, rfl, rfl⟩)⟩
         rw [← hx] at self
         exact (h.1 y rfl).trans (Joins.enclosed_prefix (tc := tc) (v := v) [step] (some y)
           (fun s mem => by rw [List.mem_singleton.mp mem]; exact hd) self)

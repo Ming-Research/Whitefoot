@@ -43,8 +43,8 @@ theorem descriptor_slots {base el target : σ.Ty} (storage : st.versionType root
     (ref : σ.referent ty = some target) (same : σ.element target = some el)
     (p : Place) (sub : Subscript) (h c lo hi : Nat) (keys : List Place) :
     TakesSlots σ (st.versionType root path) (some ty)
-      (some (.range p.run (slotPlaces sub p h c (offsets lo hi)) keys)) := by
-  refine ⟨base,el,p.run,_,keys,storage,elements,?_,rfl,?_⟩
+      (some (.range (p.run.advance lo) (slotPlaces sub p h c (offsets lo hi)) keys)) := by
+  refine ⟨base,el,p.run.advance lo,_,keys,storage,elements,?_,rfl,?_⟩
   · rw [Option.bind_some,ref,Option.bind_some,same]
   · intro e mem
     obtain ⟨j,_,rfl⟩ := List.mem_map.mp mem
@@ -80,14 +80,15 @@ theorem capture_taken (laws : StateLaws σ) (well : st.WellFormed = true)
       rw [typeVer, Option.bind_some, pathTy_canonical]
       exact pathType
     obtain ⟨g, own', fits⟩ := rangeAt_fits laws covered atVer
-      (fun _ => by cases sel <;> exact ends) (fun _ bt type' => holds bt (type.trans (here.symm.trans type'))) ranged
+      (fun _ => by cases sel <;> exact ends) (fun _ bt type' => holds bt (type.trans (here.symm.trans type')))
+      (fun _ => leads) ranged
     have own : w.own name = some (.range b es keys) := own_given _ _ _
     rw [own] at own'
     cases own'
     obtain ⟨nodes, content, isVal⟩ := run_formed laws well
       (e := st.canonTerm (.name (name ++ " extent")))
       (ts := [⟨[], root, ver, path.canonical st.canon, (sel.capture i).canonical st.canon,
-        st.projectionOf root, none, false, false⟩]) (by
+        st.projectionOf root, none, false, false, (st.formal? root).isNone⟩]) (by
         unfold captureAct
         show st.formRange name _ root path ty _ _ = _
         unfold State.formRange

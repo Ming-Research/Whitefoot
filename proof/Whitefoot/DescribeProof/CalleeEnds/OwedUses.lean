@@ -76,11 +76,10 @@ structure OwedCounts (info : CallInfo σ) (o : Obligation) : Prop where
 argument. -/
 theorem OwedCounts.only {o : Obligation} (h : OwedCounts info o) {t : Term} (ht : t ∈ o.rootReads) {x : String}
     {early : Bool} (through : t.throughParameter? = some (x, early)) (absent : ¬ info.readsThrough x) :
-    (ExitOccurrence.mk o none).onlyLengths x early = true := by
-  have same : (ExitOccurrence.mk o none).readUses = o.readUses := by cases o <;> rfl
+    o.onlyLengths x early = true := by
   obtain ⟨u, hu, root, sel⟩ := h.reads t ht x early through
-  unfold ExitOccurrence.onlyLengths
-  simp only [same, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem, List.all_eq_true,
+  unfold Obligation.onlyLengths
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem, List.all_eq_true,
     List.mem_filter, beq_iff_eq, bne_iff_ne]
   refine ⟨⟨u, hu, root, sel⟩, fun w hw => ?_⟩
   obtain ⟨hw, rfl, sel⟩ := hw
@@ -173,7 +172,7 @@ theorem owed_reads (laws : StateLaws σ) (plain : ∀ x ty k, σ.constant x = so
 the return's clauses do. -/
 theorem owed_counts (laws : StateLaws σ) (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
     (shape : ReturnShape info) {ex : ExitInfo} {variantOf : Route → Option Nat} {o : Obligation}
-    (owed : o ∈ owedAtExit info.contract ex false variantOf) (goal : ExitOccurrence.domain o = none)
+    (owed : o ∈ owedAtExit info.contract ex false variantOf) (goal : o.definedRead? = none)
     (fresh : ∀ e ∈ info.contract.ensures, ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, ∀ ty,
       (b.bound, ty) ∉ info.ctx.params) : OwedCounts info o := by
   simp only [owedAtExit, Bool.false_eq_true, ite_false] at owed
@@ -188,7 +187,7 @@ theorem owed_counts (laws : StateLaws σ) (plain : ∀ x ty k, σ.constant x = s
       result_elsewhere (result := info.contract.result) free
         (fun rt route b hb eq => fresh e he rt route b hb ty (by rw [eq]; exact param)) used⟩
   rcases form with ⟨⟨binders, t⟩, _, rfl⟩ | ⟨rfl, _⟩ | ⟨n, rfl⟩
-  · cases binders <;> simp [ScopedRead.obligation, ExitOccurrence.domain] at goal
+  · cases binders <;> simp [ScopedRead.obligation, Obligation.definedRead?] at goal
   · exact counts_as laws plain shape rfl rfl rooted moved
   · exact counts_as laws plain shape rfl rfl rooted moved
 

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ComponentsProof
 public import Whitefoot.ReadProgram.Unread
@@ -18,12 +19,12 @@ local notation "P" => (rowInputs B O (selectedOf B))
 local notation "I" => (chapterInput B O P)
 local notation "S" => (stateParams B O P I)
 
-theorem derived : ∀ d ∈ (B).source.decls, d.Readable := source_readable
+theorem derived : ∀ d ∈ (B).source.decls, d.Readable := source_readable (g := g) (src := p)
 
 theorem functions : ∀ f ∈ (B).source.fns, ∃ d ∈ (B).source.decls, d.prod = "fn_decl" ∧ readFn d = f :=
-  source_functions
+  source_functions (g := g) (src := p)
 
-theorem functionKeys : ((B).source.fns.map SourceFn.name).Nodup := source_names
+theorem functionKeys : ((B).source.fns.map SourceFn.name).Nodup := source_names (g := g) (src := p)
 
 theorem component : ∀ f ∈ (B).source.fns, ∀ y, y ∈ (I).chapterSetting.component f.name ↔
     y = f.name ∨ (Relation.TransGen (SourceCalls P (B).source) f.name y ∧

@@ -112,7 +112,7 @@ theorem run_offset {st : State σ} (w : WF st) {x : String} {ts : List RefTarget
     obtain ⟨b, hb⟩ := mapM_each _ hrs p List.mem_cons_self
     obtain ⟨origin, target⟩ := p
     dsimp only at hb run
-    unfold State.refReadAt at hb
+    unfold State.refReadAt State.refReadVersion at hb
     obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 hb
     split at e2
     · next plain =>
@@ -180,16 +180,39 @@ theorem Rooted.along (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opti
   ⟨fun ty ht => (h x r hx).1 ty (rootTyOf_back hl w hf still ht),
     fun u hu ty ht => (h x r hx).2 u hu ty (rootTyOf_back hl w hf still ht)⟩
 
-/-- The type `o` is the one the place's path reaches: from its name's type, or
-from what that refers to; or from the elements of the run its first range step
-`s` forms of the place that the steps `above` it reach. -/
+/-- The initial ordinary path and the cut that leads from its first
+range to the borrow used for the final steps. -/
+def RunStart (pr : String) (x : Tok) (above : List Tree) (s : Tree) (rest : List Tree) : Prop :=
+  ∃ front first more rb held path,
+    above ++ s :: rest = front ++ first :: more ∧
+    (∀ a ∈ front, hasNode a.kids "range_tail" = false) ∧ hasNode first.kids "range_tail" = true ∧
+    Below front held path ∧
+    runBorrow? (.node pr (.node "pbase" [.leaf x] :: (front ++ [first]))) = some rb ∧
+    runSuffix? (.node pr (.node "pbase" [.leaf x] :: (front ++ [first]))) more =
+      some (.node pr (.node "pbase" [.leaf x] :: (above ++ [s])), rest)
+
+/-- A base before a range is either an ordinary path or a selection of
+an element of an earlier run followed by ordinary steps. Each earlier
+selection has its own cut, used by the type equation of that base. -/
+inductive RunPath (pr : String) (x : Tok) : List Tree → Prop where
+  | plain {above held path} (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
+      (reach : Below above held path) : RunPath pr x above
+  | part {front first next more run i path}
+      (prior : RunPath pr x front)
+      (start : RunStart pr x front first (next :: more))
+      (range : hasNode first.kids "range_tail" = true)
+      (forms : runBorrow? (.node pr (.node "pbase" [.leaf x] :: (front ++ [first]))) = some run)
+      (index : StepAs next (.index i)) (steps : StepsAs more path) :
+      RunPath pr x (front ++ first :: next :: more)
+
+/-- The type reached from the binding, its referent or the last run. -/
 structure PlaceTyped (rd : ActReads σ) (B : String → Option σ.Ty) (p : Tree) (o : Option σ.Ty) : Prop where
   below : ∀ x steps held path t u, p.kids = .node "pbase" [.leaf x] :: steps → Below steps held path →
     startTy (B x.text) held = some t → pathTy σ t path = some u → o = some u
-  run : ∀ x above s rest held path run path' ty t u,
+  run : ∀ x above s rest run path' ty t u,
     p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest) →
-    (∀ a ∈ above, hasNode a.kids "range_tail" = false) → hasNode s.kids "range_tail" = true →
-    Below above held path → (rd.names.lookup x.text).isSome = true →
+    RunStart p.prod x above s rest → RunPath p.prod x above → hasNode s.kids "range_tail" = true →
+    (rd.names.lookup x.text).isSome = true →
     runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run →
     StepsAs rest path' → State.startsAtOffset path' = true →
     rd.exprTy (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty →
@@ -528,6 +551,225 @@ theorem run_below {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
               rfl
       · cases h
 
+theorem take_while_front {P : Tree → Bool} {above rest : List Tree} {s : Tree} (each : ∀ x ∈ above, P x = true)
+    (stop : P s = false) : (above ++ s :: rest).takeWhile P = above := by
+  induction above with
+  | nil => rw [List.nil_append, List.takeWhile_cons, stop] <;> rfl
+  | cons x xs ih =>
+    rw [List.cons_append, List.takeWhile_cons, each x List.mem_cons_self]
+    exact congrArg (x :: ·) (ih fun y hy => each y (List.mem_cons_of_mem _ hy))
+
+/-- Even when the outermost actions use a later range, their evaluation of
+the base visits the first range and walks its ordinary prefix. -/
+theorem place_initial {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
+    {res : List (Act σ) × PlaceAt} {x : Tok} {above rest : List Tree} {s : Tree}
+    (made : placeActs rd name fuel p = some res)
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
+    (range : hasNode s.kids "range_tail" = true) :
+    ∃ run held path, runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run ∧
+      Below above held path := by
+  induction fuel using Nat.strongRecOn generalizing name p res rest with
+  | ind fuel ih =>
+    cases fuel with
+    | zero => unfold placeActs at made; cases made
+    | succ fuel =>
+      unfold placeActs at made
+      rw [kids] at made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      have first : (above ++ s :: rest).takeWhile (fun a => !hasNode a.kids "range_tail") = above :=
+        take_while_front (fun a ha => by simp [no a ha]) (by simp [range])
+      dsimp only at made
+      rw [first, List.drop_left] at made
+      obtain ⟨⟨last, tail⟩, selected, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨rb, borrow, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, ran, _⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨mid, t, eq, rfl, _⟩ := runSuffix_parts selected
+      have base := run_base borrow
+      rw [Tree.prod, Tree.kids, List.dropLast_concat] at base
+      rw [List.take_succ_cons, take_own, List.cons_append] at base borrow
+      cases mid with
+      | nil =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        simp only [List.append_nil] at base borrow
+        obtain ⟨held, path, reach⟩ := run_below ran base no
+        exact ⟨rb, held, path, borrow, reach⟩
+      | cons a mid =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        cases fuel with
+        | zero => unfold runActs at ran; cases ran
+        | succ fuel =>
+          unfold runActs at ran
+          obtain ⟨_, placed, _⟩ := Option.bind_eq_some_iff.1 ran
+          rw [base] at placed
+          have found := ih fuel (by omega) placed rfl
+          exact found
+
+/-- The guard on the outer cut applies to the last range in its base.
+In particular the next step cannot be the outer range itself. -/
+theorem RunStart.index {pr : String} {x : Tok} {front mid tail : List Tree} {a s : Tree}
+    (start : RunStart pr x (front ++ a :: mid) s tail)
+    (earlier : hasNode a.kids "range_tail" = true) (final : hasNode s.kids "range_tail" = true) :
+    mid.head?.any runElementStep = true := by
+  obtain ⟨pre, first, more, _, _, _, eq, no, _, _, _, cut⟩ := start
+  have le : pre.length ≤ front.length := by
+    refine Nat.le_of_not_lt fun lt => ?_
+    have atA := congrArg (fun xs : List Tree => xs[front.length]?) eq
+    rw [List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
+      List.getElem?_append_left lt] at atA
+    have mem : a ∈ pre := List.mem_of_getElem? atA.symm
+    exact Bool.false_ne_true ((no a mem).symm.trans earlier)
+  unfold runSuffix? at cut
+  have lengths := congrArg List.length eq
+  simp only [List.length_append, List.length_cons] at lengths
+  split at cut
+  case isFalse =>
+    have same : more = tail := (Prod.mk.inj (Option.some.inj cut)).2
+    rw [same] at lengths
+    omega
+  unfold laterRun? at cut
+  obtain ⟨i, hit, cut⟩ := Option.bind_eq_some_iff.1 cut
+  obtain ⟨_, head, cut⟩ := Option.bind_eq_some_iff.1 cut
+  obtain ⟨_, every, cut⟩ := Option.bind_eq_some_iff.1 cut
+  have lt : i < more.length := List.mem_range.1 (List.mem_reverse.1 (List.mem_of_find?_eq_some hit))
+  have suffix : more.drop (i + 1) = tail := (Prod.mk.inj (Option.some.inj cut)).2
+  have n := congrArg List.length suffix
+  rw [List.length_drop] at n
+  have next : more[front.length - pre.length]?.any runElementStep = true := by
+    by_cases same : front.length = pre.length
+    · rw [same, Nat.sub_self, ← List.head?_eq_getElem?]
+      exact of_guard_some head
+    · let j := front.length - (pre.length + 1)
+      have pos : front.length = pre.length + (j + 1) := by unfold j; omega
+      have atA := congrArg (fun xs : List Tree => xs[front.length]?) eq
+      rw [List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
+        List.getElem?_append_right le, show front.length - pre.length = j + 1 by omega,
+        List.getElem?_cons_succ] at atA
+      have atA : more[j]? = some a := atA.symm
+      have test := List.all_eq_true.1 (of_guard_some every) j (List.mem_range.2 (by omega))
+      rw [show front.length - pre.length = j + 1 by omega]
+      simpa only [atA, Option.any_some, earlier, Bool.not_true, Bool.false_or] using test
+  have atNext := congrArg (fun xs : List Tree => xs[front.length + 1]?) eq
+  rw [List.append_assoc, List.getElem?_append_right (by omega : front.length ≤ front.length + 1),
+    Nat.add_sub_cancel_left, List.cons_append, List.getElem?_cons_succ,
+    List.getElem?_append_right (by omega : pre.length ≤ front.length + 1),
+    show front.length + 1 - pre.length = front.length - pre.length + 1 by omega,
+    List.getElem?_cons_succ] at atNext
+  rw [← atNext] at next
+  cases mid with
+  | cons => exact next
+  | nil =>
+    have wrong : runElementStep s = true := next
+    unfold runElementStep at wrong
+    split at wrong
+    · next o a rest kids =>
+      have ok := Bool.and_eq_true_iff.1 wrong
+      have atom := eq_of_beq (Bool.and_eq_true_iff.1 ok.1).2
+      have none_ : hasNode rest "range_tail" = false := by simpa using ok.2
+      rw [kids] at final
+      have parts : ((Tree.leaf o).prod == "range_tail" || (a.prod == "range_tail" ||
+          hasNode rest "range_tail")) = true := final
+      rw [atom, none_] at parts
+      simp [Tree.prod] at parts
+    · cases wrong
+
+theorem RunStart.of_place {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree}
+    {res : List (Act σ) × PlaceAt} {x : Tok} {above rest : List Tree} {s : Tree}
+    (made : placeActs rd name fuel p = some res)
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+    (firstCut : ∃ front first more, above ++ s :: rest = front ++ first :: more ∧
+      (∀ k ∈ front, hasNode k.kids "range_tail" = false) ∧ hasNode first.kids "range_tail" = true ∧
+      runSuffix? (.node p.prod ((.node "pbase" [.leaf x] :: front) ++ [first])) more =
+        some (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s]), rest)) :
+    RunStart p.prod x above s rest := by
+  obtain ⟨front, first, more, eq, no, range, cut⟩ := firstCut
+  rw [eq] at kids
+  obtain ⟨rb, held, path, forms, reach⟩ := place_initial made kids no range
+  exact ⟨front, first, more, rb, held, path, eq, no, range, reach, forms, cut⟩
+
+theorem run_path {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {r : List (Act σ) × RunSource} {pr : String} {x : Tok} {above rest : List Tree} {s : Tree}
+    (ran : runActs rd name fuel run e = some r)
+    (forms : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run)
+    (start : RunStart pr x above s rest) (range : hasNode s.kids "range_tail" = true) :
+    RunPath pr x above := by
+  have base : run.base = .node pr (.node "pbase" [.leaf x] :: above) := by
+    rw [run_base forms, Tree.prod, Tree.kids, List.dropLast_concat]
+  by_cases no : ∀ a ∈ above, hasNode a.kids "range_tail" = false
+  · obtain ⟨_, _, reach⟩ := run_below ran base no
+    exact .plain no reach
+  cases fuel with
+  | zero => unfold runActs at ran; cases ran
+  | succ fuel =>
+  unfold runActs at ran
+  obtain ⟨_, made, _⟩ := Option.bind_eq_some_iff.1 ran
+  rw [base] at made
+  cases fuel with
+  | zero => unfold placeActs at made; cases made
+  | succ fuel =>
+  have placed := made
+  unfold placeActs at made
+  have kids : (Tree.node pr (.node "pbase" [.leaf x] :: above)).kids = .node "pbase" [.leaf x] :: above := rfl
+  rw [kids] at made
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+  dsimp only at made
+  split at made
+  · next first more hd =>
+    obtain ⟨⟨last, tail⟩, selected, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨front, step, whole, rfl, ranged⟩ := placeSuffix_parts kids hd selected
+    obtain ⟨rb, borrow, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨⟨_, _⟩, prior, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨⟨_, path⟩, steps, _⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨cut, many⟩ := cut_first _ _ hd
+    have firstRange : hasNode first.kids "range_tail" = true := by simpa using many
+    have previous : RunStart pr x front step tail := by
+      apply RunStart.of_place placed (kids.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) whole))
+      refine ⟨_, first, more, whole.symm.trans cut, fun k hk => by simpa using before_first k hk, firstRange, ?_⟩
+      rw [List.take_succ_cons, (List.prefix_iff_eq_take.1 (List.takeWhile_prefix _)).symm] at selected
+      exact selected
+    have walk := run_path prior borrow previous (ranged firstRange)
+    rw [whole] at start ⊢
+    have elem := start.index (ranged firstRange) range
+    have as_ := steps_as _ _ _ _ _ steps
+    cases tail with
+    | nil => cases elem
+    | cons k mid =>
+      have elem : runElementStep k = true := elem
+      cases path with
+      | nil => cases as_
+      | cons st path =>
+        obtain ⟨sub, below⟩ := as_
+        have index : ∃ i, st = .index i := by
+          unfold runElementStep at elem
+          split at elem
+          · next o a ks hk =>
+            have pair := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 elem).1
+            have wild : wildStep k = some (.index "*") := by
+              have atom := eq_of_beq pair.2
+              cases a with
+              | leaf => simp [Tree.prod] at atom
+              | node => simp [wildStep, hk, pair.1]
+            cases st with
+            | index i => exact ⟨i, rfl⟩
+            | field | payload =>
+              have h := sub.2.2
+              simp only [wild] at h
+              cases h
+          · cases elem
+        obtain ⟨i, rfl⟩ := index
+        exact .part walk previous (ranged firstRange) borrow sub below
+  · next hd =>
+    exfalso
+    apply no
+    intro a ha
+    have eq := List.take_append_drop (above.takeWhile fun s => !hasNode s.kids "range_tail").length above
+    rw [hd, List.append_nil, (List.prefix_iff_eq_take.1 (List.takeWhile_prefix _)).symm] at eq
+    exact Bool.eq_false_iff.2 fun h => by
+      have before := before_first (P := fun s => !hasNode s.kids "range_tail") a (by rw [eq]; exact ha)
+      simp [h] at before
+termination_by fuel
+decreasing_by omega
+
 theorem pathTy_append : ∀ (t : σ.Ty) (a b : SPath), pathTy σ t (a ++ b) = (pathTy σ t a).bind fun u => pathTy σ u b
   | _, [], _ => rfl
   | t, s :: a, b => by
@@ -555,6 +797,7 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
     (∀ r t u, q.root = some r → S.rootTyOf r = some t → pathTy σ t q.path = some u → o = some u) ∧
       ∀ ref t u, q.through = some ref → (valueTy S ref).bind σ.referent = some t →
         (∀ ty, HasRun S ref ty → State.startsAtOffset q.path = true) → pathTy σ t q.path = some u → o = some u := by
+  have made := h
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -567,6 +810,8 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
       dsimp only at h
       split at h
       · next s rest hd =>
+        obtain ⟨⟨last, tail⟩, selected, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨above, step, whole, rfl, finalRange⟩ := placeSuffix_parts hk hd selected
         obtain ⟨rb, hb, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨as, source⟩, hrun, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨bs, path⟩, hsteps, h⟩ := Option.bind_eq_some_iff.1 h
@@ -589,17 +834,15 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
             (congrArg (List.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length) cut).trans
               (take_own _ _)
           rw [hk, List.take_succ_cons, own] <;> rfl
-        rw [formed_] at hb hrun hty
-        have base : rb.base =
-            .node p.prod (.node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail") := by
-          rw [run_base hb]
-          show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: (steps.takeWhile fun s =>
-            !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
-          rw [List.dropLast_concat]
-        obtain ⟨held, above, reach⟩ := run_below hrun base no
-        exact typed.run x _ s rest held above rb path ty t u
-          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no (by simpa using ranged) reach
-          (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
+        rw [formed_] at selected
+        have firstRange : hasNode s.kids "range_tail" = true := by simpa using ranged
+        obtain ⟨initial, held, priorSteps, first, reach⟩ := place_initial made
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no firstRange
+        have start : RunStart p.prod x above step tail :=
+          ⟨_, s, rest, initial, held, priorSteps, whole.symm.trans cut, no, firstRange, reach, first, selected⟩
+        exact typed.run x above step tail rb path ty t u
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) whole))
+          start (run_path hrun hb start (finalRange firstRange)) (finalRange firstRange) (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
       · cases steps with
         | cons s rest =>
           dsimp only at h

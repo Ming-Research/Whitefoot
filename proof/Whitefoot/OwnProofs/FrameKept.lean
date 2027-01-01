@@ -88,7 +88,7 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
       · exact ov_reach_none hp
     rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
     · exact covers (atRoot.1 q hq)
-    · rcases atRoot.2 q hq with under | ⟨es, eq⟩
+    · rcases atRoot.2 q hq with under | ⟨_, es, eq, _, _⟩
       · exact covers under
       · cases eq
   simp only [rootSel] at found

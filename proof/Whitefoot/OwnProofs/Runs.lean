@@ -604,6 +604,7 @@ def rowsRealizeAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
         (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
+      appliesNoWindow R.code f st.frames.tail = true ∧
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
         apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true
 

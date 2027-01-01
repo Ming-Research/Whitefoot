@@ -92,14 +92,46 @@ def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : Li
     else []
   | _, none => []
 
+/-- Check the lower member's pending entries against the upper waiting
+frames before using the lower list to reconstruct the starter. -/
+def carriesWindowsB (starter lower child : Strand P) : Bool :=
+  lower.windows.filter (ReplayPlaces.outsideWindow child.id) == starter.windows &&
+    lower.windows.all fun e =>
+      ReplayPlaces.outsideWindow child.id e ||
+        (child.frames.zip child.frames.tail).any fun (f, g) =>
+          f.origin == g.origin && e.1 == g.act
+
+/- The starter's entry must survive alongside the member's temporary
+entry. Only a waiting activation of the same origin can receive it. -/
+#guard
+  let starter : Strand Nat := { id := [], frames := [], windows := [(([], 0), [])] }
+  let top : Frame Nat := { point := 1, act := ([0], 1), origin := [0] }
+  let caller : Frame Nat := { point := 0, act := ([0], 0), origin := [0] }
+  let child : Strand Nat := { id := [0], frames := [top, caller] }
+  let lower := { starter with windows := (caller.act, []) :: starter.windows }
+  carriesWindowsB starter lower child &&
+    !carriesWindowsB starter { lower with windows := [(caller.act, [])] } child &&
+    !carriesWindowsB starter { lower with windows := (top.act, []) :: starter.windows } child &&
+    !carriesWindowsB starter lower { child with frames := [caller] } &&
+    !carriesWindowsB starter lower { child with frames := [{ top with origin := [0, 1] }, caller] } &&
+    carriesWindowsB starter starter { child with frames := [caller] }
+
+def withWindows (m n : Machine P) (o : LevelSite P) : Option (LevelSite P) := do
+  let z :: _ := (o.split n).2 | return o
+  let upper ← n.strand? o.site.starter.id
+  let lower ← m.strand? o.site.starter.id
+  guard (carriesWindowsB upper lower z)
+  return { o with lowerWindows := some lower.windows }
+
 /-- Every choice of records for the sites whose starters wait in `n`. A site
 with no member may be left out. -/
-def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : List (List (LevelSite P)) :=
+def openChoices (c : C) (env : Env) (m n : Machine P) (ls : List (Launch P)) : List (List (LevelSite P)) :=
   (ls.filter fun l => (n.strand? l.1.starter.id).any fun st =>
     match st.mode with
     | .joining ids _ next => ids == l.2 && next == l.1.next
     | _ => false).foldl (fun acc l =>
-      (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
+      ((openAt true c env n l).filterMap (withWindows m n)).flatMap (fun o => acc.map (· ++ [o])) ++
+        if l.2.isEmpty then acc else []) [[]]
 
 /-- A value of two handles, which two orders of ending them tell apart. -/
 def twoHandles : Owned := .agg false 2 (.full (.handle ([], 0)) (.full (.handle ([], 1)) .nil))
@@ -135,7 +167,7 @@ def levelHoldsB (L : Nat) (m n : Machine P) (rs : List (Machine P)) : Bool :=
 
 /-- `LevelRelated` decided, the launches being those of `n`'s execution. -/
 def relatedB (c : C) (env : Env) (L : Nat) (ls : List (Launch P)) (m n : Machine P) : Bool :=
-  levelSharedB m n && (openChoices c env n ls).any fun os =>
+  levelSharedB m n && (openChoices c env m n ls).any fun os =>
     (n.strands.all fun st => n.members.all fun (z, _) =>
       !n.levelMember L z || !st.mode.joins z || os.any (·.site.starter.id == st.id)) &&
       os.all (fun o => (o.lower n).isSome) && levelHoldsB L m n (n.lowered os)

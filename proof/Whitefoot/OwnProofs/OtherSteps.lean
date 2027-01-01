@@ -99,7 +99,7 @@ theorem unbinding_of_inert (h : ConsumeKeeps.InertKind e.kind) : Unbinding e := 
   exact h
 
 theorem apart_of_inert {Z : Root → Prop} (h : ConsumeKeeps.InertKind e.kind) : StrandLocal.EvApart Z e := by
-  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o kind => ?_⟩
+  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o kind => ?_, fun w kind => ?_⟩
   all_goals
     rw [kind] at h
     exact False.elim h

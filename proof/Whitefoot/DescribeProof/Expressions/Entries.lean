@@ -65,7 +65,7 @@ theorem _root_.Kernel.NumberAt.content (n : NumberAt st v s ref t path ver w) (o
     (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } = some r) :
     r.content σ v (evalAll σ v st) st.tyOf = some (.owned w.value) := by
   have no : (t.capture == .plain) = false := by simpa using other
-  unfold State.refReadAt at read
+  unfold State.refReadAt State.refReadVersion at read
   obtain ⟨ver', root, read⟩ := Option.bind_eq_some_iff.1 read
   have same : ver' = ver := Option.some.inj (root.symm.trans n.version)
   subst ver'
@@ -88,13 +88,13 @@ the selection's own length [PRE-1]. -/
 theorem number_range {src : RangeSource} {base : Option Place} {parent : Option Held} {m : Place}
     {es ks : List Place} {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
     (steps : path.isEmpty = false)
-    (found : src.number σ base parent (some (.range ⟨m, true⟩ es ks)) ty rootTy version path mapPath = some w) :
+    (found : src.number σ base parent (some (.range ⟨m, none⟩ es ks)) ty rootTy version path mapPath = some w) :
     (∃ u, version = some u) ∧ ∃ t, ty.bind σ.referent = some t ∧
-      EntriesWord.ofView σ t (.range ⟨m, true⟩ es ks) path = some w := by
+      EntriesWord.ofView σ t (.range ⟨m, none⟩ es ks) path = some w := by
   have atMap : ∀ {src : RangeSource} {base : Option Place} {parent : Option Held} {rootTy : Option σ.Ty} {version : Option Owned},
-      src.numberAtMap σ base parent (some (.range ⟨m, true⟩ es ks)) (ty.bind σ.referent) rootTy version path = some w →
+      src.numberAtMap σ base parent (some (.range ⟨m, none⟩ es ks)) (ty.bind σ.referent) rootTy version path = some w →
       (∃ u, version = some u) ∧ ∃ t, ty.bind σ.referent = some t ∧
-        EntriesWord.ofView σ t (.range ⟨m, true⟩ es ks) path = some w := by
+        EntriesWord.ofView σ t (.range ⟨m, none⟩ es ks) path = some w := by
     intro src base parent rootTy version at_
     cases type : ty.bind σ.referent with
     | none =>
@@ -109,7 +109,7 @@ theorem number_range {src : RangeSource} {base : Option Place} {parent : Option 
         | none => simp [RangeSource.numberAtMap] at at_
         | some u =>
           refine ⟨⟨u, rfl⟩, t, rfl, ?_⟩
-          cases view : EntriesWord.ofView σ t (.range ⟨m, true⟩ es ks) path with
+          cases view : EntriesWord.ofView σ t (.range ⟨m, none⟩ es ks) path with
           | none => simp [RangeSource.numberAtMap, steps, view] at at_
           | some w' =>
             cases parent <;> simp [RangeSource.numberAtMap, steps, view, Option.bind_eq_some_iff] at at_ <;> grind
@@ -197,7 +197,7 @@ theorem EntriesFacts.step {a : ArrivalAt σ} {name : String} {ty : σ.Ty} {m : P
 key sets are those the row takes from the selection itself. -/
 theorem entries_found (well : st.WellFormed = true) {a : ArrivalAt σ} {name : String} {ty : σ.Ty} {m : Place}
     {es ks : List Place} (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
-    (content : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (content : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (facts : EntriesFacts st a v ref m es ks) :
     ∃ t ver, NumberFound st a v ref [.field "len"] t ver ⟨m, es.length, ks⟩ := by
   obtain ⟨t, one, run, source⟩ := facts.source
@@ -224,7 +224,7 @@ theorem entries_found (well : st.WellFormed = true) {a : ArrivalAt σ} {name : S
     cases no
   · refine ⟨.inl run, canonical, version, present, ⟨_, rty, content, refers, ?_, rfl⟩, facts.table,
       run_immutable content _ _, ?_⟩
-    · show selectedReadPlace σ a.store _ rty (.range ⟨m, true⟩ es ks) [.field "len"] = _
+    · show selectedReadPlace σ a.store _ rty (.range ⟨m, none⟩ es ks) [.field "len"] = _
       simp [selectedReadPlace, view, stored, inside, guard]
     · simp only [shape.1, shape.2, List.nil_append, State.rangeSource, canonical, content]
       exact ⟨fun r address => (nomatch (show (none : Option (Place × Path)) = some r from address)), number⟩

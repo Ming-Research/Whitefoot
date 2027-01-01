@@ -56,7 +56,8 @@ it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
 inductive BeganWith (target : P → CallSite → String) (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
     Nat → ActId → String → Prop
   | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → BeganWith target prog r c env ms n (startFrame (P := P) c).act fn
+      ∀ {j}, AtNode prog r (Code.entry c : P) fn j f b → j ∈ reachableVertices b →
+        BeganWith target prog r c env ms n (startFrame (P := P) c).act fn
   | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
       BeganWith target prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
@@ -77,7 +78,7 @@ variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat �
 theorem BeganWith.later {target : P → CallSite → String} {n n' : Nat} {act : ActId} {fn : String} (h : BeganWith target prog r c env ms n act fn)
     (le : n ≤ n') : BeganWith target prog r c env ms n' act fn := by
   cases h with
-  | start at_ => exact .start at_
+  | start at_ reached => exact .start at_ reached
   | call before begins at_ reached site lt => exact .call before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
   | member before begins at_ reached site lt => exact .member before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
 
@@ -226,92 +227,116 @@ theorem Laid.goes_known (h : Laid prog c r) {f : Frame P} {ctl : Control P} {p :
   obtain ⟨fn, at_, began⟩ := known
   exact ⟨fn, (h.goes at_ ends).on p mem, began⟩
 
-theorem Laid.move_known (h : Laid prog c r)
-    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
-      facts.directSelf = true → site.callee = gn)
-    {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode P}
-    (move : Move c new fs md gs md') (old : FramesKnown prog r c env ms n fs md)
+/-- The points a control begins activations at. -/
+inductive Enters : Control P → P → Prop
+  | call {e r : P} {args : List (String × Held)} {dests : List Place} : Enters (.call e args dests r) e
+  | start {e n : P} {args : List (String × Held)} {dest : Option Place}
+      {walk : Option (Owned → List ObjId)} :
+      Enters (.start e args dest n walk) e
+  | tail {e : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} : Enters (.tail e args rel) e
+  | member {e n : P} {members : List (P × List (String × Held))} {cells : List Cell} :
+      e ∈ members.map (·.1) → Enters (.overlap members cells n) e
+
+/-- What every row keeps of the point an activation stands at: at the entry, at
+each point the activation goes on at, and at each point it begins another. -/
+structure Carried (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (H : Nat → P → ActId → Prop) :
+    Prop where
+  later : ∀ {n n' : Nat} {q : P} {a : ActId}, n ≤ n' → H n q a → H n' q a
+  start : H 0 (Code.entry c) (startFrame (P := P) c).act
+  goes : ∀ {n : Nat} {f : Frame P} {ctl : Control P} {q : P}, n < p → H n f.point f.act → Ends c f ctl →
+    q ∈ ctl.continuations → H n q f.act
+  enters : ∀ {n : Nat} {f : Frame P} {ctl : Control P} {e : P} {act : ActId} {s : StrandId} {x : Strand P}, n < p →
+    H n f.point f.act → Ends c f ctl → Enters ctl e → BeginsAt c env (ms n) s x f (ms (n + 1)) act → H (n + 1) e act
+
+/-- `H` holds of each frame of a strand, and of where the first goes on. -/
+def FramesHold (H : P → ActId → Prop) (fs : List (Frame P)) (md : Mode P) : Prop :=
+  (∀ g ∈ fs, H g.point g.act) ∧ ∀ q, next? md = some q → ∀ f rest, fs = f :: rest → H q f.act
+
+section
+omit [DecidableEq T] [TypeSys T] [ContractReads K]
+variable {H : Nat → P → ActId → Prop} {p : Nat}
+
+private theorem Carried.move (keeps : Carried c env ms p H) (lt : n < p) {new : ActId → Prop} {fs gs : List (Frame P)}
+    {md md' : Mode P} (move : Move c new fs md gs md') (old : FramesHold (H n) fs md)
     (begins : ∀ f rest act, fs = f :: rest → new act → (∃ g ∈ gs, g.act = act) →
-      ∃ s x, BeginsAt c env (ms n) s x f (ms (n + 1)) act) :
-    FramesKnown prog r c env ms (n + 1) gs md' := by
+      ∃ s x, BeginsAt c env (ms n) s x f (ms (n + 1)) act) : FramesHold (H (n + 1)) gs md' := by
   obtain ⟨frames, next⟩ := old
   have path : n ≤ n + 1 := Nat.le_succ _
-  have run : ∀ {gs : List (Frame P)}, (∀ g ∈ gs, Known prog r c env ms (n + 1) g.point g.act) →
-      FramesKnown prog r c env ms (n + 1) gs .run := fun all => ⟨all, fun _ e => by cases e⟩
-  have rest : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' →
-      ∀ g ∈ fs', Known prog r c env ms (n + 1) g.point g.act :=
-    fun e g hg => (frames g (by rw [e]; exact List.mem_cons_of_mem _ hg)).later path
-  have head : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → Known prog r c env ms n f.point f.act :=
+  have run : ∀ {gs : List (Frame P)}, (∀ g ∈ gs, H (n + 1) g.point g.act) → FramesHold (H (n + 1)) gs .run :=
+    fun all => ⟨all, fun _ e => by cases e⟩
+  have rest : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → ∀ g ∈ fs', H (n + 1) g.point g.act :=
+    fun e g hg => keeps.later path (frames g (by rw [e]; exact List.mem_cons_of_mem _ hg))
+  have head : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → H n f.point f.act :=
     fun e => frames _ (by rw [e]; exact List.mem_cons_self)
   cases move with
-  | still same _ _ => exact ⟨fun g hg => (frames g hg).later path, fun p e f rest eq =>
-      (next p (same.symm.trans e) f rest eq).later path⟩
+  | still same _ _ => exact ⟨fun g hg => keeps.later path (frames g hg), fun p e f rest eq =>
+      keeps.later path (next p (same.symm.trans e) f rest eq)⟩
   | leave to =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
-    · exact (next _ to _ _ rfl).later path
+    · have on := keeps.later path (next _ to _ _ rfl)
+      exact on
     · exact rest rfl g hg
   | leaveNone => exact run fun _ hg => by cases hg
   | next ends mem =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
-    · exact (h.goes_known (head rfl) ends mem).later path
+    · have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+      exact on
     · exact rest rfl g hg
   | enter ends mem to _ _ place =>
     refine ⟨fun g hg => ?_, fun p e f' rest' eq => ?_⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · rcases place with rfl | rfl
-        · exact (head rfl).later path
-        · exact (h.goes_known (head rfl) ends mem).later path
+        · have on := keeps.later path (head rfl)
+          exact on
+        · have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+          exact on
       · exact rest rfl g hg
     · obtain rfl := Option.some.inj (to.symm.trans e)
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      exact (h.goes_known (head rfl) ends mem).later path
+      have on := keeps.later path (keeps.goes lt (head rfl) ends mem)
+      exact on
   | call ends opened =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
     · obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨_, List.mem_cons_self, rfl⟩
-      exact h.entered_known (head rfl) ends rfl b
+      exact keeps.enters lt (head rfl) ends .call b
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact (h.goes_known (head rfl) ends (List.mem_singleton.mpr rfl)).later path
+      · have on := keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+        exact on
       · exact rest rfl g hg
   | inOrder ends points =>
     refine run fun g hg => ?_
     rcases List.mem_append.mp hg with new | hg
     · obtain ⟨mem, _, opened, _⟩ := points g new
       obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨g, List.mem_append_left _ new, rfl⟩
-      exact h.member_known (head rfl) ends mem b
+      exact keeps.enters lt (head rfl) ends (.member mem) b
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact (h.goes_known (head rfl) ends (List.mem_singleton.mpr rfl)).later path
+      · have on := keeps.later path (keeps.goes lt (head rfl) ends (List.mem_singleton.mpr rfl))
+        exact on
       · exact rest rfl g hg
   | ret _ => exact run (rest rfl)
   | tail ends opened =>
     refine run fun g hg => ?_
     rcases List.mem_cons.mp hg with rfl | hg
     · obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨_, List.mem_cons_self, rfl⟩
-      obtain ⟨fn, at_, began⟩ := head rfl
-      obtain ⟨k, gf, gb, site, node, reached, call, there⟩ := h.transfers self at_ ends
-      exact ⟨site.callee, there, .call began b node reached call (Nat.lt_succ_self _)⟩
+      exact keeps.enters lt (head rfl) ends .tail b
     · exact rest rfl g hg
 
-/-- In every execution of an accepted program's code, each frame is at a point
-of the function its activation is of, and that activation began by a chain of
-steps from the start. -/
-theorem Laid.frames_known (h : Laid prog c r)
-    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
-      facts.directSelf = true → site.callee = gn)
-    {p : Nat} (run : RunTo c env ms p) :
-    ∀ n, n ≤ p → ∀ st ∈ (ms n).strands, FramesKnown prog r c env ms n st.frames st.mode := by
+/-- What the rows keep holds of every frame of an execution, one that waits
+or stands below another included. -/
+theorem Carried.frames (keeps : Carried c env ms p H) (run : RunTo c env ms p) :
+    ∀ n, n ≤ p → ∀ st ∈ (ms n).strands, FramesHold (H n) st.frames st.mode := by
   intro n
   induction n with
   | zero =>
     intro _ st mem
     rw [run.1] at mem
     obtain rfl := List.mem_singleton.mp mem
-    obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
     refine ⟨fun g hg => ?_, fun _ e => by cases e⟩
     obtain rfl := List.mem_singleton.mp hg
-    exact ⟨fn, .node hf hb site (entry_reachable b), .start ⟨site, hf, hb⟩⟩
+    exact keeps.start
   | succ n ih =>
     intro upto y mem
     have old := ih (Nat.le_of_succ_le upto)
@@ -329,9 +354,9 @@ theorem Laid.frames_known (h : Laid prog c r)
         (List.mem_append_left _ (List.mem_map.mpr ⟨FrameReach.key k, List.mem_map.mpr ⟨k, hk, rfl⟩, rfl⟩))
     rcases step_moves step y mem with same | ⟨x, hx, ⟨move, _⟩ | born⟩
     · obtain ⟨frames, next⟩ := old y same
-      exact ⟨fun g hg => (frames g hg).later (Nat.le_succ _),
-        fun p e f rest eq => (next p e f rest eq).later (Nat.le_succ _)⟩
-    · refine h.move_known self move (old x hx) fun f rest act eq opened held => ?_
+      exact ⟨fun g hg => keeps.later (Nat.le_succ _) (frames g hg),
+        fun p e f rest eq => keeps.later (Nat.le_succ _) (next p e f rest eq)⟩
+    · refine keeps.move upto move (old x hx) fun f rest act eq opened held => ?_
       obtain ⟨s, b⟩ := begins eq opened held
       exact ⟨s, x, b⟩
     · obtain ⟨mode, f, rest, g, eq, frames, _, opened, how⟩ := born
@@ -341,8 +366,33 @@ theorem Laid.frames_known (h : Laid prog c r)
       refine ⟨fun g' hg' => ?_, fun _ e => by cases e⟩
       obtain rfl := List.mem_singleton.mp hg'
       rcases how with ⟨e, args, dest, next, walk, ends, rfl, _⟩ | ⟨members, cells, next, ends, at_, _⟩
-      · exact h.entered_known known ends rfl b
-      · exact h.member_known known ends at_ b
+      · exact keeps.enters upto known ends .start b
+      · exact keeps.enters upto known ends (.member at_) b
+
+end
+
+/-- In every execution of an accepted program's code, each frame is at a point
+of the function its activation is of, and that activation began by a chain of
+steps from the start. -/
+theorem Laid.frames_known (h : Laid prog c r)
+    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+      facts.directSelf = true → site.callee = gn)
+    {p : Nat} (run : RunTo c env ms p) :
+    ∀ n, n ≤ p → ∀ st ∈ (ms n).strands, FramesKnown prog r c env ms n st.frames st.mode := by
+  refine Carried.frames (H := fun n => Known prog r c env ms n) ⟨fun le known => known.later le, ?_,
+    fun _ known ends mem => h.goes_known known ends mem, ?_⟩ run
+  · obtain ⟨fn, f, b, hf, hb, _, j, site, path⟩ := h.structural.1
+    have reached := path_reachable (h.structural.2.2.2 _ _ _ hf hb) path (entry_reachable b)
+    exact ⟨fn, .node hf hb site reached, .start ⟨site, hf, hb⟩ reached⟩
+  · intro n f ctl e act s x _ known ends enters begins
+    cases enters with
+    | call => exact h.entered_known known ends rfl begins
+    | start => exact h.entered_known known ends rfl begins
+    | member mem => exact h.member_known known ends mem begins
+    | tail =>
+      obtain ⟨fn, at_, began⟩ := known
+      obtain ⟨k, gf, gb, site, node, reached, call, there⟩ := h.transfers self at_ ends
+      exact ⟨site.callee, there, .call began begins node reached call (Nat.lt_succ_self _)⟩
 
 /-- The chain from a running frame at a node back to the start. -/
 theorem Laid.began (h : Laid prog c r)

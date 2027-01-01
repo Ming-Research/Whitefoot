@@ -173,7 +173,7 @@ theorem state_apart {Z : Root → Prop} {k : ObjKind} {o : ObjId} (away : ¬ Z (
       EvApart Z e := by
   intro e he
   rcases List.mem_cons.mp he with rfl | he
-  · refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
+  · refine ⟨?_, ?_, ?_, fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq
@@ -181,7 +181,7 @@ theorem state_apart {Z : Root → Prop} {k : ObjKind} {o : ObjId} (away : ¬ Z (
     · intro _ eq
       cases eq
   · obtain rfl := List.mem_singleton.mp he
-    refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
+    refine ⟨?_, ?_, ?_, fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq _

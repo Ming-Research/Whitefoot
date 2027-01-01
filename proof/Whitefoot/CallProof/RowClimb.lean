@@ -178,28 +178,6 @@ theorem HandBackSource.of_retained {prog : Prog T K} {c : C} {r : Realization T 
   exact handBack_separate refs lt first et
     (retained n s x a j z st g A begins ordinary made layer below passed)
 
-/-- Only when the receiving reference no longer survives the step
-do we need separate evidence about the layer's first store. -/
-def ReturnSeparation (c : C) (r : Realization T P) (env : Env)
-    (ms : Nat → Machine P) (p t : Nat) : Prop :=
-  ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
-    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
-    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    FirstRuns c env ms j A e → e ≤ t → (ms (t + 1)).store.holdsReference a.place.root ≠ true →
-    ¬ RefersTo (ms e).store A a.place.root
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem HandBackSource.of_separation {prog : Prog T K} {c : C} {r : Realization T P}
-    {env : Env} {ms : Nat → Machine P} {p t : Nat}
-    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
-    (lt : t < p) (separation : ReturnSeparation c r env ms p t) :
-    HandBackSource c r env ms p t := by
-  refine ⟨sources, ?_⟩
-  intro n s x a j z st g A e begins ordinary made layer below passed first et
-  by_cases held : (ms (t + 1)).store.holdsReference a.place.root = true
-  · exact handBack_separate refs lt first et held
-  · exact separation n s x a j z st g A e begins ordinary made layer below passed first et held
-
 /-- The node of the frame that launched, in the step after turn `q`, contributes
 a path that covers the access, read as that step left the store. -/
 def LaunchPath (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (q : Nat) (g : Frame P) (a : Access) :
@@ -323,22 +301,37 @@ def OutsideAt (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P)
 
 variable {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
-/-- Before access `n` of the step after turn `t` a frame of `A` has run the row
-that ends it, all its own accesses: it returned, or handed over to another
-activation. -/
-def Leaves (c : C) (env : Env) (ms : Nat → Machine P) (t n : Nat) (A : ActId) : Prop :=
+/-- The result can be delivered by access `n` of turn `t`. A transfer
+passes the destination to the activation it begins. Only a return
+after all the accesses of its row discharges that obligation [FN-10]. -/
+inductive Leaves (c : C) (env : Env) (ms : Nat → Machine P) (t n : Nat) : ActId → Prop
+  | returned {q s st f store evs vs} :
+      RunningFrame c env (ms q) s st f → stepBy c env (ms q) s = some (ms (q + 1)) →
+      execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs (.ret vs) →
+      (q < t ∨ q = t ∧ (RowEvent.accesses evs).length ≤ n) → Leaves c env ms t n f.act
+  | transfer {q s st f store evs entry args rel next} :
+      BeginsAt c env (ms q) s st f (ms (q + 1)) next →
+      execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs (.tail entry args rel) →
+      q < t → Leaves c env ms t n next → Leaves c env ms t n f.act
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem Leaves.first {t n : Nat} {A : ActId} (h : Leaves c env ms t n A) :
   ∃ q s st f store evs ctl, RunningFrame c env (ms q) s st f ∧ f.act = A ∧ stepBy c env (ms q) s = some (ms (q + 1)) ∧
     execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs ctl ∧
     ((∃ vs, ctl = .ret vs) ∨ ∃ entry args rel, ctl = .tail entry args rel) ∧
-    (q < t ∨ q = t ∧ (RowEvent.accesses evs).length ≤ n)
+    (q < t ∨ q = t ∧ (RowEvent.accesses evs).length ≤ n) := by
+  cases h with
+  | returned run step ran bound => exact ⟨_, _, _, _, _, _, _, run, rfl, step, ran, .inl ⟨_, rfl⟩, bound⟩
+  | transfer begins ran lt _ =>
+    exact ⟨_, _, _, _, _, _, _, begins.running, rfl, begins.step, ran, .inr ⟨_, _, _, rfl⟩, .inl lt⟩
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem Leaves.later {t' n' t n : Nat} {A : ActId} (h : Leaves c env ms t' n' A) (le : Precedes t' n' t n) :
     Leaves c env ms t n A := by
-  obtain ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, at_⟩ := h
-  refine ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, ?_⟩
   unfold Precedes at le
-  omega
+  induction h with
+  | returned run step ran bound => exact .returned run step ran (by omega)
+  | transfer begins ran lt _ ih => exact .transfer begins ran (by omega) ih
 
 /-- What `RowCoveredFromStart` claims of place `d`, up to turn `t`, and that a
 destination of `A`'s results is written only as `A` ends. -/
@@ -546,7 +539,7 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     (referent_congr (R.same_entry le lt has begins.begun en.root)).trans hu
   obtain ⟨began, _⟩ := R.known q'p run' at'
   cases node : (gb.node k).callSite? with
-  | none => exact ⟨en.root, u, R.refs.members q s₁ st₁ g fr.act gn k gf gb en.root u begins lt at₀ node hu, ur⟩
+  | none => exact ⟨en.root, u, R.refs.launched begins lt at₀ node hu, ur⟩
   | some site =>
     obtain rfl := Began.callee R.run begins lt at₀ node q'p began
     obtain ⟨⟨ch, passedp, stands⟩, back⟩ := R.passed (ms q) s₁ st₁ g (ms (q + 1)) fr.act gn k gf gb site f.boundary begins
@@ -1006,7 +999,7 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
   have vals := (R.positions q' q'p s' st' fr gn i gf gb run' at').2.1 (ms q) s₁ st₁ g (ms (q + 1)) k _ _ en.root ts us
     begins (R.run.reaches later q'p) at₀ node (row_cover he) E.whole E₁.whole
   obtain ⟨u, hu, _⟩ := entry_root E passed.unfrozen cov
-  have own := R.refs.members q s₁ st₁ g fr.act gn k gf gb en.root u begins qp' at₀ node hu
+  have own := R.refs.launched begins qp' at₀ node hu
   have there : rootSel (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam en.root, en.steps⟩) g.act
       (.refParam en.root) = some u := (referent_congr root_store_entry).trans own
   have roots : u.RootsIn fun R' => (ms (q + 1)).store.root? R' =

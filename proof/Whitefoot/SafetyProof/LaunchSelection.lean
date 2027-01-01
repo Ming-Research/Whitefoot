@@ -59,7 +59,7 @@ def PhysicalMatches (c : Ctx Ty) (h : Holder Ty) (tests : List (InvEv (Loc Ty) S
     (root : Root) (ts : List Place) (support : RefSupport) (e : Event) : Prop :=
   (∀ q ps b, e.kind = .refBind q ps b → q ≠ root) ∧
   completesState root ts support e = false ∧
-  ∀ ev, invEvOf (fun _ => none) e = some ev →
+  ∀ ev, invEvOf (fun _ => none) e (some (root, ts, support)) = some ev →
     (match ev with | .scopeEnd rs => rs.contains root | _ => false) = false ∧
     (ts.any (invalidates machineRel ev) = true ∨ support.endedBy ev = true →
       ∃ test ∈ tests, (∃ l ∈ h.targets, invalidates (staticRel c) test l = true) ∨

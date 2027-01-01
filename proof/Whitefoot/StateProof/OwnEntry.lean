@@ -89,7 +89,7 @@ theorem step_over {x y : Sel} {r : StepR T} (hy : selStep tc val st x r = some y
       obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 (show es[val i]?.map Sel.one = some y from hy)
       exact ⟨c, List.mem_of_getElem? hc, by rw [List.mem_singleton.1 he]; exact ov_covers_refl c⟩
     | range t lo hi =>
-      have hy' : (if b.keyed then none else some (Sel.elems b ((es.drop (val lo)).take (val hi - val lo)))) =
+      have hy' : (if b.keyed then none else some (Sel.elems (b.advance (val lo)) ((es.drop (val lo)).take (val hi - val lo)))) =
           some y := hy
       split at hy'
       · cases hy'

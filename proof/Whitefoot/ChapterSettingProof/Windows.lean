@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.TypeProof.Cells
 public import Whitefoot.OwnProofs.Overlap
 
 /-!
@@ -115,6 +116,37 @@ theorem typed_no_run {ty : MT} {a : Owned} (h : I.typed a ty = true) : ty.isRun 
       | unit => exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
     | _ => rfl
   | _ => rfl
+
+theorem segment_order (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc) :
+    OrderedExtents (tc.segmentExtent ty) := by
+  have e : I.cells.overModes = tc := Option.some.inj h
+  subst tc
+  cases ty with
+  | owned t => exact L3.actualCells_ordered I.inv L3.segmentOps.lengths t
+  | _ => intro _ _ _ _ _ _ _ _ bad; cases bad
+
+theorem descriptor_slots (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc)
+    (kind : 0 < tc.pageSize ty ∨ tc.segmented ty = true) : ∀ hd c j, (tc.subscript ty).slot hd c j = j := by
+  have e : I.cells.overModes = tc := Option.some.inj h
+  subst tc
+  cases ty with
+  | owned t =>
+    apply plain_slot (I := I) (t := t)
+    have all := rowOf_all (P := fun r =>
+      !(r.subscript.contains .page || r.subscript.contains .segmentOffset) || !r.measures.contains .headBounded)
+      (by decide +kernel) I.inv t
+    have yes : ((rowOf I.inv t).subscript.contains .page ||
+        (rowOf I.inv t).subscript.contains .segmentOffset) = true := by
+      rcases kind with page | segment
+      · change 0 < (if (rowOf I.inv t).subscript.contains .page then L3.pageFor I.inv t else 0) at page
+        split at page
+        · next hp => exact Bool.or_eq_true_iff.2 (.inl hp)
+        · omega
+      · exact Bool.or_eq_true_iff.2 (.inr segment)
+    show (rowOf I.inv t).measures.contains .headBounded = false
+    rw [yes] at all
+    simpa using all
+  | _ => intros; rfl
 
 theorem run_slots (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc) :
     (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true →

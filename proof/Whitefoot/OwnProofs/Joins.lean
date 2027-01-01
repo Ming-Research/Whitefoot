@@ -161,7 +161,8 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
 
 def Under (o : Option Sel) (q : Place) : Prop := ∃ p, ovCell o p ∧ p.covers q = true
 
-def UnderBase (o : Option Sel) (q : RunBase) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
+def UnderBase (o : Option Sel) (q : RunBase) : Prop :=
+  Under o q ∨ ∃ b es, o = some (.elems b es) ∧ b.toPlace = q.toPlace ∧ b.keyed = q.keyed
 
 /-- What a reference's places and range base have to a selection it was formed
 below, outside every frozen object's value: only such places are written, so
@@ -175,7 +176,8 @@ def Covered (st : Store) (o : Option Sel) (q : Place) : Prop := Under o q ∨ En
 /-- `Encloses` with the places in frozen values, each reached from what the
 selection reaches [REF-1]. -/
 def EnclosesIn (st : Store) (o : Option Sel) (ts : List Place) (base : Option RunBase) : Prop :=
-  (∀ q ∈ ts, Covered st o q) ∧ ∀ q, base = some q → Covered st o q ∨ ∃ es, o = some (.elems q es)
+  (∀ q ∈ ts, Covered st o q) ∧ ∀ q, base = some q → Covered st o q ∨
+    ∃ b es, o = some (.elems b es) ∧ b.toPlace = q.toPlace ∧ b.keyed = q.keyed
 
 theorem Covered.under {st : Store} {o : Option Sel} {q : Place} (h : Covered st o q) (nf : q.root.isFrozen = false) :
     Under o q :=
@@ -254,7 +256,7 @@ theorem enclosed_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
         intro q hq
         rw [hb] at hq
         cases hq
-        exact .inr ⟨_, rfl⟩
+        exact .inr ⟨_, _, rfl, rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base = true) :
@@ -348,12 +350,12 @@ theorem enclosed_reach {o : Option Sel} {x : Sel} (h : EnclosesIn st o x.places 
   | elems b es =>
     rcases ov_reach_elems.mp hp with hp | ⟨map, rfl⟩
     · exact .inl (h.1 p hp)
-    · rcases h.2 b rfl with hb | ⟨es', rfl⟩
+    · rcases h.2 b rfl with hb | ⟨z, es', rfl, place, key⟩
       · refine .inl ?_
         rcases hb with ⟨a, ha, cover⟩ | ⟨a, ha, inner⟩
         · exact .inl ⟨a, ha, ov_covers_trans cover (ov_covers_below b.toPlace _)⟩
         · exact .inr ⟨a, ha, inner.under (ov_covers_below b.toPlace _)⟩
-      · exact .inr (ov_reach_elems.mpr (.inr ⟨map, rfl⟩))
+      · exact .inr (ov_reach_elems.mpr (.inr ⟨key.trans map, by rw [place]⟩))
 
 omit [DecidableEq Ty] in
 /-- What an enclosed selection covers, the outer one covers. -/
@@ -364,10 +366,10 @@ theorem Covered.enclosed {o : Option Sel} {x : Sel} (h : EnclosesIn st o x.place
       rcases hz with hz | ⟨b, es, n, eq, map, rfl⟩
       · exact h.1 z hz
       · cases eq
-        rcases h.2 b rfl with (⟨u, hu, cov⟩ | ⟨u, hu, inner⟩) | ⟨es', eq'⟩
+        rcases h.2 b rfl with (⟨u, hu, cov⟩ | ⟨u, hu, inner⟩) | ⟨z, es', eq', place, key⟩
         · exact .inl ⟨u, hu, ov_covers_trans cov (ov_covers_below b.toPlace _)⟩
         · exact .inr ⟨u, hu, inner.under (ov_covers_below b.toPlace _)⟩
-        · exact .inl ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩
+        · exact .inl ⟨_, .inr ⟨z, es', n, eq', key.trans map, rfl⟩, by rw [place]; exact ov_covers_refl _⟩
     rcases top with ⟨u, hu, above⟩ | ⟨u, hu, inner⟩
     · exact .inl ⟨u, hu, ov_covers_trans above cover⟩
     · exact .inr ⟨u, hu, inner.under cover⟩
@@ -379,8 +381,9 @@ theorem Covered.enclosed {o : Option Sel} {x : Sel} (h : EnclosesIn st o x.place
 
 /-- A new range starts at a selected place. A subrange retains its base
 even if it selects no elements. -/
-theorem base_kept {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBase} {xs : List Place}
-    (e : ovStep tc v st o s = some (.elems q xs)) : UnderBase o q := by
+theorem base_kept {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {b q : RunBase} {xs : List Place}
+    (e : ovStep tc v st o s = some (.elems b xs)) (place : b.toPlace = q.toPlace) (key : b.keyed = q.keyed) :
+    UnderBase o q := by
   cases o with
   | none => cases e
   | some sel =>
@@ -393,17 +396,19 @@ theorem base_kept {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBa
           rw [h] at e <;> cases e
       rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs hc with
         h | ⟨_, _, h⟩ | ⟨_, _, h, _⟩ <;> rw [h] at e <;> cases e
-      exact .inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
+      apply Or.inl
+      rw [← place]
+      exact (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
     | elems p ps =>
       rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
-      exact .inr ⟨_, rfl⟩
+      exact .inr ⟨_, _, rfl, place, by simpa using key⟩
 
 theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBase} (nf : q.root.isFrozen = false)
     (h : UnderBase (ovStep tc v st o s) q) : UnderBase o q := by
-  rcases h with h | ⟨xs, e⟩
+  rcases h with h | ⟨b, xs, e, place, key⟩
   · exact .inl (under_step hs nf h)
-  · exact base_kept hs e
+  · exact base_kept hs e place key
 
 theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
     (hd : ∀ s ∈ ss, s ≠ .deref)
@@ -431,7 +436,7 @@ theorem encloses_of_capture {steps : List (StepR Ty)} {walk : Sel}
     refine ⟨fun x hx _ => .of_mem (hprefix.places_subset hx) (ov_covers_refl x), fun q hq _ => ?_⟩
     rw [hb] at hq
     cases hq
-    exact .inr ⟨_, rfl⟩
+    exact .inr ⟨_, _, rfl, rfl, rfl⟩
 
 /-- Steps that enter a frozen object's value enclose nothing outside one. -/
 theorem no_content {ss : List (StepR Ty)} {o : Option Sel} (hd : ∀ s ∈ ss, s ≠ .deref)
@@ -451,7 +456,7 @@ theorem no_content {ss : List (StepR Ty)} {o : Option Sel} (hd : ∀ s ∈ ss, s
   rcases hq with hq | hq
   · exact no nf (h.1 q hq nf)
   · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
-    rcases h.2 b hb nf with u | ⟨es, eq⟩
+    rcases h.2 b hb nf with u | ⟨_, es, eq, _, _⟩
     · exact no nf u
     · cases z with
       | none => cases eq
@@ -464,10 +469,12 @@ theorem no_content {ss : List (StepR Ty)} {o : Option Sel} (hd : ∀ s ∈ ss, s
 theorem EnclosesIn.trans {o : Option Sel} {x : Sel} (h : EnclosesIn st o x.places x.base?)
     (inner : EnclosesIn st (some x) ts base) : EnclosesIn st o ts base := by
   refine ⟨fun q hq => Covered.enclosed h (inner.1 q hq), fun q hq => ?_⟩
-  rcases inner.2 q hq with covered | ⟨es, eq⟩
+  rcases inner.2 q hq with covered | ⟨z, es, eq, place, key⟩
   · exact .inl (Covered.enclosed h covered)
   · cases eq
-    exact h.2 q rfl
+    rcases h.2 z rfl with covered | ⟨w, es', e, place', key'⟩
+    · exact .inl (place ▸ covered)
+    · exact .inr ⟨w, es', e, place'.trans place, key'.trans key⟩
 
 /-- `enclose_prefix` with the places in frozen values. -/
 theorem enclosed_prefix (ss : List (StepR Ty)) (o : Option Sel)
@@ -479,9 +486,9 @@ theorem enclosed_prefix (ss : List (StepR Ty)) (o : Option Sel)
     have h' := ih (ovStep tc v st o s) (fun x hx => hd x (by simp [hx])) h
     have hs := hd s (by simp)
     refine ⟨fun q hq => covered_step hs (h'.1 q hq), fun q hq => ?_⟩
-    rcases h'.2 q hq with h | ⟨xs, e⟩
+    rcases h'.2 q hq with h | ⟨b, xs, e, place, key⟩
     · exact .inl (covered_step hs h)
-    · exact (base_kept hs e).imp_left .inl
+    · exact (base_kept hs e place key).imp_left .inl
 
 omit [DecidableEq Ty] in
 theorem bounded_prefix {p : RPlace Ty} {pr : Query Ty → Bool}

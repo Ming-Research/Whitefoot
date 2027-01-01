@@ -59,7 +59,6 @@ any the call writes in does. -/
 theorem body_word (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -87,7 +86,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
       (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
       Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
   have own : g.act = act := (Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready).symm.trans row.own
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames (waits.trans own.symm) same
+  obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames (waits.trans own.symm) same
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
@@ -106,10 +105,9 @@ theorem body_word (h : DescribePremises w permits src env start received)
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
   have runₙ : (w.realized src env start received).run.Running n s under k :=
     ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-  rcases (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target with frozen | older
+  rcases (begun.under.passed_old begun.first begun.reached run₁ act₁ (begun.root copy) ht).1 q target with frozen | older
   · -- The frozen value stays while the reference the call was passed names it.
-    have still := begun.frozen_kept checked (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ param copy ht
-      (CallWrites.call_depth stack) target frozen
+    have still := begun.frozen_kept checked path ownedₙ runₙ resₙ param copy ht target frozen
     rw [Machine.afterRow_store, FrameStep.get?_of_root (q := p.below [i]) (t' := storeₙ) (t := store)
       (by simpa only [Place.below, inRoot] using still)]
     exact .same _
@@ -139,9 +137,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
     have before := Nat.lt_of_lt_of_le (OtherSteps.last_below recorded) grew
     have since := (quiet root).trans recorded
     rcases mem with ⟨isTarget, lt⟩ | support
-    · obtain ⟨ev, is, ended⟩ := StepHeads.covered_ends kind writes over above lt
-      rw [StepHeads.spared_since valid since before isTarget e he ev is] at ended
-      cases ended
+    · exact (StepHeads.spared_apart valid since before isTarget he kind writes over above lt).elim
     · exact (StepHeads.spared_support valid since before support he kind writes (ov_covers_trans over above)).elim
   · exact kept
 

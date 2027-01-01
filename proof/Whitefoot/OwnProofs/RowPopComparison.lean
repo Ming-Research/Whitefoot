@@ -156,7 +156,7 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
       have hb' : u.base? = some base := py.base_eq.symm.trans hbase
       cases u with
       | one => cases hb'
-      | elems anchor es => cases hb'; exact .inr ⟨es, rfl⟩
+      | elems anchor es => cases hb'; exact .inr ⟨_, es, rfl, rfl, rfl⟩
   rw [← ha] at enclosed
   exact walk_noProper f sep startOK.1 (fun _ => startOK.2) aok bok
     (fun a mem eq => hd (eq ▸ mem)) parts enclosed hb clear

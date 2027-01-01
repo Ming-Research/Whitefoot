@@ -113,12 +113,12 @@ theorem Saved.origin (h : Saved c env y a who start initial m s (some b)) :
   | delay _ _ _ _ _ ih | other _ _ _ _ _ ih | host _ _ _ ih => exact ih eq
 
 theorem Executed.control (row : Executed c y a b) (step : stepBy c env b.machine b.strand = some n) :
-    ∃ h st fs store evs ctl u eff,
+    ∃ h st fs store evs ctl stamp windows u eff,
       rowFrame? b.machine (.strand b.strand) = some h ∧ b.point = h.point ∧ h.readAct = a ∧
       b.machine.strand? b.strand = some st ∧ st.frames = h :: fs ∧
       execRow st.reach (Code.rowAt c h.point h.act) b.machine.store [] = .ok store evs ctl ∧
-      applyControl env (ReplaySteps.rowMachine b.machine st.id store evs)
-        { st with steps := st.steps + 1 } h fs ctl (RowEvent.accesses evs)
+      applyControl env (b.machine.afterStampedRow st.id store evs stamp)
+        { st with steps := st.steps + 1, windows } h fs ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next u eff ∧
       n = commit u eff := by
   obtain ⟨h, st, fs, t, events, ctl, head, _, point, read, look, _, frames, run, _⟩ := row
@@ -127,8 +127,8 @@ theorem Executed.control (row : Executed c y a b) (step : stepBy c env b.machine
   simp only [rowFrame?, look, Option.bind_some] at ready
   split at ready <;> try contradiction
   rename_i empty mode
-  obtain ⟨u, e, action, last⟩ := ReplaySteps.rowNextOf step look empty mode frames run
-  exact ⟨u, e, head, point, read, look, frames, run, action, last⟩
+  obtain ⟨stamp, windows, u, e, action, last⟩ := ReplaySteps.rowNextOfWith step look empty mode frames run
+  exact ⟨stamp, windows, u, e, head, point, read, look, frames, run, action, last⟩
 
 /-- An activation can be present before its first row. In that case the
 table supplies no statement. An access is never needed to select a case. -/

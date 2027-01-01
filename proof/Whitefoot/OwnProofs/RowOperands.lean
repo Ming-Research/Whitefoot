@@ -59,8 +59,8 @@ theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
   rfl
 
-theorem under_slots {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat}
-    (hq : q.root = R) : under R (.elems q.run (slotPlaces sub q h c offs)) :=
+theorem under_slots (start : Nat) {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat}
+    (hq : q.root = R) : under R (.elems (q.run.advance start) (slotPlaces sub q h c offs)) :=
   ⟨hq, fun e he => (slots_root e he).trans hq⟩
 
 /-- The entries a key set selects in a map lie under the map's root. -/
@@ -141,7 +141,7 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
         obtain ⟨n, hh, cc⟩ := w
         simp only [hd, Option.map_some, Option.some.injEq] at h
         subst h
-        exact under_slots hq
+        exact under_slots (val lo) hq
     case page t k =>
       simp only [selStep] at h
       cases hd : descriptor st q with
@@ -150,7 +150,7 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
         obtain ⟨n, hh, cc⟩ := w
         simp only [hd, Option.map_some, Option.some.injEq] at h
         subst h
-        exact under_slots hq
+        exact under_slots (val k * tc.pageSize t) hq
     case segAll t =>
       simp only [selStep] at h
       cases hd : descriptor st q with
@@ -159,7 +159,7 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
         obtain ⟨n, hh, cc⟩ := w
         simp only [hd, Option.map_some, Option.some.injEq] at h
         subst h
-        exact under_slots hq
+        exact under_slots 0 hq
     case part t w =>
       simp only [selStep] at h
       cases hd : descriptor st q with
@@ -168,7 +168,7 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
         obtain ⟨n, hh, cc⟩ := d
         simp only [hd, Option.map_some, Option.some.injEq] at h
         subst h
-        exact under_slots hq
+        exact under_slots 0 hq
     case segment t i =>
       simp only [selStep] at h
       cases hg : st.get? q with
@@ -182,7 +182,7 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
             obtain ⟨n, hh, cc⟩ := w
             simp only [hg, hd] at h
             obtain ⟨⟨lo, hi⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
-            exact under_slots hq
+            exact under_slots lo hq
         | ref p => simp [hg] at h
         | range b es => simp [hg] at h
   | elems b es =>

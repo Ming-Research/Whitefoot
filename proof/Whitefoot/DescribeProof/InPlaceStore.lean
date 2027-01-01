@@ -27,11 +27,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {f g : Frame SourcePt} {strand st : Strand SourcePt} {store : Store} {events : List RowEvent}
   {ctl : Control SourcePt} {roots : List String} {dst : SourcePt}
 
-private theorem holding_after (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+private theorem holding_after (bare : made.unrecorded = made) (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (leads : FormsProof.Leads [] roots dst ctl)
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     st.holding = strand.holding := by
-  obtain ⟨sid, _, _, _, _, _, _, raw, rfl⟩ := row_step row.ready row.running row.row step
+  obtain ⟨sid, _, _, _, _, _, _, _, raw, rfl⟩ := bare_step bare row.ready row.running row.row step
   rw [ExitOthers.commit_strand?] at found
   have holds : ∀ (u : Machine SourcePt) (x : Strand SourcePt), (u.setStrand x).strand? s = some st →
       u.strands = made.strands → x.id = s → x.holding = strand.holding →
@@ -69,15 +69,17 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
     (sub : (n :: made :: earlier) <:+ (m :: prior))
     (step : stepBy (R.started src start received) env made s = some n) (found : n.strand? s = some st) :
     f.point = dst ∧ SameOn (Readable id s strand.holding) (n.store.emptied st.owedPlaces) m.store := by
-  rw [← holding_after row leads step found]
+  rw [← holding_after (reached_bare (newest_reached (execution_suffix _ made earlier ex
+    (row.before.trans (List.suffix_cons _ _))))) row leads step found]
   have empty : ∀ z : Strand SourcePt, z.pending = [] → z.owedPlaces = [] := by
     intro z none_
     rw [owedPlaces_eq, none_]
     rfl
   by_cases once : GoesAtOnce ctl
-  · obtain ⟨z, k, callers, here, mode, frames, act, plain⟩ := runs_after row.ready row.running row.row step once
+  · have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+    obtain ⟨z, k, callers, here, mode, frames, act, plain⟩ :=
+      runs_after (reached_bare reach) row.ready row.running row.row step once
     obtain rfl := Option.some.inj (found.symm.trans here)
-    have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
     have own := (read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
     obtain ⟨last, atLast, _, stack, _, _, same⟩ :=
       store_since (R := w.realized src env start received) here mode frames plain prior m ex (h.lands free ex).landed sub ready.1
@@ -96,7 +98,7 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
       exact congrArg Frame.point (List.cons.inj (frames.symm.trans next)).1
     · cases once
     · obtain ⟨_, _, atStep, _, next, _⟩ :=
-        exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
+        exit_step (ExitHistory.recording (h.runsAt free reach).source) (reached_bare reach) row.ready row.running row.row step
       cases here.symm.trans atStep
       exact congrArg Frame.point (List.cons.inj (frames.symm.trans next)).1
   · have join : ctl = .join dst := by
@@ -157,7 +159,7 @@ theorem operation_store {own extra : List String} (h : DescribePremises w permit
   have recording := ExitHistory.recording (h.runsAt free reach).source
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨z, _, found, _, _, _, beside⟩ :=
-    end_step recording row.ready row.running here.reach_plain row.row step going.toGoingFrom
+    end_step recording (reached_bare reach) row.ready row.running here.reach_plain row.row step going.toGoingFrom
   obtain ⟨dst, same⟩ := operation_since (roots := own ++ roots) h free ex ready arrives row going.leads sub step found
   refine ⟨dst, fun places => ?_⟩
   have ended : ∀ x ∈ goneNames S d own roots,
@@ -380,7 +382,7 @@ theorem operation_held_unselected
   simp only [execRow, List.nil_append] at ran
   obtain ⟨pre, val, more, splitAt, quiet⟩ := spends _ _ _ _ _ ran
   rw [splitAt, List.append_assoc, List.cons_append]
-  refine unselected_emit recorded rfl rfl rfl ?_
+  refine unselected_emit recorded rfl rfl rfl rfl ?_
   intro ev mem
   exact (List.mem_append.1 mem).elim (quiet ev) (later ev)
 

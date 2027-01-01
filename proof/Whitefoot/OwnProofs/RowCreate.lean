@@ -220,24 +220,25 @@ def RootsAt (pred : Root → Prop) (sel : Option Sel) : Prop :=
 variable {pred : Root → Prop} {sel : Option Sel}
 
 theorem RootsAt.none : RootsAt pred none := by
-  rintro q (⟨p, hp, _⟩ | ⟨es, he⟩)
+  rintro q (⟨p, hp, _⟩ | ⟨_, es, he, place, _⟩)
   · exact (ov_cell_none hp).elim
   · cases he
 
 theorem RootsAt.one {p : Place} (h : pred p.root) : RootsAt pred (some (.one p)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1, ov_cell_one.mp hx]
     exact h
   · cases he
 
 theorem RootsAt.elems {p : RunBase} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
     RootsAt pred (some (.elems p ts)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1]
     rcases ov_cell_elems.mp hx with hx | ⟨_, n, rfl⟩
     · exact hs x hx
     · exact hb
   · cases he
+    rw [← place]
     exact hb
 
 theorem RootsAt.step (h : RootsAt pred sel) (frozen : ∀ i, pred (.frozen i)) {step : StepR Ty}
@@ -262,7 +263,7 @@ theorem RootsAt.reach (h : RootsAt pred sel) : ∀ p ∈ ovReach sel, pred p.roo
     | elems b es =>
       rcases ov_reach_elems.mp hp with mem | ⟨_, rfl⟩
       · exact h p.run (.inl (.of_mem (ov_mem_elems.mpr mem) (ov_covers_refl p)))
-      · exact h b (.inr ⟨es, rfl⟩)
+      · exact h b (.inr ⟨b, es, rfl, rfl, rfl⟩)
 
 variable {evs : List (Ev Ty)}
 

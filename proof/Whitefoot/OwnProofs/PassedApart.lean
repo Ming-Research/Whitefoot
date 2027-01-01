@@ -351,5 +351,51 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain rfl : g = fa := (Prod.mk.inj (Option.some.inj callee)).1
   exact (target_apart d ctl last body fresh param passed ht alone gone).1
 
+variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
+
+/-- **A reference the callee's contract reads through is valid at its return**
+(`passed_valid`), from the comparison the call made (`ReadApart`). -/
+theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
+    {ctl : Control P} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
+    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
+    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (stack : st₀.frames = g₀ :: callers)
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
+    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
+    (path : R.PassesAbove s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
+    (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
+    {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)
+    (ht : v.targets = some ts)
+    (read : ∀ a, R.stateAt fn' j' = some a →
+      ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
+        (callActuals e) (callOffset e) j) :
+    (∃ i, lastBind (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
+      refValid (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
+  have run₀ := SharesKept.running_of made pending mode stack
+  obtain ⟨fn, i, b₁, n₁, a, out, at'⟩ := SharesKept.at_of_outside made.1 run₀ row
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
+  obtain rfl := Option.some.inj (caller.symm.trans at'.body)
+  obtain rfl := Option.some.inj (node.symm.trans at'.atNode)
+  let d : RowDone C P Ty := SharesKept.contextOf made.1 made.2.2.2.2.2.1 run₀ stack row at'
+  have outside : StackOrder.ArgumentsOutside (g₀.origin, (m₀.counts g₀.origin).acts) args :=
+    StackOrder.arguments d.toRowWhole
+  have free : ∀ y u, (Root.binding (g₀.origin, (m₀.counts g₀.origin).acts) y, u) ∉ store₀.roots := by
+    intro y u old
+    have none : store₀.root? (.binding (g₀.origin, (m₀.counts g₀.origin).acts) y) = none :=
+      StatementBindings.fresh_root made.1 row (fun inside =>
+        Nat.lt_irrefl _ (made.1.2.2.1.placed.2.2.number _ inside)) y
+    unfold Store.root? at none
+    have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
+    simp at no
+  have apart := passed_apart d rfl last called body free outside param passed ht (read a at'.state)
+  exact passed_valid made pending mode stack row point caller node last called body path reach run res ours passed
+    ht (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
+
 end CallWrites
 end Kernel

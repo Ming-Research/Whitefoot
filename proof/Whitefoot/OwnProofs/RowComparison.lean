@@ -94,7 +94,7 @@ theorem present {st : Store} {o : Option Sel} (h : EnclosesIn st o x.places x.ba
     cases x with
     | one w => exact (no (h.1 w (by simp [Sel.places]))).elim
     | elems b es =>
-      rcases h.2 b rfl with hw | ⟨_, he⟩
+      rcases h.2 b rfl with hw | ⟨_, _, he, _, _⟩
       · exact (no hw).elim
       · contradiction
 
@@ -108,11 +108,12 @@ theorem reach_under (h : Encloses (some u) x.places x.base?) :
   | elems b es =>
     rcases ov_reach_elems.mp (show w ∈ ovReach (some (.elems b es)) from hw) with hw | ⟨map, rfl⟩
     · exact (h.1 w hw nf).reach
-    · rcases h.2 b rfl nf with hu | ⟨es', he⟩
+    · rcases h.2 b rfl nf with hu | ⟨_, es', he, hp, hk⟩
       · obtain ⟨a, ha, cov⟩ := hu.reach
         exact ⟨a, ha, ov_covers_trans cov (ov_covers_below b _)⟩
       · cases he
-        exact ⟨_, ov_reach_elems.mpr (.inr ⟨map, rfl⟩), ov_covers_refl _⟩
+        rw [← hp]
+        exact ⟨_, ov_reach_elems.mpr (.inr ⟨hk.trans map, rfl⟩), ov_covers_refl _⟩
 
 theorem apart_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
     (hy : Encloses (some v) y.places y.base?) : x.Apart y := by
@@ -126,11 +127,12 @@ theorem apart_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
     | true =>
       refine hc.symm.trans (ov_unfrozen nf ?_)
       obtain ⟨a, ha, haw⟩ := reach_under hx w hw nf
-      rcases hy.2 b hb (by rw [ov_frozen_covers hc]; exact nf) with hu | ⟨es, he⟩
+      rcases hy.2 b hb (by rw [ov_frozen_covers hc]; exact nf) with hu | ⟨base, es, he, hp, _⟩
       · obtain ⟨d, hd, hdb⟩ := hu.reach
         exact ov_clear_strikes (ov_clear_covers (h.1 a ha d hd) haw hdb)
       · cases he
-        exact ov_strikes_under (h.2.1 a ha b rfl) haw
+        rw [← hp]
+        exact ov_strikes_under (h.2.1 a ha base rfl) haw
   refine ⟨?_, misses h hx hy, misses h.swap hy hx⟩
   intro w hw z hz
   refine ov_clear_of fun nfw nfz => ?_
@@ -178,10 +180,10 @@ theorem covering_encloses {a : Bool} (h : CoveringSelection c val entry now act 
     Encloses (some u) x.places x.base? := by
   refine ⟨fun q hq nf => ov_holds_iff.mp (h.2.2.2.1 q hq nf), ?_⟩
   intro b hb nf
-  rcases h.2.2.2.2 b hb nf with he | hu
+  rcases h.2.2.2.2 b hb nf with ⟨_, he, hp, hk⟩ | hu
   · cases u with
     | one => cases he
-    | elems z es => cases he; exact .inr ⟨es, rfl⟩
+    | elems z es => cases he; exact .inr ⟨_, es, rfl, hp, hk⟩
   · exact .inl (ov_holds_iff.mp hu)
 
 /-- What the root of a compared path selects encloses the comparison's
@@ -460,9 +462,10 @@ theorem Cut.roots (h : Cut tc val now act p x) (he : passedRefsOutside now act =
     exact ov_root_ok he p.root z hz
   refine ⟨fun w hw nf => place w (top.1 w hw nf), ?_⟩
   intro b hb nf
-  rcases top.2 b hb nf with hu | ⟨_, e⟩
+  rcases top.2 b hb nf with hu | ⟨_, _, e, hp, _⟩
   · exact place b hu
-  · exact root_base he _ e
+  · rw [← hp]
+    exact root_base he _ e
 
 theorem Facts.separate (f : Facts tc pr val entry now act)
     (hx : Cut tc val now act p x) (hy : Cut tc val now act q y)
@@ -584,10 +587,12 @@ theorem encloses_step {a : StepR Ty} (hd : a ≠ .deref)
     | one => cases hb
     | elems z es =>
       cases hb
-      rcases Joins.base_kept (tc := tc) (v := val) (st := now) hd eq with hu | ⟨_, h⟩
+      rcases Joins.base_kept (tc := tc) (v := val) (st := now) hd eq rfl rfl with hu | ⟨base, _, h, place, key⟩
       · exact .inl (Covered.enclosed hx (.inl hu))
       · cases h
-        exact hx.2 b rfl
+        rcases hx.2 base rfl with hu | ⟨z, es, hz, hp, hk⟩
+        · exact .inl (by rw [← place]; exact hu)
+        · exact .inr ⟨z, es, hz, hp.trans place, hk.trans key⟩
 
 omit [DecidableEq Ty] in
 theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
@@ -702,7 +707,7 @@ theorem encloses_self {st : Store} (x : Sel) : EnclosesIn st (some x) x.places x
   refine ⟨fun w hw => .inl (.of_mem hw (ov_covers_refl w)), fun b hb => ?_⟩
   cases x with
   | one => cases hb
-  | elems z es => cases hb; exact .inr ⟨es, rfl⟩
+  | elems z es => cases hb; exact .inr ⟨_, es, rfl, rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 theorem suffix_extend {l : Loc Ty} {steps : List (StepR Ty)} (hl : l.suffixResolved)

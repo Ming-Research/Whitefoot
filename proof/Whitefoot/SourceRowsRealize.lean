@@ -254,6 +254,18 @@ private theorem atomsEnds {ns : List Tree} {k : List Held → Row P} (hk : ∀ h
     Fine ctl (withAtoms prm src act scope fuel ns k) :=
   atomsEach fun hs _ => hk hs
 
+/-- A row that evaluates atoms ends as what it goes on with does. -/
+theorem withAtoms_ends {ns : List Tree} {k : List Held → Row P}
+    (hk : ∀ hs, RowEnds ctl (fun why => ¬ L6Stuck why) (k hs)) :
+    RowEnds ctl (fun why => ¬ L6Stuck why) (withAtoms prm src act scope fuel ns k) :=
+  atomsEnds hk
+
+/-- A row that evaluates a place ends as what it goes on with does. -/
+theorem withPlace_ends {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q, RowEnds ctl (fun why => ¬ L6Stuck why) (k q)) :
+    RowEnds ctl (fun why => ¬ L6Stuck why) (withPlace prm src act scope fuel n k) :=
+  (operandEnds ctl prm src act scope fuel).2.1 n k hk
+
 private theorem passedEnds {ps : List (String × PassMode)} {hs : List Held}
     {k : List (String × Held) → Row P} (hk : ∀ args, Fine ctl (k args)) :
     Fine ctl (withPassed ps hs k) := by

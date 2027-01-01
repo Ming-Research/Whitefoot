@@ -52,7 +52,7 @@ private theorem subset {p : Tree} {ks : List Tree} (h : ks ⊆ p.kids) {t : Tok}
   | node => exact DeliveryProof.mem_tokensList.mpr ⟨k, h hk, ht⟩
 
 /-- The synthetic ampersand of a run borrow has zero width. -/
-theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start < t.stop)
+theorem original_source {e : Tree} (mem : e ∈ sourceTrees g) {t : Tok} (pos : t.start < t.stop)
     (hit : t ∈ e.tokens) : t ∈ g.tokens := by
   let ns := ownNodes true ((g.tokens.length + 1) * 128) g
   have formed : ∀ w ∈ (ns.filter (·.prod == "place")).flatMap runsWithin, t ∈ w.tokens → t ∈ g.tokens := by
@@ -73,7 +73,7 @@ theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start 
       rcases List.mem_cons.mp ht with rfl | tail
       · exact absurd pos (by decide)
       · exact formed w hw tail
-  unfold typedTrees at mem
+  unfold sourceTrees statementParts at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
   rcases mem with (((h | h) | h) | h) | h
@@ -98,6 +98,16 @@ theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start 
         subst ks
         simp [Tree.tokens, Tree.tokensList, base]
     · cases hr
+
+theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start < t.stop)
+    (hit : t ∈ e.tokens) : t ∈ g.tokens := by
+  rcases typedTrees_cases mem with h | ⟨p, rfl, _, _, hp⟩
+  · exact original_source h pos hit
+  · simp only [borrowOf, Tree.tokens, Tree.tokensList, List.append_nil] at hit
+    change t ∈ { shape := Shape.lower, text := "&", start := 0, stop := 0 } :: p.tokens at hit
+    rcases List.mem_cons.mp hit with rfl | tail
+    · exact absurd pos (by decide)
+    · exact original_source hp pos (by simpa [placeExpr, Tree.tokens, Tree.tokensList] using tail)
 
 private theorem firstChild : ∀ (pos : SPos) (body : List Tree) {u v : Tree},
     stmtAt body pos = some u → stmtAt body (pos ++ [0, 0]) = some v →
@@ -376,7 +386,7 @@ theorem guardPositions_of_reads (R : Reader) (src : SourceProgram) (reads : R.Re
 
 /-- The guard walk needs only the common expression hypotheses. -/
 theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :

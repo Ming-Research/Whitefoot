@@ -128,7 +128,7 @@ theorem number_form (laws : StateLaws σ) {name root : String} {path : SPath} {t
         exact termReads_ok reads) hr
       have node := added.2.1.adds.nodes _ (by
         rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
-        exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false⟩]),
+        exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false, false⟩]),
           t⟩ : SNode σ) ∈ _)
       refine made_runs laws wf formed rfl cover taken output after node ?_ follows ?_
       · intro x hx
@@ -159,7 +159,7 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     obtain ⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, rangeOk⟩, ops⟩, _⟩, _, _⟩ := parts
     obtain ⟨tc, ver, _, _, _, _, _, _, hr, _, _, _, _, selection, own, _⟩ := rangeAt_parts taken.2.2.1
     have node : (S.perform (.formRange name len root path t sel e)).node? name = some ⟨name, .val (.ref
-        [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩]), t⟩ := by
+        [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false, (S.formal? root).isNone⟩]), t⟩ := by
       show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
       unfold State.formRange
       rw [hr]
@@ -180,7 +180,7 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩
   · exact ordinary
   obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _⟩ := rangeAt_parts taken.2.2.1
-  obtain ⟨_, _, _, _, _, _, _, _, content, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, content, _⟩ :=
     selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
   cases Option.some.inj (value.symm.trans content)
 

@@ -42,7 +42,7 @@ theorem PathSources.append (a : PathSources f as) (b : PathSources f bs) : PathS
 theorem PathSources.snoc (a : PathSources f as) {act : Act σ}
     (last : ∀ r p, act.place? = some ⟨.root r, p⟩ → FromPath f as r p) : PathSources f (as ++ [act]) := by
   intro x mem root q place y param eq
-  have src : (q ≠ [] → ∃ z, Points f z root) ∧
+  have src : (q ≠ [] ∨ x.writes = false → ∃ z, Points f z root) ∧
       ∀ i ∈ q.subscripts, Supplied as i ∧ OffsetName i := by
     rcases List.mem_append.1 mem with h | h
     · exact a x h root q place y param eq
@@ -52,11 +52,18 @@ theorem PathSources.snoc (a : PathSources f as) {act : Act σ}
   exact ⟨src.1, fun i hi => ⟨(src.2 i hi).1.left _, (src.2 i hi).2⟩⟩
 
 theorem PathSources.short {act : Act σ}
-    (empty : ∀ r p, act.place? = some ⟨.root r, p⟩ → p = []) : PathSources f [act] := by
+    (empty : ∀ r p, act.place? = some ⟨.root r, p⟩ → p = [] ∧ act.writes = true) : PathSources f [act] := by
   intro x mem root q place y param eq
   cases List.mem_singleton.1 mem
-  obtain rfl := empty _ _ place
-  exact ⟨fun ne => absurd rfl ne, by simp [SPath.subscripts]⟩
+  obtain ⟨rfl, write⟩ := empty _ _ place
+  simp [write, SPath.subscripts]
+
+theorem PathSources.away {act : Act σ}
+    (off : ∀ r p, act.place? = some ⟨.root r, p⟩ → ∀ y ∈ f.params, r ≠ referentName y) :
+    PathSources f [act] := by
+  intro x mem root q place y param eq
+  cases List.mem_singleton.1 mem
+  exact False.elim (off root q place y param eq)
 
 structure EvaluationSources (f : SourceFn) (rd : ActReads σ) : Prop extends DirectSource f rd where
   parent : ∀ r rp, rd.place r = some rp → Wild rp.path ∧
@@ -105,6 +112,41 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
         ((Option.some.inj same).symm.trans (eq_of_beq is).symm))
     · exact plain _ _ hit
 
+theorem local_target {name : String} (s : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {root : String}
+    (got : placeActs rd name fuel p = some (as, q)) (direct : q.root = some root)
+    (own : q.through = none) : ∀ y, root ≠ referentName y := by
+  cases fuel with
+  | zero => unfold placeActs at got; cases got
+  | succ fuel =>
+    unfold placeActs at got
+    split at got
+    · next x steps _ =>
+      obtain ⟨r, named, got⟩ := Option.bind_eq_some_iff.1 got
+      dsimp only at got
+      split at got
+      · obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
+        obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
+        obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
+        obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
+        cases got
+        cases direct
+      · cases steps with
+        | nil =>
+          cases got
+          cases direct
+          exact s.names _ _ named
+        | cons step rest =>
+          dsimp only at got
+          split at got
+          · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 got
+            cases eq
+            cases own
+          · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 got
+            cases eq
+            cases direct
+            exact s.names _ _ named
+    · cases got
+
 structure Evaluated (f : SourceFn) (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => PathSources f x.1
   run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => PathSources f x.1 ∧ FromRun f x.1 x.2
@@ -124,10 +166,11 @@ theorem place_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) 
   unfold placeActs at h
   split at h
   · next x steps _ =>
-    obtain ⟨r, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨r, named, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨as, run⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
@@ -146,7 +189,7 @@ theorem place_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) 
           cases eq
           refine ⟨?_, ?_⟩
           · apply PathSources.append (as := [_]) (bs := as)
-            · exact .short (by intro _ _ e; cases e; rfl)
+            · exact .away (by intro _ _ e; cases e; exact fun y _ => src.names _ _ named y)
             · exact ih.steps _ _ _ _ got
           intro rp hit
           obtain ⟨found, clear⟩ := Option.filter_eq_some_iff.1 hit
@@ -290,7 +333,11 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
       · cases h
         apply (ih.place _ _ _ made).1.append
         exact PathSources.append (as := [_]) (bs := [_])
-          (.short (by intro _ _ e; cases e; rfl)) (.short (by intro _ _ e; cases e; rfl))
+          (.away (by
+            intro _ _ e
+            cases e
+            exact fun y _ => local_target src made (by assumption) (by assumption) y))
+          (.short (by intro _ _ e; cases e; exact ⟨rfl, rfl⟩))
       · cases h
     · cases h
   · split at h

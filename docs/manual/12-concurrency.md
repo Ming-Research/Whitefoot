@@ -308,6 +308,338 @@ fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelStat
 }
 ```
 
+## 同一键再读，能用上次读出的事实
+
+在一次 `atomic` 中把表交给下面的函数。键看字节内容，修改键外的字节，除数仍非零。这里靠字面位置分开，只靠推导或命名常量分开时不能沿用。跨两次 `atomic`，条目可能已变。
+
+能过：
+
+```whitefoot
+fn f(m: &ConcurrentHashMap<u64>, b: &Array<u8, 2>) -> r: u64 reads(m), writes(b) {
+  match m^[&b^[0_u64..1_u64]] {
+    Some(value: first) => {
+      if first^ == 2_u64 {
+        set b^[1_u64] = 7_u8;
+        match m^[&b^[0_u64..1_u64]] {
+          Some(value: found) => {
+            return 10_u64 / found^;
+          }
+          None() => {
+          }
+        }
+      }
+    }
+    None() => {
+    }
+  }
+  return 0_u64;
+}
+```
+
+被拒：键的字节被写过，第二个除数可能为零。
+
+```whitefoot reject OP-17
+fn f(m: &ConcurrentHashMap<u64>, b: &Array<u8, 2>) -> r: u64 reads(m), writes(b) {
+  match m^[&b^[0_u64..1_u64]] {
+    Some(value: first) => {
+      if first^ == 2_u64 {
+        set b^[0_u64] = 7_u8;
+        match m^[&b^[0_u64..1_u64]] {
+          Some(value: found) => {
+            return 10_u64 / found^;
+          }
+          None() => {
+          }
+        }
+      }
+    }
+    None() => {
+    }
+  }
+  return 0_u64;
+}
+```
+
+## 写进条目的值也会让判断多余
+
+按同一键读回条目时可以用写入的值。
+
+能过：
+
+```whitefoot
+fn put(m: &ConcurrentHashMap<u64>, k: &[u8], n: u64) -> r: u8 reads(k), writes(m) {
+  set m^[k] = Some<u64>(value: n);
+  match m^[k] {
+    Some(value: seen) => {
+      if seen^ != 3_u64 {
+        return 1_u8;
+      }
+    }
+    None() => {
+    }
+  }
+  return 0_u8;
+}
+```
+
+被拒：已经知道写入的是 3。
+
+```whitefoot reject OP-5
+fn put(m: &ConcurrentHashMap<u64>, k: &[u8], n: u64) -> r: u8 reads(k), writes(m) {
+  set m^[k] = Some<u64>(value: 3_u64);
+  match m^[k] {
+    Some(value: seen) => {
+      if seen^ != 3_u64 {
+        return 1_u8;
+      }
+    }
+    None() => {
+    }
+  }
+  return 0_u8;
+}
+```
+
+## 必须关闭的状态不能含有自己的句柄
+
+沿字段、载荷、元素、盒子和其他句柄的状态间接绕回来也不行。泛型既看声明也看实例。
+
+能过：
+
+```whitefoot
+struct Ledger {
+  count: u64;
+}
+
+struct Chain<U> {
+  item: U;
+  next: Option<Shared<Chain<U>>>;
+}
+
+fn keep(chain: Chain<Ledger>) -> result: Chain<Ledger> pure {
+  return move chain;
+}
+```
+
+被拒：这个实例要显式关闭，环会阻止最后一次关闭。
+
+```whitefoot reject SHARE-1
+nodrop struct Ledger {
+  count: u64;
+}
+
+struct Chain<U> {
+  item: U;
+  next: Option<Shared<Chain<U>>>;
+}
+
+fn keep(chain: Chain<Ledger>) -> result: Chain<Ledger> pure {
+  return move chain;
+}
+```
+
+## 最后关闭取回的状态带有不变式
+
+`Some` 交出完整状态，可直接用它的界。`None` 没有状态可读。
+
+能过：
+
+```whitefoot
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+fn close_and_read(cell: Shared<Index>, table: &Array<u64, 16>) -> result: u64 reads(table) waits {
+  match shared_close::<Index>(shared: move cell) {
+    Some(value: index) => {
+      let at = index.value;
+      let got = table^[at];
+      return got;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+```
+
+被拒：上界允许下标等于表长。
+
+```whitefoot reject OP-4
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value <= 16_u64;
+}
+
+fn close_and_read(cell: Shared<Index>, table: &Array<u64, 16>) -> result: u64 reads(table) waits {
+  match shared_close::<Index>(shared: move cell) {
+    Some(value: index) => {
+      let at = index.value;
+      let got = table^[at];
+      return got;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+```
+
+## 刚冻结时知道存入的值，收到冻结句柄时不能假定内部不变式
+
+只读保证内容不变。交接 `Frozen<T>` 不交接 `T` 的不变式。
+
+能过：
+
+```whitefoot
+struct Index {
+  n: u64;
+  invariant small(v): v.n < 4_u64;
+}
+
+fn look(it: &Index) -> r: unit pure {
+  return unit;
+}
+
+fn probe(old: &Frozen<Index>, v: Index) -> r: unit reads(old) {
+  let fresh = frozen_new::<Index>(value: v);
+  let n = old^.inner.n;
+  look(it: &fresh.inner);
+  return unit;
+}
+```
+
+被拒：只凭传入的句柄，无法证明调用所需的不变式。
+
+```whitefoot reject REL-6
+struct Index {
+  n: u64;
+  invariant small(v): v.n < 4_u64;
+}
+
+fn look(it: &Index) -> r: unit pure {
+  return unit;
+}
+
+fn probe(old: &Frozen<Index>, v: Index) -> r: unit reads(old) {
+  let fresh = frozen_new::<Index>(value: v);
+  let n = old^.inner.n;
+  look(it: &old^.inner);
+  return unit;
+}
+```
+
+## 守卫可以读表，不能扫描来收集键
+
+`map_count` 可重复读取。`map_scan` 把键添进 `KeySet`，返回的游标为零才结束；`count` 是提示。`map_scan_within` 还限制保留的字节数。`map_clear` 清空全表。
+
+能过：
+
+```whitefoot
+fn ready(t: &ConcurrentHashMap<u8>) -> r: Bool reads(t) repeatable {
+  let n = map_count::<u8>(map: t);
+  return n != 0_u64;
+}
+
+fn drain(t: Shared<ConcurrentHashMap<u8>>) -> r: unit pure waits {
+  atomic m = &t when ready(t: m) {
+    map_clear::<u8>(map: m);
+  }
+  return unit;
+}
+```
+
+被拒：守卫调用的函数没声明可以重复求值。
+
+```whitefoot reject SHARE-2
+fn ready(t: &ConcurrentHashMap<u8>) -> r: Bool reads(t) {
+  let n = map_count::<u8>(map: t);
+  return n != 0_u64;
+}
+
+fn drain(t: Shared<ConcurrentHashMap<u8>>) -> r: unit pure waits {
+  atomic m = &t when ready(t: m) {
+    map_clear::<u8>(map: m);
+  }
+  return unit;
+}
+```
+
+## 一次原子操作中才可以这样复用读出的界
+
+两次都用同一个键。另一个键即使也有值，也不一定有同一个值。
+
+能过：
+
+```whitefoot
+fn get(t: Shared<ConcurrentHashMap<u64>>, b: &Array<u8, 2>) -> r: u64 reads(b) waits {
+  atomic m = &t {
+    match m^[&b^[0_u64..1_u64]] {
+      Some(value: first) => {
+        if first^ == 2_u64 {
+          match m^[&b^[0_u64..1_u64]] {
+            Some(value: found) => {
+              return 10_u64 / found^;
+            }
+            None() => {
+            }
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
+被拒：第二次换了键。
+
+```whitefoot reject OP-17
+fn get(t: Shared<ConcurrentHashMap<u64>>, b: &Array<u8, 2>) -> r: u64 reads(b) waits {
+  atomic m = &t {
+    match m^[&b^[0_u64..1_u64]] {
+      Some(value: first) => {
+        if first^ == 2_u64 {
+          match m^[&b^[1_u64..2_u64]] {
+            Some(value: found) => {
+              return 10_u64 / found^;
+            }
+            None() => {
+            }
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
+## 扫描会写收集到的键
+
+从游标零开始，下一步传回上一步的返回值。扫描时别让旧的条目引用跨过键集写入。
+
+能过：
+
+```whitefoot
+fn scan(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> r: u64 reads(m), writes(keys) {
+  return map_scan::<u8>(map: m, cursor: 0_u64, count: 4_u64, keys: keys);
+}
+```
+
+被拒：只声明读键集。
+
+```whitefoot reject EFF-2
+fn scan(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> r: u64 reads(m), reads(keys) {
+  return map_scan::<u8>(map: m, cursor: 0_u64, count: 4_u64, keys: keys);
+}
+```
+
 ## 接受了也要看
 
 - 最后一个句柄结束才回收对象。可丢弃的状态能持有自身的句柄，或与其他对象的句柄成环。环未断开，环内对象就一直占用存储。

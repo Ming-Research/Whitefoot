@@ -64,7 +64,7 @@ private theorem soloCover {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Jud
     obtain ⟨path, _, _, _, _, _, _, step, rest⟩ := launch
     exact ⟨b.before, b.starter.id, path, step, rest, starts.2.2.2.2.2.1, starts.2.2.2.2.2.2,
       starts.2.2.1⟩
-  have cover := (obligations z k b.start birth proved u run).2.2.2 i e a record origin kind rel
+  have cover := (obligations z k b.start birth proved u run).2.2.2.1 i e a record origin kind rel
   exact cover z k (PlaceSource.soloMembers launch starts run _ starts.2.2.2.2.2.2) starts.2.2.1
     ⟨[], List.append_nil z⟩
 

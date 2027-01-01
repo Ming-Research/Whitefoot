@@ -58,7 +58,6 @@ row left. -/
 theorem body_end_store (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -81,7 +80,7 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
     rw [Others.read_ready (h.runsAt free
       (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
       Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
+  obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames waits same
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
@@ -94,28 +93,30 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
     ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called (path.onRun (w.realized src env start received)) ownedₙ
-    returns.running frames waits
   obtain ⟨pos, begun, checked, _⟩ :=
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := ((begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target).resolve_left (by
+  have older := ((begun.under.passed_old begun.first begun.reached run₁ act₁ (begun.root copy) ht).1 q target).resolve_left (by
     rw [((h.frozenUnread free n₁ (reach₀.tail (s := .strand s) step)).1.roots (begun.root copy) ht).1 q target]
     exact Bool.false_ne_true)
   rw [← inRoot] at older
   have runₙ : (w.realized src env start received).run.Running n s under k :=
     ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-  have atN := (begun.under.through begun.reached (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ).1
+  obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 (Realized.run_passesAbove.mpr path) ownedₙ
+  obtain ⟨lastAct, _, _⟩ := Returns.waiting_top current ownedₙ (Realized.run_running.mp runₙ)
+    ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
   refine ⟨?_, ?_, CallWrites.Ongoing.old_unfrozen older⟩
-  · have readable := CallWrites.kept_readable atN ownedₙ liveₙ returns.running (Or.inl older)
+  · have readable := CallWrites.kept_readable current ownedₙ liveₙ returns.running (Or.inl older)
     have look : (n.afterRow s storeₙ evsₙ).strand? s = some under :=
       (ExitOthers.afterRow_strand? n s storeₙ evsₙ s).trans returns.running
     have root : KeptRoot s under.holding k.act z.root := by
       refine ⟨readable, fun x eq => ?_⟩
-      rw [eq, began] at older
+      rw [eq] at older
       refine absurd older (CallWrites.Ongoing.young ?_)
-      exact Nat.le_refl _
+      show (_ : Nat) ≤ k.act.2
+      rw [lastAct]
+      exact le
     rw [← emptied_apart (q := z) (Control.vacated store (.call entry passed dests resume)) a2.store fun d mem => by
       obtain ⟨hd, gone⟩ := List.mem_filter.mp (show d ∈ dests.filter _ from mem)
       exact apart d hd (Option.isNone_iff_eq_none.mp gone)]
@@ -191,12 +192,11 @@ structure ArgumentPlace (R : Reader) (src : SourceProgram) (rt : Root → Option
     (placeTy tp = some U ∧ RowEdit.addressTy (R.cells src) store rt y = some U)
 
 /-- **A place a call to a function with a body writes lies below one its argument names**,
-in the set `written` puts the places of the written arguments in. -/
+in the set `written` puts the places the argument holds above it in. -/
 theorem argument_place (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -214,10 +214,10 @@ theorem argument_place (h : DescribePremises w permits src env start received)
     {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
     {A : Place → (R.setting src).Ty → Prop}
+    {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
-      ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
-      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
-    {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) :
+      WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t x.2 →
+      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → p.covers x.2 = true → A p tp) :
     ∃ y tp U c d, y.covers x.2 = true ∧ ArgumentPlace R src
       ((w.realized src env start received).run.rootTy strand.frames store) placeTy store atEnd.store a1.store a2.store
       passed A y tp U c d := by
@@ -238,7 +238,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
   have own : g.act = act := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   have ends' : CalleeEnds R src prior s g.act earlier k rs atEnd := by rw [own]; exact ends
   obtain ⟨_, T, us, ownT, targets, fits, located, _⟩ :=
-    DescribeProof.Returns.written_passed h know.formed free ex direct row into state ends' writes param referent
+    DescribeProof.Returns.written_passed h know.formed free ex row into state ends' writes param referent
       (passedAt e he)
   have targets' : e.held.targets = some (heldPlaces e.held) := held_targets (List.mem_append_left _ hy)
   obtain rfl : heldPlaces e.held = us := Option.some.inj (targets'.symm.trans targets)
@@ -246,11 +246,11 @@ theorem argument_place (h : DescribePremises w permits src env start received)
   have apartY : ∀ dest ∈ dests, store.get? dest = none → dest.overlaps y = false :=
     fun dest hd gone => fits.taken dest hd gone y hy
   have callY : a1.store.get? y = store.get? y := actual.1.1 y apartY
-  obtain ⟨endY, constY, ordinaryY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
+  obtain ⟨endY, constY, ordinaryY⟩ := body_end_store h free ex row kept (passedAt e he) targets' hy rfl apartY
   obtain ⟨c, valC, shapeC⟩ := ClauseReads.fits_value fitCall
   obtain ⟨d, valD, shapeD⟩ := ClauseReads.fits_value fitEnd
   refine ⟨y, el, U, c, d, over, {
-    inA := written e.held e.ty rty referent x writing y el listed
+    inA := written e.held e.ty rty referent writing y el listed over
     own := ownU
     passed := ⟨e.name, e.held, passedAt e he, targets', hy⟩
     before := by
@@ -289,7 +289,6 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -307,7 +306,8 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -325,7 +325,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have sub := List.suffix_cons m prior
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans sub))
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
-  have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
+  have present := body_present h know free ex row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
   refine heads.target_with_tables h.laws present ?_ tables hit
   intro base a b tp₀ tp path r origin nonempty anchor here there along walk
@@ -369,7 +369,8 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   obtain ⟨⟨name, x⟩, hx, hit⟩ := wrote
   change x.overlaps (p.below word) = true at hit
   obtain ⟨y, el, U, c₀, d₀, over, at_⟩ :=
-    argument_place h know free ex direct row ends actual kept into state admits covers places written hx
+    argument_place h know free ex row ends actual kept into state admits covers places hx
+      fun arg t rty refers writes p tp listed _ => written arg t rty refers _ writes p tp listed
   have atY : Reached (R.setting src) a1.store A y el := ⟨y, el, at_.inA, ledFrom_self _ _ _⟩
   have ownC := at_.before
   have ownD := at_.after
@@ -508,7 +509,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     obtain ⟨_, _, given, targets, hy⟩ := at_.passed
     have sameHead : RowKept.SameHead (store.get? ((y.below down).below [Layout.head]))
         (atEnd.store.get? ((y.below down).below [Layout.head])) :=
-      body_word (p := y.below down) h free ex direct row ends atRoot refers still given targets hy rfl holdsP storage above among
+      body_word (p := y.below down) h free ex row ends atRoot refers still given targets hy rfl holdsP storage above among
         (by decide) (by decide)
     rw [ov_get_path getC, ov_get_path getD, atC, atD, Option.map_some, Option.map_some] at sameHead
     have eq : zC = zD := by

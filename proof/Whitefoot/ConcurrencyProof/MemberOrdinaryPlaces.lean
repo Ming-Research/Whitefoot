@@ -331,9 +331,9 @@ theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
   | mk s k origin byHost =>
     change k = .access a at kind
     subst k
-    rcases a with ⟨ak, p, claim, mark⟩
+    rcases a with ⟨ak, p, claim, mark, deferred⟩
     change m.cleanupObject? p = none at noCleanup
-    cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
+    cases ak <;> cases claim <;> cases mark <;> cases deferred <;> cases byHost <;>
       simp [Machine.objectReleaseAt, record, noCleanup]
 
 theorem privateBinding {start m : Machine P} {y : StrandId}
@@ -361,11 +361,11 @@ structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
   ordinary : OrdinaryRoot a.place.root
   held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
 
-theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
-    {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
+theorem HolderLayers.protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+    {st : Strand P} {p : Place} (facts : MemberFacts c env J V den T m)
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
-    (sel : Selected V den start m n y st a) :
-    OutsideFootprint c env start m y a.place := by
+    (sel : HolderLayers c env V den start m n y st p) :
+    OutsideFootprint c env start m y p := by
   obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
   have base := init.tail (s := .strand s₀) first
   have last := path.point m ⟨facts.reached, .refl _⟩
@@ -377,14 +377,14 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
   have move := path.step u v src reach step after
   have div := (hist.outside u v src before step after outside).1
   rintro (⟨e, he, d, hd, write, overlap⟩ | ⟨act, name, root, changed⟩)
-  · have eq : d.place.root = a.place.root := by
+  · have eq : d.place.root = p.root := by
       apply Classical.byContradiction
       intro ne
       rw [ov_overlaps_of_root ne] at overlap
       cases overlap
     have ord : OrdinaryRoot d.place.root := eq.symm ▸ sel.ordinary
     rcases div with ⟨x, _, context, cut⟩ |
-      ⟨b, z, w, k, l, site, _, left, right, ne, hz, hw, above, other⟩
+      ⟨b, z, w, k, l, site, earlier, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, same, _⟩ := hist.live u before rest
       have localD : Local m t.id d.place := by
         intro act name root
@@ -400,24 +400,47 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
       have keep := path.members start m base tail (.refl _)
       have actual := facts.faithful.covered i e d w l record hd program (keep _ hw)
         right.2.2.1 (by rw [origin]; exact other)
-      have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
-      have apart := differentRuns facts hist (last.names st here) site left right ne hz above
-        (sel.listed _ hw) (keep _ hz) prospect sel.source actual write
-        sel.ordinary.not_frozen
-      rw [apart] at overlap
-      cases overlap
+      rcases sel.layer b z w k l site earlier left right ne hz hw above with
+        ⟨a, over, listed, prospect, source⟩ | own | caller
+      · have apart := differentRuns facts hist (last.names st here) site left right ne hz above
+          listed (keep _ hz) prospect source actual write
+          ((ov_covers_iff.mp over).1 ▸ sel.ordinary.not_frozen)
+        exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers apart (ov_covers_refl _) over))
+      · exact notOtherRoot right left ne.symm actual (keep _ hz) (eq.symm ▸ own)
+      · obtain own | ⟨_, r, entry, out, writes, unknown | ⟨q, x, place, reads, over⟩⟩ := actual.ofWrite write
+        · exact caller.externalRoot (eq ▸ own)
+        · obtain ⟨q, place, _⟩ := caller.apart r entry out (writes write)
+          exact nomatch unknown.symm.trans place
+        · obtain ⟨q', place', separate⟩ := caller.apart r entry out (writes write)
+          cases Option.some.inj (place.symm.trans place')
+          exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers (separate x reads) over (ov_covers_refl _)))
   · have changes := move.acts act changed
     rcases div with ⟨x, _, context, cut⟩ |
-      ⟨b, z, w, k, l, _, _, left, right, ne, hz, hw, above, other⟩
+      ⟨b, z, w, k, l, site, earlier, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, _⟩ := hist.live u before rest
       have together := changes.2 t (List.mem_of_find?_eq_some lookup) active
         (by rw [idOf lookup]; exact sel.localRoot act name root)
       rw [idOf lookup] at together
       exact cut (together x (atU.contexts x context))
-    · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
-      apply notOtherRoot left right ne cov (sel.listed _ hw)
-      rw [root]
-      exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+    · have owns : OwnRoot w p.root := by
+        rw [root]
+        exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+      rcases sel.layer b z w k l site earlier left right ne hz hw above with
+        ⟨a, over, listed, cov, _⟩ | own | caller
+      · exact notOtherRoot left right ne cov listed ((ov_covers_iff.mp over).1 ▸ owns)
+      · exact differentRoots left right ne _ own owns
+      · exact caller.externalRoot owns
+
+theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+    {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
+    (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
+    (sel : Selected V den start m n y st a) :
+    OutsideFootprint c env start m y a.place := by
+  apply HolderLayers.protect (n := n) facts path hist
+  refine ⟨sel.localRoot, sel.ordinary, sel.held, ?_⟩
+  intro b z w k l _ _ left _ _ hz hw above
+  exact .inl ⟨a, ov_covers_refl _, sel.listed _ hw,
+    sel.cover z k (sel.listed _ hz) left.2.2.1 above, sel.source⟩
 
 /-- A saved operand is selected before the call or scope exit. Its reach
 is unchanged while this member remains unfinished. -/

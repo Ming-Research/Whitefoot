@@ -93,15 +93,17 @@ def pointsStayB (f : Frame P) : RowResult P → Bool
   | .stuck _ => true
 
 /-- Whether the step of the running frame `f` of strand `st` is what
-`RowsRealize` asks: the points it goes on at read the activation it does, and
-it realizes the node `nodeOf` gives its point (`frameRealizes`, with the states
+`RowsRealize` asks: the points it goes on at read the activation it does, it
+runs in no call of a supplied window operation (`appliesNoWindow`), and it
+realizes the node `nodeOf` gives its point (`frameRealizes`, with the states
 on entry read from `ins`) and, where it joins every strand the frame started,
 joins none a binding statement started (`joinsTakeUnboundStarts`), under the
 valuation `v`, or it is a member's empty return. -/
 def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
-  pointsStayB f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
+  (pointsStayB f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
+    appliesNoWindow c f (st.frames.drop 1)) &&
   match nodeOf f.point with
   | some (fn, j) =>
     frameRealizesAt (nodeAtIns tc prog pr ins fn j) v prog nodeOf fn m.store
@@ -274,7 +276,7 @@ theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     {m : Machine P} {st : Strand P} {f : Frame P} {rest : List (Frame P)} (frames : st.frames = f :: rest)
     (h : frameRealizedB c tc prog pr nodeOf v ins m st f = true) :
-    PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧
+    (PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧ appliesNoWindow c f rest = true) ∧
     ((∃ fn j, nodeOf f.point = some (fn, j) ∧
       frameRealizes tc v prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
         (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
@@ -284,7 +286,8 @@ theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))
   unfold frameRealizedB at h
   rw [frames] at h
   obtain ⟨stay, h⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨pointsStayB_spec stay, ?_⟩
+  obtain ⟨stay, named⟩ := Bool.and_eq_true_iff.mp stay
+  refine ⟨⟨pointsStayB_spec stay, named⟩, ?_⟩
   split at h
   · rename_i fn j hn
     simp only [Bool.and_eq_true] at h
@@ -324,7 +327,7 @@ theorem stepRealizes_of_creation {m : Machine P} {st : Strand P} {f : Frame P} {
     {store : Store} {evs : List RowEvent} {k : ObjKind} {w : Owned → List ObjId} {value : Owned} {d : Place} {n : P}
     (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.create k w value d n))
     (h :
-    PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧
+    (PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧ appliesNoWindow c f rest = true) ∧
     ((∃ fn j, nodeOf f.point = some (fn, j) ∧
       frameRealizes tc v prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
         (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
@@ -389,7 +392,7 @@ theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
     {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     (h : realizedAt c tc prog pr nodeOf v ins m = true) (hrun : RunningFrame c env m s st f)
     (frames : st.frames = f :: rest) :
-    PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧
+    (PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧ appliesNoWindow c f rest = true) ∧
     ((∃ fn j, nodeOf f.point = some (fn, j) ∧
       frameRealizes tc v prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
         (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧

@@ -75,14 +75,27 @@ of taking an in-place update's first argument is a write [OP-12]: the callee's
 result fills the place again before the next node. The update's own later
 arguments are evaluated before that, and the analysis judges them after a
 consumption (`laterArgumentRejections`). -/
-def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
+def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event)
+    (binding : Option (Root × List Place × RefSupport) := none) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>
     match a.kind with
     | .write => some (.write a.place)
-    | .consume => some (if a.updateTarget then .write a.place else .consume a.place)
+    | .consume =>
+      -- The access remains a consumption. For a waiting holder the
+      -- immediate comparison excludes equality with its exact target.
+      -- Both tests still end a covered range base or selecting set.
+      some (if (match binding with
+          | none => a.updateTarget
+          | some (r, _, _) => a.updateTarget || a.deferred.contains r) then
+        .write a.place else .consume a.place)
     | .read => none
   | .scopeEnd roots => some (.scopeEnd roots)
+  | .window b =>
+    match binding with
+    | none => some (.other (fun _ => false))
+    | some (r, ts, support) =>
+      if b.holders.contains r then some (.other (fun _ => b.ends r ts support)) else none
   | _ => (opInv e).map InvEv.other
 
 /-- The last reference the trace put into root `r`: the index of its event,
@@ -101,7 +114,7 @@ def lastBind (h : History) (r : Root) : Option (Nat × List Place × RefSupport)
 -- spec PRE-1 55d6688b3ba9e87f
 def RefSupport.endedBy (b : RefSupport) (ev : InvEv Place Root) : Bool :=
   match ev with
-  | .other hit => b.selectors.any hit
+  | .other hit => b.places.any hit
   | _ => b.places.any (rangePathEnds ev)
 
 /-- The strand whose activation a binding belongs to; the other roots belong to
@@ -122,6 +135,19 @@ def completesState (r : Root) (ts : List Place) (base : RefSupport) (e : Event) 
   | .atomicEnd o => r.strand? == some e.strand && (ts ++ base.places).any fun q => q.root == .state o
   | _ => false
 
+/-- Survival of an existing binding across one event. A later binding
+replaces it independently of the old binding's validity. -/
+def survivesWith (opInv : Event → Option (Place → Bool)) (r : Root) (ts : List Place)
+    (base : RefSupport) (e : Event) : Bool :=
+  !(completesState r ts base e) &&
+    match invEvOf opInv e (some (r, ts, base)) with
+    | some ev =>
+      !(ts.any (invalidates machineRel ev)) && !(base.endedBy ev) &&
+        !(match ev with
+          | .scopeEnd rs => rs.contains r
+          | _ => false)
+    | none => true
+
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
 `invalidates` over every place it selects and, for a range, over its path
@@ -134,22 +160,12 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
   | some (i, ts, base) =>
     ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
       match (h[k]? : Option Event) with
-      | some e =>
-        !(completesState r ts base e) &&
-        match invEvOf opInv e with
-        | some ev =>
-          !(ts.any (invalidates machineRel ev)) &&
-            !(base.endedBy ev) &&
-            !(match ev with
-              | .scopeEnd rs => rs.contains r
-              | _ => false)
-        | none => true
+      | some e => survivesWith opInv r ts base e
       | none => true
 
 /-- The relation language's `refValid`: the validity of the reference a root
-holds, with the window-selection invalidations of [OP-10]: none until the
-trace records a window row's application, which the construct applying it
-makes (part L2) and from which `opInv` reads part L5's `WinOp.invalidation`. -/
+holds, including direct operations and the final bounds delivered at
+ordinary returns [OP-10]. -/
 def refValid (h : History) (r : Root) : Bool := refValidWith (fun _ => none) h r
 
 /-- A relation setting whose execution so far is this part's recorded trace,

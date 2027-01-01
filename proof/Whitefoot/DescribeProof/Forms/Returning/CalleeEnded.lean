@@ -71,7 +71,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
         exact absurd eq'.symm (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _))
       | cons h rest =>
         by_cases due : st1.pending = []
-        · obtain ⟨store, evs, ctl, u', e', row, control, eq'⟩ := ReplaySteps.rowNext step found due mode frames
+        · obtain ⟨store, evs, ctl, u', e', row, control, eq'⟩ := reach.rowNext step found due mode frames
           have there : X ∈ u'.strands := by
             have mem := List.mem_of_find?_eq_some here
             rw [eq'] at mem
@@ -124,8 +124,8 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
   obtain ⟨_, z, hz, _, due, mode, callers, frames0⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
   have first : ∃ st, n0.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
-    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received) mine row.running due
-      mode frames0 row.row
+    obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOfPlain (c := R.started src start received) mine row.running
+      due mode frames0 row.row rfl
     have strands := Strands.call_strands control
     have sid : strand.id = s := ExitOthers.strand_id row.running
     let callee : Frame SourcePt :=

@@ -184,7 +184,7 @@ theorem retained {T : Type} [DecidableEq T] {L : Ledger} {act : ActId} {loop : S
 /-- Put a selection saved in machine names into the launching frame's names. -/
 def named (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
-  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g))
+  | .elems b es => .elems ⟨b.toPlace.renamed g, b.start⟩ (es.map (·.renamed g))
 
 /-- Reading the actual owner's binding and renaming the selection commutes
 with renewal in the renamed store, even when the reference has no elements. -/
@@ -237,9 +237,9 @@ theorem storageAncestor {v : Valuation} {s : Store} {act : ActId} {p : RPlace St
         ⟨z, hz, cover⟩ | ⟨b, es, eq, rfl⟩
       · obtain ⟨y, hy, above⟩ := ov_step_cell nd nc hz
         exact .inl ⟨y, hy, ov_covers_trans above cover⟩
-      · rcases Joins.base_kept nd eq with under | ⟨es', eq'⟩
+      · rcases Joins.base_kept (q := b) nd eq rfl rfl with under | ⟨b', es', eq', place, _⟩
         · exact .inl under
-        · exact .inr ⟨b, es', eq', rfl⟩
+        · exact .inr ⟨b', es', eq', place⟩
   rcases back _ (some (.one q)) x.storage plain (by
       rw [tail]
       cases x with

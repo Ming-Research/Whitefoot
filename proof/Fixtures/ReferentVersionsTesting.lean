@@ -204,6 +204,35 @@ example : ¬ ParameterWritesApart saved (fieldsOf 0) savedAt := by
     ⟨outer.below [0], by decide, by decide⟩ ⟨outer.below [0], by decide, by decide⟩
   exact absurd same (by decide)
 
+/-! The frame saves `p = &s.slots[0..1]` and `q = &s`, and the row writes the length of
+`p` alone, which is at no place. Taking `q.slots` would still replace the element `p`
+refers to from above, so the rule compares the elements. Writing the element itself
+replaces it with a value of its type and is no such write. -/
+
+private def element : Place := outer.below [0, Layout.slots, 0]
+
+private def savedRange (q : Place) : Store :=
+  { roots := [(.binding savedAt (entryName "p"), .range (outer.below [0]).run [element] []),
+              (.binding savedAt (entryName "q"), .ref q)] }
+
+private def lengthAnd (steps : List RowStep) : Body String :=
+  { params := [("p", "Range<u64>", .ref), ("q", "Stack", .ref)],
+    row := [rowWrites "p" [.measure Layout.len], rowWrites "q" steps] }
+
+example : ElementsKept (savedRange outer) (lengthAnd [.field 1]) savedAt :=
+  elementsKept (by decide) (by decide)
+
+example : ElementsKept (savedRange element) (lengthAnd []) savedAt :=
+  elementsKept (by decide) (by decide)
+
+example : ¬ ElementsKept (savedRange outer) (lengthAnd [.field 0]) savedAt := by
+  intro kept
+  have same := kept (rowWrites "q" [.field 0]) (by simp [lengthAnd]) rfl
+    (rowWrites "p" [.measure Layout.len]) (by simp [lengthAnd]) (by decide)
+    (outer.below [0]) ⟨outer.below [0], by decide, by decide⟩
+    (outer.below [0]).run [element] [] (by decide) element (by simp) (by decide)
+  exact absurd same (by decide)
+
 /-! ## One element kept over a taking through another parameter
 
 `f(p: &w[0..2], q: &w)` forms `a = &p^[0]`, takes the last element of `q^` and reads

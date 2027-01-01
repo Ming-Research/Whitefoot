@@ -299,7 +299,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   let act : ActId := (f.origin, (m.counts f.origin).acts)
   let caller : Frame P := { f with point := resume }
   let w : Ongoing R :=
-    { call := ⟨s, st.frames.length, act, fa⟩, positive := .inl pos, body := cb
+    { call := ⟨s, st.frames.length, act, fa⟩, rising := pos, body := cb
       chosen := fun c => c ∈ writeEntryPlaces m'.store cb act, held := st.holding, below := caller :: callers }
   let S : Place → Prop := fun c => c ∈ writeEntryPlaces m'.store (cb.structuralRow R.tc) act
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R m' id
@@ -309,7 +309,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   have during : w.At m' := by
     obtain ⟨y₀, _, _, there, _, _, _, kept, _⟩ := at₀.stack
     obtain rfl := Option.some.inj (found.symm.trans there)
-    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
+    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, at₀.drops, y, [], _, found, frames, rfl,
       (fun _ hk => by cases hk), kept, fun k d ws p v mode => by
         rw [going] at mode
         cases mode⟩

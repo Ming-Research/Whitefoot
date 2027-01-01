@@ -93,18 +93,25 @@ theorem completes_other {r : Root} {ts : List Place} {base : RefSupport} {e : Ev
     rw [beq_false_of_ne (h o kind), Bool.false_and]
   · rfl
 
+theorem inv_none {e : Event} (h : invEvOf (fun _ => none) e = none)
+    (binding : Option (Root × List Place × RefSupport)) :
+    invEvOf (fun _ => none) e binding = none := by
+  cases k : e.kind with
+  | access a => cases ak : a.kind <;> simp [invEvOf, k, ak] at h ⊢
+  | _ => simp [invEvOf, k] at h ⊢
+
 /-- A new event that neither binds nor invalidates the reference, and does not
 complete its statement, keeps validity. The index recorded for the binding is
 unchanged. -/
 theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (e : Event)
     (same : lastBind (t.push e) r = lastBind t r)
-    (ok : ∀ ev, invEvOf (fun _ => none) e = some ev →
+    (ok : ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false)
     (calm : completesState r ts base e = false := by rfl) :
     refValid (t.push e) r = true := by
-  simp only [refValid, refValidWith, same, hb, List.all_eq_true, List.mem_filter,
+  simp only [refValid, refValidWith, survivesWith, same, hb, List.all_eq_true, List.mem_filter,
     List.mem_range, Array.size_push] at hv ⊢
   intro k hk
   rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hk.1) with lt | eq
@@ -112,7 +119,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
     exact hv k ⟨lt, hk.2⟩
   · subst k
     simp only [get_new, calm, Bool.not_false, Bool.true_and]
-    cases h : invEvOf (fun _ => none) e with
+    cases h : invEvOf (fun _ => none) e (some (r, ts, base)) with
     | none => rfl
     | some ev =>
       obtain ⟨h₁, h₂, h₃⟩ := ok ev h
@@ -172,7 +179,7 @@ def Unbinding (e : Event) : Prop := ∀ r ts b, e.kind ≠ .refBind r ts b
 
 /-- The event does not end a reference of root `r` to the places `ts`. -/
 def Spares (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
-  ∀ ev, invEvOf (fun _ => none) e = some ev →
+  ∀ ev, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
     ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
       (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false
 
@@ -203,10 +210,27 @@ theorem last_below (last : lastBind t r = some (i, ts, base)) : i < t.size := by
     · exact old z hz
   exact all _ last
 
+/-- Appending an event that leaves the last binding unchanged can only
+end it. This equation also handles a binding at a different root. -/
+theorem valid_push_same {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind t r = some (i, ts, base)) (same : lastBind (t.push e) r = lastBind t r) :
+    refValid (t.push e) r = (refValid t r && survivesWith (fun _ => none) r ts base e) := by
+  have lt : i < t.size := last_below last
+  have there : (t.push e)[t.size]? = some e := by simp
+  simp only [refValid, refValidWith, same, last, Array.size_push, List.range_succ, List.filter_append,
+    List.all_append]
+  congr 1
+  · rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+    refine forall_congr' fun k => ?_
+    refine imp_congr_right fun hk => ?_
+    rw [Creation.get_old t e (List.mem_range.mp (List.mem_filter.mp hk).1)]
+  · simp only [List.filter_cons, lt, decide_true, ite_true, List.filter_nil, List.all_cons, List.all_nil,
+      Bool.and_true, there]
+
 theorem valid_of_push (last : lastBind t r = some (i, ts, base)) (quiet : Unbinding e)
     (valid : refValid (t.push e) r = true) :
     refValid t r = true ∧ Spares r ts base e ∧ completesState r ts base e = false := by
-  simp only [refValid, refValidWith, last_unbinding quiet, last, List.all_eq_true, List.mem_filter,
+  simp only [refValid, refValidWith, survivesWith, last_unbinding quiet, last, List.all_eq_true, List.mem_filter,
     List.mem_range, Array.size_push] at valid ⊢
   refine ⟨fun k hk => ?_, ?_⟩
   · have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
@@ -256,7 +280,7 @@ theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     refine Creation.valid_push last valid e same (fun ev h => ?_)
       (Creation.completes_none fun o ends => by simp [kind] at ends)
-    rw [none_] at h
+    rw [Creation.inv_none none_] at h
     cases h
 
 end DescribeProof

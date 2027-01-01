@@ -55,15 +55,32 @@ def ViewedEdges (R : Reader) (src : SourceProgram) (track : ActId → FormalTrac
     (view : Machine SourcePt → Machine SourcePt) (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop :=
   EdgeFacts R src track (view m) (xs.map view)
 
-/-- A walk that ends at a machine is a path of edges, from what each strictly
-earlier machine of its history gives and what this one does. -/
-theorem EdgeFacts.pathIn (view : Machine SourcePt → Machine SourcePt)
+/-- Each machine of a history with its own past, from the strict predecessors of
+the newest and the newest. -/
+theorem ViewedEdges.everywhere {view : Machine SourcePt → Machine SourcePt} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (past : Before (R.started src start received) env
+      (Histories (R.started src start received) env (ViewedEdges R src track view)) m)
+    (now : ViewedEdges R src track view m xs) :
+    ∀ u ys, (u :: ys) <:+ m :: xs → ViewedEdges R src track view u ys := by
+  obtain ⟨n, ms, run, last, hist⟩ : ∃ n ms, RunTo (R.started src start received) env ms n ∧ ms n = m ∧
+      prior ms n = xs := ⟨_, indexed ex⟩
+  subst last hist
+  intro u ys sub
+  obtain ⟨k, le, rfl, rfl⟩ := SelectedPrefix.suffix sub
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · exact past.along run lt
+  · exact now
+
+/-- A walk that ends at a machine is a path of edges, from what each machine of
+its history gives. -/
+theorem EdgeFacts.pathOn (view : Machine SourcePt → Machine SourcePt)
     (rules : MeasureRules R src) {start : EntryStart} {received : start.Formed} {env : Env}
     {m : Machine SourcePt} {xs : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
-    (past : Before (R.started src start received) env
-      (Histories (R.started src start received) env (ViewedEdges R src track view)) m)
-    (now : ViewedEdges R src track view m xs) {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    (each : ∀ u ys, (u :: ys) <:+ m :: xs → ViewedEdges R src track view u ys)
+    {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
     {cond : SValuation → Prop} (walk : R.Walked src s act (view m :: xs.map view) p a cond) :
     ∃ inside, StatePath (R.symbolic src) (R.derives src) (track act).row act ((track act).live a) inside p a cond := by
   obtain ⟨n, ms, run, last, hist⟩ : ∃ n ms, RunTo (R.started src start received) env ms n ∧ ms n = m ∧
@@ -74,14 +91,62 @@ theorem EdgeFacts.pathIn (view : Machine SourcePt → Machine SourcePt)
     intro k le
     change EdgeFacts R src track (view (ms k)) (((List.range k).reverse.map ms).map view)
     rw [range_prior]
-    rcases Nat.lt_or_eq_of_le le with lt | eq
-    · exact past.along run lt
-    · obtain rfl : k = n := eq
-      exact now
+    exact each _ _ (prior_suffix ms le)
   refine walkPath (x := x) view facts rules ?_
   change R.Walked src s act (view (ms n) :: ((List.range n).reverse.map ms).map view) p a cond
   rw [range_prior]
   exact walk
+
+/-- `EdgeFacts.pathOn`, from what each strictly earlier machine gives on each of
+its histories. -/
+theorem EdgeFacts.pathIn (view : Machine SourcePt → Machine SourcePt)
+    (rules : MeasureRules R src) {start : EntryStart} {received : start.Formed} {env : Env}
+    {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (past : Before (R.started src start received) env
+      (Histories (R.started src start received) env (ViewedEdges R src track view)) m)
+    (now : ViewedEdges R src track view m xs) {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    {cond : SValuation → Prop} (walk : R.Walked src s act (view m :: xs.map view) p a cond) :
+    ∃ inside, StatePath (R.symbolic src) (R.derives src) (track act).row act ((track act).live a) inside p a cond :=
+  EdgeFacts.pathOn view rules ex none_ (ViewedEdges.everywhere ex past now) walk
+
+/-- The edges to the newest machine's arrivals keep what a run keeps
+(`EdgesSeen`). A walk that ends where an edge begins is a path, and the edge
+goes on with its own evidence, so the state at the arrival it reaches covers it.
+Nothing here says so beforehand, of that arrival or of a run to it. -/
+theorem EdgeFacts.seenOn (view : Machine SourcePt → Machine SourcePt)
+    (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src)) {start : EntryStart}
+    {received : start.Formed} {env : Env} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (each : ∀ u ys, (u :: ys) <:+ m :: xs → ViewedEdges R src track view u ys) :
+    EdgesSeen R src (view m) (xs.map view) := by
+  intro s f ready arrives p q a b before after walk step way run
+  obtain ⟨t, atQ, _⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).state q b after run
+  obtain ⟨n, ms, run, last, hist⟩ : ∃ n ms, RunTo (R.started src start received) env ms n ∧ ms n = m ∧
+      prior ms n = xs := ⟨_, indexed ex⟩
+  subst last hist
+  let x : MeasureHistory R src := ⟨start, received, env, ms, n, run, none_, s, f.readAct⟩
+  have hist : x.past x.n = prior ms n := range_prior ms n
+  have facts : ∀ k ≤ x.n, EdgeFacts R src track (view (x.ms k)) ((x.past k).map view) := by
+    intro k le
+    change EdgeFacts R src track (view (ms k)) (((List.range k).reverse.map ms).map view)
+    rw [range_prior]
+    exact each _ _ (prior_suffix ms le)
+  obtain ⟨_, path⟩ := walkPath_edge (x := x) view facts rules (by rw [hist]; exact walk) (f := f) ready
+    (by rw [hist]; exact arrives) rfl step (by rw [hist]; exact way) atQ
+  obtain ⟨st, v, record⟩ := path.record (rules.code sound)
+  exact ⟨st, v, record.lookup, record.measured⟩
+
+/-- `EdgeFacts.seenOn`, from what each strictly earlier machine gives on each of
+its histories. -/
+theorem EdgeFacts.seen (view : Machine SourcePt → Machine SourcePt)
+    (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src)) {start : EntryStart}
+    {received : start.Formed} {env : Env} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (past : Before (R.started src start received) env
+      (Histories (R.started src start received) env (ViewedEdges R src track view)) m)
+    (now : ViewedEdges R src track view m xs) : EdgesSeen R src (view m) (xs.map view) :=
+  EdgeFacts.seenOn view rules sound ex none_ (ViewedEdges.everywhere ex past now)
 
 /-- Specialization for a prefix already in statement names. -/
 theorem EdgeFacts.path (rules : MeasureRules R src) {start : EntryStart} {received : start.Formed} {env : Env}

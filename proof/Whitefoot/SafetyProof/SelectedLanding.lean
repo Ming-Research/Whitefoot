@@ -20,31 +20,6 @@ namespace Kernel
 
 open PrefixInduction ReadyArrivalsProof DescribeProof
 
-namespace SelectedPrefix
-
-variable {P : Type} {ms : Nat → Machine P} {m : Machine P} {xs : List (Machine P)} {n : Nat}
-
-theorem strictSuffix (sub : (m :: xs) <:+ prior ms n) :
-    ∃ i < n, m = ms i ∧ xs = prior ms i := by
-  induction n with
-  | zero => have := sub.length_le; simp [prior] at this
-  | succ n ih =>
-    rw [prior] at sub
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · obtain ⟨a,b⟩ := List.cons.inj eq
-      exact ⟨n, Nat.lt_succ_self _, a, b⟩
-    · obtain ⟨i,lt,a,b⟩ := ih shorter
-      exact ⟨i, Nat.lt_succ_of_lt lt, a, b⟩
-
-theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
-    ∃ i ≤ n, m = ms i ∧ xs = prior ms i := by
-  rcases List.suffix_cons_iff.mp sub with eq | shorter
-  · exact ⟨n, Nat.le_refl _, List.cons.inj eq⟩
-  · obtain ⟨i,lt,a,b⟩ := strictSuffix shorter
-    exact ⟨i, Nat.le_of_lt lt, a, b⟩
-
-end SelectedPrefix
-
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
   {n i : Nat} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
@@ -464,8 +439,8 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
     exact (normal (.inl ⟨_, by rw [traced record, Array.toList_push]
                                exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩)).elim
   rw [src] at step
-  obtain ⟨m₂, e, control, eq⟩ :=
-    ReplaySteps.rowNextOf (show stepBy Q.code Q.env (ms i) s = some (ms (i+1)) from step)
+  obtain ⟨stamp, windows, m₂, e, control, eq⟩ :=
+    ReplaySteps.rowNextOfWith (show stepBy Q.code Q.env (ms i) s = some (ms (i+1)) from step)
       look pending mode frames exec
   rcases how with ⟨rfl, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
   · have root := ReplaySteps.foundId look
@@ -473,11 +448,11 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
     have strands : (ms (i+1)).strands = (ms i).strands := by
       rw [eq]
       change m₂.strands = _
-      rw [ret, Machine.emit_strands, ReplaySteps.rowMachine_strands]
+      rw [ret, Machine.emit_strands, ReplaySteps.stamped_strands]
     have last : (ms (i+1)).store = store := by
       rw [eq]
       change m₂.store = _
-      rw [ret, Machine.emit_store, ReplaySteps.rowMachine_store]
+      rw [ret, Machine.emit_store, ReplaySteps.stamped_store]
     have mem : st ∈ (ms (i+1)).strands := by
       rw [strands]
       exact List.mem_of_find?_eq_some look
@@ -486,8 +461,9 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
       rfl, run_calm (R := Q) (m := ms i)⟩, live, look, pending, mode, [], frames⟩, frames, pending, kids, held, ?_⟩
     rw [last]
     exact exec
-  · have recd : (ReplaySteps.rowMachine (ms i) st.id store evs).record = true :=
-      ((ms i).afterRow_record st.id store evs).trans record
+  · have recd : ((ms i).afterStampedRow st.id store evs stamp).record = true := by
+      rw [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
+      exact record
     apply False.elim
     apply normal
     rw [eq]

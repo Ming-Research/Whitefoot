@@ -35,7 +35,8 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     (root : r.root = l.known.root) (pathPrefix : r.steps <+: l.known.steps)
     (selected : concretize tc val (formationStore entry now act r.root) act r = some outer) :
     (∀ q ∈ x.places, q.root.isFrozen = false → outer.holds q = true) ∧
-      (∀ b ∈ x.base?, b.root.isFrozen = false → outer.base? = some b ∨ outer.holds b = true) := by
+      (∀ b ∈ x.base?, b.root.isFrozen = false →
+        (∃ z ∈ outer.base?, z.toPlace = b.toPlace ∧ z.keyed = b.keyed) ∨ outer.holds b = true) := by
   obtain ⟨rest, steps⟩ := pathPrefix
   have withoutDeref : ∀ step ∈ rest, step ≠ .deref := by
     intro step mem eq
@@ -63,10 +64,10 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   rw [selected] at outerEncloses
   refine ⟨fun q hq nf => ?_, fun b hb nf => ?_⟩
   · exact ov_holds_iff.mpr (outerEncloses.1 q hq nf)
-  · rcases outerEncloses.2 b hb nf with h | ⟨es, h⟩
+  · rcases outerEncloses.2 b hb nf with h | ⟨z, es, h, hp, hk⟩
     · exact .inr (ov_holds_iff.mpr h)
     · cases h
-      exact .inl rfl
+      exact .inl ⟨z, rfl, hp, hk⟩
 
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}

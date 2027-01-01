@@ -1,7 +1,9 @@
 module
 
+public import Whitefoot.ObligationProblem.CursorSteps
 public import Whitefoot.ObligationProblem.Translate
 public import Whitefoot.ObligationProblem.LeafProof
+public import Whitefoot.ObligationProblem.TermTypes
 public import Whitefoot.ObligationProblem.TheoryProof
 public import Whitefoot.RelSubstitution
 
@@ -129,168 +131,6 @@ theorem both_some {a b : Option (List Lit)} {ds : List Lit} (h : both a b = some
   · next x y => exact ⟨x, y, rfl, rfl, (Option.some.inj h).symm⟩
   · cases h
 
-/-! ## Parts of a value that a cursor reads -/
-
-/-- A cursor of a read that takes no referent: what a root holds, or a part of
-a value. -/
-def Plain (c : Cursor) : Prop := (∃ r h, c = .held r h) ∨ ∃ w, c = .value w
-
-theorem part_plain {c c' : Cursor} (hc : Plain c) {i : Nat} {pre : Path} (h : c.part i pre = some c') :
-    ∃ w w', c.value? = some w ∧ c' = .value w' ∧ w.at? (pre ++ [i]) = some w' := by
-  rcases hc with ⟨r, hd, rfl⟩ | ⟨w, rfl⟩
-  · cases hd with
-    | owned w =>
-      obtain ⟨w', h1, h2⟩ := rel_map_some (show (w.at? (pre ++ [i])).map Cursor.value = some c' from h)
-      exact ⟨w, w', rfl, h2.symm, h1⟩
-    | ref _ _ => cases h
-    | range _ _ _ => cases h
-  · obtain ⟨w', h1, h2⟩ := rel_map_some (show (w.at? (pre ++ [i])).map Cursor.value = some c' from h)
-    exact ⟨w, w', rfl, h2.symm, h1⟩
-
-theorem part_back {c : Cursor} (hc : Plain c) {w w' : Owned} {i : Nat} {pre : Path} (hv : c.value? = some w)
-    (h : w.at? (pre ++ [i]) = some w') : c.part i pre = some (.value w') := by
-  rcases hc with ⟨r, hd, rfl⟩ | ⟨u, rfl⟩
-  · cases hd with
-    | owned u =>
-      cases (show some u = some w from hv)
-      show (w.at? (pre ++ [i])).map Cursor.value = _
-      rw [h]
-      rfl
-    | ref _ _ => cases hv
-    | range _ _ _ => cases hv
-  · cases (show some u = some w from hv)
-    show (w.at? (pre ++ [i])).map Cursor.value = _
-    rw [h]
-    rfl
-
-/-- One step of a read, by what it selects. -/
-def stepObs (σ : RelSetting) : ObservationStep → ReadSoFar σ → Option (ReadSoFar σ)
-  | .field f => stepField σ f
-  | .payload v f => stepPayload σ v f
-  | .index z => stepIndex σ z
-  | _ => fun _ => none
-
-theorem step_some {o : ObservationStep} {c c' : Cursor} {ty el : σ.Ty} {e e' : Bool} (hc : Plain c)
-    (h : stepObs σ.toRelSetting o (c, ty, e) = some (c', el, e')) :
-    ∃ w w' pt, c.value? = some w ∧ c' = .value w' ∧ o.part σ w ty = some (pt, el) ∧ w.at? pt = some w' := by
-  cases o with
-  | field f =>
-    simp only [stepObs, stepField] at h
-    cases hf : σ.field ty f with
-    | none => simp [hf] at h
-    | some p =>
-      obtain ⟨i, t⟩ := p
-      rw [hf] at h
-      obtain ⟨c1, h1, h2⟩ := rel_map_some h
-      cases h2
-      obtain ⟨w, w', a1, a2, a3⟩ := part_plain hc h1
-      exact ⟨w, w', [i], a1, a2, by simp [ObservationStep.part, hf], a3⟩
-  | payload v f =>
-    simp only [stepObs, stepPayload] at h
-    cases h1 : σ.variants ty with
-    | none => simp [h1] at h
-    | some vs =>
-      cases h2 : c.value? with
-      | none => simp [h1, h2] at h
-      | some w =>
-        cases h3 : indexIn v vs with
-        | none => simp [h1, h2, h3] at h
-        | some n =>
-          cases h4 : w.tag? with
-          | none => simp [h1, h2, h3, h4] at h
-          | some tag =>
-            cases h5 : σ.payloadField ty v f with
-            | none => simp [h1, h2, h3, h4, h5] at h
-            | some p =>
-              obtain ⟨i, t⟩ := p
-              simp only [h1, h2, h3, h4, h5] at h
-              split at h
-              · next ht =>
-                obtain ⟨c1, h6, h7⟩ := rel_map_some h
-                cases h7
-                obtain ⟨u, w', a1, a2, a3⟩ := part_plain hc h6
-                rw [h2] at a1
-                cases a1
-                have ht' : tag = n := by simpa using ht
-                exact ⟨w, w', [i], rfl, a2, by simp [ObservationStep.part, h1, h3, h4, h5, ht'], a3⟩
-              · cases h
-  | index z =>
-    have hth : ∀ s hd, c ≠ .through s hd := by
-      rcases hc with ⟨r, hd, rfl⟩ | ⟨w, rfl⟩ <;> intro s hd' he <;> cases he
-    have h' : RelSubst.plainIndex σ.toRelSetting z (c, ty, e) = some (c', el, e') := by
-      rw [← RelSubst.stepIndex_plain z c ty e hth]
-      exact h
-    simp only [RelSubst.plainIndex] at h'
-    cases h1 : σ.element ty with
-    | none => simp [h1] at h'
-    | some t =>
-      cases h2 : c.value? with
-      | none => simp [h1, h2] at h'
-      | some w =>
-        cases h3 : σ.slot ty w z with
-        | none => simp [h1, h2, h3] at h'
-        | some k =>
-          simp only [h1, h2, h3] at h'
-          obtain ⟨c1, h6, h7⟩ := rel_map_some h'
-          cases h7
-          obtain ⟨u, w', a1, a2, a3⟩ := part_plain hc h6
-          rw [h2] at a1
-          cases a1
-          exact ⟨w, w', σ.toRelSetting.slotPath ty k, rfl, a2, by simp [ObservationStep.part, h1, h3], a3⟩
-  | _ => cases h
-
-theorem step_back {o : ObservationStep} {c : Cursor} {w w' : Owned} {ty el : σ.Ty} {pt : Path} (e : Bool)
-    (hc : Plain c) (hv : c.value? = some w) (hp : o.part σ w ty = some (pt, el)) (ha : w.at? pt = some w') :
-    stepObs σ.toRelSetting o (c, ty, e) = some (.value w', el, e) := by
-  cases o with
-  | field f =>
-    simp only [ObservationStep.part] at hp
-    obtain ⟨⟨i, t⟩, h1, h2⟩ := rel_map_some hp
-    cases h2
-    simp only [stepObs, stepField, h1]
-    rw [part_back (pre := []) hc hv ha]
-    rfl
-  | payload v f =>
-    simp only [ObservationStep.part] at hp
-    cases h1 : σ.variants ty with
-    | none => simp [h1] at hp
-    | some vs =>
-      cases h5 : σ.payloadField ty v f with
-      | none => simp [h1, h5] at hp
-      | some p =>
-        obtain ⟨i, t⟩ := p
-        simp only [h1, h5] at hp
-        split at hp
-        · next ht =>
-          cases hp
-          rw [Bool.and_eq_true] at ht
-          obtain ⟨tag, h4⟩ := Option.isSome_iff_exists.1 ht.1
-          have h3 : indexIn v vs = some tag := by
-            have := beq_iff_eq.1 ht.2
-            rw [this, h4]
-          simp only [stepObs, stepPayload, h1, hv, h3, h4, h5, beq_self_eq_true, ↓reduceIte]
-          rw [part_back (pre := []) hc hv ha]
-          rfl
-        · cases hp
-  | index z =>
-    have hth : ∀ s hd, c ≠ .through s hd := by
-      rcases hc with ⟨r, hd, rfl⟩ | ⟨w, rfl⟩ <;> intro s hd' he <;> cases he
-    show stepIndex σ.toRelSetting z (c, ty, e) = _
-    rw [RelSubst.stepIndex_plain z c ty e hth]
-    simp only [ObservationStep.part] at hp
-    cases h1 : σ.element ty with
-    | none => simp [h1] at hp
-    | some t =>
-      cases h3 : σ.slot ty w z with
-      | none => simp [h1, h3] at hp
-      | some k =>
-        simp only [h1, h3, Option.some.injEq, Prod.mk.injEq] at hp
-        obtain ⟨rfl, rfl⟩ := hp
-        simp only [RelSubst.plainIndex, h1, hv, h3]
-        rw [part_back hc hv ha]
-        rfl
-  | _ => cases hp
-
 /-- A part of a value of a type is a value of the part's type. -/
 theorem part_typed (laws : StateLaws σ) {o : ObservationStep} {w w' : Owned} {ty el : σ.Ty} {pt : Path}
     (hw : σ.typed w ty = true) (hp : o.part σ w ty = some (pt, el)) (ha : w.at? pt = some w') :
@@ -345,17 +185,29 @@ theorem leaf_end {L : Labels} (n : Nat) (hl : partStep L (.sel n) = none) (w : O
 /-- What a frame and a valuation of a problem's atoms share. -/
 structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop where
   read : ∀ {v p a}, E.readAt C v p = .ok a → I.val a = I.mem v (p.map (Der.Step.val I.val))
+  selected : ∀ {x m c ty e w}, E.st.scalarBase x m ≠ x →
+    readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
+    (∀ a, E.exAt x = .ok a → I.val a = 1) ∧ ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
+    ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
+  alike : ∀ {x}, C.bound.lookup x = none → C.bound.lookup (E.alike x) = none →
+    E.alike x = x ∨ σ.constant (E.alike x) = none ∧ σ.constant x = none ∧
+      (f.lookup (E.alike x)).map (fun e => (e.held, e.ty)) = (f.lookup x).map fun e => (e.held, e.ty)
+  shared : ∀ {v p y o n}, E.lengthOf v p = some y → E.nameVer (.node y) = .ok o →
+    labelAt E.labels (.measure "len") = some n →
+      I.mem o.1 (o.2.map (Der.Step.val I.val) ++ [.sel n]) = I.mem v (p.map (Der.Step.val I.val) ++ [.sel n])
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
-  term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
-    ∀ z, evalInt σ.toRelSetting f t = some z → I.val a = z
-  made : ∀ {t a}, E.key (.made t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
-    (I.val a = 1 ↔ (evalInt σ.toRelSetting f t).isSome = true)
-  name : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
+  agree : ∀ x a b, f.tyOf x = some a → E.typeName C x = some b → a = b
+  term : ∀ {s a}, E.key (.term s) = .ok a → ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false →
+    ∀ z, evalInt σ.toRelSetting f (s.fill I.val) = some z → I.val a = z
+  made : ∀ {s a}, E.key (.made s) = .ok a → ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false →
+    (I.val a = 1 ↔ (evalInt σ.toRelSetting f (s.fill I.val)).isSome = true)
+  name : ∀ {c x k ty typed}, c = C.cond ∨ c = [] → C.bound.lookup x = none →
+    E.nameAt { C with cond := c } x = some (k, ty, typed) →
     σ.constant x = none ∧ ∀ e, f.lookup x = some e → e.ty = ty ∧ ∀ w, e.held = .owned w →
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
         ∀ v, E.nameVer k = .ok v → Sub σ E.labels I v.1 (v.2.map (Der.Step.val I.val)) w ty
   here : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
-    typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨
+    typed = true ∨ (defaultHeld σ ty).isSome = true ∨ x ∈ C.read ∨ x ∈ E.made ∨
       (∃ a, E.exAt x = .ok a ∧ 1 ≤ I.val a) → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
   ex : ∀ {x k ty typed a}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) → defaultHeld σ ty = none →
     E.exAt x = .ok a → ∀ e w, f.lookup x = some e → e.held = .owned w → 1 ≤ I.val a
@@ -389,6 +241,48 @@ theorem Reading.measure (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
   rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
+theorem Reading.lengthAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom}
+    (h : E.lengthAt C v p = .ok a) {w : Owned} {ty : σ.Ty}
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : I.val a = (σ.measure ty "len" w).getD 0 := by
+  unfold Env.lengthAt at h
+  split at h
+  · next y found =>
+    obtain ⟨o, ho, h⟩ := bind_ok h
+    obtain ⟨n, hn, hr⟩ := endAt_ok h
+    have hl := labelAt_spec hn
+    rw [R.read hr, List.map_append]
+    refine (R.shared found ho hn).trans ?_
+    rw [hs [.sel n], leaf_end n (by simp only [partStep, hl])]
+    simp only [endLeaf, hl]
+  · exact R.measure h hs
+
+theorem checkedSource_some {t : Term} {x m : String} (h : E.checkedSource m t = some x) :
+    t = .name x ∧ E.st.scalarBase x m ≠ x := by
+  unfold Env.checkedSource at h
+  split at h
+  · split at h
+    · cases h
+    · next ne => cases h; exact ⟨rfl, ne⟩
+  · cases h
+
+theorem Reading.measureAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom}
+    {m : String} {t : Term} {c : Cursor} {ty : σ.Ty} {e : Bool} {w : Owned} {z : Int}
+    (h : E.measureAt C t v p m = .ok a) (hr : readAt σ.toRelSetting f false t = some (c, ty, e))
+    (hw : c.value? = some w) (hz : σ.measure ty m w = some z)
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : I.val a = z := by
+  unfold Env.measureAt at h
+  split at h
+  · split at h
+    · rw [R.measure h hs, hz]; rfl
+    · next ne =>
+      obtain ⟨o, ho, ha⟩ := bind_ok h
+      obtain ⟨_, z', hz', atVersion⟩ := R.selected ne hr hw
+      rw [hz] at hz'
+      cases hz'
+      obtain ⟨u, t', sub, eq⟩ := atVersion o ho
+      rw [R.measure ha sub, eq]; rfl
+  · rw [R.measure h hs, hz]; rfl
+
 theorem Reading.measured (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {m : String}
     (h : E.endAt C v p (.measured m) = .ok a) {w : Owned} {ty : σ.Ty}
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
@@ -402,6 +296,15 @@ theorem Reading.present (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
     (h : E.endAt C v p .present = .ok a) {w : Owned} {ty : σ.Ty}
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
     I.val a = if inTypeRange σ (.owned w) ty then 1 else 0 := by
+  obtain ⟨n, hn, ha⟩ := R.endAt h hs
+  have hl := labelAt_spec hn
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
+  simp only [endLeaf, hl]
+
+theorem Reading.floatAt_val (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {k : Nat}
+    (h : E.endAt C v p (.floatAt k) = .ok a) {w : Owned} {ty : σ.Ty}
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
+    I.val a = floatAt k w := by
   obtain ⟨n, hn, ha⟩ := R.endAt h hs
   have hl := labelAt_spec hn
   rw [ha, leaf_end n (by simp only [partStep, hl])]
@@ -562,14 +465,29 @@ theorem rangeFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p
     cases hl
 
 theorem presentFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {ty : σ.Ty}
-    {ls : List Lit} (h : presentFacts E C v p = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
+    {ls : List Lit} (h : presentFacts E C v p ty = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : ∀ l ∈ ls, l.holds I := by
   unfold presentFacts at h
   split at h
-  · obtain ⟨a, ha, rfl⟩ := map_ok h
-    intro l hl
-    rw [List.mem_singleton.1 hl, holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
-    rfl
+  · obtain ⟨a, ha, h⟩ := bind_ok h
+    have one : (isOne a).holds I := by
+      rw [holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
+      rfl
+    split at h
+    · next n hn =>
+      split at h
+      · obtain ⟨b, hb, h⟩ := bind_ok h
+        cases pure_ok h
+        intro l hl
+        rcases List.mem_cons.1 hl with rfl | hl
+        · exact one
+        obtain ⟨bits, rfl⟩ := laws.float_values w ty n ht hn
+        rw [List.mem_singleton.1 hl, holds_isOne, R.floatAt_val hb hs]
+        simp [floatAt]
+      · cases pure_ok h
+        simpa using one
+    · cases pure_ok h
+      simpa using one
   · cases h
     intro l hl
     cases hl
@@ -767,20 +685,117 @@ theorem add_den {a b : Term} {x y : Res σ} {e e' : Affine} (X : NumDen C f I x 
       exact ⟨g m n, by rw [ht, hm, hn']; rfl⟩
     · cases hds
 
-theorem opaque_den (R : Reading E C f I) {t : Term} {e : Affine} (h : opaqueTerm E C t = .ok e) :
-    ∀ z, evalInt σ.toRelSetting f t = some z → e.eval I.val = z := by
+/-! ### A row's operands -/
+
+mutual
+theorem Spelled.fill_reads (val val' : Der.Atom → Int) :
+    ∀ s : Spelled, ((s.fill val).normAt false).formedReads = ((s.fill val').normAt false).formedReads
+  | .term _ => by simp only [Spelled.fill]
+  | .int .. => by simp only [Spelled.fill, Term.normAt, Term.formedReads]
+  | .row _ _ args => by
+    simp only [Spelled.fill, Term.normAt, Term.formedReads, SpelledArgs.fill_reads val val' args]
+  | .add a b | .sub a b | .mul a b => by
+    simp only [Spelled.fill, Term.normAt, Term.formedReads, Spelled.fill_reads val val' a,
+      Spelled.fill_reads val val' b]
+
+theorem SpelledArgs.fill_reads (val val' : Der.Atom → Int) :
+    ∀ s : SpelledArgs, (Terms.normAt (s.fill val)).formedReads = (Terms.normAt (s.fill val')).formedReads
+  | .nil => by simp only [SpelledArgs.fill]
+  | .cons s r => by
+    simp only [SpelledArgs.fill, Terms.normAt, Terms.formedReads, Spelled.fill_reads val val' s,
+      SpelledArgs.fill_reads val val' r]
+end
+
+/-- The names of a filled term are those its spelling has. -/
+theorem Spelled.fill_names (val val' : Der.Atom → Int) (s : Spelled) : (s.fill val).names = (s.fill val').names :=
+  congrArg (fun ts => (ts.filterMap Term.root?).eraseDups) (Spelled.fill_reads val val' s)
+
+theorem opaque_free {t : Term} {s : Spelled} {e : Affine} (h : opaqueTerm E C t s = .ok e) :
+    (∃ a, E.key (.term s) = .ok a ∧ Affine.var a = e) ∧
+      ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false := by
   unfold opaqueTerm at h
   split at h
   · cases h
   · next hb =>
-    obtain ⟨a, ha, rfl⟩ := map_ok h
-    intro z hz
-    rw [Der.Affine.eval_var]
-    exact R.term ha (by simpa using hb) z hz
+    refine ⟨map_ok h, ?_⟩
+    rw [Spelled.fill_names I.val (fun _ => 0), List.any_eq_false]
+    intro x hx bound
+    exact hb (List.any_eq_true.2 ⟨x, List.mem_append_right _ hx, bound⟩)
+
+theorem opaque_den (R : Reading E C f I) {t : Term} {s : Spelled} {e : Affine} (h : opaqueTerm E C t s = .ok e)
+    {z : Int} (hz : evalInt σ.toRelSetting f (s.fill I.val) = some z) : e.eval I.val = z := by
+  obtain ⟨⟨a, ha, rfl⟩, hb⟩ := opaque_free (I := I) h
+  rw [Der.Affine.eval_var]
+  exact R.term ha hb z hz
+
+/-- Two terms have one value and one type in a frame. -/
+def Agree (f : RelFrame σ.toRelSetting) (t' t : Term) : Prop :=
+  evalVal σ.toRelSetting f t' = evalVal σ.toRelSetting f t ∧
+    typeOf σ.toRelSetting f.tyOf t' = typeOf σ.toRelSetting f.tyOf t
+
+/-- `Agree` of each of a row's operands. -/
+def AgreeEach (f : RelFrame σ.toRelSetting) (t' t : Terms) : Prop :=
+  evalVals σ.toRelSetting f t' = evalVals σ.toRelSetting f t ∧
+    typesOf σ.toRelSetting f.tyOf t' = typesOf σ.toRelSetting f.tyOf t
+
+theorem row_agrees (q : String) (tys : List String) {ts' ts : Terms} (h : AgreeEach f ts' ts) :
+    Agree f (.row q tys ts') (.row q tys ts) :=
+  ⟨by simp only [evalVal, h.1, h.2], by simp only [typeOf, h.2]⟩
+
+theorem row_valued {q : String} {tys : List String} {args : Terms} {v : Val}
+    (h : evalVal σ.toRelSetting f (.row q tys args) = some v) : ∃ vs, evalVals σ.toRelSetting f args = some vs := by
+  simp only [evalVal] at h
+  split at h
+  · next hvs => exact ⟨_, hvs⟩
+  · cases h
+
+theorem cons_valued {t : Term} {r : Terms} {vs : List Val} (h : evalVals σ.toRelSetting f (.cons t r) = some vs) :
+    (∃ v, evalVal σ.toRelSetting f t = some v) ∧ ∃ vs', evalVals σ.toRelSetting f r = some vs' := by
+  simp only [evalVals] at h
+  split at h
+  · next h1 h2 => exact ⟨⟨_, h1⟩, _, h2⟩
+  · cases h
+
+/-- What an operand's spelling says of it: the operand's value and type, where
+the operand has a value and where what it needs holds. -/
+structure OperandDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x : Operand) (t : Term) : Prop where
+  val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (x.1.fill I.val) t
+  need : C.needs = true → ∀ ds, x.2 = some ds → (∀ d ∈ ds, d.holds I) → Agree f (x.1.fill I.val) t
+
+/-- `OperandDen` of a row's operands. -/
+structure OperandsDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x : SpelledArgs × Option (List Lit))
+    (ts : Terms) : Prop where
+  val : (∃ vs, evalVals σ.toRelSetting f ts = some vs) → AgreeEach f (x.1.fill I.val) ts
+  need : C.needs = true → ∀ ds, x.2 = some ds → (∀ d ∈ ds, d.holds I) → AgreeEach f (x.1.fill I.val) ts
+
+/-- Two operands of a sum, a difference or a product. -/
+theorem pair_den {a b : Term} {x y : Operand} (X : OperandDen C f I x a) (Y : OperandDen C f I y b)
+    (op : Spelled → Spelled → Spelled) (top : Term → Term → Term) (g : Int → Int → Int)
+    (hfill : (op x.1 y.1).fill I.val = top (x.1.fill I.val) (y.1.fill I.val))
+    (hval : ∀ a b, evalVal σ.toRelSetting f (top a b) =
+      match (evalVal σ.toRelSetting f a).bind Val.asInt, (evalVal σ.toRelSetting f b).bind Val.asInt with
+      | some m, some n => some (.int (g m n))
+      | _, _ => none)
+    (hty : ∀ a b, typeOf σ.toRelSetting f.tyOf (top a b) = typeOf σ.toRelSetting f.tyOf a) :
+    OperandDen C f I (op x.1 y.1, both x.2 y.2) (top a b) := by
+  have join : Agree f (x.1.fill I.val) a → Agree f (y.1.fill I.val) b →
+      Agree f ((op x.1 y.1).fill I.val) (top a b) := fun h k =>
+    ⟨by rw [hfill, hval, hval, h.1, k.1], by rw [hfill, hty, hty, h.2]⟩
+  refine ⟨fun ⟨v, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+  · rw [hval] at hv
+    split at hv
+    · next h1 h2 =>
+      obtain ⟨u, hu, _⟩ := rel_bind_some h1
+      obtain ⟨u', hu', _⟩ := rel_bind_some h2
+      exact join (X.val ⟨u, hu⟩) (Y.val ⟨u', hu'⟩)
+    · cases hv
+  · obtain ⟨p, q, hp, hq, rfl⟩ := both_some hds
+    exact join (X.need hn p hp fun d hd => hh d (List.mem_append_left _ hd))
+      (Y.need hn q hq fun d hd => hh d (List.mem_append_right _ hd))
 
 theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
-    (h : termTr E C (.name x) = .ok r) : Den E C f I r (.name x) := by
-  unfold termTr at h
+    (h : nameTr E C x = .ok r) : Den E C f I r (.name x) := by
+  unfold nameTr at h
   cases hb : C.bound.lookup x with
   | some a =>
     rw [hb] at h
@@ -815,7 +830,7 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
       obtain ⟨v, hv, h⟩ := bind_ok h
       obtain ⟨need, hneed, h⟩ := bind_ok h
       cases pure_ok h
-      obtain ⟨hcon, hname⟩ := R.name hb hn
+      obtain ⟨hcon, hname⟩ := R.name (.inl rfl) hb hn
       have hcr : constRead σ.toRelSetting f false x = none := by simp only [constRead, hcon]
       have hrd : readAt σ.toRelSetting f false (.name x) =
           (f.lookup x).map fun e => (.held e.root e.held, e.ty, false) := by
@@ -858,15 +873,242 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
           · next hc =>
             simp only [Bool.or_eq_true, hns, Bool.not_true, Bool.false_eq_true, or_false,
               List.contains_iff_mem] at hc
-            rcases hc with (hc | hc) | hc
+            rcases hc with ((hc | hc) | hc) | hc
             · exact Or.inl hc
             · exact Or.inr (Or.inl hc)
             · exact Or.inr (Or.inr (Or.inl hc))
+            · exact Or.inr (Or.inr (Or.inr (Or.inl (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hc).1))))
           · obtain ⟨a, ha, rfl⟩ := map_ok hneed
-            exact Or.inr (Or.inr (Or.inr ⟨a, ha, holds_exists.1 (hh _ (List.mem_singleton.2 rfl))⟩))
+            exact Or.inr (Or.inr (Or.inr (Or.inr ⟨a, ha, holds_exists.1 (hh _ (List.mem_singleton.2 rfl))⟩)))
         obtain ⟨e, w, h1, h2⟩ := hex
         obtain ⟨h3, h4⟩ := hname e h1
         exact ⟨.held e.root e.held, false, w, by rw [hrd, h1, ← h3]; rfl, by rw [h2]; rfl, (h4 w h2).1⟩
+
+theorem intForm_eq (laws : StateLaws σ) {ty : σ.Ty} {w : Nat × Bool} (h : intForm σ ty = some w) :
+    σ.int w.1 w.2 = ty :=
+  laws.same_ty _ _ (List.find?_some (p := fun w : Nat × Bool => σ.sameTy (σ.int w.1 w.2) ty) h)
+
+/-- A condition says at which version a name is read, and nothing else of it. -/
+theorem nameAt_cond {C : Ctx} {c : Cond} {x : String} {k : VerKey} {ty : σ.Ty} {typed : Bool}
+    (h : E.nameAt { C with cond := c } x = some (k, ty, typed)) : ∃ k', E.nameAt C x = some (k', ty, typed) := by
+  unfold Env.nameAt at h ⊢
+  split at h
+  · cases h
+    exact ⟨_, rfl⟩
+  · cases h
+
+theorem nameAt_cond_none {C : Ctx} {c : Cond} {x : String} (h : E.nameAt { C with cond := c } x = none) :
+    E.nameAt C x = none := by
+  unfold Env.nameAt at h ⊢
+  split at h
+  · cases h
+  · rfl
+
+theorem typeName_cond (C : Ctx) (c : Cond) (x : String) :
+    E.typeName { C with cond := c } x = E.typeName C x := by
+  unfold Env.typeName
+  dsimp only
+  cases C.bound.lookup x with
+  | some _ => rfl
+  | none =>
+    dsimp only
+    cases h : E.nameAt { C with cond := c } x with
+    | none => rw [nameAt_cond_none h]
+    | some q =>
+      obtain ⟨k, ty, typed⟩ := q
+      obtain ⟨k', h'⟩ := nameAt_cond h
+      rw [h']
+
+/-- A reading under every condition. -/
+theorem Reading.plain (R : Reading E C f I) : Reading E { C with cond := [] } f I where
+  read := fun h => R.read h
+  selected := R.selected
+  alike := R.alike
+  shared := R.shared
+  bound := R.bound
+  agree := fun x a b h k => R.agree x a b h (by rw [typeName_cond] at k; exact k)
+  term := fun h hb => R.term h hb
+  made := fun h hb => R.made h hb
+  name := fun hc hb hn => R.name (.inr (hc.elim id id)) hb hn
+  here := fun hb hn => by
+    obtain ⟨_, h⟩ := nameAt_cond hn
+    exact R.here hb h
+  ex := fun hb hn => by
+    obtain ⟨_, h⟩ := nameAt_cond hn
+    exact R.ex hb h
+  const := fun hb hn => R.const hb (nameAt_cond_none hn)
+
+/-- Two reads so far are at one value, at a root's content whatever the root. -/
+def ReadAlike (r' r : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  r' = r ∨ ∃ a b h ty e, r' = some (.held a h, ty, e) ∧ r = some (.held b h, ty, e)
+
+theorem ReadAlike.bind {α : Type} {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r)
+    (g : ReadSoFar σ.toRelSetting → Option α) (hg : ∀ a b h ty e, g (.held a h, ty, e) = g (.held b h, ty, e)) :
+    r'.bind g = r.bind g := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · exact hg a b h ty e
+
+theorem ReadAlike.value {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r) :
+    relValueOf r' = relValueOf r := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · cases h <;> rfl
+
+theorem ReadAlike.measure {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r) (m : String) :
+    relMeasureOf σ.toRelSetting m r' = relMeasureOf σ.toRelSetting m r := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · cases h <;> rfl
+
+theorem oneName_same (R : Reading E C f I) (x : String) :
+    ReadAlike (readAt σ.toRelSetting f false (.name (E.oneName C x))) (readAt σ.toRelSetting f false (.name x)) ∧
+      Agree f (.name (E.oneName C x)) (.name x) := by
+  unfold Env.oneName
+  split
+  · next free =>
+    rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at free
+    rcases R.alike free.1 free.2 with eq | ⟨c', c, same⟩
+    · rw [eq]
+      exact ⟨.inl rfl, rfl, rfl⟩
+    have b : List.lookup x f.bound = none := by rw [R.bound, free.1]; rfl
+    have b' : List.lookup (E.alike x) f.bound = none := by rw [R.bound, free.2]; rfl
+    cases l : f.lookup x with
+    | none =>
+      cases l' : f.lookup (E.alike x) with
+      | none =>
+        refine ⟨.inl ?_, ?_, ?_⟩
+        · simp only [readAt, b, b', l, l', constRead, c, c']
+        · simp only [evalVal, b, b', l, l', constRead, c, c']
+        · simp only [typeOf, RelFrame.tyOf, b, b', l, l', c, c']
+      | some e' => rw [l, l'] at same; cases same
+    | some e =>
+      cases l' : f.lookup (E.alike x) with
+      | none => rw [l, l'] at same; cases same
+      | some e' =>
+        rw [l, l'] at same
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at same
+        refine ⟨.inr ⟨e'.root, e.root, e.held, e.ty, false, ?_, ?_⟩, ?_, ?_⟩
+        · simp only [readAt, b', l', same.1, same.2]
+        · simp only [readAt, b, l]
+        · simp only [evalVal, b, b', l, l', same.1]
+        · simp only [typeOf, RelFrame.tyOf, b, b', l, l', same.2]
+  · exact ⟨.inl rfl, rfl, rfl⟩
+
+/-- A read by the one names of its reads is that read. -/
+theorem renamed_same (R : Reading E C f I) : ∀ t : Term,
+    ReadAlike (readAt σ.toRelSetting f false (E.renamed C t)) (readAt σ.toRelSetting f false t) ∧
+      Agree f (E.renamed C t) t
+  | .name x => by
+    simp only [Env.renamed]
+    exact oneName_same R x
+  | .field t fl => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have read : readAt σ.toRelSetting f false (.field (E.renamed C t) fl) =
+        readAt σ.toRelSetting f false (.field t fl) := by
+      rw [rel_readAt_field, rel_readAt_field]
+      exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_field, rel_evalVal_field, read], by simp only [typeOf, ih.2.2]⟩
+  | .payload t vn fl => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have read : readAt σ.toRelSetting f false (.payload (E.renamed C t) vn fl) =
+        readAt σ.toRelSetting f false (.payload t vn fl) := by
+      rw [rel_readAt_payload, rel_readAt_payload]
+      exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_payload, rel_evalVal_payload, read], by simp only [typeOf, ih.2.2]⟩
+  | .index t i => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have at' := (renamed_same R i).2.1
+    have read : readAt σ.toRelSetting f false (.index (E.renamed C t) (E.renamed C i)) =
+        readAt σ.toRelSetting f false (.index t i) := by
+      cases hz : (evalVal σ.toRelSetting f i).bind Val.asInt with
+      | none => rw [rel_readAt_index_none _ _ hz, rel_readAt_index_none _ _ (by rw [at', hz])]
+      | some z =>
+        rw [rel_readAt_index_some _ _ hz, rel_readAt_index_some _ _ (z := z) (by rw [at', hz])]
+        exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_index, rel_evalVal_index, read], by simp only [typeOf, ih.2.2]⟩
+  | .measure t m => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    exact ⟨.inl (by rw [rel_readAt_measure, rel_readAt_measure]),
+      by rw [rel_evalVal_measure, rel_evalVal_measure, ih.1.measure], by simp only [typeOf, ih.2.2]⟩
+  | .lit .. | .flt .. | .entry _ | .deref _ | .row .. | .add .. | .sub .. | .mul .. => by
+    simp only [Env.renamed]
+    exact ⟨.inl rfl, rfl, rfl⟩
+
+/-- An operand known by its spelling has its value. -/
+theorem spelling_den (R : Reading E C f I) (t : Term) : OperandDen C f I (E.spelling C t) t ∧
+    ∀ b s e, (E.spelling C t).1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  have same : Agree f ((E.spelling C t).1.fill I.val) t := by
+    simp only [Env.spelling, Spelled.fill]
+    exact (renamed_same R t).2
+  exact ⟨⟨fun _ => same, fun _ _ _ _ => same⟩, fun _ _ _ h => by cases h⟩
+
+/-- What an operand that is a read says, from what its translation does. -/
+theorem readOperand_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r e, tr = .ok r → r.num E C = .ok e → NumDen C f I r e t) {x : Operand}
+    (h : readOperand E C t tr = .ok x) :
+    OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  have plain := spelling_den R t
+  unfold readOperand at h
+  split at h
+  · next w hw =>
+    split at h
+    · next r =>
+      split at h
+      · next sure =>
+        obtain ⟨e, he, rfl⟩ := map_ok h
+        have N := D r e rfl he
+        obtain ⟨ty, hty, form⟩ := Option.bind_eq_some_iff.1 hw
+        have val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (.lit w.1 w.2 (e.eval I.val)) t := by
+          rintro ⟨v, hv⟩
+          obtain ⟨h1, h2⟩ := N.val v hv
+          obtain ⟨z, rfl⟩ := h1 sure
+          refine ⟨?_, ?_⟩
+          · rw [hv, h2 z rfl]
+            simp only [evalVal]
+          · rw [val_ty R.agree t ty _ hty hv, ← intForm_eq laws form]
+            simp only [typeOf]
+        refine ⟨⟨val, fun hn ds hds hh => val ?_⟩, fun _ _ _ _ v hv => (N.val v hv).1 sure⟩
+        obtain ⟨z, hz⟩ := N.need hn (Res.ints_of_sure sure) ds hds hh
+        exact ⟨_, hz⟩
+      · cases h
+        exact plain
+    · cases h
+      exact plain
+    · cases h
+  · cases h
+    exact plain
+
+theorem sharedRead_both (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
+    OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  unfold sharedRead at h
+  split at h
+  · next y =>
+    refine readOperand_den laws R (fun r e hr he => ?_) h
+    have N : NumDen { C with cond := [] } f I r e (.name (E.oneName C y)) := (name_den R.plain hr).num R.plain he
+    have same := (oneName_same R y).2.1
+    exact ⟨fun v hv => N.val v (same.trans hv), fun hn hi ds hds hh => by
+      obtain ⟨z, hz⟩ := N.need hn hi ds hds hh
+      exact ⟨z, same.symm.trans hz⟩⟩
+  · split at h
+    · exact readOperand_den laws R (fun r e hr he => (D r hr).num R he) h
+    · cases h
+      exact spelling_den R _
+
+/-- An operand read as an expression is an integer where it has a value. -/
+theorem sharedRead_int (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {b : Nat} {s : Bool} {e : Affine} {need : Option (List Lit)}
+    (h : sharedRead E C t tr = .ok (.int b s e, need)) {v : Val} (hv : evalVal σ.toRelSetting f t = some v) :
+    ∃ z, v = .int z := (sharedRead_both laws R D h).2 b s e rfl v hv
+
+theorem sharedRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
+    OperandDen C f I x t := (sharedRead_both laws R D h).1
 
 /-- The slot a subscript inside a value's length selects. -/
 theorem slot_conds (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {e : Affine}
@@ -878,7 +1120,7 @@ theorem slot_conds (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : Li
   obtain ⟨a, ha, h⟩ := bind_ok h
   cases pure_ok h
   obtain ⟨n, hn, _⟩ := laws.measure_present ty "len" w ht (laws.element_len ty el he)
-  have h1 := R.measure ha hs
+  have h1 := R.lengthAt ha hs
   rw [hn] at h1
   have whole : σ.selectsElement ty = true := by
     cases hs : σ.selectsElement ty with
@@ -927,8 +1169,43 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
     dsimp only at h
     obtain ⟨a, ha, h⟩ := bind_ok h
     obtain ⟨need, hneed, h⟩ := bind_ok h
+    obtain ⟨has, hhas, h⟩ := bind_ok h
     cases pure_ok h
     have A := D.part hs
+    have hfacts : ∀ l ∈ has, l.holds I := by
+      intro l hl
+      cases need with
+      | none =>
+        cases (show (Except.ok [] : Tr σ (List Lit)) = .ok has from hhas)
+        cases hl
+      | some ds =>
+        unfold measuredFacts at hhas
+        dsimp only at hhas
+        split at hhas
+        · next hc =>
+          have hty : r.typed = true := (Bool.and_eq_true_iff.1 hc).1
+          obtain ⟨b, hb, rfl⟩ := map_ok hhas
+          rw [List.mem_singleton.1 hl]
+          refine holds_under.2 fun hh => ?_
+          unfold measureNeed at hneed
+          cases hn : C.needs with
+          | false =>
+            rw [hn] at hneed
+            cases hneed
+          | true =>
+            rw [hn, hty] at hneed
+            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hneed
+            have hds := Except.ok.inj hneed
+            split at hds
+            · next hhm =>
+              obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hds hh
+              have hw := (A.read _ _ _ h1).2.2 w h2
+              obtain ⟨z, hz, _⟩ := laws.measure_present ty m w (hw.2.2 hty) hhm
+              rw [holds_isOne, R.measured hb hw.1, hz]
+              rfl
+            · cases hds
+        · cases hhas
+          cases hl
     -- a value whose measure the term is
     have hm : ∀ c e w, readAt σ.toRelSetting f false t = some (c, ty, e) → c.value? = some w →
         evalVal σ.toRelSetting f (.measure t m) = (σ.measure ty m w).map Val.int := by
@@ -938,7 +1215,8 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
       rcases hpl with ⟨rt, hd, rfl⟩ | ⟨u, rfl⟩
       · simp only [Cursor.measure, h2, Option.bind_some]
       · simp only [Cursor.measure, h2, Option.bind_some]
-    refine ⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩, D.2⟩
+    refine ⟨⟨fun x hx => ?_, fun hn _ ds hds hh => ?_⟩,
+      fun l hl => (List.mem_append.1 hl).elim (D.2 l) (hfacts l)⟩
     · cases h1 : readAt σ.toRelSetting f false t with
       | none => simp [evalVal, h1] at hx
       | some q =>
@@ -956,8 +1234,8 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           obtain ⟨z, hz, rfl⟩ := rel_map_some hx
           refine ⟨fun _ => ⟨z, rfl⟩, fun z' hz' => ?_⟩
           cases hz'
-          rw [Der.Affine.eval_var, R.measure ha (hw w h2).1, hz]
-          rfl
+          rw [Der.Affine.eval_var]
+          exact R.measureAt ha h1 h2 hz (hw w h2).1
     · unfold measureNeed at hneed
       rw [hn] at hneed
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hneed
@@ -971,15 +1249,32 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           obtain ⟨z, hz, _⟩ := laws.measure_present ty m w (((A.read _ _ _ h1).2.2 w h2).2.2 hty) hhm
           exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
         · cases hds
-      · obtain ⟨b, hb, rfl⟩ := map_ok hneed
-        obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
-        obtain ⟨c, e, w, h2, h3, _⟩ := A.need hn ds' h1 fun d hd => hh d (List.mem_append_left _ hd)
-        have h4 := holds_isOne.1 (hh (isOne b) (List.mem_append_right _ (List.mem_singleton.2 rfl)))
-        rw [R.measured hb ((A.read _ _ _ h2).2.2 w h3).1] at h4
-        cases hz : σ.measure ty m w with
-        | none => rw [hz] at h4; cases h4
-        | some z => exact ⟨z, by rw [hm c e w h2 h3, hz]; rfl⟩
+      · split at hneed
+        · next x hx =>
+          have base : ∃ ds', r.need = some ds' ∧ ∀ d ∈ ds', d.holds I := by
+            split at hneed
+            · obtain ⟨_, _, h⟩ := bind_ok hneed
+              obtain ⟨_, _, h⟩ := bind_ok h
+              obtain ⟨_, _, rfl⟩ := map_ok h
+              obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
+              exact ⟨ds', h1, fun d hd => hh d (List.mem_append_left _ hd)⟩
+            · cases hneed
+              exact ⟨ds, hds, hh⟩
+          obtain ⟨ds', hd, held⟩ := base
+          obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds' hd held
+          obtain ⟨rfl, ne⟩ := checkedSource_some hx
+          obtain ⟨_, z, hz, _⟩ := R.selected ne h1 h2
+          exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
+        · obtain ⟨b, hb, rfl⟩ := map_ok hneed
+          obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
+          obtain ⟨c, e, w, h2, h3, _⟩ := A.need hn ds' h1 fun d hd => hh d (List.mem_append_left _ hd)
+          have h4 := holds_isOne.1 (hh (isOne b) (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+          rw [R.measured hb ((A.read _ _ _ h2).2.2 w h3).1] at h4
+          cases hz : σ.measure ty m w with
+          | none => rw [hz] at h4; cases h4
+          | some z => exact ⟨z, by rw [hm c e w h2 h3, hz]; rfl⟩
 
+mutual
 /-- A term's translation has the term's value. -/
 theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     ∀ (t : Term) (r : Res σ), termTr E C t = .ok r → Den E C f I r t
@@ -990,7 +1285,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
   | .flt .., _, h => by unfold termTr at h; cases h
-  | .name x, r, h => name_den R h
+  | .name x, r, h => name_den R (by unfold termTr at h; exact h)
   | .field t fl, r', h => by
     unfold termTr at h
     obtain ⟨r, hr, h⟩ := bind_ok h
@@ -1153,36 +1448,33 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
       · next hc =>
         cases he''
         rw [Der.Affine.eval_scale, h1, ← h2, Der.TheoryProof.eval_of_isConst hc, Int.mul_comm]
-      · refine opaque_den R he'' _ ?_
-        have h3' : (evalVal σ.toRelSetting f a).bind Val.asInt = some m := h3
-        have h4' : (evalVal σ.toRelSetting f b).bind Val.asInt = some n := h4
-        simp only [evalInt, evalVal, h3', h4']
-        rfl
+      · refine opaque_den R he'' ?_
+        simp only [Spelled.fill, evalInt, evalVal, h1, h2, Option.bind_some, Val.asInt]
   | .row q tys args, r, h => by
     unfold termTr at h
+    obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨e, he, h⟩ := bind_ok h
     obtain ⟨need, hneed, h⟩ := bind_ok h
     cases pure_ok h
+    have O := spellArgs_den laws R args x hx
+    have filled : (Spelled.row q tys x.1).fill I.val = .row q tys (x.1.fill I.val) := by simp only [Spelled.fill]
     have N : NumDen C f I ⟨.num e, false, true, need, []⟩ e (.row q tys args) := by
       refine ⟨fun v hv => ⟨fun h => (by cases h), fun z hz => ?_⟩, fun hn _ ds hds hh => ?_⟩
-      · refine opaque_den R he z ?_
+      · refine opaque_den R he ?_
         rw [hz] at hv
-        simp only [evalInt, hv]
+        unfold evalInt
+        rw [filled, (row_agrees q tys (O.val (row_valued hv))).1, hv]
         rfl
       · unfold opaqueNeed at hneed
-        rw [hn] at hneed
-        obtain ⟨a, ha, rfl⟩ := map_ok (show (E.key (.made (.row q tys args))).map (fun a => some [isOne a]) = .ok need
-          from hneed)
-        cases hds
-        have hb : ((Term.row q tys args).names.any fun x => (C.bound.lookup x).isSome) = false := by
-          unfold opaqueTerm at he
-          split at he
-          · cases he
-          · next hb => simpa using hb
+        rw [ite_eq_left hn] at hneed
+        obtain ⟨a, ha, rfl⟩ := map_ok hneed
+        obtain ⟨ds', hds', rfl⟩ := Option.map_eq_some_iff.1 hds
+        have same := (row_agrees q tys (O.need hn ds' hds' fun d hd => hh d (List.mem_cons_of_mem _ hd))).1
         obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1
-          ((R.made ha hb).1 (holds_isOne.1 (hh _ (List.mem_singleton.2 rfl))))
-        obtain ⟨u, hu, hu'⟩ := rel_bind_some (show (evalVal σ.toRelSetting f (.row q tys args)).bind Val.asInt = some z
-          from hz)
+          ((R.made ha (opaque_free (I := I) he).2).1 (holds_isOne.1 (hh _ List.mem_cons_self)))
+        unfold evalInt at hz
+        rw [filled, same] at hz
+        obtain ⟨u, hu, hu'⟩ := rel_bind_some hz
         cases u with
         | int k => exact ⟨k, hu⟩
         | other _ => cases hu'
@@ -1190,15 +1482,117 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
   | .entry _, _, h => by unfold termTr at h; cases h
   | .deref _, _, h => by unfold termTr at h; cases h
 
+/-- A row or arithmetic among the operands of a row has its spelling's value. -/
+theorem spellTr_den (laws : StateLaws σ) (R : Reading E C f I) :
+    ∀ (t : Term) (x : Operand), spellTr E C t = some (.ok x) → OperandDen C f I x t
+  | .row q tys args, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    cases pure_ok h
+    have O := spellArgs_den laws R args y hy
+    have filled : (Spelled.row q tys y.1).fill I.val = .row q tys (y.1.fill I.val) := by simp only [Spelled.fill]
+    refine ⟨fun ⟨v, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+    · rw [filled]
+      exact row_agrees q tys (O.val (row_valued hv))
+    · rw [filled]
+      exact row_agrees q tys (O.need hn ds hds hh)
+  | .add a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .add .add (· + ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .sub a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .sub .sub (· - ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .mul a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .mul .mul (· * ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .lit .., _, h | .flt .., _, h | .name _, _, h | .entry _, _, h | .field .., _, h | .payload .., _, h
+  | .deref _, _, h | .index .., _, h | .measure .., _, h => by unfold spellTr at h; cases h
+
+theorem spellArgs_den (laws : StateLaws σ) (R : Reading E C f I) :
+    ∀ (ts : Terms) (x : SpelledArgs × Option (List Lit)), spellArgs E C ts = .ok x → OperandsDen C f I x ts
+  | .nil, x, h => by
+    unfold spellArgs at h
+    cases h
+    have same : AgreeEach f (SpelledArgs.nil.fill I.val) (.nil : Terms) := by
+      simp only [SpelledArgs.fill]
+      exact ⟨rfl, rfl⟩
+    exact ⟨fun _ => same, fun _ _ _ _ => same⟩
+  | .cons t r, x, h => by
+    unfold spellArgs at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y t := by
+      split at hy
+      · next s hs => exact spellTr_den laws R t y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R t r hr) hy
+    have Z := spellArgs_den laws R r z hz
+    have join : Agree f (y.1.fill I.val) t → AgreeEach f (z.1.fill I.val) r →
+        AgreeEach f ((SpelledArgs.cons y.1 z.1).fill I.val) (.cons t r) := fun h k =>
+      ⟨by simp only [SpelledArgs.fill, evalVals, h.1, k.1], by simp only [SpelledArgs.fill, typesOf, h.2, k.2]⟩
+    refine ⟨fun ⟨vs, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+    · obtain ⟨v, vs'⟩ := cons_valued hv
+      exact join (Y.val v) (Z.val vs')
+    · obtain ⟨p, q, hp, hq, rfl⟩ := both_some hds
+      exact join (Y.need hn p hp fun d hd => hh d (List.mem_append_left _ hd))
+        (Z.need hn q hq fun d hd => hh d (List.mem_append_right _ hd))
+end
+
 /-! ## What a term's value says of its parts -/
 
 /-- A reading in a context that also asks what terms need. -/
 theorem Reading.needed (R : Reading E C f I) : Reading E { C with needs := true } f I where
   read := fun h => R.read h
+  selected := R.selected
+  alike := R.alike
+  shared := R.shared
   bound := R.bound
+  agree := R.agree
   term := fun h hb => R.term h hb
   made := fun h hb => R.made h hb
-  name := fun hb hn => R.name hb hn
+  name := fun hc hb hn => R.name hc hb hn
   here := fun hb hn => R.here hb hn
   ex := fun hb hn => R.ex hb hn
   const := fun hb hn => R.const hb hn
@@ -1348,6 +1742,11 @@ theorem MadeAs.of_value (t : Term) (x : Val) : MadeAs.value.Of f t x :=
 theorem MadeAs.of_int (t : Term) (z : Int) : MadeAs.int.Of f t (.int z) :=
   ⟨fun _ => ⟨z, rfl⟩, fun h => (by cases h)⟩
 
+theorem mem_madeAtom {e : Tr σ Der.Atom} {l : Lit} (h : l ∈ madeAtom e) : ∃ a, e = .ok a ∧ l = isOne a := by
+  cases e with
+  | error _ => exact absurd h List.not_mem_nil
+  | ok a => exact ⟨a, rfl, List.mem_singleton.1 h⟩
+
 /-- Where a term has a value, so do the parts along it. -/
 theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
     ∀ (t : Term) (k : MadeAs) (ls : List Lit), madeTr E C k t = .ok ls →
@@ -1386,7 +1785,7 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
             cases hd : defaultHeld σ ty with
             | none => rfl
             | some _ => exact absurd (by simp [hd]) hc
-          obtain ⟨hcon, _⟩ := R.name hb hn
+          obtain ⟨hcon, _⟩ := R.name (.inl rfl) hb hn
           have hf : f.bound.lookup x = none := by rw [R.bound, hb]; rfl
           simp only [evalVal, hf] at hv
           cases hl' : f.lookup x with
@@ -1486,7 +1885,6 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
     | «at» u p ty =>
       rw [hs] at h
       dsimp only at h
-      obtain ⟨l1, h1, h⟩ := bind_ok h
       have A := D.part hs
       cases hrd : readAt σ.toRelSetting f false t with
       | none => simp [evalVal, hrd] at hv
@@ -1504,17 +1902,31 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
         have g3 : evalVal σ.toRelSetting f t = some (Val.ofOwned w) := by
           rw [A.val, hrd]
           exact valueOf_of h2
-        have base := madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _)
         split at h
-        · cases pure_ok h
-          exact base
-        · obtain ⟨b, hb, h⟩ := bind_ok h
-          cases pure_ok h
-          intro l hl
-          rcases List.mem_append.1 hl with hl | hl
-          · exact base l hl
-          · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
-            rfl
+        · exact madeTr_holds laws R t .value ls h _ g3 (MadeAs.of_value _ _)
+        · split at h
+          · next y hy =>
+            cases h
+            obtain ⟨rfl, ne⟩ := checkedSource_some hy
+            obtain ⟨present, _, _, atVersion⟩ := R.selected ne hrd h2
+            intro l hl
+            unfold Env.checkedMade at hl
+            rcases List.mem_append.1 hl with hl | hl
+            · obtain ⟨b, hb, rfl⟩ := mem_madeAtom hl
+              exact holds_isOne.2 (present b hb)
+            · obtain ⟨b, hb, rfl⟩ := mem_madeAtom hl
+              obtain ⟨o, ho, hb⟩ := bind_ok hb
+              obtain ⟨_, _, sub, eq⟩ := atVersion o ho
+              rw [holds_isOne, R.measured hb sub, eq]
+              rfl
+          · obtain ⟨l1, h1, h⟩ := bind_ok h
+            obtain ⟨b, hb, h⟩ := bind_ok h
+            cases pure_ok h
+            intro l hl
+            rcases List.mem_append.1 hl with hl | hl
+            · exact madeTr_holds laws R t .value l1 h1 _ g3 (MadeAs.of_value _ _) l hl
+            · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
+              rfl
   | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .flt .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .entry _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl

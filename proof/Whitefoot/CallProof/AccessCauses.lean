@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.CallProof.WindowOrigins
 public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.RowCover
 public import Whitefoot.ConcurrencyProof.MemberBeside
@@ -101,7 +102,7 @@ theorem return_accesses {vs : List Owned} (step : applyControl env m st f fs (.r
   split at step
   · cases step
     refine Adds.emit (h.finish _) fun k hk => ?_
-    exact still k (ReplaySides.still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+    exact still k (ReplaySides.still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -162,7 +163,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     refine Adds.set (Adds.emit (Adds.counts ?_ _ _) fun k hk => ?_) _
     · exact Adds.same h rfl
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · exact binds _ _ k hk
   | join next =>
     simp only [applyControl] at step
@@ -291,7 +292,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     · cases step
       refine Adds.counts (Adds.emit (h.finish _) fun k hk => ?_) _ _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-      rcases hk with rfl | rfl <;> exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      rcases hk with rfl | rfl <;> exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 end
 
@@ -619,7 +620,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n b : Machine P} {s : St
 host for it. -/
 inductive Cause (c : C) (m : Machine P) (x : Strand P) (k : Nat) (a : Access) : Prop
   | row {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
-      (ran : StepUses.Ran c m x f callers store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a)
+      (ran : StepUses.Ran c m x f callers store evs ctl)
+      (here : ((RowEvent.accesses evs)[k]?).map (rowStamp c m store x f callers ctl).access = some a)
   | control {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
       (ran : StepUses.Ran c m x f callers store evs ctl) (made : ByControl m x f ctl a)
       (after : (RowEvent.accesses evs).length ≤ k)
@@ -628,12 +630,33 @@ inductive Cause (c : C) (m : Machine P) (x : Strand P) (k : Nat) (a : Access) : 
 /-- The accesses of a list of events. -/
 def accessesOf (es : List Event) : List Access := es.filterMap fun e => access? e.kind
 
-theorem accesses_row (evs : List RowEvent) : (evs.map RowEvent.toEvKind).filterMap access? = RowEvent.accesses evs := by
-  unfold RowEvent.accesses
-  rw [List.filterMap_map]
-  congr 1
-  funext ev
-  cases ev <;> rfl
+theorem accesses_row (w : WindowStamp) (evs : List RowEvent) :
+    (w.kinds evs).filterMap access? = (RowEvent.accesses evs).map w.access := by
+  induction evs with
+  | nil =>
+    unfold WindowStamp.kinds
+    cases w.boundary <;> rfl
+  | cons e es ih =>
+    cases e with
+    | access a _ => exact congrArg (List.cons (w.access a)) ih
+    | refBind => exact ih
+
+theorem stamped_lists (recs : m.record = true) (y : StrandId) (store : Store)
+    (evs : List RowEvent) (w : WindowStamp) :
+    StepUses.Lists m ((({ m with store } : Machine P).emit y (w.kinds evs)).noteClaims
+      (RowEvent.accesses evs)) (w.kinds evs) := by
+  refine StepUses.Lists.same (StepUses.Lists.same (m := { m with store })
+    (StepUses.Lists.emit _ y _ recs) rfl) ?_
+  exact PlaceFrame.trace_note _ _
+
+theorem accesses_plain (evs : List RowEvent) :
+    (evs.map RowEvent.toEvKind).filterMap access? = RowEvent.accesses evs := by
+  induction evs with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | access a _ => exact congrArg (List.cons a) ih
+    | refBind => exact ih
 
 /-- The accesses of the events a step appends are those of the step. -/
 theorem step_accesses {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es) :
@@ -681,24 +704,27 @@ theorem row_cause {es : List Effect} (recs : m.record = true) (owes : x.pending 
   rename_i store evs ctl row
   have ran : StepUses.Ran c m x f callers store evs ctl := ⟨owes, mode, frames, row⟩
   dsimp only at raw
-  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
-  have counts : ∀ o, (((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
+  let w := rowStamp c m store x f callers ctl
+  obtain ⟨es₁, tr₁, kinds⟩ := stamped_lists recs x.id store evs w
+  have counts : ∀ o, (((({ m with store } : Machine P).emit x.id (w.kinds evs)).noteClaims
       (RowEvent.accesses evs)).counts o) = m.counts o := fun o => by
     rw [Strands.noteClaims_counts, StepWalk.counts_emit]
     rfl
+  change applyControl env ((({ m with store } : Machine P).emit x.id (w.kinds evs)).noteClaims
+    (RowEvent.accesses evs)) _ f callers ctl _ _ = .next n es at raw
   obtain ⟨es₂, tr₂, each⟩ := control_accesses raw
   rw [tr₁, List.append_assoc] at tr₂
   obtain ⟨at_, _⟩ := access_at tr₂ here
   unfold accessesOf at at_
   rw [List.filterMap_append] at at_
-  have first : es₁.filterMap (fun e => access? e.kind) = RowEvent.accesses evs := by
+  have first : es₁.filterMap (fun e => access? e.kind) = (RowEvent.accesses evs).map w.access := by
     rw [← accesses_row, ← kinds, List.filterMap_map]
     rfl
   rw [first] at at_
   by_cases less : k < (RowEvent.accesses evs).length
-  · rw [List.getElem?_append_left less] at at_
+  · rw [List.getElem?_append_left (by simpa using less), List.getElem?_map] at at_
     exact .row ran at_
-  · rw [List.getElem?_append_right (by omega)] at at_
+  · rw [List.getElem?_append_right (by rw [List.length_map]; omega)] at at_
     obtain ⟨e, he, is⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
     have what : e.kind = .access a := by
       cases h : e.kind <;> rw [h] at is <;> simp only [access?, Option.some.injEq, reduceCtorEq] at is
@@ -811,40 +837,46 @@ theorem cause (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m
       exact ⟨x, look, late_cause adds here⟩
     · cases step
 
-/-- The accesses of a step that runs a row begin with those of the row. -/
+/-- The same run supplies the complete stamped batch before the control suffix. -/
+theorem row_batch (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
+    (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) :
+    ∃ later, stepEvents m n = ((rowStamp c m store x f fs ctl).kinds evs).map
+      (fun k => ({ strand := x.id, origin := m.originOf x.id, kind := k } : Event)) ++ later := by
+  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨later, tr, _⟩ := control_accesses control
+  rw [Machine.afterStampedRow_eq, PlaceFrame.trace_note, ChildEvents.emit_trace ({ m with store } : Machine P) _ _ recs,
+    List.append_assoc] at tr
+  refine ⟨later, ?_⟩
+  rw [done]
+  change m₂.trace.toList.drop m.trace.size = _
+  rw [tr, List.drop_left' (by simp)]
+  rfl
+
+/-- Recover the event and its boundary from one recorded execution. A caller
+must still check the operation field to distinguish a forwarded summary. -/
+theorem row_boundary_at (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
+    (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl)
+    {boundary : WindowBoundary} (record : (rowStamp c m store x f fs ctl).boundary = some boundary)
+    (here : (RowEvent.accesses evs)[k]? = some a) :
+    (stepAccesses m n)[k]? = some (s, (rowStamp c m store x f fs ctl).access a) ∧
+    (stepEvents m n)[evs.length]? = some { strand := s, origin := m.originOf s, kind := .window boundary } := by
+  obtain ⟨later, batch⟩ := row_batch reach step look ran
+  have found := stampedRowAt (b := boundary) batch record here
+  rw [StepWalk.found_id look] at found
+  exact found
+
+/-- A physical access retains its row index after attribution. -/
 theorem row_listed (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
     {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a) :
-    (stepAccesses m n)[k]? = some (s, a) := by
-  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
-  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
-  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
-  obtain ⟨es₂, tr₂, _⟩ := control_accesses control
-  have tr : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
-    have rowed : (ReplaySteps.rowMachine m x.id store evs).trace.toList = m.trace.toList ++ es₁ := tr₁
-    rw [done]
-    show m₂.trace.toList = _
-    rw [tr₂, rowed, List.append_assoc]
-  have first : accessesOf es₁ = RowEvent.accesses evs := by
-    unfold accessesOf
-    rw [← accesses_row, ← kinds, List.filterMap_map]
-    rfl
-  have less := (List.getElem?_eq_some_iff.mp here).1
-  have at_ : (accessesOf (es₁ ++ es₂))[k]? = some a := by
-    have split : accessesOf (es₁ ++ es₂) = accessesOf es₁ ++ accessesOf es₂ := List.filterMap_append
-    rw [split, first, List.getElem?_append_left less]
-    exact here
-  rw [step_accesses tr, List.getElem?_map] at at_
-  cases found : (stepAccesses m n)[k]? with
-  | none =>
-    rw [found] at at_
-    cases at_
-  | some z =>
-    obtain ⟨s', a'⟩ := z
-    rw [found] at at_
-    obtain rfl : a' = a := Option.some.inj at_
-    obtain rfl : s = s' := (cause (src := .strand s) reach step found).1
-    rfl
+    (stepAccesses m n)[k]? = some (s, (rowStamp c m store x f fs ctl).access a) := by
+  obtain ⟨later, batch⟩ := row_batch reach step look ran
+  have found := stampedAccessAt batch here
+  rw [StepWalk.found_id look] at found
+  exact found
 
 end
 end Kernel.CallProof

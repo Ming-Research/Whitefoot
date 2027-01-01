@@ -47,7 +47,10 @@ use super::super::places::{
     CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot,
     PlaceStep, Places, ResolvedPlace,
 };
-use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
+use super::effect_set::{
+    EffectPaths, EffectRow, EffectSet, EffectStep, GrowingPaths, effect_path_covers,
+};
+use super::expressions::flat_storage::RUN_SELECTOR_USES;
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
@@ -1323,44 +1326,39 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
+        let length_prefix = if let Some((&last, prefix)) = written_suffixes.split_last()
+            && self.types.declarations.tree.source_spelling(last)? == ".len"
+        {
+            Some(prefix)
+        } else {
+            None
+        };
+        // A terminal range can supply its length. Every earlier range still
+        // needs a valid projection before the measure's base is classified.
+        self.check_range_suffix_uses(length_prefix.unwrap_or(written_suffixes), true)?;
         // [MSR-1] `pages` is admitted in a page-count read, not in a
         // borrow of that derived observation. Judge its containing type so
         // an ordinary source struct's fields named `pages` and `len` keep
         // their ordinary [REF-1] meaning.
-        if suffixes.len() >= 2
-            && self
-                .types
-                .declarations
-                .tree
-                .source_spelling(suffixes[suffixes.len() - 2])?
-                == ".pages"
-            && self
-                .types
-                .declarations
-                .tree
-                .source_spelling(suffixes[suffixes.len() - 1])?
-                == ".len"
+        if let Some(prefix) = length_prefix
+            && let Some((&pages, base)) = prefix.split_last()
+            && self.types.declarations.tree.source_spelling(pages)? == ".pages"
         {
-            let selected = match self.selected_place_shape(
-                context,
-                place_node,
-                &written_suffixes[..written_suffixes.len() - 2],
-                bindings,
-                root_role,
-            )? {
-                Some(shape) if !shape.run => Some(shape.ty),
-                Some(_) => None,
-                None => {
-                    let (_, selected, _) = self.resolve_storage_path(
-                        context,
-                        &suffixes[..suffixes.len() - 2],
-                        root_type,
-                        bindings,
-                        loop_depth,
-                    )?;
-                    Some(selected)
-                }
-            };
+            let selected =
+                match self.selected_place_shape(context, place_node, base, bindings, root_role)? {
+                    Some(shape) if !shape.run => Some(shape.ty),
+                    Some(_) => None,
+                    None => {
+                        let (_, selected, _) = self.resolve_storage_path(
+                            context,
+                            &base[usize::from(written_deref)..],
+                            root_type,
+                            bindings,
+                            loop_depth,
+                        )?;
+                        Some(selected)
+                    }
+                };
             if matches!(
                 selected,
                 Some(CheckedType::Window {
@@ -1374,36 +1372,26 @@ impl<'unit> Checker<'_, 'unit> {
         // [MSR-1] a range holder and a selected run expose a length
         // observation without a field declaration. Classify the prefix by
         // its declared shape so an element's declared len remains borrowable.
-        if let Some((last, prefix)) = written_suffixes.split_last()
-            && self.types.declarations.tree.source_spelling(*last)? == ".len"
+        if let Some(prefix) = length_prefix
             && self
                 .selected_place_shape(context, place_node, prefix, bindings, root_role)?
                 .is_some_and(|shape| shape.run)
         {
             return self.derived_measure_borrow(place_node);
         }
-        // [REF-4] `&x[lo..hi]` forms a range reference. The range step is the
-        // whole of the formation and selects no element place, so it is
-        // resolved here rather than by the ordinary storage walk, and it is
-        // the last written `psuffix`: a range reference is not storage
-        // [TYPE-8], so nothing below it is written.
-        if let Some(position) = self
-            .types
-            .declarations
-            .tree
-            .range_suffix_position(suffixes)?
+        // A final range suffix forms a range reference. An earlier range
+        // suffix supplies a run to the ordinary element projection below.
+        if let Some(&last) = suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            )
         {
-            if position + 1 != suffixes.len() {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::ReferenceFormation, place_node);
-            }
             return self.check_range_formation(
                 context,
                 carrier,
                 place_node,
-                suffixes[position],
+                last,
                 &written_suffixes[..written_suffixes.len() - 1],
                 root,
                 root_type,
@@ -1459,7 +1447,7 @@ impl<'unit> Checker<'_, 'unit> {
             Some((
                 CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element: self.types.intern_element(local.ty)?,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -1478,11 +1466,10 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if let Some((range, bases, formation_operands, suffixes)) = range_base
             && let Some(first) = suffixes.first()
-            && let Some(offset_node) = self.types.declarations.tree.subscript_offset(*first)?
+            && let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(*first)?
         {
-            let local = root_binding
-                .as_ref()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
@@ -1525,7 +1512,7 @@ impl<'unit> Checker<'_, 'unit> {
                     element,
                     carried,
                     forms_reference,
-                    Some(local),
+                    root_binding.as_ref(),
                     bindings,
                     loop_depth,
                 );
@@ -1534,7 +1521,9 @@ impl<'unit> Checker<'_, 'unit> {
             let mut reference = ReferenceInfo::formed(
                 ReferenceKind::Single,
                 places.clone(),
-                local.reference.as_ref(),
+                root_binding
+                    .as_ref()
+                    .and_then(|local| local.reference.as_ref()),
             );
             self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
@@ -1564,6 +1553,21 @@ impl<'unit> Checker<'_, 'unit> {
                 effects,
                 accesses,
             });
+        }
+        if let Some(position) = self
+            .types
+            .declarations
+            .tree
+            .range_suffix_position(suffixes)?
+        {
+            return self.types.declarations.issue_node(
+                SemanticRule::Op4,
+                suffixes[position],
+                SemanticIssueKind::type_mismatch(
+                    RUN_SELECTOR_USES,
+                    "another use of the run selector",
+                ),
+            );
         }
         // [STATE-1] retain the exact reference root for proof identity.
         let proof_base = root_binding
@@ -1879,7 +1883,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             carried.accesses.push(PlaceAccess {
                 place: length,
-                role: AccessRole::Operand,
+                role: AccessRole::FormationLength,
             });
         }
         let element_type = self.types.element_type(element)?;
@@ -1948,11 +1952,29 @@ impl<'unit> Checker<'_, 'unit> {
         let mut carried = super::expressions::flat_storage::CarriedOperands::default();
         // [OP-4] an element below a direct run selector is an ordinary
         // element place, including when its array or window is sliced.
-        let direct_range = if let Some(last) = self
-            .types
-            .declarations
-            .tree
-            .last_subscript(written_base_suffixes)?
+        let direct_base = if let Some(&last) = written_base_suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            ) {
+            self.selected_run_place(
+                context,
+                place_node,
+                written_base_suffixes,
+                bindings,
+                loop_depth,
+                LexicalUseRole::PlaceBase,
+            )?
+        } else {
+            None
+        };
+        let direct_mode = direct_base.as_ref().map(|base| base.mode);
+        let direct_range = if direct_base.is_none()
+            && let Some(last) = self
+                .types
+                .declarations
+                .tree
+                .last_subscript(written_base_suffixes)?
         {
             let last = self.run_element_subscript(
                 context,
@@ -1980,12 +2002,12 @@ impl<'unit> Checker<'_, 'unit> {
                 range.resolved.members,
                 &written_base_suffixes[last..],
             ))
-        } else if range_base && !base_suffixes.is_empty() {
+        } else if direct_base.is_none() && range_base && !base_suffixes.is_empty() {
             let local = root_binding.ok_or(SemanticCompilerFailure::InvalidResolution)?;
             Some((
                 CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element: self.types.intern_element(local.ty)?,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -2007,12 +2029,18 @@ impl<'unit> Checker<'_, 'unit> {
             // [REF-4, OP-4] an indexable place below one element of the run
             // selected directly or named by a reference: select the element
             // as its borrow does, then continue the storage walk below it.
-            let Some(offset_node) = self.types.declarations.tree.subscript_offset(suffixes[0])?
+            let crate::syntax::views::PlaceSuffix::Index {
+                offset: offset_node,
+            } = self.types.declarations.tree.place_suffix(suffixes[0])?
             else {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::ReferenceFormation, place_node);
+                return self.types.declarations.issue_node(
+                    SemanticRule::Op4,
+                    suffixes[0],
+                    SemanticIssueKind::type_mismatch(
+                        RUN_SELECTOR_USES,
+                        "another use of the run selector",
+                    ),
+                );
             };
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
@@ -2077,6 +2105,13 @@ impl<'unit> Checker<'_, 'unit> {
                 named,
                 element,
             )
+        } else if let Some(base) = direct_base {
+            carried = base.offsets;
+            (
+                CheckedRangeSource::Range(base.root),
+                base.resolved.members,
+                base.element_type,
+            )
         } else if range_base {
             let local = root_binding.ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let element = self.types.intern_element(local.ty)?;
@@ -2088,7 +2123,7 @@ impl<'unit> Checker<'_, 'unit> {
             (
                 CheckedRangeSource::Range(CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -2177,9 +2212,10 @@ impl<'unit> Checker<'_, 'unit> {
                     ..
                 }
             ),
-            CheckedRangeSource::Range(_) => {
-                root_binding.is_some_and(|local| local.mode == CheckedMode::Run)
-            }
+            CheckedRangeSource::Range(_) => direct_mode.map_or_else(
+                || root_binding.is_some_and(|local| local.mode == CheckedMode::Run),
+                |mode| mode == CheckedMode::Run,
+            ),
         };
         let element = self.types.intern_element(element_type)?;
         let mut endpoints = Vec::with_capacity(2);
@@ -2449,16 +2485,23 @@ impl<'unit> Checker<'_, 'unit> {
             .then_some(local.declaration)
     }
 
-    /// A measure reads the selected run's descriptor storage and no slot
-    /// [STATE-1, WIN-2].
-    pub(super) fn effect_paths_for_descriptor(
+    /// Use the same descriptor word for the enclosing row and the access
+    /// that participates in call-site separation [OP-15, EFF-5].
+    pub(super) fn descriptor_read(
         &self,
         places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         measure: CheckedMeasure,
-    ) -> Vec<EffectPaths> {
-        let descriptor = places.below([PlaceStep::Measure(measure.support_word())]);
-        self.effect_paths_for_place(&descriptor, bindings)
+        effects: &mut EffectSet,
+    ) -> PlaceAccess {
+        let place = places.below([PlaceStep::Measure(measure.support_word())]);
+        for path in self.effect_paths_for_place(&place, bindings) {
+            effects.add_read(path);
+        }
+        PlaceAccess {
+            place,
+            role: AccessRole::Selected,
+        }
     }
 
     /// [REF-2] the bindings one scope exit ends, which are the bindings of

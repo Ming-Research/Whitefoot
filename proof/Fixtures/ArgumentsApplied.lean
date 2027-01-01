@@ -464,7 +464,7 @@ def entryCall : EntryCall FTy where
   passed := fun _ => loc "a"
 
 theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := by
-  intro fn f b at_
+  intro fn f b j at_
   have first : ∀ x ∈ layout, x.1 = (0, 0) → x.2.1 = "main" := by decide +kernel
   obtain ⟨mem, ⟨_, rfl, rfl⟩ | ⟨e, _, _⟩⟩ := node_at at_
   · have none_ : ∀ {w : Bool} {cv : CodePath}, (w, cv) ∈ comparedCovers mainFn.boundary → False :=
@@ -735,7 +735,7 @@ theorem references (twice : Bool) {N : Nat} (le : N ≤ 5) : ReferencesKept (cod
     entry_kept (all_stay twice q (by omega) q' (by omega) ordered) (acts_of has) (acts_of has') x
   referents q q' act x u hq hq' _ hu :=
     CallProof.roots_imp (referent_bare (all_bare twice q (by omega) q' (by omega)) hu) fun _ h => h.1
-  members j s st g act gn k gf gb x u begins _ at₀ node _ := by
+  members j s st g act gn k gf gb a x u begins _ at₀ node _ _ := by
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
 
@@ -1026,7 +1026,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
-  · intro _ w cv x ts us _ res res'
+  · intro _ j _ w cv x ts us _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
 

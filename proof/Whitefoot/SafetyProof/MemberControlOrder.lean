@@ -20,7 +20,7 @@ variable {P : Type} {m n : Machine P} {y : StrandId} {hs : List ObjId}
 
 private theorem projectWrite (p : Place) (v : Held) :
     (FrameReads.written p v).filterMap access? = [writeAt p] :=
-  (accesses_row _).trans (ChildWrites.accesses_ofWrite _ _ _)
+  (accesses_plain _).trans (ChildWrites.accesses_ofWrite _ _ _)
 
 private theorem projectPairs (ps : List (Place × Held)) :
     (ps.flatMap fun x => FrameReads.written x.1 x.2).filterMap access? =
@@ -66,7 +66,7 @@ theorem controlOrder {k : P} {rel : List (Place × (Owned → List ObjId))} {fs 
       cases ok
       obtain ⟨_, _, _, _, events⟩ := HolderOrder.created record made
       refine ⟨_, events.same rfl, ?_⟩
-      rw [List.filterMap_append, EvKind.ofWrite, accesses_row, ChildWrites.accesses_ofWrite]
+      rw [List.filterMap_append, EvKind.ofWrite, accesses_plain, ChildWrites.accesses_ofWrite]
       rfl
     · cases ok
   case share x d next =>
@@ -82,7 +82,7 @@ theorem controlOrder {k : P} {rel : List (Place × (Owned → List ObjId))} {fs 
           have first : Lists m (a.emit st.id [.share x]) [.share x] := Lists.emit a _ _ record
           have hr : (a.emit st.id [.share x]).record = true := (Machine.emit_record ..).trans record
           refine ⟨_, (first.trans (HolderOrder.written hr made).2.2).same rfl, ?_⟩
-          rw [List.filterMap_append, EvKind.ofWrite, accesses_row, ChildWrites.accesses_ofWrite]
+          rw [List.filterMap_append, EvKind.ofWrite, accesses_plain, ChildWrites.accesses_ofWrite]
           rfl
         · cases made
       · cases made
@@ -113,7 +113,7 @@ theorem controlOrder {k : P} {rel : List (Place × (Owned → List ObjId))} {fs 
           have last := (HolderOrder.written (FrameRows.writes_record hr pairs) write).2.2
           refine ⟨_, ((first.trans (pairEvents hr pairs)).trans last).same rfl, ?_⟩
           rw [List.filterMap_append, List.filterMap_append, projectPairs, EvKind.ofWrite,
-            accesses_row, ChildWrites.accesses_ofWrite, SerialRowStore.writes, List.map_append]
+            accesses_plain, ChildWrites.accesses_ofWrite, SerialRowStore.writes, List.map_append]
           rfl
         · cases ok
     · cases goes

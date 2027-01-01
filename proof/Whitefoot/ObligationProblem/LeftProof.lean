@@ -399,8 +399,13 @@ theorem Base.vers_one (B : Base E v entry now hist) {f : RelFrame σ.toRelSettin
             obtain ⟨_, _, h⟩ := bind_ok h
             cases pure_ok h
             cases List.mem_singleton.1 hd
-          · cases pure_ok h
-            cases hd
+          · split at h
+            · obtain ⟨_, _, h⟩ := bind_ok h
+              obtain ⟨_, _, h⟩ := bind_ok h
+              cases pure_ok h
+              cases List.mem_singleton.1 hd
+            · cases pure_ok h
+              cases hd
 
 theorem Base.passes (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {ds : List (Nat × Der.VerDef)}
@@ -493,6 +498,44 @@ theorem originSchema_holds {f : RelFrame σ.toRelSetting} {M : List (String × O
     unfold Der.Schema.holds Der.Schema.holdsAt
     simp only [ht]
   · exact Iff.rfl
+
+/-- The equality of a part and the one it is in an older version holds for each
+value of the variables its path names. -/
+theorem leftSchema_holds {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {I : Interp}
+    (hI : Below E f v M I) {defs plain : List (Nat × Der.VerDef)}
+    (hp : ∀ J, Below E f v M J → ∀ d ∈ defs, Passes J d) {r : Der.Read}
+    {e : (Nat × List Der.Step) × (Nat × List Der.Step)} (he : e ∈ leftPairs defs plain r.ver r.path)
+    (hord : readsOrdered (leftSchema r e) = true)
+    (hnd : ((leftSchema r e).vars.map (·.atom) ++ (leftSchema r e).reads.map (·.atom)).Nodup) :
+    (leftSchema r e).holds I := by
+  intro _ xs _ _ _ cl hcl _
+  have hr : ∀ q ∈ (leftSchema r e).reads, localBase ≤ q.atom := by
+    intro q hq
+    rcases List.mem_cons.1 hq with rfl | hq
+    · exact Nat.le_add_right _ _
+    · rw [List.mem_singleton.1 hq]
+      exact Nat.le_add_right _ _
+  have hv : ∀ w ∈ (leftSchema r e).vars, localBase ≤ w.atom := by
+    intro w hw
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hw
+    exact of_decide_eq_true (List.mem_filter.1 (Der.Elaborate.mem_dedup ha)).2
+  have hJ := below_tuple (xs := xs) hI hv hr
+  have hread := atTuple_read (I := I) (xs := xs) hr hnd hord
+  cases List.mem_singleton.1 hcl
+  refine eq_holds ?_
+  rw [Der.Affine.eval_var, Der.Affine.eval_var]
+  exact (hread _ List.mem_cons_self).trans ((leftPairs_mem (hp _ hJ) he).trans
+    (hread _ (List.mem_cons_of_mem _ List.mem_cons_self)).symm)
+
+/-- Each of `leftSchemas` holds. -/
+theorem leftSchemas_hold {f : RelFrame σ.toRelSetting} {M : List (String × Option Held)} {I : Interp}
+    (hI : Below E f v M I) {defs : List (Nat × Der.VerDef)}
+    (hp : ∀ J, Below E f v M J → ∀ d ∈ defs, Passes J d) {ss : List Der.Schema} {s : Der.Schema}
+    (hs : s ∈ leftSchemas defs ss) (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) : s.holds I := by
+  obtain ⟨hs, hord⟩ := List.mem_filter.1 hs
+  obtain ⟨r, _, hs⟩ := List.mem_flatMap.1 hs
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 hs
+  exact leftSchema_holds hI hp he hord hnd
 
 theorem originSchema_atoms (defs : List (Nat × Der.VerDef)) (s : Der.Schema) :
     (originSchema defs s).vars.map (·.atom) ++ (originSchema defs s).reads.map (·.atom) =

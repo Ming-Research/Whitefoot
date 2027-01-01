@@ -18,11 +18,13 @@ package «whitefoot-proof» where
 @[«module_facet»] def fixtureTrace : ModuleFacetDecl :=
   .mk Module.presetupFacet <| mkFacetJobConfig (buildable := false) fun mod => do
     let setup ← Module.presetupFacetConfig.run mod
-    unless (`Fixtures).isPrefixOf mod.name do return setup
+    -- A reader is a fixture's name or, for any other module, its path.
+    let reader := if (`Fixtures).isPrefixOf mod.name then mod.name.getString!
+      else mod.name.toString.replace "." "/"
     let mut inputs := #[]
     for row in (← IO.FS.lines (mod.pkg.dir / "fixture-inputs")) do
       let path :: readers := row.splitOn " " | continue
-      if readers.contains mod.name.getString! then
+      if readers.contains reader then
         -- A question mark marks an existence check for an obsolete file.
         let file := mod.pkg.dir / ".." / (path.dropPrefix "?").toString
         if path.startsWith "?" && !(← file.pathExists) then continue

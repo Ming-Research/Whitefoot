@@ -31,9 +31,9 @@ that installs the members, the roots read hold what they held, and their
 activations are there as they were (`launchReading`). These are the first two
 fields of `Reader.NamesKept`. The premises speak of the source, of the actual
 execution before the step, and of the description of the machine the step
-leaves. One more, `StepStaysCovered`, is what says that the state covers the
-store: both results are conditional on it. `holds_reference` uses of it only
-that a binding's value has the type of its version in the state.
+leaves. One more, `RunsCovered`, is what says that the state covers the store;
+`runsCovered` proves it. `holds_reference` uses of it only that a binding's
+value has the type of its version in the state.
 -/
 
 @[expose] public section
@@ -59,7 +59,7 @@ private theorem viewedSlot {c : SiteCode} {m : Machine SourcePt} {y : Strand Sou
 /-- Every binding the first statement's state reads is in the scope the launch
 compares names by. -/
 theorem runScope (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (sound : DerivesSound (R.setting src) (R.derives src)) (covered : StepStaysCovered)
+    (sound : DerivesSound (R.setting src) (R.derives src)) (covered : RunsCovered)
     (typed : sourceRejections (R.code src).base.params (R.code src).base.source ty = [])
     (formed : SitesFormed (R.code src)) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : ty.SettlesAsRows (R.code src).base.params (R.code src).base.source)
@@ -142,8 +142,8 @@ theorem runScope (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLa
         unfold boundRefs at binds
         exact (Bool.and_eq_true_iff.mp (List.mem_filter.mp binds).2).2
       obtain ⟨inputs, walked, _, _, _⟩ := described
-      obtain ⟨st', val, state', _, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-        inputs laws sound accepts.headers (acceptedCodeFormed R src accepts reads) (traced_run walked.traced)
+      obtain ⟨st', val, state', _, covers, _⟩ := covered R src accepts reads laws sound _ _
+        inputs (traced_run walked.traced)
       let pt : SourcePt := { fn := site.fn, pos := site.first }
       have point : SPt.of f.point = SPt.of pt := by
         obtain ⟨eq, pos, _, phase, call⟩ := RunLaunches.site_point viewed form
@@ -202,7 +202,7 @@ theorem runScope (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLa
 they were, and their activations in the store or out of it as they were. -/
 theorem launchReading {u : Machine SourcePt} {from_ : StepSource}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (sound : DerivesSound (R.setting src) (R.derives src)) (covered : StepStaysCovered)
+    (sound : DerivesSound (R.setting src) (R.derives src)) (covered : RunsCovered)
     (typed : sourceRejections (R.code src).base.params (R.code src).base.source ty = [])
     (formed : SitesFormed (R.code src)) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : ty.SettlesAsRows (R.code src).base.params (R.code src).base.source)

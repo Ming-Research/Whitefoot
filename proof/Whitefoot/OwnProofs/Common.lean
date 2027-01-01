@@ -1175,9 +1175,9 @@ theorem source_row_at {C P : Type} [Code C P] {on : Machine P → Prop}
     ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
       apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
-  obtain ⟨g, i, at_, step⟩ := rows m (here hrun.1.1) s st f hrun
+  obtain ⟨g, i, at_, step, joins, _, grounds⟩ := rows m (here hrun.1.1) s st f hrun
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
-  exact step
+  exact ⟨step, joins, grounds⟩
 
 theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
     {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}

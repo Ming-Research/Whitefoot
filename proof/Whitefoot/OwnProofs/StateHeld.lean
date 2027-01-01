@@ -619,7 +619,7 @@ theorem awaitedStatesHeld : AwaitedStatesHeld :=
 
 open ExitFacts ExitHistory StateHeld
 
-private theorem uses_held {ts : List Place} {support : RefSupport} {holding : List ObjId}
+theorem uses_held {ts : List Place} {support : RefSupport} {holding : List ObjId}
     (sel : ∀ o, UsesState ts support o → o ∈ holding) : rootsOf ts support (stateHeld holding) := by
   refine ⟨fun q hq => ?_, fun q hq => ?_⟩
   · cases root : q.root with

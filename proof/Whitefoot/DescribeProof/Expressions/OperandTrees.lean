@@ -407,7 +407,12 @@ theorem typed_sourced (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     ∃ s, Within s ∧ Sourced s (.node "expr" ks) ∧ ∀ e' ∈ typedTrees s, (q, e') ∈ typedExprs f := by
   obtain ⟨s, W, he, all⟩ := typed_within reads hf mem
   refine ⟨s, W, ?_, all⟩
-  unfold typedTrees at he
+  rcases typedTrees_cases he with he | extra
+  case inr =>
+    obtain ⟨base, eq, _, _, _⟩ := extra
+    have h : ks = [Tree.node "atom" [.node "borrow_expr" [wordLeaf "&", base]]] := congrArg Tree.kids eq
+    exact (other _ h).elim
+  unfold sourceTrees statementParts at he
   dsimp only at he
   simp only [List.mem_append] at he
   rcases he with (((he | he) | he) | he) | he

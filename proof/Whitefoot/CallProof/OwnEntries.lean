@@ -254,7 +254,7 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
       RunningFrame c env (ms q) s st fr → fr.act = act → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
       OwnEntriesApart f.boundary (r.states fn i) (r.val (ms q) fr) ((ms q).store.recall (ms p).store act) act := by
   induction began with
-  | @start n fn f b at₀ =>
+  | @start n fn f b j at₀ entryReached =>
     intro path used s st fr i f' b' run same at' reached
     obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
     obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
@@ -271,14 +271,14 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
         ⟨yes, fun no => made.answers q (own_answer no yes)⟩, judged⟩)
       (H.paths.cells _ _ _ _) ?_ (same_referents referents) recall_closed
     intro w cv x ts mem root res
-    obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached (entry_reachable b) mem root res
+    obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached entryReached mem root res
     exact ⟨us, res', shapes,
-      ((H.kept _ path).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩
+      ((H.kept _ path).1 s st fr fn i f b run at').2.2 same j at₀.site w cv x ts us mem res res'⟩
   | @call j n s₀ st₀ g act gn k gf gb site _ begins at₀ reached₀ node after _ =>
     intro path used s st fr i f b run same at' reached
     subst same
     have lt : j < p := Nat.lt_of_lt_of_le after path
-    obtain ⟨held, ch, linked⟩ := H.linked begins at₀ reached₀ node after path used run at' reached
+    obtain ⟨held, ch, linked⟩ := H.linked_own begins at₀ reached₀ node after path used run at' reached
     have passes := (H.laid.node at₀.fn at₀.body reached₀).2
     rw [fn_name at₀.fn] at passes
     obtain ⟨callee, resolved, judged⟩ := accepted_call passes node

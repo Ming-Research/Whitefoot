@@ -535,7 +535,7 @@ theorem encloses_prefix {a : Sel} (h : x.IsPrefix a) : Encloses (some a) x.place
   rw [h.base_eq] at hb
   cases a with
   | one => cases hb
-  | elems z es => cases hb; exact ⟨es, rfl⟩
+  | elems z es => cases hb; exact ⟨_, es, rfl, rfl, rfl⟩
 
 /-- As `walks`, of whole selections: what lies under the end of the left walk
 is above nothing the right one selects, and covers no base of it. -/

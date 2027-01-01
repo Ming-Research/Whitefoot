@@ -21,6 +21,7 @@ structure PreservesRef (r : Root) (ts : List Place) (base : RefSupport) (e : Eve
   binds : ∀ q us b, e.kind = .refBind q us b → q ≠ r
   ends : ∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, x ≠ r ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x
   completes : ∀ o, e.kind = .atomicEnd o → ∀ q ∈ ts ++ base.places, q.root ≠ .state o
+  windows : ∀ b, e.kind = .window b → b.holders.contains r = false
   written : ∀ a, e.kind = .access a → a.kind ≠ .read →
     (∀ q ∈ ts, machineRel.properPrefix a.place q = false) ∧ ∀ q ∈ base.places, a.place.covers q = false
   taken : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = false → ∀ q ∈ ts, a.place.covers q = false

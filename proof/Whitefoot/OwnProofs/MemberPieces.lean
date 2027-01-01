@@ -361,7 +361,7 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     (given : ∀ a src b, PieceOf R sizes last u t v a src b → pieces a src b)
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
     (running : Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []))
-    (exposed : Exposes R.nodeOf f below tail)
+    (plain : RowUnapplied R.code u t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (stand : Standing R.nodeOf R.prog t.id t.frames) :
     StepPath pieces (view u) (view v) := by
@@ -385,7 +385,7 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     cases stands with
     | own here => exact absurd here.symm diff
     | member _ _ _ _ _ _ _ known => exact known
-  have clean := (empty_return running exposed.1 exposed.2.1 timed.1).1
+  have clean := (empty_return running plain exposed.1 exposed.2.1 timed.1).1
   rw [held_member reach running.lookup fMem first other] at clean
   have unheld := member_unheld (n := R.nodeOf) (ofExtra sizes) reach running.lookup running.frames exposed ends
   have there := StrandOrigins.frameLive reach running.lookup fMem
@@ -445,7 +445,7 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
       obtain ⟨h, hmem, same⟩ := List.mem_map.mp acts
       rw [← same] at first_ ⊢
       exact next h hmem first_
-  obtain ⟨one, _, two⟩ := handover_steps R sizes last (free (P := P)) running exposed ends timed known g gs frames
+  obtain ⟨one, _, two⟩ := handover_steps R sizes last (free (P := P)) running plain exposed ends timed known g gs frames
     act pointEq drop turn
   have count := return_count running diff timed
   have value : original (returningFrame f g) = f := by

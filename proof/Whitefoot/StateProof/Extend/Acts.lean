@@ -224,28 +224,6 @@ theorem readPlace_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root 
       cases h'
     | some ty => exact addValue_reads w _ hn.value fun _ => hn.node (fun y hy => by cases hy) rfl
 
-/-- Each element a map gives comes from one of the list. -/
-theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
-    ∀ b ∈ r, ∃ a ∈ l, f a = some b
-  | [], r, h, b, hb => by
-    simp at h
-    subst h
-    cases hb
-  | c :: l, r, h, b, hb => by
-    rw [List.mapM_cons] at h
-    cases hc : f c with
-    | none => simp [hc] at h
-    | some d =>
-      cases hs : l.mapM f with
-      | none => simp [hc, hs] at h
-      | some s =>
-        simp [hc, hs] at h
-        subst h
-        rcases List.mem_cons.1 hb with hb | hb
-        · exact ⟨c, List.mem_cons_self, by rw [hb]; exact hc⟩
-        · obtain ⟨a, ha, he⟩ := mapM_mem l hs b hb
-          exact ⟨a, List.mem_cons_of_mem _ ha, he⟩
-
 /-- Each target a reference is read through is one a node stores, under more
 of the conditions that lead to it. -/
 theorem readTargets_ok {st : State σ} (w : WF st) {ref : String} {sel : RefSelection}
@@ -278,11 +256,10 @@ structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
   choice : ∀ y ∈ choiceReads r.target.choice, st.has y = true
   source : ∀ y ∈ r.source.toList.flatMap RangeSource.operands, st.has y = true
 
-theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+theorem refReadVersion_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin version : String} {suffix : SPath}
     {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
-    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
-  unfold State.refReadAt at he
-  obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 he
+    (e2 : st.refReadVersion version ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadVersion at e2
   split at e2
   · obtain ⟨_, _, e2⟩ := Option.bind_eq_some_iff.1 e2
     obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
@@ -310,6 +287,13 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     simp only [Bool.and_eq_true] at g1'
     refine ⟨g1'.1.1.2, fun i hi => has_of_isVal (List.all_eq_true.1 g1'.1.2 i hi), rfl, choice_has hok, fun y hy => ?_⟩
     exact rangeSource_has w target.root (hok.source w href) y (by simpa [RangeSource.operands] using hy)
+
+theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+    {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
+    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadAt at he
+  obtain ⟨version, _, made⟩ := Option.bind_eq_some_iff.1 he
+  exact refReadVersion_ok hl w hok href made
 
 theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} {path : SPath} {ty : σ.Ty}
     {sel : RefSelection} {reads : List RefRead} {m : Option String} (h : st.refReads ref path m = some (ty, sel, reads)) :
@@ -782,10 +766,10 @@ theorem formRun_wf {st : State σ} (w : WF st) {name length : String} {ts : List
 
 /-- A target below a root reads names of the state, where its subscripts and what it
 captures do. -/
-theorem rootTarget_ok {st : State σ} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
+theorem rootTarget_ok {st : State σ} {ownedRoot : Bool} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
     (hv : st.rootVer root = some ver) (hsub : path.subscripts.all st.readsVal = true)
     (hops : selector.operands.all st.readsVal = true) :
-    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩ := by
+    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false, ownedRoot⟩ := by
   refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
   have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
   rcases List.mem_append.1 hy' with hy' | hy'

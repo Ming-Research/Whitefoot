@@ -949,7 +949,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
     BegunFrom c env ms p act fr.act ∨
       ∃ t y h, (ms p).strand? t = some y ∧ y.completed = false ∧ h ∈ y.frames ∧ BegunFrom c env ms p act h.act ∧
         Ran c env ms p t act ∧
-        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧
+        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧ Under (ms p) v src.concerns ∧ Under (ms p) v' t ∧
           (∀ a ∈ framed st, BegunFrom c env ms p (firstAct (P := P) c v) a) ∧
           BegunFrom c env ms p (firstAct (P := P) c v') act) ∨
           ∃ x, x ≠ [] ∧ IsContext (ms p) x ∧ ¬ (x <+: src.concerns ↔ x <+: t)) := by
@@ -957,14 +957,8 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
   have made : Ran c env ms p src.concerns fr.act := by
     rw [← foundId look]
     exact (placed run p (Nat.le_refl _) st hs).ran _ (mem_framed.mpr ⟨fr, by rw [frames]; exact List.mem_cons_self, rfl⟩)
-  rcases standing_of run used (fun t ht f rest frames b hb from_ => head_begun run alone ht frames hb from_) live step
-    look made (fun b hb from_ => head_begun run alone hs frames hb from_) with own |
-      ⟨t, y, h, found, active, mem, below, ran, split⟩
-  · exact .inl own
-  refine .inr ⟨t, y, h, found, active, mem, below, ran, split.imp_left ?_⟩
-  rintro ⟨v, v', ne, siblings, _, _, rest⟩
-  exact ⟨v, v', ne, siblings, rest⟩
-
+  exact standing_of run used (fun t ht f rest frames b hb from_ => head_begun run alone ht frames hb from_) live step
+    look made (fun b hb from_ => head_begun run alone hs frames hb from_)
 
 end
 

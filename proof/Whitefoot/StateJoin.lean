@@ -297,14 +297,27 @@ def measured (st : State σ) (y m : String) : Bool :=
   | some ⟨_, .val _, ty⟩ => σ.hasMeasure ty m && (defaultHeld σ ty).isNone
   | _ => false
 
+/-- A checked observation shares only its own measure with the direct
+read. A missing observation with a frame default does not witness this
+agreement. The checked name still supplies the measure cell's facts. -/
+def scalarBase (st : State σ) (y m : String) : String :=
+  match st.node? y with
+  | some ⟨_, .val (.checkedMeasure _ selected label), ty⟩ =>
+    if label == m && (defaultHeld σ ty).isNone && st.isVal selected &&
+        (st.tyOf selected).any (σ.sameTy ty) then selected else y
+  | _ => y
+
+def closureValue? (st : State σ) (y m : String) : Option String :=
+  st.measureValue? (st.scalarBase y m) m
+
 /-- The state with a read of each measure of `todo`, and of each the facts
 those reads state read in turn. -/
 def measuresRead : Nat → List (String × String) → State σ → State σ
   | 0, _, st => st
   | _ + 1, [], st => st
   | n + 1, (y, m) :: todo, st =>
-    if st.measured y m && (st.measureValue? y m).isNone then
-      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m
+    if st.measured y m && (st.closureValue? y m).isNone then
+      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true (st.scalarBase y m)
       measuresRead n (todo ++ plainMeasures (st'.facts.drop st.facts.length)) st'
     else measuresRead n todo st
 
@@ -314,7 +327,7 @@ def measuresRestated (st : State σ) : State σ :=
   st.facts.foldl (fun acc f =>
     match f.stated with
     | .rel r =>
-      let r' := r.nameMeasures st.measureValue?
+      let r' := r.nameMeasures st.closureValue?
       if f.plain && f.source != FactSource.join && decide (r'.valueMeasures.length < r.valueMeasures.length) then
         acc.addFact (f.id ++ ":measured") [] (.rel r') .measure
       else acc
@@ -1321,9 +1334,11 @@ def HeaderInfo.indices (h : HeaderInfo) : List String :=
   (h.summaries.flatMap fun (r, ls) => ls.flatMap fun l =>
     (h.indexPath r l.root l.path).subscripts).eraseDups
 
-/-- A holder has one location for a root, so the root names its choice. -/
-def HeaderInfo.choiceName (h : HeaderInfo) (r root : String) : String :=
-  h.name ++ " choice " ++ readComponent r ++ "@" ++ readComponent root
+/-- A holder has one location for a root, and beside a cover the number of the
+entries the root's parameter refers to (`HeaderLoc.numbered`), so the two name
+its choice. -/
+def HeaderInfo.choiceName (h : HeaderInfo) (r root : String) (number : Bool := false) : String :=
+  h.name ++ (if number then " number " else " choice ") ++ readComponent r ++ "@" ++ readComponent root
 
 /-- The target a location gives the holder `r`, chosen by an input of its
 own, whose content is the reference the iteration has. Only a plain shape
@@ -1336,7 +1351,7 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     path := h.indexPath r l.root l.path
     capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
-    choice := some (h.choiceName r l.root)
+    choice := some (h.choiceName r l.root l.numbered)
     entriesLength := l.entriesLength
     lengths := l.lengths }
 
@@ -1344,9 +1359,9 @@ def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=
   ls.map (h.target bases r)
 
-/-- The names of a holder's choices, one for each root. -/
+/-- The names of a holder's choices, one for each location. -/
 def HeaderInfo.choiceNames (h : HeaderInfo) (r : String) (ls : List HeaderLoc) : List String :=
-  ls.map fun l => h.choiceName r l.root
+  ls.map fun l => h.choiceName r l.root l.numbered
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -1385,7 +1400,7 @@ with the binder at `b + 1`. -/
 def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : State σ :=
   input.withBinder h (h.counted.map (·.next))
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 -- spec STATE-5 42c5538b0272151b
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070

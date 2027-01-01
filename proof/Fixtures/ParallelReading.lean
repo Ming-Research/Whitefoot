@@ -22,6 +22,7 @@ private def absent : Member SitePlace := { accesses := [], mayWait := true }
 private def oldSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := d.base
     partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps }
 
@@ -197,7 +198,7 @@ private def memberCalls (src : SourceProgram) := do
 private def matched (src : SourceProgram) := (readParallel given src).toOption.any fun r =>
   r.code.sites.all fun s => (r.code.base.source.fn? s.fn).any fun f =>
     s.solo.all fun m =>
-      let a := memberTransfers id s.fn m (r.independent s m)
+      let a := memberTransfers encodedMT s.fn m (r.independent s m)
       let b := memberTransfers id s.fn m (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m]))
       !a.isEmpty && a == b
 #guard [twice, byValue, shifted, directLoop, runPair].all matched

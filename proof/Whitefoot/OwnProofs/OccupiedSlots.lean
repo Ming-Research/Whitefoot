@@ -457,11 +457,11 @@ private theorem index_step [DecidableEq Ty] {u : Ty} {i : Sym}
       cases hs
       exact done r (fit r (ov_mem_of_get es _ _ hg))
 
-private theorem range_elements {len head cap : Nat} {os : List Nat}
+private theorem range_elements {b : RunBase} {len head cap : Nat} {os : List Nat}
     (law : LawfulCells tc) (hf : FitsIfPresent tc st t q) (he : tc.elem t = some e)
     (hd : descriptor st q = some (len, head, cap)) (bound : ∀ i ∈ os, i < filledEnd tc t len cap)
     (s : StepR Ty) :
-    Selected tc st t (some s) (.elems q.run (slotPlaces (tc.subscript t) q head cap os)) := by
+    Selected tc st t (some s) (.elems b (slotPlaces (tc.subscript t) q head cap os)) := by
   refine ⟨e, he, ?_⟩
   intro r hr
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hr

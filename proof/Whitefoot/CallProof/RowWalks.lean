@@ -124,7 +124,7 @@ theorem one_sees {q : Place} {a : StepR T} (nc : a ≠ .content) {y : Sel} (h : 
     obtain ⟨n', hE, cross⟩ := al.words t rfl n hd c hD
     dsimp only at hs
     subst hs
-    refine ⟨.elems q.run (slotPlaces (tc.subscript t) q hd c
+    refine ⟨.elems (q.run.advance (val k * tc.pageSize t)) (slotPlaces (tc.subscript t) q hd c
       (offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n'))), ?_, rfl, (nomatch ·), ?_⟩
     · simp only [selStep, hE]
       rfl
@@ -210,7 +210,7 @@ theorem elems_sees {b : RunBase} {es : List Place} {x' : Sel} {a : StepR T} {y :
       · cases h
       · rename_i keyed
         cases h
-        refine ⟨.elems b ((es'.drop (val lo)).take (val hi - val lo)), ?_, rfl, fun k => (keyed k).elim, ?_⟩
+        refine ⟨.elems (b.advance (val lo)) ((es'.drop (val lo)).take (val hi - val lo)), ?_, rfl, fun k => (keyed ((RunBase.advance_keyed _ _).symm.trans k)).elim, ?_⟩
         · simp only [selStep]
           rw [ite_eq_right keyed]
         · intro i z hz cov

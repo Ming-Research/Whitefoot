@@ -174,7 +174,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem
-    rcases enclosed.2 b rfl (unfrozen.2 b mem) with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
+    rcases enclosed.2 b rfl (unfrozen.2 b mem) with ⟨a, ha, covers⟩ | ⟨_, _, impossible, _, _⟩
     · obtain rfl := ov_cell_one.mp ha
       rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts bs).1] at covers
       contradiction
@@ -418,7 +418,7 @@ theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
     rw [yPrefix.base_eq] at hb
     cases final with
     | one => cases hb
-    | elems b es => cases hb; exact .inr ⟨es, rfl⟩
+    | elems b es => cases hb; exact .inr ⟨_, es, rfl, rfl, rfl⟩
   rw [← (ov_stepsFrom run (shaped run)).1] at enclosure
   have before := (ov_stepsFrom atBase (shaped atBase)).1
   exact no_projection held aside ⟨RowEdit.projected_slots resolved out enclosure atStep slot before,

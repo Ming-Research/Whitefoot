@@ -335,7 +335,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref) (hc : a
       obtain ⟨n, hh, c⟩ := d
       simp [selStep, hd, slotPlaces, Layout.slotPath] at he
       subst x
-      simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below, Place.run]
+      simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below, Place.run, RunBase.advance]
 
 /-- Which steps select elements does not depend on the store. -/
 theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep tc val st z a = some x) :

@@ -41,9 +41,9 @@ theorem reach_under {o : Option Sel} {x : Sel} (h : Encloses o x.places x.base?)
   | elems b es =>
     rcases ov_reach_elems.mp (show z ∈ ovReach (some (.elems b es)) from hz) with mem | ⟨map, rfl⟩
     · exact .inl (h.1 z mem nf)
-    · rcases h.2 b rfl nf with ⟨p, hp, cov⟩ | ⟨es', eq⟩
+    · rcases h.2 b rfl nf with ⟨p, hp, cov⟩ | ⟨base, es', eq, hp, hk⟩
       · exact .inl ⟨p, hp, ov_covers_trans cov (ov_covers_below _ _)⟩
-      · exact .inr ⟨b, es', eq, map, rfl⟩
+      · exact .inr ⟨base, es', eq, hk.trans map, by rw [hp]⟩
 
 /-- A storage at which a walk stands is over all the walk then selects. -/
 theorem storage_covers {q : Place} {x : Sel} (h : Encloses (some (.one q)) x.places x.base?) :
@@ -55,7 +55,7 @@ theorem storage_covers {q : Place} {x : Sel} (h : Encloses (some (.one q)) x.pla
     · rwa [ov_cell_one.mp hp] at cov
     · cases e
   · intro b hb nf
-    rcases h.2 b hb nf with ⟨p, hp, cov⟩ | ⟨_, e⟩
+    rcases h.2 b hb nf with ⟨p, hp, cov⟩ | ⟨_, _, e, _, _⟩
     · rwa [ov_cell_one.mp hp] at cov
     · cases e
 
@@ -87,10 +87,10 @@ theorem step_beside {q : Place} {s : StepR T} {d : Nat} {last : Bool} (hd : d �
     ∀ z ∈ x.reach, z.root.isFrozen = false → z.overlaps (q.below [d]) = false := by
   have word := word_index hd
   -- A run of slots is no selection of a map's entries.
-  have run : ∀ {sub : Subscript} {hh cc : Nat} {offs : List Nat},
-      Encloses (some (.elems q.run (slotPlaces sub q hh cc offs))) x.places x.base? →
+  have run : ∀ (start : Nat) {sub : Subscript} {hh cc : Nat} {offs : List Nat},
+      Encloses (some (.elems (q.run.advance start) (slotPlaces sub q hh cc offs))) x.places x.base? →
       ∀ z ∈ x.reach, z.root.isFrozen = false → z.overlaps (q.below [d]) = false := by
-    intro sub hh cc offs h z hz nf
+    intro start sub hh cc offs h z hz nf
     rcases reach_under h z hz nf with ⟨p, hp, cov⟩ | ⟨b, _, e, map, _⟩
     · rcases ov_cell_elems.mp hp with mem | ⟨map, _⟩
       · obtain ⟨j, _, rfl⟩ := List.mem_map.mp mem
@@ -119,29 +119,29 @@ theorem step_beside {q : Place} {s : StepR T} {d : Nat} {last : Bool} (hd : d �
     simp only [selStep] at h
     cases e : descriptor st q with
     | none => rw [e] at h; exact nothing h
-    | some v => rw [e] at h; exact run h
+    | some v => rw [e] at h; exact run (val lo) h
   | page t k =>
     simp only [selStep] at h
     cases e : descriptor st q with
     | none => rw [e] at h; exact nothing h
-    | some v => rw [e] at h; exact run h
+    | some v => rw [e] at h; exact run (val k * tc.pageSize t) h
   | segAll t =>
     simp only [selStep] at h
     cases e : descriptor st q with
     | none => rw [e] at h; exact nothing h
-    | some v => rw [e] at h; exact run h
+    | some v => rw [e] at h; exact run 0 h
   | part t w =>
     simp only [selStep] at h
     cases e : descriptor st q with
     | none => rw [e] at h; exact nothing h
-    | some v => rw [e] at h; exact run h
+    | some v => rw [e] at h; exact run 0 h
   | segment t i =>
     simp only [selStep] at h
     split at h
     · rename_i v _ hh c _ _
       cases e : tc.segmentExtent t v (val i) with
       | none => rw [e] at h; exact nothing h
-      | some ab => rw [e] at h; exact run h
+      | some ab => rw [e] at h; exact run ab.1 h
     · exact nothing h
   | measure m =>
     have hm : m = Layout.len := by

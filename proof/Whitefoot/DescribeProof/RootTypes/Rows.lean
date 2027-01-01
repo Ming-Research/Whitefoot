@@ -1154,7 +1154,7 @@ theorem types_second {scope : List (String × String)} (moves : partMove? scope 
       unfold heldAtom
       rw [ite_eq_left moved]
       exact ht
-    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ _ _ hk => ?_⟩
+    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ hk => ?_⟩
     · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: steps := hk
       cases hk
       obtain ⟨off, as⟩ := below

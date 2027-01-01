@@ -135,9 +135,10 @@ theorem member_runs {L : Nat} (facts : MemberFacts c (env.below (L + 1)) J V den
     omega
 
 /-- What a ready join leaves of `n`: the starter has the record `S`, and the
-store, the trace and the ends of bindings may differ, with `n`'s history. -/
+store, the trace, binding ends and member notifications may differ, with `n`'s history. -/
 structure Closed (n v : Machine P) (S : Strand P) : Prop where
   rest : v = { n with store := v.store, trace := v.trace, endedBindings := v.endedBindings,
+                      memberWindows := v.memberWindows,
                       strands := (n.setStrand S).strands }
   history : history v.trace = history n.trace
 
@@ -244,7 +245,7 @@ theorem goto_bare (st : Strand P) (k : Nat) (p : P) :
 
 theorem Closed.shared (h : Closed n v S) (shared : m.LevelShared n) : m.LevelShared v := by
   obtain ⟨rest, same⟩ := h
-  generalize v.store = s, v.trace = t, v.endedBindings = e at rest same
+  generalize v.store = s, v.trace = t, v.endedBindings = e, v.memberWindows = windows at rest same
   subst rest
   refine ⟨shared.objects, shared.walks, shared.counts, ?_, shared.ended, shared.taken, shared.record⟩
   show (Kernel.history m.trace).map Event.proj = (Kernel.history t).map Event.proj

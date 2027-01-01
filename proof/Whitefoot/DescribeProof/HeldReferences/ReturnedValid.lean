@@ -145,7 +145,7 @@ theorem consumed_spares {r : Root} {i : Nat} {g : Held} (valid : refValid last.t
     (bound : lastBind last.trace r = some (i, heldPlaces g, g.support)) (old : i < m.trace.size)
     (targets : g.targets = some (heldPlaces g)) {p : Place} {e : Event} (he : e ∈ stepEvents m last)
     (kind : e.kind = .access { kind := .consume, place := p }) : g.endedBy (.consume p) = false := by
-  have is : invEvOf (fun _ => none) e = some (.consume p) := by
+  have is : invEvOf (fun _ => none) e (some (r, heldPlaces g, g.support)) = some (.consume p) := by
     unfold invEvOf
     rw [kind]
     rfl
@@ -367,10 +367,10 @@ theorem operation_unwritten {P : Type} {prm : RowParams} {source : Source} {act 
     · exact .outside _
   · next no => exact absurd kids (no ck)
 
-/-- The operation a row applies puts no reference into a binding. -/
-theorem in_place_unbound {made : Machine SourcePt} {s : StrandId} {g : Frame SourcePt} {callee : String}
+/-- The operation a row applies records only reads and consumptions. -/
+theorem in_place_takes {made : Machine SourcePt} {s : StrandId} {g : Frame SourcePt} {callee : String}
     {targs : List String} {done : Store} {own : List RowEvent} {result : Owned}
-    (row : CalledInPlace R src made s g callee targs done own result) : ∀ r ts b, RowEvent.refBind r ts b ∉ own := by
+    (row : CalledInPlace R src made s g callee targs done own result) : ∀ e ∈ own, e.Takes := by
   obtain ⟨strand, _, _, scope, fuel, x, _, _, _, _, _, ⟨dc, declared, stays, _, ck, kids, _⟩, _, walk⟩ := row
   obtain ⟨_, _, resolved⟩ := in_place_form declared stays
   obtain ⟨name, resolved⟩ := resolved ck kids
@@ -381,7 +381,13 @@ theorem in_place_unbound {made : Machine SourcePt} {s : StrandId} {g : Frame Sou
     (k := fun _ => (.finish (.call g.point [] [] g.point) : Row SourcePt)) fun _ => .finish _).records
     (ctl := .call g.point [] [] g.point) trivial (fun _ no => by cases no)
     ((walk (fun _ => .finish (.call g.point [] [] g.point)) []).trans ends)
-  exact fun r ts b mem => records _ mem
+  exact records
+
+/-- The operation a row applies puts no reference into a binding. -/
+theorem in_place_unbound {made : Machine SourcePt} {s : StrandId} {g : Frame SourcePt} {callee : String}
+    {targs : List String} {done : Store} {own : List RowEvent} {result : Owned}
+    (row : CalledInPlace R src made s g callee targs done own result) : ∀ r ts b, RowEvent.refBind r ts b ∉ own := by
+  exact fun r ts b mem => in_place_takes row _ mem
 
 /-- The records of the row that made a call, as the machine the caller goes on
 from has them. -/
@@ -483,7 +489,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
 /-- Each reference of the caller that is valid where the caller goes on was
 valid when the call's arguments were evaluated. -/
 theorem returning_validity (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ReturningValidity R src ms := by

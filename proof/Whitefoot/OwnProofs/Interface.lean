@@ -2527,7 +2527,8 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   concretize c.tc val entry act r = some outer ∧
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
   (∀ q ∈ x.places, q.root.isFrozen = false → outer.holds q = true) ∧
-  (∀ b ∈ x.base?, b.root.isFrozen = false → outer.base? = some b ∨ outer.holds b = true)
+  (∀ b ∈ x.base?, b.root.isFrozen = false →
+    (∃ z ∈ outer.base?, z.toPlace = b.toPlace ∧ z.keyed = b.keyed) ∨ outer.holds b = true)
 
 /-- The roots are states two bindings of the body's atomic statements open,
 declared with different types: an object keeps the type it was created with

@@ -8,8 +8,9 @@ import Whitefoot.SafetyProof.StatePath
 /-!
 # What an edge's writes and a change of store leave, checked at one valuation
 
-`supportB` checks `ActsSupport` of a list of acts in which at most one writes and
-every act before it leaves the arrival as it was. `othersB` checks that a store
+`supportB` checks `ActsSupport` of a list of acts whose first write comes after
+acts that leave the arrival as it was, and whose later writes are of the
+activation's own roots. `othersB` checks that a store
 the machine reads instead of the one the acts left has the same contents where
 the state reads it. Each check reads one valuation, which pins the values of the
 state, so each conclusion holds under every valuation the path admits.
@@ -65,7 +66,7 @@ theorem still_pinned [DecidableEq σ.Ty] (constants : ∀ x, σ.constant x = non
       constants laws wf' formed.2 quiet.2
       ⟨next.place, next.took, fun v h => next.every v (origin v h)⟩ rest tail ⟨w, hw⟩
 
-/-! ## The one act that writes -/
+/-! ## The first act that writes -/
 
 /-- The acts before the first that writes, that act, and the acts after it. -/
 def splitWrite : List (Act σ) → Option (List (Act σ) × Act σ × List (Act σ))
@@ -84,24 +85,22 @@ theorem splitWrite_none : ∀ {acts : List (Act σ)}, splitWrite acts = none →
       · exact Bool.eq_false_iff.2 no
       · exact splitWrite_none (Option.map_eq_none_iff.1 h) act mem
 
-theorem splitWrite_first : ∀ {acts pre post : List (Act σ)} {act : Act σ}, splitWrite acts = some (pre, act, post) →
+/-- An act that writes is the first that does, or comes after it. -/
+theorem splitWrite_at : ∀ {acts pre post : List (Act σ)} {act : Act σ}, splitWrite acts = some (pre, act, post) →
     ∀ {pre' post' : List (Act σ)} {act' : Act σ}, acts = pre' ++ act' :: post' → act'.writes = true →
-      post.all (fun x => !x.writes) = true → pre' = pre ∧ act' = act
-  | [], _, _, _, h, _, _, _, _, _, _ => by cases h
-  | x :: acts, pre, post, act, h, pre', post', act', eq, writes, rest => by
+      (pre' = pre ∧ act' = act) ∨ ∃ mid, pre' = pre ++ act :: mid ∧ post = mid ++ act' :: post'
+  | [], _, _, _, h, _, _, _, _, _ => by cases h
+  | x :: acts, pre, post, act, h, pre', post', act', eq, writes => by
     unfold splitWrite at h
     split at h
     · cases h
       cases pre' with
       | nil =>
         simp only [List.nil_append, List.cons.injEq] at eq
-        exact ⟨rfl, eq.1.symm⟩
+        exact .inl ⟨rfl, eq.1.symm⟩
       | cons z zs =>
         simp only [List.cons_append, List.cons.injEq] at eq
-        rw [eq.2] at rest
-        have none_ := List.all_eq_true.1 rest act' (List.mem_append_right _ List.mem_cons_self)
-        rw [writes] at none_
-        cases none_
+        exact .inr ⟨zs, by rw [eq.1]; rfl, eq.2⟩
     · rename_i no
       obtain ⟨⟨p, y, q⟩, found, made⟩ := Option.map_eq_some_iff.1 h
       cases made
@@ -112,8 +111,9 @@ theorem splitWrite_first : ∀ {acts pre post : List (Act σ)} {act : Act σ}, s
         exact absurd writes no
       | cons z zs =>
         simp only [List.cons_append, List.cons.injEq] at eq
-        obtain ⟨before, same⟩ := splitWrite_first found eq.2 writes rest
-        exact ⟨by rw [eq.1, before], same⟩
+        rcases splitWrite_at found eq.2 writes with ⟨before, same⟩ | ⟨mid, before, after⟩
+        · exact .inl ⟨by rw [eq.1, before], same⟩
+        · exact .inr ⟨mid, by rw [eq.1, before]; rfl, after⟩
 
 /-- The place a write through a reference is made at, which the reference's
 content gives whichever target it is read by. -/
@@ -210,6 +210,99 @@ theorem cutRowsB_sound {α : Type} {st : State σ} {a : ArrivalAt σ} {body : Bo
       exact .stop
     · exact .inl whole
 
+/-! ## The writes after the first -/
+
+/-- An act that gives no root a place. -/
+def unplaced (act : Act σ) : Bool := (FormsProof.placed act).isNone
+
+theorem still_unplaced {act : Act σ} (quiet : still act = true) : unplaced act = true := by
+  cases act with
+  | write | through | declare | atomic | leave => cases quiet
+  | _ => rfl
+
+/-- Acts that give no root a place leave the places and the entry store. -/
+theorem unplaced_kept [DecidableEq σ.Ty] (laws : StateLaws σ) :
+    ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {prior out : SValuation → Prop},
+      st.WellFormed = true → st.actsFormed acts = true → acts.all unplaced = true →
+      ActsTaken σ st acts a c prior out → (∃ w, out w) → c.entry = a.entry ∧ c.place = a.place
+  | [], _, _, _, _, _, _, _, _, taken, _ => by
+    cases taken
+    exact ⟨rfl, rfl⟩
+  | act :: acts, st, a, c, prior, out, wf, formed, plain, taken, ⟨w, hw⟩ => by
+    obtain ⟨here, rest⟩ := Bool.and_eq_true_iff.1 plain
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have wf' := (Identities.perform_ok laws wf formed.1).2
+    obtain ⟨m, mid, origin, tail⟩ := FormsProof.taken_cons taken
+    obtain ⟨u, from_, _⟩ := Identities.acts_keep laws tail wf' formed.2 w hw
+    obtain ⟨_, _, _, _, _, real, _⟩ := origin u from_
+    obtain ⟨entry, _, place⟩ := FormsProof.act_keeps real
+    obtain ⟨entry', place'⟩ := unplaced_kept laws wf' formed.2 rest tail ⟨w, hw⟩
+    have none_ := Option.isNone_iff_eq_none.1 here
+    exact ⟨entry'.trans entry, place'.trans (funext fun r => place r (by rw [none_]; exact fun e => by cases e))⟩
+
+/-- A write of a root of the activation's own. -/
+def ownWriteB (st : State σ) : Act σ → Bool
+  | .write root _ wk _ => decide (wk ≠ .effect) && (st.formal? root).isNone
+  | _ => false
+
+theorem ownWriteB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {act : Act σ}
+    (h : ownWriteB st act = true) : WritesFilled st v a act := by
+  cases act with
+  | write root path wk ver =>
+    obtain ⟨known, own⟩ := Bool.and_eq_true_iff.1 h
+    exact ⟨of_decide_eq_true known, Option.isNone_iff_eq_none.1 own⟩
+  | _ => cases h
+
+/-- Each of the acts that writes, writes a root of the activation's own, and no
+act before one gives a root a place. -/
+def laterB {α : Type} (a : ArrivalAt σ) (body : Body α) (id : ActId) : State σ → List (Act σ) → Bool
+  | _, [] => true
+  | st, x :: xs => (!x.writes || (ownWriteB st x && cutRowsB st a body id)) &&
+      ((xs.all (fun y => !y.writes) || unplaced x) && laterB a body id (st.perform x) xs)
+
+theorem unquiet {mid post : List (Act σ)} {act : Act σ} (writes : act.writes = true) :
+    (mid ++ act :: post).all (fun y => !y.writes) = false := by
+  refine Bool.eq_false_iff.2 fun all => ?_
+  have one := List.all_eq_true.1 all act (List.mem_append_right _ List.mem_cons_self)
+  rw [writes] at one
+  cases one
+
+theorem laterB_at {α : Type} {a : ArrivalAt σ} {body : Body α} {id : ActId} {act : Act σ} {post : List (Act σ)}
+    (writes : act.writes = true) : ∀ {mid : List (Act σ)} {st : State σ},
+      laterB a body id st (mid ++ act :: post) = true →
+        ownWriteB (st.applyAll mid) act = true ∧ cutRowsB (st.applyAll mid) a body id = true ∧
+          mid.all unplaced = true
+  | [], st, h => by
+    rw [List.nil_append, laterB] at h
+    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 h
+    rw [writes, Bool.not_true, Bool.false_or, Bool.and_eq_true] at one
+    exact ⟨one.1, one.2, rfl⟩
+  | x :: mid, st, h => by
+    rw [List.cons_append, laterB] at h
+    obtain ⟨_, h⟩ := Bool.and_eq_true_iff.1 h
+    obtain ⟨plain, rest⟩ := Bool.and_eq_true_iff.1 h
+    rw [unquiet writes, Bool.false_or] at plain
+    obtain ⟨own, rows, all⟩ := laterB_at (mid := mid) writes rest
+    exact ⟨own, rows, Bool.and_eq_true_iff.2 ⟨plain, all⟩⟩
+
+/-- What the rows select at an arrival with the same places and entry store. -/
+theorem cutRows_same {α : Type} {st : State σ} {a c : ArrivalAt σ} {saved : Store} {body : Body α} {id : ActId}
+    (rows : CutRows st a saved body id) (entry : c.entry = a.entry) (place : c.place = a.place) :
+    CutRows st c saved body id := by
+  have capture : ∀ d, c.capture d = a.capture d := fun d => by
+    unfold ArrivalAt.capture
+    rw [entry, place]
+  have inputs : ∀ d, c.inputs d = a.inputs d := fun d => by
+    unfold ArrivalAt.inputs
+    rw [entry, place]
+  constructor
+  · intro r d formal
+    rw [capture]
+    exact rows.entry r d formal
+  · intro r d ver ty h formal version type cap row mem plain
+    rw [entry, inputs]
+    exact rows.writes r d ver ty h formal version type ((capture d).symm.trans cap) row mem plain
+
 section Support
 variable [DecidableEq σ.Ty]
 
@@ -228,7 +321,8 @@ def supportB {α : Type} (history : HistoryOf σ) (later : SValuation) (body : B
   rowsSeparate a.entry body id &&
     match splitWrite acts with
     | none => true
-    | some (pre, act, post) => pre.all still && (post.all (fun x => !x.writes) &&
+    | some (pre, act, post) => pre.all still && ((post.all (fun x => !x.writes) ||
+          (unplaced act && laterB a body id ((st.applyAll pre).perform act) post)) &&
         (pinActs history later st pre a v).any fun x =>
           cutRowsB (st.applyAll pre) a body id && filledB (st.applyAll pre) x.2 a act)
 
@@ -251,15 +345,25 @@ theorem supportB_sound {α : Type} (constants : ∀ x, σ.constant x = none) (la
     rw [found] at h
     simp only [Bool.and_eq_true] at h
     obtain ⟨quiet, rest, h⟩ := h
-    obtain ⟨rfl, rfl⟩ := splitWrite_first found eq writes rest
-    obtain ⟨⟨m, e⟩, computed, ok⟩ := any_some h
-    obtain ⟨rows, filled⟩ := Bool.and_eq_true_iff.1 ok
     rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-    obtain ⟨rfl, pins⟩ := still_pinned constants laws wf formed.1 quiet pinned computed earlier ⟨x, given⟩
-    have wf' := FormsProof.acts_wellFormed laws wf formed.1
-    have here := coversUnder_same (evalAll_supply x (st.applyAll pre) batch fresh).symm rfl rfl cover
-    have alike := (Alike.supply x fresh).trans (pins.alike wf' given here)
-    exact ⟨cutRowsB_sound rows, filledB_sound filled alike.same⟩
+    rcases splitWrite_at found eq writes with ⟨rfl, rfl⟩ | ⟨mid, rfl, rfl⟩
+    · obtain ⟨⟨m, e⟩, computed, ok⟩ := any_some h
+      obtain ⟨rows, filled⟩ := Bool.and_eq_true_iff.1 ok
+      obtain ⟨rfl, pins⟩ := still_pinned constants laws wf formed.1 quiet pinned computed earlier ⟨x, given⟩
+      have wf' := FormsProof.acts_wellFormed laws wf formed.1
+      have here := coversUnder_same (evalAll_supply x (st.applyAll pre) batch fresh).symm rfl rfl cover
+      have alike := (Alike.supply x fresh).trans (pins.alike wf' given here)
+      exact ⟨cutRowsB_sound rows, filledB_sound filled alike.same⟩
+    · rw [unquiet writes, Bool.false_or, Bool.and_eq_true] at rest
+      obtain ⟨own, rows, all⟩ := laterB_at writes rest.2
+      have plain : (pre' ++ act' :: mid).all unplaced = true := by
+        rw [List.all_append, List.all_cons, rest.1, all, Bool.and_true, Bool.and_true]
+        exact List.all_eq_true.2 fun y mem => still_unplaced (List.all_eq_true.1 quiet y mem)
+      obtain ⟨entry, place⟩ := unplaced_kept laws wf formed.1 plain earlier ⟨x, given⟩
+      have same : st.applyAll (pre' ++ act' :: mid) = ((st.applyAll pre').perform act').applyAll mid := by
+        simp only [State.applyAll, List.foldl_append, List.foldl_cons]
+      rw [same]
+      exact ⟨cutRows_same (cutRowsB_sound rows) entry place, ownWriteB_sound own⟩
 
 theorem support_rows {α : Type} {history : HistoryOf σ} {later : SValuation} {body : Body α} {id : ActId} {st : State σ}
     {acts : List (Act σ)} {a : ArrivalAt σ} {v : SValuation} (h : supportB history later body id st acts a v = true) :
@@ -268,16 +372,18 @@ theorem support_rows {α : Type} {history : HistoryOf σ} {later : SValuation} {
 
 end Support
 
-/-- Acts of which none writes need the separation alone. -/
-theorem quiet_support {α : Type} {body : Body α} {id : ActId} {st : State σ} {acts : List (Act σ)} {a : ArrivalAt σ}
-    {prior : SValuation → Prop} (separate : Separate st a) (apart : rowsSeparate a.entry body id = true)
-    (quiet : (splitWrite acts).isNone = true) : ActsSupport body.row id st acts a prior := by
+/-- Acts that write roots of the activation's own alone need no valuation. -/
+theorem later_support [DecidableEq σ.Ty] {α : Type} (laws : StateLaws σ) {body : Body α} {id : ActId} {st : State σ}
+    {acts : List (Act σ)} {a : ArrivalAt σ} {prior : SValuation → Prop} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (separate : Separate st a) (apart : rowsSeparate a.entry body id = true)
+    (ok : laterB a body id st acts = true) : ActsSupport body.row id st acts a prior := by
   refine ⟨separate, α, body, a.entry, rfl, rowsSeparate_sound apart, ?_⟩
-  intro pre act post eq writes
-  have no := splitWrite_none (Option.isNone_iff_eq_none.1 quiet) act
-    (eq ▸ List.mem_append_right _ List.mem_cons_self)
-  rw [writes] at no
-  cases no
+  intro pre act post eq writes c d inputs earlier x batch given _ _ _ _ _ _
+  rw [eq] at ok
+  rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨own, rows, all⟩ := laterB_at writes ok
+  obtain ⟨entry, place⟩ := unplaced_kept laws wf formed.1 all earlier ⟨x, given⟩
+  exact ⟨cutRows_same (cutRowsB_sound rows) entry place, ownWriteB_sound own⟩
 
 /-! ## Another store at the same point -/
 
@@ -303,7 +409,8 @@ theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRul
     (path : StatePath c derive row id (fun _ => False) inside p a prior) (state : stateAt c derive p = some st)
     (pinned : Pinned st a prior v) (separate : Separate st a) (entry : b.entry = a.entry) (place : b.place = a.place)
     (took : b.took = a.took) (h : othersB st v a b = true) :
-    StatePath c derive row id (fun _ => False) inside p b prior ∧ Pinned st b prior v ∧ Separate st b := by
+    StatePath c derive row id (fun _ => False) inside p b prior ∧ Pinned st b prior v ∧ Separate st b ∧
+      ∀ s, stateAt c derive p = some s → ∀ u, prior u → CoversUnder σ s a u → Untouched σ s u a b := by
   obtain ⟨params, kept⟩ := Bool.and_eq_true_iff.1 h
   have wf := rules.wellFormed p st state
   have same : Untouched σ st v a b := ⟨kept, fun x _ _ known => by
@@ -311,10 +418,12 @@ theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRul
     cases known⟩
   have every : ∀ u, prior u → CoversUnder σ st a u → Untouched σ st u a b := fun u given cover =>
     (pinned.alike wf given cover).untouched same
-  refine ⟨.others inside p a b prior path entry place took fun s at_ u given cover => ?_, ⟨?_, ?_, ?_⟩,
-    separate.along (DescribeProof.RootsMade.RootsFrom.refl st) place⟩
-  · obtain rfl := Option.some.inj (state.symm.trans at_)
+  have away : ∀ s, stateAt c derive p = some s → ∀ u, prior u → CoversUnder σ s a u → Untouched σ s u a b := by
+    intro s at_ u given cover
+    obtain rfl := Option.some.inj (state.symm.trans at_)
     exact every u given cover
+  refine ⟨.others inside p a b prior path entry place took away, ⟨?_, ?_, ?_⟩,
+    separate.along (DescribeProof.RootsMade.RootsFrom.refl st) place, away⟩
   · exact pinned.place.trans place.symm
   · exact pinned.took.trans took.symm
   · intro u given cover

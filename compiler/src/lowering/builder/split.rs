@@ -703,6 +703,25 @@ pub(in crate::lowering) fn entered_map_decline_detail() -> String {
     "declined: an iteration selects entries to write in a map the others use".to_owned()
 }
 
+/// What the ledger says of a loop not split because an iteration loads early
+/// what another may replace, as `why` says.
+pub(in crate::lowering) fn early_load_decline_detail(why: &str) -> String {
+    format!("declined: {why} in another iteration")
+}
+
+/// What the ledger says of a loop not split because a loop around it is, and
+/// its own split would first read what another iteration of that loop may
+/// write, as `why` says.
+pub(in crate::lowering) fn early_read_decline_detail(why: &str) -> String {
+    format!("declined: {why} in another iteration of a loop split around it")
+}
+
+/// What the ledger says of a split loop one of whose calls enters the
+/// sequential clone of its callee, as `why` says.
+pub(in crate::lowering) fn sequential_call_detail(why: &str) -> String {
+    format!("a call in it runs in order: {why} in another iteration")
+}
+
 /// What the ledger says of a reduction not split because its accumulator is
 /// kept in a slot of the frame.
 pub(in crate::lowering) fn accumulator_decline_detail() -> String {
@@ -1003,6 +1022,7 @@ mod tests {
             values: types.clone(),
             counted_ranges: Vec::new(),
             overlaps: Vec::new(),
+            sequential_calls: Vec::new(),
             synthesis: Some(IrSynthesis::Chunk),
             waits: false,
             blocks: vec![

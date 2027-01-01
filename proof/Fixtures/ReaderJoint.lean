@@ -23,7 +23,7 @@ theorem projections (B : ReaderCalls w src start received)
       (B.parts track env more).outgoing u ys →
       stepAt (R.started src start received) env u source = some v → NoneTaken v →
       CaptureEdge (w.realized src env start received) u source v)
-    (covered : StepStaysCovered) (arrival : ArrivalRules B permits env track)
+    (arrival : ArrivalRules B permits env track)
     (reads : OperandReads w src env start received)
     (outgoing : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
       Past (B.parts track env more) (R.started src start received) env m →
@@ -48,7 +48,7 @@ theorem projections (B : ReaderCalls w src start received)
   letI := R.bodyTypes src
   have none_ := Realized.noneTaken_of_launchesNone never path.reaches
   have localSteps := B.steps track (more := more) h never ranges unread frames sites inputs rules carries
-    covered arrival reads outgoing
+    arrival reads outgoing
   have atCall := ReaderCalls.calls localSteps rules h.sound path none_
   have atEnd := ReaderCalls.endpoint localSteps rules h.sound
     ((reaches_started (c := R.started src start received)).mp path.reaches) none_

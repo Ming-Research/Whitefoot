@@ -85,7 +85,8 @@ theorem first_run (run : RunTo c env ms p) {j : Nat} (lt : j + 1 < p) {s : Stran
         · exact (gone h (below h hh) rfl).elim
       | called g pt new dests none_ is =>
         obtain ⟨entry, args, dests', resume, rfl⟩ := is
-        obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf begins.step look owes mode ran.frames ran.row
+        obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOfPlain begins.step look owes mode ran.frames
+          ran.row rfl
         have strands := Strands.call_strands control
         rw [ReplaySteps.rowMachine_strands] at strands
         have here : y ∈ m₂.strands := by
@@ -347,14 +348,15 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans ran.frames)
       exact ⟨rfl, run, _, _, ran.row⟩
     cases why with
-    | row ran here =>
+    | row ran stamped =>
+      obtain ⟨physical, here, rfl⟩ := Option.map_eq_some_iff.mp stamped
       obtain ⟨rfl, _⟩ := rowOf ran
       obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
       obtain ⟨now, hnow⟩ := prefix_store (point := fr.point) ran.row less
       have hnow : rowStoreBefore c (ms t) y fr n = some now := hnow
-      have reaches := R.rows t tp s₁ y fr fn i f b _ _ _ n a now run at_ ran.row here hnow
+      have reaches := R.rows t tp s₁ y fr fn i f b _ _ _ n physical now run at_ ran.row here hnow
         (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1 function
-      by_cases touched : Touched ms t t n a.place
+      by_cases touched : Touched ms t t n physical.place
       · obtain ⟨t', n', s', x', a', since, pre, made', writes, cov⟩ := touched
         have same : t' = t := by
           unfold Precedes at pre
@@ -376,7 +378,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
       | returned q mem vs ret adm =>
         cases ret
         exact .inl ⟨⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩,
-          t, s₁, y, fr, _, _, _, run, rfl, mine, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩
+          .returned run mine ran.row (.inr ⟨rfl, since⟩)⟩
       | discarded vs ret => exact (passed.not_own rfl .self).elim
       | created kind walk v dest next is =>
         subst is

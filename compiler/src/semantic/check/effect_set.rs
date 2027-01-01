@@ -503,10 +503,7 @@ impl EffectGraph {
     /// Different paths of one access may lie under different entries, so the
     /// exhibited side is judged against all entries at once.
     pub(super) fn matches(&self, declared: &EffectRow, exhibited: &EffectSet) -> bool {
-        self.all_covered(
-            &exhibited.reads,
-            declared.reads.iter().chain(&declared.writes),
-        ) && self.all_covered(&exhibited.writes, declared.writes.iter())
+        self.covers_exhibited(declared, exhibited)
             && declared.reads.iter().all(|entry| {
                 self.exhibits(entry, &exhibited.reads) || self.exhibits(entry, &exhibited.writes)
             })
@@ -514,6 +511,14 @@ impl EffectGraph {
                 .writes
                 .iter()
                 .all(|entry| self.exhibits(entry, &exhibited.writes))
+    }
+
+    /// Whether the row states all the accesses exhibited so far [EFF-2].
+    pub(super) fn covers_exhibited(&self, declared: &EffectRow, exhibited: &EffectSet) -> bool {
+        self.all_covered(
+            &exhibited.reads,
+            declared.reads.iter().chain(&declared.writes),
+        ) && self.all_covered(&exhibited.writes, declared.writes.iter())
     }
 
     fn all_covered<'e>(

@@ -16,13 +16,13 @@ variable {T K : Type} {m : Machine SourcePt} {f : Frame SourcePt}
 
 def image (f : Frame SourcePt) : Sel → Sel
   | .one p => .one (p.renamed (rename f))
-  | .elems b es => .elems ⟨b.toPlace.renamed (rename f), b.keyed⟩ (es.map (Place.renamed (rename f)))
+  | .elems b es => .elems ⟨b.toPlace.renamed (rename f), b.start⟩ (es.map (Place.renamed (rename f)))
 
 private theorem reach (f : Frame SourcePt) (x : Sel) :
     (image f x).reach = x.reach.map (Place.renamed (rename f)) := by
   cases x with
   | one => rfl
-  | elems b es => cases h : b.keyed <;> simp [image, Sel.reach, h] <;> rfl
+  | elems b es => cases h : b.start <;> simp [image, Sel.reach, RunBase.keyed, h] <;> rfl
 
 private theorem cover (f : Frame SourcePt) (a b : Place) :
     (a.renamed (rename f)).covers (b.renamed (rename f)) = a.covers b := by

@@ -29,11 +29,33 @@ Summary: A loop reference can descend through frozen handles. The owner
 chose to include each value such a handle names in the cover so a cursor can
 walk a frozen list or tree without copying handles or using recursion.
 The reference keeps the readonly restrictions it crossed.
+## 2026-12-31 Select nested ranges and compare borrowed offsets at calls
+
+Rules: changed OP-4, EFF-5
+
+Summary: The owner chose option 1 of direct-reslice in #2114: a range step may directly select from the run a preceding range step selected, with each step checked against its own base length under REF-4. Segment and all formations keep their existing rules. The owner chose option 2 of field-move-argument-overlap in #2114: offset and endpoint reads from either kind of argument participate in the same cross-argument comparison, and a field move still consumes the whole owner under WIN-3.
+## 2026-12-31 Preserve reads beside a write through an unknown path
+
+Rules: changed STATE-3, STATE-5
+
+Summary: STATE-3 now interprets an unknown tail of a changed place as any path to its retained referent type. Previously only STATE-5 specified this at a loop header. STATE-5 now inherits the comparison from STATE-3. The owner chose one interpretation inside and outside loops in #2445 so that writing through a saved run preserves an unrelated field and the enclosing variant. A location the write can reach still takes the write into account. OWN-7 is unchanged.
+
+## 2026-12-31 Count the accesses of nested accumulation joins
+
+Rules: changed WAIT-2, PAR-1
+
+Summary: WAIT-2 limits operation joins on array elements to contributing
+copies and their destinations. PAR-1 includes the join in the enclosing
+member under the conditions of those writes. The owner chose this boundary
+so a conditional update permits independent outer iterations without a
+join touching another iteration's element.
+
 ## 2026-12-31 Atomic guards call only functions that declare `repeatable`
 
 Rules: added REP-1; changed GRAM-2, FN-1, FN-4, FN-5, SHARE-2, SHARE-3, TYPE-12, PRE-1, PRE-2
 
 Summary: A function may declare `repeatable` after its effect row, where `waits` stands: for the same arguments and the same state of what it reads, a call gives the same results and writes. REP-1 checks the body: it calls only repeatable functions, writes no whole entry of a keyed collection, runs no release that does work and moves nothing out of a box, so it takes no input of the execution, calls no host function, touches no one-word cell and makes or releases no storage of the heap, no object and no handle. FN-1 makes the word part of the boundary, and FN-4 asks a repeatable actual of a repeatable formal. SHARE-2 admits in a guard only calls whose boundary is repeatable, in place of its two conditions on the types a call reaches, so TYPE-12 and PRE-2 lose the column Changes by itself. SHARE-3 cites the new premise. PRE-1 declares the functions repeatable that move values within existing storage or read a map's count or a set's key; PRE-2 gives `instant_reached` and `nanoseconds_from` bodies and declares them repeatable. Newly refused: a guard calling a function without the word, among them one that scans a map, asks a host address or allocates. Newly admitted: a guard whose repeatable helper reaches a type that holds a clock or a decision cell without reading it. The owner chose this in #2403 because a map scan could change a guard's answer with no write to wake it, which a list of types could not see, and because an allocation, though it changes no answer, shows in the heap in use, so other contexts could observe how often a guard is evaluated.
+
 ## 2026-12-29 Protect settling states through every atomic binding
 
 Rules: changed SHARE-2, OWN-1, PRE-2

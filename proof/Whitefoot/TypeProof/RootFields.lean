@@ -36,7 +36,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 theorem expand_error {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {e : Option Modules.Rejection}
     (item : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.error e)) :
     (expandArgs sc pt s [w]).1 = none := by
-  simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, item]
+  simp only [expandArgs, expandArgsAt_eq, List.mapM_cons, List.mapM_nil, item]
   all_goals rfl
 
 theorem expand_fails {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {e : Option Modules.Rejection}
@@ -55,10 +55,10 @@ theorem type_item {k : Nat} {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
   | cons tok rest =>
     cases tok <;> try contradiction
     case prim kw =>
-      simp [expandItemAt]
+      simp [expandItemAt, expandItemWith]
       all_goals rfl
     case name q n =>
-      simp [expandItemAt, head q n rest rfl]
+      simp [expandItemAt, expandItemWith, head q n rest rfl]
       all_goals rfl
 
 theorem expanded_ok {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ex : List XArg}
@@ -508,14 +508,14 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     cases tok <;> try contradiction
     case prim kw =>
       refine ⟨rfl, ?_⟩
-      simp [expandItemAt, read]
+      simp [expandItemAt, expandItemWith, read]
       all_goals rfl
     case name q k =>
       obtain ⟨found, args, get, _⟩ := elabTy_name read
       cases found with
       | «local» l =>
         refine ⟨by simp [referentItems, get], ?_⟩
-        simp [expandItemAt, noGroup q l get, read]
+        simp [expandItemAt, expandItemWith, noGroup q l get, read]
         all_goals rfl
       | target dst cls =>
         refine ⟨?_, ?_⟩
@@ -525,7 +525,7 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           cases eq
           obtain ⟨u, eq⟩ := elab_paged_run get read
           exact (value _ _ eq).elim
-        · simp [expandItemAt, ordinary_target get, read]
+        · simp [expandItemAt, expandItemWith, ordinary_target get, read]
           all_goals rfl
 
 /-- Each written field's expansion holds an argument whose type is the

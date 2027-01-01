@@ -228,7 +228,8 @@ theorem frameAgrees_push {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valu
         refine Creation.valid_push hb hr.1.2 ev ?_ ?_ (Creation.completes_none fun o kind => by simp [he] at kind)
         · simp [Creation.last_push, he]
         · intro v hv'
-          have hinv' : invEvOf (fun _ => none) ev = some (InvEv.scopeEnd ends) := by
+          have hinv' : ∀ b, invEvOf (fun _ => none) ev b = some (InvEv.scopeEnd ends) := by
+            intro b
             simp [invEvOf, he]
           rw [hinv'] at hv'
           obtain rfl := Option.some.inj hv'

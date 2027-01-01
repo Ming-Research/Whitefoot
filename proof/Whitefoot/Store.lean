@@ -323,16 +323,27 @@ whether that step selected entries of a map by their keys. Such entries lie in
 no run of storage: a range step selects none of them, and the map keeps their
 number (`Layout.lengths`). -/
 structure RunBase extends Place where
-  keyed : Bool
+  /-- Absolute lower endpoint, absent for a selection by keys. -/
+  start : Option Nat
   deriving DecidableEq, Repr
+
+def RunBase.keyed (b : RunBase) : Bool := b.start.isNone
+
+/-- A re-slice retains its position even if it captures no slots. -/
+def RunBase.advance (b : RunBase) (lo : Nat) : RunBase :=
+  { b with start := b.start.map (· + lo) }
+
+@[simp] theorem RunBase.advance_keyed (b : RunBase) (lo : Nat) :
+    (b.advance lo).keyed = b.keyed := by
+  simp [advance, keyed]
 
 instance : Coe RunBase Place := ⟨RunBase.toPlace⟩
 
 /-- The base of a run of consecutive elements. -/
-def Place.run (p : Place) : RunBase := ⟨p, false⟩
+def Place.run (p : Place) : RunBase := ⟨p, some 0⟩
 
 /-- The base of entries selected by their keys. -/
-def Place.keyedBase (p : Place) : RunBase := ⟨p, true⟩
+def Place.keyedBase (p : Place) : RunBase := ⟨p, none⟩
 
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
@@ -412,6 +423,9 @@ structure Access where
   place : Place
   claim : Bool := false
   updateTarget : Bool := false
+  /-- On a window slot consumption, only these waiting holders defer
+  the loss of the exact slot until their own call returns. -/
+  deferred : List Root := []
   deriving DecidableEq, Repr
 
 namespace Access

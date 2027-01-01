@@ -76,9 +76,10 @@ theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (s
   cases x with
   | one q => exact (place q (enc.1 q List.mem_cons_self nf)).1
   | elems b es =>
-    rcases enc.2 b rfl nf with low | ⟨es', eq⟩
+    rcases enc.2 b rfl nf with low | ⟨_, es', eq, hp, _⟩
     · exact (place b low).1
     · cases eq
+      simp only [Sel.storage, ← hp]
       exact h.2
 
 theorem Inside.begins {x x' : Sel} {w : Place} (h : Inside x' w) (pre : x.IsPrefix x') : Inside x w :=
@@ -110,7 +111,7 @@ theorem inside_steps {a : StepR T} {ts : List (StepR T)} {w : Place} {x : Sel} (
   · cases x with
     | one q => exact up q (enc.1 q List.mem_cons_self nf)
     | elems b es =>
-      rcases enc.2 b rfl nf with low | ⟨es', eq⟩
+      rcases enc.2 b rfl nf with low | ⟨_, es', eq, _, _⟩
       · exact up b low
       · cases eq
 

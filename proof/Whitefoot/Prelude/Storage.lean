@@ -99,54 +99,94 @@ def constructionResult (tc : TypeCells Ty) (name : String) (ts : List Ty) (cs : 
   | .finish (.ret [x]) => some x
   | _ => none
 
-/-- All operands are fetched before either window of a two-window
-operation is written. Keep the window places in operand order. -/
-def operands : List Held → (List Owned → List (Place × Owned) → Row P) → Row P
-  | [], k => k [] []
-  | .owned v :: xs, k => operands xs fun vs ws => k (v :: vs) ws
-  | .ref p _ :: xs, k => .read p fun h =>
-    match h with
-    | .owned v => operands xs fun vs ws => k (v :: vs) ((p, v) :: ws)
-    | _ => .outside "expected a window content"
-  | .range .. :: _, _ => .outside "a range is not a window"
+/-- The entry descriptor remains available after the row starts moving
+values. No subsequent slot computation observes a partly emptied window. -/
+structure WindowAt where
+  base : Place
+  len : Nat
+  cap : Nat
+  head : Nat
 
-/-- A placement, insertion, or the receiving side of a transfer keeps
-existing element references. Write just its affected slots and length.
-Replacing the aggregate would end all those references under REF-2. -/
-def extendWindow (q : Place) (before after : Owned) (index : Option Nat)
-    (next : Row P) : Row P :=
-  match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
-      natAt? after [Layout.cap] with
-  | some old, some len, some head, some cap =>
-    let start := index.getD old
-    let done := Row.write (q.below [Layout.len]) (.owned (u64V len)) next
-    (List.range (len - start)).foldr (fun i rest =>
-      let path := Layout.slotPath ((head + start + i) % (max cap 1))
-      match after.at? path with
-      | some v => .write (q.below path) (.owned v) rest
-      | none => .outside "unfilled destination slot") done
-  | _, _, _, _ => .outside "missing window descriptor"
+def WindowAt.slot (w : WindowAt) (i : Nat) : Place :=
+  w.base.below (Layout.slotPath ((w.head + i) % max w.cap 1))
 
-/-- The source of a split keeps its element references below the split: take
-out just the slots that leave it, then write its length. -/
-def shortenWindow (q : Place) (before after : Owned) (next : Row P) : Row P :=
-  match natAt? before [Layout.len], natAt? after [Layout.len], natAt? after [Layout.head],
-      natAt? after [Layout.cap] with
-  | some old, some len, some head, some cap =>
-    (List.range (old - len)).foldr (fun i rest =>
-      .consume (q.below (Layout.slotPath ((head + len + i) % (max cap 1)))) fun _ => rest)
-      (Row.write (q.below [Layout.len]) (.owned (u64V len)) next)
-  | _, _, _, _ => .outside "missing window descriptor"
+def WindowAt.resize (w : WindowAt) (n : Nat) : Place × Owned :=
+  (w.base.below [Layout.len], u64V n)
 
-def writeWindows (op : WinOp) (index : Option Nat) : Nat → List (Place × Owned) →
-    List Owned → Row P → Row P
-  | _, [], [], next => next
-  | i, (q, old) :: qs, v :: vs, next =>
-    let rest := writeWindows op index (i + 1) qs vs next
-    if op.endsRefs i || op == .grow || op == .growPaged then .write q (.owned v) rest
-    else if op == .splitOff && i == 0 then shortenWindow q old v rest
-    else extendWindow q old v index rest
-  | _, _, _, _ => .outside "window result count"
+def WindowAt.put (w : WindowAt) (i : Nat) (xs : List Owned) : List (Place × Owned) :=
+  xs.zipIdx.map fun (v, j) => (w.slot (i + j), v)
+
+/-- Read the words used to select the physical slots of partial rows.
+Front operations and growth instead read their declared whole operand. -/
+def descriptorPlaces (op : WinOp) (args : List Held) : List Place :=
+  match op with
+  | .placeFront | .takeFront | .grow | .growPaged | .freeEmpty => []
+  | _ => args.flatMap fun
+    | .ref p _ => [Layout.len, Layout.cap, Layout.head].map fun i => p.below [i]
+    | _ => []
+
+def windowAt (q : Place) (n c h : Nat) : Option WindowAt := do
+  guard (n ≤ c && (h == 0 || h < c))
+  return ⟨q, n, c, h⟩
+
+/-- Slots leaving the filled part are consumed. Slots being overwritten
+are read before the first replacement, so that a shift keeps their old
+contents available without ending references to surviving slots. -/
+structure WindowEdit where
+  inputs : List (Place × Bool)
+  finish : List Owned → Option (List (Place × Owned) × Owned)
+
+def WindowAt.suffix (w : WindowAt) (k keep : Nat) : List (Place × Bool) :=
+  (List.range (w.len - k)).map fun i => (w.slot (k + i), decide (keep ≤ k + i))
+
+def insertSlots (w : WindowAt) (k : Nat) (v : Owned) : Option WindowEdit := do
+  guard (k ≤ w.len && w.len < w.cap)
+  return ⟨w.suffix k w.len, fun xs =>
+    some (w.put k (v :: xs) ++ [w.resize (w.len + 1)], .unit)⟩
+
+def removeSlot (w : WindowAt) (k : Nat) : Option WindowEdit := do
+  guard (k < w.len)
+  return ⟨w.suffix k (w.len - 1), fun
+    | x :: xs => some (w.put k xs ++ [w.resize (w.len - 1)], x)
+    | [] => none⟩
+
+/-- Both transfers first take the old suffix in logical order, then
+install it at the destination and publish both new lengths [OP-10]. -/
+def transferSuffix (src dst : WindowAt) (k : Nat) : Option WindowEdit := do
+  guard (k ≤ src.len && src.len - k ≤ dst.cap - dst.len)
+  return ⟨src.suffix k k, fun xs =>
+    some (dst.put dst.len xs ++ [src.resize k, dst.resize (dst.len + xs.length)], .unit)⟩
+
+def windowEdit (row : WindowRow) (tys : List Ty) (args : List Held) (words : List Nat) :
+    Option WindowEdit := do
+  match row.op, args, words with
+  | .placeBack, [.ref p _, .owned v], [n,c,h] => insertSlots (← windowAt p n c h) n v
+  | .insertAt, [.ref p _, .owned i, .owned v], [n,c,h] => insertSlots (← windowAt p n c h) (← u64Of? i) v
+  | .takeBack, [.ref p _], [n,c,h] => removeSlot (← windowAt p n c h) (n - 1)
+  | .removeAt, [.ref p _, .owned i], [n,c,h] => removeSlot (← windowAt p n c h) (← u64Of? i)
+  | .clear, [.ref p _], [n,c,h] =>
+    let w ← windowAt p n c h
+    return ⟨w.suffix 0 0, fun _ => some ([w.resize 0], .unit)⟩
+  | .append, [.ref d _, .ref s _], [n,c,h,m,b,g] =>
+    transferSuffix (← windowAt s m b g) (← windowAt d n c h) 0
+  | .splitOff, [.ref s _, .owned i, .ref d _], [m,b,g,n,c,h] =>
+    transferSuffix (← windowAt s m b g) (← windowAt d n c h) (← u64Of? i)
+  | .placeFront, .ref p _ :: rest, [] | .takeFront, .ref p _ :: rest, []
+  | .grow, .ref p _ :: rest, [] | .growPaged, .ref p _ :: rest, [] =>
+    let vs ← rest.mapM fun | .owned v => some v | _ => none
+    return ⟨[(p, false)], fun xs => do
+      let out ← row.eval Layouts.machine tys (xs ++ vs)
+      let [v] := out.windows | none
+      return ([(p, v)], out.result)⟩
+  | _, _, _ => none
+
+def fetchSlots : List (Place × Bool) → (List Owned → Row P) → Row P
+  | [], k => k []
+  | (q, take) :: qs, k =>
+    let go := fun h => match h with
+      | Held.owned v => fetchSlots qs fun vs => k (v :: vs)
+      | _ => Row.outside "expected an owned window operand"
+    if take then .consume q go else .read q go
 
 def clearedOwners (vs : List Owned) : List (String × Owned) :=
   vs.zipIdx.map fun (v, i) => (s!"%cleared{i}", v)
@@ -159,24 +199,26 @@ def clearExit (a : ActId) (walk : Owned → List ObjId) (vs : List Owned) (next 
   let ctl := Control.scopeExit (work.map (·.1)) (work.map fun x => (Place.binding a x.1, walk)) next
   work.foldr (fun x rest => Row.write (Place.binding a x.1) (.owned x.2) rest) (.finish ctl)
 
-/-- The suffix executed after all operands have been read and the
-operation has produced a result. -/
-def windowEdits (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
-    (vs : List Owned) (ws : List (Place × Owned)) (out : WinResult) (next : P) : Row P :=
+/-- The suffix executed after the slots have been read: the writes of the
+edit in order, then the operation's exit. `vs` are the values of the slots. -/
+def windowWrites (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
+    (vs : List Owned) (writes : List (Place × Owned)) (result : Owned) (next : P) : Row P :=
   let last := if row.op == .clear then
       match tys.head?.bind winElem with
-      | some elem => clearExit a (releaseWalk tc elem) out.released next
+      | some elem => clearExit a (releaseWalk tc elem) (vs.filter Owned.releaseWork) next
       | none => .outside "missing window element type"
-    else Row.finish (.ret [out.result])
-  let index := if row.op == .insertAt then vs[1]?.bind u64Of? else none
-  writeWindows row.op index 0 ws out.windows last
+    else Row.finish (.ret [result])
+  writes.foldr (fun (q, v) rest => Row.write q (.owned v) rest) last
 
 def window (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId)
     (args : List Held) (next : P) : Row P :=
-  operands args fun vs ws =>
-    match row.eval Layouts.machine tys vs with
+  lengths (descriptorPlaces row.op args) fun words =>
+    match windowEdit row tys args words with
     | none => .outside "window operation outside its domain"
-    | some out => windowEdits tc row tys a vs ws out next
+    | some edit => fetchSlots edit.inputs fun vs =>
+      match edit.finish vs with
+      | none => .outside "window operation outside its domain"
+      | some (writes, result) => windowWrites tc row tys a vs writes result next
 
 /-- Check emptiness before consuming the owning binding `x`. The release
 of an empty boxed window includes the box itself. -/

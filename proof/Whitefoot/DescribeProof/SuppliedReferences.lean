@@ -48,7 +48,9 @@ theorem preserves_of_apart {Z : Root → Prop} {e : Event} (h : EvApart Z e) {r 
     exact ⟨fun same => h.2.2.1 rs kind x hx (by rw [same]; exact own),
       fun q hq same => h.2.2.1 rs kind x hx (by rw [← same]; exact all q hq)⟩
   · intro o kind q hq same
-    exact h.2.2.2 o kind (by rw [← same]; exact all q hq)
+    exact h.2.2.2.1 o kind (by rw [← same]; exact all q hq)
+  · intro w kind
+    exact Bool.eq_false_iff.mpr fun hit => h.2.2.2.2 w kind r (List.contains_iff_mem.mp hit) own
   · intro a kind ne
     refine ⟨fun q hq => Bool.eq_false_iff.2 fun over => h.2.1 a kind ne ?_,
       fun q hq => Bool.eq_false_iff.2 fun over => h.2.1 a kind ne ?_⟩

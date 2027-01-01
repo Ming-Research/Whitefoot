@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.ReleaseOwners
 public import Whitefoot.OwnProofs.ReturnWrites
 public import Whitefoot.OwnProofs.RowAgrees
 public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -717,6 +718,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
           unfold rowStep at step
           rw [reach_] at step
           simp only [frames, ran] at step
+          replace step := reach.plain running frames step
           exact control_excluded
             ⟨reach, run, StrandJoins.reached_joins starts reach, found, open_, headers, readOnly, received, graph,
               copies⟩

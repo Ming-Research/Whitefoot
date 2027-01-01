@@ -2853,7 +2853,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
        | some b =>
          concretizesB tc val st act l b ||
            (match concretize tc val st act a with
-            | some (.elems b' _) => b' == b
+            | some (.elems b' _) => b'.toPlace == b.toPlace && b'.keyed == b.keyed
             | _ => false)
        | none => true)
 
@@ -5968,13 +5968,15 @@ def PassedFacts {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (tc
 
 /-- The rows a machine's running frames run realize the program. A running
 frame is at a node, or it is a member at its end, which returns with nothing to
-do. -/
+do. None runs a supplied window operation (`appliesNoWindow`): those points are
+at no node, so a run the relation speaks of holds no window record. What a
+caller's references keep across such an operation is owed apart (#2379). -/
 def RowsRealize {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (f : Frame P) (rest : List (Frame P)),
     RunningFrame c env m s st f → st.frames = f :: rest →
-    PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧
+    (PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) ∧ appliesNoWindow c f rest = true) ∧
     ((∃ fn j, nodeOf f.point = some (fn, j) ∧
       frameRealizes tc (val m f) prog nodeOf pr fn j m.store (rowStoreBefore c m st f) f rest
         (m.counts f.origin).started (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧

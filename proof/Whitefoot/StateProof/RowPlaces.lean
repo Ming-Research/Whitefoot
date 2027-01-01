@@ -370,7 +370,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     subst none_
     obtain ⟨⟨n, d, c⟩, hd, cut⟩ := Option.bind_eq_some_iff.1 (selects_range stands)
     have cut : (if !tc.segmented b && decide (n ≤ c) then
-        some (Sel.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n))))
+        some (Sel.elems (p.run.advance (val l)) (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n))))
         else none) = some X := cut
     split at cut <;> cases cut
     obtain ⟨j, hj, rfl⟩ := slot_of hm
@@ -401,7 +401,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨⟨_, shaped⟩, y', hy, next⟩ := selects_step stands (fun _ _ _ eq => by cases eq)
     have shaped' : ((Sel.one p).lenShaped tc st b && decide (0 < tc.pageSize b)) = true := shaped
     obtain ⟨n, d, c, hd⟩ := shaped_words (Bool.and_eq_true_iff.1 shaped').1
-    have sel : selStep tc val st (.one p) (.page b s) = some (.elems p.run (slotPlaces (tc.subscript b) p d c
+    have sel : selStep tc val st (.one p) (.page b s) = some (.elems (p.run.advance (val s * tc.pageSize b)) (slotPlaces (tc.subscript b) p d c
         (offsets (val s * tc.pageSize b) (min ((val s + 1) * tc.pageSize b) n)))) := by
       simp only [selStep, hd, Option.map_some]
     rw [sel] at hy
@@ -453,7 +453,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
           cases hy
         | some w =>
           have sel : selStep tc val st (.one p) (.segment b s) =
-              some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets w.1 w.2))) := by
+              some (.elems (p.run.advance w.1) (slotPlaces (tc.subscript b) p d c (offsets w.1 w.2))) := by
             simp only [selStep, got, hd, extent, Option.map_some]
           rw [sel] at hy
           cases hy
@@ -577,7 +577,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
   | @interval u lo hi c l h o hu hl hh =>
     have none_ := whole_one whole
     subst none_
-    have hy : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) =
+    have hy : (if b.keyed then none else some (Sel.elems (b.advance (val l)) ((es.drop (val l)).take (val h - val l)))) =
         some X := selects_range stands
     cases keyed : b.keyed with
     | true =>

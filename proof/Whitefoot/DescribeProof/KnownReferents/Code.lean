@@ -159,13 +159,14 @@ theorem headerOf_avoids (W : FnWalks F prm sp src f) {q : SPos} {head : SourcePt
     have off := (List.mem_filter.1 hr).2
     rw [W.known r whole] at off
     cases off
-  have scope : ∀ r ∈ (((scopeAt f q).map (·.2)).filter fun r => !knownReference f r) ++ (staticRefs f q).map (·.2),
-      ¬ F.Whole r := by
+  have scope : ∀ r ∈ (((scopeAt f q).map (·.2)).filter fun r => !knownReference f r) ++
+      ((staticRefs f q).filter fun p =>
+        !f.refParams.contains p.1 || (σ.rowWrites f.name).any (·.1 == p.1)).map (·.2), ¬ F.Whole r := by
     intro r hr
     rcases List.mem_append.1 hr with hr | hr
     · exact bound r hr
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hr
-      exact W.statics q p hp
+      exact W.statics q p (List.mem_filter.1 hp).1
   have holding : ∀ (t : String → Bool), ∀ r ∈ ((((scopeAt f q).map (·.2)).filter fun r =>
       !knownReference f r).filter t).eraseDups, ¬ F.Whole r := fun t r hr =>
     bound r (List.mem_filter.1 (List.mem_eraseDups.1 hr)).1
@@ -458,14 +459,10 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
 theorem joinLoc_clear {A : String → Prop} {ls : List HeaderLoc} {l : HeaderLoc} (h : ∀ d ∈ ls, A d.root)
     (hl : A l.root) : ∀ d ∈ joinLoc ls l, A d.root := by
   intro d hd
-  unfold joinLoc at hd
-  split at hd
-  · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hd
-    split <;> exact h m hm
-  · rcases List.mem_append.1 hd with hd | hd
-    · exact h d hd
-    · rw [List.mem_singleton.1 hd]
-      exact hl
+  rcases joinLoc_from hd with old | rfl | ⟨m, hm, rfl⟩
+  · exact h d old
+  · exact hl
+  · exact h m hm
 
 /-- What the rounds that settle a function's headers take their locations from
 walks as `table_walks` says. -/

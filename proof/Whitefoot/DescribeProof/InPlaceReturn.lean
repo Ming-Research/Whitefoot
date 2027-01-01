@@ -276,7 +276,7 @@ theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {
   obtain ⟨point, same⟩ := operation_slots_since h free ex ready arrives row leads sub step found
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  have after := leads.store (R := R) (src := source) recording row.ready row.running here.reach_plain
+  have after := leads.store (R := R) (src := source) recording (reached_bare reach) row.ready row.running here.reach_plain
     row.row ((stepBy_started (R.started source start received) env made s).trans step) found
   have later : ∀ rs, ctl ≠ .ret rs := by
     rcases leads with ⟨rfl | rfl, _⟩ | ⟨_, rfl⟩ <;> intro rs <;> nofun
@@ -389,7 +389,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  obtain ⟨_, _, found, _⟩ := end_step recording row.ready row.running here.reach_plain row.row step going.toGoingFrom
+  obtain ⟨_, _, found, _⟩ := end_step recording (reached_bare reach) row.ready row.running here.reach_plain row.row step going.toGoingFrom
   obtain ⟨point, written⟩ := deferred_at_ready (roots := own ++ roots) h free ex ready arrives row here
     going.leads sub step found ran
   have one : fn.results.length = 1 := by
@@ -640,6 +640,8 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
   obtain ⟨name, pos, ph, caller⟩ := pt
   obtain rfl : ph = 0 := phase
   have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
+  have transfer : declaredTail? prm sp src fn expr = none :=
+    no_transfer (name := fn.name) fun plain => by cases decl.symm.trans plain.2
   dsimp only
   cases via : leavesVia prm fn stmt ⟨name, pos, 0, caller⟩ (takenAt prm src fn.name fn.body stmt pos 0) with
   | none =>
@@ -647,13 +649,13 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     refine ⟨e, mem, ?_⟩
     cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
     | none =>
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
       cases mem
     | some pair =>
       obtain ⟨acts, info⟩ := pair
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
       have result := (RootTypes.info_result built).1
       have same := List.mem_singleton.1 mem
       subst e
@@ -663,14 +665,14 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     | none =>
       apply False.elim
       apply nonempty
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil]
     | some pair =>
       obtain ⟨acts, info⟩ := pair
       refine ⟨acts, info, (RootTypes.info_result built).1, (RootTypes.info_result built).2, ?_⟩
-      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
-        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, transfer, decl, inside, via,
+        Bool.false_or, Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil, List.nil_append]
       <;> rfl
 
@@ -715,7 +717,7 @@ theorem single_return {R : Reader} {source : SourceProgram} {w : Witness R} {per
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)
@@ -854,7 +856,7 @@ theorem ordinary_return_ends {R : Reader} {source : SourceProgram} {w : Witness 
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)

@@ -406,6 +406,7 @@ theorem row_control (reach : R.ReachedWith K m) (run : R.Running m s st f) (res 
   have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   rw [same] at step
   simp only [hfr, exec] at step
+  replace step := reach.plain run hfr step
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   rw [exec] at hz
   obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz

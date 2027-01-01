@@ -24,7 +24,7 @@ binding event unchanged even when production waits. -/
 theorem host_refs {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -188,7 +188,7 @@ between production of the answer and delivery to the caller. -/
 theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -201,7 +201,7 @@ theorem result_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
     (at_ : ArgumentsAt R src made earlier s g q pre info tail st inputs a1 out)
     (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
-      (st.applyAll pre) info a1 out a2 params result atEnd)
+      (st.applyAll pre) info a1 out a2 params result atEnd a2.history)
     (post : ResultGiven R src info a1 a2 params result)
     (acts : Formed.ArgumentActs pre)
     (host : HostGives R src made g strand store fn args writes params result.held

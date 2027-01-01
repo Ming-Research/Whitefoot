@@ -200,7 +200,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have h := captured
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
     exact h.1.1.1.2
-  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩
+  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false, (S.formal? root).isNone⟩
   have node : (S.perform (.formRange name len root path ty sel e)).node? name =
       some ⟨name, .val (.ref [tg]), ty⟩ := by
     show (S.formRange name len root path ty sel (S.canonTerm e)).node? name = _
@@ -231,7 +231,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have typed0 := sameTy_some laws sameTy
     have has := has_of_tyOf typed0
     have canon := canon_of_has wf has
-    obtain ⟨b2, es2, ks2, eq, es', ks', l, h1, content, _, _, _, _, _, some_⟩ :=
+    obtain ⟨b2, es2, ks2, eq, _, es', ks', l, h1, content, _, _, _, _, _, _, some_⟩ :=
       selectionAt_run (memo := evalAll σ v S) laws cells (fun none_ => by cases none_) selection
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
     have isRef : S.readsVal ref = true := by

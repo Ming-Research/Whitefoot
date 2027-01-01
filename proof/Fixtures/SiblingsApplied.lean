@@ -550,7 +550,7 @@ def entryCall : EntryCall FTy where
   passed := fun _ => loc "a"
 
 theorem made : EntryCallMade code prog real entryCall := by
-  intro fn f b at_
+  intro fn f b j at_
   obtain ⟨rfl, _, rfl, rfl⟩ := at_point at_ (rfl : siteIn layout (0, 0) = some ("main", 0)) main_fn rfl
   have none_ : ∀ {w : Bool} {cv : CodePath}, (w, cv) ∈ comparedCovers mainFn.boundary → False :=
     fun {w cv} mem => by cases (show (w, cv) ∈ ([] : List (Bool × CodePath)) from mem)
@@ -628,7 +628,9 @@ theorem references : ReferencesKept code takeAll prog real ms 5 where
     CallProof.roots_imp (referent_root (facts (reached hq)).refs hu) fun _ e => by
       rw [e]
       exact (facts (reached hq')).bare
-  members j s st g act gn k gf gb x u begins lt at₀ node hu := by
+  members j s st g act gn k gf gb owner x u begins lt at₀ node owns hu := by
+    obtain ⟨_, _, f, _, mine, saved⟩ := owns
+    obtain rfl : act = owner := mine.symm.trans saved
     rcases begins_at begins with ⟨_, pt, _⟩ | ⟨a, pt, e⟩ | ⟨_, pt, _⟩
     · obtain ⟨_, rfl, _, rfl⟩ := at_main at₀ pt
       cases node
@@ -639,7 +641,8 @@ theorem references : ReferencesKept code takeAll prog real ms 5 where
         List.all_eq_true.mp (List.all_eq_true.mp (three j lt) y hy) h hh
       rw [e', a, bne_self_eq_false, Bool.false_or] at one
       rcases refers (facts (reached (by omega : j + 1 ≤ 5))).refs hu with ⟨_, rfl, rfl⟩ | ⟨e'', _, _⟩
-      · rw [a]
+      · show rootSel (ms j).store g.act _ = _
+        rw [a]
         exact Entry.one_of one
       · rcases e with e | e <;> exact absurd (e.symm.trans e'') (by decide)
     · obtain ⟨_, rfl, _, rfl⟩ := at_call at₀ pt
@@ -1039,7 +1042,7 @@ theorem positions_kept (n : Machine Pt) : CoverPositionsKeptAt code takeAll prog
   · intro _ _ _ _ _ k w cv x ts us _ _ _ _ _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
-  · intro _ w cv x ts us _ res res'
+  · intro _ j _ w cv x ts us _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
 
@@ -1083,6 +1086,7 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   formed := frames_held
   nodes _ le := ⟨CallProof.positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
   answers n _ := CallProof.callsJudgedTruly (answers (ms n))
+  names := .own
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given
 

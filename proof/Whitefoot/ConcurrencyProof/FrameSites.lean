@@ -420,12 +420,13 @@ theorem repeats_joining
   obtain rfl : st.id = s := StepWalk.found_id hs
   obtain ⟨m₂, m₃, free, red, res, rfl, rfl⟩ := (joining_shape going hs active owes mode).mp hn
   have joined : ∀ t ∈ ids, m.strand? t = n.strand? t := fun t ht =>
-    (ag.joined st hs t (by rw [mode]; exact List.contains_iff_mem.mpr ht)).symm
+    (sameBare rm.bare rn.bare (ag.joined st hs t (by rw [mode]; exact List.contains_iff_mem.mpr ht))).symm
   have joinPlain : ∀ k ∈ ids.map EvKind.join, Plain k := fun k hk => by
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
     exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
   have start : Quiet _ _ (fun t => t = st.id ∨ t ∈ ids) _ m n m n :=
-    .of (pair_strands (Pair.start im inn ag) fun t ht => ht.elim (fun e => by rw [e]; exact ag.strand.symm) (joined t))
+    .of (pair_strands (Pair.start im inn rm.bare rn.bare ag) fun t ht =>
+        ht.elim (fun e => by rw [e]; exact (ag.same rm.bare rn.bare).symm) (joined t))
       (fun _ h => by cases h) rfl rfl
   have own : (fun t => t = st.id ∨ t ∈ ids) st.id := .inl rfl
   have firsts : ∀ (x : Machine P), ∀ act ∈ ids.map (fun i => ((i, 0) : ActId)), act ∈ m.stepActs x st.id := fun x act mem => by
@@ -459,7 +460,7 @@ theorem repeats_joining
   have p := q.pair.setStrand (Strand.goto { st with steps := st.steps + 1, mode := .run } next)
     (by rw [StepWalk.goto_id]; exact own) (by rw [StepWalk.goto_id]; exact here)
   exact p.repeats (added := []) own rfl
-    (stepAt_of ((joining_shape (ag.ended.trans going) (ag.strand.trans hs) active owes mode).mpr
+    (stepAt_of ((joining_shape (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode).mpr
       ⟨n₂, n₃, (waiting_alike joined).symm.trans free, redn, resn, rfl, rfl⟩) rfl)
     (q.membersL.trans (List.append_nil _).symm) (q.membersR.trans (List.append_nil _).symm)
     (fun x hx => (q.plain _ hx).1 x rfl) (fun t ht => absurd rfl ((q.plain _ ht).2 t))
@@ -482,7 +483,7 @@ abbrev control (env : Env) (m : Machine P) (st : Strand P) (f : Frame P) (caller
 /-- A row whose control makes no host effect is taken alike where its control
 is, from the two machines after the row, which agree on every activation the
 control begins. -/
-theorem repeats_control
+theorem repeats_control [RecordFree C P]
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -507,18 +508,18 @@ theorem repeats_control
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
   have ho := originOf_top hs top
-  rw [stepRow going hs active owes mode top row] at hn
+  rw [stepRow rm.bare going hs active owes mode top row] at hn
   obtain ⟨t', run, left⟩ := (Pair.self im.record (· = st.id) f.origin).row (y := st.id) rfl row
     fun _ _ => trivial
   obtain rfl : t = t' := (RowResult.ok.inj (row.symm.trans run)).1
-  have p := Pair.start im inn ag
+  have p := Pair.start im inn rm.bare rn.bare ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
     named_mono left.preL (grow m₁ e hn) (named_of left.kinds (access_kind hx))
   obtain ⟨n₁, ks, T, added, right, q, own, quiet, ml, mr, made, begun⟩ := go u m₁ e hn p
     fun act no yes => born no yes
   exact q.repeats own ho
-    (stepAt_of ((stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans right)
+    (stepAt_of ((stepRow rn.bare (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode top run').trans right)
       (turnAlike (fun i hi => absurd hi (by rw [quiet]; exact Nat.not_lt_zero i)) turn))
     ml mr made fun z hz => (q.agree.strands z (begun z hz)).symm
 
@@ -536,7 +537,7 @@ theorem goRecord {Z : Place → Prop} {A : ActId → Prop} {u : Store} (hs : m.s
     (afterRow_members n st.id u evs).trans (List.append_nil _).symm⟩
 
 /-- A join of every context the activation started is taken alike. -/
-theorem repeats_join {next : P}
+theorem repeats_join [RecordFree C P] {next : P}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -587,7 +588,7 @@ theorem joinOne_shape {accs : List Access} {eff : List Effect} {dest : Place} {n
       | none => .stop (.stuck "a join of a binding that no context this activation started writes") := rfl
 
 /-- A join of the context of one binding is taken alike. -/
-theorem repeats_joinOne {dest : Place} {next : P}
+theorem repeats_joinOne [RecordFree C P] {dest : Place} {next : P}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -866,7 +867,7 @@ theorem bindings_plain {fs : List (Frame P)} : ∀ k ∈ bindings fs members, Pl
   exact bind_plain hk
 
 /-- An overlap site is taken alike, under either choice. -/
-theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
+theorem repeats_overlap [Code C P] [RecordFree C P] {c : C} {t : Store} {evs : List RowEvent}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -979,7 +980,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
 end Overlap
 
 /-- The frame of reads at the steps of the class of sites. -/
-theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+theorem repeats [Code C P] [RecordFree C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
     (cls : sourceClass c m src = .sites) (step : stepAt c env.unordered m src = some m')
     (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
   cases src with

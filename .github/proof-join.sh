@@ -9,7 +9,7 @@
 #   PLANNED   `classify` over a restored directory, `cold` over none
 #   START     `chosen` where the restored build, or none, is the one the parts
 #             were divided for, otherwise `other`
-#   FAST_FALLBACK  1 for a fast join over a replacement main directory
+#   FAST_FALLBACK  1 for a fast join over a directory chosen again
 #   GH_TOKEN  reads the run's jobs and artifacts
 #   FAILED    fast matrix failure (true/false), unset for formal checks.
 #             Fast jobs report the combined verdict in the failed output.
@@ -120,7 +120,11 @@ for part in "$RUNNER_TEMP"/parts/*/; do
     tar -xf "$part/part.tar.zst" -I zstd -C proof
   fi
 done
-if [ "${FAILED:-}" = true ]; then
+if [ -n "${WHITEFOOT_PROOF_FILES:-}" ]; then
+  # No last build follows a named request. Count only actual traces over
+  # the full plan, even when every machine passed.
+  left=$(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$BEGAN" "$RUNNER_TEMP/parts.plan" /dev/null)
+elif [ "${FAILED:-}" = true ]; then
   # Without --wfail, so that a warning Lake kept does not hide its answer: it
   # exits 3 where something is out of date.
   answer=$RUNNER_TEMP/up-to-date.log
@@ -140,11 +144,18 @@ if [ "${FAILED:-}" = true ]; then
   fi
   left=$(perl "$RUNNER_TEMP/proof-start.pl" failed "$BEGAN" "$RUNNER_TEMP/parts.plan" "$answer" "$RUNNER_TEMP/parts")
   { echo "from ${why:+times: }${why:-lake}"; printf '%s\n' "$left" | sed 1d; } > "$RUNNER_TEMP/parts-left"
+fi
+if [ -n "${WHITEFOOT_PROOF_FILES:-}" ] || [ "${FAILED:-}" = true ]; then
   read -r modules seconds finished roots <<< "${left%%$'\n'*}"
   logs=$RUNNER_TEMP/proof-logs
   mkdir -p "$logs"
-  echo 'proof-build-parts 1' > "$logs/stages"
-  echo wide > "$logs/build-class"
+  if [ -n "${WHITEFOOT_PROOF_FILES:-}" ]; then
+    echo "proof-build-parts $([ "$FAILED" = true ] && echo 1 || echo 0)" > "$logs/stages"
+    echo files > "$logs/build-class"
+  else
+    echo 'proof-build-parts 1' > "$logs/stages"
+    echo wide > "$logs/build-class"
+  fi
   echo "$seconds" > "$logs/unfinished"
   echo "$finished" > "$logs/finished"
   echo "$roots" > "$logs/unfinished-roots"

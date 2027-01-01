@@ -37,8 +37,8 @@ fn spin(clock: Clock, stop: DecisionCell, limit: Instant) -> result: unit pure {
   return unit;
 }
 
-fn compute(clock: Clock, stop: DecisionCell, ready: Shared<Ready>, drivers: u64) -> result: unit pure waits {
-  doc "Counts itself among the computing contexts and polls the shared state until as many contexts compute as there are drivers; the first context to see that records the instant and lets the waiting context go. Then it computes without waiting until stop is decided or two seconds have passed, so from the instant on no driver is left to the waiting context unless the runtime hands one over.";
+fn compute(clock: Clock, stop: DecisionCell, ready: Shared<Ready>, drivers: u64, arrived: DecisionCell, leads: Bool) -> result: unit pure waits {
+  doc "Counts itself among the computing contexts and polls the shared state until as many contexts compute as there are drivers; The one that leads then, at more than one driver, computes without waiting until the other computing context claims arrived, which that one does just before it computes, and records the instant and lets the waiting context go. Then each computes without waiting until stop is decided or two seconds have passed, so from the instant on no driver is left to the waiting context unless the runtime hands one over.";
   atomic counts = &ready {
     set counts^.computing = counts^.computing +wrap 1_u64;
   }
@@ -51,13 +51,23 @@ fn compute(clock: Clock, stop: DecisionCell, ready: Shared<Ready>, drivers: u64)
       break @gather;
     }
   }
-  let at = now(clock: &clock);
-  atomic gate = &ready {
-    if gate^.go == 0_u64 {
+  if leads {
+    if drivers > 1_u64 {
+      let waiting_clock = std::time::clock_share(clock: &clock);
+      let waiting_cell = decision_cell_share(cell: &arrived);
+      let began = now(clock: &clock);
+      let bound = instant_after(instant: began, nanoseconds: 2000000000_u64);
+      spin(clock: move waiting_clock, stop: move waiting_cell, limit: bound);
+    }
+    let at = now(clock: &clock);
+    atomic gate = &ready {
       set gate^.go = 1_u64;
       set gate^.written = at;
     }
+  } else {
+    let seen = claim_written(cell: &arrived);
   }
+  let at = now(clock: &clock);
   let limit = instant_after(instant: at, nanoseconds: 2000000000_u64);
   spin(clock: move clock, stop: move stop, limit: limit);
   return unit;
@@ -78,7 +88,7 @@ fn wait_and_record(clock: Clock, stop: DecisionCell, ready: Shared<Ready>) -> re
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Starts a context that waits on a guard, starts one computing context fewer than there are drivers and computes itself, so that as many contexts compute without waiting as there are drivers once the guard is let go. The exit status is the time from letting the guard go to the waiting context's first step in milliseconds, 250 for 250 ms or more or when that context had not started by the time the root's computation ended two seconds later, so the case can tell a ready context that progresses beside computations on every driver from one held until they end [WAIT-2].";
+  doc "Starts a context that waits on a guard, starts one computing context fewer than there are drivers and computes itself, leading, at one or two drivers, so that as many contexts compute without waiting as there are drivers once the guard is let go. The exit status is the time from letting the guard go to the waiting context's first step in milliseconds, 250 for 250 ms or more or when that context had not started by the time the root's computation ended two seconds later, so the case can tell a ready context that progresses beside computations on every driver from one held until they end [WAIT-2].";
   let Inputs(args: unused_args, drivers: drivers, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
@@ -86,6 +96,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let origin = now(clock: &clock);
   let start = Ready(computing: 0_u64, go: 0_u64, written: origin, first: origin, begun: 0_u64);
   let ready = shared_new::<Ready>(value: start);
+  let arrived = decision_cell_new();
   let stop = decision_cell_new();
   let waiter_ready = shared_share::<Ready>(shared: &ready);
   let waiter_stop = decision_cell_share(cell: &stop);
@@ -95,12 +106,16 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     let other_ready = shared_share::<Ready>(shared: &ready);
     let other_stop = decision_cell_share(cell: &stop);
     let other_clock = std::time::clock_share(clock: &clock);
-    spawn compute(clock: move other_clock, stop: move other_stop, ready: move other_ready, drivers: drivers);
+    let other_arrived = decision_cell_share(cell: &arrived);
+    let follows = False();
+    spawn compute(clock: move other_clock, stop: move other_stop, ready: move other_ready, drivers: drivers, arrived: move other_arrived, leads: follows);
   }
   let root_ready = shared_share::<Ready>(shared: &ready);
   let root_stop = decision_cell_share(cell: &stop);
   let root_clock = std::time::clock_share(clock: &clock);
-  compute(clock: move root_clock, stop: move root_stop, ready: move root_ready, drivers: drivers);
+  let root_arrived = decision_cell_share(cell: &arrived);
+  let leading = True();
+  compute(clock: move root_clock, stop: move root_stop, ready: move root_ready, drivers: drivers, arrived: move root_arrived, leads: leading);
   let state = 0_u64;
   let written = origin;
   let first = origin;

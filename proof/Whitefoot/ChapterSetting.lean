@@ -580,9 +580,29 @@ def relSetting : RelSetting where
   Carried := I.Carried
   carries := I.carries
 
+/-- Both run kinds store their elements in capture order. -/
+theorem listedRunLayout (paged : Bool) (e : Ty) :
+    I.relSetting.ListedLayout (.owned (.run paged e)) := by
+  intro element V z lo hi
+  change (I.element (.owned (.run paged e))).isSome = true at element
+  obtain ⟨el, elem⟩ := Option.isSome_iff_exists.mp element
+  have len : I.measureNat (.owned (.run paged e)) "len" V = some V.partCount := by cases paged <;> rfl
+  have whole : I.cells.segmented (.run paged e) = false := by cases paged <;> rfl
+  have reads : (I.cells.subscript (.run paged e)).reads = false := by cases paged <;> rfl
+  have found : I.slot (.owned (.run paged e)) V z = some z.toNat := by
+    simp only [slot, elem, whole, len, reads]
+    simp [lo]
+    omega
+  show (I.slot (.owned (.run paged e)) V z).map _ = _
+  rw [found]
+  rfl
+
 /-- The setting of a program. -/
 def chapterSetting : StateSetting where
   toRelSetting := I.relSetting
+  listedLayout
+    | .owned (.run paged e) => some ⟨I.listedRunLayout paged e⟩
+    | _ => none
   rangeBinding := ValidityDigest.range
   truth := .owned Ty.bool
   rangeCells := some I.cells.overModes
@@ -619,6 +639,10 @@ def chapterSetting : StateSetting where
   partSteps := I.partSteps
   partDepth := I.partDepth
   partCeiling := 512
+  rowKey r := some (rowKeyParts r)
+  floatOf
+    | .owned (.float n) => some n
+    | _ => none
 
 end ChapterInput
 

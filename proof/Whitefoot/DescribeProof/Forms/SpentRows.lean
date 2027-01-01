@@ -274,7 +274,7 @@ theorem spent_expression (h : DescribePremises w permits src env start received)
       spends_expression plain there used noExchange quiet fun ak kids => absurd ⟨ak, kids⟩ single
     rw [row] at ran
     obtain ⟨pre, z, more, rfl, silent⟩ := spends _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (row_runs (h.runsAt free reach) ready found).1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (row_runs (h.runsAt free reach) ready found).1) rfl rfl rfl rfl silent
 
 end Spent
 

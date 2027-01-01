@@ -255,7 +255,7 @@ def EntriesForm : Prop :=
     ∀ v, out v → CoversUnder (R.setting src) (st.perform (.read ref r [])) b v →
     ∀ map es ks,
       contentIn (evalAll (R.setting src) v (st.perform (.read ref r [])))
-        ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, true⟩ es ks) →
+        ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, none⟩ es ks) →
       b.store.placeExists (map.below [Layout.lengths, es.length]) = true →
       EntriesFacts (st.perform (.read ref r [])) b v ref map es ks
 
@@ -835,11 +835,12 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   dsimp only at found
   split at found
   · next s' tail cut =>
+    obtain ⟨⟨formed, suffix⟩, selected, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨bs, path⟩, made, _⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨cutAt, many⟩ := cut_first _ (first :: rest) cut
-    have many : hasNode s'.kids "range_tail" = true := by simpa using many
+    obtain ⟨above, step, cutAt, _, ranged⟩ := placeSuffix_parts kids cut selected
+    have many := ranged (by simpa using (cut_first _ (first :: rest) cut).2)
     rcases before_last (tails.trans cutAt) with is | is | mem
     · rw [is, pair, show hasNode [Tree.leaf u, Tree.leaf f] "range_tail" = false from rfl] at many
       cases many
@@ -962,7 +963,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   · exact .inr (.stops why (K.bind_stops
       (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk)
       fun operation => absurd operation owner)
-  by_cases is : ∃ map es ks, y = .range ⟨map, true⟩ es ks
+  by_cases is : ∃ map es ks, y = .range ⟨map, none⟩ es ks
   rotate_left
   · have stop : (fun k : Held → Row Q => withEntriesLength (fun word keys => k (.ref word keys)) y) =
         fun _ => .outside "a length of a value that is no reference to selected entries" := by
@@ -973,8 +974,8 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
       | range run es ks =>
         obtain ⟨map, keyed⟩ := run
         cases keyed with
-        | false => rfl
-        | true => exact absurd ⟨map, es, ks, rfl⟩ is
+        | some _ => rfl
+        | none => exact absurd ⟨map, es, ks, rfl⟩ is
     have ends : K.Ends (α := Held) b.store
         (fun k => withEntriesLength (fun word keys => k (.ref word keys)) y)
         (.stops "a length of a value that is no reference to selected entries") := by

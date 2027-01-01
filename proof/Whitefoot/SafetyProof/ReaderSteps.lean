@@ -67,8 +67,8 @@ structure OperandReads (w : Witness R) (src : SourceProgram) (env : Env)
     ArrivalValues.HeaderInputs (R.cells src) (R.bodies src) heads (R.answers src) i j st
       (R.reading src m xs s f) u f.act (w.ownVal m f)
 
-/-- Only the description side consumes step coverage. For the measurement
-side the acts and cuts are supplied directly on the same incoming steps. -/
+/-- Local inputs at each selected prefix. The acts and cuts are those of the
+same incoming steps, and none of them states that a state covers an arrival. -/
 structure ArrivalRules (B : ReaderCalls w src start received) (permits : HostPermits)
     (env : Env) (track : ActId → FormalTracking) : Prop where
   members : ∀ ms ss n, LandsOn w permits src env start received ms ss n →
@@ -80,14 +80,14 @@ structure ArrivalRules (B : ReaderCalls w src start received) (permits : HostPer
     ¬ Race (ms n).trace → HandlesInOrder (ms n) → B.Separated env (ms n) (prior ms n) →
     Transfers R src env start track (ms n) (prior ms n)
   effects : ∀ ms ss n, LandsOn w permits src env start received ms ss n →
-    StepStaysCovered → DescribedSoFar (R := R) src env start received (ms n) (prior ms n) →
+    DescribedSoFar (R := R) src env start received (ms n) (prior ms n) →
     PartsAt R src env start received (ms n) (prior ms n) →
     SelectedEffects R src env (ms n) (prior ms n)
 
 theorem describe (h : StaticPremises w permits src env start received)
     (ranges : RangesCounted (R.started src start received) env)
     (unread : FrozenUnread (P := SourcePt) (R.started src start received) env)
-    (covered : StepStaysCovered) (arrival : ArrivalRules B permits env track)
+    (arrival : ArrivalRules B permits env track)
     {m : Machine SourcePt} {xs : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (past : Past (B.parts track env more) (R.started src start received) env m)
@@ -120,16 +120,25 @@ theorem describe (h : StaticPremises w permits src env start received)
     have sub : (u :: ys) <:+ prior ms n := ⟨_, eq.symm⟩
     obtain ⟨j, lt, rfl, rfl⟩ := SelectedPrefix.strictSuffix sub
     exact ((earlier _ _ sub).separate ms ss j (path.cut (Nat.le_of_lt lt)) rfl rfl).inputs.rows
+  -- What the edges on the way to these arrivals give, here and at each earlier
+  -- machine, covers the arrivals before any run to them is used.
+  have seen : EdgesSeen R src (ms n) (prior ms n) := by
+    have viewed := EdgeFacts.seen (Machine.asStatements (R.code src)) ⟨h.accepts, h.reads, h.laws⟩ h.sound ex none_
+      (fun u v source reach taken rest ys run => (past u v source reach taken rest ys run).incoming.edges)
+      (transfer.edges members)
+    rwa [Machine.asStatements_callsOrLaunch (members _ List.mem_cons_self),
+      asStatements_callsOrLaunch (ms := prior ms n) (fun u hu => members u (List.mem_cons_of_mem _ hu))] at viewed
   have windows := windowsAtRow (R := R) (src := src) (xs := prior ms n) fun u ys sub =>
     (earlier u ys sub).outgoing.2.2.2.1
   have reads := readsAtPrefix h.reads h.laws so.execution land.stored transfer.localReturns
     transfer.externalReturns transfer.invariants
-  have onReturn := resume land covered so calls reads windows
+  have onReturn := resume land so calls reads windows
     (writesAtReturn transfer.writesBefore transfer.writesAfter) transfer.callee transfer.delivery
   have fields := transfer.partsAt (noLaunchAt land) onReturn (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
-  have facts := programFacts h covered
-  have here := selectedLocal land covered facts fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
-    (arrival.effects ms ss n land covered so fields)
+    seen
+  have facts := programFacts h
+  have here := selectedLocal land facts fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
+    (arrival.effects ms ss n land so fields)
   exact ⟨prefix_description facts so calls here _ (List.suffix_refl _), members,
     fun rows => prefix_pieces facts so calls here (fun _ _ => rows), transfer.edges members⟩
 
@@ -144,7 +153,7 @@ theorem steps (h : StaticPremises w permits src env start received)
       (B.parts track env more).outgoing u ys →
       stepAt (R.started src start received) env u source = some v → NoneTaken v →
       CaptureEdge (w.realized src env start received) u source v)
-    (covered : StepStaysCovered) (arrival : ArrivalRules B permits env track)
+    (arrival : ArrivalRules B permits env track)
     (reads : OperandReads w src env start received)
     (outgoing : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
       Past (B.parts track env more) (R.started src start received) env m →
@@ -168,7 +177,7 @@ theorem steps (h : StaticPremises w permits src env start received)
       B.separate (D := B.parts track env more) h ranges unread inputs (fun _ _ x => x)
         none_ past land count free order
     incoming _ _ ex none_ past land _ free order sep :=
-      B.describe track h ranges unread covered arrival ex none_ past land free order sep
+      B.describe track h ranges unread arrival ex none_ past land free order sep
     path := by
       intro m xs ex none_ past _ _ _ _ _ now s d p a prior here
       refine readerPath (track := track) (frames := (B.parts track env more).frames)

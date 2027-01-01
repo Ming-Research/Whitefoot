@@ -14,7 +14,7 @@ the callee only where the callee's contract reads through it, or an invariant
 its referent carries does (`return_read_named`). EFF-5 compared that read, in
 chapter 9's view of the call, with what the callee's row writes through the
 other arguments, and chapter 7 gives from the comparison that the reference is
-valid where the callee ended (`passed_to_end`).
+protected through the last row (`passed_selection`).
 
 `read_passed` joins the three, and gives the reference's targets the type
 chapter 7 has for them. Its callee has one name in the three views: of what
@@ -57,7 +57,7 @@ theorem entry_formed (reads : R.Reads src)
   rw [into_entry nodup mem] at here
   exact here
 
-private theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n : Nat} {a : α}, (l.map f).Nodup →
+theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n : Nat} {a : α}, (l.map f).Nodup →
     l[n]? = some a → l.findIdx? (fun x => f x == f a) = some n
   | [], _, _, _, h => by simp at h
   | b :: l, 0, a, _, h => by
@@ -144,15 +144,67 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
     (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1)
     (fun _ _ actual => CallWrites.argument_located d rfl last called body actual) (.inr ⟨rd, hrd, physical, rfl⟩) found
 
-/-- **A reference parameter that a return's clause reads through holds what the
-call passed, and is valid where the callee ended.** What it selects is of the
-type chapter 7 gives the referent's type, there and where the calling row
-ended. The call enters a function of the source (`source`); what a library
-function's return reads is `SuppliedReturnsReadThere`. -/
-theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+/-- A reference parameter of a call in the three views of the function it
+enters: the declaration the symbolic code reads, the boundary of chapter 9 and
+the body of chapter 7. The three give its referent one type. -/
+theorem param_view (h : StaticPremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) {entry : SourcePt} (point : entry.fn = f.name) {fa : Nat}
+    (enter : w.nodeOf.node entry = some (fa, 0)) {cb : Body R.BodyTy} (callee : (R.bodies src)[fa]? = some cb)
+    (distinct : cb.boundNames.Nodup) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (named : info.callee = f.name) {x : String} {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params)
+    (referent : (R.setting src).referent ty = some rty) :
+    letI := R.bodyTypes src
+    ∀ boundary, boundaryOf (R.functions src) f.name = some boundary → cb.params = boundary.bodyParams →
+      ∃ decl : DeclaredFn (R.setting src), ∃ tyOf : R.BodyTy → (R.setting src).Ty,
+        CallViewsAgree f.name (decl.sig f.name) tyOf boundary ∧
+        info.contract = (decl.sig f.name).contract ∧ info.ctx = (decl.sig f.name).ctx ∧
+        (R.stateParams src).declared f.name = some decl ∧
+        ∃ a ∈ boundary.params, a.name = x ∧ a.mode ≠ .owned ∧ (x, a.type, BindMode.ref) ∈ cb.params ∧
+          R.ownType src rty = some a.type := by
+  letI := R.bodyTypes src
+  intro boundary of_f params
+  have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
+  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
+  rw [named] at declared
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
+  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
+  have rooted : rootTy x = some ty := by
+    have mem := param
+    rw [ctx, params'] at mem
+    obtain ⟨⟨y, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact equations.parameter entered listed
+  have agree := agreed decl declared (entry_formed h.reads code hf entered)
+  have inSig : (x, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
+    rw [ctx] at param
+    exact List.mem_map.2 ⟨_, param, rfl⟩
+  obtain ⟨a, ha, aname⟩ : ∃ a ∈ boundary.params, a.name = x := by
+    have mem : x ∈ boundary.params.map (·.name) := by
+      rw [← agree.params]
+      exact List.mem_map.2 ⟨_, inSig, rfl⟩
+    exact List.mem_map.1 mem
+  have amode : a.mode ≠ .owned := by
+    have mode : ((R.setting src).referent ty).isSome = (a.mode != .owned) := agree.modes _ inSig a ha aname.symm
+    rw [refers] at mode
+    exact bne_iff_ne.1 mode.symm
+  have inBody : (x, a.type, BindMode.ref) ∈ cb.params := by
+    rw [params]
+    exact List.mem_map.2 ⟨a, ha, by simp [aname, amode]⟩
+  have own := decls x ty a.type .ref rooted (StructuralRow.param_decl distinct inBody)
+  rw [referent] at own
+  exact ⟨decl, tyOf, agree, contract, ctx, declared, a, ha, aname, amode, inBody, own⟩
+
+/-- Identify the argument and the comparison protecting a contract read
+before deciding whether the original activation still holds the parameter. -/
+theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -164,22 +216,22 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     (source : ∀ fa, w.nodeOf.node entry = some (fa, 0) →
       EntryOf (R.params src) (R.source src) g.point.fn entry info.callee →
         ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee)
-    (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
-    {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
+    (state : R.stateAt src (SPt.of g.point) = some st) {c : Stated}
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
     (given : (u.root, v) ∈ passed)
     (physical : info.capturedCount u = false) :
-    refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
-      ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
-        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
-        (∃ i, lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
-        ∀ y, atEnd.strand? s = some y →
-          (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
-          WaysKept.HeadsKept store atEnd.store v := by
+    ∃ fn j b node e fa ws cb i t ts, w.nodeOf g.point = some (fn, j) ∧
+      (R.bodies src)[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some e ∧
+      e.callee = some (fa, ws) ∧ (R.bodies src)[fa]? = some cb ∧
+      cb.params[i + callOffset e]? = some (u.root, t, .ref) ∧
+      (entryName u.root, v) ∈ passed ∧ v.targets = some ts ∧ R.ownType src rty = some t ∧
+      ∀ a, (w.realized src env start received).stateAt fn j = some a →
+        CallWrites.ReadApart (ctxAt (R.cells src) (R.answers src fn) b j)
+          (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs)
+          cb (CallAccess.callActuals e) (callOffset e) i := by
   letI := R.bodyTypes src
-  have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h' => (h.reads.constants x ty k h').1
   have shape := returnShape_of (continuation_formed code into state)
@@ -203,36 +255,11 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
-  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
-  rw [callee_name] at declared
-  obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
     rw [name]
     exact of_name
-  obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
-  -- The type both views give the parameter's referent.
-  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
-  obtain rfl := Option.some.inj (entered.symm.trans entered')
-  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
-  have rooted : rootTy u.root = some ty := by
-    have mem := param
-    rw [ctx, params'] at mem
-    obtain ⟨⟨x, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact equations.parameter entered listed
-  have agree := agreed decl declared (entry_formed h.reads code hf entered)
-  have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
-    rw [ctx] at param
-    exact List.mem_map.2 ⟨_, param, rfl⟩
-  obtain ⟨p, hp, pname⟩ : ∃ p ∈ boundary.params, p.name = u.root := by
-    have mem : u.root ∈ boundary.params.map (·.name) := by
-      rw [← agree.params]
-      exact List.mem_map.2 ⟨_, inSig, rfl⟩
-    exact List.mem_map.1 mem
-  have pmode : p.mode ≠ .owned := by
-    have mode : ((R.setting src).referent ty).isSome = (p.mode != .owned) := agree.modes _ inSig p hp pname.symm
-    rw [refers] at mode
-    exact bne_iff_ne.1 mode.symm
+  obtain ⟨_, _, agree, contract, ctx, _, p, hp, pname, pmode, _, own⟩ :=
+    param_view h.static code hf point enter callee bound.distinct into callee_name param referent boundary of_f params
   obtain ⟨rd, hrd, at_root, kind⟩ :=
     return_read_named h.laws plain shape agree contract ctx hs hu selects hp pmode pname
   have real : rd.read.isCapturedLength boundary.params = false := by
@@ -252,11 +279,53 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   subst position
-  have done := passed_to_end h ex direct row ends at_ caller atNode last called callee inBody two targets read
-  have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
-    decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
-  rw [referent] at own
-  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2.1, done.1, done.2.2.2.2⟩
+  exact ⟨fn, j, b, node, e, fa, ws, cb, i, p.type, ts, at_, caller, atNode, last, called,
+    callee, inBody, two, targets, own, read⟩
+
+/-- A read is tied to the call's own entry and the execution that ends it.
+The last activation may have received different targets for the same name. -/
+theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (source : ∀ fa, w.nodeOf.node entry = some (fa, 0) →
+      EntryOf (R.params src) (R.source src) g.point.fn entry info.callee →
+        ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee)
+    (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
+    {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
+    {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
+    (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
+    {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
+    (given : (u.root, v) ∈ passed) (physical : info.capturedCount u = false) :
+    let a := (g.origin, (made.counts g.origin).acts)
+    let r := Root.binding a (entryName u.root)
+    ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧ f.act = a ∧
+      first.store.root? r = some v ∧
+      refValid (contractHistory a k.act first.trace atEnd.trace) r = true ∧ v.counted ∧
+      ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+        CallWrites.ContractSelection first.trace atEnd.trace r ts v.support ∧
+        ∀ y, atEnd.strand? s = some y →
+          (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
+          WaysKept.HeadsKept store atEnd.store v := by
+  intro a r
+  obtain ⟨_, _, _, _, _, _, _, _, _, t, ts, at_, caller, atNode, last, called, callee,
+    inBody, two, targets, own, read⟩ :=
+    read_compared h code ex row into source state hs hu selects param referent given physical
+  obtain ⟨first, f, sub, ready, act₁, bound, counted, selection, valid, fits, paths⟩ :=
+    passed_selection h ex row ends at_ caller atNode last called callee inBody two targets read
+  refine ⟨first, f, sub, ready, act₁, bound, ?_, counted, t, ts, own, targets, fits, selection, paths⟩
+  unfold contractHistory
+  split
+  · exact valid ‹k.act = a›
+  · exact selection.valid
 
 end ClauseReads
 end Kernel

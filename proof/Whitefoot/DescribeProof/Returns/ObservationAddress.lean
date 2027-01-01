@@ -37,7 +37,7 @@ theorem lower_root (during : w.At m) (reach : R.run.Reached m) {st : Strand P} {
   | binding a x =>
     have ne : (f.act == a) = false := by
       refine beq_false_of_ne fun eq => ?_
-      have lt : a.2 < w.call.act.2 := old.2
+      have lt : R.run.order.rank a < R.run.order.rank w.call.act := Nat.lt_of_lt_of_le old.2 w.first.property
       rw [← eq, act] at lt
       exact Nat.lt_irrefl _ lt
     simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]

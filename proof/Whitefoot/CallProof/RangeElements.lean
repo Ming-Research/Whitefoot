@@ -10,7 +10,7 @@ public import Whitefoot.OwnProofs.TargetIdentities
 
 A call may pass ends for a range of its callee's row that the callee has yet to
 compare with the length. The range's path does not stand then, and the
-judgment's soundness (`ViewsProof.locationsApart`) says nothing of it. The interval below the length has the same selection, including
+judgment's soundness (`ViewsProof.locationsApart`) says nothing of it. The interval below the length selects the same places, including
 the base of an empty run, as a standing path with a fresh upper endpoint.
 The verdict still separates that path (`judgeLoc_ended`).
 
@@ -210,12 +210,26 @@ theorem below_same {l : Loc T} {x : Sel} (h : l.belowLength tc val st act target
   rw [eq]
   exact below_of (stands.same fun i hi => same i (inFront i hi)) cut
 
+/-- Clipping a comparison may change an empty interval's origin. It
+preserves the storage and every selected place used by enclosure. -/
+private theorem clip_encloses (b : RunBase) (i j : Nat) (es : List Place) (u : Sel)
+    (h : Encloses (some u) es (some (b.advance i))) :
+    Encloses (some u) es (some (b.advance j)) := by
+  refine ⟨h.1, ?_⟩
+  intro q eq
+  cases eq
+  rcases h.2 _ rfl with low | ⟨z, xs, hz, hp, hk⟩
+  · exact .inl low
+  · exact .inr ⟨z, xs, hz, hp, by simpa using hk⟩
+
 omit [DecidableEq T] in
 /-- Clip both ends to keep the base even if the lower end lies past the
 current length or the original ends were reversed. -/
 theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t lo hi = some x) :
-    ∃ j, j ≤ hi ∧ ∀ (v : Valuation) (low k : Sym), v low = min lo j → v k = j →
-      formationStep tc v st z (.range t low k) = some x := by
+    ∃ (j : Nat) (y : Sel), j ≤ hi ∧
+      (∀ u, Encloses (some u) y.places y.base? → Encloses (some u) x.places x.base?) ∧
+      ∀ (v : Valuation) (low k : Sym), v low = min lo j → v k = j →
+      formationStep tc v st z (.range t low k) = some y := by
   cases z with
   | one q =>
     simp only [Sel.rangeBelow] at h
@@ -224,7 +238,9 @@ theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t l
     split at h
     · rename_i ok
       obtain rfl := Option.some.inj h
-      refine ⟨min hi n, Nat.min_le_left _ _, fun v low k hl hk => ?_⟩
+      refine ⟨min hi n, .elems (q.run.advance (min lo (min hi n)))
+        (slotPlaces (tc.subscript t) q d c (offsets lo (min hi n))), Nat.min_le_left _ _,
+        clip_encloses q.run (min lo (min hi n)) lo _, fun v low k hl hk => ?_⟩
       have len : wordAt st q Layout.len = some n := (ov_desc_words hd).1
       have shape : (Sel.one q).lenShaped tc st t = true := by
         show (!tc.segmented t && (descriptor st q).any fun (n, _, c) => decide (n ≤ c)) = true
@@ -243,7 +259,9 @@ theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t l
     · cases h
     · rename_i plain
       obtain rfl := Option.some.inj h
-      refine ⟨min hi es.length, Nat.min_le_left _ _, fun v low k hl hk => ?_⟩
+      refine ⟨min hi es.length, .elems (b.advance (min lo (min hi es.length)))
+        ((es.drop lo).take (hi - lo)), Nat.min_le_left _ _,
+        clip_encloses b (min lo (min hi es.length)) lo _, fun v low k hl hk => ?_⟩
       have same : (es.drop (min lo (min hi es.length))).take (min hi es.length - min lo (min hi es.length)) =
           (es.drop lo).take (hi - lo) := by
         rcases Nat.le_total lo (min hi es.length) with le | le
@@ -358,11 +376,11 @@ theorem clipped {l r : Loc T} {x : Sel}
     (silent : ∀ p q, pr (.apart p q) = false)
     (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
     (below : l.belowLength tc val st act targets = some x) :
-    ∃ (w : Valuation) (l' : Loc T), (∀ i ∈ l.syms ++ r.syms, val i = w i) ∧
-      LocStands tc w st act targets l' x ∧
+    ∃ (w : Valuation) (l' : Loc T) (y : Sel), (∀ i ∈ l.syms ++ r.syms, val i = w i) ∧
+      LocStands tc w st act targets l' y ∧ Encloses (some y) x.places x.base? ∧
       (judgeLoc tc (truth tc w entry act) l' r = .disjoint ∨ judgeLoc tc (truth tc w entry act) r l' = .disjoint) := by
   obtain ⟨t, lo, hi, z, eq, stands, cut⟩ := below_parts below
-  obtain ⟨j, le, formed⟩ := range_clip cut
+  obtain ⟨j, y, le, enc, formed⟩ := range_clip cut
   obtain ⟨k, new⟩ := fresh_exists (l.syms ++ r.syms)
   have newL : ∀ i ∈ l.syms, i ≠ k := fun i h => new i (List.mem_append_left _ h)
   have newR : ∀ i ∈ r.syms, i ≠ k := fun i h => new i (List.mem_append_right _ h)
@@ -388,8 +406,8 @@ theorem clipped {l r : Loc T} {x : Sel}
   have ended : LocEnded t lo hi k low l (l.front.extend [.range t low k]) := by
     have h := LocEnded.extend (t := t) (lo := lo) (hi := hi) (k := k) (low := low) l.front
     rwa [← eq] at h
-  refine ⟨w, l.front.extend [.range t low k], fun i h => (off i (new i h)).symm,
-    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w low k lowVal at_), ?_⟩
+  refine ⟨w, l.front.extend [.range t low k], y, fun i h => (off i (new i h)).symm,
+    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w low k lowVal at_), enc y (encloses_self y), ?_⟩
   rcases judged with h | h
   · exact .inl (judgeLoc_ended K W silent ended (.refl r) (.inr rfl) newL newR h)
   · exact .inr (judgeLoc_ended K W silent (.refl r) ended (.inl rfl) newR newL h)
@@ -457,7 +475,7 @@ theorem around_below {l : Loc T} {x : Sel} (h : l.belowLength tc val st act targ
     Around tc val st act l x := by
   intro n
   obtain ⟨t, lo, hi, z, eq, stands, cut⟩ := below_parts h
-  obtain ⟨j, _, formed⟩ := range_clip cut
+  obtain ⟨j, _, _, transfer, formed⟩ := range_clip cut
   obtain ⟨k, new⟩ := fresh_exists (lo :: l.front.syms)
   let w : Valuation := fun i => if i = k then j else val i
   have off : ∀ i ∈ l.front.syms, val i = w i := fun i m => (ite_eq_right (new i (List.mem_cons_of_mem _ m))).symm
@@ -469,7 +487,8 @@ theorem around_below {l : Loc T} {x : Sel} (h : l.belowLength tc val st act targ
       exact (ite_eq_right (new lo List.mem_cons_self)).trans (Nat.min_eq_left le).symm
     · exact (ite_eq_left rfl).trans (Nat.min_eq_right (by omega)).symm
   have there := (stands.same off).snoc (by simp) (formed w low k hl (ite_eq_left rfl))
-  obtain ⟨u, hu, enc⟩ := there.cut n
+  obtain ⟨u, hu, enclosed⟩ := there.cut n
+  have enc := transfer u enclosed
   generalize l.front = f at eq stands new off there hu
   subst eq
   cases f with
@@ -582,34 +601,34 @@ theorem below_selection (cells : LawfulCells tc) (held : heldWellFormed st act =
   rcases split with judged | says
   · have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val entry act = true :=
       fun q no h => yes q no (Bool.and_eq_true_iff.mp h).2
-    obtain ⟨w, l', same, stands, judged⟩ := clipped yes' (silent pr) judged below
+    obtain ⟨w, l', left, same, stands, leftEnc, judged⟩ := clipped yes' (silent pr) judged below
     have sameR : ∀ i ∈ r.syms, val i = w i := fun i h => same i (List.mem_append_right _ h)
     constructor
     · intro y hy
       rcases hy with hy | hy
       · have hy := hy.same sameR
         have facts := truth_facts (val := w) (entry := entry) cells held
-        have apart : x.Apart y := by
+        have apart : left.Apart y := by
           rcases judged with h | h
           · exact ViewsProof.locationsApart facts h stands.held hy.held stands.target hy.target stands.select hy.select
           · exact (ViewsProof.locationsApart facts h hy.held stands.held hy.target stands.target hy.select
               stands.select).swap
-        exact apart
-      · obtain ⟨w', r', same', other, judged⟩ := clipped (val := w) (pr := truth tc w entry act)
+        exact apart_under apart leftEnc (encloses_self y)
+      · obtain ⟨w', r', right, same', other, rightEnc, judged⟩ := clipped (val := w) (pr := truth tc w entry act)
           (fun q _ h => (Bool.and_eq_true_iff.mp h).2) (fun _ _ => rfl) judged.symm (below_same hy sameR)
         have stands := stands.same fun i h => same' i (List.mem_append_right _ h)
         have facts := truth_facts (val := w') (entry := entry) cells held
-        have apart : x.Apart y := by
+        have apart : left.Apart right := by
           rcases judged with h | h
           · exact (ViewsProof.locationsApart facts h other.held stands.held other.target stands.target other.select
               stands.select).swap
           · exact ViewsProof.locationsApart facts h stands.held other.held stands.target other.target stands.select
               other.select
-        exact apart
+        exact apart_under apart leftEnc rightEnc
     · intro c z cut resolved target hz
       have hz := hz.same fun i h => sameR i (cut_syms cut i h)
-      exact ViewsProof.cutClears (truth_facts (val := w) (entry := entry) cells held) truth_clear judged.symm cut resolved
-        (targetHeld_same sameR target) hz.held hz.target stands.held stands.target hz.select stands.select
+      exact clears_under (ViewsProof.cutClears (truth_facts (val := w) (entry := entry) cells held) truth_clear judged.symm cut resolved
+        (targetHeld_same sameR target) hz.held hz.target stands.held stands.target hz.select stands.select) leftEnc
   · obtain ⟨others, parts⟩ := byRow_apart (targets := targets) R says (around_below below)
     exact ⟨fun y hy => others y (hy.elim around_stands around_below),
       fun c z cut _ _ hz => parts c z cut hz⟩

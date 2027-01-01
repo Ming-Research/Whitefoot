@@ -788,7 +788,7 @@ private def capturedPaths : Bool :=
   let pr := fun q => Query.holds cells Sym.own st act q
   (concretize cells Sym.own st act i).map Sel.places == some [slot] &&
     (concretize cells Sym.own st act e).map Sel.places == some [] &&
-    (concretize cells Sym.own st act e).bind Sel.base? == some base.run &&
+    (concretize cells Sym.own st act e).bind Sel.base? == some (base.run.advance 1) &&
     mayPrefixOrSelf cells pr (.path i) (.path p) &&
     !mayProperPrefix cells pr (.path i) (.path p) &&
     !mayPrefixOrSelf cells pr (.path i) (.path e)
@@ -979,14 +979,14 @@ private def runCells (ns : List Nat) : TypeCells T :=
 
 -- Exercise the prefix question separately from the actual cell result.
 -- Check the base even for an empty segment and the order of every slot.
-private def segmentStep (tc : TypeCells T) (v : Owned) (s : StepR T) (slots : List Nat) :
+private def segmentStep (tc : TypeCells T) (v : Owned) (s : StepR T) (slots : List Nat) (start : Nat := 0) :
     Bool × Bool × Bool × Bool :=
   let act : ActId := ([], 0)
   let base := Place.binding act "s"
   let st : Store := { roots := [(base.root, .owned v)] }
   let p := at_ "s" [s]
   let expected := fun (x : Sel) =>
-    x.base? == some base.run && x.places == slots.map (fun i => base.below [Layout.slots, i])
+    x.base? == some (base.run.advance start) && x.places == slots.map (fun i => base.below [Layout.slots, i])
   (boundedIn (fun q => q.holds tc Sym.own st act) p,
    (selStep tc Sym.own st (.one base) s).any expected,
    (Loc.path p).boundedAt tc Sym.own st act,
@@ -999,7 +999,7 @@ private def seg (i : Nat) : StepR T := .segment "Segments<u64>" i
 #eval expectEq "one long segment, empty first and last segments, middle segment and all"
   [segmentStep (runCells [3]) (segmentRunOf 1 [0, 3] [u 5, u 6, u 7]) (seg 0) [0, 1, 2],
    segmentStep (runCells [0, 2, 0]) threeSegments (seg 0) [],
-   segmentStep (runCells [0, 2, 0]) threeSegments (seg 2) [],
+   segmentStep (runCells [0, 2, 0]) threeSegments (seg 2) [] 2,
    segmentStep (runCells [0, 2, 0]) threeSegments (seg 1) [0, 1],
    segmentStep (runCells [0, 2, 0]) threeSegments (.segAll "Segments<u64>") [0, 1]]
   (List.replicate 5 (true, true, true, true))
@@ -1027,7 +1027,7 @@ private def segmentPositions : Option (List (Option T)) := do
 -- A table can supply an extent even where the selector must refuse it.
 private def badSegment (i : Nat) (extent : Option (Nat × Nat)) (slots : List Nat) :=
   segmentStep { runCells [0, 2, 0] with segmentExtent := fun _ _ _ => extent }
-    threeSegments (seg i) slots
+    threeSegments (seg i) slots ((extent.map Prod.fst).getD 0)
 
 #eval expectEq "index at count, reversed extent, end past total and missing extent: index, raw, bound, replay"
   [badSegment 3 (some (2, 2)) [], badSegment 1 (some (2, 1)) [],
@@ -1186,13 +1186,13 @@ private def pageReplayControls : Option (List (Bool × Bool)) := do
   let w := Place.binding act "w"
   let x := w.below [Layout.slots, 4]
   let y := w.below [Layout.slots, 5]
-  let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
+  let check := fun (step : StepR T) (base : Place) (ts : List Place) (start : Nat) =>
     let cover := Loc.cover (B "w") (2, "cur") [step] {}
-    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base.run),
-     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base.run ts))
-  return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
-    check (page 1) (Place.binding act "other") [x],
-    check (.range "Paged<u64>" 4 6) w [x], check (.range "Paged<u64>" 6 6) w []]
+    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some (base.run.advance start)),
+     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range (base.run.advance start) ts))
+  return [check (page 1) w [] 4, check (page 1) w [y] 4, check (page 1) w [y, x] 4,
+    check (page 1) (Place.binding act "other") [x] 4,
+    check (.range "Paged<u64>" 4 6) w [x] 4, check (.range "Paged<u64>" 6 6) w [] 6]
 
 #eval expectEq "page replay, empty, shifted, reversed, wrong base, short range and empty range"
   pageReplayControls (some (List.replicate 5 (false, false) ++ [(true, true)]))
@@ -1252,8 +1252,8 @@ private def memberCuts : List Bool :=
       (.binding own (entryName "q"), right)] }
     st.renamed g
   let empty := store x (.range x.run [])
-  let keyed := store (x.below [Layout.slots]) (.range ⟨x, true⟩ [slot])
-  let separate := store (Place.binding own "y") (.range ⟨x, true⟩ [slot])
+  let keyed := store (x.below [Layout.slots]) (.range ⟨x, none⟩ [slot])
+  let separate := store (Place.binding own "y") (.range ⟨x, none⟩ [slot])
   [ (Query.apart p missing).answerHolds cells Sym.own empty base,
     coveringPathsApart cells Sym.own empty base p missing,
     coveringPathsApart cells Sym.own empty base p q,
@@ -1287,7 +1287,7 @@ private def pageArguments : Option (List Bool) := do
   let direct := at_ "w" [page 1]
   let held := via "s"
   let ctx := { c with pr := fun _ _ => false }
-  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w.run es]
+  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range (w.run.advance 4) es]
   return [check direct slots, check direct (slots.take 1),
     (formationRejection ctx a held).isNone && check held (slots.take 1), check held slots]
 
@@ -1700,7 +1700,8 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
   let (m, f, _) ← stepAt L (1, 0)
   let some (.elems x [p]) := rootSel m.store f.act (.refParam "p") | none
   let some (.elems y [q]) := rootSel m.store f.act (.refParam "q") | none
-  guard (x == y && p == x.below [Layout.slots, 0] && q == x.below [Layout.slots, 1])
+  guard (x.toPlace == y.toPlace && x.start == some 0 && y.start == some 1 &&
+    p == x.below [Layout.slots, 0] && q == x.below [Layout.slots, 1])
   return (refArgsApart cells L.pr L.prog, (apartFailing L).isEmpty, ((checkRun L).of "ApartGround").isEmpty)
 
 #eval expectEq "adjacent ranges: caller comparison, listed answer and its ground"
@@ -1882,14 +1883,14 @@ private def wrappedTakeAccesses : Bool :=
     let last := w.below [Layout.slots, 0]
     let first := w.below [Layout.slots, 2]
     decide (RowEvent.accesses events = [
-      ⟨.read, len, false, false⟩,
-      ⟨.read, len, false, false⟩,
-      ⟨.read, w.below [Layout.head], false, false⟩,
-      ⟨.read, w.below [Layout.cap], false, false⟩,
-      ⟨.consume, last, false, false⟩,
-      ⟨.write, len, false, false⟩,
-      ⟨.write, Place.binding f.act "x", false, false⟩,
-      ⟨.read, len, false, false⟩]) &&
+      ⟨.read, len, false, false, []⟩,
+      ⟨.read, len, false, false, []⟩,
+      ⟨.read, w.below [Layout.head], false, false, []⟩,
+      ⟨.read, w.below [Layout.cap], false, false, []⟩,
+      ⟨.consume, last, false, false, []⟩,
+      ⟨.write, len, false, false, []⟩,
+      ⟨.write, Place.binding f.act "x", false, false, []⟩,
+      ⟨.read, len, false, false, []⟩]) &&
       wordAt m.store w Layout.len == some 2 && wordAt after w Layout.len == some 1 &&
       after.holds first && !after.holds last
   | _ => false
@@ -2621,7 +2622,7 @@ private def nestedAlternatives (empty : Bool) : List Bool :=
   let q := Place.binding oneAct "a"
   let inner := q.below [Layout.slots, 0]
   let ts := if empty then [] else [inner.below [Layout.slots, 0]]
-  let held := if empty then Held.range inner.run [] else Held.ref (inner.below [Layout.slots, 0])
+  let held := if empty then Held.range (inner.run.advance 1) [] else Held.ref (inner.below [Layout.slots, 0])
   let s : Store := { roots := [(q.root, .owned (full [full [u 4]])), (.binding oneAct "r", held)] }
   let rt := fun root => if root == q.root then some outer else none
   let ty := if empty then "Range<u64>" else "u64"

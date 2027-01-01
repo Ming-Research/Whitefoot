@@ -1312,9 +1312,10 @@ theorem enclosed_root {r : Root} {fin : Sel} (hf : Rooted r fin) {ts : List Plac
   rcases hq with hq | hq
   · exact under (enc.1 q hq nf)
   · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
-    rcases enc.2 b hb nf with u | ⟨es, e⟩
+    rcases enc.2 b hb nf with u | ⟨_, es, e, hp, _⟩
     · exact under u
     · cases e
+      rw [← hp]
       exact hf.1
 
 theorem not_enclosed {ts : List Place} {base : Option RunBase} {q : Place} (hq : q ∈ ts ∨ base.map RunBase.toPlace = some q)
@@ -1326,7 +1327,7 @@ theorem not_enclosed {ts : List Place} {base : Option RunBase} {q : Place} (hq :
   rcases hq with hq | hq
   · exact no (enc.1 q hq)
   · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
-    rcases enc.2 b hb with h | ⟨es, e⟩
+    rcases enc.2 b hb with h | ⟨_, es, e, _, _⟩
     · exact no h
     · cases e
 

@@ -105,7 +105,7 @@ theorem host_spares {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrot
   intro x hx covers
   obtain ⟨e, he, kind⟩ := (wrote.logs.events (writeAt x.1)).mp (List.mem_map.mpr ⟨x, hx, rfl⟩)
   rcases hz with ⟨mem, ne⟩ | mem
-  · obtain ⟨ev, is, ends⟩ := StepHeads.covered_ends kind rfl covers above (covers_lt above ne)
+  · obtain ⟨ev, is, ends⟩ := StepHeads.covered_ends r (heldPlaces h) h.support kind rfl covers above (covers_lt above ne)
     rw [StepHeads.spared_since valid bound old mem e he ev is] at ends
     cases ends
   · exact StepHeads.spared_support valid bound old mem he kind rfl (ov_covers_trans covers above)
@@ -269,7 +269,7 @@ theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start
     have reached := (h.runsAt free reach).owned.1
     have inv := inv_reaches reach (inv_start (R.started src start received))
     have allocated := inv.acts act (inv.bound act x (by rw [root]; rfl))
-    have rel := (FrameStep.Rel.refl (s := s) inv).row (y := s) row.row
+    have rel := (FrameStep.Rel.refl (s := s) inv).plainRow (y := s) row.row
     have path := StepHeads.Path.of_rel rel
     have wrote := immediate_writes ((Machine.afterRow_record _ _ _ _).trans inv.record) run
     obtain ⟨es, trace, _⟩ := wrote.logs
@@ -298,7 +298,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- Every return preserves the heads above the caller's surviving
 reference. Only a place covered by the row needs the machine comparison. -/
 theorem return_heads (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
@@ -308,7 +308,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 { a2 with history := view } params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)

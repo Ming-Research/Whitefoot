@@ -18,9 +18,11 @@ parameter (`ArgumentsLed`).
 
 An activation is the program's first, whose arguments the entry's realization types
 in the store the execution starts with, or a row called or started it
-(`first_began`). A call's row is checked against chapter 7's node, which types what
-each reference parameter gets in the store the row leaves (`rowCallArguments`); a
-started function has no reference parameter (`StartArgs.own`). Either way the
+(`first_origin`), or replaced another activation by it. A call's row is checked
+against chapter 7's node, which types what each reference parameter gets in the store
+the row leaves (`rowCallArguments`), and so is a transfer's (`tailValues`), whose
+pending releases keep what the arguments select (`clearing_bound`); a
+started function has no reference parameter (`StartArgs.own`). Each time the
 place is typed from the root of another activation or of an object (`row_gave`), and
 binding the arguments changes no such root, so the steps lead there in the store the
 activation reads first (`arguments_hold`).
@@ -294,6 +296,36 @@ theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : a
   cases h : rt q.root with
   | some _ => rfl
   | none => simp [argSelection, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
+
+/-- So is the place at which a selection starts. -/
+theorem placed_anchored {st : Store} {x : String} {t : Ty} {z : Sel} (placed : argSelection tc st rt b x t z = true) :
+    (rt (RowOperands.anchor z).root).isSome = true := by
+  cases z with
+  | one q => exact placed_rooted placed
+  | elems base es =>
+    show (rt base.root).isSome = true
+    cases h : rt base.root with
+    | some _ => rfl
+    | none =>
+      simp [argSelection, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.storageAt, RowEdit.addressTy, h] at placed
+
+/-- An argument is placed alike in two stores that hold the same below the
+root its selection starts in. -/
+theorem argSelection_congr {s u : Store} {x : String} {t : Ty} {z : Sel}
+    (h : s.root? (RowOperands.anchor z).root = u.root? (RowOperands.anchor z).root) :
+    argSelection tc s rt b x t z = argSelection tc u rt b x t z := by
+  unfold argSelection
+  rw [RowOperands.typed_congr h, RowOperands.placed_congr h]
+
+/-- The history of frozen values adds nothing to the typing of a selection
+outside them. -/
+theorem argSelection_ordinary {s : Store} {H : List (ObjId × ObjKind × Ty)} {x : String} {t : Ty} {z : Sel}
+    (side : z.storage.root.isFrozen = false) :
+    argSelection tc s (HandleTypes.withFrozen rt H) b x t z = argSelection tc s rt b x t z := by
+  have agree : HandleTypes.withFrozen rt H z.storage.root = rt z.storage.root := by
+    cases hr : z.storage.root <;> first | rfl | simp [hr, Root.isFrozen] at side
+  unfold argSelection
+  rw [RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree]
 
 theorem _root_.Kernel.ArgumentsLocated.led {sig : EntrySig σ} {a : ArrivalAt σ} (h : ArgumentsLocated σ sig a) :
     ArgumentsLed σ sig a := by
@@ -647,27 +679,32 @@ theorem call_history (h : SitePremises w permits src env start received)
   obtain ⟨z, sel, valid⟩ := selections x t v param mem
   exact ⟨v, z, mem, sel, valid⟩
 
-/-- A first arrival reads the store that another store became when the arguments were
-bound. In that one chapter 7 types what each reference parameter was given, from the
-roots of the caller's strand. -/
+/-- A first arrival reads the store `s0` below every root but its own bindings. There
+what each reference parameter was given is typed from the roots of the strand that
+passed it, with the types those had in the store `typedIn` the passing row left. The
+creations before that row type the frozen values a call passed; of a transfer the
+whole premises say that it passes none. -/
 theorem row_gave (h : SitePremises w permits src env start received)
     (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {f : Frame SourcePt}
+    (passes : (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
+        ¬ RanRow (R.started src start received) n s st f callers store events (.tail entry args rel)) ∨
+      DescribePremises w permits src env start received)
+    {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) (first : R.lastPoint src prior s f = none)
     {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node f.point = some (k, n))
     (body : (R.bodies src)[k]? = some b) :
-    ∃ (s0 : Store) (frames : List (Frame SourcePt)) (before : Machine SourcePt)
+    ∃ (s0 typedIn : Store) (frames : List (Frame SourcePt)) (before : Machine SourcePt)
       (H : List (ObjId × ObjKind × R.BodyTy)),
       HandleTypes.Trail (w.realized src env start received).run before H ∧
-      (∀ x, stackRootTy (R.bodies src) w.nodeOf frames s0 (.binding f.act x) = none) ∧
+      (∀ x, stackRootTy (R.bodies src) w.nodeOf frames typedIn (.binding f.act x) = none) ∧
       (∀ q : Place, (∀ x, q.root ≠ .binding f.act x) → m.store.get? q = s0.get? q) ∧
       ∀ x t held, (x, t, BindMode.ref) ∈ b.params → m.store.get? (Place.binding f.act x) = some held →
         ∃ z, held.sel? = some z ∧
-          argPlaced (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true ∧
+          argPlaced (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames typedIn) b x t z = true ∧
           (EntrySelections w src start received → argSelection (R.cells src) s0
-            (HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf frames s0) H) b x t z = true) := by
+            (HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf frames typedIn) H) b x t z = true) := by
   have untyped : ∀ {act : ActId} {frames : List (Frame SourcePt)} {store : Store},
       ¬ FrameReach.Lends (R.started src start received) act → (∀ g ∈ frames, g.act ≠ act) →
       ∀ x, stackRootTy (R.bodies src) w.nodeOf frames store (.binding act x) = none := by
@@ -689,7 +726,8 @@ theorem row_gave (h : SitePremises w permits src env start received)
     subst zero
     have given := rest.2.2.2.1.args b body
     have init := (h.reachedAt quiet free _ (.refl _)).1
-    refine ⟨(Machine.start (R.started src start received)).store, [], _, _,
+    refine ⟨(Machine.start (R.started src start received)).store, (Machine.start (R.started src start received)).store,
+      [], _, _,
       .start init.2.2.1.1, untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
       fun x t held param there => ?_⟩
     have mem : x ∈ (Code.entryStart (R.started src start received)).args.map Prod.fst := by
@@ -709,19 +747,95 @@ theorem row_gave (h : SitePremises w permits src env start received)
     have reach0 := newest_reached ex0
     have bounds := (PlaceFrame.reached reach0).2.2
     have owned := h.reachedAt quiet free made reach0
-    have begun := first_began_of_unlaunched h quiet ex ready noTail first
     have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
         ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
       intro store act args stored q out
       rw [stored]
       exact FrameStep.get?_of_root (bindArgs_other store act args q.root out)
+    rcases first_origin_of_unlaunched h quiet ex ready first with begun | ⟨y, _, path⟩
+    case inr =>
+      rcases passes with none_ | h
+      · obtain ⟨n, later, s, st, f, callers, store, events, entry, args, rel, sub, ran⟩ := clearing_tail path
+        exact (none_ n later sub ran).elim
+      obtain ⟨from_, _, installed, st, g, callers, store, events, args, rel, _, before, row, _, fresh, bound, _, _, _,
+        entered, _, selected, preserved, _⟩ := EntryRows.clearing_bound path (h.lands free ex) ex
+      have runs := (h.lands free ex).earlier ex before
+      have new : f.act ∉ from_.store.acts :=
+        fun mem => fresh ((FrameStep.inv_reaches runs.reaches (FrameStep.inv_start _)).acts _ mem)
+      obtain ⟨live, z, found, _, pending, mode, _⟩ := row.ready
+      obtain rfl := Option.some.inj (row.found.symm.trans found)
+      have run : (w.realized src env start received).run.Running from_ y.id st g :=
+        ⟨⟨runs.source.2.2.1, rfl, Realized.run_calm⟩, live, row.found, pending, mode, callers, row.frames⟩
+      have ran : (w.realized src env start received).run.result from_ st g =
+          .ok store events (.tail f.point args rel) := row.ran
+      have none_ := untyped (act := f.act) (frames := st.frames) (store := store)
+        (fun lent => new (FrameReach.lends_reaches runs.reaches lent).2.1) (fun k hk eq => by
+          have there := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env from_ y.id st
+            runs.reaches row.found k hk
+          rw [eq] at there
+          exact new there)
+      obtain ⟨fn, b', enter, callee, values⟩ : ∃ fn b', w.nodeOf.node f.point = some (fn, 0) ∧
+          (R.bodies src)[fn]? = some b' ∧ ∀ x t, (x, t, BindMode.ref) ∈ b'.params → ∃ v ts z, (x, v) ∈ args ∧
+            v.targets = some ts ∧ v.sel? = some z ∧ argPlaced (R.cells src) store
+              (stackRootTy (R.bodies src) w.nodeOf st.frames store) b' x t z = true := by
+        obtain ⟨fn, j, b', node, a, left, at'⟩ := SharesKept.at_of runs.source run ran
+        let d := SharesKept.contextOf runs.source runs.owned.2 run row.frames ran at'
+        have ctl : d.ctl = .tail f.point args rel := rfl
+        have free : ∀ x v, (Root.binding f.act x, v) ∉ store.roots := by
+          intro x v old
+          have none := entered.fresh x
+          unfold Store.root? at none
+          have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
+          simp at no
+        have bind := TailSteps.entry_bindings (d := d) ctl free
+        refine ⟨fn, b', TailSteps.enters (d := d) ctl, at'.body, fun x t param => ?_⟩
+        obtain ⟨v, mem, _, refers⟩ := entry_pair bind.names bind.copies param
+        obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp refers
+        obtain ⟨z, sel, placed⟩ := (d.tailValues rowBoundarySelected ctl).2 x t param v mem
+        exact ⟨v, ts, z, mem, targets, sel, placed⟩
+      have same : fn = k := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+      subst same
+      obtain rfl := Option.some.inj (callee.symm.trans body)
+      obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches runs.source.2.2.1
+      refine ⟨m.store, store, st.frames, from_, H, trail, none_, fun _ _ => rfl, fun x t held param there => ?_⟩
+      obtain ⟨v, ts, z, mem, targets, sel, placed⟩ := values x t param
+      obtain rfl : held = v := Option.some.inj (there.symm.trans
+        ((Store.get?_root _ _).trans (entered.placed _ _ mem)))
+      have among : RowOperands.anchor z ∈ ts ++ held.support.places := by
+        cases held with
+        | owned => cases targets
+        | ref q ks =>
+          obtain rfl : Sel.one q = z := Option.some.inj sel
+          obtain rfl : [q] = ts := Option.some.inj targets
+          exact List.mem_append_left _ (List.mem_singleton_self q)
+        | range base es ks =>
+          obtain rfl : Sel.elems base es = z := Option.some.inj sel
+          exact List.mem_append_right _ (List.mem_append_left _ (List.mem_singleton_self base.toPlace))
+      have side : z.storage.root.isFrozen = false := by
+        have plain := (h.frozenUnread free m (newest_reached ex)).1.roots
+          ((Store.get?_root _ _).symm.trans there) targets
+        have same : z.storage = RowOperands.anchor z := by cases z <;> rfl
+        rw [same]
+        exact (List.mem_append.mp among).elim (plain.1 _) (plain.2 _)
+      have checked : argSelection (R.cells src) store
+          (stackRootTy (R.bodies src) w.nodeOf st.frames store) b x t z = true := by
+        simpa only [argPlaced, side, Bool.false_or] using placed
+      have outside : ∀ y, (RowOperands.anchor z).root ≠ .binding f.act y := fun y eq => by
+        have typed := placed_anchored checked
+        rw [eq, none_ y] at typed
+        cases typed
+      have kept : m.store.root? (RowOperands.anchor z).root = store.root? (RowOperands.anchor z).root := by
+        rw [(preserved ready.1).roots _ (selected x held ts mem targets _ among), bound.stored]
+        exact bindArgs_other _ _ _ _ outside
+      have now := (argSelection_congr kept).trans checked
+      exact ⟨z, sel, Bool.or_eq_true_iff.mpr (.inr now), fun _ => (argSelection_ordinary side).trans now⟩
     cases begun with
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
       obtain ⟨H, trail, distinct, refs⟩ :=
         call_history h quiet free reach0 row point body
-      refine ⟨store, st.frames, made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
+      refine ⟨store, store, st.frames, made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
         away stored, fun x t held param there => ?_⟩
       · have live := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
           reach0 row.found f hf
@@ -737,12 +851,7 @@ theorem row_gave (h : SitePremises w permits src env start received)
         cases side : z.storage.root.isFrozen with
         | true => exact .inl rfl
         | false =>
-          have agree : HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf st.frames store) H
-              z.storage.root = stackRootTy (R.bodies src) w.nodeOf st.frames store z.storage.root := by
-            cases hr : z.storage.root <;> first | rfl | simp [hr, Root.isFrozen] at side
-          unfold argSelection at placed
-          rw [RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree] at placed
-          exact .inr placed
+          exact .inr ((argSelection_ordinary side).symm.trans placed)
     | @start caller st g callers store events entry next args dest walk row stored valid =>
       have run : RunningFrame (R.started src start received) env made caller st g := by
         obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
@@ -762,7 +871,7 @@ theorem row_gave (h : SitePremises w permits src env start received)
       have new : (g.origin ++ [(made.counts g.origin).started], 0) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)
       obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches owned.1.2.2.1
-      refine ⟨store, [], made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf => by cases hf),
+      refine ⟨store, store, [], made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf => by cases hf),
         away stored, fun x t held param there => ?_⟩
       have own : BindMode.ref = .own := given.own _ param
       cases own
@@ -775,7 +884,10 @@ theorem enters_located (h : SitePremises w permits src env start received)
     (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
+    (passes : (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
+        ¬ RanRow (R.started src start received) n s st f callers store events (.tail entry args rel)) ∨
+      DescribePremises w permits src env start received)
+    {s : StrandId} {act : ActId} {p : SPt}
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLocated (R.setting src) sig a := by
@@ -791,8 +903,8 @@ theorem enters_located (h : SitePremises w permits src env start received)
   have earlier : prior' <:+ prior := by
     refine List.suffix_of_suffix_length_le ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) ?_
     exact Nat.le_of_succ_le_succ sub.length_le
-  obtain ⟨s0, frames, before, H, trail, fresh, same, passed⟩ := row_gave h quiet free ex'
-    (fun n later within => noTail n later (within.trans earlier)) ready first point body
+  obtain ⟨s0, typedIn, frames, before, H, trail, fresh, same, passed⟩ := row_gave h quiet free ex'
+    (passes.imp_left fun noTail n later within => noTail n later (within.trans earlier)) ready first point body
   obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
   have acts : f.readAct = f.act := ready_act_of_unlaunched h quiet reach ready
   obtain ⟨sig', entry', _, params, _⟩ := h.reads.entry g hg
@@ -810,7 +922,7 @@ theorem enters_located (h : SitePremises w permits src env start received)
   have at_f : act = f.act := own.symm.trans acts
   subst at_f
   classical
-  let base := stackRootTy (R.bodies src) w.nodeOf frames s0
+  let base := stackRootTy (R.bodies src) w.nodeOf frames typedIn
   let rt := if FrozenArgument (R.setting src) sig f.act a then HandleTypes.withFrozen base H else base
   have images : ∀ r t, rt r = some t → ∃ u, placeTy u = some t := by
     unfold rt
@@ -818,7 +930,7 @@ theorem enters_located (h : SitePremises w permits src env start received)
     · rename_i frozen
       obtain ⟨_, initial, created⟩ := declarations free quiet m' reach sig f.act a store frozen
       have priorRun := (h.reachedAt quiet free before (Realized.run_at.mp trail.reaches)).1
-      exact roots_with_frozen types priorRun.1 (fun _ older => Or.inl older) trail initial created frames s0
+      exact roots_with_frozen types priorRun.1 (fun _ older => Or.inl older) trail initial created frames typedIn
     · exact fun _ _ typed => root_typed types typed
   have new : ∀ x, rt (.binding f.act x) = none := by
     intro x
@@ -860,11 +972,11 @@ theorem enters_located (h : SitePremises w permits src env start received)
 theorem enters (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
+    {s : StrandId} {act : ActId} {p : SPt}
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
-  exact (enters_located h.toSitePremises h.unlaunched free ex noTail into arrived begins).led
+  exact (enters_located h.toSitePremises h.unlaunched free ex (.inr h) into arrived begins).led
 
 end Source
 

@@ -29,40 +29,51 @@ machinery over part L1's machine.
 namespace Kernel.KeptEnds
 
 open DrainedSquare RecountSide StepSquare StepCounts StepsPass CommutingSteps
-open ReplaySteps (rowMachine rowNext rowNextOf)
+open ReplaySteps (rowNextWith rowNextOfWith)
 open TakenTurns (taken takes)
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n p q w : Machine P} {f : StepSource} {s : StrandId}
 
 /-! ## The events of a row -/
 
-/-- The event a row's record makes in the trace. -/
-def made (m : Machine P) (s : StrandId) (v : RowEvent) : Event :=
-  { strand := s, kind := v.toEvKind, origin := m.originOf s }
+/-- The event a row's record makes in the trace, under the row's stamp. -/
+def made (g : WindowStamp) (m : Machine P) (s : StrandId) (v : RowEvent) : Event :=
+  { strand := s, kind := g.kind v, origin := m.originOf s }
 
 /-- A step that runs a row makes the row's events, then those of its
 control. -/
-theorem rowEvents (record : m.record = true) {st t : Strand P} {fr : Frame P}
+theorem rowEvents (record : m.record = true) {g : WindowStamp} {st t : Strand P} {fr : Frame P}
     {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P} {accs : List Access}
-    {eff e : List Effect} (control : applyControl env (rowMachine m st.id store evs) t fr fs ctl accs eff = .next n e) :
-    ∃ new more, stepEvents m (commit n e) = evs.map (made m st.id) ++ new ∧ e = eff ++ more ∧
+    {eff e : List Effect} (control : applyControl env (m.afterStampedRow st.id store evs g) t fr fs ctl accs eff = .next n e) :
+    ∃ new more, stepEvents m (commit n e) = evs.map (made g m st.id) ++ new ∧ e = eff ++ more ∧
       new.countP (ordered .shared) = more.count .shared := by
-  have kept : (rowMachine m st.id store evs).record = true := by
-    unfold rowMachine
-    rw [Machine.noteClaims_record, Machine.emit_record]
+  have kept : (m.afterStampedRow st.id store evs g).record = true := by
+    rw [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
     exact record
   obtain ⟨more, eq, tally⟩ := StepCounts.controls kept control
   obtain ⟨new, tr, each⟩ := StepOrders.orderedEvents tally
-  refine ⟨new, more, stepEvents_append (n := commit n e) ?_, eq, (each .shared (by intro h; cases h)).1⟩
-  show n.trace.toList = _
-  rw [tr]
-  unfold rowMachine
-  rw [PlaceFrame.trace_note, PlaceFrame.emit_trace _ _ _ (by exact record), List.map_map, List.append_assoc]
-  rfl
+  -- The record of an application is no shared effect.
+  let marks : List Event := (g.boundary.toList.map EvKind.window).map fun k =>
+    { strand := st.id, kind := k, origin := m.originOf st.id }
+  have calm : marks.countP (ordered .shared) = 0 := List.countP_eq_zero.mpr fun e he => by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+    obtain ⟨b, _, rfl⟩ := List.mem_map.mp hk
+    exact Bool.false_ne_true
+  refine ⟨marks ++ new, more, stepEvents_append (n := commit n e) ?_, eq, ?_⟩
+  · show n.trace.toList = _
+    rw [tr, Machine.afterStampedRow_eq, PlaceFrame.trace_note, PlaceFrame.emit_trace _ _ _ (by exact record)]
+    unfold WindowStamp.kinds
+    rw [List.map_append, List.map_map (l := evs), List.append_assoc, List.append_assoc]
+    rfl
+  · rw [List.countP_append, calm, Nat.zero_add]
+    exact (each .shared (by intro h; cases h)).1
 
-theorem shared_of_kind {e e' : Event} (kind : e.kind = e'.kind) : e.shared = e'.shared := by
+/-- Whether a row's event is shared does not depend on the row's stamp. -/
+theorem shared_of_row {e e' : Event} {g g' : WindowStamp} {v : RowEvent} (kind : e.kind = g.kind v)
+    (kind' : e'.kind = g'.kind v) : e.shared = e'.shared := by
   unfold Event.shared
-  rw [kind]
+  rw [kind, kind']
+  cases v <;> rfl
 
 /-- A control that ends the execution adds no shared effect to its row's. -/
 theorem endAdds {st : Strand P} {fr : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
@@ -107,19 +118,20 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
   have ne : s ≠ f.concerns := fun h => A.ne h.symm
   have there := StepAfter.sameRecord A.reach A.one look ne
   have recordP : p.record = true := (FrameStep.inv_reaches A.reachP (FrameStep.inv_start c)).record
-  obtain ⟨n₁, e₁, control, eqw⟩ := rowNextOf (show stepBy c _ m s = some w from A.two) look pending mode frames exec
-  obtain ⟨store', evs', ctl', n₂, e₂, exec', control', eqq⟩ :=
-    rowNext (show stepBy c _ p s = some q from second) there pending mode frames
+  obtain ⟨g₁, _, n₁, e₁, control, eqw⟩ :=
+    rowNextOfWith (show stepBy c _ m s = some w from A.two) look pending mode frames exec
+  obtain ⟨store', evs', ctl', g₂, _, n₂, e₂, exec', control', eqq⟩ :=
+    rowNextWith (show stepBy c _ p s = some q from second) there pending mode frames
   obtain ⟨new₁, _, events₁, _, _⟩ := rowEvents A.record (st := st) control
   obtain ⟨new₂, more₂, events₂, eq₂, count₂⟩ := rowEvents recordP (st := st) control'
   rw [← eqw] at events₁
   rw [← eqq] at events₂
-  have quiet : ∀ v ∈ evs, ∀ e : Event, e.kind = v.toEvKind → e.shared = false := by
+  have quiet : ∀ v ∈ evs, ∀ e : Event, e.kind = g₂.kind v → e.shared = false := by
     intro v hv e kind
-    have mem : made m st.id v ∈ stepEvents m w := by
+    have mem : made g₁ m st.id v ∈ stepEvents m w := by
       rw [events₁]
       exact List.mem_append_left _ (List.mem_map_of_mem hv)
-    rw [shared_of_kind (e' := made m st.id v) kind]
+    rw [shared_of_row (e' := made g₁ m st.id v) (g' := g₁) kind rfl]
     exact none_ _ mem
   rcases RowSplits.splits _ exec exec' with ⟨rfl, rfl⟩ | ⟨pre, z, v, v', post, post', eq, eq', differ⟩
   · have still : more₂.count .shared = 0 :=
@@ -132,7 +144,7 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
     · simpa [ordered] using List.countP_eq_zero.mp (count₂.trans still) e h
   · -- The first place read otherwise is one the other step wrote: a race.
     exfalso
-    have access : made m st.id (.access z v) ∈ stepEvents m w := by
+    have access : made g₁ m st.id (.access z v) ∈ stepEvents m w := by
       rw [events₁, eq]
       exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_append_right _ List.mem_cons_self))
     have G := S.beside A.two
@@ -140,7 +152,8 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
     · obtain ⟨e, he, u, kind, writes, over⟩ := hit
       have own := strandOf A.one A.liveF he
       have trace : q.trace.toList = m.trace.toList ++ (stepEvents m p ++
-          (pre.map (made p st.id) ++ made p st.id (.access z v') :: (post'.map (made p st.id) ++ new₂))) := by
+          (pre.map (made g₂ p st.id) ++ made g₂ p st.id (.access z v') ::
+            (post'.map (made g₂ p st.id) ++ new₂))) := by
         rw [StepSquare.traced A.reachP second, StepSquare.traced A.reach A.one, events₂, eq', List.map_append,
           List.map_cons]
         simp only [List.append_assoc, List.cons_append]
@@ -150,17 +163,17 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
           exact A.ne
         unfold conflictE
         rw [kind]
-        simp only [made, RowEvent.toEvKind, own]
-        have over : u.overlaps z = true := over
+        simp only [made, WindowStamp.kind, own]
+        have over : u.overlaps (g₂.access z) = true := over
         simp [strands, over, writes]
-      · obtain ⟨r, hr, rfl⟩ : ∃ r, (∃ r' ∈ evs, r.toEvKind = r'.toEvKind) ∧ d' = made p st.id r := by
+      · obtain ⟨r, hr, rfl⟩ : ∃ r, (∃ r' ∈ evs, g₂.kind r = g₂.kind r') ∧ d' = made g₂ p st.id r := by
           rcases List.mem_append.mp hd' with h | h
           · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp h
             exact ⟨r, ⟨r, by rw [eq]; exact List.mem_append_left _ hr, rfl⟩, rfl⟩
           · rw [List.mem_singleton.mp h]
             exact ⟨.access z v', ⟨.access z v, by rw [eq]; exact List.mem_append_right _ List.mem_cons_self, rfl⟩, rfl⟩
         obtain ⟨r', hr', same⟩ := hr
-        have calm : (made p st.id r).shared = false := quiet r' hr' _ same
+        have calm : (made g₂ p st.id r).shared = false := quiet r' hr' _ same
         unfold directE
         simp only [Bool.or_eq_false_iff]
         refine ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩
@@ -341,11 +354,10 @@ theorem _root_.Kernel.endIsKept : EndIsKept := by
       intro u v h
       unfold strandEvents
       rw [h, List.filter_append]
-    show (strandEvents q.trace s).map Event.shape = (strandEvents n.trace s).map Event.shape
-    rw [one (StepSquare.traced A.reachP second), one (StepSquare.traced A.reach A.two), kept, List.map_append,
-      List.map_append]
-    refine congrArg _ (eventsAlike_iff.mp (alike_filter (fun {e e'} h => ?_) events))
-    rw [key_same Event.source (fun e rs k => by simp [Event.source, k]) h]
+    show shapes (strandEvents q.trace s) = shapes (strandEvents n.trace s)
+    rw [one (StepSquare.traced A.reachP second), one (StepSquare.traced A.reach A.two), kept, shapes_append,
+      shapes_append]
+    exact congrArg _ (eventsAlike_iff.mp (events.source (.strand s)))
 
 /-- `InputsDetermineContexts`. -/
 theorem _root_.Kernel.inputsDetermineContexts : InputsDetermineContexts :=

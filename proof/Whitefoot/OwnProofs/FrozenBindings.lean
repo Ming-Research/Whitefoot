@@ -531,7 +531,7 @@ theorem crossed_location {p : RPlace Ty}
     rcases hw with hw | hw
     · exact enters_from get (enc.1 w hw)
     · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
-      rcases enc.2 b hb with cover | ⟨es, eq⟩
+      rcases enc.2 b hb with cover | ⟨_, es, eq, _, _⟩
       · exact enters_from get cover
       · cases eq
 
@@ -630,10 +630,10 @@ theorem formed_reached {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
     rcases hw with hw | hw
     · exact .inl (enc.1 w hw)
     · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
-      rcases enc.2 b hb with cover | ⟨es, eq⟩
+      rcases enc.2 b hb with cover | ⟨_, es, eq, place, _⟩
       · exact .inl cover
       · cases eq
-        exact .inr rfl
+        exact .inr (congrArg some place)
   | false =>
     refine .inl ?_
     rcases p with ⟨r, steps⟩
@@ -703,7 +703,7 @@ theorem formed_reached {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
           rcases hw with hw | hw
           · exact entered_iff.mp (enters_from get (enc.1 w hw))
           · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
-            rcases enc.2 b hb with cover | ⟨es, eq⟩
+            rcases enc.2 b hb with cover | ⟨_, es, eq, _, _⟩
             · exact entered_iff.mp (enters_from get cover)
             · cases eq
 
@@ -998,10 +998,11 @@ theorem source_crosses {p : RPlace Ty}
       rcases hw with hw | hw
       · exact cover w (reached.1 w hw)
       · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
-        rcases reached.2 b hb with inner | ⟨es, eq⟩
+        rcases reached.2 b hb with inner | ⟨_, es, eq, place, _⟩
         · exact cover b inner
         · cases eq
-          exact entered_iff.mpr (places b (.inr rfl))
+          rw [← place]
+          exact entered_iff.mpr (places _ (.inr rfl))
 
 end
 

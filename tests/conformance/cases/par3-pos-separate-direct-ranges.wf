@@ -1,0 +1,15 @@
+fn f(r: &Array<u64, 8>) -> result: unit writes(r) {
+  for (
+    k in 0_u64..4_u64,
+    apart(a, b) {
+    }
+  ) {
+    let x = r^[4_u64..8_u64][k];
+    set r^[0_u64..4_u64][k] = x;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

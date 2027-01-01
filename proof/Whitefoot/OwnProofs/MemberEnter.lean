@@ -186,7 +186,7 @@ theorem enter_first {args : List (String × Held)}
     exact whole _ _ _ pending
   rw [stepAt, stepBy, running_at (show (view u).ended = none from running.live) look
     (show (mapped t).completed = false from running.active) ((exhausted_project _ _ _ _).trans running.room)
-    pending md, row_control frames ran, unchanged, shape]
+    pending md, row_control frames (.inl rfl) ran, unchanged, shape]
   rfl
 
 omit [Code C P] in

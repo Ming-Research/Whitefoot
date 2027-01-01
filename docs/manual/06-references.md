@@ -1,6 +1,6 @@
 # 6. 引用和区间
 
-引用是一条路径的名字：从一个局部变量、参数或常量出发，经过字段、下标、区间或枚举载荷。它不是存储，也没有自己的地址，所以：
+引用命名从局部变量、参数或常量经字段、下标、区间或载荷到达的路径。
 
 - 引用只当局部名字和调用实参用，不能返回，不能放进任何值。
 - 引用不带“可写”“独占”之类的标记；能不能通过它写，看被调函数的效果行。
@@ -19,11 +19,11 @@ fn takes(value: i32) -> result: unit pure {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = 1_i32;
   let p = &a;
   takes(value: p^);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -34,11 +34,11 @@ fn takes(value: i32) -> result: unit pure {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = 1_i32;
   let p = &a;
   takes(value: p);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -49,7 +49,7 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = 5_u64;
   let b = 6_u64;
   let p = &a;
@@ -57,14 +57,14 @@ fn main() -> status: std::process::ExitStatus pure {
   set p = &b;
   set p^ = 7_u64;
   let seen = q^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：对引用变量再取 `&`。
 
 ```whitefoot reject REF-1
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = 5_u64;
   let b = 6_u64;
   let p = &a;
@@ -72,44 +72,44 @@ fn main() -> status: std::process::ExitStatus pure {
   set p = &b;
   set p^ = 7_u64;
   let seen = q^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
-## 区间的两端要证明 `lo <= hi <= 长度`
+## 区间端点和相对下标
 
-`&x[lo..hi]` 形成时，编译器要证出 `lo <= hi` 和 `hi <= x.len`。区间的 `len` 就是 `hi - lo`。两个方向各有一个被拒的例子。
+`&v[lo..hi]` 要证明 `lo <= hi <= v.len`。可以直接借用 `&v[lo..hi][i]`、读取 `v[lo..hi][i]` 或取 `v[lo..hi].len`。长度是 `hi - lo`，它也限制内层下标和再切片的端点。
 
-能过：
+能过：内层选出原数组的第 3、4 号元素。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[1_u64..4_u64];
-  let n = view^.len;
-  return std::process::exit_status(code: 0_u8);
+fn select(v: &Array<u64, 8>) -> result: u64 reads(v) {
+  let part = &v^[2_u64..6_u64][1_u64..3_u64];
+  return part^[0_u64];
 }
 ```
 
-被拒：上端 5 超过长度 4。
+被拒：上端超过数组长度。
 
 ```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[1_u64..5_u64];
-  let n = view^.len;
-  return std::process::exit_status(code: 0_u8);
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[1_u64..5_u64].len;
 }
 ```
 
 被拒：两端倒过来。
 
 ```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
-  let values = array_filled::<u64, 4>(value: 0_u64);
-  let view = &values[3_u64..2_u64];
-  let n = view^.len;
-  return std::process::exit_status(code: 0_u8);
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[3_u64..2_u64].len;
+}
+```
+
+被拒：下标 2 等于外层区间的长度。
+
+```whitefoot reject OP-4
+fn select(v: &Array<u64, 4>) -> result: u64 reads(v) {
+  return v^[1_u64..3_u64][2_u64];
 }
 ```
 
@@ -128,10 +128,10 @@ fn fill(bytes: &[u8]) -> result: unit writes(bytes) {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let bytes = array_filled::<u8, 3>(value: 0_u8);
   fill(bytes: &bytes[0_u64..3_u64]);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -146,10 +146,10 @@ fn fill(bytes: &[u8]) -> result: unit writes(bytes) {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let bytes = array_filled::<u8, 3>(value: 0_u8);
   fill(bytes: &bytes);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -160,26 +160,26 @@ fn main() -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
   let part = &r[0_u64..2_u64];
   let n = part^.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：同样的写法落在 `Ring` 上。
 
 ```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = ring_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   place_back(window: &r, value: 2_u64);
   let part = &r[0_u64..2_u64];
   let n = part^.len;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -221,7 +221,7 @@ fn first(cell: &Option<u64>) -> result: u64 reads(cell) {
 
 ## 已经取到的载荷引用，出了分支还能用；枚举被换掉，或选出它的键集被写，才失效
 
-“当前是哪个变体”只在分支里成立，可已经取到的载荷引用指着的位置没变，出了 `match` 照样有效。整个枚举（或包着它的所有者）被写掉，它才失效；枚举若是并发表里由键集（`KeySet`）选出的条目，写那个键集也让它失效。
+分支结束会失去变体事实，已取得的引用仍有效。替换枚举或其所有者、写选择条目的键集都会让引用失效。
 
 能过：先读，再替换枚举。
 
@@ -263,31 +263,31 @@ fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
 
 ## 写引用路径的前缀，引用失效；只写它指着的内容，不失效
 
-引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。范围条款的端点、条件和结论，或 `use` 的步骤经失效的引用读内容，同样被拒。
+替换 `a` 会让 `&a[1]` 失效，写 `a[1]` 本身不会。区间端点、条件、结论和 `use` 也不能读失效的引用。
 
 键集不在路径上，但写它也让引用失效：从并发表按键集取的条目引用 `&m^[keys^]`，以及从中再取的任何引用，在 `keys` 被写、移走或释放后都不能用。要先写键集，再取引用。
 
 能过：
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = array_filled::<u64, 4>(value: 0_u64);
   let p = &a[1_u64];
   set a[1_u64] = 8_u64;
   let seen = p^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：整个 `a` 被换掉。
 
 ```whitefoot reject REF-2
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let a = array_filled::<u64, 4>(value: 0_u64);
   let p = &a[1_u64];
   set a = array_filled::<u64, 4>(value: 5_u64);
   let seen = p^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -347,7 +347,7 @@ fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
 
 ## 并发表按键集取的条目，只有同一次取出来的才能靠下标分开
 
-一个键集里的键互不相同，所以同一个 `&m^[keys^]` 下，下标不同就是不同的条目：换掉 `[1]`，从 `[0]` 取的载荷引用还能用。分两次取就不行：两个键集可能含同一个键，位置却不同，所以不管下标是多少，都算可能是同一个条目。同一个键集取两次，也按两次算。要同时用几个位置，就只取一次，再起别名。
+同一次 `&m^[keys^]` 选出的条目可以按下标分开。两次选择可能在不同位置含同一个键，即使用同一键集也按两次算。要同时用几个位置，只取一次再起别名。
 
 能过：`other` 是 `entries` 的别名，是同一次取出来的。
 
@@ -402,13 +402,13 @@ nocopy struct Owner {
   values: Array<u64, 4>;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let values = array_filled::<u64, 4>(value: 6_u64);
   let v = Owner(values: values);
   let p = &v.values[1_u64];
   let seen = p^;
   let w = move v;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -419,13 +419,13 @@ nocopy struct Owner {
   values: Array<u64, 4>;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let values = array_filled::<u64, 4>(value: 6_u64);
   let v = Owner(values: values);
   let p = &v.values[1_u64];
   let w = move v;
   let seen = p^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -440,12 +440,12 @@ fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
   return move old;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let w = box_new::<u64>(value: 6_u64);
   let r = &w.inner;
   let seen = r^;
   set w = keep(old: move w, seen: seen);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -456,43 +456,43 @@ fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
   return move old;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let w = box_new::<u64>(value: 6_u64);
   let r = &w.inner;
   set w = keep(old: move w, seen: r^);
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 ## 缩短窗口以后，指进窗口的元素引用和区间都失效
 
-`take_back`、`remove_at`、`clear` 之后，原先指进这个窗口的所有元素引用和区间都不能用了，连仍然有值的槽也一样，要用就重新取。`place_back` 只往后追加，不影响它们。指向窗口本身的引用不受影响。
+`take_back`、`remove_at`、`clear` 之后，原先指进这个窗口的所有元素引用和区间都不能用了，连仍然有值的槽也一样，见[删除元素](05-ownership.md)。`place_back` 只往后追加，不影响它们。指向窗口本身的引用不受影响。
 
-自己写的函数取出元素时，看它的 `ensures`：证明了调用后的长度仍大于引用的下标（区间则是不小于终点），引用就还能用，否则失效。窗口是直接指名的，还是经区间、页、段取得的，都一样；但实参和引用要经同一条路径指到窗口，如都经 `part^[0]` 或 `part^[i]`，而且取引用以后没有改写过下标变量 `i`。
+自写函数看 `ensures`：调用后须证明下标小于新长度或区间终点不超过它。经区间、页、段访问也一样，实参和引用须经同一路径，如同用 `part^[i]` 且未改绑 `i`。
 
 能过：追加以后读老引用。
 
 ```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   let first = &r[0_u64];
   place_back(window: &r, value: 2_u64);
   let seen = first^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
 被拒：`clear` 以后读。
 
 ```whitefoot reject REF-2
-fn main() -> status: std::process::ExitStatus pure {
+fn demo() -> out: unit pure {
   let r = slots_new::<u64, 4>();
   place_back(window: &r, value: 1_u64);
   let first = &r[0_u64];
   clear(window: &r);
   let seen = first^;
-  return std::process::exit_status(code: 0_u8);
+  return unit;
 }
 ```
 
@@ -549,11 +549,94 @@ fn make() -> result: unit pure {
 }
 ```
 
+## 循环里改绑引用，可能扩大写入范围
+
+同一根下两条形状不同的路径到达循环头，就按共同前缀覆盖。这里 `q` 可指前两个字段，写入影响按整个结构算。
+
+能过：
+
+```whitefoot
+struct Three {
+  a: Box<u64>;
+  b: Box<u64>;
+  c: Box<u64>;
+}
+
+fn probe(s: &Three, pick: u64) -> result: u64 writes(s) {
+  let kept = &s^.c.inner;
+  let q = &s^.a;
+  if pick == 1_u64 {
+    set q = &s^.b;
+  }
+  for (i in 0_u64..2_u64) {
+    set q^ = box_new::<u64>(value: 5_u64);
+    set q = &s^.a;
+  }
+  set kept = &s^.c.inner;
+  return kept^;
+}
+```
+
+被拒：还在用循环前的引用。
+
+```whitefoot reject REF-2
+struct Three {
+  a: Box<u64>;
+  b: Box<u64>;
+  c: Box<u64>;
+}
+
+fn probe(s: &Three, pick: u64) -> result: u64 writes(s) {
+  let kept = &s^.c.inner;
+  let q = &s^.a;
+  if pick == 1_u64 {
+    set q = &s^.b;
+  }
+  for (i in 0_u64..2_u64) {
+    set q^ = box_new::<u64>(value: 5_u64);
+    set q = &s^.a;
+  }
+  return kept^;
+}
+```
+
+## 分割后只能引用原窗口留下的元素
+
+`split_off` 按分割后的长度判断。
+
+能过：
+
+```whitefoot
+fn probe(a: &Slots<u64, 8>, b: &Slots<u64, 8>) -> result: u64 writes(a), writes(b) contract {
+  requires a^.len == 4_u64;
+  requires b^.len == 0_u64;
+} {
+  let r = &a^[0_u64];
+  split_off(source: a, index: 2_u64, destination: b);
+  return r^;
+}
+```
+
+被拒：这个元素已经移入另一个窗口。
+
+```whitefoot reject REF-2
+fn probe(a: &Slots<u64, 8>, b: &Slots<u64, 8>) -> result: u64 writes(a), writes(b) contract {
+  requires a^.len == 4_u64;
+  requires b^.len == 0_u64;
+} {
+  let r = &a^[2_u64];
+  split_off(source: a, index: 2_u64, destination: b);
+  return r^;
+}
+```
+
+区间汇合后的长度、取环形窗口元素引用的效果见[运算](07-operations.md)。分页元素交接见[存储](04-storage.md)。
+
 ## 接受了也要看
 
-- 静默（逻辑错）：路径里的下标在形成引用时就算定了。之后改那个变量，引用不会跟着走：`let p = &a[i]; set i = 3_u64;` 以后 `p` 仍指原来的 `a[i]`。
-- 静默（逻辑错）：区间的长度在形成时定下，窗口后来变长，它不变，也不会自动包含新追加的元素。
-- 静默（逻辑错）：返回的下标即使元素被移走、槽被换了新值也仍在界内，它指的是现在占着那个位置的值，编译器不会报。
+- 路径里的下标在形成引用时就算定了。之后改那个变量，引用不会跟着走：`let p = &a[i]; set i = 3_u64;` 以后 `p` 仍指原来的 `a[i]`。
+- 区间的长度在形成时定下，窗口后来变长，它不变，也不会自动包含新追加的元素。
+- 返回的下标即使元素被移走、槽被换了新值也仍在界内，它指的是现在占着那个位置的值，编译器不会报。
 
 ## 怎样选
 

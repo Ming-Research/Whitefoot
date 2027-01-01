@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.CaptureHostEdits
-public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-! # The row and both phases of an immediate host call -/
 
@@ -27,7 +27,7 @@ theorem actual_control (d : RowDone C P Ty) (stack : d.st.frames = d.f :: rest)
       n = commit u e := by
   have result := d.result
   rw [d.starts] at result
-  obtain ⟨u, e, control, done⟩ := ReplaySteps.rowNextOf step d.running.2.2.1
+  obtain ⟨u, e, control, done⟩ := d.reached.rowNextOf step d.running.2.2.1
     d.running.2.2.2.1 d.running.2.2.2.2.1 stack result
   have row : ReplaySteps.rowMachine d.m d.st.id d.store d.events =
       d.m.afterRow d.strand d.store d.events :=
