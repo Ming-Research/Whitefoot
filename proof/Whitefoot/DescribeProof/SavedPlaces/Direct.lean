@@ -219,7 +219,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
     sourced_place fun _ _ no => by cases (show Capture.plain = _ from no)⟩
   rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
   refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands
-    (List.mem_cons_of_mem _ List.mem_cons_self) walk parents
+    walk parents
     (agree_of stored whole (kinds_alike laws cover hr tags List.mem_cons_self lands))
   have loc := locations_direct wt (has_of_mem mem) (t := tg) (by
     rw [ReadKey.targetsOf_node wt mem]

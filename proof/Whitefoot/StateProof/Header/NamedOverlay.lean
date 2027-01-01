@@ -38,7 +38,8 @@ theorem kind_keyed {w : Owned} {k : EntryDefault} (h : w.kind? = some (.table k)
   | _ => cases h
 
 private theorem matched_cons {z x w u : Owned} {i : Nat} {p : Path} (first : MatchedStep z x [] i)
-    (hw : z.at? [i] = some w) (hu : x.at? [i] = some u) (r : Matched w u p) : Matched z x (i :: p) := by
+    (hw : z.at? [i] = some w) (hu : x.at? [i] = some u) (r : HeaderPlaces.Matched w u p) :
+    HeaderPlaces.Matched z x (i :: p) := by
   intro q j pre
   cases q with
   | nil =>

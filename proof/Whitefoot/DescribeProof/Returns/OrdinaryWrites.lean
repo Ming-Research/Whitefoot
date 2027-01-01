@@ -276,7 +276,7 @@ theorem WriteParts.ref_ordinary {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     | cons => rfl
   have path : ∃ r, q = ⟨p.root, p.path ++ r⟩ := by
     rw [RangeSource.within, nonempty, Bool.false_or, Option.any_some] at check
-    have one := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp check q List.mem_cons_self)).1
+    have one := List.all_eq_true.mp check q List.mem_cons_self
     obtain ⟨_, _, named⟩ := List.any_eq_true.mp one
     have placed := (Bool.and_eq_true_iff.mp named).2
     unfold RangeSource.placed at placed
