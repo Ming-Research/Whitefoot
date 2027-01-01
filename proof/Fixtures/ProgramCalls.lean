@@ -1179,10 +1179,10 @@ different reference bindings. No call from main is assumed. -/
 private def repeatedEntries (update : Bool) := bundle
   ("fn choose(n: u64, x: &Entries<u8>, y: &Entries<u8>) -> result: u64 reads(x), reads(y) {\n" ++
    "  return n;\n}\n" ++
-   "fn run(n: u64, m: &ConcurrentHashMap<u8>, keys: &KeySet, alias: &KeySet) -> result: u64 " ++
-   "reads(m), reads(keys), reads(alias) {\n  " ++
+   "fn run(n: u64, m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 " ++
+   "reads(m), reads(keys), reads(other) {\n  " ++
    (if update then "set n" else "let out") ++
-   " = choose(n: n, x: &m^[keys^], y: &m^[alias^]);\n  return " ++
+   " = choose(n: n, x: &m^[keys^], y: &m^[other^]);\n  return " ++
    (if update then "n" else "out") ++ ";\n}\n" ++
    "fn main() -> result: unit pure { return unit; }\n")
 
@@ -1190,7 +1190,7 @@ private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except St
   let src := repeatedEntries update
   let b := builtOf given src
   let some data := readCalls b (outerOf b) [] | throw s!"missing calls: {reprStr (unreadIn src)}"
-  let some f := b.callables.find? (·.inst.fn.name == "run") | throw "missing caller"
+  let some f := b.callables.find? (·.inst.fn.name == "run") | throw s!"missing caller: {reprStr (b.callables.map (·.inst.fn.name))}, {reprStr (formsOf src)}"
   let pt : SourcePt := { fn := f.name, pos := [0] }
   let ps := data.points
   let some (fn, j) := ps.code.nodeOf ps.bodies pt | throw "missing call point"
@@ -1205,8 +1205,8 @@ private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except St
   let table := Place.binding caller "table"
   let set := Place.binding caller "set"
   let number := Held.owned (.int 64 false 7)
-  let refs := boundArgs ["m", "keys", "alias"]
-    [("m", .ref table), ("keys", .ref set), ("alias", .ref set)]
+  let refs := boundArgs ["m", "keys", "other"]
+    [("m", .ref table), ("keys", .ref set), ("other", .ref set)]
   let owners : List (Root × Held) :=
     [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)]
   let bindings := refs.map (fun (x, h) => (Root.binding act x, h))
@@ -1223,7 +1223,7 @@ private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except St
   let want := nodeAccesses (keyWidths val) c input node.evs
   let got := RowEvent.accesses events
   let expected := [n.root, Root.binding act "m", Root.binding act "keys", set.root,
-    Root.binding act "m", Root.binding act "alias", set.root]
+    Root.binding act "m", Root.binding act "other", set.root]
   unless want.length == expected.length && got.map (·.place.root) == expected do
     throw s!"expected seven reads, node {reprStr (want.map (·.kind))}, row {reprStr (got.map (·.place.root))}"
   let before := fun i => Row.storeBefore {} pt row start i
