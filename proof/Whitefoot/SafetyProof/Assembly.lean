@@ -14,6 +14,8 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.StateCallLengths
+public import Whitefoot.ViewsProof.Arguments
 
 /-! # Conditional construction of the safety statements
 
@@ -73,6 +75,17 @@ def EndsAreCodeEnds : Prop :=
   ∀ m s st f name, RunningFrame i.code i.env m s st f →
     d.memberEnd f.point = some name → i.code.code.memberEnd f.point = some name
 
+/-- The selected function and its first ownership body, read at the
+same node. The reading uses the ordinary invocation of that function. -/
+def ProcessReading : Prop :=
+  ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
+    EntryBindings.processParams inputs b.params ∧
+    (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
+    d.nodes (Code.entry i.code) = some (0, 0) ∧
+    (R.functions i.src).fn? (d.views.name 0) = some f ∧ f.body = some view ∧
+    d.entry = CallProof.processCall (d.views.name 0) f.boundary
+      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
+
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
           ViewPremises (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
@@ -88,8 +101,7 @@ structure Static : Prop where
   lawful : ∀ fn j, LawfulCells (R.nodeStates i.src fn j).tc
   written : letI := R.bodyTypes i.src;
             ∀ f ∈ R.functions i.src, f.boundary.NamesNoSummary
-  made : letI := R.bodyTypes i.src;
-         EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry
+  process : i.ProcessReading d
   opens : letI := R.bodyTypes i.src;
           OpensOnlyWhereWaiting (R.functions i.src) (i.calls d)
   unkeyed : letI := R.bodyTypes i.src;
@@ -110,6 +122,44 @@ structure Static : Prop where
   grounds : Grounds i.code i.env (R.judges i.src) (i.view d)
 
 variable {i d}
+
+theorem Static.made (s : i.Static d) :
+    letI := R.bodyTypes i.src
+    EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
+  letI := R.bodyTypes i.src
+  obtain ⟨b, inputs, f, view, first, shape, modes, entry, fn, body, call⟩ := s.process
+  have node : AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+      (d.views.name 0) (d.views.node 0 0) f view := ⟨s.runs.site _ _ _ entry, fn, body⟩
+  have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
+    first node.fn
+  try dsimp only at sig
+  have params : b.params = f.boundary.bodyParams :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
+  have owned : ∀ p ∈ f.boundary.params, p.mode = .owned := by
+    intro p member
+    have listed : (p.name, p.type, if p.mode == .owned then BindMode.own else .ref) ∈ b.params := by
+      rw [params]
+      exact List.mem_map.mpr ⟨p, member, rfl⟩
+    rcases shape with empty | ⟨x, one⟩
+    · simp [empty] at listed
+    · cases mode : p.mode <;> simp [one, mode] at listed ⊢
+  have checked := (ViewsProof.accepted_function i.accepts.calls
+    (ViewsProof.fn_name node.fn).1 node.body).2.1
+  have row : f.boundary.row = [] := by
+    cases eq : f.boundary.row with
+    | nil => rfl
+    | cons e es =>
+      have mem : e ∈ f.boundary.row := by simp [eq]
+      obtain ⟨p, hp, _⟩ := List.mem_map.mp (eff1Check_entry checked mem).1
+      obtain ⟨inside, ref⟩ := List.mem_filter.mp hp
+      simp [owned p inside] at ref
+  obtain ⟨decl, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _⟩ := i.base.entry.2.typed
+  rw [first] at typed
+  rw [call]
+  apply CallProof.process_made node owned row
+  intro x h mem
+  exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
@@ -646,28 +696,57 @@ theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
   fun _ src permits env start base w accepts =>
     p.combine ⟨src, permits, env, start, base, accepts⟩ w
 
+/-- Program formation and the point layout are independent of which
+caller storage is present. Cell laws come from the corresponding view. -/
+structure Input.EntryLayout {R : Reader} (i : Input R) : Prop where
+  program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
+  names : namesFormed (R.bodies i.src) = true
+  nonempty : ∀ b, (R.bodies i.src)[0]? = some b → 0 < b.nodes.length
+
+theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
+    (layout : i.EntryLayout) (s : i.Static (i.startReading d)) :
+    i.Initial (i.startReading d) := by
+  letI := R.bodyTypes i.src
+  obtain ⟨b, inputs, _, _, first, shape, modes, entry, _⟩ := s.process
+  have cells := s.lawful ((i.startReading d).views.name 0) ((i.startReading d).views.node 0 0)
+  rw [s.views.agree.cells] at cells
+  obtain ⟨_, _, _, _, initial, _⟩ := Input.initialReading (i := i) (d := d)
+    layout.program layout.names entry cells first (layout.nonempty b first) shape modes
+  exact initial
+
+#print axioms Input.EntryLayout.initial
+
+/-- The ordered prefix and the full execution share this initial machine. -/
+theorem Input.EntryLayout.history {R : Reader} {i : Input R} {d : Reading R}
+    (layout : i.EntryLayout) (s : i.Static (i.startReading d))
+    (steps : i.LocalSteps (i.startReading d) i.sourceStore) :
+    i.Local (i.startReading d) i.sourceStore :=
+  ⟨steps, layout.initial (d := d) s⟩
+
 structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   covered : StepStaysCovered
   typed : TypedRowsEnd
   ordered : OrderedLaunchParts
   taken : LaunchParts true
-  static : ∀ i : Input R, i.Static (read i)
-  history : ∀ i : Input R, i.Local (read i) i.sourceStore
-  formation : ∀ i : Input R, i.Formation (read i)
-  effects : ∀ i : Input R, i.Effects (read i)
-  members : ∀ i : Input R, i.Members (read i)
-  stops : ∀ i : Input R, i.Stops (read i)
-  rows : ∀ i : Input R, i.RowInputs (read i)
+  layout : ∀ i : Input R, i.EntryLayout
+  static : ∀ i : Input R, i.Static (i.startReading (read i))
+  history : ∀ i : Input R, i.LocalSteps (i.startReading (read i)) i.sourceStore
+  formation : ∀ i : Input R, i.Formation (i.startReading (read i))
+  effects : ∀ i : Input R, i.Effects (i.startReading (read i))
+  members : ∀ i : Input R, i.Members (i.startReading (read i))
+  stops : ∀ i : Input R, i.Stops (i.startReading (read i))
+  rows : ∀ i : Input R, i.RowInputs (i.startReading (read i))
 
 variable {R : Reader} {read : Input R → Reading R}
 
 theorem safetyAt (p : Pieces R read) (i : Input R) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
-  have chapters := Input.chapters p.covered (p.static i) (p.history i) (p.formation i)
+  have history := (p.layout i).history (d := read i) (p.static i) (p.history i)
+  have chapters := Input.chapters p.covered (p.static i) history (p.formation i)
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
   exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered HolderOrder.chapterTwelveRaceFree
     p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
-    i.accepts ⟨(read i).witness, chapters⟩
+    i.accepts ⟨(i.startReading (read i)).witness, chapters⟩
 
 theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).1
