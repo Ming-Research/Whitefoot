@@ -436,7 +436,7 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
     (frame : OrderedFrame (R.started src start received) env m s st f)
     (resume : MemberControl.resumes wit.nodeOf f below = true)
     (node : wit.nodeOf below.point = some (fn, j)) (found : (R.bodies src)[fn]? = some body)
-    (row : Code.rowAt (R.started src start received) f.point f.act = w.handBackEach f.act ns)
+    (row : Code.rowAt (R.started src start received) f.point f.act = Row.handBackEach f.act (w.owner f.act) ns)
     (plain : st.reach.redirect = []) (log : ExitHistory.Logged m.store m.trace)
     (run : RunTo (R.started src start received) env ms n) (last : ms n = m)
     (member : f.act.1 ≠ [])

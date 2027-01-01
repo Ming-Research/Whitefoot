@@ -35,19 +35,19 @@ of the value just read. In both cases all private roots still agree
 with the initial store, including after a write back to oneself. -/
 private theorem handBackCut {r : StrandReach} {row : Row SourcePt} {pre : List RowEvent}
     (plain : r.redirect = [])
-    (cut : RowPrefix r (w.handBackEach own ns) t row u pre) :
+    (cut : RowPrefix r (Row.handBackEach own (w.owner own) ns) t row u pre) :
     (∀ x, u.root? (.binding own x) = t.root? (.binding own x)) ∧
-    ((∃ names, names <:+ ns ∧ row = w.handBackEach own names) ∨
+    ((∃ names, names <:+ ns ∧ row = Row.handBackEach own (w.owner own) names) ∨
       ∃ n names v, (n :: names) <:+ ns ∧ u.get? (Place.binding own n) = some v ∧
-        row = .write (Place.binding (w.owner own n) n) v (w.handBackEach own names)) := by
+        row = .write (Place.binding (w.owner own n) n) v (Row.handBackEach own (w.owner own) names)) := by
   induction cut with
   | entry => exact ⟨fun _ => rfl, .inl ⟨ns, List.suffix_refl _, rfl⟩⟩
   | @step row s acc a added next out _ advance ih =>
     obtain ⟨same, ⟨names, suffix, rfl⟩ | ⟨n, names, v, suffix, read, rfl⟩⟩ := ih
     · cases names with
-      | nil => rw [MemberAt.handBackEach] at advance; cases advance
+      | nil => rw [Row.handBackEach] at advance; cases advance
       | cons n names =>
-        rw [MemberAt.handBackEach] at advance
+        rw [Row.handBackEach] at advance
         cases advance with
         | read ha _ get =>
           rw [ha, plain] at get
@@ -112,11 +112,11 @@ private theorem kindNamed (g : Root → Root) (k : Option (Kind T)) (v : Held) :
 skips the write. No successful execution of the row is needed. -/
 theorem handBackAnswers {r : StrandReach} (plain : r.redirect = [])
     (typed : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
-    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) t := by
+    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) t := by
   induction ns generalizing t with
   | nil => exact True.intro
   | cons n names ih =>
-    rw [MemberAt.handBackEach, List.map_cons, RowAnswers, plain]
+    rw [Row.handBackEach, List.map_cons, RowAnswers, plain]
     intro v _ get
     have read : t.get? (Place.binding own n) = some v := get
     refine ⟨typed n List.mem_cons_self v read, ?_⟩
@@ -136,7 +136,7 @@ node through the actual name of each private binding. -/
 theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine SourcePt}
     (typed : ∀ x ∈ ns, ∀ v, (m.store.renamed (viewNames m.running)).root?
       (viewNames m.running (.binding own x)) = some v → Kind.admitsAt tc (bindingKind b runs x) v) :
-    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) m.store := by
+    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) m.store := by
   apply handBackAnswers plain
   intro x hx v get
   apply (kindNamed (tc := tc) (viewNames m.running) (bindingKind b runs x) v).mp
@@ -154,7 +154,7 @@ never runs. The private value has its original selection before the
 departure test, so the result also covers a skipped write. -/
 theorem handBackSelection {r : StrandReach} {pre : List RowEvent}
     {x : String} {rest : List String} {v : Held} (plain : r.redirect = [])
-    (cut : RowPrefix r (w.handBackEach own ns) t (w.handBackEach own (x :: rest)) u pre)
+    (cut : RowPrefix r (Row.handBackEach own (w.owner own) ns) t (Row.handBackEach own (w.owner own) (x :: rest)) u pre)
     (get : u.get? (Place.binding own x) = some v)
     (typed : x ∈ ns → t.root? (.binding own x) = some v → ReturnValue b runs x v) :
     ∃ z, v.sel? = some z ∧ z.run? = runs x := by
@@ -163,14 +163,14 @@ theorem handBackSelection {r : StrandReach} {pre : List RowEvent}
   refine (typed ?_ initial).2
   rcases atCut with ⟨names, suffix, eq⟩ | ⟨_, _, _, _, _, eq⟩
   · cases names with
-    | nil => rw [MemberAt.handBackEach, MemberAt.handBackEach] at eq; cases eq
+    | nil => rw [Row.handBackEach, Row.handBackEach] at eq; cases eq
     | cons y ys =>
-      rw [MemberAt.handBackEach, MemberAt.handBackEach] at eq
+      rw [Row.handBackEach, Row.handBackEach] at eq
       have place := (Row.read.inj eq).1
       have name := (Root.binding.inj (congrArg Place.root place)).2
       subst y
       exact suffix.subset List.mem_cons_self
-  · rw [MemberAt.handBackEach] at eq
+  · rw [Row.handBackEach] at eq
     cases eq
 
 #print axioms handBackSelection
@@ -204,7 +204,7 @@ theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
     (word : ∀ v, fitsTy tc tc.word v = true ↔ v.isInt 64 false = true)
     (values : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → ReturnValue b runs x v)
     (counts : ∀ p v, t.get? p = some v → v.counted) :
-    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) t ∧
+    RowAnswers tc r (Row.handBackEach own (w.owner own) ns) (ns.map (bindingKind b runs)) t ∧
       ∀ x ∈ ns, ∃ v, t.root? (.binding own x) = some v ∧ Kind.admitsAt tc (bindingKind b runs x) v ∧
         u.root? (.binding (w.owner own x) x) =
           if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
@@ -228,7 +228,7 @@ theorem Handed.readsAt {R : Reader} {wit : Witness R} {src : SourceProgram} {env
     (values : ∀ x ∈ ns, ∀ v, m.store.root? (.binding own x) = some v →
       ReturnValue body (wit.types.runs fn) x v) :
     (∀ x ∈ ns, ∃ ty, body.decl? x = some (ty, .ref)) ∧
-      RowAnswers (R.cells src) r (w.handBackEach own ns)
+      RowAnswers (R.cells src) r (Row.handBackEach own (w.owner own) ns)
         (ns.map (bindingKind body (wit.types.runs fn))) m.store := by
   refine ⟨?_, (h.typedReads plain chapters.rows.typed.sound.word values
     (chapters.ownership.counted free m reach)).1⟩

@@ -659,7 +659,7 @@ example : fitsTy tc tc.word (.int 64 false (↑(2 ^ 64 - 1 : Nat))) = true :=
 
 include word in
 private theorem repeated (es : List Place) (few : es.length < 2 ^ 64) :
-    RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+    RowAnswers tc {} (Row.handBackEach (P := SourcePt) own (selfMember.owner own) ["r", "r"])
       [some (.run false), some (.run false)] (before es) := by
   refine handBackAnswers (b := body) (runs := fun _ => some false) (w := selfMember)
     (own := own) (ns := ["r", "r"]) (t := before es) (r := {}) (tc := tc) rfl ?_
@@ -671,12 +671,12 @@ private theorem repeated (es : List Place) (few : es.length < 2 ^ 64) :
   exact (classified es).admits word few
 
 include word in
-example : RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+example : RowAnswers tc {} (Row.handBackEach (P := SourcePt) own (selfMember.owner own) ["r", "r"])
     [some (.run false), some (.run false)] (before []) :=
   repeated tc word [] (by decide)
 
 include word in
-example : RowAnswers tc {} (selfMember.handBackEach own ["r", "r"])
+example : RowAnswers tc {} (Row.handBackEach (P := SourcePt) own (selfMember.owner own) ["r", "r"])
     [some (.run false), some (.run false)] (before [outer]) :=
   repeated tc word [outer] (by decide)
 
