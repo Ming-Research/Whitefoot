@@ -120,8 +120,8 @@ theorem validInsert {i : Nat} {ts : List Place} {base : RefSupport}
       have mem := List.mem_of_getElem? (show extra.toList[k - pre.size]? = some e by
         rw [Array.getElem?_toList, found])
       obtain ⟨spares, open_⟩ := safe (by split at low <;> omega) e mem
-      simp only [open_, Bool.not_false, Bool.true_and]
-      cases inv : invEvOf (fun _ => none) e with
+      simp only [survivesWith, open_, Bool.not_false, Bool.true_and]
+      cases inv : invEvOf (fun _ => none) e (some (r, ts, base)) with
       | none => rfl
       | some ev =>
         obtain ⟨targets, support, scope⟩ := spares ev inv
