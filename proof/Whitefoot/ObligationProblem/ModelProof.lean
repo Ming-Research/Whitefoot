@@ -5967,7 +5967,8 @@ theorem Base.stored_row (B : Base E v entry now hist) {name old : String} {call 
     refine ⟨fun hlocs => ?_, ?_⟩
     · unfold RangeSource.within at h2
       rw [hlocs, Bool.false_or, hcap] at h2
-      simp only [Option.any_some, heldPlaces, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h2
+      simp only [Option.any_some, heldPlaces, List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, if_false,
+        Bool.and_eq_true] at h2
       have h4 := h2.2
       rw [hb0, versionPath_plain W.plain b0 _ p, hw0] at h4
       exact h4

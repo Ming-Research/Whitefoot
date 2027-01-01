@@ -59,6 +59,27 @@ theorem tags_same {N R : PlaceSet} {a b : Owned} (diff : DiffersAt N R a b) :
               off (i :: r) (List.cons_prefix_cons.mpr ⟨rfl, pre⟩) (fun eq => ne (List.cons.inj eq).2) (by
                 rw [tagsTo_agg, left]
                 exact here)
+  | @keyed N R ps qs _ one _ ih =>
+    intro q off
+    cases q with
+    | nil => rfl
+    | cons i q =>
+      rw [tagsTo_keyed, tagsTo_keyed]
+      congr 1
+      cases q with
+      | nil => rfl
+      | cons j q =>
+        have clear : ¬ N [(none, i)] := fun h => off [i] ⟨j :: q, rfl⟩ (by simp) h
+        cases left : ps.get i with
+        | none => rw [(one i clear).mp left]
+        | some u =>
+          cases right : qs.get i with
+          | none => exact absurd (left.symm.trans ((one i clear).mpr right)) (by simp)
+          | some v =>
+            exact ih i u v left right (j :: q) fun r pre ne here =>
+              off (i :: r) (List.cons_prefix_cons.mpr ⟨rfl, pre⟩) (fun eq => ne (List.cons.inj eq).2) (by
+                rw [tagsTo_keyed, left]
+                exact here)
 
 /-- A prefix of the tagged steps to a path is the tagged steps to a prefix. -/
 theorem tags_prefix {w : Option Owned} {p : Path} {s1 s2 : Tagged} (eq : tagsTo w p = s1 ++ s2) :

@@ -297,7 +297,7 @@ theorem RowStart.measures_kept (h : StaticPremises w permits src env start recei
     exact types.mutableRoot (z.below f.path.below) write
   obtain ⟨parents, words⟩ := before r d known z keys saved _ (ov_covers_below z _) safe
   have atEntry : ActiveSteps a.entry z lead :=
-    active.moved fun q over under => parents r d known z keys saved q over under
+    active.moved fun q over under => shape_of_node_map (parents r d known z keys saved q over under)
   rw [List.map_append, List.append_assoc] at typed
   have site : SupportSite (R.cells src) a.entry id body z (z.below (lead.map RowStep.part)) i :=
     ⟨d.parameter, t, ⟨keys, saved⟩, param, ⟨f, hf, named, cat⟩, fixed, ov_covers_below z _,

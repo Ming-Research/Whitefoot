@@ -135,11 +135,11 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
   · obtain ⟨tg, one, here⟩ := here held t ty content typed refers known
     obtain ⟨addr, keys, rfl⟩ := here.ref
     have table := tables s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover
-      params result returned r ver addr keys mem place holds before still content t ty known typed refers
+      params result view returned r ver addr keys mem place holds before still content t ty known typed refers
       ⟨tg, one, here.mark, here.other, here.hit⟩
     obtain ⟨l, none_, placed⟩ := local_walks here
     have alike := fun u => length_saved none_ here.mark here.other here.hit u
-    have now := return_target h covered formed free ex direct ended into state taken hv cover returned mem place
+    have now := return_target h covered formed free ex ended into state taken hv cover returned mem place
       holds before still al.aligned written placed (fun _ => table) ((alike _).trans here.hit)
     rw [alike] at now
     refine ⟨fun tg' listed chosen _ => ?_, fun _ =>
