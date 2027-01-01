@@ -259,7 +259,7 @@ def ownedMatch (other : String) : Source :=
 def reboundState : Source :=
   programOf ["fn paint(h: &Shared<u64>, x: u64) -> result: unit reads(h) waits {",
     "  atomic s = &h^ {", "    let a = s;", "    set s = &x;",
-    "    set a^ = 1_u64;", "    set s^ = 2_u64;", "  }", "  return unit;", "}"]
+    "    set s^ = 2_u64;", "    set a^ = 1_u64;", "  }", "  return unit;", "}"]
 
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
@@ -350,15 +350,19 @@ def nested : Source :=
   mainOf ("  let s = 10_u64;" :: times 2 ["    for (j in 0_u64..3_u64) {", "      set s = s +wrap j;", "    }"])
 
 /-- A conditional that writes `s` and runs `inside`, beside another statement:
-no other member touches `s`, and the run is a site whatever is done with it. -/
+no other member touches `s`, and the run is a site whatever is done with it. The
+read of `s` in `z` keeps the formation of `r` out of that run. -/
 def beside (inside other : List String) : Source :=
-  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let z = 5_u64;", "  let r = &s;",
+  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let r = &s;", "  let z = r^;",
     "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
 
 def addOne : String := "    set s = s +wrap 1_u64;"
 
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
+
+/-- The two references that `unlike` forms side by side. -/
+def formed : Listed := ([2], 2, .run)
 
 -- Under REF-1 and PAR-1 the substituted write can reach either array.
 -- Reading element zero before the call conflicts with iteration zero
@@ -418,6 +422,31 @@ def transfers (src : Source) (i : Nat) : Bool :=
   "  }", "  let k = 4_u64;"]) 4
 #guard !transfers (mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    let t = 3_u64;",
   "    set r = &t;", "  }", "  let k = 4_u64;"])) 3
+
+/-- A reference to `place`, formed beside an independent binding. -/
+def formedBeside (param place : String) : Source :=
+  programOf [s!"fn form({param}) -> result: unit pure \{", s!"  let r = &{place};", "  let k = 1_u64;",
+    "  return unit;", "}"]
+
+/-- Each of these is one row of the reference table, which reads no place for
+the last four. A member that hands such a reference back is refused, and its
+statements run in order. -/
+def borrowForms : List (String × Source × Bool) := [
+  ("an element of an array", formedBeside "a: &Array<u64, 3>" "a^[0_u64]", true),
+  ("the entries of a key set", formedBeside "m: &ConcurrentHashMap<u64>, k: &KeySet" "m^[k^]", false),
+  ("the entry of a key", formedBeside "m: &ConcurrentHashMap<u64>, k: &[u8]" "m^[k^]", false),
+  ("a segment", formedBeside "s: &Segments<u64>" "s^[0_u64]", false),
+  ("a page", formedBeside "p: &Paged<u64>" "p^.pages[0_u64]", false)]
+
+#eval show IO Unit from do
+  let problems := borrowForms.filterMap fun (what, src, follows) =>
+    let s : SourceSite := { fn := "form", first := [0], count := 2 }
+    let got := (src.fn? "form").map fun f =>
+      let c := MemberCtx.of params src f [] (.statement [0] [0])
+      (c.outputs, (c.formations (binderName "r" [0])).map (·.2.isSome), s.keepsHandBacks params src f, derived src)
+    let wanted := ([binderName "r" [0]], [follows], follows, if follows then [([0], 2, SiteForm.run)] else [])
+    if got == some wanted then none else some s!"{what}: {reprStr got}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- A write to either possible ancestor ends one alternative of the alias.
 A write to an element preserves both. -/
@@ -541,9 +570,9 @@ def expected : List (String × Source × List Listed) := [
   ("an iteration that rebinds an outer reference is no member (#2116)",
     mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
   ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
-    [lets, ([3], 1, .loop)]),
+    [lets, ([2], 2, .run), ([3], 1, .loop)]),
   ("an element through an outer reference that is no parameter", through "r^[i]", [([2], 1, .loop)]),
-  ("the same element by its own name", through "a[i]", [([2], 1, .loop)]),
+  ("the same element by its own name", through "a[i]", [([1], 2, .run), ([2], 1, .loop)]),
   ("one element through the reference", through "r^[0_u64]", []),
   ("an element through a copy of the reference",
     mainOf ([array "a" 3, "  let r = &a;", "  let q = r;"] ++ times 3 ["    set q^[i] = i;"]), [([3], 1, .loop)]),
@@ -591,7 +620,7 @@ def expected : List (String × Source × List Listed) := [
     [([2], 1, .loop)]),
   ("a parameter rebound to the other",
     pour "reads(b), writes(a)" ([array "d" 3, "  set b = a;"] ++ times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]),
-    []),
+    [lets]),
   ("one of two parts beside the elements between them",
     parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]),
     [([3, 0, 0], 2, .run)]),
@@ -611,25 +640,25 @@ def expected : List (String × Source × List Listed) := [
     parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), [([3, 0, 0], 1, .loop)]),
   ("two parts of the one run a reference leads to",
     six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
-      "  let y = &r^[2_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([5], 2, .run)]),
+      "  let y = &r^[2_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([3], 2, .run), ([5], 2, .run)]),
   ("two parts of it that share an element",
     six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
-      "  let y = &r^[1_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], []),
+      "  let y = &r^[1_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([3], 2, .run)]),
   ("two parts of one of two runs",
     parted "0_u64..4_u64" "2_u64..6_u64" ["  let x = &r^[0_u64..2_u64];", "  let y = &r^[2_u64..4_u64];",
       "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], []),
   ("a copy of a reference rebound since, beside the element the reference leads to now",
     six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
-      "  set a[0_u64] = 2_u64;"], [lets, ([5], 2, .run)]),
+      "  set a[0_u64] = 2_u64;"], [lets, ([4], 3, .run)]),
   ("the same beside the element the copy leads to",
     six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
-      "  set a[1_u64] = 2_u64;"], [lets]),
+      "  set a[1_u64] = 2_u64;"], [lets, ([4], 2, .run)]),
   ("the copy of one rebound to another array since, beside that array",
     mainOf [array "a" 6, array "b" 6, "  let r = &a[1_u64];", "  let q = r;", "  set r = &b[1_u64];", "  set q^ = 1_u64;",
-      "  set b[1_u64] = 2_u64;"], [lets, ([5], 2, .run)]),
+      "  set b[1_u64] = 2_u64;"], [lets, ([4], 3, .run)]),
   ("the same beside the element it leads to",
     mainOf [array "a" 6, array "b" 6, "  let r = &a[1_u64];", "  let q = r;", "  set r = &b[1_u64];", "  set q^ = 1_u64;",
-      "  set a[1_u64] = 2_u64;"], [lets]),
+      "  set a[1_u64] = 2_u64;"], [lets, ([4], 2, .run)]),
   ("a part of a run whose reference is rebound since",
     six ["  let r = &a[0_u64..4_u64];", "  let q = &r^[1_u64..3_u64];", "  set r = &a[3_u64..6_u64];",
       "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"], [([4], 2, .run)]),
@@ -646,30 +675,30 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside this round's of its own array",
     turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set a[j] = 2_u64;", "    set r = &a[j];"], [lets]),
   ("a reference that each round rebinds to a place of another shape",
-    unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, ([4, 0, 0, 0, 0], 1, .loop)]),
-  ("one element through it", unlike (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+    unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, formed, ([4, 0, 0, 0, 0], 1, .loop)]),
+  ("one element through it", unlike (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, formed]),
   ("a copy of it, the reference rebound since",
     unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[i] = i;"),
-    [lets, ([4, 0, 2, 0, 0], 1, .loop)]),
+    [lets, formed, ([4, 0, 2, 0, 0], 1, .loop)]),
   ("one element through the copy",
-    unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[0_u64] = i;"), [lets]),
+    unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[0_u64] = i;"), [lets, formed]),
   ("an element through it beside another array",
     unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set b[0_u64] = 2_u64;", "    }",
-      "    set r = &p^[1_u64..5_u64];"], [lets, ([4, 0, 0, 0, 0], 2, .run)]),
+      "    set r = &p^[1_u64..5_u64];"], [lets, formed, ([4, 0, 0, 0, 0], 2, .run)]),
   ("the same beside an element of its own",
     unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set a[5_u64] = 2_u64;", "    }",
-      "    set r = &p^[1_u64..5_u64];"], [lets]),
+      "    set r = &p^[1_u64..5_u64];"], [lets, formed]),
   ("a reference that each of two loops, one in the other, rebinds to another shape",
     nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
-    [lets, ([4, 0, 0, 0, 0, 0, 0], 1, .loop)]),
+    [lets, formed, ([4, 0, 0, 0, 0, 0, 0], 1, .loop)]),
   ("one element through it",
-    nestedRebinding [] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+    nestedRebinding [] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, formed]),
   ("what it led to in the outer loop's round beside another array",
     nestedRebinding [] (first := ["    let q = r;"]) (reaching 3 "q" ["  set q^[0_u64] = 1_u64;", "  set b[1_u64] = 2_u64;"] ++
-      ["    set r = &p^[1_u64..5_u64];"]), [lets, ([4, 0, 1, 0, 0, 0, 0], 2, .run)]),
+      ["    set r = &p^[1_u64..5_u64];"]), [lets, formed, ([4, 0, 1, 0, 0, 0, 0], 2, .run)]),
   ("the same beside another element of what it leads to in the inner loop's",
     nestedRebinding [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
-      ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+      ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, formed]),
   ("the private header's opaque offset cannot be equated to i even when every assignment uses i [REF-1]",
     six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
   ("the elements of a parameter that is a run",
@@ -695,14 +724,16 @@ def expected : List (String × Source × List Listed) := [
   ("one element of the run", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[0_u64] = i;"]), []),
   ("a run between two values",
     between ["  let n = hi - lo;", "  let r = &a[lo..hi];", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"],
-    [([6], 1, .loop)]),
+    [([4], 2, .run), ([6], 1, .loop)]),
   ("two elements of one run formed twice",
     between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"],
-    [([6], 2, .run)]),
+    [([4], 2, .run), ([6], 2, .run)]),
   ("one element of it",
-    between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], []),
+    between ["  let r = &a[lo..hi];", "  let q = &a[lo..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"],
+    [([4], 2, .run)]),
   ("two offsets of two runs not known to be one",
-    between ["  let r = &a[lo..hi];", "  let q = &a[0_u64..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"], []),
+    between ["  let r = &a[lo..hi];", "  let q = &a[0_u64..hi];", "  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"],
+    [([4], 2, .run)]),
   ("one element of two runs, from two values of one binding",
     six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  set k = 2_u64;", "  let q = &a[k..4_u64];",
       "  set r^[1_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], [lets]),
@@ -719,10 +750,10 @@ def expected : List (String × Source × List Listed) := [
     six ("  let x = 0_u64;" :: times 3 ["    let q = &a[x..6_u64];", "    set x = 1_u64;", "    set q^[i] = i;"]), [lets]),
   ("elements of two runs that are apart",
     six ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  set r^[1_u64] = 1_u64;",
-      "  set q^[0_u64] = 2_u64;"], [([3], 2, .run)]),
+      "  set q^[0_u64] = 2_u64;"], [([1], 2, .run), ([3], 2, .run)]),
   ("elements of two runs that share one",
     six ["  let r = &a[0_u64..2_u64];", "  let q = &a[1_u64..4_u64];", "  set r^[1_u64] = 1_u64;",
-      "  set q^[0_u64] = 2_u64;"], []),
+      "  set q^[0_u64] = 2_u64;"], [([1], 2, .run)]),
   ("an element of a run beside one past it",
     six ["  let r = &a[0_u64..2_u64];", "  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"], [([2], 2, .run)]),
   ("an element of a run beside itself",
@@ -789,7 +820,7 @@ def expected : List (String × Source × List Listed) := [
   ("a sum a member's condition reads", summing [] ["    if s < 100_u64 {", "      set s = s +wrap 1_u64;", "    }"], []),
   ("a sum of itself", summing [] ["    set s = s +wrap s;"], []),
   ("a sum of another cell", summing ["  let t = 1_u64;"] ["    set s = s +wrap t;", "    set t = t +wrap 1_u64;"], [lets]),
-  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], []),
+  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], [([1, 0, 0], 2, .run)]),
   ("a sum passed to a call",
     mainWith look ("  let s = 10_u64;" :: times 4 ["    let v = look(r: &s);", "    set s = s +wrap 1_u64;"]), []),
   ("two rows on one binding", summing [] [add, "    set s = s *wrap 3_u64;"], []),
@@ -799,12 +830,12 @@ def expected : List (String × Source × List Listed) := [
   ("a signed saturating sum, which is not associative",
     mainOf ("  let s = 1_i64;" :: times 4 ["    set s = s +sat 1_i64;"]), []),
   ("a site beside a binding its member reads", beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
-    [([0], 4, .run), ([5], 2, .run)]),
+    [([0], 3, .run), ([5], 2, .run)]),
   ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
-    [([0], 4, .run), ([5], 2, .run)]),
+    [([0], 3, .run), ([5], 2, .run)]),
   ("beside one its member reads through an outer reference",
     beside [addOne, "    set y = r^;"] ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"],
-    [([0], 4, .run), ([5], 2, .run)])]
+    [([0], 3, .run), ([5], 2, .run)])]
 
 /-- The cells of each site of a program: where it starts, and each cell with how
 its members accumulate it. -/
@@ -834,12 +865,12 @@ def listed : List (String × Source × List (SPos × List (String × String))) :
       ([2, 0, 0], [cell "s" 1 "+wrap u64", cell "t" 0 "*wrap u64"])]),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], [([1], [cell "s" 0 "7 u64"])]),
   ("a site beside a binding its member reads", beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
-    [([0], []), ([5], [cell "z" 3 "2 u64"])]),
+    [([0], []), ([5], [cell "z" 4 "2 u64"])]),
   ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
     [([0], []), ([5], [])]),
   ("beside one its member reads through an outer reference",
     beside [addOne, "    set y = r^;"] readsOnly, [([0], []), ([5], [])]),
-  ("and through a reference formed from it", renewed, [([0], []), ([5], [])]),
+  ("and through a reference formed from it", renewed, [([0], []), ([5], []), ([5, 0, 0], [])]),
   ("and through a rebound parameter", rebound, [([0], []), ([3], [])]),
   ("the same without the reference", beside [addOne] ["  let k = 2_u64;"], [([0], []), ([5], [cell "s" 1 "+wrap u64"])])]
 
