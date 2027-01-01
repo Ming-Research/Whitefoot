@@ -306,6 +306,7 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
     intro single
     change none = F.passedRun (referentName x)
     rw [passedRun_of_known w E.known.symm, State.projectionOf, formal]
+    show none = (do guard (formalReads σ sig x).mode.isSome; return (formalReads σ sig x).capture)
     change (((formalReads σ sig x).mode.map Capture.formal).getD .plain).isRun = false at single
     cases mode : (formalReads σ sig x).mode with
     | none => rfl
