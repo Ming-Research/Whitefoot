@@ -2002,25 +2002,23 @@ theorem selector_cases {c : Ctx Ty} {val : Valuation} {store : Store} {act : Act
       · rename_i q selected
         split at ok
         · rename_i v get
-          split at ok
-          · rename_i checked
-            obtain ⟨pair, capture⟩ := Bool.and_eq_true_iff.mp checked
-            obtain ⟨root, nd⟩ := Bool.and_eq_true_iff.mp pair
-            obtain ⟨set, read, _⟩ := any_witness capture
-            obtain ⟨ps, rfl, _⟩ := Prelude.KeySet.ofOwned_parts read
-            refine .inr ⟨keys, q, ⟨?_, ?_, ?_, ?_, selected, by rw [get]; rfl⟩, Option.some.inj ok⟩
-            · cases i with
-              | header => cases slot
-              | «at» n => exact ⟨n, sp, last, slot⟩
-            · intro x eq
-              rw [eq] at root
-              cases root
-            · intro x eq
-              rw [eq] at root
-              cases root
-            · intro mem
-              cases List.all_eq_true.mp nd .deref mem
-          · cases ok
+          obtain ⟨checked, result⟩ := Option.ite_none_right_eq_some.mp ok.symm
+          obtain ⟨pair, capture⟩ := Bool.and_eq_true_iff.mp checked
+          obtain ⟨root, nd⟩ := Bool.and_eq_true_iff.mp pair
+          obtain ⟨set, read, _⟩ := any_witness capture
+          obtain ⟨ps, rfl, _⟩ := Prelude.KeySet.ofOwned_parts read
+          refine .inr ⟨keys, q, ⟨?_, ?_, ?_, ?_, selected, by rw [get]; rfl⟩, Option.some.inj result.symm⟩
+          · cases i with
+            | header => cases slot
+            | «at» n => exact ⟨n, sp, last, slot⟩
+          · intro x eq
+            rw [eq] at root
+            cases root
+          · intro x eq
+            rw [eq] at root
+            cases root
+          · intro mem
+            cases List.all_eq_true.mp nd .deref mem
         · cases ok
       · cases ok
     · cases ok

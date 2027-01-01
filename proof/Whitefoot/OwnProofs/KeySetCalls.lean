@@ -95,6 +95,21 @@ theorem dependency_missed {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp reads)))).2.2 test
   exact (RowComparison.noPrefix beside).1 q hq z (List.mem_singleton_self _)
 
+omit [DecidableEq Ty] in
+/-- Each possible target depends on the written set and on every
+selector inherited from its path. Both use the same capture slot. -/
+private theorem selection_dep {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId}
+    {st : AState Ty} {p keys : RPlace Ty} {q : Place} {l r : Loc Ty}
+    (sel : StateLanding.DirectSet c val s act p keys q) (target : l ∈ resolve st p)
+    (key : r ∈ resolve st keys ++ (dependenciesOf st keys).map (·.selector)) :
+    SelectionDep.mk l r ∈ argumentDependencies c.body st p := by
+  obtain ⟨n, sp, last, slot⟩ := sel.slot
+  unfold argumentDependencies
+  apply List.mem_append_right
+  simp only [last, slot, Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  unfold selectionDependencies
+  exact List.mem_flatMap.mpr ⟨l, target, List.mem_map.mpr ⟨r, key, rfl⟩⟩
+
 /-- A selector is either the set read at the argument or one inherited
 through a valid reference. In the second case retain the association with
 this argument, including selectors inherited from the set operand. -/
@@ -125,15 +140,8 @@ theorem selector_source {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId}
       · exact ⟨p, .inl ⟨via, direct, nd, valid, base⟩⟩
       refine ⟨keys, .inl ⟨via, sel.direct, sel.nd, StateLanding.direct_valid clean mem sel, ?_⟩⟩
       rintro P ⟨k, hk, h⟩
-      obtain ⟨n, sp, last, slot⟩ := sel.slot
-      refine ⟨⟨l, k.selector⟩, ?_, h⟩
-      unfold argumentDependencies
-      simp only [last, slot]
-      apply List.mem_append_right
-      simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-      unfold selectionDependencies
-      exact List.mem_flatMap.mpr ⟨l, target, List.mem_map.mpr ⟨k.selector,
-        List.mem_append_right _ (List.mem_map_of_mem hk), rfl⟩⟩
+      exact ⟨⟨l, k.selector⟩, selection_dep sel target
+        (List.mem_append_right _ (List.mem_map_of_mem hk)), h⟩
     · obtain rfl := List.mem_singleton.mp own
       exact ⟨p, .inr ⟨keys, sel⟩⟩
   obtain ⟨a, src⟩ := source
@@ -215,14 +223,7 @@ theorem argument_missed
     · obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context)
         (RowEdit.prefix_good (d := d.toRowRun) hp) targets sel.nd
         (StateLanding.direct_valid clean member sel) (replay keys sel)
-      have dep : SelectionDep.mk target r ∈ argumentDependencies d.b (d.captures pre).input a := by
-        obtain ⟨n, sp, last, slot⟩ := sel.slot
-        change d.b.offset? (.at n) = some (keys, sp) at slot
-        unfold argumentDependencies
-        apply List.mem_append_right
-        simp only [last, slot, Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-        unfold selectionDependencies
-        exact List.mem_flatMap.mpr ⟨target, resolved, List.mem_map.mpr ⟨r, List.mem_append_left _ hr, rfl⟩⟩
+      have dep := selection_dep sel resolved (List.mem_append_left _ hr)
       have clear := (RowComparison.compare (d.comparisonAt cut).1 left right).2.2 (apart _ dep)
       exact (RowComparison.noPrefix clear).1 q hq z (List.mem_singleton_self _)
     · have ref : held.sel? ≠ none := by

@@ -3001,7 +3001,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
       arg.keys hq ?_ (d.sharedAt shared.1 cut)
     intro keys sel
     obtain ⟨now, _, snap, _, _, source⟩ :=
-      d.toRowWhole.referenceSources last callee body actual (by rw [← offset]; exact hk)
+      d.toRowWhole.referenceSources (name := z) (t := t) last callee body actual (by rw [← offset]; exact hk)
     have eval := call.evaluation (d := d) last callee cut j snap
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     obtain ⟨n, sp, terminal, slot⟩ := sel.slot
