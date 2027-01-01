@@ -209,7 +209,8 @@ is read as it is for the frame's own rows. -/
 theorem joinTurn (B : Before b env env' ms i nodes tests steps n s) (I : CalleeRows.Inputs b ty)
     (found : (ms i).strand? s = some st) (owes : st.pending = []) {ids : List StrandId} {next next' : SourcePt}
     (mode : st.mode = .joining ids [] next) (frames : st.frames = a :: as) {y : Frame (InOrder.Point SourcePt)}
-    {ys : List (Frame (InOrder.Point SourcePt))} (stack : namedStack nodes (viewNames (ms i).running) (a :: as) = y :: ys)
+    {ys : List (Frame (InOrder.Point SourcePt))}
+    (stack : namedStack nodes (viewNames (ms i).running) (a :: as) = y :: ys)
     {L : SourcePt → SourcePt → Prop} {E : SourcePt → Prop}
     (after : Stacks (viewNames (ms i).running) L E (fun q => .own (q.atSite (viewNames (ms i).running)))
       (namedStack nodes (viewNames (ms i).running)) (ms i).counts a as y ys)

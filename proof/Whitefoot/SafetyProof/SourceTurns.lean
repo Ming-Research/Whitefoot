@@ -277,7 +277,8 @@ theorem turns (B : Before b env env' ms i nodes tests steps n s) (here : Located
     (alone : staysInside ctl' = false → Alone (viewNames (ms i).running) L E
       (namedStack nodes (viewNames (ms i).running)) (ms i).counts a as y ys)
     (enters : ∀ e ∈ ctl'.entries, E e)
-    (begins : ∀ o h q, ctl = .atomicBegin o h q → beginTest (tests s) ctl' = h.test) : Turned b env' ms i nodes steps n s st := by
+    (begins : ∀ o h q, ctl = .atomicBegin o h q → beginTest (tests s) ctl' = h.test) :
+    Turned b env' ms i nodes steps n s st := by
   have mem := List.mem_of_find?_eq_some found
   have straight : st.redirect = [] := by
     have flat := here.straight st mem
