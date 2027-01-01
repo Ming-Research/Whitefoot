@@ -345,3 +345,72 @@ theorem RowTurn.continues {R : Reader} {src : SourceProgram} {env : Env} {c : Li
 #print axioms RowTurn.continues
 
 end Kernel.FrameSlot
+
+namespace Kernel.SuppliedRunsFor
+open FrameSlot Prelude
+
+/-- Decompose the caller's chosen execution at the actual operation.
+The last cut is still running, so its row need not have stepped. -/
+theorem phases {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {c : LinkedSites} {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt}
+    {f₀ f : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {before later : List (Machine SourcePt)}
+    (h : SuppliedRunsFor (R := R) src env start c (c.layout (R.layout src))
+      m₀ s₀ st₀ f₀ m s st f fn sig ty written)
+    (formed : start.Formed) (prepared : R.codeFor src env.inputs = some c)
+    (history : ExecutionFrom c env (startWith c start) (m :: later))
+    (same : FrameSlot.Same (m₀ :: before) (m :: later) s₀ s st₀ st f₀ f)
+    (inner : s₀ ≠ [] ∨ st₀.frames.tail ≠ []) :
+    (BeforeDispatch c env s₀ st₀ m₀ before m later ∧ st = st₀ ∧ f = f₀) ∨
+    ∃ a b earlier fs i after out events ctl z,
+      (m₀ :: before) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (m :: later) ∧
+      BeforeDispatch c env s₀ st₀ m₀ before a earlier ∧ RowTurn c env a b s₀ st₀ f₀ fs ∧
+      f₀.point = suppliedPt i ∧ suppliedRow? c.definitions (resumePt i) = some (fn, after) ∧
+      execRow st₀.reach (Code.rowAt c f₀.point f₀.act) a.store [] = .ok out events ctl ∧
+      PrivateControl f₀.act (resumePt i) ctl ∧
+      b.strand? s₀ = some z ∧ f = { f₀ with point := resumePt i } ∧
+      ToRow c env s₀ f fs m later b (a :: earlier) z ∧
+      z.steps ≤ st.steps ∧ st = { z with steps := st.steps, pending := [] } := by
+  obtain ⟨_, _, now, empty, _, rest, top⟩ := h.runs
+  rw [same.strand] at now
+  rcases h.entryTurn formed history same.through.ordered with
+    ⟨look, idle⟩ | ⟨a, b, earlier, fs, left, right, prior, turn⟩
+  · have eq := Option.some.inj (now.symm.trans look)
+    obtain ⟨_, stack⟩ := h.began.2.2.2.2.2
+    rw [eq, stack] at top
+    exact .inl ⟨idle, eq, (List.cons.inj top).1.symm⟩
+  have path := same.through
+  have stack := turn.2.2.2.1
+  rw [stack, List.tail_cons] at path inner
+  have through := path.restrict (left.trans (List.suffix_cons b _)) right (List.suffix_refl _)
+  have live := path.present b _ (left.trans (List.suffix_cons b _)) right
+  obtain ⟨i, after, out, events, ctl, ps, point, selected, row, control, installed⟩ :=
+    turn.continues prepared h.first inner live
+  let g := { f₀ with point := resumePt i }
+  let z := { windowStrand { st₀ with steps := st₀.steps + 1 } fs ctl
+    (windowBoundary c a.store out st₀ f₀ fs ctl) with frames := g :: fs, pending := ps }
+  have found : b.strand? s₀ = some z := installed
+  have initial : FrameStep.Inv (startWith c start : Machine SourcePt) :=
+    FrameStep.inv_start (⟨c, start, formed⟩ : Started LinkedSites)
+  have toEntry := FrameStep.inv_reaches h.began.1 initial
+  have inv := FrameStep.inv_reaches
+    (FrameSlot.interval (FrameSlot.interval history right).1 (left.trans (List.suffix_cons b _))).2 toEntry
+  obtain ⟨scan, steps, pending, le, final⟩ := resumePrefix (top := g) (below := fs)
+    prepared rfl selected inv found (show z.mode = .run from turn.2.2.1) rfl inner history through
+  have eq := Option.some.inj (now.symm.trans final)
+  rw [eq] at top empty
+  change g :: fs = f :: rest at top
+  change pending = [] at empty
+  have frame := (List.cons.inj top).1.symm
+  refine .inr ⟨a, b, earlier, fs, i, after, out, events, ctl, z, left, right, prior,
+    turn, point, selected, row, control, found, frame, ?_, ?_, ?_⟩
+  · rw [frame]
+    exact scan
+  · rw [eq]
+    exact le
+  · rw [eq, empty]
+
+#print axioms phases
+
+end Kernel.SuppliedRunsFor

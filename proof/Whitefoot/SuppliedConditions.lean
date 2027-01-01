@@ -28,8 +28,10 @@ between the two, and none is part of the trusted base:
 - `SuppliedGuardsDefined` (#2452): a guard a library function waits at is
   defined.
 
-They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #2452), so the last four speak of no step of a program today.
+Use the `For` forms of the table, parameter and close conditions with
+the code prepared by `Reader.codeFor` and its linked layout. The original
+abbreviations use the source sites alone, which stop at `whyUnlinked`
+on a supplied point.
 -/
 
 @[expose] public section
