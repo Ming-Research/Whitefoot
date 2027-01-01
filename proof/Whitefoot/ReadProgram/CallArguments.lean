@@ -217,10 +217,13 @@ private theorem argument_shape {tc : TypeCells Ty} {concrete : Bool} {places : M
   · rw [ite_eq_right mode]
     have ref : (formal.mode != .owned) = true := bne_iff_ne.mpr mode
     simp only [argumentAt, ref, ↓reduceIte] at h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-    cases h
-    exact ⟨_, rfl⟩
+    cases a with
+    | lit | move => cases h
+    | read | borrow =>
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      exact ⟨_, rfl⟩
 
 /-- A call chapter 9 reads has one argument for each parameter. The state's value `v` of an
 argument is the one chapter 9 has there as soon as both name a by-value operand alike: a
