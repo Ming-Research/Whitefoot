@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.CallProof.KeptPaths
 public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 public import Whitefoot.DescribeProof.Returns.EntryNode
@@ -465,18 +466,70 @@ private theorem variants_last_range {T : Type} {tc : TypeCells T} {v : Valuation
     rw [VariantsHeld] at tags
     exact ⟨tags.1, fun y next => ih (tags.2 y next)⟩
 
+private theorem fits_at_step {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
+    {st : Store} {x : Sel} {q : Place} {pre post : List (StepR T)} {step : StepR T}
+    (fits : FitsAlong tc v st (RegionReads.Shaped tc) x (pre ++ step :: post))
+    (tags : VariantsHeld tc v st x pre) (walk : walkFrom tc v st (some x) pre = some (.one q)) :
+    ∀ t a, step.baseTy? = some t → ownedAt st q = some a → RegionReads.Shaped tc t a := by
+  induction pre generalizing x with
+  | nil =>
+    obtain rfl := Option.some.inj (show some x = some (.one q) from walk)
+    rw [List.nil_append, FitsAlong] at fits
+    exact fun t a => fits.1 q t a rfl
+  | cons a pre ih =>
+    rw [List.cons_append, FitsAlong] at fits
+    rw [VariantsHeld] at tags
+    change pre.foldl (ovStep tc v st) (selStep tc v st x a) = some (.one q) at walk
+    cases next : selStep tc v st x a with
+    | none => rw [next, walk_sees.foldl_none] at walk; contradiction
+    | some y =>
+      rw [next] at walk
+      exact ih (fits.2 tags.1 y next) (tags.2 y next) walk
+
+private theorem filled_bound {T : Type} {tc : TypeCells T} {t : T} {a : Owned}
+    {st : Store} {q : Place} {n h c : Nat}
+    (shape : RegionReads.Shaped tc t a) (get : st.get? q = some (.owned a))
+    (desc : descriptor st q = some (n, h, c)) : filledEnd tc t n c ≤ c := by
+  unfold descriptor wordAt at desc
+  simp only [ov_get_below get] at desc
+  unfold RegionReads.Shaped windowShapedExcept at shape
+  split at shape
+  · simp [Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap] at desc
+    obtain ⟨rfl, rfl, rfl⟩ := desc
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at shape
+    exact shape.1.1.2
+  · cases shape
+
 /-- On a single place, failure is a wrong payload tag at the selected
 child, or a storage step whose descriptor could actually be read. -/
-def FailedBase {T : Type} (st : Store) (q d : Place) (step : StepR T) : Prop :=
+def FailedBase {T : Type} (tc : TypeCells T) (v : Valuation) (st : Store) (q d : Place) (step : StepR T) : Prop :=
   (∃ variant i, step = .payload variant i ∧ ¬ tagHeld st (.one q) step ∧
     (q.below [i]).covers d = true) ∨
-  (∃ t n h c, step.baseTy? = some t ∧ descriptor st q = some (n, h, c))
+  (∃ t n h c, step.baseTy? = some t ∧ descriptor st q = some (n, h, c) ∧
+    filledEnd tc t n c ≤ c ∧ (tc.segmented t = false →
+      (∀ i, step ≠ .part t i) ∧ ∀ i, step = .index t i → n ≤ v i))
 
 private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
     {st : Store} {q d : Place} {step : StepR T} {u : Sel}
+    (fits : ∀ t a, step.baseTy? = some t → ownedAt st q = some a → RegionReads.Shaped tc t a)
     (atStep : selStep tc v st (.one q) step = some u) (above : Over d u)
     (bad : ¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
-      Sel.stepShaped tc v st (.one q) step = false) : FailedBase st q d step := by
+      Sel.stepShaped tc v st (.one q) step = false) : FailedBase tc v st q d step := by
+  have window (t n h c) (base : step.baseTy? = some t) (desc : descriptor st q = some (n, h, c)) :
+      FailedBase tc v st q d step := by
+    obtain ⟨a, get⟩ := desc_owned desc
+    have bound := filled_bound (fits t a base (by simp [ownedAt, get])) get desc
+    refine .inr ⟨t, n, h, c, base, desc, bound, ?_⟩
+    intro plain
+    simp only [filledEnd, plain, Bool.false_eq_true, ↓reduceIte] at bound
+    have good : Sel.lenShaped tc st t (.one q) = true := by simp [Sel.lenShaped, plain, desc, bound]
+    constructor
+    · rintro i rfl
+      simp [tagHeld, Sel.stepBound, Sel.stepShaped, good] at bad
+    · rintro i rfl
+      have len := (ov_desc_words desc).1
+      simp [tagHeld, Sel.stepBound, Sel.stepShaped, good, Sel.len?, len] at bad
+      exact bad
   cases step with
   | payload variant i =>
     change some (Sel.one (q.below [i])) = some u at atStep
@@ -490,14 +543,14 @@ private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : V
     simp only [selStep] at atStep
     split at atStep
     · rename_i a n h c get desc
-      exact .inr ⟨t, n, h, c, rfl, desc⟩
+      exact window t n h c rfl desc
     · cases atStep
   | index | range | part | page | segAll =>
     cases desc : descriptor st q with
     | none => simp [selStep, desc] at atStep
     | some triple =>
       obtain ⟨n, h, c⟩ := triple
-      exact .inr ⟨_, n, h, c, rfl, desc⟩
+      exact window _ n h c rfl desc
 
 /-- The resolved steps of a written entry can only slice at the end.
 This is a property of the entry signature, independent of the bounds. -/
@@ -534,11 +587,13 @@ private theorem rangeEnds_run {T : Type} {tc : TypeCells T} {t : T} {ts : List (
     simp only [List.length_cons, List.length_nil, List.length_append] at len
     exact List.length_eq_zero_iff.mp (by omega)
 
-def EntryRangesEnd {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    (prog : Prog T K) (r : Realization T SourcePt) (fn : String) (i : Nat) : Prop :=
+def EntryWritePaths {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (prog : Prog T K) (r : Realization T SourcePt) (a : Machine SourcePt) (g : Frame SourcePt) (fn : String) (i : Nat) : Prop :=
   ∀ f, prog.fn? fn = some f → ∀ en ∈ f.boundary.row, en.cat = .writes →
     ∀ ts, (r.states fn i).resolve ⟨.refParam en.root, en.steps⟩ =
-      some (.path ⟨.refParam en.root, ts⟩) → RangeEnds (stepsDuringCall ts)
+      some (.path ⟨.refParam en.root, ts⟩) → RangeEnds (stepsDuringCall ts) ∧
+        ∀ x, rootSel a.store g.act (.refParam en.root) = some x →
+          FitsAlong (r.states fn i).tc (r.val a g) a.store (RegionReads.Shaped (r.states fn i).tc) x (stepsDuringCall ts)
 
 /-- The first failed check is at a single place above the write.
 A captured index has to exist for the walk to succeed, and a
@@ -548,11 +603,12 @@ def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st 
   ∃ pre step post q, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
     StandsFrom tc v st x pre (.one q) ∧ q.covers d = true ∧
     (¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
-      Sel.stepShaped tc v st (.one q) step = false) ∧ FailedBase st q d step
+      Sel.stepShaped tc v st (.one q) step = false) ∧ FailedBase tc v st q d step
 
 theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
     {x y : Sel} {ss : List (StepR T)} {d : Place}
-    (ends : RangeEnds ss) (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
+    (ends : RangeEnds ss) (fits : FitsAlong tc v st (RegionReads.Shaped tc) x ss)
+    (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
     (walk : walkFrom tc v st (some x) ss = some y) (hit : ∃ p ∈ y.places, p.covers d = true)
     (cut : VariantsHeld tc v st x ss → StateProof.PlacesSeen.SelectsNow tc v st x ss y → False) :
     FailedCut tc v st x ss d := by
@@ -578,7 +634,8 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
   cases z with
   | one q =>
     simp only [Over, Sel.reach, List.mem_singleton, exists_eq_left] at above
-    exact ⟨pre, step, post, q, rfl, tags, stood, above, failed, failed_base atStep after failed⟩
+    exact ⟨pre, step, post, q, rfl, tags, stood, above, failed,
+      failed_base (fits_at_step fits tags stood.2) atStep after failed⟩
   | elems b es =>
     cases step with
     | range t lo hi =>
@@ -659,7 +716,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         stepBy (R.started src start received) env n W.call.strand = some next) ∨
       (under.frames = f :: W.below ∧
        letI := R.bodyTypes src
-       EntryRangesEnd (R.functions src) (w.realization src) (w.views.name W.call.fn) (w.views.node W.call.fn 0) ∧
+       EntryWritePaths (R.functions src) (w.realization src) a g (w.views.name W.call.fn) (w.views.node W.call.fn 0) ∧
        ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
          (∀ name, x.place.root ≠ .constant name) → Standing x.place.root v.store →
          FirstRowWrite (turn last history) prior.length later.length evs i x.place →
@@ -750,7 +807,9 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
                 exact row
             obtain ⟨en, mem, wr, ts, k₀, E, base, startAt, y, walk, hit⟩ := entry
             refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, ?_⟩
-            · refine FailedStep.locate (ends entryFn initial.fn en mem wr ts E.whole) ?_
+            · obtain ⟨terminal, fits⟩ := ends entryFn initial.fn en mem wr ts E.whole
+              rw [← atA] at fits
+              refine FailedStep.locate terminal (fits base startAt) ?_
                 (deref_during E.plain) walk hit ?_
               · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
                 rintro ⟨tags, held⟩
@@ -829,7 +888,7 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
     ListedAt (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
       (st.applyAll before) info a1 val ∧
-      EntryRangesEnd (R.functions src) (w.realization src) (w.views.name W.call.fn) (w.views.node W.call.fn 0) := by
+      EntryWritePaths (R.functions src) (w.realization src) a g (w.views.name W.call.fn) (w.views.node W.call.fn 0) := by
   letI := R.bodyTypes src
   have sub : (n :: later) <:+ (last :: history) := within.trans (List.suffix_cons _ _)
   have F := replacement_turns h free ex none_ within P segment
@@ -877,7 +936,7 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
   refine ⟨result, ?_⟩
   intro other atFn en memE wr ts res
   obtain rfl := Option.some.inj (atFn.symm.trans node.fn)
-  obtain ⟨_, _, entries⟩ := reads _ _ _ _ _ _ _ P.first rfl node
+  obtain ⟨lawful, _, entries⟩ := reads _ _ _ _ _ _ _ P.first rfl node
   obtain ⟨known, _⟩ := written_formal agree formed given entered.formed entered.same memE wr
   obtain ⟨_, _, _, _, _, _, _, E⟩ := entries _ _ known
   obtain ⟨row, written, spelled, _⟩ := entry_write agree formed memE wr
@@ -894,6 +953,11 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
     injection eq
   subst path
   have typed := (StateProof.UnderRow.goes_from (StateProof.goes_during goes) E.sel E.mode E.elem E.keyed).2
+  constructor
+  case right =>
+    intro x root
+    rw [← Option.some.inj (E.root.symm.trans root)]
+    exact fits_of_cut (StateProof.TypedPath.cut_from lawful .none E.fit typed E.comes)
   unfold RegionReads.FromTyped at typed
   split at typed
   · exact rangeEnds_path typed

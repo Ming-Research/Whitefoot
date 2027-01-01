@@ -45,29 +45,34 @@ theorem written_steps : ∀ {p q : List RStep} {ds : List DeclaredStep}, p.map d
     have head : a = b := declaredStep_injective (by rw [h.1]; rfl) (h.1.trans h'.1.symm)
     rw [head, written_steps h.2 h'.2]
 
-/-- Where nothing was written since, a path that selects places passes no value
-that does not fit its type. -/
-theorem fits_of_cut {tc : TypeCells T} {X : Sel} (cut : TypedPath.CutAt tc val s s [] x ts)
-    (sel : PlacesSeen.SelectsNow tc val s x ts X) (vs : VariantsHeld tc val s x ts) :
+/-- A cut without any intervening write accounts for all the windows
+reached before a failed check. Beyond a missing selection or a wrong
+variant, FitsAlong asks for no further values. -/
+theorem fits_of_cut {tc : TypeCells T} (cut : TypedPath.CutAt tc val s s [] x ts) :
     FitsAlong tc val s (Shaped tc) x ts := by
-  obtain ⟨k, fits, _, ends⟩ := cut
-  rcases ends with whole | none_
-  · rw [whole] at fits
-    exact fits
-  by_cases long : ts.length ≤ k
-  · rw [List.take_of_length_le long] at fits
-    exact fits
-  have stands : ∃ y, StandsFrom tc val s x (ts.take k) y := by
-    rcases sel with full | ⟨front, t, lo, hi, z, eq, pre, _⟩
-    · obtain ⟨y, h, _⟩ := OwnEntry.stands_take k full
-      exact ⟨y, h⟩
-    · rw [eq, List.length_append, List.length_singleton] at long
-      obtain ⟨y, h, _⟩ := OwnEntry.stands_take k pre
-      rw [eq, List.take_append_of_le_length (by omega)]
-      exact ⟨y, h⟩
-  obtain ⟨y, stands⟩ := stands
-  obtain ⟨_, _, _, mem, _⟩ := none_ y (OwnEntry.variants_take k vs) stands.2
-  exact absurd mem List.not_mem_nil
+  obtain ⟨k, fits, keeps, whole | stop⟩ := cut
+  · rwa [whole] at fits
+  clear keeps
+  induction ts generalizing k x with
+  | nil => trivial
+  | cons a ts ih =>
+    cases k with
+    | zero =>
+      obtain ⟨_, _, _, mem, _⟩ := stop x trivial rfl
+      exact absurd mem List.not_mem_nil
+    | succ k =>
+      rw [List.take_succ_cons, FitsAlong] at fits
+      rw [List.take_succ_cons] at stop
+      refine ⟨fits.1, fun tag y step => ?_⟩
+      apply ih (k := k) (fits.2 tag y step)
+      intro z tags walk
+      apply stop z
+      · refine ⟨tag, fun y' step' => ?_⟩
+        obtain rfl := Option.some.inj (step'.symm.trans step)
+        exact tags
+      · change (ts.take k).foldl (ovStep tc val s) (selStep tc val s x a) = some z
+        rw [step]
+        exact walk
 
 /-- The row that the caller resolved covers the edit. Only the captured
 contents need agree with the entry store, since binding the parameters
@@ -245,7 +250,7 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     injection eq
   subst path
   have typed := (UnderRow.goes_from (goes_during goes) E.sel E.mode E.elem E.keyed).2
-  have fits := fits_of_cut (TypedPath.cut_from (val := val) lawful .none E.fit typed E.comes) stands vs
+  have fits := fits_of_cut (TypedPath.cut_from (val := val) lawful .none E.fit typed E.comes)
   have nat := E.counted row inRows
   refine listed_entry (d := formalReads σ sig e.root) (u := t) body well formed args one written stands hp over
     ?_ nat ?_ fits vs above
