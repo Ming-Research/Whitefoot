@@ -450,4 +450,80 @@ theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k r
 
 #print axioms valuesFromCuts
 
+theorem _root_.Kernel.SiteEdges.ResultsTyped.ofRowFree {source : Source} {st : SiteState source} {pre : List (Act (siteStateSetting source))}
+    (free : RowFree pre) : ResultsTyped st pre := by
+  intro before name r args ty after occ row rt split
+  have plain := free (.row name r args ty) (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
+  cases plain
+
+/-- Only the executed prefix needs result types. Its edge already
+provides the shape of each action, including those that write. -/
+theorem FirstCut.measuredPrefix (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : Measured st a prior v)
+    (typed : ∀ u, prior u → CoversUnder _ st a u → RowsTyped st u)
+    (taken : ActsTaken _ st pre a { finish with store := c.t } prior held)
+    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u)
+    (results : ResultsTyped st pre) :
+    Published (siteActs st pre).facts ∧
+    ∃ out z, Performs st pre a { finish with store := c.t } prior out ∧
+      SiteBeside held out (st.applyAll pre) (siteActs st pre) { finish with store := c.t } ∧
+      Measured (siteActs st pre) { finish with store := c.t } out z ∧
+      RowsTyped (siteActs st pre) z ∧ KeepsInputs st v z ∧ held z ∧
+      CoversUnder _ (st.applyAll pre) { finish with store := c.t } z := by
+  have wf := initial.wf.wellFormed
+  have batch := fun act (mem : act ∈ pre) => edge.batch act (List.mem_append_left _ mem)
+  obtain ⟨out, performed, beside⟩ := performs_taken rules.laws taken
+    (SiteBeside.start wf edge.free typed (fun _ => initial.stores))
+    (SiteEdges.EdgeFormed.first edge.steps) batch ran results
+  obtain ⟨z, measured, rows, keep, _⟩ := performs_measured rules.laws rules.cells performed
+    (fun act mem => (batch act mem).edge) initial (typed v initial.input initial.covered)
+  exact ⟨edge.published reads rules.laws hf starts formed, out, z, performed, beside,
+    measured, rows, keep, beside.beside.left z measured.input measured.covered⟩
+
+/-- Recover the prefix from the evaluator's arrival. The transfer
+uses the same store for the evaluation and the member's state. -/
+theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
+    {ordinary : SiteState ctx.src} {acts : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    {whereRow : List RowEvent → List (Act (siteStateSetting ctx.src)) → SiteState ctx.src →
+      ArrivalAt (siteStateSetting ctx.src) → (SValuation → Prop) → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (results : ∀ st xs, SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st xs →
+      ResultsTyped st xs)
+    (atCut : (siteSource ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt
+      (fun st start inputs => ∃ u, Measured st start inputs u) whereRow).At
+        acts ordinary { finish with store := c.t } held) :
+    ∃ st pre post out z,
+      SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ (acts ++ post)) ∧
+      ordinary = st.applyAll pre ∧ Published (siteActs st pre).facts ∧
+      SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t } ∧
+      Measured (siteActs st pre) { finish with store := c.t } out z ∧ held z ∧
+      CoversUnder _ ordinary { finish with store := c.t } z := by
+  obtain ⟨st, startAt, pre, post, inputs, edge, rfl, begins, taken, ran⟩ := atCut
+  have whole : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st
+      (pre ++ (acts ++ post)) := by
+    rw [← List.append_assoc]
+    exact edge
+  obtain ⟨_, _, typed, u, initial⟩ := begins
+  obtain ⟨pub, out, z, _, beside, measured, _, _, input, cover⟩ :=
+    c.measuredPrefix (finish := finish) reads rules hf starts formed whole initial typed taken
+      (ran trivial) (ResultsTyped.first (results _ _ whole))
+  exact ⟨st, pre, post, out, z, whole, rfl, pub, beside, measured, input, cover⟩
+
+#print axioms SiteEdges.ResultsTyped.ofRowFree
+#print axioms FirstCut.measuredPrefix
+#print axioms FirstCut.measuredAt
+
 end Kernel.MemberEntry
