@@ -45,7 +45,7 @@ def Built.arrayBounds (b : Built) (base : Term) : Option Stated := do
   guard (base.names.all fun x => (constantNamed b.constants x).isSome)
   let length ← evalInt σ f (.measure base "len")
   let zs ← (List.range length.toNat).mapM fun j =>
-    evalInt σ f (.index base (.lit 64 false j))
+    evalInt σ f (.index base (.lit 64 false (Int.ofNat j)))
   let z :: rest := zs | none
   let x := "constant offset"
   let elem := Term.index base (.name x)

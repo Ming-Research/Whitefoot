@@ -7,6 +7,17 @@ open HostReplay Prelude
 private def program := HostRunSource.fromCase
   (include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf")
 
+private def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
+  let b := builtOf given program
+  let o := outerOf b
+  let sel := selectedOf b
+  let prepare : Inputs → Except String LinkedSites := fun inputs => do
+    unless (unreadSource given program ++ o.unread ++ sel.unread).isEmpty do throw "unread source"
+    let some c := LinkedSites.ofSource b.inv inputs (rowInputs b o sel) b.source
+        (o.apps.map Prod.fst) (o.names b) | throw "not linked"
+    return c
+  ⟨"run-sysarg-count-and-get", b, prepare, arrange⟩
+
 private def pack (xs : List Owned) (tag : Nat := 0) :=
   Owned.agg false tag (Parts.ofList (xs.map some))
 
@@ -56,9 +67,9 @@ private def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (
     return
   throw (IO.userError s!"missed {reason}")
 
-private def check (r : Parallel) (args : List String) (expected : UInt8) : IO Unit := do
-  let inv ← IO.ofExcept (HostReplay.Invocation.ofReading "run-sysarg-count-and-get" r
-    { argv := some (args.map fun s => .exact s.toUTF8.data.toList) })
+private def check (make : Conformance.Arrangement → Except String HostReplay.Invocation)
+    (args : List String) (expected : UInt8) : IO Unit := do
+  let inv ← IO.ofExcept (make { argv := some (args.map fun s => .exact s.toUTF8.data.toList) })
   let values ← IO.ofExcept (entry inv)
   let record ← HostReplay.execute inv values (.generate (provider inv)) 200
   let again ← HostReplay.verify inv record
@@ -89,9 +100,17 @@ private def audit (ids results : List String) : String :=
 #guard audit ["a","b"] ["b"] == "missing result a"
 #guard audit ["a"] ["a","b"] == "unexpected result b"
 
+private def exercise (make : Conformance.Arrangement → Except String HostReplay.Invocation) :
+    IO Unit := do
+  check make ["case", "alpha", "beta"] 0
+  check make ["case", "alpha"] 10
+
+-- Keep the controlled transport check independent of source reading failures.
+#eval exercise (fun a => .ok (invocation a))
+
 #eval show IO Unit from do
-  let .ok r := readParallel given program | throw (IO.userError "unread argument program")
-  check r ["case", "alpha", "beta"] 0
-  check r ["case", "alpha"] 10
+  match readParallel given program with
+  | .error forms => throw (IO.userError s!"unread argument program: {reprStr forms}")
+  | .ok r => exercise (HostReplay.Invocation.ofReading "run-sysarg-count-and-get" r)
 
 end Kernel.ReadProgram.Fixtures.HostArguments

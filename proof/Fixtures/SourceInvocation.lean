@@ -9,7 +9,7 @@ The caller is responsible for establishing acceptance before execution.
 The ID identifies the result and never selects the entry or library. -/
 def Invocation.ofReading (id : String) (r : Parallel) (arrange : Conformance.Arrangement) :
     Except String Invocation := do
-  unless r.unread.isEmpty do throw s!"{id}: incomplete source reading"
+  unless r.unread.isEmpty do throw s!"{id}: incomplete source reading {reprStr r.unread}"
   let fn := r.code.base.source.entryPt.fn
   unless (r.code.base.source.fn? fn).isSome && (r.built.callable? fn).any (·.bodied) do
     throw s!"{id}: missing executable entry"
