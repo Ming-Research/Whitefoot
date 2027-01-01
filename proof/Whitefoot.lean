@@ -3359,6 +3359,7 @@ public import Whitefoot.DescribeProof.Expressions.RunBounds
 public import Whitefoot.DescribeProof.Expressions.RunOrigins
 public import Whitefoot.DescribeProof.Expressions.RunOperands
 public import Whitefoot.DescribeProof.Expressions.RunParent
+public import Whitefoot.DescribeProof.Expressions.ProjectedSlots
 public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.WalkTags
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
