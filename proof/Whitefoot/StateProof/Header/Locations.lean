@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.StateProof.Header.NamedPlaces
 public import Whitefoot.StateProof.ReadKey
-public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.DescribeProof.ClauseReads.TargetNodes
 
 /-!
 # Following the locations of a reference through older nodes [REF-1]

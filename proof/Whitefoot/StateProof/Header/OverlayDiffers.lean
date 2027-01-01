@@ -14,6 +14,91 @@ namespace Kernel.StateProof.HeaderPlaces
 
 variable {σ : StateSetting}
 
+/-- Logical reach includes sparse keys regardless of their presence in the
+finite encoding. -/
+def HasStep (w : Owned) (q : Path) (i : Nat) : Prop :=
+  (∃ hp t ps, w.at? q = some (.agg hp t ps) ∧ i < ps.length) ∨ ∃ s, w.at? q = some (.keyed s)
+
+/-- A path that a content does not reach leaves it at some sequence. -/
+theorem key_reaches_or {w : Owned} : ∀ p : Path, ReachesWithKeys w p ∨ ∃ q i, q ++ [i] <+: p ∧ ReachesWithKeys w q ∧
+    ¬ HasStep w q i := by
+  have ind : ∀ n (p : Path), p.length = n → ReachesWithKeys w p ∨ ∃ q i, q ++ [i] <+: p ∧ ReachesWithKeys w q ∧
+      ¬ HasStep w q i := by
+    intro n
+    induction n with
+    | zero =>
+      intro p hp
+      rw [List.length_eq_zero_iff.1 hp]
+      exact .inl (.nil w)
+    | succ n ih =>
+      intro p hp
+      obtain ⟨q, i, rfl⟩ := snoc_of_ne (q := p) (fun h0 => by rw [h0] at hp; cases hp)
+      rcases ih q (by simpa using hp) with h | ⟨q', j, pre, h⟩
+      · by_cases e : HasStep w q i
+        · refine .inl fun x j pre => ?_
+          obtain ⟨r, hr⟩ := pre
+          cases hr' : r with
+          | nil =>
+            rw [hr', List.append_nil] at hr
+            obtain ⟨rfl, e'⟩ := List.append_inj' hr rfl
+            cases e'
+            exact e
+          | cons k r' =>
+            refine h x j ?_
+            have := congrArg List.dropLast hr
+            rw [List.dropLast_concat, List.dropLast_append_of_ne_nil (by rw [hr']; simp)] at this
+            exact ⟨_, this⟩
+        · exact .inr ⟨q, i, List.prefix_refl _, h, e⟩
+      · exact .inr ⟨q', j, pre.trans (List.prefix_append _ _), h⟩
+  exact fun p => ind _ p rfl
+
+/-- The first missing step cannot be a key. Away from a replacement
+it must cross the old end of a growing sequence. -/
+theorem new_step {N R : PlaceSet} {w z : Owned} {q : Path} {i : Nat}
+    (d : DiffersAt N R w z) (closed : ∀ r s, N r → N (r ++ s))
+    (out : ¬ N (tagsTo (some w) q)) (old : ¬ HasStep w q i) (now : HasStep z q i) :
+    R (tagsTo (some w) q) ∧ w.at? (q ++ [i]) = none := by
+  have no : ¬ placesBelow N (tagsTo (some w) q) [] := by simpa [placesBelow] using out
+  rcases d.at_ closed q with n | ⟨_, empty⟩ | ⟨u, v, hu, hv, diff⟩
+  · exact absurd n no
+  · rcases now with ⟨_, _, _, at_, _⟩ | ⟨_, at_⟩ <;> rw [empty] at at_ <;> cases at_
+  rcases now with ⟨hp, t, ps', at_, below⟩ | ⟨s, at_⟩
+  · obtain rfl := Option.some.inj (hv.symm.trans at_)
+    rcases diff.to_agg with n | ⟨ps, rfl, len, _⟩
+    · exact absurd n no
+    have short : ps.length ≤ i := Nat.le_of_not_lt fun lt => old (.inl ⟨hp, t, ps, hu, lt⟩)
+    rcases len with len | ⟨room, _⟩
+    · omega
+    refine ⟨by simpa [placesBelow] using room, ?_⟩
+    rw [rel_at?_append, hu, Option.bind_some, at_part]
+    exact past_end short
+  · obtain rfl := Option.some.inj (hv.symm.trans at_)
+    rcases diff.to_keyed with n | ⟨s', rfl, _⟩
+    · exact absurd n no
+    exact absurd (.inr ⟨s', hu⟩) old
+
+theorem place_laid (h w : Owned) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) :
+    Laid h w (overlayPlace σ projected w h ty c) (c.partsIn σ projected w ty) (c.roomsIn σ projected w ty) :=
+  Laid.takes (c.partsIn σ projected w ty) [] _
+    (Laid.rooms (c.roomsIn σ projected w ty) [] w (Laid.start h w))
+
+/-- A listed path can traverse stored keys. Only the named prefix needs to
+accept the replacement, even if the rest of the path changes shape. -/
+theorem place_takes_listed (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false)
+    {projected : Bool} {ty : σ.Ty} {h w : Owned} {p : Path}
+    (named : namedAt σ [c] projected ty (tagsTo (some w) p))
+    (above : HasAbove h p)
+    (parts : ∀ q, q <+: p → FromEach σ (TagNames σ c) c projected ty (tagsTo (some w) q) →
+      ListedIn (some w) q ∧ (q = [] ∨ (w.setAt q (h.at? q)).isSome = true)) :
+    (overlayPlace σ projected w h ty c).at? p = h.at? p := by
+  obtain ⟨c', mem, s1, s2, e, n⟩ := named
+  rw [List.mem_singleton.1 mem] at n
+  obtain ⟨p1, p2, rfl, rfl, _⟩ := tags_split e
+  have pre := List.prefix_append p1 p2
+  obtain ⟨listed, put⟩ := parts p1 pre n
+  refine at_below ((place_laid h w projected ty c).own p1 (named_partsIn laws hc n listed) ?_) pre
+  exact put.imp_right fun set => ⟨set, above.above pre⟩
+
 theorem room_differs {N R : PlaceSet} (closed : ∀ r s, N r → N (r ++ s)) {h o w : Owned} {q : Path}
     (d : DiffersAt N R o w) (named : N (tagsTo (some o) q) ∨ R (tagsTo (some o) q)) :
     DiffersAt N R o (roomFrom h w q) := by
@@ -21,10 +106,9 @@ theorem room_differs {N R : PlaceSet} (closed : ∀ r s, N r → N (r ++ s)) {h 
   split
   · next hp t ps hp' t' qs hw hh =>
     split
-    · next hc =>
-      cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
+    · cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact d
-      | some z => exact d.grow closed named hw hs hc.2.2
+      | some z => exact d.grow closed named hw hs
     · exact d
   · exact d
 

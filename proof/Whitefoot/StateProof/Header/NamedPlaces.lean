@@ -134,6 +134,12 @@ theorem TagsKept.trans {a b c : Option Owned} {q : Path} (h : TagsKept a b q) (h
     TagsKept a c q :=
   fun r i s eq => (h' r i s eq).trans (h r i s eq)
 
+theorem TagsKept.below {a b : Option Owned} {r q : Path} (h : TagsKept a b (r ++ q)) :
+    TagsKept (a.bind (·.at? r)) (b.bind (·.at? r)) q := by
+  intro d i s eq
+  have at_ := h (r ++ d) i s (by rw [eq, List.append_assoc])
+  rwa [bind_at_append b, bind_at_append a] at at_
+
 theorem TagsKept.part {hp k : Bool} {t u i : Nat} {ys xs : Parts} {q : Path}
     (h : TagsKept (some (.agg hp t ys)) (some (.agg k u xs)) (i :: q)) :
     TagsKept (ys.get? i).join (xs.get? i).join q := by

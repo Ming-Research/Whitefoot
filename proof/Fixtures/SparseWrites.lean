@@ -153,8 +153,77 @@ example : ¬ TakesAt payloads (cellsAt97 7) (cellsAt97 41) := by
   change some (Owned.int 8 false 7) = some (Owned.int 8 false 41) at eq
   cases eq
 
-example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 7 := by
+example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 41 := by
   rfl
+
+/- Take only the payload at the existing key. The other key is None
+on entry and Some in the store, so copying the slots would change it. -/
+#eval show IO Unit from do
+  let σ := ChapterSettingCases.input.chapterSetting
+  let ty := MT.owned (Ty.prelude "ConcurrentHashMap" [Ty.u8])
+  let change : ChangedPlace := { path := [.index "*", .payload "Some" "value"] }
+  let key := [Layout.slots, Sparse.index [97]]
+  let other := [Layout.slots, Sparse.index []]
+  let val := fun (n : Int) => Owned.agg false 1 (.full (.int 8 false n) .nil)
+  let some before := (Owned.emptyMap 0).setAt key (some (val 7))
+    | throw (IO.userError "cannot initialize selected entry")
+  let some after := (before.setAt key (some (val 41))).bind (·.setAt other (some (val 9)))
+    | throw (IO.userError "cannot initialize store")
+  let result := headerOverlay σ false before after ty [change]
+  let checks := [change.partsIn σ false before ty == [key ++ [0]],
+    result.at? key == some (val 41), result.at? other == before.at? other,
+    result.at? other != after.at? other]
+  unless checks == [true, true, true, true] do
+    throw (IO.userError s!"header payload, selected and unrelated entries: {checks}")
+
+example : takeFrom (.keyed (pairAtZero 41 42)) (.keyed (pairAtZero 7 9)) [0, 0, 0] =
+    .keyed (pairAtZero 41 9) := by rfl
+
+/-- Equal room leaves both old elements in place. -/
+example : roomFrom (.keyed (pairAtZero 41 42)) (.keyed (pairAtZero 7 9)) [0, 0] =
+    .keyed (pairAtZero 7 9) := by rfl
+
+private def underKey (ps : Parts) : Owned :=
+  .keyed (.cell 0 (.full (.agg false 0 ps) .nil) emptySlots)
+
+example : roomFrom (underKey (.full (.int 8 false 41) .nil)) (underKey .nil) [0, 0] =
+    underKey (.vacant .nil) := by rfl
+
+/- A member copy can have an implicit Some(7). A write can materialize
+Some(41) without changing the tag. This is a local content comparison,
+not a typed Map or an execution of an accepted program. -/
+private def implicitSeven : Owned := .keyed (.nil (.filled (.int 8 false 7)))
+private def explicitFortyOne : Owned :=
+  .keyed (.cell 0 (.full (.int 8 false 41) .nil) (.nil (.filled (.int 8 false 7))))
+
+private def changePayload : ChangedPlace := { path := [.index "*", .payload "Some" "value"] }
+
+open HeaderPlaces in
+example (σ : StateSetting) (ty el byte : σ.Ty) (slot : σ.wildElement ty = some el)
+    (variants : σ.variants el = some ["None", "Some"])
+    (field : σ.payloadField el "Some" "value" = some (0, byte)) :
+    DiffersAt (namedAt σ [changePayload] true ty) (roomsAt σ [changePayload] true ty)
+        implicitSeven explicitFortyOne ∧
+    ¬ TakesAt (namedAt σ [changePayload] true ty)
+        (headerOverlay σ true implicitSeven explicitFortyOne ty [changePayload]) explicitFortyOne := by
+  have put : implicitSeven.setAt [0, 0] (some (.int 8 false 41)) = some explicitFortyOne := by rfl
+  have named : namedAt σ [changePayload] true ty (tagsTo (some implicitSeven) [0, 0]) := by
+    refine ⟨changePayload, List.mem_cons_self, [(none, 0), (some 1, 0)], [], rfl, ?_⟩
+    change TagNames σ changePayload true ty [(none, 0), (some 1, 0)]
+    refine .part (t := byte) rfl (by intro x; simp [changePayload]) ?_
+    exact .index (b := []) (e := (none, 0)) slot rfl
+      (.payload variants field rfl (.here false byte))
+  constructor
+  · exact (DiffersAt.same implicitSeven).write named put
+  have old : headerOverlay σ true implicitSeven explicitFortyOne ty [changePayload] = implicitSeven := by
+    simp [headerOverlay, overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach,
+      ChangedPlace.partsFrom, ChangedPlace.roomsFrom, changePayload, wildParts, slot, slotsBelow,
+      implicitSeven, Owned.at?, Owned.partNumbers, Sparse.keys]
+  rw [old]
+  intro takes
+  have eq := takes [0, 0] named (setAt_reaches put) (by rfl)
+  change some (Owned.int 8 false 7) = some (Owned.int 8 false 41) at eq
+  cases eq
 
 end
 

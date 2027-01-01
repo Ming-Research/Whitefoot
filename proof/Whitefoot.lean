@@ -178,6 +178,7 @@ public import Whitefoot.StateCall
 public import Whitefoot.StateListed
 public import Whitefoot.StateCode
 public import Whitefoot.StateSource
+public import Whitefoot.ExchangeOrigin
 public import Whitefoot.StateSourceEdges
 public import Whitefoot.StateSummaries
 public import Whitefoot.StateSourceCode

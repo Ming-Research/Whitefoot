@@ -98,7 +98,7 @@ private def entryCheck (h : Held) (q : Path) : Bool :=
   unless checks == [true, false, false, false] do
     throw (IO.userError s!"entry slot checks: {checks}")
 
-/-- A write to the wrong physical key or the parallel table of numbers
+/- A write to the wrong physical key or the parallel table of numbers
 cannot establish that the version accepts the replacement. -/
 #eval show IO Unit from do
   let w := Owned.emptyMap 0
