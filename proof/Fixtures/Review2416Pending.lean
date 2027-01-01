@@ -35,7 +35,8 @@ theorem no_intervening (act : Act σ) (rest : List (Instruction σ)) (last : Cut
     ¬ Runs p.cut (.act act :: rest) last := by
   intro run
   obtain ⟨_, advance, _⟩ := run.head
-  exact Option.noConfusion (show some s = none from advance.expected)
+  have impossible : some s = none := advance.expected
+  cases impossible
 
 theorem different_site (other : Site σ) (diff : s ≠ other) (last : Cut σ) :
     ¬ Runs p.cut [.finish other] last := by
@@ -64,6 +65,19 @@ theorem crossed (last : Cut σ) (run : Runs p.cut [.finish s] last) {w : SValuat
   obtain ⟨v, _, _, _, input, _, captured, _, _, _, _, _, _, write, _⟩ := p.transitions run hw
   exact ⟨p.put, write.put, write.history, v, input, captured.valid⟩
 
+theorem wrong_target (other : Site σ) (diff : s.q ≠ other.q) (last : Cut σ) :
+    ¬ Runs p.cut [.finish other] last :=
+  different_site p other (fun h => diff (congrArg Site.q h)) last
+
+theorem wrong_first_write (other : Site σ) (diff : s.put ≠ other.put) (last : Cut σ) :
+    ¬ Runs p.cut [.finish other] last :=
+  different_site p other (fun h => diff (congrArg Site.put h)) last
+
+#print axioms wrong_target
+#print axioms wrong_first_write
+#print axioms pending_of_steps
+#print axioms Site.erased
+#print axioms Pending.complete
 #print axioms ordinary_iff
 #print axioms crossed
 #print axioms finish

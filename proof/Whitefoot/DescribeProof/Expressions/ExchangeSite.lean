@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ExchangeOrigin
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ExchangeApart
 public import Whitefoot.DescribeProof.Expressions.ExchangeCuts
@@ -129,6 +130,57 @@ structure ExchangeSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   px : endWalk.store.get? p = some (.owned x)
   qy : endWalk.store.get? q = some (.owned y)
   safe : p.covers q = true → p = q
+
+/-- The tagged suffix at this occurrence, with the row store supplied
+by Located.stands. The arrival retains its own two old values. -/
+def ExchangeSite.indirectSite {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (u : ExchangeSite R src m prior)
+    {ref : String} (via : u.r.through = some ref) (ty : (R.setting src).Ty)
+    (machine : Store)
+    (stands : RowPrefix u.strand.reach (Code.rowAt (R.code src) u.f.point u.f.act) m.store
+      (.exchange u.p u.q u.next) machine (u.acc ++ u.es ++ u.es'))
+    (agrees : KeepsComplete machine u.endWalk.store) : ExchangeOrigin.Site (R.setting src) where
+  rd := u.rd
+  fuel := u.fuel
+  name := u.name
+  first := u.first
+  second := u.second
+  leftActs := u.as
+  rightActs := u.bs
+  left := u.l
+  right := u.r
+  i := u.i
+  j := u.j
+  put := u.c
+  ref := ref
+  unitTy := u.ty
+  leftWalk := u.firstActs
+  rightWalk := u.secondActs
+  indirect := via
+  readLeft := u.ri
+  readRight := u.rj
+  writeLeft := u.wc
+  firstSingle := u.firstSingle
+  secondSingle := u.secondSingle
+  unit := u.unit
+  reach := u.strand.reach
+  row := Code.rowAt (R.code src) u.f.point u.f.act
+  initial := m.store
+  next := u.next
+  records := u.acc ++ u.es ++ u.es'
+  p := u.p
+  q := u.q
+  x := u.x
+  y := u.y
+  ty := ty
+  start := (u.st.applyAll u.as).applyAll u.bs
+  atReads := u.endWalk
+  machine := machine
+  stands := stands
+  agrees := agrees
+  plain := u.plain
+  oldLeft := u.px
+  oldRight := u.qy
 
 /-- The indirect destination at the cut between writes of this exchange.
 The caller supplies the reads and the first write, including its input

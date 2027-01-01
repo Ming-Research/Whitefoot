@@ -41,9 +41,9 @@ structure Site (σ : StateSetting) where
   readLeft : left.reading (name ++ " operand 0") = some i
   readRight : right.reading (name ++ " operand 1") = some j
   writeLeft : left.writing (name ++ " operand 1") (name ++ " first written") = some put
-  translated : exchangeActs rd fuel name first second = some (leftActs ++ rightActs ++
-    [i, j, put, .through ref right.path (.value (name ++ " operand 0")) (name ++ " second written"),
-     .lit name .unit unitTy], name)
+  firstSingle : rd.descriptorFor first = none
+  secondSingle : rd.descriptorFor second = none
+  unit : rd.litTy .unit = some unitTy
   reach : StrandReach
   row : Row SourcePt
   initial : Store
@@ -65,6 +65,23 @@ structure Site (σ : StateSetting) where
 
 def Site.last (s : Site σ) : Act σ :=
   .through s.ref s.right.path (.value (s.name ++ " operand 0")) (s.name ++ " second written")
+
+theorem Site.translated (s : Site σ) :
+    exchangeActs s.rd s.fuel s.name s.first s.second = some (s.leftActs ++ s.rightActs ++
+      [s.i, s.j, s.put, s.last, .lit s.name .unit s.unitTy], s.name) := by
+  unfold exchangeActs
+  rw [s.firstSingle, s.secondSingle]
+  refine Option.bind_eq_some_iff.2 ⟨PUnit.unit, rfl, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.leftWalk, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.rightWalk, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.unit, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.readLeft, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.readRight, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨_, s.writeLeft, ?_⟩
+  refine Option.bind_eq_some_iff.2 ⟨s.last, ?_, rfl⟩
+  unfold PlaceAt.writing
+  rw [s.indirect]
+  rfl
 
 def Site.read (s : Site σ) := (s.start.perform s.i).perform s.j
 
@@ -393,5 +410,63 @@ theorem Pending.transitions {s : Site σ} {mid out} (p : Pending s mid out)
   obtain ⟨z, second, hz, cover, fresh, step, output⟩ := run.from_one hw
   obtain ⟨v, first, input, before, saved, clean, put, after⟩ := p.before hz
   exact ⟨v, z, first, second, input, before, saved, clean, put, after, hz, cover, fresh, step, output⟩
+
+/-- Record the actual constructor, including the known value when
+present. No valuation is needed to invert a singleton execution. -/
+theorem Link.of_one {st : State σ} {action : Act σ} {u v : ArrivalAt σ}
+    {prior out : SValuation → Prop} (run : ActsTaken σ st [action] u v prior out) :
+    Link st action u v prior out := by
+  cases run with
+  | cons _ _ _ _ _ _ _ _ take rest =>
+    cases rest
+    exact .step take
+  | known _ _ _ _ _ _ _ x h _ value take rest =>
+    cases rest
+    exact .known x h value take
+
+/-- Obtain the pending prefix directly from the two individual reads
+and the ordinary first write. Keep the cut between the reads, even
+when the input admits no covered valuation. -/
+theorem pending_of_steps {s : Site σ} {mid : ArrivalAt σ}
+    {prior left right out : SValuation → Prop}
+    (i : ActsTaken σ s.start [s.i] s.atReads s.atReads prior left)
+    (j : ActsTaken σ (s.start.perform s.i) [s.j] s.atReads s.atReads left right)
+    (captured : ∀ v, right v → CoversUnder σ s.read s.atReads v → Captured s v)
+    (first : ActsTaken σ s.read [s.put] s.atReads mid right out)
+    (put : s.atReads.store.put s.p (some (.owned s.y)) = some mid.store)
+    (placed : mid.place = s.atReads.place) :
+    ∃ p : Pending s mid out, p.prior = prior ∧ p.afterLeft = left ∧ p.afterRight = right ∧
+      Runs (.plain s.start s.atReads prior) [.act s.i, .act s.j, .act s.put] p.cut := by
+  let p : Pending s mid out :=
+    ⟨prior, left, right, .of_one i, .of_one j, captured, .of_one first, put, placed⟩
+  exact ⟨p, rfl, rfl, rfl, p.prefix_run⟩
+
+/-- The tagged instruction occupies the original second write slot.
+There is no extra access between the writes or before the result. -/
+def Site.instructions (s : Site σ) : List (Instruction σ) :=
+  (s.leftActs ++ s.rightActs).map Instruction.act ++
+    [.act s.i, .act s.j, .act s.put, .finish s, .act (.lit s.name .unit s.unitTy)]
+
+theorem Site.erased (s : Site σ) :
+    exchangeActs s.rd s.fuel s.name s.first s.second = some (s.instructions.map Instruction.raw, s.name) := by
+  have erase : ∀ xs : List (Act σ), (xs.map Instruction.act).map Instruction.raw = xs := by
+    intro xs
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      simp only [List.map_cons]
+      rw [ih]
+      rfl
+  unfold Site.instructions
+  rw [List.map_append, erase]
+  exact s.translated
+
+theorem Pending.complete {s : Site σ} {mid out} (p : Pending s mid out)
+    {start : Cut σ}
+    (walks : Runs start ((s.leftActs ++ s.rightActs).map Instruction.act) (.plain s.start s.atReads p.prior))
+    (finish : Runs p.cut [.finish s] b)
+    (result : Runs b [.act (.lit s.name .unit s.unitTy)] c) :
+    Runs start s.instructions c :=
+  walks.append (p.prefix_run.append (finish.append result))
 
 end Kernel.ExchangeOrigin

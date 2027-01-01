@@ -142,7 +142,8 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
         r.Is (st.perform i) a z q → FormsProof.ReadsAt (st.perform i) a z r q y) :
     let events := [RowEvent.access { kind := .read, place := p } none, .access { kind := .read, place := q } none]
     let T := (st.perform i).perform j
-    ∃ out, ActsTaken (R.setting src) st [i, j] a a held out ∧
+    ∃ mid out, ActsTaken (R.setting src) st [i] a a held mid ∧
+      ActsTaken (R.setting src) (st.perform i) [j] a a mid out ∧
       Saved T a out left (.owned x) ∧ Saved T a out right (.owned y) ∧
       ValidOn m s f.readAct acc events st a T a ∧ InRow R src m prior s f (acc ++ events) rest T a out ∧
       ∀ z, out z → CoversUnder (R.setting src) T a z → l.Is T a z p ∧ r.Is T a z q := by
@@ -166,9 +167,8 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have saved : Saved ((st.perform i).perform j) a out left (.owned x) :=
     FormsProof.valued_kept h.laws two wf fj (rootless_one (reading_rootless _ _ _ rj))
       (x := left) (h := .owned x) sx
-  have taken := one.append two
   have reads := validOn_after valid valid'
-  refine ⟨out, taken, saved, sy, reads, done, ?_⟩
+  refine ⟨mid, out, one, two, saved, sy, reads, done, ?_⟩
   intro z hz c
   obtain ⟨v, hv, cv, step⟩ := later' z hz c
   obtain ⟨lp, rq⟩ := both v hv cv

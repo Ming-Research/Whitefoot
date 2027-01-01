@@ -61,7 +61,9 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
       (fun _ v value => StandsFor rd (st.applyAll acts) e result v value) [] (.gives last events (.owned .unit)) := by
   obtain ⟨u, v, made, kept, made', kept', _⟩ :=
     exchange_records h free reach ready found plain actual px qy one two
-  obtain ⟨out, reads, sx, sy, valid, edge, both⟩ := exchange_saved h row ri rj px qy runs first second
+  obtain ⟨_, out, readLeft, readRight, sx, sy, valid, edge, both⟩ :=
+    exchange_saved h row ri rj px qy runs first second
+  have reads := readLeft.append readRight
   obtain ⟨b, final, taken, store, _, after, value⟩ :=
     exchange_store h writes led ready found wc wd edge tc td unit.2 sx sy px one two made (kept _)
       made' (kept' _) (fun z hz cover => (both z hz cover).1) (fun z hz cover => (both z hz cover).2)
