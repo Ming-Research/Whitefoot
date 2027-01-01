@@ -40,7 +40,7 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.params src) (R.source src)
   have fn : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn found).symm
   have start := D.edge_start stands origin hf fn
   rcases reading listed refers with points | ⟨guard, rfl⟩
-  · exact D.binding start mem eq taken admit cover hf fn points there get present valid
+  · exact D.binding start mem eq taken admit cover hf fn (.inl points) there get present valid
   obtain ⟨wf, g, _⟩ := start
   have binds := guard_transfer D.accepts D.reads found guard mem
   have formed := transfers_formed R src D.accepts D.reads _ _ _ mem

@@ -22,24 +22,6 @@ namespace Kernel.DescribeProof
 
 open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend KnownReferents
 
-/-- A valuation after some acts comes from one before them that gives each value there the
-same content. -/
-theorem kept_back {σ : StateSetting} (laws : StateLaws σ) :
-    ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {held out : SValuation → Prop},
-      WF st → st.actsFormed acts = true → ActsTaken σ st acts a c held out →
-    ∀ v, out v → CoversUnder σ (st.applyAll acts) c v →
-      ∃ u, held u ∧ CoversUnder σ st a u ∧ RootKeys.Kept st u (st.applyAll acts) v
-  | [], _, _, _, _, _, _, _, taken, v, holds, covers => by
-    cases taken
-    exact ⟨v, holds, covers, fun _ _ => rfl⟩
-  | act :: acts, st, _, _, _, _, wf, formed, taken, v, holds, covers => by
-    obtain ⟨one, more⟩ := RootTypes.formed_cons formed
-    obtain ⟨_, _, leads, tail⟩ := FormsProof.taken_cons taken
-    obtain ⟨w, from_, _, after⟩ := kept_back laws (RootTypes.perform_wf laws wf one) more tail v holds covers
-    obtain ⟨u, before, first, keeps⟩ := RootKeys.kept_act laws wf one (leads w from_)
-    refine ⟨u, before, first, fun x known => ?_⟩
-    exact (after x (has_of_sub (perform_addsWF laws wf act one).1.nodes known)).trans (keeps x known)
-
 /-- A division has content only where the run it divides does. -/
 theorem divided_content {σ : StateSetting} {st : State σ} (well : st.WellFormed = true) {name z lo hi : String}
     {t : RefTarget} {ty : σ.Ty} {mode : RangeMode} (node : st.node? name = some ⟨name, .val (.ref [t]), ty⟩)
@@ -274,7 +256,7 @@ theorem division_named (given : OperandPremises env start received m prior s f K
   have quiet := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
   have atEnd := (placed.after base quiet).after ends (fun act ha => (empties act ha).1)
   obtain ⟨v, h, admit, covers, value⟩ := there
-  obtain ⟨u, admitU, coversU, back⟩ := kept_back H.laws wt formedLast last v admit covers
+  obtain ⟨u, admitU, coversU, back⟩ := RootKeys.kept_back H.laws wt formedLast last v admit covers
   -- The run divided has content where the division does.
   obtain ⟨_, _, source⟩ := FixedSource.interval one
   have typedRef : RootTypes.valueTy (((S.applyAll bs).applyAll (ls ++ us)).perform

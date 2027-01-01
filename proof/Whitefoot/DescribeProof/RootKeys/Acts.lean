@@ -11,7 +11,9 @@ public import Whitefoot.StateProof.Edges
 The parameter's entry version has the content of the reference passed in,
 even when the current history no longer lets us use it. Reading the key sets
 from that version makes the invariant independent of history. At a use,
-`keys_eq` connects this reading to the one guarded by validity.
+`keys_eq` connects this reading to the one guarded by validity. A reference to
+a place below a root has the key sets a reference to the whole of it has, so the
+invariant is of the bindings that refer to either (`Fixes.Under`).
 -/
 
 @[expose] public section
@@ -31,7 +33,7 @@ def keys (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) (R : String
   | some d => ((contentIn (evalAll σ v st) (entryVerName d.parameter)).map Held.selectors).getD []
 
 def Carries (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) : Prop :=
-  ∀ r R ver, F.refers r R → st.rootVer r = some ver →
+  ∀ r R ver, F.Under r R → st.rootVer r = some ver →
     ∀ h, contentIn (evalAll σ v st) ver = some h → h.selectors = keys F st v R
 
 theorem ordinary (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (hr : F.Whole r) : st.formal? r = none := by
@@ -44,14 +46,14 @@ theorem version_has (wf : WF st) (hv : st.rootVer r = some ver) : st.has ver = t
   has_of_isVer (wf_rootVer wf.wellFormed _ (mem_of_lookup _ hv))
 
 theorem keys_eq (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (cover : CoversUnder σ st a v)
-    (hr : F.refers r R) (valid : formalValid st a R = true) : keys F st v R = rootKeys st a R := by
+    (hr : F.Under r R) (valid : formalValid st a R = true) : keys F st v R = rootKeys st a R := by
   unfold keys rootKeys rootSource
   unfold formalValid at valid
   rw [formal_known wf, g.known] at valid ⊢
   cases found : F.known.lookup R with
   | none => cases a.place R <;> rfl
   | some d =>
-    have passed := S.passes r R d hr (lookup_some_mem found)
+    have passed := hr.passes S (lookup_some_mem found)
     have hv := g.passed d.parameter passed
     obtain ⟨p, place, agree⟩ := cover.2.2.2.1 _ (mem_of_lookup _ hv)
     change a.place d.parameter = some p at place
@@ -92,7 +94,7 @@ theorem same_store (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (co
     intro y x z whole hx hz
     rw [stored S wt gt after whole hz, stored S wf g cover whole hx, places, store]
   intro r R z hr hz h content
-  have whole : F.Whole r := F.whole_of hr
+  have whole : F.Whole r := hr.whole
   obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (old r whole (by rw [hz]; rfl))
   rw [equal whole hx hz] at content
   rw [held r R x hr hx h content]
@@ -100,7 +102,7 @@ theorem same_store (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (co
   cases found : F.known.lookup R with
   | none => rfl
   | some d =>
-    have passed := S.passes r R d hr (lookup_some_mem found)
+    have passed := hr.passes S (lookup_some_mem found)
     dsimp only
     rw [equal (S.whole _ passed) (g.passed _ passed) (gt.passed _ passed)]
 
@@ -114,17 +116,17 @@ theorem kept_of_sub (wf : WF st) (wt : WF T) (sub : ∀ n ∈ st.nodes, n ∈ T.
   fun _ => FormsProof.content_carried wf.wellFormed wt.wellFormed sub keeps
 
 theorem keys_kept (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (kept : Kept st v T w)
-    (hr : F.refers r R) : keys F T w R = keys F st v R := by
+    (hr : F.Under r R) : keys F T w R = keys F st v R := by
   unfold keys
   cases found : F.known.lookup R with
   | none => rfl
   | some d =>
-    have hv := g.passed d.parameter (S.passes r R d hr (lookup_some_mem found))
+    have hv := g.passed d.parameter (hr.passes S (lookup_some_mem found))
     dsimp only
     rw [kept _ (version_has wf hv)]
 
 theorem carry_old (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (held : Carries F st v)
-    (kept : Kept st v T w) (hr : F.refers r R) (hv : st.rootVer r = some ver)
+    (kept : Kept st v T w) (hr : F.Under r R) (hv : st.rootVer r = some ver)
     {h : Held} (content : contentIn (evalAll σ w T) ver = some h) : h.selectors = keys F T w R := by
   rw [keys_kept S wf g kept hr]
   rw [kept _ (version_has wf hv)] at content
@@ -139,6 +141,24 @@ theorem kept_act (laws : StateLaws σ) (wf : WF st) (formed : act.formedIn st = 
   obtain ⟨adds, wt⟩ := perform_addsWF laws wf act formed
   exact ⟨v, h, cover, kept_of_sub wf wt adds.nodes keeps⟩
 
+/-- A valuation after some acts comes from one before them that gives each value there the
+same content. -/
+theorem kept_back (laws : StateLaws σ) :
+    ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {held out : SValuation → Prop},
+      WF st → st.actsFormed acts = true → ActsTaken σ st acts a c held out →
+    ∀ v, out v → CoversUnder σ (st.applyAll acts) c v →
+      ∃ u, held u ∧ CoversUnder σ st a u ∧ Kept st u (st.applyAll acts) v
+  | [], _, _, _, _, _, _, _, taken, v, holds, covers => by
+    cases taken
+    exact ⟨v, holds, covers, fun _ _ => rfl⟩
+  | act :: acts, st, _, _, _, _, wf, formed, taken, v, holds, covers => by
+    obtain ⟨one, more⟩ := RootTypes.formed_cons formed
+    obtain ⟨_, _, leads, tail⟩ := FormsProof.taken_cons taken
+    obtain ⟨w, from_, _, after⟩ := kept_back laws (RootTypes.perform_wf laws wf one) more tail v holds covers
+    obtain ⟨u, before, first, keeps⟩ := kept_act laws wf one (leads w from_)
+    refine ⟨u, before, first, fun x known => ?_⟩
+    exact (after x (has_of_sub (perform_addsWF laws wf act one).1.nodes known)).trans (keeps x known)
+
 def At (F : KnownReferents.Fixes) (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Prop :=
   ∀ v, prior v → CoversUnder σ st a v → Carries F st v
 
@@ -149,7 +169,7 @@ theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
   obtain ⟨v, hprior, cover, kept⟩ := kept_act laws wf formed from_
   refine carry_old S wf g (held v hprior cover) kept hr ?_ content
   cases plain : Formed.lets act with
-  | false => exact ((calm_same laws wf g calm formed plain).roots r (F.whole_of hr)).symm.trans hv
+  | false => exact ((calm_same laws wf g calm formed plain).roots r hr.whole).symm.trans hv
   | true =>
     obtain ⟨root, rfl⟩ : ∃ root, act = .leave root := by
       cases act <;> simp [Formed.lets] at plain ⊢
@@ -157,33 +177,33 @@ theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
     have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2
     exact (lookup_filter_ne root r ne st.roots).symm.trans hv
 
-/-- A direct formation has the selectors required of it by the act. -/
-theorem formed_selectors {name : String} {ty : σ.Ty}
-    (formed : (Act.form name R [] ty none).formedIn st = true)
-    (from_ : FromAct st (.form name R [] ty none) a b prior w)
-    {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R [] ty none))) name = some h) :
+/-- A direct formation has the selectors required of it by the act, whatever the path. -/
+theorem formed_selectors {name : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.form name R path ty none).formedIn st = true)
+    (from_ : FromAct st (.form name R path ty none) a b prior w)
+    {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R path ty none))) name = some h) :
     h.selectors = rootKeys st a R ∧ formalValid st a R = true := by
   obtain ⟨_, _, _, _, _, taken, _, output⟩ := from_
   obtain ⟨_, _, valid, _, _, selected⟩ := taken
   obtain ⟨_, _, node, _⟩ := formed_ref formed
-  have val : (st.perform (.form name R [] ty none)).isVal name = true := by
+  have val : (st.perform (.form name R path ty none)).isVal name = true := by
     simp [State.isVal, node]
   rw [output name val, content] at selected
   exact ⟨Option.some.inj selected.1, valid⟩
 
 theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
-    {name : String} {ty : σ.Ty} (hr : F.refers r R)
-    (formed : (Act.form name R [] ty none).formedIn st = true)
-    (from_ : FromAct st (.form name R [] ty none) a b prior w)
-    {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R [] ty none))) name = some h) :
-    h.selectors = keys F (st.perform (.form name R [] ty none)) w R := by
+    {name : String} {path : SPath} {ty : σ.Ty} (hr : F.Under r R)
+    (formed : (Act.form name R path ty none).formedIn st = true)
+    (from_ : FromAct st (.form name R path ty none) a b prior w)
+    {h : Held} (content : contentIn (evalAll σ w (st.perform (.form name R path ty none))) name = some h) :
+    h.selectors = keys F (st.perform (.form name R path ty none)) w R := by
   obtain ⟨v, _, cover, kept⟩ := kept_act laws wf formed from_
   obtain ⟨selected, valid⟩ := formed_selectors formed from_ content
   rw [keys_kept S wf g kept hr, keys_eq S wf g cover hr valid, selected]
 
 /-- A whole read names the same value node as the reference it copies. -/
 theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
-    (held : At F st a prior) {name y : String} (hy : F.refers y R)
+    (held : At F st a prior) {name y : String} (hy : F.Under y R)
     (formed : (Act.read name y [] : Act σ).formedIn st = true)
     (from_ : FromAct st (.read name y []) a b prior w) {h : Held}
     (content : contentIn (evalAll σ w (st.perform (.read name y [])))
@@ -198,8 +218,8 @@ theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownR
     cases at_ : st.rootVer y with
     | none => simp [at_] at path
     | some vy => exact ⟨vy, rfl⟩
-  obtain ⟨_, x, t, ty, node, value, _⟩ := g.held y R vy hy hv
-  have same := (read_ref laws wf formed (ordinary S wf g (F.whole_of hy)) hv node value).1
+  obtain ⟨x, _, _, node, value, _⟩ := g.under hy hv
+  have same := (read_ref laws wf formed (ordinary S wf g hy.whole) hv node value).1
   have eq : contentIn (evalAll σ v st) vy = contentIn (evalAll σ v st) x :=
     node_content wf.wellFormed v (node_of_node? node).1
   rw [same, kept x (Growing.has_of_node? value), ← eq] at content
@@ -227,7 +247,7 @@ theorem installed (laws : StateLaws σ) (wf : WF st) {x name : String}
 theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) {x name : String}
     (formed : (Act.declare x r name ver : Act σ).formedIn st = true)
-    (made : ∀ v, prior v → ∀ R, F.refers r R → ∀ h, contentIn (evalAll σ v st) (st.canon name) = some h →
+    (made : ∀ v, prior v → CoversUnder σ st a v → ∀ R, F.Under r R → ∀ h, contentIn (evalAll σ v st) (st.canon name) = some h →
       h.selectors = keys F st v R) :
     At F (st.perform (.declare x r name ver)) b (FromAct st (.declare x r name ver) a b prior) := by
   intro w from_ _ y R z hy hz h content
@@ -242,7 +262,7 @@ theorem declare_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : Know
     subst z
     rw [installed laws wf formed kept] at content
     rw [keys_kept S wf g kept hy]
-    exact made v hprior R hy h content
+    exact made v hprior cover R hy h content
   · rw [beq_eq_false_iff_ne.2 same, lookup_filter_ne r y same] at hz
     exact carry_old S wf g (held v hprior cover) kept hy hz content
 
@@ -250,15 +270,158 @@ theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
     (held : At F st a prior) {d : Act σ} (calm : Calm F act) (pair : Pair F act d)
     (formed : act.formedIn st = true) (decl : d.formedIn (st.perform act) = true) :
     At F ((st.perform act).perform d) c (FromAct (st.perform act) d b c (FromAct st act a b prior)) := by
-  obtain ⟨x, r, name, ver, rfl, _, _, kind⟩ := pair
+  obtain ⟨x, r, name, ver, rfl, _, notPart, kind⟩ := pair
   refine declare_keeps laws S (RootTypes.perform_wf laws wf formed) (calm_good laws S wf g calm formed)
     (calm_keeps laws S wf g held calm formed) decl ?_
-  intro w from_ R hr h content
+  intro w from_ _ R under h content
+  have hr : F.refers r R := under.resolve_right fun ⟨path, spot⟩ => notPart.1 ⟨R, path, spot⟩
   rcases kind with ⟨root, ty, rfl, _, only⟩ | ⟨y, rfl, _, via⟩
   · cases only R hr
     rw [(formed_ref formed).choose_spec.1] at content
-    exact formed_keys laws S wf g hr formed from_ content
-  · exact copied_keys laws S wf g held (via R hr) formed from_ content
+    exact formed_keys laws S wf g (.inl hr) formed from_ content
+  · exact copied_keys laws S wf g held (.inl (via R hr)) formed from_ content
+
+/-! ## The key sets of a reference to a fixed place
+
+The acts form such a reference of the root, whose key sets it takes, or below another
+reference, whose key sets it keeps. -/
+
+/-- The value `name` has is a reference whose key sets are those of `R`. -/
+def Keyed (F : KnownReferents.Fixes) (st : State σ) (v : SValuation) (name R : String) : Prop :=
+  (∃ ty, RootTypes.valueTy st name = some ty) ∧
+    ∀ h, contentIn (evalAll σ v st) (st.canon name) = some h → h.selectors = keys F st v R
+
+theorem Keyed.kept (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (under : F.Under r R)
+    (keeps : RootTypes.Keeps st T) (kept : Kept st v T w) {name : String} (h : Keyed F st v name R) :
+    Keyed F T w name R := by
+  obtain ⟨⟨ty, named⟩, keyed⟩ := h
+  refine ⟨⟨ty, keeps.value named⟩, fun h content => ?_⟩
+  rw [keeps.names.canon (RootTypes.known_of_ty named), kept _ (has_of_tyOf named)] at content
+  rw [keys_kept S wf g kept under]
+  exact keyed h content
+
+/-- The acts before the last one, and what the last one leads to. -/
+theorem taken_last {as : List (Act σ)} {out : SValuation → Prop} (taken : ActsTaken σ st (as ++ [act]) a b prior out) :
+    ∃ c mid, ActsTaken σ st as a c prior mid ∧ ∀ w, out w → FromAct (st.applyAll as) act c b mid w := by
+  obtain ⟨c, mid, one, two⟩ := FormsProof.taken_split as taken
+  obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons two
+  cases tail
+  exact ⟨c, mid, one, from_⟩
+
+/-- A reference below another has the key sets of the other. -/
+theorem part_keyed (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
+    (under : F.Under r R) {name x : String} {path : SPath} {ty : σ.Ty}
+    (keyed : ∀ u, prior u → CoversUnder σ st a u → Keyed F st u x R)
+    (formed : (Act.refPart name x path ty : Act σ).formedIn st = true)
+    (from_ : FromAct st (.refPart name x path ty) a b prior w) :
+    Keyed F (st.perform (.refPart name x path ty)) w name R := by
+  obtain ⟨canon, node, _⟩ := part_value formed
+  refine ⟨⟨ty, ?_⟩, fun h content => ?_⟩
+  · unfold RootTypes.valueTy
+    rw [canon]
+    exact Extend.tyOf_of_node? node
+  rw [canon] at content
+  obtain ⟨u, batch, hprior, cover, fresh, taken, keeps, output⟩ := from_
+  obtain ⟨_, _, _, _, _, _, _, selected, _⟩ := taken
+  have val : (st.perform (.refPart name x path ty)).isVal name = true := by
+    simp [State.isVal, node]
+  rw [output name val, content, evalAll_supply u st batch fresh] at selected
+  obtain ⟨h0, above, same⟩ := Option.map_eq_some_iff.1 (selected.symm.trans (Option.map_some ..))
+  have inputs : KeepsInputs st u w := fun n mem => by
+    rw [← keeps n mem, evalAll_supply u st batch fresh]
+  obtain ⟨adds, wt⟩ := perform_addsWF laws wf _ formed
+  rw [keys_kept S wf g (kept_of_sub wf wt adds.nodes inputs) under, ← same]
+  exact (keyed u hprior cover).2 h0 above
+
+/-- A copy of a binding that refers below `R` has the key sets of `R`. -/
+theorem copied_keyed (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
+    (held : At F st a prior) {name y : String} (under : F.Under y R)
+    (formed : (Act.read name y [] : Act σ).formedIn st = true)
+    (from_ : FromAct st (.read name y []) a b prior w) : Keyed F (st.perform (.read name y [])) w name R := by
+  obtain ⟨vy, hv⟩ := read_version formed
+  obtain ⟨_, ty, _, node, value, _⟩ := g.under under hv
+  obtain ⟨canon, there⟩ := read_ref laws wf formed (ordinary S wf g under.whole) hv node value
+  refine ⟨⟨ty, ?_⟩, fun h content => copied_keys laws S wf g held under formed from_ content⟩
+  unfold RootTypes.valueTy
+  rw [canon]
+  exact Extend.tyOf_of_node? there
+
+/-- Where the invariant holds after each part of the acts, a name they give a reference to a
+fixed place has the key sets of its root. -/
+theorem _root_.Kernel.DescribeProof.KnownReferents.SpotMade.keyed (laws : StateLaws σ) (S : F.Sound) {as : List (Act σ)}
+    {name : String} {path : SPath} (made : SpotMade F as name R path) :
+    ∀ {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
+      F.Under r R → WF st → KnownReferents.Good F st → st.actsFormed as = true → ActsTaken σ st as a b prior out →
+      (∀ pre post, as = pre ++ post → WF (st.applyAll pre) ∧ KnownReferents.Good F (st.applyAll pre)) →
+      (∀ pre post c mid, as = pre ++ post → ActsTaken σ st pre a c prior mid → At F (st.applyAll pre) c mid) →
+      ∀ w, out w → CoversUnder σ (st.applyAll as) b w → Keyed F (st.applyAll as) w name R := by
+  induction made with
+  | @later as name R path bs _ ih =>
+    intro st a b prior out under wf g hf taken good held w admit cover
+    obtain ⟨f1, f2⟩ := RootTypes.formed_append hf
+    obtain ⟨c, mid, one, two⟩ := FormsProof.taken_split as taken
+    obtain ⟨w1, g1⟩ := good as bs rfl
+    rw [RootTypes.applyAll_append] at cover ⊢
+    obtain ⟨u, before, first, kept⟩ := kept_back laws w1 f2 two w admit cover
+    exact (ih under wf g f1 one (fun pre post e => good pre (post ++ bs) (by rw [e, List.append_assoc]))
+      (fun pre post c mid e => held pre (post ++ bs) c mid (by rw [e, List.append_assoc])) u before first).kept S w1 g1 under
+        (RootTypes.keeps_acts laws w1 f2) kept
+  | @form as name R path ty _ =>
+    intro st a b prior out under _ _ hf taken good _ w admit _
+    obtain ⟨_, f2⟩ := RootTypes.formed_append hf
+    have last := RootTypes.formed_one f2
+    obtain ⟨_, _, _, from_⟩ := taken_last taken
+    obtain ⟨w1, g1⟩ := good as _ rfl
+    rw [RootTypes.applyAll_append]
+    show Keyed F ((st.applyAll as).perform (.form name R path ty none)) w name R
+    obtain ⟨_, canon, node, _⟩ := formed_ref last
+    refine ⟨⟨ty, ?_⟩, fun h content => ?_⟩
+    · unfold RootTypes.valueTy
+      rw [canon]
+      exact Extend.tyOf_of_node? node
+    · rw [canon] at content
+      exact formed_keys laws S w1 g1 under last (from_ w admit) content
+  | @copy as name y R path spot =>
+    intro st a b prior out _ _ _ hf taken good held w admit _
+    obtain ⟨_, f2⟩ := RootTypes.formed_append hf
+    obtain ⟨c, mid, one, from_⟩ := taken_last taken
+    obtain ⟨w1, g1⟩ := good as _ rfl
+    rw [RootTypes.applyAll_append]
+    exact copied_keyed laws S w1 g1 (held as _ c mid rfl one) (.inr ⟨path, spot⟩) (RootTypes.formed_one f2) (from_ w admit)
+  | @whole pre post name x y R path ty refers _ =>
+    intro st a b prior out under _ _ hf taken good held w admit _
+    obtain ⟨f1, f2⟩ := RootTypes.formed_append hf
+    obtain ⟨_, p2⟩ := RootTypes.formed_append f1
+    obtain ⟨read, rest⟩ := RootTypes.formed_cons p2
+    obtain ⟨c, mid, one, from_⟩ := taken_last taken
+    obtain ⟨c0, m0, first, second⟩ := FormsProof.taken_split pre one
+    obtain ⟨_, _, copied, tail⟩ := FormsProof.taken_cons second
+    obtain ⟨w0, g0⟩ := good pre (.read x y [] :: post ++ [.refPart name x path ty]) (by rw [List.append_assoc])
+    have next := good (pre ++ [.read x y []]) (post ++ [.refPart name x path ty]) (by simp)
+    rw [RootTypes.applyAll_append] at next
+    obtain ⟨w1, g1⟩ : WF ((st.applyAll pre).perform (.read x y [])) ∧
+      KnownReferents.Good F ((st.applyAll pre).perform (.read x y [])) := next
+    obtain ⟨w2, g2⟩ := good (pre ++ .read x y [] :: post) _ rfl
+    have at0 := held pre (.read x y [] :: post ++ [.refPart name x path ty]) c0 m0 (by rw [List.append_assoc]) first
+    have all : st.applyAll (pre ++ .read x y [] :: post) = ((st.applyAll pre).perform (.read x y [])).applyAll post := by
+      rw [RootTypes.applyAll_append]
+      rfl
+    rw [RootTypes.applyAll_append]
+    refine part_keyed laws S w2 g2 under (fun u before covers => ?_) (RootTypes.formed_one f2) (from_ w admit)
+    rw [all] at covers ⊢
+    obtain ⟨u0, before0, _, kept⟩ := kept_back laws w1 rest tail u before covers
+    exact (copied_keyed laws S w0 g0 at0 (.inl refers) read (copied u0 before0)).kept S w1 g1 under
+      (RootTypes.keeps_acts laws w1 rest) kept
+  | @further as name x R front path ty _ _ ih =>
+    intro st a b prior out under wf g hf taken good held w admit _
+    obtain ⟨f1, f2⟩ := RootTypes.formed_append hf
+    obtain ⟨c, mid, one, from_⟩ := taken_last taken
+    obtain ⟨w1, g1⟩ := good as _ rfl
+    rw [RootTypes.applyAll_append]
+    exact part_keyed laws S w1 g1 under
+      (ih under wf g f1 one (fun pre post e => good pre (post ++ [.refPart name x path ty]) (by rw [e, List.append_assoc]))
+        (fun pre post c mid e => held pre (post ++ [.refPart name x path ty]) c mid (by rw [e, List.append_assoc])))
+      (RootTypes.formed_one f2) (from_ w admit)
 
 /-- A prefix may stop between the borrow or copy and its declaration. -/
 theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : KnownReferents.Walks F acts) :
@@ -321,7 +484,10 @@ theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk :
     exact ih (RootTypes.perform_wf laws wf1 h1)
       (bound_good laws wf1 g1 version apart
         (fun R path spot => (spots R path spot).held laws S (first.good laws S wf g h0) h0) h1)
-      (fun w admit => declare_keeps laws S wf1 g1 held1 h1 (fun _ _ R hr => absurd hr (apart R)) w (from_ w admit))
+      (fun w admit => declare_keeps laws S wf1 g1 held1 h1 (fun v admit cover R under h content => by
+        obtain ⟨path, spot⟩ := under.resolve_left (apart R)
+        exact ((spots R path spot).keyed laws S under wf g h0 one (first.good laws S wf g h0)
+          (fun pre post _ _ eq taken => ih0 wf g held h0 pre post eq taken) v admit cover).2 h content) w (from_ w admit))
       h2 more post last tail
 
 end Kernel.DescribeProof.RootKeys

@@ -67,6 +67,17 @@ structure Sound (F : Fixes) : Prop where
   whole : ∀ y, F.passed y → F.Whole y
   apart : ∀ e ∈ F.known, ¬ F.Whole e.1
   passes : ∀ r R d, F.refers r R → (R, d) ∈ F.known → F.passed d.parameter
+  spots : ∀ r R path d, F.spot r R path → (R, d) ∈ F.known → F.passed d.parameter
+
+/-- The binding refers to the whole of `R`, or to a fixed place below it. -/
+def Under (F : Fixes) (r R : String) : Prop := F.refers r R ∨ ∃ path, F.spot r R path
+
+theorem Under.whole {F : Fixes} {r R : String} (h : F.Under r R) : F.Whole r :=
+  h.elim F.whole_of fun ⟨path, spot⟩ => .inr (.inl ⟨R, path, spot⟩)
+
+theorem Under.passes {F : Fixes} (S : F.Sound) {r R : String} {d : FormalReads} (h : F.Under r R)
+    (mem : (R, d) ∈ F.known) : F.passed d.parameter :=
+  h.elim (fun refers => S.passes r R d refers mem) fun ⟨path, spot⟩ => S.spots r R path d spot mem
 
 end Fixes
 
@@ -225,6 +236,15 @@ theorem Good.same (S : F.Sound) {st T : State σ} (g : Good F st) (h : Same F st
   · exact (h.roots y (S.whole y hy)).trans (g.passed y hy)
   · obtain ⟨h1, h2⟩ := g.parts r R path ver hr ((h.roots r (.inr (.inl ⟨R, path, hr⟩))).symm.trans hv)
     exact ⟨h1, h2.kept h.nodes⟩
+
+/-- The version of a binding that refers below a root holds a reference. -/
+theorem Good.under {st : State σ} (g : Good F st) {r R ver : String} (under : F.Under r R)
+    (hv : st.rootVer r = some ver) : ∃ x ty ts, FixedValue st ver x ty ts := by
+  rcases under with refers | ⟨path, spot⟩
+  · obtain ⟨_, x, t, ty, version, value, _⟩ := g.held r R ver refers hv
+    exact ⟨x, ty, [t], version, value, List.cons_ne_nil _ _⟩
+  · obtain ⟨_, x, ty, ts, fixed, _⟩ := g.parts r R path ver spot hv
+    exact ⟨x, ty, ts, fixed⟩
 
 /-! ## What the state answers of such a binding -/
 

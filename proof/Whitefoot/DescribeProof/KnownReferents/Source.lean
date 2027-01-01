@@ -276,6 +276,52 @@ theorem origin_within (f : SourceFn) : ∀ {n : Nat}, n ≤ (fnPositions f).leng
             cases (empty_below (above := { root := b }) (below := a :: rest) wild path run).1
       · cases found
 
+/-- The root of any place a search gives: a binding, or what a binding of a reference the
+function was given refers to the whole of. -/
+theorem destination_within (f : SourceFn) : ∀ {n : Nat}, n ≤ (fnPositions f).length + 1 →
+    ∀ pos r rp, referentWithin f (fnPositions f) n pos r = some rp → Destination f rp.root := by
+  intro n
+  induction n with
+  | zero => intro _ pos r rp h; unfold referentWithin at h; cases h
+  | succ n ih =>
+    intro le pos r rp found
+    have point : rp.path = [] → rp.run = false → Points f r rp.root := fun path run =>
+      ⟨pos, within_points le found path run⟩
+    rw [referentWithin] at found
+    obtain ⟨_, found⟩ := RootTypes.guarded found
+    split at found
+    · next root static =>
+      cases found
+      exact .inr ⟨r, (static_from (mem_of_lookup _ static)).1, point rfl rfl⟩
+    · obtain ⟨⟨q, p, payload⟩, source, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨here, _, _, _⟩ := source_of source
+      dsimp only at found
+      split at found
+      · next _ steps _ =>
+        obtain ⟨b, hb, found⟩ := Option.bind_eq_some_iff.1 found
+        cases steps with
+        | nil =>
+          obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found
+          cases start
+          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+          cases found
+          exact .inl (RootTypes.scope_root here hb)
+        | cons a rest =>
+          dsimp only at found
+          split at found
+          · obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found
+            obtain ⟨above, earlier, e⟩ := Option.map_eq_some_iff.1 start
+            cases e
+            obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+            cases found
+            exact ih (Nat.le_trans (Nat.le_succ n) le) q b above earlier
+          · obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found
+            cases start
+            obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+            cases found
+            exact .inl (RootTypes.scope_root here hb)
+      · cases found
+
 theorem origin (h : Points f r R) : Origin f r R ∧ Destination f R := by
   obtain ⟨pos, h⟩ := h
   unfold referentAt referentPlaceAt at h

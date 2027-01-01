@@ -46,4 +46,26 @@ theorem rootKeysKept_of_walks
 /-- The source supplies the walks at both ordinary and post-call reads. -/
 theorem rootKeysKept : RootKeysKept := rootKeysKept_of_walks source_walks
 
+/-- A binding the source fixes the whole of a root for, or a place below it, holds a reference
+with the key sets the root is reached under. The run alone shows this, so a use may ask it at
+any cut of an edge. -/
+theorem under_keys (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt} {fn : SourceFn}
+    (found : (R.source src).fn? frame.point.fn = some fn) {acts : List (Act (R.setting src))}
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (edge : _root_.Kernel.OnEdge R src m prior s frame acts st a held) {v : SValuation} (admit : held v)
+    (cover : CoversUnder (R.setting src) st a v) {r root : String}
+    (under : (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn).Under r root) {place : Place} {h : Held}
+    (there : a.place r = some place) (get : a.store.get? place = some h) (present : (st.rootVer r).isSome = true)
+    (valid : formalValid st a root = true) : h.selectors = rootKeys st a root := by
+  have D := source_paths accepts reads laws (source_walks R src accepts reads laws)
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  have ident : (SPt.of frame.point).fn = fn.name := (RootTypes.named_fn found).symm
+  obtain ⟨_, _, _, _, _, transfer, rfl, origin, ran⟩ := edge
+  rw [List.append_assoc] at transfer
+  have start := D.edge_start (fun _ standing =>
+    here_iff.mpr (standing_keeps (D.runKeeps covered sound s _ (m :: prior)) standing)) origin hf ident
+  exact D.binding start transfer rfl ran admit cover hf ident under there get present valid
+
 end Kernel.DescribeProof.RootKeys

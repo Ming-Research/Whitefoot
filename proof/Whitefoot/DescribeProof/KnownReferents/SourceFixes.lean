@@ -312,17 +312,25 @@ include reads hf in
 theorem fixes_sound {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed : sig.formed = true) :
     (sourceFixes prm src sp f).Sound := by
   have names := known_param reads hf entry formed
-  refine ⟨fun _ => version_one reads hf, fun y hy => (sourceFixes prm src sp f).whole_of hy.2, fun e he => ?_, fun r R d hr hd => ?_⟩
-  · rw [(names e he).2]
-    exact no_referent reads hf _
-  · obtain ⟨mem, eq⟩ := names (R, d) hd
+  have passed : ∀ R d, Destination f R → (R, d) ∈ (sourceFixes prm src sp f).known →
+      (sourceFixes prm src sp f).passed d.parameter := by
+    intro R d to hd
+    obtain ⟨mem, eq⟩ := names (R, d) hd
     have eq : R = referentName d.parameter := eq
     refine ⟨mem, ?_⟩
-    rcases (origin hr).2 with root | ⟨y, hy, point⟩
+    rcases to with root | ⟨y, hy, point⟩
     · exact absurd eq (RootTypes.binding_no_referent reads hf root _)
     · have same := referentName_inj (hy.symm.trans eq)
       rw [same, eq] at point
       exact point
+  refine ⟨fun _ => version_one reads hf, fun y hy => (sourceFixes prm src sp f).whole_of hy.2, fun e he => ?_,
+    fun r R d hr => passed R d (origin hr).2, fun r R path d spot => passed R d ?_⟩
+  · rw [(names e he).2]
+    exact no_referent reads hf _
+  · obtain ⟨_, rp, selected, off, _, _, rfl, _⟩ := spot
+    obtain ⟨_, hit, _, _, _, same⟩ := selected_parts selected
+    cases same off
+    exact destination_within f (Nat.le_refl _) _ _ _ hit
 
 /-- The invariant used by `good_states` and `good_along` is sound for every
 function of an accepted program. -/
