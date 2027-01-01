@@ -56,7 +56,9 @@ theorem operand_alone {history : Machine SourcePt → Ledger} {x : MemberCtx} {q
     (external : ∀ r d, x.access q.pos .read r ∈ x.plainAccesses q.pos t →
       Reads (seenBy st n.store q g.act) x q.pos g.act now (.node "place" ks) d r →
       (x.access q.pos .read r).own = true → ownB (d.renamed g').root)
-    (original : ∀ d, n.standsFor (st.reached (IndependentOperand.home q g.act d)) = IndependentOperand.home q g.act d)
+    (original : ∀ r d, x.access q.pos .read r ∈ x.plainAccesses q.pos t →
+      Reads (seenBy st n.store q g.act) x q.pos g.act now (.node "place" ks) d r →
+      n.standsFor (st.reached (IndependentOperand.home q g.act d)) = IndependentOperand.home q g.act d)
     (shared : ∀ r b, x.access q.pos .read r ∈ x.plainAccesses q.pos t → SiteOffset.value b q.pos ∈ r.offsets →
       st.reached (memberBinding g b) = memberBinding g b)
     (begins : ∀ target r d (S : Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act (.node "place" ks) target r d),

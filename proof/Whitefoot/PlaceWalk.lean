@@ -660,7 +660,8 @@ private theorem all_steps (fuel : Nat) :
 variable it goes through holds, which the row reads first. -/
 inductive Begins (get : Place → Option Held) (c : FnReads) (p : SPos) (act : ActId) (t : Tree)
     (target : Option TargetPlace) : ResolvedPlace → Sel → List Place → Prop
-  | direct (r : String) (ty : Option MT) (no : through? c.f p t = none) :
+  | direct (r : String) (ty : Option MT) (no : through? c.f p t = none)
+      (found : ∃ y, List.lookup y (scopeAt c.f p) = some r) :
       Begins get c p act t target { place := ⟨.binding r, []⟩, ty } (.one (Place.binding act r)) []
   | referent (r : String) (q : TargetPlace) (ty : Option MT) (h : Held) (x : Sel) (by_ : through? c.f p t = some r)
       (is : target = some q) (got : get (Place.binding act r) = some h) (held : ReferenceSelection.Holds h x) :
@@ -696,7 +697,7 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
       | nil =>
         cases read
         have no : through? c.f p t = none := by simp [through?, kids]
-        exact ⟨_, _, [], _, .direct b (c.tys.lookup b) no, .refl _,
+        exact ⟨_, _, [], _, .direct b (c.tys.lookup b) no ⟨_, found⟩, .refl _,
           (all_steps (entry := entry) n).1 _ _ _ [] k (by rw [FnReads.selectSteps]) trivial go⟩
       | cons s rest =>
         dsimp only at read said
@@ -757,7 +758,7 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
           split at read
           · cases read
           · cases read
-          · exact ⟨_, _, [], _, .direct b (c.tys.lookup b) no, .refl _, (all_steps n).1 _ _ _ _ _ read said go⟩
+          · exact ⟨_, _, [], _, .direct b (c.tys.lookup b) no ⟨_, found⟩, .refl _, (all_steps n).1 _ _ _ _ _ read said go⟩
     · cases read
 
 end Walk

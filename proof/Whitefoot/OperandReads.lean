@@ -251,7 +251,8 @@ end Listing
 where the row reads it: a binding, or the place it selects. -/
 inductive Reads (get : Place → Option Held) (x : MemberCtx) (p : SPos) (act : ActId)
     (now : String → Option TargetPlace) (t : Tree) (d : Place) : ResolvedPlace → Prop
-  | binding (r : String) (is : d = Place.binding act r) : Reads get x p act now t d (whole x.toFnReads r)
+  | binding (r : String) (found : ∃ y, List.lookup y (scopeAt x.f p) = some r) (is : d = Place.binding act r) :
+      Reads get x p act now t d (whole x.toFnReads r)
   | selected (target : Option TargetPlace) (r : ResolvedPlace)
       (at_ : ∀ b, through? x.f p t = some b → target = now b) (read : x.readFrom p t target true = some r)
       (selected : Nonempty (Selected get x.toFnReads p act t target r d)) : Reads get x p act now t d r
@@ -294,7 +295,7 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
   rw [prm, src, ← scope, ← marks] at seen
   refine ⟨ps, (operand_events ran seen).2.1, fun d from_ => ?_⟩
   cases told d from_ with
-  | binding r y found named entry is => exact ⟨_, listed _ entry, names y r _ named found rfl, .binding r is⟩
+  | binding r y found named entry is => exact ⟨_, listed _ entry, names y r _ named found rfl, .binding r ⟨_, found⟩ is⟩
   | selected target r candidate at_ read selected entry =>
     exact ⟨r, listed _ entry, places r candidate, .selected target r at_ read selected⟩
 

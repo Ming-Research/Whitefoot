@@ -101,7 +101,7 @@ theorem read_offsets {t : Tree} {target : Option TargetPlace} {start r : Resolve
       · rename_i step
         obtain ⟨q, is, read⟩ := Option.bind_eq_some_iff.mp read
         cases begins with
-        | direct r ty no => simp [through?, kids, step, found] at no
+        | direct r ty no _ => simp [through?, kids, step, found] at no
         | referent r q' ty h x by_ is' =>
           cases is.symm.trans is'
           obtain ⟨os, eq, each⟩ := select_offsets rest _ _ read

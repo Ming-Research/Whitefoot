@@ -124,7 +124,9 @@ theorem operand_told_at_launch (stmt : x.stmt? q.pos = some t) (at_ : g.point = 
     (external : ∀ r d, x.access q.pos .read r ∈ x.plainAccesses q.pos t →
       Reads (seenBy st n.store q g.act) x q.pos g.act now (.node "place" ks) d r →
       (x.access q.pos .read r).own = true → own (d.renamed g').root)
-    (original : ∀ d, n.standsFor (st.reached (IndependentOperand.home q g.act d)) = IndependentOperand.home q g.act d)
+    (original : ∀ r d, x.access q.pos .read r ∈ x.plainAccesses q.pos t →
+      Reads (seenBy st n.store q g.act) x q.pos g.act now (.node "place" ks) d r →
+      n.standsFor (st.reached (IndependentOperand.home q g.act d)) = IndependentOperand.home q g.act d)
     (shared : ∀ r b, x.access q.pos .read r ∈ x.plainAccesses q.pos t → .value b q.pos ∈ r.offsets →
       st.reached (memberBinding g b) = memberBinding g b)
     (start : ∀ target r d (S : Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act (.node "place" ks) target r d),
@@ -136,7 +138,7 @@ theorem operand_told_at_launch (stmt : x.stmt? q.pos = some t) (at_ : g.point = 
     OperandTold x (launchDenotes (readingWith c env history values) m₀ f) i n own q.pos (RowEvent.accesses events) := by
   refine operand_covered stmt reads fun d r listed clean told => ?_
   have place : n.standsFor (IndependentOperand.readAt st q g.act d).place = d.renamed g' :=
-    (original d).trans (renames d)
+    (original r d listed told).trans (renames d)
   dsimp only
   rw [place]
   intro outside _
@@ -148,7 +150,7 @@ theorem operand_told_at_launch (stmt : x.stmt? q.pos = some t) (at_ : g.point = 
   have mem := viewed _ (IndependentOperand.noncell_kept stmt listed plain)
   refine ⟨foreign, d.renamed g', ?_, ov_covers_refl _⟩
   cases told with
-  | binding b is =>
+  | binding b _ is =>
     subst is
     have name : (Place.binding g.act b).renamed g' = Place.binding (ReferenceSelection.owner f b) b := by
       show (⟨g' (.binding g.act b), []⟩ : Place) = _
