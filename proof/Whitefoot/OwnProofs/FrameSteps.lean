@@ -30,8 +30,9 @@ Root tracking (`ExitFrames.lean`), the origins of state selections
 the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`OpenBelow.lean`), the callers of a function that waits
 (`WaitingAbove.lean`), the authority to write a state
-(`WritableStates.lean`) and the reference variables that hold a run
-(`ReferenceTracking.lean`) are instances of this induction.
+(`WritableStates.lean`), the reference variables that hold a run
+(`ReferenceTracking.lean`) and the bindings that hold the key sets a reference
+depends on (`LocalKeySets.lean`) are instances of this induction.
 -/
 
 @[expose] public section

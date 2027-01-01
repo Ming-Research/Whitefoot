@@ -44,12 +44,12 @@ def ExchangeBeforePoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
   ∀ u : ExchangeSite R src m prior, u.l.through ≠ none →
     (∃ root ver, Act.write root [] .consumed ver ∈ u.bs) →
     ∀ v, u.mid v → CoversUnder (R.setting src) (u.st.applyAll u.as) u.b v →
-      ∃ A, BeforeExchange u v A
+      ∃ A, AliveNumbers (u.st.applyAll u.as) v u.b A
 
 theorem exchange_inputs_of_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (points : EveryDescribed ExchangeBeforePoints) : EveryDescribed ExchangeInputs := by
   intro R w permits src env start received h free m prior so u indirect consumed
-  exact u.cuts covered formed h so (points R w permits src env start received h free m prior so u indirect consumed)
+  exact u.cuts covered formed h free so (points R w permits src env start received h free m prior so u indirect consumed)
 
 theorem exchanges_of_prefixes (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved
 public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
 public import Whitefoot.DescribeProof.Expressions.ExchangeBorrow
+public import Whitefoot.DescribeProof.Expressions.ExchangeLocalKeys
 public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.ExchangeReadAt
 
@@ -18,22 +19,17 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The properties required here precede the second walk. A selector
-inside this activation must be backed by a key set before consumption. -/
-structure BeforeExchange (u : ExchangeSite R src m prior) (v : SValuation)
-    (A : Place → (R.setting src).Ty → Prop) : Prop where
-  alive : AliveNumbers (u.st.applyAll u.as) v u.b A
-  selectors : ∀ r k pos g, (r,k) ∈ (u.st.applyAll u.as).roots → u.b.place r = some pos →
-    (R.setting src).refValid u.b.history pos.root = true → u.b.store.get? pos = some g →
-    ∀ key ∈ g.selectors, outsideAct u.f.readAct key = true ∨
-      ∃ s, Emptied s u.b.store ∧ selectorBacked (s.get? key) = true
-
+/-- The first operand's place outlives the walk of the second. What is needed
+where that walk begins is only which numbers of the state are alive: the walk
+consumes indexes alone, and no reference depends on one
+(`exchange_local_keys`). -/
 theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (sources : ∀ v, u.mid v → CoversUnder (R.setting src) (u.st.applyAll u.as) u.b v →
-      ∃ A, BeforeExchange u v A) :
+      ∃ A, AliveNumbers (u.st.applyAll u.as) v u.b A) :
     ExchangeCuts u.l (u.st.applyAll u.as) u.b u.mid ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out := by
   let S := u.st.applyAll u.as
   have edge := u.located.edge.on
@@ -58,7 +54,7 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
       rw [BindingKeys.formal_after h.laws r wf front.1 fun act mem =>
         rootless act (by rw [eq]; exact List.mem_append_left _ mem)]
       exact (edge.named h.accepts h.reads h.laws u.lookup u.listed scope).1) placed z hz cz
-    obtain ⟨A,facts⟩ := sources v hv cv
+    obtain ⟨A,alive⟩ := sources v hv cv
     have there := owned_root (owned_of_get u.px)
     have used := exchange_in_use (later := [u.j,u.c,u.d,.lit u.name .unit u.ty]) h.laws wf bs rootless u.ri
       (Bool.and_eq_true_iff.1 last).1 (u.located.refersFirst v hv cv u.p u.ks rfl).2
@@ -74,7 +70,7 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
         ∀ x j y, Act.write x [] .consumed j ∈ u.bs → u.b.place x = some y →
           u.p.root ≠ y.root ∧ (∃ z, u.b.store.root? y.root = some (.owned (.int 64 false z))) ∧
           ∀ key ∈ g.selectors, key.root ≠ y.root := by
-      intro r k pos g mem loc live stored x j y move at_
+      intro r k pos g _ loc _ stored x j y move at_
       obtain ⟨binding,away⟩ := exchange_move_root u.secondActs placed hv cv bs u.located.second ⟨z,hz⟩ u.px move
       cases Option.some.inj (at_.symm.trans binding)
       obtain ⟨s,n,earlier,int⟩ := words.word x j move
@@ -82,14 +78,13 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
         rcases earlier.roots (.binding u.f.readAct x) with same | gone
         · exact same.symm.trans int
         rw [gone] at int; cases int
-      refine ⟨away,⟨n,old⟩,fun key hk => ?_⟩
-      rcases facts.selectors r k pos g mem loc live stored key hk with out | ⟨a,lead,backed⟩
-      · change key.root ≠ .binding u.f.readAct x
-        intro same
-        simp [outsideAct,same] at out
-      rcases lead.roots (.binding u.f.readAct x) with same | gone
-      · exact exchange_index_misses (same.symm.trans old) backed
-      rw [gone] at old; cases old
+      have gone : u.endWalk.store.root? (.binding u.f.readAct x) = none := by
+        cases there : u.endWalk.store.root? (.binding u.f.readAct x) with
+        | none => rfl
+        | some held =>
+          exact absurd rfl (exchange_move_root u.secondActs placed hv cv bs u.located.second ⟨z,hz⟩
+            (q := Place.binding u.f.readAct x) there move).2
+      exact ⟨away,⟨n,old⟩,fun key hk => exchange_local_keys h free so u hv cv loc stored hk old gone⟩
     by_cases empty : S.holdersOf ref = []
     · have temp := u.first_temporary h hv cv via empty
       refine ⟨(exchange_temporary_after h.laws u.secondActs bs after content typed temp).1,?_⟩
@@ -119,20 +114,20 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
         rw [carry.adds.joins]; exact kept
       intro r k pos mem loc live h' el val ty' known x hx root
       refine exchange_retain_spot h.laws wf once bs ((Formed.argument_walks u.rd u.fuel).place _ _ _ u.secondActs)
-        u.located.second hz cv facts.alive r k pos mem loc live h' el val ty' known x hx root ?_
+        u.located.second hz cv alive r k pos mem loc live h' el val ty' known x hx root ?_
       have own : S.formal? r = none := by
         cases is_ : S.formal? r with
         | none => rfl
         | some d =>
           obtain ⟨tr,typed,refer⟩ := Option.bind_eq_some_iff.1 ty'
-          rw [facts.alive.clean r k tr mem (.inl (by rw [is_]; rfl)) typed (by rw [refer]; rfl)] at known
+          rw [alive.clean r k tr mem (.inl (by rw [is_]; rfl)) typed (by rw [refer]; rfl)] at known
           cases known
       exact moves r k pos h' mem loc live ((ordinary_held cv mem own loc).1.trans val)
     have held := referenceValid_held valid empty
     obtain ⟨⟨r,k⟩,mem,pos,loc,live,same⟩ := heldReferenceValid_source held empty
     have move := moves r k pos g (holder_kind mem).1 loc live ((sameHeld_eq same).trans content)
     obtain ⟨⟨tg,only,target⟩,_⟩ := exchange_first_source know h.accepts so.execution edge u.wc hv cv
-      facts.alive via empty held content typed refer
+      alive via empty held content typed refer
     have spare : PassedLive.Spared g u.b u.bs := by
       intro x j y used at_
       obtain ⟨away,_,keys⟩ := move x j y used at_
@@ -149,8 +144,8 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
     exact ⟨Bool.or_eq_true_iff.2 (.inl live'),fun absurd => (still absurd).elim⟩
   constructor
   · intro v hv cv ref via holders live g tr ty content typed refer
-    obtain ⟨A,facts⟩ := sources v hv cv
-    exact exchange_first_source know h.accepts so.execution edge u.wc hv cv facts.alive via holders live content typed refer
+    obtain ⟨A,alive⟩ := sources v hv cv
+    exact exchange_first_source know h.accepts so.execution edge u.wc hv cv alive via holders live content typed refer
   · exact fun z hz cz ref via => (inputs z hz cz ref via).1
   · intro z hz cz ref via empty g tr ty content typed refer t one _
     obtain ⟨_,only,_,_,paths⟩ := (inputs z hz cz ref via).2 empty g tr ty content typed refer
