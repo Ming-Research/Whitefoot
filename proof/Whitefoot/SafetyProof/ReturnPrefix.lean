@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.KeptEnds
+public import Whitefoot.ContextParts
 public import Whitefoot.ConcurrencyProof.FrameRows
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.DescribeProof.CallerRecords
@@ -153,6 +154,97 @@ private theorem segment_reads {p : Place}
       (acts _ _ _ _ (List.suffix_refl _) older step)
     exact first.trans (FrameReads.reads_of_agree live.symm (fun l h => (get l h).symm) entry.symm)
 
+/-- While a ready return is pending, every intervening event is
+another strand's and none starts the strand already present. -/
+theorem StillRunning.events
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
+    (free : ¬ Race m.trace) (live : m.ended = none)
+    (still : StillRunning s under (n :: later) (m :: xs)) (mode : under.mode = .run) :
+    ∀ e ∈ stepEvents n m, e.strand ≠ s ∧ e.kind ≠ .start s := by
+  induction xs generalizing m with
+  | nil =>
+    rcases List.suffix_cons_iff.mp still.1 with eq | shorter
+    · cases eq
+      simp [FrameSample.stepEvents_self]
+    exact (List.cons_ne_nil _ _ (List.suffix_nil.mp shorter)).elim
+  | cons u us ih =>
+    rcases List.suffix_cons_iff.mp still.1 with eq | older
+    · cases eq
+      simp [FrameSample.stepEvents_self]
+    obtain ⟨⟨source, step⟩, prev⟩ := ex
+    have reach := newest_reached prev
+    have before : StillRunning s under (n :: later) (u :: us) :=
+      ⟨older, fun v ys lo hi => still.2 v ys lo (hi.trans (List.suffix_cons _ _))⟩
+    have pre := ObjectPlaces.tracePrefix (newest_reached (execution_suffix _ n later prev older))
+      (ObjectsMade.reaches_between _ _ prev older)
+    have logged := StepSquare.traced reach step
+    have old : ¬ Race u.trace := fun race => free (race_of_prefix race ⟨_, logged.symm⟩)
+    rw [FrameStep.stepEvents_extend pre logged]
+    intro e mem
+    rcases List.mem_append.mp mem with left | right
+    · exact ih prev old (running_of_stepAt step) before e left
+    have found := before.2 u us older (List.suffix_refl _)
+    have here := still.2 m _ still.1 (List.suffix_refl _)
+    have turn : source ≠ .terminate := by
+      rintro rfl
+      exact StepSquare.stops step live
+    obtain ⟨x, look, _⟩ := (StepEvents.after step).resolve_right (fun h => turn h.1)
+    have moving : ForeignNames.Stepping (R.started src start received) env u
+        source.concerns x source u m :=
+      ⟨reach, look, ForeignNames.joinsDone reach step turn look, .refl _, reach,
+        rfl, rfl, step, turn, places u m source reach old step⟩
+    refine ⟨?_, fun kind => moving.starts right kind ⟨under, found⟩⟩
+    rw [StepsPass.strandOf step turn right]
+    intro same
+    cases source with
+    | terminate => exact turn rfl
+    | host t =>
+      have eq : t = s := same
+      subst t
+      obtain ⟨_, _, _, _, _, _, _, other, _, waiting, _⟩ := Strands.stepAt_host step
+      cases found.symm.trans other
+      rw [mode] at waiting
+      cases waiting
+    | strand t =>
+      have eq : t = s := same
+      subst t
+      rcases StrandSteps.ownCount reach step found with ended | ⟨z, hz, count⟩
+      · rw [live] at ended
+        cases ended
+      have eq := Option.some.inj (hz.symm.trans here)
+      subst z
+      exact Nat.ne_of_lt (Nat.lt_succ_self _) count
+
+#print axioms StillRunning.events
+
+/-- For row events only shared effects could still order the two
+sides. A row contains neither joins nor atomic or lifetime ends. -/
+private theorem other_row_event {e : Event} {ev : RowEvent}
+    (other : e.strand ≠ s) (started : e.kind ≠ .start s)
+    (quiet : e.shared = false ∨ (KeptEnds.made m s ev).shared = false) :
+    directE e (KeptEnds.made m s ev) = false := by
+  unfold directE
+  simp only [Bool.or_eq_false_iff]
+  refine ⟨⟨⟨⟨beq_eq_false_iff_ne.mpr other, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · split
+    · rename_i t kind
+      refine beq_eq_false_iff_ne.mpr fun eq => started ?_
+      have same : s = t := eq
+      rw [same]
+      exact kind
+    · rfl
+  · cases ev <;> rfl
+  · rcases quiet with h | h
+    · rw [h, Bool.false_and]
+    · rw [h, Bool.and_false]
+  · split
+    · rename_i kind
+      cases ev <;> cases kind
+    · rename_i kind
+      cases ev <;> cases kind
+    · rfl
+
 /-- At the first possible difference we need separation only up to
 the common access. The following control is not part of the comparison. -/
 def ReturnSeparation (code : Started SiteCode) (env : Env) (n v w : Machine SourcePt)
@@ -160,8 +252,9 @@ def ReturnSeparation (code : Started SiteCode) (env : Env) (n v w : Machine Sour
   ∀ (pre : List RowEvent) (z : Access) val post, events = pre ++ .access z val :: post →
     (∃ other tail, stepEvents v w = pre.map (KeptEnds.made v s) ++
       KeptEnds.made v s (.access z other) :: tail) →
-    (∀ e ∈ stepEvents n v, ∀ d ∈ pre.map (KeptEnds.made v s) ++ [KeptEnds.made v s (.access z val)],
-      directE e d = false) ∧
+    (FrameStep.Written (stepEvents n v) z.place →
+      ∀ e ∈ stepEvents n v, ∀ d ∈ pre.map (KeptEnds.made v s) ++ [KeptEnds.made v s (.access z val)],
+      e.shared = false ∨ d.shared = false) ∧
     (∀ a b zs source, b :: a :: zs <:+ v :: ys → n :: later <:+ a :: zs →
       stepAt code env a source = some b →
       ∀ act name, z.place.root = .binding act name → act ∉ a.stepActs b source.concerns)
@@ -171,7 +264,8 @@ disagree. A conflicting write unordered with that prefix would
 already be a race in the history ending at the actual step. -/
 private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (v :: ys))
-    (sub : n :: later <:+ v :: ys) (free : ¬ Race w.trace)
+    (still : StillRunning s under (n :: later) (v :: ys)) (free : ¬ Race w.trace)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (turn : stepBy (R.started src start received) env v s = some w)
     (found : v.strand? s = some under) (due : under.pending = []) (mode : under.mode = .run)
     (stack : under.frames = k :: saved :: rest)
@@ -182,6 +276,10 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
       v.store [] = .ok t' evs (.ret rs) := by
   have reach := newest_reached ex
   have step : stepAt (R.started src start received) env v (.strand s) = some w := turn
+  have sub := still.1
+  have freeV : ¬ Race v.trace := fun race =>
+    free (race_of_prefix race ⟨_, (StepSquare.traced reach step).symm⟩)
+  have different := StillRunning.events ex places freeV (running_of_stepAt step) still mode
   obtain ⟨out, events, ctl, end_, eff, actual, control, done⟩ :=
     ReplaySteps.rowNext turn found due mode stack
   rcases RowSplits.splits _ ran actual with ⟨rfl, rfl⟩ | ⟨pre, z, val, other, post, tail, eq, eq', diff⟩
@@ -205,15 +303,20 @@ private theorem replay_pending {v w : Machine SourcePt} {ys : List (Machine Sour
         (tail.map (KeptEnds.made v s) ++ more))) := by
     rw [StepSquare.traced reach step, eventsAt, StepCounts.stepEvents_append append.symm,
       ← append, List.append_assoc]
-  have ne : e.strand ≠ s := by
-    intro same
-    have h := no e he _ (List.mem_append_right _ List.mem_cons_self)
-    simp [directE, KeptEnds.made, same] at h
+  have ne := (different e he).1
+  have separate := no ⟨e, he, x, kind, writes, over⟩
   apply free
   apply AdjacentRace.race_of_apart trace he
   · have overlap : x.overlaps z = true := over
     simp [conflictE, kind, KeptEnds.made, RowEvent.toEvKind, ne, overlap, writes]
-  · exact no
+  · intro d hd r hr
+    obtain ⟨otherStrand, started⟩ := different d hd
+    rcases List.mem_append.mp hr with prior | here
+    · obtain ⟨ev, mem, rfl⟩ := List.mem_map.mp prior
+      exact other_row_event otherStrand started
+        (separate d hd _ (List.mem_append_left _ (List.mem_map_of_mem mem)))
+    rw [List.mem_singleton.mp here]
+    exact other_row_event otherStrand started (separate d hd _ (List.mem_append_right _ List.mem_cons_self))
 
 /-- Replaying the row at the first change suffices. The store
 after the replay may differ from the pending row's output. -/
@@ -228,6 +331,7 @@ theorem replay_return_logs {v w : Machine SourcePt} {ys : List (Machine SourcePt
     {t evs} (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act)
       n.store [] = .ok t evs (.ret rs))
     (free : ¬ Race m.trace)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (apart : ReturnSeparation (R.started src start received) env n v w later ys s evs) :
     ∃ t', (v.afterRow s t' evs).trace.toList <+: m.trace.toList := by
   have found := still.2 v ys still.1 (List.suffix_refl _)
@@ -239,7 +343,7 @@ theorem replay_return_logs {v w : Machine SourcePt} {ys : List (Machine SourcePt
   have logs := ObjectPlaces.tracePrefix (newest_reached (execution_suffix _ w _ ex sub))
     (ObjectsMade.reaches_between _ _ ex sub)
   have turn := returning_turn reach step changed found active.2.2.1
-  obtain ⟨t', replay⟩ := replay_pending earlier still.1 (fun h => free (race_of_prefix h logs))
+  obtain ⟨t', replay⟩ := replay_pending earlier still (fun h => free (race_of_prefix h logs)) places
     turn found active.2.1 active.2.2.1 stack ran apart
   have here : FrameReturns R src (v :: ys) s under v ys k rs (v.afterRow s t' evs) := by
     refine ⟨List.suffix_refl _, ⟨running_of_stepAt step, _, found, active⟩, ?_, found, t', evs, replay, rfl⟩

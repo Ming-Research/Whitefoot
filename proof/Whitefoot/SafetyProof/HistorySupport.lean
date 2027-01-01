@@ -79,6 +79,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     (free : ¬ Race m.trace)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (returns : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
       MemberReturns R src (R.started src start received) env n ys s f)
@@ -137,7 +138,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
       (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem))
       validity (fun race => free (race_of_prefix race (ObjectPlaces.tracePrefix
         (newest_reached (execution_suffix _ n ys ex sub)) (ObjectsMade.reaches_between _ _ ex sub))))
-      ready (returns s f ready) (bindings s f ready r d used found)
+      places ready (returns s f ready) (bindings s f ready r d used found)
 
 #print axioms HistoryRows.support
 

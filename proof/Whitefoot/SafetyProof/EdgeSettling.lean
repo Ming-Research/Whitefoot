@@ -246,6 +246,7 @@ theorem pending_accesses {env : Env} {start : EntryStart} {received : start.Form
     (stack : under.frames = k :: saved :: rest) {t evs}
     (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok t evs (.ret rs))
     (free : ¬ Race m.trace)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (agree : ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
       w.strand? s ≠ v.strand? s →
         ReturnSeparation (R.started src start received) env n v w later ys s evs) :
@@ -255,7 +256,7 @@ theorem pending_accesses {env : Env} {start : EntryStart} {received : start.Form
     have empty := unchanged_return_empty (R := R) (src := src) (n := n) here ready member stack ran
     subst evs
     exact fun _ mem => by cases mem
-  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran free
+  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran free places
     (agree v w ys seen waits changed)
   have earlier := execution_suffix _ v ys ex ((List.suffix_cons w _).trans seen)
   have record := (FrameReach.struct_reaches (newest_reached earlier)).inv.record
@@ -475,6 +476,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     (validity : ReadsTrace (R.setting src) (R.history src))
     (free : ¬ Race m.trace)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
     (readyNow : Ready m s f ∨ Reader.WaitsAtGuard m s f)
     (returns : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
       MemberReturns R src (R.started src start received) env m xs s f)
@@ -539,7 +541,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
         entry passed dests resume rfl earlier_ n later last (equal.trans ret.running.symm)
         under k rs ret t evs ran finish
       have subN := ret.before.trans ((List.suffix_cons u prior).trans path)
-      have accesses := pending_accesses ex readyNow member subN ret stack ran free agree
+      have accesses := pending_accesses ex readyNow member subN ret stack ran free places agree
       have record := (FrameReach.struct_reaches (newest_reached
         (execution_suffix _ n later ex subN))).inv.record
       have traceN : R.Traced src s f.readAct (n :: later) pt arr inputsN := by
