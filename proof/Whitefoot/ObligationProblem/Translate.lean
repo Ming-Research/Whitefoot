@@ -101,15 +101,15 @@ end
 
 mutual
 /-- Whether each expression names only atoms below a number. -/
-def Spelled.below (i : Nat) : Spelled → Bool
+def Spelled.atomsBelow (i : Nat) : Spelled → Bool
   | .term _ => true
   | .int _ _ e => e.atoms.all (· < i)
-  | .row _ _ args => SpelledArgs.below i args
-  | .add a b | .sub a b | .mul a b => Spelled.below i a && Spelled.below i b
+  | .row _ _ args => SpelledArgs.atomsBelow i args
+  | .add a b | .sub a b | .mul a b => Spelled.atomsBelow i a && Spelled.atomsBelow i b
 
-def SpelledArgs.below (i : Nat) : SpelledArgs → Bool
+def SpelledArgs.atomsBelow (i : Nat) : SpelledArgs → Bool
   | .nil => true
-  | .cons s r => Spelled.below i s && SpelledArgs.below i r
+  | .cons s r => Spelled.atomsBelow i s && SpelledArgs.atomsBelow i r
 end
 
 /-- An atom: a read of a version, a term read as the integer it is, whether a
@@ -2527,7 +2527,7 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
 number. -/
 def Key.below (i : Nat) : Key → Bool
   | .read _ p => (Der.pathAtoms p).all (· < i)
-  | .term s | .made s => s.below i
+  | .term s | .made s => s.atomsBelow i
   | .holds l => l.atoms.all (· < i)
   | _ => true
 

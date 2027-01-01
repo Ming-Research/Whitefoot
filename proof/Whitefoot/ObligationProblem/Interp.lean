@@ -392,21 +392,21 @@ theorem Spelled.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < 
     ∀ s : Spelled, s.below i = true → s.fill val = s.fill val'
   | .term _, _ => rfl
   | .int b s e, hs => by
-    simp only [Spelled.below] at hs
+    simp only [Spelled.atomsBelow] at hs
     simp only [Spelled.fill]
     rw [Der.Elaborate.eval_congr fun a ha => h a (of_decide_eq_true (List.all_eq_true.1 hs a ha))]
   | .row q tys args, hs => by
-    simp only [Spelled.below] at hs
+    simp only [Spelled.atomsBelow] at hs
     simp only [Spelled.fill, SpelledArgs.fill_congr h args hs]
   | .add a b, hs | .sub a b, hs | .mul a b, hs => by
-    simp only [Spelled.below, Bool.and_eq_true] at hs
+    simp only [Spelled.atomsBelow, Bool.and_eq_true] at hs
     simp only [Spelled.fill, Spelled.fill_congr h a hs.1, Spelled.fill_congr h b hs.2]
 
 theorem SpelledArgs.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < i, val a = val' a) :
     ∀ s : SpelledArgs, s.below i = true → s.fill val = s.fill val'
   | .nil, _ => rfl
   | .cons s r, hs => by
-    simp only [SpelledArgs.below, Bool.and_eq_true] at hs
+    simp only [SpelledArgs.atomsBelow, Bool.and_eq_true] at hs
     simp only [SpelledArgs.fill, Spelled.fill_congr h s hs.1, SpelledArgs.fill_congr h r hs.2]
 end
 
