@@ -1201,6 +1201,48 @@ theorem SiteEdges.ActiveAccess.installed {src : Source} {prm : RowParams} {f : S
 #print axioms SiteEdges.CountedSide.measuredHeader
 #print axioms SiteEdges.ActiveAccess.installed
 
+/-- What the selected access valuation preserves about the state
+before the private binder was installed. -/
+structure SiteEdges.LaunchChoices {src : Source} (entry : SiteState src) (original final : SValuation) : Prop where
+  same : ∀ key, entry.namesJoin key = true → final.took key = original.took key
+  facts : ∀ f ∈ entry.facts, final.holds f.cond = original.holds f.cond
+  records : ∀ e ∈ entry.joins, final.holds e.1 = original.holds e.1
+  chosen : final.choosesIn entry
+
+theorem SiteEdges.CountedSide.launchChoices {src : Source} {prm : RowParams} {f : SourceFn}
+    {site : SourceSite} {p : SitePlace} {k : Nat} {id : ActId} {B : SPt → Prop}
+    {row : List RowEntry} {alive : String → Prop} {bound : List (String × Owned)}
+    {e : SPt} {s head here : SiteState src} {acts : List (Act (siteStateSetting src))}
+    {info : HeaderInfo} {a raw b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop}
+    {view : SiteView SitePlace} {v final : SValuation} {place : String → Option Place}
+    {y : StrandId} {n : Counted} {z : Int}
+    (side : CountedSide prm f site p k id B row alive bound e s acts info a prior head here view)
+    (wf : Extend.WF (siteActs s acts)) (cover : CoversUnder _ (siteActs s acts) raw v)
+    (formed : (alone info).formedIn (siteActs s acts) [] = true)
+    (installed : InstalledHeader head here { v with place := place } final b y n z) :
+    LaunchChoices (siteActs s acts) v final := by
+  have laws := side.ground.rules.laws
+  have carry := (Carries.refl wf).header laws (siteJudge prm src f p.path) formed
+  have more := Extend.readMeasures_more laws carry.wf
+  have allNames := carry.adds more.quiet.adds more.wf
+  have same : ∀ key, (siteActs s acts).namesJoin key = true → final.took key = v.took key := by
+    intro key used
+    refine (installed.choices key ?_).1
+    rw [side.measuredHeader]
+    exact DescribeProof.Headers.names_join allNames.nodes allNames.records used
+  have records : ∀ r ∈ (siteActs s acts).joins, final.holds r.1 = v.holds r.1 := by
+    intro r mem
+    exact holds_of_took r.1 fun t ht => same t.join ((namesJoin_of_join (st := siteActs s acts) mem).2 t ht)
+  refine ⟨same, ?_, records, ?_⟩
+  · intro fact mem
+    exact holds_of_took fact.cond fun t ht => same t.join (namesJoin_of_fact (st := siteActs s acts) mem t ht)
+  · intro r mem active
+    rw [records r mem] at active
+    obtain ⟨i, listed, took⟩ := cover.2.2.1 r mem active
+    exact ⟨i, listed, (same r.2.1 (namesJoin_of_join (st := siteActs s acts) mem).1).trans took⟩
+
+#print axioms SiteEdges.CountedSide.launchChoices
+
 /-- Two indexed visits from a single recorded launch. The interpretation
 before renaming and the incoming edge are shared. The bounds on each
 private binder come from that member's own birth. -/
@@ -1263,6 +1305,7 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
         OffsetsSeen c env right.strand t.fn t.offsets (ms (j+1)) (history (ms (j+1))) right.last right.seen right.ledger ∧
         (∀ node ∈ (siteActs s acts).nodes,
           contentIn (evalAll _ vl u₁) node.name = contentIn (evalAll _ vr u₂) node.name) ∧
+        LaunchChoices (siteActs s acts) v vl ∧ LaunchChoices (siteActs s acts) v vr ∧
         ∀ node ∈ (siteActs s acts).nodes, ∀ key, node.namesJoin key = true →
           vl.took key = v.took key ∧ vr.took key = v.took key := by
   have reach := run.reaches (Nat.zero_le j) (Nat.le_succ j)
@@ -1296,13 +1339,17 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
     rw [L.handoff_eq, recorded.recorded (j+1) (Nat.le_refl _), recorded.recorded j (Nat.le_succ _),
       Ledger.along, chosen]
   rw [first, ← post] at pathL pathR
-  refine ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, installedL, installedR, keepL, keepR, pathL, pathR, same, ?_⟩
+  have choicesL := one.launchChoices original.measured.wf original.measured.covered
+    (range p.path (by simp) lo hi refs inside caller).formed installedL
+  have choicesR := two.launchChoices original.measured.wf original.measured.covered
+    (range t.path (by simp) lo hi refs inside caller).formed installedR
+  refine ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, installedL, installedR, keepL, keepR,
+    pathL, pathR, same, choicesL, choicesR, ?_⟩
   intro node mem key used
-  have leftChoice := al.choices key ⟨node, subL node mem, used⟩
-  have rightChoice := ar.choices key ⟨node, subR node mem, used⟩
-  rw [xl] at leftChoice
-  rw [yr] at rightChoice
-  exact ⟨leftChoice, rightChoice⟩
+  have named : (siteActs s acts).namesJoin key = true := by
+    simp only [State.namesJoin, Bool.or_eq_true, List.any_eq_true]
+    exact .inr ⟨node, mem, used⟩
+  exact ⟨choicesL.same key named, choicesR.same key named⟩
 
 #print axioms SoloMemberSteps.placed_pair
 
