@@ -26,15 +26,25 @@ private def checks (a : Reader) (p : SourceProgram) : List String :=
     ("bindings", (bindingRejections (a.derives p) (a.bindings p)).isEmpty),
     ("all", checksPass a p)].filter (!·.2)).map (·.1)
 
+def formed (fs : List Failure) : List String := fs.map fun (f : Failure) => f.form
+
+def reading (r : Kernel.ReadProgram.Parallel) : String :=
+  let forms := r.unread.map fun (u : ReadRecords.Unread) => reprStr u.form
+  let members : Option (List String) := r.memberFailures.map formed
+  s!"unread {forms}, members {reprStr members}, contracts {formed r.contractFailures}, fit {r.declarationsFit} {r.referencesFit} {r.repeatableAbsent}"
+
+def readingOf (p : SourceProgram) : String :=
+  let got : Except (List ReadBodies.UnreadForm) Kernel.ReadProgram.Parallel := readParallel (inputs p none 64) p
+  match got with
+  | .ok r => reading r
+  | .error es => "error " ++ reprStr es
+
 def say (name : String) (p : SourceProgram) (full : Bool := true) : IO String := do
   let t ← IO.monoMsNow
   let a := R p
-  let unread := match readParallel (inputs p none 64) p with
-    | .ok r => s!"unread {reprStr (r.unread.map fun u => u.form)}, members {(r.memberFailures.map fun fs => fs.map fun (f : Failure) => f.form)}, contracts {r.contractFailures.map fun (f : Failure) => f.form}, fit {r.declarationsFit} {r.referencesFit} {r.repeatableAbsent}"
-    | .error es => s!"error {reprStr es}"
   let bs := (bindingRejections (a.derives p) (a.bindings p)).map fun (s, f) => s ++ " " ++ Kernel.ReadProgram.Fixtures.faultText f
   let why := if full then reprStr (checks a p) else "light"
-  return s!"PROBE {name} | {why} | bindings {bs} | readable {a.readable p} | {unread} [{(← IO.monoMsNow) - t} ms]\n"
+  return s!"PROBE {name} | {why} | bindings {bs} | readable {a.readable p} | {readingOf p} [{(← IO.monoMsNow) - t} ms]\n"
 
 def all (ps : List (String × SourceProgram)) (full : Bool := true) : IO Unit := do
   let mut out := ""

@@ -11,7 +11,7 @@ fn two() -> (a: u64, b: u64) pure contract {
   return 1_u64, 2_u64;
 }
 
-fn wrap() -> (lo: u64, hi: u64) pure contract {
+fn relayed() -> (lo: u64, hi: u64) pure contract {
   ensures lo <= 3_u64;
   ensures hi <= 9_u64;
 } {

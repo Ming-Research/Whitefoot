@@ -15,7 +15,7 @@ fn apply<fn op() -> (lo: u64, hi: u64) pure contract {
   ensures lo <= 3_u64;
   ensures hi <= 9_u64;
 }>() -> result: unit pure {
-    return unit;
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
