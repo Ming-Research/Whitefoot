@@ -2107,8 +2107,7 @@ fn composition_material(
     limits: CompilerLimits,
 ) -> Vec<u8> {
     let mut material = format!("{family} 3\nlimits {limits:?}\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     push_records(&mut material, graph, selected);
     material
 }
@@ -2281,13 +2280,14 @@ pub fn entry_verdict(
                 .collect::<Vec<_>>();
             let verdicts = crate::in_parallel(&work, |(check, prepared)| {
                 let name = module_name(graph, check.target);
-                if check.target == selection.module {
+                let entries =
+                    entry_signatures::signature_requests(graph, check.target, Some(&selection));
+                if !entries.is_empty() {
                     let canonical = prepared
                         .lock()
                         .expect("one owner per prepared module")
                         .take();
-                    let result =
-                        check.run_using(graph, limits, cache, canonical, &[selection.request()]);
+                    let result = check.run_using(graph, limits, cache, canonical, &entries);
                     return Ok(CheckVerdict {
                         subject: name,
                         outcome: outcome_of(result.map(|_| Vec::new()), &check.selected)?,
@@ -2375,8 +2375,7 @@ fn composition_acceptance(
     cache: &BuildCache,
 ) -> Vec<u8> {
     let mut material = format!("composition-acceptance 3\nlimits {limits:?}\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     let mut records = selected
         .iter()
         .map(|input| {
@@ -3044,8 +3043,7 @@ fn entry_module_material(
     toolchain: &crate::toolchain::ToolchainFacts,
 ) -> Vec<u8> {
     let mut material = format!("{ENTRY_MODULES} 3\n").into_bytes();
-    push_selection(&mut material, graph, selection);
-    push_graph_facts(&mut material, graph, modules);
+    entry_signatures::push_composition(&mut material, graph, selection, modules);
     push_emission_options(&mut material, overlap, selection);
     push_toolchain_forms(&mut material, toolchain);
     material

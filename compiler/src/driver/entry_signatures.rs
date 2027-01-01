@@ -36,12 +36,7 @@ pub(super) fn require_selected_verdicts(
         .collect::<Vec<_>>();
     let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
     for (check, canonical) in checks.iter().zip(prepared) {
-        let entries: Vec<_> = match selection {
-            Some(selected) => std::iter::once(selected.request())
-                .filter(|entry| entry.module == check.target)
-                .collect(),
-            None => named_entries(graph, check.target),
-        };
+        let entries = signature_requests(graph, check.target, selection);
         let reading = content_digest(&check.reading);
         let signature_key = cache.filter(|_| !entries.is_empty()).map(|_| {
             let mut key = check.material.clone();
@@ -92,6 +87,43 @@ pub(super) fn require_selected_verdicts(
         }
     }
     Ok(())
+}
+
+/// [MOD-9] Every named entry declared in a checked module must fit,
+/// even when the invocation selects another function. Only an unnamed
+/// selection adds a request. Heap requirements stay with admit_entry.
+pub(super) fn signature_requests<'a>(
+    graph: &'a crate::ModuleGraph,
+    target: crate::ModuleId,
+    selection: Option<&Selection<'a>>,
+) -> Vec<EntryRequest<'a>> {
+    let mut entries = named_entries(graph, target);
+    if let Some(selected) = selection
+        && !selected.public
+        && selected.module == target
+    {
+        entries.push(selected.request());
+    }
+    entries
+}
+
+/// Composition verdicts and emitted modules depend on which functions
+/// have to fit PROG-3. Entry labels and sibling heap requirements have
+/// no bearing on that judgment or on reusable module verdicts.
+pub(super) fn push_composition(
+    material: &mut Vec<u8>,
+    graph: &crate::ModuleGraph,
+    selection: &Selection<'_>,
+    modules: &[crate::ModuleId],
+) {
+    super::push_selection(material, graph, selection);
+    super::push_graph_facts(material, graph, modules);
+    for entry in graph.entries() {
+        if modules.contains(&entry.module()) {
+            super::push_module_line(material, "signature-module", graph, entry.module());
+            material.extend_from_slice(format!("signature {}\n", entry.function()).as_bytes());
+        }
+    }
 }
 
 pub(super) fn named_entries(
