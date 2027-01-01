@@ -318,10 +318,7 @@ theorem some_covers {row : List RowEntry} {inside : List (Visit σ)} {p : SPt} {
 theorem run_returned {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop} {p : SPt} {a a1 a2 b : ArrivalAt σ}
     {prior args out : SValuation → Prop} (run : SymRun σ c derive good p a prior)
     (back : SymReturn c derive p a prior a1 args a2 q b out) : SymRun σ c derive good q b out := by
-  cases back with
-  | mk _ _ before after info st _ _ _ _ _ _ _ params result into state first call res posts invs last =>
-    exact .continuation q p before after info st a a1 a2 b prior args out params result into state run first call res
-      posts invs last
+  exact .continuation q p a a1 a2 b prior args out run back
 
 /-- The state at a point is the one its rule makes, with its measures read. -/
 theorem made_here {t : State σ} (raw : State σ) (rules : CodeRules c derive) (atQ : stateAt c derive q = some t)

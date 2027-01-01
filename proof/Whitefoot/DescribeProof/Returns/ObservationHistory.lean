@@ -34,7 +34,8 @@ theorem called_physical (h : DescribePremises w permits src env start received) 
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some st)
     (initial : RowStart (knownOf R src g) body act st a) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
     (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
-    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
     (start_ : Physical R src g body act a) (physical : Physical R src g body act a1)
     (obs : AtFormals (st.applyAll pre) v (Observations body.row a1)) : Physical R src g body act a2 := by
   obtain ⟨listed, valid, call⟩ := call_transfer h.accepts h.reads into state
@@ -45,6 +46,7 @@ theorem called_physical (h : DescribePremises w permits src env start received) 
   obtain ⟨kept, _, _⟩ := returned.1
   have entry := (unplaced_kept taken ⟨v, given⟩).2.1
   unfold Physical
+  change a2.entry = a1.entry at kept
   rw [kept]
   intro r d known base ks saved c below safe
   have formal : (st.applyAll pre).formal? r = some d := by

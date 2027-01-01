@@ -163,7 +163,8 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
       have back_ := call_unwritten know.laws grown formed.1.2 values contents
         (call_cuts h covered free so row hg cuts trace sub before ended into at_ taken ret none_last values)
         fun e he t ht d formal => row.call_written h free so hg sub before ended into at_ he ht formal
-      exact (continuation.unwritten know.laws called formed.2 rest back_ v given
+      exact (continuation.unwritten know.laws called formed.2 rest (fun u hu cu =>
+        back_ u hu (ExitProof.covers_history called cu view)) v given
         (FormsProof.covers_down know.laws wf cover)).measures know.laws wf
   | later L n ms p a inputs earlier ih =>
     intro sub name
