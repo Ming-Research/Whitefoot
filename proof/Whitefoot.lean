@@ -2027,6 +2027,7 @@ public import Whitefoot.TableOperands
 public import Whitefoot.PartReadsListed
 public import Whitefoot.RegionReads
 public import Whitefoot.EntryRegions
+public import Whitefoot.LaunchRecords
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
