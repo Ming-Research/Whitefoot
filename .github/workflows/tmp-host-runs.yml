@@ -18,28 +18,38 @@ jobs:
           path: proof/.lake
           key: proof-lake-v2-Linux-none
           restore-keys: proof-lake-v2-Linux-
+      # A module of the precompiled library loads only what it imports. One
+      # outside it, or an executable, would build every fixture first.
       - name: Build
         run: |
           cd proof
-          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build-runs lake build +RunChecks.HostRuns
+          cat > Fixtures/HostSurvey.lean <<'LEAN'
+          import Fixtures.HostCases
+          open Kernel Kernel.HostReplay
+          #eval show IO Unit from do
+            let some host ← IO.getEnv "HOST" | return
+            let some id ← IO.getEnv "CASE" | return
+            let cases ← IO.ofExcept (← Conformance.load)
+            let some c := cases.find? (·.id == id) | throw (IO.userError s!"no case {id}")
+            let seen ← Cases.observe host (← CaseSources.standard "../lib/std") c.id c.source (c.arrange.getD {}) 1000000
+            IO.println (Cases.compare c seen).json.compress
+          LEAN
+          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build-survey lake build +Fixtures.HostSurvey
           make -C ../compiler -f ../proof/host.mk CC=clang COMPLETION_TMP="$RUNNER_TEMP" lean-host
-      # An evaluation uses the compiled modules, as the fixtures do. Linking an
-      # executable would build every fixture first.
+          cat > "$RUNNER_TEMP/one" <<'SH'
+          HOST=$RUNNER_TEMP/lean-host CASE=$1 timeout 900 lake env lean -j1 --setup .lake/build/ir/Fixtures/HostSurvey.setup.json Fixtures/HostSurvey.lean > "$RUNNER_TEMP/out-$1" 2>&1
+          status=$?
+          grep -o '{"calls.*\|{"id.*\|{"exit.*\|{.*"id":.*' "$RUNNER_TEMP/out-$1" | cut -c1-900 || { echo "$1 ended $status"; head -c 600 "$RUNNER_TEMP/out-$1"; }
+          SH
+          python3 -c 'import json; [print(c["id"]) for l in open("../tests/conformance/manifest.jsonl") if l.startswith("{") for c in [json.loads(l)] if c["expect"]["kind"] == "run"]' > "$RUNNER_TEMP/ids"
+          wc -l "$RUNNER_TEMP/ids"
       - name: Profile
         run: |
           cd proof
-          cat > Survey.lean <<'LEAN'
-          import RunChecks.HostRuns
-          #eval show IO Unit from do
-            let ids := ((← IO.getEnv "CASES").getD "").splitOn " "
-            let _ ← RunChecks.HostRuns.main (ids.filter (!·.isEmpty))
-          LEAN
-          CASES=--list lake lean Survey.lean | sed 's/^.*info: *//; s/^Survey.lean:[0-9:]* *//' | grep -E '^[a-z0-9-]+$' > "$RUNNER_TEMP/ids"
-          wc -l "$RUNNER_TEMP/ids"
           sudo apt-get install -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           for id in run-sysarg-count-and-get stor1-pos-empty-window-header; do
-            CASES="--host $RUNNER_TEMP/lean-host $id" perf record -q -F 99 -g -o "$RUNNER_TEMP/$id.perf" lake lean Survey.lean | cut -c1-900
+            perf record -q -F 99 -g -o "$RUNNER_TEMP/$id.perf" bash "$RUNNER_TEMP/one" "$id"
             echo "== $id, self"
             perf report -i "$RUNNER_TEMP/$id.perf" --no-children -g none --percent-limit 0.7 --stdio 2> /dev/null | grep -v '^#' | cut -c1-170 | head -50
             echo "== $id, with callees"
@@ -48,9 +58,4 @@ jobs:
       - name: Run
         run: |
           cd proof
-          awk 'NR % 32 == 1' "$RUNNER_TEMP/ids" > "$RUNNER_TEMP/some"
-          one() {
-            CASES="--host $RUNNER_TEMP/lean-host $1" timeout 900 lake lean Survey.lean 2>&1 | cut -c1-900 || echo "$1 ended ${PIPESTATUS[0]}"
-          }
-          export -f one
-          xargs -P 4 -I{} bash -c 'set -o pipefail; one {}' < "$RUNNER_TEMP/some" || true
+          awk 'NR % 32 == 1' "$RUNNER_TEMP/ids" | xargs -P 4 -I{} bash "$RUNNER_TEMP/one" {} || true
