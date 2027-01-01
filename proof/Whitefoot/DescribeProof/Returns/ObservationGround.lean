@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.PassedRows
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.DescribeProof.Returns.LookupGround
+public import Whitefoot.DescribeProof.Returns.ObservationPassage
 public import Whitefoot.DescribeProof.Returns.ObservationSelectors
 public import Whitefoot.DescribeProof.Returns.ObservationSubtree
 public import Whitefoot.DescribeProof.Returns.ObservationWindow
@@ -53,25 +54,18 @@ private theorem run_cut_empty {steps : List RowStep} {ts : List (StepR T)}
       obtain ⟨tail, eq⟩ := pre
       cases a <;> cases (List.cons.inj eq).1
 
-/-- A row comparison already separates the writer from the reader's
-static prefix. Below that prefix any returned value is allowed. A
-failed walk above it observes only the shape. Auxiliary measure words
-may lie beside the compared word, so retain the exact cut for them. -/
-theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Body T}
+private theorem ground_cut [DecidableEq T] {pr : Query T → Bool} {body : Body T}
     {st : Store} {act : ActId} {x y : String} {xs ts us : List (StepR T)}
-    {h : Held} {reader start selected : Sel} {p : Place}
-    (sel : h.sel? = some reader) (base : rootSel st act (.refParam x) = some reader)
-    (seen : UnderRow.SeenFrom σ tc (RegionReads.Shaped tc) idx val ty obs xs h)
-    (read : part ∈ observePath σ idx obs [] ty contents (heldRange h))
-    (loc : placeOf h part.path = some z)
+    {reader start selected : Sel} {p : Place}
+    (base : rootSel st act (.refParam x) = some reader)
     (nd : .deref ∉ ts) (reached : StepsReached ts us)
     (root : rootSel st act (.refParam y) = some start)
     (now : PlacesSeen.SelectsNow tc val st start us selected) (mem : p ∈ selected.places)
     (over : p.covers w = true)
     (ground : apartGround tc pr body val st act ⟨.refParam x, xs⟩ ⟨.refParam y, ts⟩ = true) :
-    PartApart w z part ∨
-      ∃ e ∈ body.row, e.path.param = x ∧ MeasureSupportAt σ part [] contents e.path.steps ∧
-        ∃ a ks, h = .ref a ks ∧ (a.below (e.path.steps.map RowStep.part)).overlaps w = false := by
+    ∃ e ∈ body.row, e.path.param = x ∧ (e.path.place (Ty := T)).steps <+: xs ∧
+      ∀ u, rowReach e.path.steps (some reader) = some u →
+        ∀ r ∈ u.reach, r.overlaps w = false := by
   simp only [apartGround, Bool.and_eq_true, List.any_eq_true] at ground
   obtain ⟨_, _, e, he, cover, f, _, ⟨hf, _⟩, apart⟩ := ground
   obtain ⟨v, hv, q, hq, above⟩ := entry_above_selected hf nd reached root now mem
@@ -89,6 +83,53 @@ theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Bo
     intro u found r hr
     have sep := (RowComparison.query_apart query (hu.trans found) hv).1 r hr q hq
     exact ov_apart_of_covers sep (ov_covers_refl _) (ov_covers_trans above over)
+  exact ⟨e, he, cover.1.1.1, pre, off⟩
+
+private def rowIndex : StepR T → Nat
+  | .field i | .payload _ i | .measure i => i
+  | _ => 0
+
+private theorem indices_prefix {e : RowEntry} {xs : List (StepR T)}
+    (pre : (e.path.place (Ty := T)).steps <+: xs) :
+    e.path.steps.map RowStep.part <+: xs.map rowIndex := by
+  obtain ⟨rest, rfl⟩ := pre
+  have eq : rowIndex (T := T) ∘ RowStep.toStepR = RowStep.part := by
+    funext t
+    cases t <;> rfl
+  change _ <+: (e.path.steps.map RowStep.toStepR ++ rest).map rowIndex
+  rw [List.map_append, List.map_map, eq]
+  exact List.prefix_append _ _
+
+private theorem comparable_cut {a : Place} {p q r : Path}
+    (left : p <+: r) (right : q <+: r) (apart : (a.below q).overlaps w = false) :
+    w.covers (a.below p) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hit
+  have bad := overlaps_of_common (below_prefix (base := a) right)
+    (ov_covers_trans hit (below_prefix left))
+  exact Bool.false_ne_true (apart.symm.trans bad)
+
+/-- A row comparison already separates the writer from the reader's
+static prefix. Below that prefix any returned value is allowed. A
+failed walk above it observes only the shape. Auxiliary measure words
+may lie beside the compared word, so retain the exact cut for them. -/
+theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Body T}
+    {st : Store} {act : ActId} {x y : String} {xs ts us : List (StepR T)}
+    {h : Held} {reader start selected : Sel} {p : Place}
+    (sel : h.sel? = some reader) (base : rootSel st act (.refParam x) = some reader)
+    (seen : UnderRow.SeenFrom σ tc (RegionReads.Shaped tc) idx val ty obs xs h)
+    (read : part ∈ observePath σ idx obs [] ty contents (heldRange h))
+    (loc : placeOf h part.path = some z)
+    (nd : .deref ∉ ts) (reached : StepsReached ts us)
+    (root : rootSel st act (.refParam y) = some start)
+    (now : PlacesSeen.SelectsNow tc val st start us selected) (mem : p ∈ selected.places)
+    (over : p.covers w = true)
+    (ground : apartGround tc pr body val st act ⟨.refParam x, xs⟩ ⟨.refParam y, ts⟩ = true) :
+    PartApart w z part ∨
+      ∃ e ∈ body.row, e.path.param = x ∧ (e.path.place (Ty := T)).steps <+: xs ∧
+        MeasureSupportAt σ part [] contents e.path.steps ∧
+        ∃ a ks, h = .ref a ks ∧ (a.below (e.path.steps.map RowStep.part)).overlaps w = false := by
+  obtain ⟨e, he, param, pre, off⟩ := ground_cut base nd reached root now mem over ground
   cases h with
   | owned => cases sel
   | range b es ks =>
@@ -119,7 +160,7 @@ theorem observation_of_ground [DecidableEq T] {pr : Query T → Bool} {body : Bo
         have bad := ov_covers_trans hit (below_prefix above')
         rw [Place.overlaps, bad, Bool.or_true] at sep
         contradiction
-    · exact .inr ⟨e, he, cover.1.1.1, aux, a, ks, rfl, sep⟩
+    · exact .inr ⟨e, he, param, pre, aux, a, ks, rfl, sep⟩
 
 /-- Compare a returned observation with a write through a different
 parameter using the actual argument turn, including empty captures. -/
@@ -143,7 +184,12 @@ theorem ArgumentsMade.observation_apart {R : Reader} {w : Witness R} {permits : 
     (loc : placeOf cap part.path = some z) :
     PartApart dest z part ∨
       ∃ e ∈ body.row, e.path.param = d.parameter ∧ MeasureSupportAt (R.setting src) part [] contents e.path.steps ∧
-        ∃ a ks, cap = .ref a ks ∧ (a.below (e.path.steps.map RowStep.part)).overlaps dest = false := by
+        ∃ a ks, cap = .ref a ks ∧ (a.below (e.path.steps.map RowStep.part)).overlaps dest = false ∧
+          (∃ ts, RegionReads.PathTyped (R.cells src) u ts ∧ (e.path.place (Ty := R.BodyTy)).steps <+: ts) ∧
+          (letI := R.bodyTypes src
+           ∀ y q, y ≠ d.parameter →
+             UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act y q →
+             q.covers (a.below (e.path.steps.map RowStep.part)) = false) := by
   letI := R.bodyTypes src
   obtain ⟨L, hL, mem⟩ := List.mem_flatten.mp (show part ∈
     (observedEach c.state d (c.a1.inputs d) c.a1.entry type contents).flatten from read)
@@ -159,9 +205,20 @@ theorem ArgumentsMade.observation_apart {R : Reader} {w : Witness R} {permits : 
     | range => cases loc
   obtain ⟨p, ⟨_, _, _, _, _, member, target, nd, reached, root, now, selected⟩, over⟩ := placed
   have ground := c.ground_at h free so K ne listed resolved member target
-  have seen := (UnderRow.goes_from goes F.sel F.mode F.elem F.keyed).1
+  obtain ⟨seen, typed⟩ := UnderRow.goes_from goes F.sel F.mode F.elem F.keyed
   rw [K.node.cells] at now
-  exact observation_of_ground F.sel F.root seen mem loc nd reached root now selected over ground
+  rcases observation_of_ground F.sel F.root seen mem loc nd reached root now selected over ground with
+    clear | ⟨e, he, param, pre, aux, a, ks, rfl, sep⟩
+  · exact .inl clear
+  have start : x = .one a := (Option.some.inj F.sel).symm
+  subst x
+  refine .inr ⟨e, he, param, aux, a, ks, rfl, sep, ⟨ts, typed, pre⟩, ?_⟩
+  rintro y q diff ⟨p', ⟨_, _, _, _, _, member', target', nd', reached', root', now', selected'⟩, over'⟩
+  have other := c.ground_at h free so K diff listed resolved member' target'
+  rw [K.node.cells] at now'
+  obtain ⟨f, _, _, shorter, off⟩ := ground_cut F.root nd' reached' root' now' selected' over' other
+  exact comparable_cut (indices_prefix (e := e) pre) (indices_prefix (e := f) shorter)
+    (off _ (rowReach_one f.path.steps a) (a.below (f.path.steps.map RowStep.part)) List.mem_cons_self)
 
 /-- Only a layout word beside a compared measure can still need an
 earlier witness. The measured word itself is apart from this write. -/
@@ -204,6 +261,48 @@ theorem support_apart_of_window {s : Store} {rt : Root → Option T} {base : Pla
       (below_prefix (base := base.below pre) (xs := [j]) (ys := j :: rest) ⟨rest, rfl⟩)
   · exact Bool.eq_false_iff.mpr fun hit =>
       len (UnderRow.words_meet addr elem window has slot (by decide) hit).2.symm
+
+/-- A measure reached in the returned value rules out an absent
+base when the shapes above the measured word are preserved. Its
+typed path rules out the primitive alternative of Comes. -/
+theorem support_apart_of_shapes {R : Reader} {src : SourceProgram} {s : Store}
+    {rt : Root → Option R.BodyTy} {base : Place} {t : R.BodyTy} {e : RowEntry}
+    (typed : ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ (e.path.place (Ty := R.BodyTy)).steps <+: ts)
+    (support : MeasureSupportAt (R.setting src) part [] contents e.path.steps)
+    (comes : TypedPath.Comes (R.cells src) rt s s base t)
+    (fit : FitsBelow (R.cells src) s rt base)
+    (writable : CallWritable (R.cells src) rt s w)
+    (sep : (base.below (e.path.steps.map RowStep.part)).overlaps w = false)
+    (shapes : ∀ q : Path, q <+: e.path.steps.map RowStep.part →
+      shapeAt contents q = (ownedAt s (base.below q)).map Owned.shape) :
+    PartApart w (base.below part.path) part := by
+  obtain ⟨pre, i, j, rest, word, path, slot, len, _⟩ := support.paths
+  rw [List.nil_append] at word
+  have addr : RowEdit.addressTy (R.cells src) s rt base = some t := by
+    rcases comes with addr | ⟨absent, _⟩ | primitive
+    · exact addr
+    · have same := shapes [] List.nil_prefix
+      have present : contents.isSome = true := by
+        generalize e.path.steps = steps at support
+        cases support with
+        | measure => rfl
+        | field found _ => exact found
+        | payload tag _ =>
+          obtain ⟨_, rfl, _⟩ := Option.bind_eq_some_iff.mp tag
+          rfl
+      obtain ⟨a, rfl⟩ := Option.isSome_iff_exists.mp present
+      rw [shapeAt_nil, show base.below [] = base by simp [Place.below], absent] at same
+      cases same
+    · obtain ⟨ts, route, cut⟩ := typed
+      have nonempty : ts ≠ [] := by
+        rintro rfl
+        have empty : e.path.steps = [] := by simpa [RowPath.place] using cut
+        simp [empty] at word
+      cases route <;> contradiction
+  obtain ⟨_, _, window, elem⟩ := support_address (R := R) (src := src) (e := e) typed support word
+    (fun q hq => shapes q (by rw [word]; exact hq.trans (List.prefix_append _ _))) rt addr fit
+  rw [word] at sep
+  exact support_apart_of_window window elem writable path slot len sep
 
 /-- For the residual measure case it suffices to recover a typed
 window in the same store that types the actual call destination. -/
@@ -308,7 +407,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
     (K.known.states _ _ c.at_.state) (arguments_formed h c.at_.into c.at_.state)
     (PassedLive.continuation_kept h.accepts h.reads (EntryCalls.continuation_member h.accepts h.reads c.at_.into)
       c.at_.state) (standing_apart K.known stands outside c.at_.state)
-    ⟨fun _ => False, .none, fun _ _ => rfl, fun _ h => by cases h, fun _ _ _ _ _ _ h => h⟩
+    ⟨fun _ => False, .none, fun _ _ => rfl, fun _ h => (by cases h), fun _ _ _ _ _ _ h => h⟩
   obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root K.premises.laws cover hz
   obtain ⟨ty', _, _, c', _, ht', F, _, under, _⟩ := formal_at K on cover rooted mem hd (trail.at_ mem hd)
   have eq : capRef = c' := Option.some.inj (cap.symm.trans F.held)
@@ -340,7 +439,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
       rw [sep.named r d (by rw [← Iterations.formal?_known wf]; exact hd),
         sep.named z.1 d0 (by rw [← Iterations.formal?_known wf]; exact hd0), eq]
     rcases c.observation_apart h free so K F source ne hp loc with
-      clear | ⟨e, _, _, aux, base, ks, rfl, sepWord⟩
+      clear | ⟨e, _, _, aux, base, ks, rfl, sepWord, _, _⟩
     · exact (conflict clear).elim
     have eq : base.below part.path = dest := Option.some.inj loc
     subst dest
