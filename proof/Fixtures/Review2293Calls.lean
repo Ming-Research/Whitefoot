@@ -58,6 +58,7 @@ private def pair (first second : String) : SourceProgram := program
   "  let (x, y) = pair(v: &v, s: move s, s2: move s2);\n  return x;\n"
 
 private def firstSafe := "look(at: &v^[1_u64], token: move s.token)"
+private def firstIndependent := "look(at: &v^[s2.k], token: move s.token)"
 private def secondSafe := "look(at: &v^[1_u64], token: move s2.token)"
 private def firstRead := "look(at: &v^[s.k], token: move s.token)"
 private def firstTaken := "look(at: &v^[s.token.number], token: move s.token)"
@@ -101,6 +102,9 @@ private def cases : List (String × SourceProgram × List String) := [
   ("a list, both siblings", pair firstRead secondRead, [s!"EFF-5 {firstRead}, {secondRead};"]),
   ("a list, the first", pair firstTaken secondRead, [s!"EFF-5 {firstTaken}, {secondRead};"]),
   ("a list, both conflict", pair firstRead secondTaken, [s!"EFF-5 {firstRead}, {secondTaken};"]),
+  ("a list, independent then safe", pair firstIndependent secondSafe, []),
+  ("a list, independent then sibling", pair firstIndependent secondRead, [s!"EFF-5 {secondRead};"]),
+  ("a list, independent then taken", pair firstIndependent secondTaken, [s!"EFF-5 {secondTaken};"]),
   ("a list, the second sibling", pair firstSafe secondRead, [s!"EFF-5 {secondRead};"]),
   ("a list, the second", pair firstSafe secondTaken, [s!"EFF-5 {secondTaken};"])]
 
@@ -108,7 +112,13 @@ private def cases : List (String × SourceProgram × List String) := [
   let got := callVerdicts src
   let errors := typingRefusals src
   if errors.isEmpty && got == some want then []
-  else [s!"{what}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr (unreadIn src)}"]
+  else
+    let b := builtOf given src
+    let why := if got.isSome then [] else
+      match readCallsChecked b (outerOf b) [] with
+      | .error failures => failures.map fun u => (u.form, u.site.map (lineAt src))
+      | .ok _ => []
+    [s!"{what}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr why}"]
 
 /-- The same texts as the formation checks. Only bindings evaluated before the call
 remove the accesses to the consumed owner from the argument comparison. -/
