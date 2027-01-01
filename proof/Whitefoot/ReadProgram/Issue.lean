@@ -57,7 +57,7 @@ theorem issueBindings {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
   rw [params, releases] at lookup
   change (rowInputs r.built r.outer (selectedOf r.built)).target caller offset = some old at lookup
   rw [point] at supplied
-  obtain ⟨a, fn, found, atFn, _, oldEq⟩ := issuedIndex lookup supplied
+  obtain ⟨a, fn, found, atFn, _, oldEq⟩ := targetAtIndex_origin (issuedIndex lookup supplied)
   have id : app = a := Option.some.inj (idx.symm.trans found)
   subst a
   rw [List.getElem?_map] at idx atFn

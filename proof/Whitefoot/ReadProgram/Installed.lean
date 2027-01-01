@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.OrdinaryFrames
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.EntryReturnStatements
 public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.SuppliedSites
 
 /-! # The installation and current row on one prepared execution -/
 
@@ -169,8 +170,50 @@ theorem tokenAtReturn {c : SiteCode} {saved q : SourcePt} {fn : SourceFn}
   refine List.mem_flatMap.mpr ⟨raw, by simp [placed], ?_⟩
   refine List.mem_filterMap.mpr ⟨(e, i), expr, ?_⟩
   simp [kids, called, head, selected, library, resume, guard]
-  cases inside : saved.inside <;> rw [inside] at point <;> rw [if_pos point] <;> rfl
+  cases inside : saved.inside <;> rw [inside] at point <;> rw [ite_eq_left point] <;> rfl
 
+open DescribeProof
+
+private theorem giveExpr {s e : Tree} (call : RowCall s e) (give : s.prod = "give_stmt") :
+    rowExprs s = [e] := by
+  cases call with
+  | given _ expr => simp [rowExprs, give, expr]
+  | tested other => rcases other with other | other | other | other <;> simp [give] at other
+  | tuple other | value other | bound other | passed other | assigned other | returned other
+  | alone other => simp [give] at other
+
+/-- A first-phase give has exactly one expression. Its saved point is
+local even when two branches have the same following statement. -/
+theorem giveToken {c : SiteCode} {p entry : SourcePt} {offset : Nat} {path : List String}
+    {fn : SourceFn} {raw : Tree} {target : CallTarget}
+    (token : EntryCalls.AtToken c.base.params c.base.source p offset path)
+    (lookup : c.base.source.fn? p.fn = some fn) (placed : stmtAt fn.body p.pos = some raw)
+    (give : raw.stmt.prod = "give_stmt") (phase : p.phase = 0)
+    (selected : c.base.params.target p.fn offset = some target)
+    (library : target.kind = .supplied entry) :
+    offset ∈ c.returnTokens { fn := p.fn, pos := p.pos, phase := 1 } := by
+  obtain ⟨f, s, e, ks, callee, tok, found, stmt, atRow, kids, called, head, rfl, _⟩ := token
+  have eq : f = fn := Option.some.inj (found.symm.trans lookup)
+  subst f
+  have eq : s = raw := Option.some.inj (stmt.symm.trans placed)
+  subst s
+  have named : fn.name = p.fn := by
+    unfold Source.fn? at lookup
+    have hit := List.find?_some lookup
+    exact eq_of_beq hit
+  have one : rowExprs raw.stmt = [e] := by
+    rcases atRow with ⟨side, row, call⟩ | ⟨_, _, _, stage, _⟩
+    · rcases row with ⟨_, _, rfl⟩ | ⟨after, _⟩
+      · exact giveExpr call give
+      · simp [phase, afterPartMove] at after
+    · simp [listStage?, give] at stage
+  refine tokenAtReturn (i := 0) (q := { fn := p.fn, pos := p.pos, phase := 1 })
+    lookup placed ?_ kids called head ?_ library ?_ rfl
+  · rw [one]; exact List.mem_cons_self
+  · rw [named]; exact selected
+  · simp [suppliedResume, give, named]
+
+#print axioms giveToken
 #print axioms tokenAtReturn
 
 end Kernel.SiteCode
