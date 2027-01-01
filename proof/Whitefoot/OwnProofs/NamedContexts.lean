@@ -134,15 +134,15 @@ variable {p : P → Q} {tests : StrandId → List Held → Test} {steps : Strand
   {es es' : List Effect}
 
 /-- The frame a started context begins with. -/
-def startFrame {X : Type} (entry : X) (child : StrandId) : Frame X :=
+def contextFrame {X : Type} (entry : X) (child : StrandId) : Frame X :=
   { point := entry, act := (child, 0), origin := child }
 
 theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g)
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) {entry next : P} {entry' next' : Q} {args : List (String × Held)}
     {dest : Option Place} {walk : Option (Owned → List ObjId)} (origin : b.origin = a.origin)
     (zero : ∀ s, steps s 0 = 0) (fix : Fixed g (a.origin ++ [(m.counts a.origin).started], 0))
-    (first : k [startFrame entry (a.origin ++ [(m.counts a.origin).started])] =
-      [startFrame entry' (a.origin ++ [(m.counts a.origin).started])])
+    (first : k [contextFrame entry (a.origin ++ [(m.counts a.origin).started])] =
+      [contextFrame entry' (a.origin ++ [(m.counts a.origin).started])])
     (stack : k ({ a with
           point := next, children := a.children ++ [a.origin ++ [(m.counts a.origin).started]] } :: as) =
       { b with point := next', children := b.children ++ [a.origin ++ [(m.counts a.origin).started]] } :: bs)
@@ -162,7 +162,7 @@ theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : 
         store := bindArgs m.store (a.origin ++ [(m.counts a.origin).started], 0) args
         strands := m.strands ++ [{
           id := a.origin ++ [(m.counts a.origin).started]
-          frames := [startFrame entry (a.origin ++ [(m.counts a.origin).started])]
+          frames := [contextFrame entry (a.origin ++ [(m.counts a.origin).started])]
           resultTo := dest
           resultRelease := walk }] }
       { n with
@@ -170,7 +170,7 @@ theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : 
           (args.map fun x => (x.1, x.2.renamed g))
         strands := n.strands ++ [{
           id := a.origin ++ [(m.counts a.origin).started]
-          frames := [startFrame entry' (a.origin ++ [(m.counts a.origin).started])]
+          frames := [contextFrame entry' (a.origin ++ [(m.counts a.origin).started])]
           resultTo := dest.map (Place.renamed g)
           resultRelease := walk }] } := by
     refine { h.bind R fix args with strands := ?_ }
