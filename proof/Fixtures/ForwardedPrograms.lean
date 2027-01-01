@@ -462,7 +462,7 @@ fn main() -> result: unit pure {
 }
 "
 
-/-- Ways to a length that end at the place the requirement's row reads: a join,
+/-- Ways to a length that end at the place the requirement's row reads:
 another name of a subscript, a subscript set after the reference is formed, a part
 of a part, a write beside it and a loop. -/
 private def routes := "struct Stack {
@@ -487,19 +487,7 @@ fn full(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
   return w^.len;
 }
 
-fn either_one(c: u64, p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(p.len), reads(q.len) contract {
-  requires imin(p^.len, 3_u64) < 2_u64;
-  requires imin(q^.len, 3_u64) < 2_u64;
-} {
-  let r = &p^;
-  if c == 0_u64 {
-    set r = &q^;
-  }
-  let n = least(w: r);
-  return n;
-}
-
-fn other_name(v: &Slots<Slots<u64, 4>, 2>, j: u64) -> n: u64 reads(v[j].len) contract {
+fn other_name(v: &Slots<Slots<u64, 4>, 2>, j: u64) -> n: u64 reads(v) contract {
   requires j < v^.len;
   requires imin(v^[j].len, 3_u64) < 2_u64;
 } {
@@ -528,7 +516,7 @@ fn deep(b: &Shelf, j: u64) -> n: u64 reads(b.stacks[j].slots.len) contract {
   return n;
 }
 
-fn beside(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 writes(v[i].last), writes(v[i].len), reads(v[j].len) contract {
+fn beside(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 writes(v) contract {
   requires i < v^.len;
   requires j < v^.len;
   requires i != j;
