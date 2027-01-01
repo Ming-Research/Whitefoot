@@ -688,6 +688,32 @@ example {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
   intro c p base d ordered cut entrance outside checked look point
   exact MemberEntry.checkedSibling rules prm f outer first here ordered cut entrance outside checked look point
 
+/-- Use incoming paths to locate the sibling and its internal headers. -/
+example {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos)
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation} :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let base := soloCode prm src f (outer ++ [.statement first first])
+    let d := soloCode prm src f (outer ++ [.statement first here])
+    let later := Relation.TransGen (fun a b : SPt => a ∈ (SymCode.into c b).incoming) p
+    SymCode.Ordered c →
+    (first ≠ here → later { fn := f.name, pos := here }) →
+    (∀ q e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [first, here], (SoloMember.statement first z).holds f.name q = true → later q) →
+    (∀ pre post, c.order = pre ++ p :: post →
+      ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt base (siteDerivationFor src base) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src base (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src d (siteActs st acts)) = true) →
+    SiteSteps.siteAt base (siteDerivationFor src base) p = some s → SitePoint row alive s a prior v →
+    ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro c p base d later ordered path headers checked look point
+  exact MemberEntry.routedSibling rules prm f outer first here ordered path headers checked look point
+
 end LaunchRun
 
 namespace LaunchRun
