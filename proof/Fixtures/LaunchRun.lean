@@ -1467,3 +1467,74 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   MemberEntry.launchFresh inputs run L history rules point formed store earlier entry ordinary empty
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof Kernel.SiteSteps Kernel.StateProof Kernel.MemberEntry
+
+/-- Only the two guard words are compared across the interval to the launch. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered (soloCode (R.code src).base.params source fn site.outer) →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    ∀ (i : Fin j) (parent : Strand SourcePt),
+    (ms i.val).strand? st.id = some parent → parent ≠ st →
+    (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) →
+    ∀ history : Machine SourcePt → Ledger,
+    b.store = siteLaunchStore (R.started src start received) env (ms j) g history →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first], b.place x = some (Place.binding g.act x)) →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let place := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached place) = (ms j).store.get? place) →
+    ∀ t ≤ j, b.entry = (ms t).store →
+    (∀ r ∈ (siteActs s acts).roots, (siteActs s acts).formal? r.1 = none → ∀ d, b.place r.1 = some d →
+      ∀ act name, d.root = .binding act name → b.store.root? d.root = none →
+      act = g.act ∨ act = homeIn g.point.inside g.act name) →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, (siteActs s acts).formal? r.1 = some d → ∀ base keys,
+      b.capture d = some (.range base [] keys) → ∀ act name, base.root = .binding act name →
+      act ≠ g.act → act ≠ homeIn g.point.inside g.act name → b.store.root? base.root = none →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) →
+    (∀ x v, (x,v) ∈ refs → (ms i.val).store.get?
+      (parent.reached (Place.binding (homeIn inside g.act x) x)) = some v) ∧
+    SymCode.into c pt = .header e acts (alone h) ∧
+    (∀ pi, posInfo fn site.first = some pi → n.root = loopBinder pi.stmt site.first) ∧
+    (∀ lo hi saved owner, g.point.caller = some (.launch (some (lo,hi)) saved owner) →
+      CountedRange derive (siteActs s acts) b h n lo hi) ∧
+    (∀ child key, MemberLaunch (R.started src start received) env ms p j st g es cs q child key →
+      FreshPlacement (siteActs s acts) b (.binding (child,0) n.root)) ∧
+    SymCode.nextInputs c pt = [] ∧
+    ∃ initial u, SiteSteps.siteAt c derive pt = some initial ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      ∀ (child : StrandId) (key : MemberKey)
+        (birth : MemberLaunch (R.started src start received) env ms p j st g es cs q child key),
+        BirthValues witness src start received run birth →
+        let z := lower + key.index
+        let w := launchedValue u b child n z
+        (ms (j+1)).store.root? (.binding (child,0) n.root) = some (.owned (.int 64 false z)) ∧
+        SitePoint row alive initial (launchedAt b child n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+        KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes :=
+  MemberEntry.siteBatch (witness := witness) (run := run) L inputs atSite loop found lookup caller counter
+
+end LaunchRun
