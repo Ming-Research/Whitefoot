@@ -24,22 +24,24 @@ def SourceSite.around (g s : SourceSite) : Bool :=
 
 /-- A site with another granted too, whose members it holds where that one lies
 in one of its own. -/
-def SourceSite.holding (g s : SourceSite) : SourceSite :=
-  if g.around s then { g with inner := g.inner ++ s.solo.map fun m => s.outer ++ [m] } else g
+def SourceSite.holding (prm : RowParams) (src : Source) (g s : SourceSite) : SourceSite :=
+  if g.around s then { g with inner := g.inner ++ [s.asInner prm src] } else g
 
 /-- The sites granted with one more. -/
-def grant (granted : List SourceSite) (s : SourceSite) : List SourceSite := granted.map (·.holding s) ++ [s]
+def grant (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : List SourceSite :=
+  granted.map (·.holding prm src s) ++ [s]
 
 /-- Whether a site may be granted beside those of `granted`: the judgment permits
 it, and permits each that it lies in still, what is accessed inside its members
 compared with what those know alone. Two layers of members share no fact an
 earlier member establishes [PAR-1], so an outer site may rest on one that the
-members of an inner site would lose. The outer one is then kept, and the inner
-one is not granted. Every reference that a member of one of them then hands back is
+members of an inner site would lose, or conflict with the accesses of its join.
+The outer site is then kept and the inner site declined.
+Every reference that a member of one of them then hands back is
 one that the proof of the table follows (`handsBack`) [REF-1, REF-2]. -/
 def fits (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (s : SourceSite) : Bool :=
-  sitePermitted prm src s && ((granted.all fun g => !g.around s || sitePermitted prm src (g.holding s)) &&
-    handsBack prm src f (grant granted s))
+  sitePermitted prm src s && ((granted.all fun g => !g.around s || sitePermitted prm src (g.holding prm src s)) &&
+    handsBack prm src f (grant prm src granted s))
 
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds that fits the sites granted before it, or 1 when no
@@ -66,7 +68,7 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Sol
     else
       let k := runLength prm src f granted outer b i len
       if 2 ≤ k then
-        blockSites prm src f outer b len fuel (grant granted { fn := f.name, first := b ++ [i], count := k, outer })
+        blockSites prm src f outer b len fuel (grant prm src granted { fn := f.name, first := b ++ [i], count := k, outer })
           (i + k)
       else blockSites prm src f outer b len fuel granted (i + 1)
 
@@ -109,7 +111,7 @@ def sitesIn (prm : RowParams) (src : Source) (f : SourceFn) :
         let loop := loopSite prm src f granted outer p
         let outer := if loop.isNone then outer else outer ++ [.iteration p]
         (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).foldl
-          (init := loop.elim granted (grant granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
+          (init := loop.elim granted (grant prm src granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
 
 /-- The overlap sites of a source: in each block of each function, the
 maximal runs [PAR-1] permits whose adjacent statements have direct normal
