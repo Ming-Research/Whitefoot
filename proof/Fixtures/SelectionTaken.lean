@@ -124,7 +124,7 @@ private def selectedSlot : List Bool :=
   let cap := selection MapMeasures.oneKey
   [m.at? path == some (.agg false 0 .nil),
    put.any fun w => w.at? path == some val && w.at? (table.entry []).path == some (.agg false 0 .nil),
-   loc.namesEntry σ false m (.owned mapT) (.owned (Ty.option Ty.u8)) path,
+   loc.names σ false m (.owned mapT) (.owned (Ty.option Ty.u8)) path,
    src.within σ (some table) none (some cap) (some view) (some (.owned mapT)) (some m),
    m.writeAt path (some val) == put]
 
@@ -249,13 +249,12 @@ private def recorded (ks : Prelude.KeySet) : Option Held := do
   recorded MapMeasures.twoKeys != some (selection twoOthers)
 
 -- The source forms a nonempty selection without borrowing its length.
--- Only the last act lies outside the held-reference induction.
-#eval OwnFixture.expectEq "selection and length are independent premises"
+#eval OwnFixture.expectEq "a selection borrows no length"
   ([true, false].map fun known =>
     let xs := acts known
     (rowGives (store MapMeasures.oneKey.owned held) == some (selection MapMeasures.oneKey),
-      (stateAtEntry σ signature).formsNoLength xs, xs.dropLast.any Act.selectsEntries, xs.any Act.selectsEntries))
-  (List.replicate 2 (true, true, false, true))
+      (stateAtEntry σ signature).formsNoLength xs))
+  (List.replicate 2 (true, true))
 
 /-! ## What stops both -/
 

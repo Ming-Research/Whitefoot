@@ -33,21 +33,6 @@ open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
 
--- An argument prefix can pass the syntactic check and still fail
--- HostNameStart. This example makes no claim that a host call reaches it.
-private def entryOperand {σ : StateSetting} (ty : σ.Ty) : Act σ :=
-  .entries "x" "length" "map" "set" ty (.name "count")
-
-example {σ : StateSetting} (ty : σ.Ty) :
-    Formed.ArgumentActs [entryOperand (σ := σ) ty] :=
-  Formed.argument_one rfl
-
-example {σ : StateSetting} (st : State σ) (ty : σ.Ty) (a : ArrivalAt σ)
-    (inputs : SValuation → Prop) :
-    ¬ HostCalls.HostNameStart st [entryOperand (σ := σ) ty] a inputs := by
-  rintro ⟨_, _, plain, _⟩
-  cases plain _ List.mem_cons_self
-
 -- The event checks the references, while the control supplies the owned
 -- argument. Changing just that argument preserves the event comparison.
 example (p : Place) (a b : Owned) (different : a ≠ b) :
@@ -276,7 +261,7 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     rowPlaces σ st v a.store x.1 t x.2 = some [] := by
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro actual here whole _
-  exact Returns.whole_ordinary laws cover whole ordinary target held typed here
+  exact Returns.whole_ordinary cover whole ordinary target held typed here
     (fun _ _ mem => nomatch mem)
     (fun _ => HostCalls.within_empty (Returns.written_ordinary formed mem only) target held rfl)
 

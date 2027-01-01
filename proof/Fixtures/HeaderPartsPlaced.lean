@@ -13,9 +13,8 @@ shape the header's version follows the store, and where it has another, the
 write is at a place the header does not list, and the valuation covers no
 arrival (`RefTarget.placed`). A loop that writes through a reference formed
 before it is the same: where its enum has another variant by then, the place
-is none the reference's location names (`RangeSource.within`). And a reference to
-an ordinary array names no slot of a table: a write goes into a map only through the
-entries a key set selected (`RangeSource.entryWithin`).
+is none the reference's location names (`RangeSource.within`). The steps
+read no value but an enum's variant, so they name an entry a table does not store.
 -/
 
 namespace StateCounter
@@ -384,10 +383,10 @@ def inside (before : Owned) : Case loose :=
 
 #guard (inside (inSlots 2)).formed
 #guard (inside (inSlots 2)).follows (reference (item 0 cell)) (inSlots 9) == (true, true)
--- The header's version takes the entry that the store has and the version has by
--- default. The holder's ordinary array has no slot in a table, so no arrival is covered.
+-- A place named by steps of types is one in a table as in an array, whether an
+-- entry is stored there or not, and the header's version takes what the store has.
 #guard (holding (.keyed blank)).writeAt [1, Layout.slots, 0, 0] (some (u 9)) == some (inMap 9)
-#guard (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9) == (false, true)
+#guard (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9) == (true, true)
 
 /-! ## A parameter the function's row says nothing of -/
 

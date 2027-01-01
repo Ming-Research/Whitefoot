@@ -96,17 +96,6 @@ uses it because no steps of types lead to the number. -/
 def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
 
-/-- An act that reaches entries from a map, as distinct from a run already passed in. -/
-def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
-  | .entries .. => true
-  | _ => false
-
-/-- The names of places (`SavedPlaces`) do not yet reach the entries a selection
-forms (#2257), so their induction covers transfers without this formation. The
-held references follow it. This is independent of borrowing a length. -/
-def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-    ∀ act ∈ acts, act.selectsEntries = false
 
 /-- The places an activation begins with are ones that steps of types lead to: with a
 type for each root of the store, each parameter's binding has a root to itself, of the
@@ -139,14 +128,15 @@ references select, since the machine did it in another activation.
   nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
   reference to a value the target is part of refers to a whole value before the
   call and after it, until the act that writes the result.
-  Nor does the call change the tag of a value above a place the reference holds, or
+  Nor does the call change the kind of a value above a place the reference holds, which is
+  the tag of an aggregate or the rule a map's table has for the entries it does not store, or
   the number of its parts, for a write of a whole variant or of a whole window ends
   what refers into it. So steps lead still to the place, and to each place above it,
   and a slot of a storage above it is one still.
   The target and the values are said of a version whose places the state knows
   (`State.placesKnown`). Of another the state does not know on every
   path to the point which place it names, so nothing says by which types a target
-  of it was reached. The tags and the numbers of parts come from the
+  of it was reached. The kinds and the numbers of parts come from the
   events alone, and are said of every version.
   It asks nothing of the acts after the call. A write through a reference among them
   takes the way the reference has there (`ActTaken`), which this gives.
@@ -179,7 +169,7 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
         ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
       ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
-        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount))
+        (ownedAt a2.store d).map (fun w => (w.kind?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.kind?, w.partCount))
 
 /-- What a call keeps of the ways, for a return whose acts after the call were taken. -/
 theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
@@ -204,7 +194,7 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
         ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
       ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
-        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount)) := by
+        (ownedAt a2.store d).map (fun w => (w.kind?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.kind?, w.partCount)) := by
   intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
   cases back with
   | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result view into' at' taken returned _ _ _ _ =>
@@ -213,9 +203,9 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
     cases Option.some.inj (at_.symm.trans at')
     exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result view returned
 
-/-- Values of one tag and one number of parts have one tag. -/
+/-- Values of one kind and one number of parts have one tag. -/
 theorem tagAt_of_heads {s t : Store} {d : Place}
-    (same : (ownedAt t d).map (fun w => (w.tag?, w.partCount)) = (ownedAt s d).map (fun w => (w.tag?, w.partCount))) :
+    (same : (ownedAt t d).map (fun w => (w.kind?, w.partCount)) = (ownedAt s d).map (fun w => (w.kind?, w.partCount))) :
     tagAt t d = tagAt s d := by
   unfold tagAt
   generalize ownedAt t d = x at same ⊢
@@ -228,7 +218,9 @@ theorem tagAt_of_heads {s t : Store} {d : Place}
   | some =>
     cases y with
     | none => simp at same
-    | some => exact congrArg Prod.fst (Option.some.inj same)
+    | some =>
+      have kinds := congrArg (fun k : Option PartsKind => k.bind PartsKind.tag?) (congrArg Prod.fst (Option.some.inj same))
+      exact (Owned.kind_tag _).symm.trans (Eq.trans kinds (Owned.kind_tag _))
 
 /-- The same with the tags alone above the places the reference holds. The steps of
 types read no more of the values there. -/

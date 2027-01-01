@@ -6,10 +6,9 @@ public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 /-!
 # A reference to a path of a root [REF-1]
 
-A path of an ordinary root is walked in the one content that its version and the
-store have. A path of a parameter's referent is walked in both: `leadsAlike` asks
-for one place, and the steps along the symbolic path are the same (`tags_same`).
-A range's path starts with an index into its entry capture.
+A path of a root is walked in the store. Where the root's version is another content,
+it has values of the same kinds on the way (`tagsAlike`), so the steps read in the
+store name the place in both. A range's path starts with an index into its entry capture.
 -/
 
 @[expose] public section
@@ -18,7 +17,7 @@ A range's path starts with an index into its entry capture.
 namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof StateProof.Growing StateProof.Extend StateProof.Iterations StateProof.ValueActs
-open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ReferencesSelect
+open StateProof.HeaderPlaces StateProof.NamedPlaces StateProof.SavedInput HeldReferences ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a : ArrivalAt σ}
 
@@ -41,62 +40,35 @@ theorem version_count (laws : StateLaws σ) (cover : CoversUnder σ S a v) {root
   obtain ⟨h, t, parts⟩ := formalParts_of laws agree
   exact parts.count b es ks (Option.some.inj (parts.capture.symm.trans content))
 
-/-- A path that one place answers to in the store and in the version names that place
-in both. An ordinary root has one content, so only a referent's version is walked. -/
-theorem direct_walk (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (caps : Captured S v a)
+/-- The store's walk along a path of a root. Each part on the way is there, so a version
+with values of the same kinds on the way has the same steps, and it is not walked. -/
+theorem direct_walk (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps : Captured S v a)
     {root ev : String} {path : SPath} {u el : σ.Ty} {g : Held} {p : Place} (ver : S.rootVer root = some ev)
-    (type : S.tyOf ev = some u) (start : Starts S v root g)
-    (at_ : contentValue (evalAll σ v S) ev = ownedOf (rootContent S a root) ∨
-      placeAtPath σ S v root path = some p)
+    (start : Starts S v root g)
     (sel : selectedPlace σ a.store (contentIndex (evalAll σ v S)) u g path = some p)
     (there : ReferentThere σ a.store u g) (value : S.projectionOf root = none →
       ∃ y, contentValue (evalAll σ v S) ev = some y) (typed : pathTy σ u path = some el) :
     ∃ q, LandsFrom (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p q ∧
-      ∀ c ∈ [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a root)],
-        ∃ y, c = some y ∧ (q, el) ∈ wildParts σ (S.projectionOf root).isSome (some y) u path ∧ Stands (some y) q := by
+      TagSteps σ (S.projectionOf root).isSome u path (tagsTo (ownedOf (rootContent S a root)) q) el ∧
+      PartsAbove (ownedOf (rootContent S a root)) q ∧ (ownedOf (rootContent S a root)).isSome = true ∧
+      (contentValue (evalAll σ v S) ev).isSome = true := by
   have view := root_storeView cover caps ver
   obtain ⟨p0, mem, way, rest, r, el0, e, eq, cut, starts, heldTy, typedWay, typedAll, along, stands⟩ :=
     store_part laws sel there
   obtain rfl : el = e := Option.some.inj (typed.symm.trans typedAll)
+  have whole := present_of_there there p0 mem
   rcases start with ⟨proj, b, ks, place, rfl⟩ | ⟨c, b, es, ks, proj, content, rfl⟩
   · obtain rfl : p0 = b := List.mem_singleton.1 mem
     obtain rfl : way = [] := starts
     obtain rfl : u = el0 := Option.some.inj typedWay
     obtain rfl : path = rest := cut
-    have lands : LandsFrom (S.projectionOf root) (v.place root)
-        ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p0 [] := by
-      rw [proj]
-      exact ⟨p0, place, by rw [List.append_nil]⟩
     have view : ownedOf (rootContent S a root) = ownedAt a.store p0 := by
       rw [view, proj]
       show (v.place root).bind (ownedAt a.store) = _
       rw [place, Option.bind_some]
-    obtain ⟨x, atStore, _⟩ := there
-    have atStore : ownedAt a.store p0 = some x := atStore
-    have store : ∃ y, ownedOf (rootContent S a root) = some y ∧
-        (r, el) ∈ wildParts σ (S.projectionOf root).isSome (some y) u path ∧ Stands (some y) r := by
-      rw [atStore] at along stands
-      rw [proj]
-      exact ⟨x, view.trans atStore, along, stands⟩
-    refine ⟨r, ?_, ?_⟩
-    · rw [proj, eq]
-      exact ⟨p0, place, rfl⟩
-    intro z hz
-    rcases List.mem_cons.1 hz with rfl | hz
-    · rcases at_ with same | at_
-      · rw [same]
-        exact store
-      obtain ⟨y, hy⟩ := value proj
-      refine ⟨y, hy, ?_⟩
-      rw [proj]
-      by_cases empty : path = []
-      · rw [empty] at along ⊢
-        exact walk_end along
-      have both := root_walk (way := []) proj at_ empty type rfl ver hy lands eq along
-      rw [Writes.at_nil] at both
-      exact both
-    · rw [List.mem_singleton.1 hz]
-      exact store
+    obtain ⟨y, hy⟩ := value proj
+    rw [view, hy, proj]
+    exact ⟨r, ⟨p0, place, eq⟩, wildParts_tags path false _ u (r, el) along, stands.parents, whole, rfl⟩
   · obtain ⟨i, rfl⟩ := starts
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 (show p0 ∈ es from mem)
     have inside : k < es.length := (List.getElem?_eq_some_iff.1 hk).1
@@ -109,47 +81,19 @@ theorem direct_walk (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Co
       rw [parent, proj]
       exact ⟨b, es, ks, k, p0, [], rfl, hk, rfl, by rw [List.append_nil]⟩
     obtain rfl : path = .index i :: rest := cut
-    have named : ∀ y, y.partCount = es.length → (r, el) ∈ wildParts σ false (y.at? [k]) el0 rest →
-        Stands (y.at? [k]) r → ([k] ++ r, el) ∈ wildParts σ (S.projectionOf root).isSome (some y) u (.index i :: rest) ∧
-          Stands (some y) ([k] ++ r) := by
-      intro y count here below
-      have inside : k < y.partCount := by rw [count]; exact inside
-      rw [proj]
-      exact ⟨wild_index inside element here, (stands_part inside).join below⟩
     have store : ownedOf (rootContent S a root) = some (projectRange a.store es) := by
       rw [view, parent, proj]
       rfl
     have landed := landed_content lands a.store
     rw [← view, store, Option.bind_some] at landed
-    refine ⟨[k] ++ r, ?_, ?_⟩
-    · rw [eq]
-      exact lands.append r
-    intro z hz
-    rcases List.mem_cons.1 hz with rfl | hz
-    · obtain ⟨y, hy, count⟩ := version_count laws cover proj ver content
-      refine ⟨y, hy, ?_⟩
-      have walk : (r, el) ∈ wildParts σ false (y.at? [k]) el0 rest ∧ Stands (y.at? [k]) r := by
-        rcases at_ with same | at_
-        · obtain rfl := Option.some.inj (hy.symm.trans (same.trans store))
-          rw [landed]
-          exact ⟨along, stands⟩
-        obtain ⟨canonC, typeC⟩ := capture_type laws wf cover proj ver
-        unfold placeAtPath at at_
-        cases hp : v.place root with
-        | none => simp [hp] at at_
-        | some p1 =>
-          simp only [hp, ver, proj] at at_
-          obtain ⟨⟨_, q1⟩, addr, same⟩ := Option.map_eq_some_iff.1 at_
-          cases same
-          exact address_walk laws cover (way := [.index i]) (rest := rest) addr (by rw [canonC]; exact content)
-            (by rw [canonC, typeC]; exact type) typedWay (fun none_ => by cases none_) ver hy lands eq along
-      exact named y count walk.1 walk.2
-    · rw [List.mem_singleton.1 hz]
-      refine ⟨_, store, named _ (projectRange_count _ _) ?_ ?_⟩
-      · rw [landed]
-        exact along
-      · rw [landed]
-        exact stands
+    have inside : k < (projectRange a.store es).partCount := by rw [projectRange_count]; exact inside
+    obtain ⟨y, hy, _⟩ := version_count laws cover proj ver content
+    rw [← landed] at along stands
+    refine ⟨[k] ++ r, by rw [eq]; exact lands.append r, ?_, ?_, by rw [store]; rfl, by rw [hy]; rfl⟩
+    · rw [store, proj]
+      exact wildParts_tags _ true _ u ([k] ++ r, el) (wild_index inside element along)
+    · rw [store]
+      exact ((stands_part inside).join stands).parents
 
 /-- A path that gives a place in a version that is no captured run's is walked in a value. -/
 theorem given_value {t : RefTarget} {name : String} {p : Place} {ty : σ.Ty} {h : Held} (plain : t.capture = .plain)
@@ -226,10 +170,10 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   obtain ⟨z, ks, rfl, led, walked⟩ : ∃ z ks, g = .ref z ks ∧
       (S.formal? root = none ∨ placeUnder σ S v root path = some z) ∧ ∃ q1,
       LandsFrom (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) z q1 ∧
-        ∀ c ∈ [contentValue (evalAll σ v S) ver, ownedOf (rootContent S a root)],
-          ∃ y, c = some y ∧
-            (q1, s) ∈ wildParts σ (S.projectionOf root).isSome (some y) baseTy (path.canonical S.canon) ∧
-            Stands (some y) q1 := by
+        TagSteps σ (S.projectionOf root).isSome baseTy (path.canonical S.canon)
+          (tagsTo (ownedOf (rootContent S a root)) q1) s ∧
+        PartsAbove (ownedOf (rootContent S a root)) q1 ∧ (ownedOf (rootContent S a root)).isSome = true ∧
+        (contentValue (evalAll σ v S) ver).isSome = true := by
     cases formal : S.formal? root with
     | none =>
       have proj : S.projectionOf root = none := by
@@ -237,8 +181,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
         rw [formal]
         rfl
       obtain ⟨z, ks, eq, ⟨x, get⟩, sel⟩ := given_ordinary (t := tg) cover rfl formal proj hr at_ hty given
-      exact ⟨z, ks, eq, .inl rfl, direct_walk laws wf cover was.captured hr hty (.inl ⟨proj, p, ks, place, rfl⟩)
-        (.inl (ordinary_content cover hr formal)) (sel ks)
+      exact ⟨z, ks, eq, .inl rfl, direct_walk laws cover was.captured hr (.inl ⟨proj, p, ks, place, rfl⟩) (sel ks)
         ⟨x, ownedAt_some get, OwnWriteTyped.held_typed cover (mem_of_lookup _ hr) formal at_ hty _ get⟩ value typed⟩
     | some d =>
       have isFormal : (S.formal? root).isSome = true := by rw [formal]; rfl
@@ -262,9 +205,9 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
       obtain ⟨ks, eq⟩ := given_place (t := tg) wf rfl rfl hr under given
       obtain ⟨g1, captured, there⟩ := typed_capture wf cover al params was.typed.1 hr formal hty valid kept
       simp only [formalPlace, formal, hr, hty, captured, Option.bind_eq_bind, Option.bind_some] at form
-      exact ⟨z, ks, eq, .inr under, direct_walk laws wf cover was.captured hr hty (formal_starts cover was.captured hr formal captured)
-        (.inr under) form there value typed⟩
-  obtain ⟨q1, lands, walk⟩ := walked
+      exact ⟨z, ks, eq, .inr under, direct_walk laws cover was.captured hr (formal_starts cover was.captured hr formal captured)
+        form there value typed⟩
+  obtain ⟨q1, lands, walk, parents, stored, whole⟩ := walked
   have tags : tagsAlike σ S v a root (some (.ref z [])) = true := by
     rcases led with none_ | under
     · unfold tagsAlike
@@ -276,7 +219,8 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
     sourced_place fun _ _ no => by cases (show Capture.plain = _ from no)⟩
   rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
   refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands
-    (tags_alike laws cover hr tags List.mem_cons_self lands) walk
+    (List.mem_cons_of_mem _ List.mem_cons_self) walk parents
+    (agree_of stored whole (kinds_alike laws cover hr tags List.mem_cons_self lands))
   have loc := locations_direct wt (has_of_mem mem) (t := tg) (by
     rw [ReadKey.targetsOf_node wt mem]
     exact List.mem_cons_self) rfl (fun _ eq => by cases eq)

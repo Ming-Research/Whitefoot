@@ -2255,7 +2255,7 @@ def Env.growth (E : Env σ) (n : SNode σ) : Option (String × SPath × List Cha
       if steady σ n.ty P && slotsBeside σ n.ty && (E.st.tyOf t.before).any (σ.sameTy n.ty) && !rows.isEmpty &&
           σ.changesLess call.callee && !t.src.locs.isEmpty && t.target.cond.isEmpty && t.target.choice.isNone &&
           (windowWrites σ call k t).any (·.any fun row => !writesPart row) &&
-          (σ.changesOf call.callee r.1).all fun c => c.above.isNone && c.path.all isField then
+          (σ.changesOf call.callee r.1).all fun c => c.above.isNone && !c.path.isEmpty && c.path.all isField then
         some (t.before, P, σ.changesOf call.callee r.1)
       else none
   | _ => none

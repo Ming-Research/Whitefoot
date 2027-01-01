@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Read
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
-public import Whitefoot.DescribeProof.SavedPlaces.SlotsPresent
 
 /-!
 # Locations of a slice of a run [REF-4]
@@ -120,12 +119,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
     (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
-    (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
-    (size : ∀ (base : RunBase) es ks u (t : RefTarget),
-      contentIn (evalAll σ v S) (S.canon ref) = some (.ref base.toPlace ks) →
-      v.own name = some (.range base es ks) → (S.tyOf (S.canon ref)).bind σ.referent = some u →
-      (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
-      SlotsPresent (S.perform (.slice name len ref mode lo hi ty e)) w a t.root base es u) :
+    (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w) :
     NamedWith (S.perform (.slice name len ref mode lo hi ty e)) w b
       (madeNext S made (.slice name len ref mode lo hi ty e)) := by
   have same := quiet_same (by rfl) taken
@@ -198,7 +192,6 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         List.mem_filter.2 ⟨hu, sel⟩
       rw [chosen] at hit
       obtain rfl := List.mem_singleton.1 hit
-      have fits := size _ _ _ _ _ old own baseType chosen
       have has := has_of_tyOf typed
       have canon := canon_of_has wf has
       have known' : S.placesKnown (S.canon ref) = true := by
@@ -214,30 +207,12 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         (after.2.1.trans cover.2.1.symm) has
       refine ⟨⟨ev, root, NamesHeld.taken (steps := [.range]) (mode := mode) names
         (fun _ hd hr => Locations.locations_slice wt.wellFormed (has_of_mem (node?_mem node).1) member rfl hd hr)
-        (capture_apart laws after root) ?_ element ?_ below
-        (fun q lands k mem => (fits ev root q lands k mem).2) fun q lands k mem => (fits ev root q lands k mem).1⟩,
+        (capture_apart laws after root) ?_ element ?_ below⟩,
         sourced_run rfl (under_run below)⟩
       · rw [tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has)]
         exact baseType
       · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
         exact newType
   · cases sliced
-
-theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
-    {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
-    (formed : (Act.slice name len ref mode lo hi ty e : Act σ).formedIn S = true)
-    (kept : ActKept S made (.slice name len ref mode lo hi ty e))
-    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
-    (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
-    (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
-    (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
-    {base : RunBase} {es ks : List Place}
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some (.range base es ks)) :
-    NamedWith (S.perform (.slice name len ref mode lo hi ty e)) w b
-      (madeNext S made (.slice name len ref mode lo hi ty e)) := by
-  refine was.slice laws wf formed kept cover lasts taken output after ?_
-  intro _ _ _ _ _ single
-  rw [content] at single
-  cases single
 
 end Kernel.DescribeProof.SavedPlaces

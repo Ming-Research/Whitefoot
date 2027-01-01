@@ -10,11 +10,10 @@ public import Whitefoot.StateProof.CallWrites
 
 After its writes a table row's call puts into each version it wrote the window the row
 gives at the versions' operands (`storedStep`). A reference that is still valid leads to a
-place above the window, beside it or below it. Above and beside it the shapes are those
-before. Below it the row's window has the place, and each value above the place has the tag and the
-number of parts it had in the version before the call or in the store after it (`leadsBelow`).
-The tags of those two are alike by the invariant. The numbers of parts carry this from a part of
-a run to the run it was taken of, which need not be valid after the call (`Under.leads`).
+place above the window, beside it or below it. Above and beside it each value keeps its kind.
+Below it the row's window has a value of the kind there in the version before the call or in the
+store after it (`leadsBelow`). Those two are of one kind by the invariant. What is said of a part of
+a run holds of the run it was taken of, which need not be valid after the call (`Under.leads`).
 -/
 
 @[expose] public section
@@ -26,44 +25,11 @@ open HeaderPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting}
 
-theorem aggregates_stand {w : Option Owned} {s : Path} : aggregatesAbove w s = true ↔ Stands w s := by
-  constructor
-  · intro h r i t eq
-    subst eq
-    unfold aggregatesAbove at h
-    have at_ := List.all_eq_true.1 h r.length (List.mem_range.2 (by simp))
-    have idx : (r ++ i :: t)[r.length]? = some i := by simp
-    rw [List.take_left, idx] at at_
-    obtain ⟨x, hx, both⟩ := (Option.any_eq_true _ _).1 at_
-    have both := Bool.and_eq_true_iff.1 both
-    cases x with
-    | agg hp tag ps => exact ⟨hp, tag, ps, hx, of_decide_eq_true (p := i < ps.length) both.2⟩
-    | _ => exact absurd both.1 (by simp [Owned.tag?])
-  · intro h
-    unfold aggregatesAbove
-    refine List.all_eq_true.2 fun i hi => ?_
-    have lt := List.mem_range.1 hi
-    have split : s = s.take i ++ s[i] :: s.drop (i + 1) :=
-      (List.take_append_drop i s).symm.trans (congrArg (s.take i ++ ·) (List.drop_eq_getElem_cons lt))
-    obtain ⟨hp, t, ps, at_, lt'⟩ := h _ _ _ split
-    have at_ : (w.bind (·.at? (s.take i))) = some (.agg hp t ps) := at_
-    show ((w.bind (·.at? (s.take i))).any fun x => x.tag?.isSome && s[i]?.any fun k => decide (k < x.partCount)) = true
-    rw [at_, List.getElem?_eq_getElem lt]
-    show decide (s[i] < ps.length) = true
-    exact decide_eq_true lt'
-
-/-- Each value above the place has the tag and the number of parts of one of two others. -/
-def HeadsFrom (a b c : Option Owned) (q : Path) : Prop :=
-  ∀ r i s, q = r ++ i :: s →
-    headOf (c.bind (·.at? r)) = headOf (a.bind (·.at? r)) ∨ headOf (c.bind (·.at? r)) = headOf (b.bind (·.at? r))
-
-theorem HeadsFrom.tags {a b c : Option Owned} {q : Path} (h : HeadsFrom a b c q) : TagsFrom a b c q :=
-  fun r i s eq => (h r i s eq).imp headOf_tag headOf_tag
-
-/-- Where two contents both have a place, so has a third, with each head above it from one of
-the two. -/
+/-- Where two contents each have a value with parts above a place, a third has a value of the
+kind of one of them. -/
 def LeadsOn (old new out : Option Owned) (s : Path) : Prop :=
-  Stands old s → Stands new s → Stands out s ∧ HeadsFrom old new out s
+  ∀ r i t, s = r ++ i :: t → ∀ k l, kindAt old r = some k → kindAt new r = some l →
+    kindAt out r = some k ∨ kindAt out r = some l
 
 /-- The condition on a row's window, for one valid reference. -/
 theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Place}
@@ -73,7 +39,7 @@ theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Pla
     (listed : t ∈ st.targetsOf st.nodes.length x) (sel : RefTarget.selected v (evalAll σ v st) t = true)
     (content : contentIn (evalAll σ v st) x = some g) {s : Path}
     (held : (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g) : LeadsOn old new out s := by
-  intro hb ha
+  intro c i u eq k l hk hl
   unfold leadsBelow at h
   have one := List.all_eq_true.1 h (r, x) mem
   dsimp only at one
@@ -84,46 +50,40 @@ theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Pla
   rw [live, Bool.not_true, Bool.false_or, content] at one
   have two := List.all_eq_true.1 one _ (List.mem_flatMap.2 ⟨g, List.mem_cons_self, held⟩)
   dsimp only at two
-  rw [covers_append z s, List.drop_left, aggregates_stand.2 hb, aggregates_stand.2 ha] at two
-  simp only [Bool.not_true, Bool.and_self, Bool.false_or, Bool.and_eq_true] at two
-  refine ⟨aggregates_stand.1 two.1, fun r i t eq => ?_⟩
-  have here := List.all_eq_true.1 two.2 r.length (List.mem_range.2 (by rw [eq]; simp))
+  rw [covers_append z s, List.drop_left, Bool.not_true, Bool.false_or] at two
+  have here := List.all_eq_true.1 two c.length (List.mem_range.2 (by rw [eq]; simp))
   rw [eq, List.take_left] at here
-  exact (Bool.or_eq_true_iff.1 here).imp (fun h => beq_iff_eq.1 h) fun h => beq_iff_eq.1 h
+  have hk : (old.bind (·.at? c)).bind Owned.kind? = some k := hk
+  have hl : (new.bind (·.at? c)).bind Owned.kind? = some l := hl
+  simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, decide_eq_true_eq] at here
+  rcases here with ((none_ | none_) | e) | e
+  · rw [hk] at none_
+    cases none_
+  · rw [hl] at none_
+    cases none_
+  · exact .inl (e.trans hk)
+  · exact .inr (e.trans hl)
 
-/-- What a window put into a content leaves of a path that leads on below the window. -/
-theorem put_leads {m m' w' : Owned} {d : Option Owned} {q r : Path} (put : w'.putPart q m = some m')
-    (st : Stands (some m) r) (agree : TagsKept d (some m) r)
-    (below : ∀ s, r = q ++ s → Stands (some w') s ∧ TagsKept (d.bind (·.at? q)) (some w') s) :
-    Stands (some m') r ∧ TagsKept d (some m') r := by
+/-- A window put into a content gives the values below its place. Every other value keeps its kind. -/
+theorem kinds_put {m m' w' : Owned} {q : Path} (put : w'.putPart q m = some m') (r : Path) :
+    kindAt (some m') r = kindAt (some m) r ∨ ∃ y, r = q ++ y ∧ kindAt (some m') r = kindAt (some w') y := by
   by_cases same : m.at? q = some w'
-  · have eq : some m = some m' := by
-      rw [← put]
-      unfold Owned.putPart
-      rw [ite_eq_left same]
-    rw [← eq]
-    exact ⟨st, agree⟩
-  obtain ⟨under, above, beside, _⟩ := putPart_reads put same
-  have each : ∀ x i s, r = x ++ i :: s →
-      (∃ hp t ps, m'.at? x = some (.agg hp t ps) ∧ i < ps.length) ∧
-        (m'.at? x).bind Owned.tag? = (d.bind (·.at? x)).bind Owned.tag? := by
-    intro x i s eq
-    by_cases h : q <+: x
-    · obtain ⟨y, rfl⟩ := h
-      obtain ⟨stands, tags⟩ := below (y ++ i :: s) (by rw [eq, List.append_assoc])
-      rw [under y, bind_at_append]
-      exact ⟨stands y i s rfl, tags y i s rfl⟩
-    · have shape : shapeAt (some m') x = shapeAt (some m) x := by
-        by_cases h2 : x <+: q
-        · exact above x h2 fun e => h (e ▸ List.prefix_refl _)
-        · rw [shapeAt_some, shapeAt_some, beside x h h2]
-      obtain ⟨hp, t, ps, old, lt⟩ := st x i s eq
-      have old : m.at? x = some (.agg hp t ps) := old
-      obtain ⟨k, ys, now, len⟩ := shape_agg old shape
-      refine ⟨⟨k, t, ys, now, len ▸ lt⟩, ?_⟩
-      have tag : (m.at? x).bind Owned.tag? = (d.bind (·.at? x)).bind Owned.tag? := agree x i s eq
-      exact (congrArg (·.bind Owned.tag?) now).trans ((congrArg (·.bind Owned.tag?) old).symm.trans tag)
-  exact ⟨fun x i s eq => (each x i s eq).1, fun x i s eq => (each x i s eq).2⟩
+  · have eq : m = m' := by
+      unfold Owned.putPart at put
+      rw [ite_eq_left same] at put
+      exact Option.some.inj put
+    rw [eq]
+    exact .inl rfl
+  by_cases low : q <+: r
+  · obtain ⟨y, rfl⟩ := low
+    exact .inr ⟨y, rfl, kindAt_of_at ((putPart_reads put same).1 y)⟩
+  · cases q with
+    | nil => exact absurd List.nil_prefix low
+    | cons j q =>
+      unfold Owned.putPart at put
+      rw [ite_eq_right same] at put
+      have set : m.setAt (j :: q) (some w') = some m' := put
+      exact .inl (kindAt_of_node (AlikeProof.setAt_node_beside set low))
 
 end Kernel.StateProof.NamedPlaces
 
@@ -139,77 +99,42 @@ window given by the comparison of the row's operands. -/
 theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Path}
     (n : NamesHeld σ locs root projection base parent ty refTy g cs) (now : some m ∈ cs) (hb : before ∈ cs)
     (ha : after ∈ cs) (put : w'.putPart q m = some m')
-    (leads : ∀ p ∈ heldPlaces g, ∀ s, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some (q ++ s) →
+    (leads : ∀ p ∈ heldPlaces g, ∀ s, LandsFrom projection base parent p (q ++ s) →
       LeadsOn (before.bind (·.at? q)) (after.bind (·.at? q)) (some w') s) :
     NamesHeld σ locs root projection base parent ty refTy g (some m' :: cs) := by
-  intro p hp
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n p hp
-  have stands : ∀ c ∈ cs, Stands c r := by
-    intro c hc
-    obtain ⟨_, rfl, named⟩ := all c hc
-    exact named.stands
-  obtain ⟨st, tags⟩ : Stands (some m') r ∧ TagsKept before (some m') r := by
-    refine put_leads put (stands _ now) (agree _ hb _ now) fun s eq => ?_
-    have low : Stands before (q ++ s) := eq ▸ stands _ hb
-    have high : Stands after (q ++ s) := eq ▸ stands _ ha
-    have both : TagsKept before after (q ++ s) := eq ▸ agree _ hb _ ha
-    obtain ⟨here, from_⟩ := leads p hp s (path.trans (congrArg some eq)) low.below high.below
-    exact ⟨here, from_.tags.agree (.refl _ _) both.below⟩
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons hb tags, fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with eq | hc
-  · obtain ⟨_, same, named⟩ := all _ now
-    cases same
-    exact ⟨m', eq, wild_kept _ ((agree _ now _ hb).trans tags) st named.along, st⟩
-  · exact all c hc
+  refine n.add (fun _ _ => rfl) fun p hp u way r i s eq k each => ?_
+  rcases kinds_put put r with same | ⟨y, rfl, same⟩
+  · exact same.trans (each _ now)
+  · have old := each _ hb
+    have new := each _ ha
+    rw [kindAt_append] at old new
+    have split : u = q ++ (y ++ i :: s) := by rw [eq, List.append_assoc]
+    rcases leads p hp (y ++ i :: s) (by rw [← split]; exact way) y i s rfl k k old new with e | e <;> exact same.trans e
 
 /-- What the condition says of one part of a run it says of the whole run: the values above an
-element are above the part too, and give each of them the size it had. -/
-theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart : SavedInput.Apart projection parent)
-    {c : Place} (mem : c ∈ heldPlaces g) (names : NamesHeld σ locs root projection base parent ty refTy g cs)
-    {before after out : Option Owned} (hb : before ∈ cs) (ha : after ∈ cs) {z : Place} {q : Path}
+element are above the part too. -/
+theorem Under.leads {h : Held} (under : Under projection base parent h g)
+    {c : Place} (mem : c ∈ heldPlaces g) {before after out : Option Owned} {z : Place} {q : Path}
     (at_ : LandsFrom projection base parent z q)
-    (own : ∀ s, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent c = some (q ++ s) →
-      LeadsOn (before.bind (·.at? q)) (after.bind (·.at? q)) out s)
-    {p : Place} (hp : p ∈ heldPlaces h) {s : Path}
-    (path : RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some (q ++ s)) :
-    LeadsOn (before.bind (·.at? q)) (after.bind (·.at? q)) out s := by
-  intro sb sa
-  have each : ∀ r i t, s = r ++ i :: t →
-      (∃ hp t ps, (out.bind fun w => w.at? r) = some (.agg hp t ps) ∧ i < ps.length) ∧
-        (headOf (out.bind (·.at? r)) = headOf ((before.bind (·.at? q)).bind (·.at? r)) ∨
-          headOf (out.bind (·.at? r)) = headOf ((after.bind (·.at? q)).bind (·.at? r))) := by
-    intro r i t eq
-    have way : LandsFrom projection base parent p (q ++ s) := versionPath_lands path
-    have here := at_.append r
-    obtain ⟨over, ne⟩ := under p hp _ way (q ++ r) i t (by rw [eq, List.append_assoc]) _ here c mem
-    obtain ⟨j, rest, lands⟩ : ∃ j rest, LandsFrom projection base parent c (q ++ (r ++ j :: rest)) := by
-      obtain ⟨cr, cp⟩ := c
-      obtain ⟨rootEq, rest, pathEq⟩ := ov_covers_iff.1 over
-      dsimp only at rootEq pathEq
-      subst rootEq
-      subst pathEq
-      cases rest with
-      | nil => exact absurd (by rw [List.append_nil]) ne
-      | cons j rest =>
-        have l := here.append (j :: rest)
-        rw [List.append_assoc q r (j :: rest)] at l
-        exact ⟨j, rest, l⟩
-    have found := path_of_lands (src := ⟨root, "", projection, []⟩) apart lands
-    obtain ⟨_, _, _, _, u, _, _, _, path', _, _, _, all⟩ := names c mem
-    obtain rfl : u = q ++ (r ++ j :: rest) := Option.some.inj (path'.symm.trans found)
-    have stands : ∀ d ∈ cs, Stands d (q ++ (r ++ j :: rest)) := by
-      intro d hd
-      obtain ⟨_, rfl, named⟩ := all d hd
-      exact named.stands
-    obtain ⟨_, heads⟩ := own _ found (stands _ hb).below (stands _ ha).below
-    rcases heads r j rest rfl with e | e
-    · obtain ⟨_, t', ps, old, lt⟩ := sb r i t eq
-      obtain ⟨k, ys, now, len⟩ := head_agg old e
-      exact ⟨⟨k, t', ys, now, len ▸ lt⟩, .inl e⟩
-    · obtain ⟨_, t', ps, old, lt⟩ := sa r i t eq
-      obtain ⟨k, ys, now, len⟩ := head_agg old e
-      exact ⟨⟨k, t', ys, now, len ▸ lt⟩, .inr e⟩
-  exact ⟨fun r i t eq => (each r i t eq).1, fun r i t eq => (each r i t eq).2⟩
+    (own : ∀ s, LandsFrom projection base parent c (q ++ s) → LeadsOn before after out s)
+    {p : Place} (hp : p ∈ heldPlaces h) {s : Path} (way : LandsFrom projection base parent p (q ++ s)) :
+    LeadsOn before after out s := by
+  intro r i t eq
+  have here := at_.append r
+  obtain ⟨over, ne⟩ := under p hp _ way (q ++ r) i t (by rw [eq, List.append_assoc]) _ here c mem
+  obtain ⟨j, rest, lands⟩ : ∃ j rest, LandsFrom projection base parent c (q ++ (r ++ j :: rest)) := by
+    obtain ⟨cr, cp⟩ := c
+    obtain ⟨rootEq, rest, pathEq⟩ := ov_covers_iff.1 over
+    dsimp only at rootEq pathEq
+    subst rootEq
+    subst pathEq
+    cases rest with
+    | nil => exact absurd (by rw [List.append_nil]) ne
+    | cons j rest =>
+      have l := here.append (j :: rest)
+      rw [List.append_assoc q r (j :: rest)] at l
+      exact ⟨j, rest, l⟩
+  exact own _ lands r j rest rfl
 
 open Kernel.StateProof.CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
 open Extend (ThroughInv CallFormed WF)
@@ -255,8 +180,8 @@ theorem NamedAfter.window (laws : StateLaws σ) {st X : State σ} {info : CallIn
       LandsFrom (st.projectionOf root) (u.place root) ((st.projectionOf root).bind (contentIn (evalAll σ u st))) z q →
       (ownedOf (rootContent st a' root)).bind (·.at? q) = some wk →
       leadsBelow σ st u a' root z ((contentValue (evalAll σ u st) ev).bind (·.at? q)) (some wk) (some w') = true →
-      ∀ p ∈ heldPlaces g, ∀ s, RangeSource.versionPath ⟨root, "", st.projectionOf root, []⟩ (u.place root)
-        ((st.projectionOf root).bind (contentIn (evalAll σ u st))) p = some (q ++ s) →
+      ∀ p ∈ heldPlaces g, ∀ s, LandsFrom (st.projectionOf root) (u.place root)
+        ((st.projectionOf root).bind (contentIn (evalAll σ u st))) p (q ++ s) →
           LeadsOn ((contentValue (evalAll σ u st) ev).bind (·.at? q)) (some wk) (some w') s)
     (n : NamedAfter st X u root ev refTy g locs rest) :
     NamedAfter st (storedStep info.site (tableCall st info op) X (k, t)) u root ev refTy g locs rest := by

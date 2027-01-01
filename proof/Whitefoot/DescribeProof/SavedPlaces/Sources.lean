@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.JoinedSelection
+public import Whitefoot.DescribeProof.SavedPlaces.JoinedNames
 public import Whitefoot.DescribeProof.SavedPlaces.Quiet
 
 /-!

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.CarriedSelection
+public import Whitefoot.DescribeProof.SavedPlaces.CarriedNames
 public import Whitefoot.DescribeProof.SavedPlaces.Entering
 public import Whitefoot.DescribeProof.HeldReferences.Known
 public import Whitefoot.DescribeProof.HeldReferences.Next

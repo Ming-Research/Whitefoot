@@ -1066,9 +1066,10 @@ def rootContent {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Stri
   | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
   | none => (a.place r).bind a.store.get?
 
-/-- Whether the version a state has of a parameter's referent and the store have the same
-tag at each value above each place held. A location that the places are later found by
-steps through fields, elements and payloads, and only at a payload does the step itself
+/-- Whether the version a state has of a parameter's referent and the store have a value of
+one kind above each place held: one tag, or a map's table with one rule for the entries it
+does not store. A location that the places are later found by
+steps through fields, elements, entries and payloads, and only at a payload does the step itself
 read the tag. The version of an ordinary root is what the store has. -/
 def tagsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
     (held : Option Held) : Bool :=
@@ -1079,7 +1080,7 @@ def tagsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
   (st.formal? root).isNone || (held.toList.flatMap heldPlaces).all fun e =>
     (src.versionPath (v.place root) (src.projection.bind (contentIn memo)) e).all fun q =>
       (List.range q.length).all fun i =>
-        (version.bind (·.at? (q.take i))).bind Owned.tag? == (stored.bind (·.at? (q.take i))).bind Owned.tag?
+        decide ((version.bind (·.at? (q.take i))).bind Owned.kind? = (stored.bind (·.at? (q.take i))).bind Owned.kind?)
 
 /-- Whether the version a state has of a parameter's referent has each element of the run
 among its parts, below values with the tags the store has (`tagsAlike`). The version can

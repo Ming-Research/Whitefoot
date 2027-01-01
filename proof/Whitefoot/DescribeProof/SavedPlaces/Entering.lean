@@ -1,10 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
-public import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
+public import Whitefoot.DescribeProof.SavedPlaces.ReferenceNames
+public import Whitefoot.DescribeProof.SavedPlaces.EnteringVersion
 public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
-public import Whitefoot.StateProof.Header.SelectionOverlay
 public import Whitefoot.StateProof.Header.ReturnedPlaces
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.VersionsKept

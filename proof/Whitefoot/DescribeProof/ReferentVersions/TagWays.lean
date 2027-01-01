@@ -159,7 +159,7 @@ theorem held_named (laws : StateLaws σ) {src : RangeSource} {base : Option Plac
   | owned => cases hy
   | ref p ks =>
     rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
-    obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 within y hy)
+    have one := List.all_eq_true.1 within y hy
     obtain ⟨l, _, one⟩ := List.any_eq_true.1 one
     obtain ⟨q, tp, path, at_, names⟩ := placed_path (Bool.and_eq_true_iff.1 one).2
     obtain rfl : rty = tp := Option.some.inj (refers.symm.trans at_)

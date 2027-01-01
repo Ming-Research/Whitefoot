@@ -298,7 +298,7 @@ theorem ValueAt.ref_destinations {σ : StateSetting} {row : List RowEntry} {aliv
     {p : Place} {ks : List Place} {r : Path} {actual stored : Owned} {ps : List Place}
     (value : ValueAt σ row alive s root d ty h v)
     (base : placeOf h r = some p) (here : ownedAt s p = some actual)
-    (contents : captureContents s h = some stored) (_clear : stored.unmapped r = true)
+    (contents : captureContents s h = some stored)
     (write : RowRegion) (idx : String → Option Int)
     (physical : write.places σ idx arg (.ref p ks) (some actual) = some ps)
     (below : ∀ z ∈ ps, ∃ tail, z = p.below tail ∧ StateProof.CallWrites.Takes actual actual tail)
@@ -385,39 +385,6 @@ private theorem formal_coordinates {σ : StateSetting} {st : State σ} {u : SVal
         exact HeaderPlaces.versionPath_append sep
           (versionPath_projected projected (u.place root) apart slot) tail
 
-/-- A named version path that reaches a value has only aggregate
-ancestors. Their shapes exclude keyed ancestors in physical storage. -/
-theorem unmapped_of_within {σ : StateSetting} {st : State σ} {u : SValuation}
-    {t : RefTarget} {ref ver : String} {w stored target : Owned} {ks : List Place} {p : Place} {r : Path}
-    (held : contentIn (evalAll σ u st) (st.rangeSource t.root ref).ref = some (.ref p ks))
-    (member : p ∈ heldPlaces (.ref p ks)) (locs : (st.writeSource (st.locationsOf t) t.root ref).locs ≠ [])
-    (within : heldWithin σ st u t ref = true) (root : st.rootVer t.root = some ver)
-    (version : contentValue (evalAll σ u st) ver = some w)
-    (path : pathOf st u t.root ref p = some r) (part : w.at? r = some target)
-    (shapes : ∀ y : Path, y <+: r → shapeAt (some w) y = shapeAt (some stored) y) :
-    stored.unmapped r = true := by
-  let src := st.writeSource (st.locationsOf t) t.root ref
-  change contentIn (evalAll σ u st) src.ref = _ at held
-  dsimp only [heldWithin] at within
-  replace within := (Bool.and_eq_true_iff.mp within).2
-  rw [root, Option.any_some, version] at within
-  change src.within σ (u.place t.root) _ (contentIn (evalAll σ u st) src.ref) _ _ (some w) = true at within
-  rw [held] at within
-  have clear := DescribeProof.Returns.within_unmapped (src := src) (ks := ks) (r := r) locs member path within
-  have above := DescribeProof.Returns.shapes_of_unmapped part clear
-  apply unmapped_iff.mpr
-  intro y tail eq ne m keyed
-  have pre : y <+: r := ⟨tail, eq.symm⟩
-  have strict : y ≠ r := by
-    intro same
-    rw [← same] at eq
-    have len := congrArg List.length eq
-    simp at len
-    exact ne len
-  have agg := above y pre strict
-  rw [shapes y pre, shapeAt_some, keyed] at agg
-  cases agg
-
 /-- A reference passed from a formal may select a proper subobject.
 The root version is only compared at the observations of this write. -/
 theorem ValueAt.ref_write_parts {σ : StateSetting} {st : State σ} {u : SValuation}
@@ -431,8 +398,6 @@ theorem ValueAt.ref_write_parts {σ : StateSetting} {st : State σ} {u : SValuat
     {entry : Store} (typed : captureTyped σ ty d.mode entry b h = true)
     (base : placeOf h r = some p) (here : ownedAt s p = some actual)
     (contents : captureContents s h = some stored)
-    (held : contentIn (evalAll σ u st) (st.rangeSource t.root x.1).ref = some (.ref p ks))
-    (locs : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [])
     (argTyped : captureTyped σ arg none s p (.ref p ks) = true)
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st u t x.1 = true)
     (below : ∀ z ∈ ps, ∃ tail, z = p.below tail ∧ StateProof.CallWrites.Takes actual actual tail) :
@@ -442,7 +407,7 @@ theorem ValueAt.ref_write_parts {σ : StateSetting} {st : State σ} {u : SValuat
     DescribeProof.Returns.WriteParts st u s x t (.ref p ks) arg actual := by
   intro idx physical cuts
   obtain ⟨store, paths⟩ := formal_coordinates (s := s) formal loc cap typed x.1
-  obtain ⟨⟨target, selected, same⟩, layout, under⟩ :=
+  obtain ⟨⟨target, selected, same⟩, _, under⟩ :=
     value.ref_comparison laws base here argTyped x.2 idx physical cuts
   obtain ⟨w, version, atArg⟩ := Option.bind_eq_some_iff.mp selected
   refine ⟨w, stored, target, ps, ?_, store.trans contents, ?_, physical, same, within, ?_⟩
@@ -451,12 +416,9 @@ theorem ValueAt.ref_write_parts {σ : StateSetting} {st : State σ} {u : SValuat
     unfold pathOf at path
     rw [RangeSource.selected, path]
     exact atArg
-  rw [version, contents] at layout
-  have clear := unmapped_of_within (t := t) (stored := stored) held List.mem_cons_self locs (within locs)
-    root version (paths r p base) atArg layout
   intro z mem
   obtain ⟨tail, rfl, takes, shapes⟩ :=
-    value.ref_destinations base here contents clear x.2 idx physical below under z mem
+    value.ref_destinations base here contents x.2 idx physical below under z mem
   rw [version] at shapes
   exact ⟨r ++ tail, paths _ _ (placeOf_append base tail), takes, fun y pre _ => shapes y pre⟩
 

@@ -61,7 +61,7 @@ theorem NamedReference.returned {t : RefTarget} {x root : String} {g : Held}
 
 open StateProof.Extend
 
-/-- Even a vacant slot is named by the tag and part count of its ancestors. -/
+/-- Even a vacant slot is named by the kinds of its ancestors. -/
 def ReturnedHeads (S : State σ) (v : SValuation) (a b : ArrivalAt σ) : Prop :=
   ∀ r x p g, (r, x) ∈ S.roots → S.formal? r = none → referentBinding r = none →
     a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →

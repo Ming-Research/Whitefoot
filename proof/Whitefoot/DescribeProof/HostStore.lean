@@ -148,7 +148,7 @@ theorem host_version_inputs (covered : RunsCovered) (roots : SourceRootsTyped)
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
 def HostNameStart {σ : StateSetting} (st : State σ) (pre : List (Act σ))
     (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  ∃ made, HeldReferences.NumberList st made pre ∧ (∀ act ∈ pre, act.selectsEntries = false) ∧
+  ∃ made, HeldReferences.NumberList st made pre ∧
     ∀ u, inputs u → CoversUnder σ st a u →
       HeldReferences.NumberLasts st u a made ∧ SavedPlaces.SavedWith st u a made
 
@@ -338,10 +338,10 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
     have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
         SavedPlaces.NamedValue state v a1 (state.canon r) := by
-      rintro ⟨madeNames, ok, plain, startNames⟩
+      rintro ⟨madeNames, ok, startNames⟩
       have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
       have entry := HeldReferences.point_entry know _ _ at_.state
-      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 plain startNames at_.taken hv cov live
+      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
     have locations := fun nonempty => Returns.named_write (a := a1) h.laws well formed listed act ref
       typed refers value only (fromStart (named nonempty))
     have within : (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] →
@@ -363,7 +363,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       cases member
     cases formal : state.formal? target.root with
     | none =>
-      refine Returns.whole_ordinary h.laws cov bareRow formal selected content cap here ?_ within
+      refine Returns.whole_ordinary cov bareRow formal selected content cap here ?_ within
       exact fun _ => locs
     | some d =>
       obtain ⟨rows, alive, atFormals, tracked, cuts⟩ := formalCuts d formal

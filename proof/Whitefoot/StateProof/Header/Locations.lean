@@ -312,6 +312,13 @@ theorem locations_slice (wf : S.WellFormed = true) (hx : S.has x = true) {t : Re
   simp only [one, cap, Capture.parent?]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
 
+theorem locations_entries (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
+    (ht : t ∈ S.targetsOf S.nodes.length x) {set : String} (cap : t.capture = .entries y set) {d : HeaderLoc}
+    (mem : d ∈ S.locationsOf t y) (root : d.root = t.root) : runLoc d [.entries] (some .run) ∈ S.locationsOf t x := by
+  refine target_mem wf hx ht ?_
+  simp only [one, cap, Capture.parent?]
+  exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
+
 theorem locations_saved (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {l : HeaderLoc} (cap : t.capture = .saved l) :
     l ∈ S.locationsOf t x := by

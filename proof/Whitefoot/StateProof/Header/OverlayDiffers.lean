@@ -14,6 +14,53 @@ namespace Kernel.StateProof.HeaderPlaces
 
 variable {σ : StateSetting}
 
+/-- At a sparse slot the only nonempty aggregate is a Some payload. -/
+theorem sparse_aggregate {s : Sparse} {i t : Nat} {hp : Bool} {ps : Parts}
+    (read : s.get i = some (.agg hp t ps)) : hp = false ∧ (t = 1 ∨ ps = .nil) := by
+  unfold Sparse.get at read
+  cases cell : s.find? i with
+  | none =>
+    rw [cell] at read
+    cases layout : s.numbers with
+    | map b =>
+      rw [layout] at read
+      cases b <;> simp only [Sparse.unpack, Sparse.absent, Bool.false_eq_true, ↓reduceIte] at read
+      · cases read
+        exact ⟨rfl, .inr rfl⟩
+      · cases read
+    | filled w =>
+      rw [layout] at read
+      simp only [Sparse.unpack, Sparse.absent, Option.some.injEq, Owned.agg.injEq] at read
+      obtain ⟨rfl, rfl, rfl⟩ := read
+      exact ⟨rfl, .inl rfl⟩
+  | some r =>
+    rw [cell] at read
+    by_cases empty : r = .nil
+    · subst r
+      cases read
+    rw [Sparse.unpack_present empty] at read
+    rcases Sparse.present_cases s.numbers r with e | ⟨e, _⟩ <;> rw [e] at read <;> cases read <;> simp
+
+theorem sparse_unkeyed {s m : Sparse} {i : Nat} (read : s.get i = some (.keyed m)) : False := by
+  unfold Sparse.get at read
+  cases cell : s.find? i with
+  | none =>
+    rw [cell] at read
+    cases layout : s.numbers with
+    | map b =>
+      rw [layout] at read
+      cases b <;> simp [Sparse.unpack, Sparse.absent] at read
+    | filled w =>
+      rw [layout] at read
+      simp [Sparse.unpack, Sparse.absent] at read
+  | some r =>
+    rw [cell] at read
+    by_cases empty : r = .nil
+    · subst r
+      cases read
+    rw [Sparse.unpack_present empty] at read
+    rcases Sparse.present_cases s.numbers r with e | ⟨e, _⟩ <;> rw [e] at read <;> cases read
+
 /-- Logical reach includes sparse keys regardless of their presence in the
 finite encoding. -/
 def HasStep (w : Owned) (q : Path) (i : Nat) : Prop :=

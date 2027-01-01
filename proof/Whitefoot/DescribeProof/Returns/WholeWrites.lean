@@ -20,22 +20,6 @@ variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   {x : String × RowRegion} {t : RefTarget} {arg : Held} {ty : σ.Ty}
   {mode : Option RangeMode} {p : Place} {actual : Owned}
 
-/-- A plain target below an ordinary root follows typed parts, even
-when there are no locations from which to read unmappedness. -/
-theorem plain_unmapped {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    {t : RefTarget} {ty : σ.Ty} {q : Place} {ks : List Place} {actual : Owned}
-    (laws : StateLaws σ) (cover : CoversUnder σ st a v) (ordinary : st.formal? t.root = none)
-    (plain : t.capture = .plain) (target : targetAt σ st v a.store t (.ref q ks) ty = true)
-    (here : ownedAt a.store q = some actual) (steps : t.path ≠ [])
-    (p : Place) (w : Owned) (r : Path) (hp : v.place t.root = some p) (stored : ownedAt a.store p = some w)
-    (place : q = ⟨p.root, p.path ++ r⟩) : w.unmapped r = true := by
-  obtain ⟨_, _, _, _, _, _, base, _, _, value, eq, walk, _, _, typed⟩ :=
-    plain_walk cover ordinary plain target here
-  cases Option.some.inj (base.symm.trans hp)
-  cases Option.some.inj (value.symm.trans stored)
-  cases List.append_cancel_left (congrArg Place.path (eq.symm.trans place))
-  exact partAt_unmapped (LedAlike.walk_inside laws typed steps walk)
-
 private theorem whole_range_places {base : RunBase} {es ks : List Place} {s : Store}
     (typed : captureTyped σ ty mode s p (.range base es ks) = true) (idx : String → Option Int) :
     ∃ ps, RowRegion.places σ { path := [] } idx ty (.range base es ks) (some (projectRange s es)) = some ps ∧
@@ -48,7 +32,7 @@ private theorem whole_range_places {base : RunBase} {es ks : List Place} {s : St
     exact (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all q mem)).2
   exact ProjectedRow.places (row := { path := [] }) (idx := idx) (range_whole elements) base ks
 
-theorem whole_ordinary (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+theorem whole_ordinary (cover : CoversUnder σ st a v)
     (whole : x.2 = { path := [] }) (ordinary : st.formal? t.root = none)
     (target : targetAt σ st v a.store t arg ty = true)
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some arg)
@@ -65,7 +49,7 @@ theorem whole_ordinary (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     rw [ordinary]
     by_cases plain : t.capture = .plain
     · rw [plain]
-      exact ⟨fun _ => plain_unmapped laws cover ordinary plain target here, within, fun ne => (ne whole).elim⟩
+      exact ⟨within, fun ne => (ne whole).elim⟩
     have named := locs (.inl plain) q List.mem_cons_self
     have parts := WriteParts.ref_ordinary (x := x) (ps := [q]) (ty := ty) cover ordinary held here
       (by rw [whole]; exact whole_places _ typed here) named (within named) (by
@@ -115,7 +99,7 @@ theorem whole_formal {rows : List RowEntry} {alive : String → Prop} {d : Forma
       obtain ⟨⟨_, rfl⟩, okTy⟩ := typed
       simpa [captureTyped] using okTy
     refine value.ref_write_parts (x := x) (ps := [q]) laws formal root loc cap original
-      placed here contents held (locs q List.mem_cons_self) argTyped within ?_ ?_ ?_
+      placed here contents argTyped within ?_ ?_ ?_
     · intro z hz
       obtain rfl := List.mem_singleton.mp hz
       exact ⟨[], by simp [Place.below], Takes.whole _ _⟩

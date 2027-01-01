@@ -64,19 +64,8 @@ theorem supplied_window (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyVal
     | false =>
       rw [cap, hw] at within
       have inner := row_part laws ok rows locs within ref path before read overlay
-      refine put_window closed (window_closed closed _ _ _) current (fun _ h => h.imp id And.right) ?_ inner
-      unfold RangeSource.within at within
-      rw [locs, Bool.false_or] at within
-      have clear : (t.src.versionPath (v.place t.src.root) (t.src.projection.bind (contentIn memo)) p).all
-          (fun r => (some w).all (·.unmapped r)) = true := by
-        simp only [Option.any_some, heldPlaces, List.all_cons, List.all_nil, Bool.and_true] at within
-        exact (Bool.and_eq_true_iff.1 within).2
-      rw [path] at clear
-      intro y r m eq ne hm
-      apply Classical.byContradiction
-      intro away
-      obtain ⟨s, hs⟩ := (before.map_at closed y away).1 ⟨m, hm⟩
-      exact unmapped_iff.1 (show w.unmapped q = true from clear) y r eq ne s hs
+      refine put_window closed (window_closed closed _ _ _) current (fun _ h => h.imp id And.right)
+        (fun _ _ _ eq table => row_fits laws ok rows locs within ref path before read overlay eq table) inner
   · cases place
 
 /-- What is written back when the operand is selected. If the row can

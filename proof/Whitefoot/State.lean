@@ -641,6 +641,25 @@ def Owned.writeShape : Owned → Option WriteShape
 def writeShapeAt (w : Option Owned) (q : Path) : Option (Option WriteShape) :=
   (w.bind fun x => x.at? q).map Owned.writeShape
 
+/-- What a path reads of a value it goes on below: the tag of an aggregate, or
+the rule a map's table has for the entries it does not store. Every key has an
+entry, so neither says which parts are there. -/
+inductive PartsKind where
+  | tag (n : Nat)
+  | table (absent : EntryDefault)
+  deriving DecidableEq
+
+def PartsKind.tag? : PartsKind → Option Nat
+  | .tag n => some n
+  | .table _ => none
+
+def Owned.kind? : Owned → Option PartsKind
+  | .agg _ t _ => some (.tag t)
+  | .keyed s => some (.table s.numbers)
+  | _ => none
+
+theorem Owned.kind_tag (w : Owned) : w.kind?.bind PartsKind.tag? = w.tag? := by cases w <;> rfl
+
 /-- Every strict parent has the same layout on both sides. The version
 must also have room for the final slot, which can be vacant. -/
 def writesAlike (w s : Owned) (q : Path) : Bool :=
@@ -964,27 +983,73 @@ def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Optio
   | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
   | none => true
 
-/-- The parts of `o` at and below those that the path `R` names, each of which
-the types' steps lead to. A part need not hold a value: the last step may lead
-to a vacant one, as the steps of a path do (`wildParts`). -/
-def partsBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) : List (Path × σ.Ty) :=
-  wildParts σ projected (some o) ty R ++ (valuesBelow σ projected o ty R).flatMap fun y =>
-    ((σ.partSteps y.2.2).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
-      (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 [s]).map fun x => (y.1 ++ x.1, x.2)
+/-- The steps of a path, each with the tag of the value it steps into. -/
+def tagsTo : Option Owned → Path → List (Option Nat × Nat)
+  | _, [] => []
+  | w, i :: p => (w.bind Owned.tag?, i) :: tagsTo (w.bind fun a => a.at? [i]) p
+
+/-- What is left of a path after the steps of `P`, with the type there. A
+subscript stands for any offset or key, and a payload step needs the tag of its
+variant. No part is looked up, so a place below a map the content does not have
+is one still. -/
+def stepsAfter (σ : StateSetting) : Bool → σ.Ty → SPath → List (Option Nat × Nat) →
+    Option (Bool × σ.Ty × List (Option Nat × Nat))
+  | projected, ty, [], s => some (projected, ty, s)
+  | _, ty, .field f :: rest, s =>
+    match σ.field ty f with
+    | some (i, el) =>
+      match s with
+      | (_, j) :: s => if j = i then stepsAfter σ false el rest s else none
+      | [] => none
+    | none => none
+  | _, ty, .payload vn f :: rest, s =>
+    match σ.variants ty with
+    | some vs =>
+      match σ.payloadField ty vn f with
+      | some (i, el) =>
+        match s with
+        | (g, j) :: s => if j = i ∧ g.isSome = true ∧ indexIn vn vs = g then stepsAfter σ false el rest s else none
+        | [] => none
+      | none => none
+    | none => none
+  | projected, ty, .index _ :: rest, s =>
+    match σ.wildElement ty with
+    | some el =>
+      match s.drop (slotsBelow σ projected ty).length with
+      | _ :: s' =>
+        if (s.take (slotsBelow σ projected ty).length).map Prod.snd = slotsBelow σ projected ty then
+          stepsAfter σ false el rest s'
+        else none
+      | [] => none
+    | none => none
+
+/-- What is left of a path after each number of steps of the types, `n` of them
+at most. A step takes at least one part of the path. -/
+def tailsAfter (σ : StateSetting) : Nat → Bool → σ.Ty → List (Option Nat × Nat) →
+    List (Bool × σ.Ty × List (Option Nat × Nat))
+  | 0, projected, ty, s => [(projected, ty, s)]
+  | n + 1, projected, ty, s =>
+    (projected, ty, s) :: ((σ.partSteps ty).map Prod.fst ++ [SStep.index "*"]).flatMap fun p =>
+      (stepsAfter σ projected ty [p] s).toList.flatMap fun x => tailsAfter σ n x.1 x.2.1 x.2.2
+
+/-- Whether the steps of `P` lead along the whole path to the type `at_`. -/
+def stepsEnd (σ : StateSetting) (at_ : σ.Ty) (P : SPath) (x : Bool × σ.Ty × List (Option Nat × Nat)) : Bool :=
+  (stepsAfter σ x.1 x.2.1 P x.2.2).any fun y => y.2.2.isEmpty && σ.sameTy y.2.1 at_
 
 /-- Whether the path `q` of a content of type `ty` leads to a place of the type
 `at_` that a header's location names: along the location's shape, where each
-subscript names a slot and a payload step has its variant in the content, or,
-below a known prefix, at a part the types' steps lead to there and along the
-steps after it; and for a run one slot further, at an element. Neither says
-that the place holds a value. -/
+subscript names any slot or entry and a payload step has its variant in the
+content, or, below a known prefix, at a part the types' steps lead to there and
+along the steps after it; and for a run one slot further, at an element. Neither
+says that the content has the place. A write at the path finds its own room. -/
 def HeaderLoc.names (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
     Bool :=
   let last : SPath := if l.mode.isSome then [.index "*"] else []
-  (if l.cover then
-      (partsBelow σ projected w ty l.storage).flatMap fun y =>
-        (wildParts σ (projected && y.1.isEmpty) (w.at? y.1) y.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
-    else wildParts σ projected (some w) ty (l.storage ++ last)).any fun x => x.1 == q && σ.sameTy x.2 at_
+  let s := tagsTo (some w) q
+  if l.cover then
+    (stepsAfter σ projected ty l.storage s).any fun x =>
+      (tailsAfter σ x.2.2.length x.1 x.2.1 x.2.2).any (stepsEnd σ at_ (shapeStorage l.suffix ++ last))
+  else stepsEnd σ at_ (l.storage ++ last) (projected, ty, s)
 
 /-- Whether a location names the place `p` below its root, whose version has
 the content `w`. `at_` is what a reference to the place refers to, or for a
@@ -994,24 +1059,6 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
   match src.versionPath base parent p, ty, w, at_ with
   | some q, some ty, some w, some at_ => l.names σ src.projection.isSome w ty at_ q
   | _, _, _, _ => false
-
-/-- Whether the path `q` of a content of type `ty` leads to an entry of a map that
-a header's location names, where the entry's type is `at_`. The ordinary paths
-of `HeaderLoc.names` exclude keyed storage (`Owned.unmapped`). This separate
-check looks up only the map because every key has an entry place, even when
-the key is absent [PRE-1]. -/
-def HeaderLoc.namesEntry (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
-    Bool :=
-  l.mode.isSome &&
-  (if l.cover then
-      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
-        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix)).map fun x => (y.1 ++ x.1, x.2)
-    else wildParts σ projected (some w) ty l.storage).any fun x =>
-      (σ.rangeCells.any fun tc => tc.keyed x.2 && (tc.elem x.2).any fun el => σ.sameTy el at_) &&
-      (x.1 ++ [Layout.slots]).isPrefixOf q && q.length == x.1.length + 2 &&
-      match w.at? (x.1 ++ [Layout.slots]) with
-      | some (.keyed _) => true
-      | _ => false
 
 /-- Whether a place of the root is that of a number in the fixed table of a map. The
 version of a parameter's referent can be older than the store, and have no map where
@@ -1027,9 +1074,8 @@ def RangeSource.numberPlace (src : RangeSource) (σ : StateSetting) (base : Opti
 /-- Whether the location a header saved a target with names the place `p`. The
 value the iteration chose the target by has the type of the reference. A cover
 names every place below its prefix [REF-1], a length of selected entries only
-where a location it was joined of may be one. Neither that length nor an entry of a
-map is a place of the root's version a write may name, so `HeaderLoc.names` leaves
-both out. That the path of a length's target leads to its place is asked beside this
+where a location it was joined of may be one. That length is no place of the
+root's version a write may name, so `HeaderLoc.names` leaves it out. That the path of a length's target leads to its place is asked beside this
 (`RefTarget.leadsTo`). -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
@@ -1043,9 +1089,6 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
   else
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     src.placed σ l base parent ty w at_ p ||
-      (match src.versionPath base parent p, ty, w, at_ with
-       | some q, some ty, some w, some at_ => l.namesEntry σ src.projection.isSome w ty at_ q
-       | _, _, _, _ => false) ||
       (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
         src.numberPlace σ base parent at_ p)
 
@@ -1055,21 +1098,10 @@ def heldPlaces : Held → List Place
   | .range _ es _ => es
   | _ => []
 
-/-- Check a captured slot against the Entries view and the map in
-the version being written. A projected root must itself have elements. -/
-def RangeSource.entryWithin (src : RangeSource) (σ : StateSetting) (base : Option Place)
-    (parent : Option Held) (view ty : Option σ.Ty) (w : Option Owned) (p : Place) : Bool :=
-  match src.versionPath base parent p, ty, w, view, view.bind σ.element with
-  | some q, some ty, some w, some v, some el =>
-    (σ.entryElement v).any (σ.sameTy el) &&
-      (!src.projection.isSome || (σ.element ty).isSome) &&
-      src.locs.any fun l => l.namesEntry σ src.projection.isSome w ty el q
-  | _, _, _, _, _ => false
-
 /-- Whether the locations of a reference name each place it holds, in the
 content `w` of a version of its root, of type `ty`, that a write through it is
-made in. A run may name a captured map slot through an Entries view.
-Ordinary places still require `Owned.unmapped`. A reference formed where an enum held one variant leads,
+made in. An entry of a map is such a place for every key. A reference formed
+where an enum held one variant leads,
 where the enum holds another, to a place its selected path no longer names; a write
 there is one no program makes, since writing the enum ends the references
 below it. The root of a range formal is written along its own elements, and has
@@ -1084,10 +1116,7 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
     let run := match h with
       | .range .. => true
       | _ => false
-    (heldPlaces h).all fun p =>
-      let plain := (src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p) &&
-        (src.versionPath base parent p).all fun q => w.all (·.unmapped q)
-      if run then plain || src.entryWithin σ base parent referent ty w p else plain
+    (heldPlaces h).all fun p => src.locs.any fun l => l.mode.isSome == run && src.placed σ l base parent ty w at_ p
 
 /-- Whether the place `p` lies below the one the target's path leads to in the
 content `w` of the root's version. The state forms a run where the version and

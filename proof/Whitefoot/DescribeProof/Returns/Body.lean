@@ -73,7 +73,7 @@ theorem resolved_writes {R : Reader} {src : SourceProgram}
   obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
   have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
     actual here there
-  obtain ⟨qs, resolved⟩ := (parts.written laws content cov target typedAt here).resolve
+  obtain ⟨qs, resolved⟩ := (parts.written laws cov target typedAt here).resolve
     (written_ordinary formed hx only) only content type here
   exact ⟨t, qs, only, resolved⟩
 

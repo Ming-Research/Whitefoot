@@ -638,16 +638,11 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
             else !z.covers p || part.prefixOnly || decide (w' = w)
       | _, _ => false
 
-/-- Whether every value above the part at `s` is an aggregate that has the next part. -/
-def aggregatesAbove (w : Option Owned) (s : Path) : Bool :=
-  (List.range s.length).all fun i =>
-    (w.bind (·.at? (s.take i))).any fun x => x.tag?.isSome && s[i]?.any fun k => decide (k < x.partCount)
-
 /-- Whether the window a table row gives a version still leads to each place a reference
-valid after the call holds below the window's place `p`: where the window of the version
-before the call (`old`) and that of the store after it (`new`) both have the place,
-so has the window given (`out`), each value above the place having the tag and the number
-of parts of the one there in one of the two. So a slot beside the place is one still. A row may move an element that a valid reference refers to a part of, and the
+valid after the call holds below the window's place `p`. Where the window of the version
+before the call (`old`) and that of the store after it (`new`) both have a value with parts
+above the place, the window given (`out`) has one of the kind of one of the two. Whether the
+place itself is there is not asked. A row may move an element that a valid reference refers to a part of, and the
 element then at the slot is another in the version than in the store, where the state
 observes neither (`windowAlike`). -/
 def leadsBelow (σ : StateSetting) (st : State σ) (v : SValuation) (a' : ArrivalAt σ) (root : String) (p : Place)
@@ -658,10 +653,9 @@ def leadsBelow (σ : StateSetting) (st : State σ) (v : SValuation) (a' : Arriva
       (st.targetsOf st.nodes.length ver).any fun t => t.root == root && t.selected v memo) ||
     ((contentIn memo ver).toList.flatMap heldPlaces).all fun e =>
       let s := e.path.drop p.path.length
-      !p.covers e || !(aggregatesAbove old s && aggregatesAbove new s) ||
-          aggregatesAbove out s && (List.range s.length).all fun i =>
-            let head := fun (w : Option Owned) => (w.bind (·.at? (s.take i))).map fun x => (x.tag?, x.partCount)
-            head out == head old || head out == head new
+      !p.covers e || (List.range s.length).all fun i =>
+        let kind := fun (w : Option Owned) => (w.bind (·.at? (s.take i))).bind Owned.kind?
+        (kind old).isNone || (kind new).isNone || decide (kind out = kind old) || decide (kind out = kind new)
 
 /-- Whether an operation table row gives at the operands of the state's
 versions what it gives at the store's. A version agrees with the store only
@@ -1336,10 +1330,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- The map's physical slot sequence starts below its own root. -/
   entry_slots : ∀ (ty el : σ.Ty), σ.entry ty = some el →
     σ.slotsPath ty = [Layout.slots] := by exact fun _ _ h => nomatch h
-  /-- A typed map has a parent and a table even for an empty selection. -/
-  typed_entry_layout : ∀ (ty el : σ.Ty) (w : Owned), entryTy σ ty = some el → σ.typed w ty = true →
-    w.tag? = some 0 ∧ ∃ s, w.at? [Layout.slots] = some (.keyed s) := by
-      exact fun _ _ _ h => nomatch h
   literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →

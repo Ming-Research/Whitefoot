@@ -43,17 +43,19 @@ def placeType (σ : StateSetting) (refTy : Option σ.Ty) (g : Held) : Option σ.
   | _ => refTy.bind σ.referent
 
 /-- Each place held has one location, one path and one sequence of steps
-below a prefix in all the given contents, which have the same tags above
-the place. A projected root uses the slots
+below a prefix in all the given contents. The path is a list of values that are
+there and of one kind in each content (`HasKinds`), and then steps that read no
+value (`StepsAlong`), so the place may be a vacant slot or the entry of a key the map
+does not store. A projected root uses the slots
 of its entry capture. No intermediate reference has to be live here. -/
 def NamesHeld (σ : StateSetting) (locs : List HeaderLoc) (root : String) (projection : Option String)
     (base : Option Place) (parent : Option Held) (ty refTy : Option σ.Ty) (g : Held)
     (contents : List (Option Owned)) : Prop :=
   ∀ p ∈ heldPlaces g, ∃ d ∈ locs, d.root = root ∧
     d.mode.isSome = (match g with | .range .. => true | _ => false) ∧
-    ∃ q T t el, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some q ∧
-      ty = some t ∧ placeType σ refTy g = some el ∧ TagsAgree contents q ∧
-      ∀ c ∈ contents, ∃ w, c = some w ∧ Named σ d projection.isSome w t T el q
+    ∃ ks s T t el, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some (ks.path ++ s) ∧
+      ty = some t ∧ placeType σ refTy g = some el ∧ StepsAlong σ d projection.isSome t T el ks s ∧
+      ∀ c ∈ contents, c.isSome = true ∧ HasKinds c ks
 
 variable {locs : List HeaderLoc} {root : String} {projection : Option String} {base : Option Place}
   {parent : Option Held} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
@@ -65,8 +67,27 @@ theorem NamesHeld.weaken {more : List HeaderLoc} {ds : List (Option Owned)}
     (inc : locs ⊆ more) (sub : ds ⊆ cs) :
     NamesHeld σ more root projection base parent ty refTy g ds := by
   intro p hp
-  obtain ⟨d, hd, e, mode, q, T, t, el, path, ht, he, tags, all⟩ := n p hp
-  exact ⟨d, inc hd, e, mode, q, T, t, el, path, ht, he, tags.mono sub, fun c hc => all c (sub hc)⟩
+  obtain ⟨d, hd, e, mode, ks, s, T, t, el, path, ht, he, steps, all⟩ := n p hp
+  exact ⟨d, inc hd, e, mode, ks, s, T, t, el, path, ht, he, steps, fun c hc => all c (sub hc)⟩
+
+/-- One more content names the places where it has each kind that all the others
+have above them. Nothing is asked of the places themselves. -/
+theorem NamesHeld.add (n : NamesHeld σ locs root projection base parent ty refTy g cs) {y : Option Owned}
+    (whole : ∀ p ∈ heldPlaces g, y.isSome = true)
+    (same : ∀ p ∈ heldPlaces g, ∀ q, LandsFrom projection base parent p q → ∀ r i s, q = r ++ i :: s →
+      ∀ k, (∀ c ∈ cs, kindAt c r = some k) → kindAt y r = some k) :
+    NamesHeld σ locs root projection base parent ty refTy g (y :: cs) := by
+  intro p hp
+  obtain ⟨d, hd, e, mode, ks, s, T, t, el, path, ht, he, steps, all⟩ := n p hp
+  refine ⟨d, hd, e, mode, ks, s, T, t, el, path, ht, he, steps, fun c hc => ?_⟩
+  rcases List.mem_cons.1 hc with eq | old
+  · rw [eq]
+    refine ⟨whole p hp, fun r k i rest split => ?_⟩
+    refine same p hp _ (versionPath_lands path) (KindPath.path r) i (KindPath.path rest ++ s) ?_ k fun c hc =>
+      (all c hc).2 r k i rest split
+    rw [split]
+    simp [KindPath.path]
+  · exact all c old
 
 /-- A range parameter is viewed through the elements of its entry capture.
 Only these elements, in order, occur in the version of the root. -/
@@ -94,33 +115,22 @@ theorem NamesHeld.within (laws : StateLaws σ) (ref : String) {c : Option Owned}
     (n : NamesHeld σ locs root projection base parent ty refTy g cs) (hc : c ∈ cs) :
     (⟨root, ref, projection, locs.filter (·.root == root)⟩ : RangeSource).within σ base parent
       (some g) refTy ty c = true := by
-  let src : RangeSource := ⟨root, ref, projection, locs.filter (·.root == root)⟩
-  have plain_suffices {run plain extra : Bool} (ok : plain = true) :
-      (if run then plain || extra else plain) = true := by simp [ok]
   unfold RangeSource.within
   rw [Bool.or_eq_true]
   right
   rw [Option.any_some]
   refine List.all_eq_true.2 fun p hp => ?_
-  obtain ⟨d, hd, dr, mode, q, T, t, el, path, ht, he, _, all⟩ := n p hp
-  obtain ⟨w, hw, named⟩ := all c hc
-  have addr : src.versionPath base parent p = some q := path
-  apply plain_suffices
-  refine Bool.and_eq_true_iff.2 ⟨List.any_eq_true.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 dr⟩,
-    Bool.and_eq_true_iff.2 ⟨beq_iff_eq.2 mode, ?_⟩⟩, ?_⟩
-  · change src.placed σ d base parent ty c (placeType σ refTy g) p = true
-    unfold RangeSource.placed
-    rw [addr, ht, hw, he]
-    exact named.names_self laws
-  · change (src.versionPath base parent p).all (fun r => c.all (·.unmapped r)) = true
-    rw [addr, hw, Option.all_some, Option.all_some]
-    refine unmapped_iff.2 fun x r eq ne m hm => ?_
-    cases r with
-    | nil => exact ne rfl
-    | cons i rest =>
-      obtain ⟨_, _, _, e, _⟩ := named.stands x i rest eq
-      rw [Option.bind_some, hm] at e
-      cases e
+  obtain ⟨d, hd, dr, mode, ks, q, T, t, el, path, ht, he, steps, all⟩ := n p hp
+  obtain ⟨whole, has⟩ := all c hc
+  obtain ⟨w, rfl⟩ := Option.isSome_iff_exists.1 whole
+  refine List.any_eq_true.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 dr⟩,
+    Bool.and_eq_true_iff.2 ⟨beq_iff_eq.2 mode, ?_⟩⟩
+  let src : RangeSource := ⟨root, ref, projection, locs.filter (·.root == root)⟩
+  have addr : src.versionPath base parent p = some (ks.path ++ q) := path
+  change src.placed σ d base parent ty (some w) (placeType σ refTy g) p = true
+  unfold RangeSource.placed
+  rw [addr, ht, he]
+  exact steps.names laws has
 
 /-- A projected root's entry capture has disjoint elements, as given by
 `versionOf_apart`. There is no condition on an ordinary root. -/

@@ -1,14 +1,6 @@
-import Whitefoot.DescribeProof.Returns.SelectionBase
-import Whitefoot.DescribeProof.Returns.SelectedMoves
-import Whitefoot.DescribeProof.SavedPlaces.EntriesRead
-import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
-import Whitefoot.DescribeProof.SavedPlaces.Projected
-import Whitefoot.DescribeProof.SavedPlaces.LocatedTransfers
-import Whitefoot.DescribeProof.Returns.PassedLocations
-import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
+import Whitefoot.DescribeProof.SavedPlaces.Whole
 import Fixtures.SelectedAddresses
-import Whitefoot.StateProof.Header.SelectionOverlay
 import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 
@@ -28,146 +20,11 @@ open StateProof
 
 open Addresses
 
-#print axioms DescribeProof.Returns.selection_move_store
-#print axioms DescribeProof.Returns.SelectedOperand.move
-#print axioms DescribeProof.Returns.selected_move
-#print axioms DescribeProof.Returns.OrdinarySelection.after_arguments
-#print axioms DescribeProof.Returns.SelectedOperand.after_quiet
-#print axioms DescribeProof.Returns.SelectedOperand.within
-#print axioms SavedInput.NamesHeld.selected_of_bases
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.argument
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.ordinary_within
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.of_referent
-#print axioms DescribeProof.SavedPlaces.ObservedAlong.present
-#print axioms ReferentVersions.BelowCut.along
-#print axioms ReferentVersions.ComparedAt.present
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_from_row
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_of_values
-#print axioms DescribeProof.SavedPlaces.selection_entering
-#print axioms SavedInput.NamesSelection.saved
-#print axioms SavedInput.NamesSelection.atSummary
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_saved
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_saved
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryVersion
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_at
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_at
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.atVisit
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.chosenAtVisit
-#print axioms DescribeProof.SavedPlaces.SelectedNames.locatedAtVisit
-#print axioms DescribeProof.SavedPlaces.LocatedSelection.argument
-#print axioms DescribeProof.SavedPlaces.LocatedSelection.quiet
-#print axioms DescribeProof.SavedPlaces.LocatedSelection.copied
-#print axioms DescribeProof.SavedPlaces.LocatedSelection.atJoin
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryAt
-#print axioms DescribeProof.SavedPlaces.SelectionAt.carried
-#print axioms DescribeProof.SavedPlaces.SelectionAt.argument
-#print axioms DescribeProof.SavedPlaces.entering_selection
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_selection
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed
-#print axioms SavedInput.NamesSelection.backedge_placed
-#print axioms DescribeProof.SavedPlaces.SelectionOrigin.carried
-#print axioms DescribeProof.SavedPlaces.SelectedNames.atJoin
-#print axioms DescribeProof.SavedPlaces.SelectedNames.quiet
-#print axioms DescribeProof.SavedPlaces.SelectedNames.copied
-#print axioms DescribeProof.SavedPlaces.SelectedNames.argument
-#print axioms DescribeProof.SavedPlaces.NamedCase.argument
-#print axioms DescribeProof.Returns.ArgumentLocation.heldWithin
-#print axioms DescribeProof.Returns.passedWithin_of_locations
-#print axioms DescribeProof.Returns.ArgumentLocation.of_selection
-#print axioms DescribeProof.HeldReferences.entries_parts
-#print axioms DescribeProof.SavedPlaces.entries_origin
-#print axioms DescribeProof.SavedPlaces.entries_located
-#print axioms DescribeProof.SavedPlaces.located_argument
-
-/-- A successful lookup in the captured keys suffices even when the
-table has never had a stored entry. -/
-example (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey) (hit : keys.keys[i]? = some key) :
-    selectedAddress keys (Int.ofNat i) = some (table.entry key, [Layout.slots, Sparse.index key]) := by
-  unfold selectedAddress
-  exact NamedPlaces.captured_address (σ := ChapterSettingCases.input.chapterSetting) (q := [])
-    (p := table) (el := MT.owned (Ty.option Ty.u8))
-    (fun _ _ _ h => by cases h) rfl rfl hit rfl rfl
-
-/-- A sparse table at the right offset alone does not identify a map
-parent. The same table can be under an aggregate with the wrong tag. -/
-private def wrongParent : Owned :=
-  .agg true 1 (.full .unit (.full (.int 64 false 0) (.full .unit
-    (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))))
-
-example : (Owned.emptyMap 0).at? [Layout.slots] = wrongParent.at? [Layout.slots] ∧
-    NamedPlaces.MapParent (.emptyMap 0) [] ∧ ¬ NamedPlaces.MapParent wrongParent [] := by
-  refine ⟨rfl, ⟨true, .full .unit (.full (.int 64 false 0) (.full .unit
-    (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))), rfl, by decide⟩, ?_⟩
-  rintro ⟨_, _, eq, _⟩
-  cases eq
-
-/-- The stored slots alone cannot distinguish these two roots.
-The fit of the map rules out the other tag before choosing any key. -/
-example {I : ChapterInput} {ty el : MT} (entry : entryTy I.chapterSetting ty = some el) :
-    I.chapterSetting.typed wrongParent ty ≠ true := by
-  intro typed
-  have tag := (ChapterInput.typed_entry_layout (I := I) entry typed).1
-  cases tag
-
-private def byteMap := MT.owned (Ty.prelude "ConcurrentHashMap" [Ty.u8])
-
-#guard ChapterSettingCases.input.chapterSetting.typed (.emptyMap 0) byteMap
-#guard !ChapterSettingCases.input.chapterSetting.typed wrongParent byteMap
-
-example (w : Owned) (q : Path) (found : w.at? q = some (.emptyMap 0)) :
-    (w.at? q).bind Owned.tag? = some 0 ∧
-      ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s) := by
-  exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (ty := byteMap)
-    (el := MT.owned (Ty.option Ty.u8)) rfl ⟨_, found, rfl⟩
-
-/-- The first projected element is the map itself. The sparse table
-is below that element, even with no stored entries. -/
-private def projectedMap : Owned := .agg false 0 (.full (.emptyMap 0) .nil)
-
-example (laws : StateLaws ChapterSettingCases.input.chapterSetting) {view : MT}
-    (elem : ChapterSettingCases.input.chapterSetting.element view = some byteMap)
-    (based : ReadBase ChapterSettingCases.input.chapterSetting view (some projectedMap) true) :
-    (projectedMap.at? [0]).bind Owned.tag? = some 0 ∧
-      ∃ s, projectedMap.at? [0, Layout.slots] = some (.keyed s) := by
-  let l : HeaderLoc := { root := "grid", steps := [.place (.index "*")] }
-  have n : NamedPlaces.Named ChapterSettingCases.input.chapterSetting l true projectedMap view [] byteMap [0] := by
-    have named := DescribeProof.SavedPlaces.projected_element
-      (σ := ChapterSettingCases.input.chapterSetting) (w := projectedMap) (k := 0) (i := "*")
-      (by decide) elem
-    exact ⟨named.1, named.2⟩
-  have typed := n.typed_at laws based (fun _ => List.cons_ne_nil _ _)
-    (m := .emptyMap 0) rfl
-  exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (w := projectedMap) (ty := byteMap)
-    (el := MT.owned (Ty.option Ty.u8)) (q := [0]) rfl ⟨_, rfl, typed⟩
-
-/- An ordinary projection may stop at the map. Continuing through
-its sparse table needs the keyed location proof for any index. -/
-example (k : Nat) (tail : Path) :
-    ¬ NamedPlaces.Stands (some projectedMap) ([0, Layout.slots] ++ k :: tail) := by
-  intro stands
-  obtain ⟨_, _, _, parent, _⟩ := stands [0, Layout.slots] k tail rfl
-  have keyed : ∃ s, projectedMap.at? [0, Layout.slots] = some (.keyed s) := ⟨_, rfl⟩
-  obtain ⟨s, atSlots⟩ := keyed
-  rw [Option.bind_some, atSlots] at parent
-  cases parent
-
-/- Even with no keys, the same selectors cannot disguise a change
-of the map's physical place. -/
-example (p q : Place) (different : p ≠ q) (selectors : List Place) :
-    (Sel.entries p {}).capture selectors ≠ (Sel.entries q {}).capture selectors := by
-  intro eq
-  exact different (congrArg RunBase.toPlace (Held.range.inj eq).1)
-
-/-- The empty selection has a capture. A missing argument has neither
-kind of location, even if there would be no entries to enumerate. -/
-example {σ : StateSetting} (st : State σ) (v : SValuation) (r ver : String) (t : RefTarget)
-    (missing : contentIn (evalAll σ v st) (st.canon r) = none) :
-    ¬ DescribeProof.Returns.ArgumentLocation st v r t ver := by
-  intro location
-  cases location with
-  | ordinary _ read _ => rw [missing] at read; cases read
-  | entries read _ _ _ _ _ _ _ => rw [missing] at read; cases read
+#print axioms SavedInput.NamesHeld.selected
+#print axioms SavedInput.NamesHeld.window
+#print axioms DescribeProof.SavedPlaces.entries_names
+#print axioms DescribeProof.SavedPlaces.act_names
+#print axioms DescribeProof.SavedPlaces.runs_saved
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)

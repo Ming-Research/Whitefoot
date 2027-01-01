@@ -442,7 +442,7 @@ private def observed (program : String) (n : Nat) (known : Bool) : Option (Bool 
 /-- The source counterpart of the call in SelectedLength. The entry
 parameter supplies the selection. The borrow precedes the call and the
 read follows it. -/
-private def paused : Option (Bool × Bool × Bool) := do
+private def paused : Option (Bool × Bool) := do
   let program := "fn pause() -> result: u64 pure {\n  return 0_u64;\n}\n\n" ++
     "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
     "  let length = &before^.len;\n  pause();\n  return length^;\n}\n"
@@ -476,10 +476,10 @@ private def paused : Option (Bool × Bool × Bool) := do
       contract := { params := [], result := "result", requires := [], ensures := [] } }
   let atCall := st.applyAll pre
   return (st.actsFormed pre && info.formedIn atCall && (callContinuation setting atCall info).actsFormed uses,
-    (pre ++ uses).any Act.selectsEntries, st.formsNoLength pre)
+    st.formsNoLength pre)
 
-#eval OwnFixture.expectEq "call with live count (formed, selects entries, excludes length)"
-  paused (some (true, false, false))
+#eval OwnFixture.expectEq "call with live count (formed, excludes length)"
+  paused (some (true, false))
 
 /-- What a borrow of the first statement gives by the row and by the acts, where the
 rows read its last step as `how`. -/

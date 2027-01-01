@@ -73,15 +73,9 @@ theorem identical_leads {x y : Option Owned} : leadsBelow σ st v a root p x y y
   right
   apply List.all_eq_true.mpr
   intro e _
-  let s := e.path.drop p.path.length
   dsimp only
-  by_cases both : (aggregatesAbove x s && aggregatesAbove y s) = true
-  · rw [both, Bool.not_true, Bool.or_false]
-    apply Bool.or_eq_true_iff.mpr
-    right
-    exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp both).2, List.all_eq_true.mpr fun _ _ =>
-      Bool.or_eq_true_iff.mpr (.inr (by simp))⟩
-  · rw [Bool.eq_false_iff.mpr both]
-    simp
+  apply Bool.or_eq_true_iff.mpr
+  right
+  exact List.all_eq_true.mpr fun _ _ => Bool.or_eq_true_iff.mpr (.inr (decide_eq_true rfl))
 
 end Kernel.DescribeProof.Returns
