@@ -17,7 +17,7 @@ that selects the destination still leads to it when the call has returned (`move
 
 namespace Kernel.DescribeProof.Returns
 
-open StateProof StateProof.CallWrites OwnWriteApart
+open StateProof StateProof.CallWrites CallWriteApart OwnWriteApart
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {view : BodyView R.BodyTy}

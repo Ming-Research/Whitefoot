@@ -74,7 +74,7 @@ theorem CopiedWay.edit (W : CopiedWay σ tc placeTy ty a b r) {u : Path} {el : �
   have leads' : TypeLeads σ (tagsIn b) ty u el := leads_same leads fun x y eq _ => by
     have same := W.heads x (shorter x y eq).1 (shorter x y eq).2
     unfold tagsIn
-    unfold headIn at same
+    unfold _root_.Kernel.WaysKept.headIn at same
     cases hb : b.at? x <;> cases ha : a.at? x <;> rw [hb, ha] at same <;>
       simp only [Option.map_some, Option.map_none, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at same
     · rfl

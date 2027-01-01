@@ -127,7 +127,8 @@ theorem window_facts (law : LawfulCells tc) {t e : T} {v : Owned} {n : Nat} (fit
       · rename_i bh bt bounds _
         have header : headerFits tc t (.full (.int 64 false l) (.full (.int 64 false c) (.full (.int 64 false d)
             (.full (.agg sh st xs) (.full (.agg bh bt bounds) .nil))))) = true := by
-          simpa [nodeFits, elem, plain] using node
+          have both := (Bool.and_eq_true_iff.1 node).2
+          simpa [elem, plain] using both
         simp only [headerFits, Bool.and_eq_true] at header
         have fits := header.2.2
         unfold boundsFit at fits
