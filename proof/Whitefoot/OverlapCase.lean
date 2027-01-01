@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.FirstCase
-public import Whitefoot.SourceSites
+public import Whitefoot.SiteSelection
 
 /-!
 # The first case of automatic overlap: its statements
@@ -11,7 +11,7 @@ The conformance case
 function twice in a row, each call writing one local binding through a
 reference, `left` with 3 and `right` with 5, then exits with status 0 when
 they sum to 8. The judgment of [PAR-1], read from its tree
-(`SourceSites.lean`), permits the two calls to overlap. This file states, of
+(`SiteSelection.lean`), permits the two calls to overlap. This file states, of
 that one program: that its bytes derive one tree and the model's judgments
 accept it; that the sites the judgment derives are exactly the run of its two
 `let` statements and that of its two calls, and that two controls, the same

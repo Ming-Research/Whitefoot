@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.Prelude.LinkedPoints
-public import Whitefoot.SourceSites
+public import Whitefoot.SiteSelection
 
 /-! # Running source sites with supplied definitions
 

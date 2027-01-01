@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReferenceEdges
-public import Whitefoot.ReferenceExits
+public import Whitefoot.SelectedReferences
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -234,11 +234,12 @@ theorem LocalInputs.ofListings (local_ : LocalInputs c env watch)
 #print axioms LocalInputs.ofListing
 #print axioms LocalInputs.ofListings
 
-theorem listedOfReader (base : SourceCodeK) (texts : ReaderTexts base.params base.source)
+theorem listedOfReader (base : SourceCodeK)
+    (accepted : ∃ ty, sourceRejections base.params base.source ty = []) (texts : ReaderTexts base.params base.source)
     {start : EntryStart} {received : start.Formed} :
     Listed ⟨siteCodeOf base, start, received⟩ env := by
   intro m L history f launch s site x mem
-  exact launchBoundIsListed base texts history launch site mem
+  exact launchBoundIsListed base accepted texts history launch site mem
 
 #print axioms listedFromInputs
 #print axioms listedOfReader

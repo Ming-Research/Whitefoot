@@ -558,13 +558,27 @@ variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger
 theorem atSite {code : SiteCode} (checks : ReferenceChecks code)
     (mem : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn) :
     let reads := FnReads.of code.base.params code.base.source fn
+    let w := RefFlow.of reads
     reads.separateOutputs s = true ∧ reads.siblingCopies code.sites s = true ∧
-      (RefFlow.of reads).Closes ∧ (RefFlow.of reads).transfers s = true := by
+      (w.closed = true → w.transfers s = true ∧ w.entryCopies code.sites s = true) ∧
+      ∀ m ∈ s.solo, ∀ r ∈ reads.outputs m, w.closed = true := by
   have sep := List.all_eq_true.mp checks.separate s mem
   have copies := List.all_eq_true.mp checks.copies s mem
   have trans := List.all_eq_true.mp checks.transfers s mem
-  simp only [found, Option.any_some, Bool.and_eq_true] at sep copies trans
-  exact ⟨sep, copies, RefFlow.of_closes trans.1, trans.2⟩
+  have entries := List.all_eq_true.mp checks.entries s mem
+  simp only [found, Option.any_some] at sep copies trans entries
+  refine ⟨sep, copies, fun closed => ?_, fun m solo r out => ?_⟩
+  · rw [ite_eq_left closed] at trans
+    rw [closed, Bool.not_true, Bool.false_or] at entries
+    exact ⟨trans, entries⟩
+  · cases closed : (RefFlow.of (.of code.base.params code.base.source fn)).closed with
+    | true => rfl
+    | false =>
+      rw [closed, ite_eq_right Bool.false_ne_true] at trans
+      have none_ := List.isEmpty_iff.mp (List.all_eq_true.mp trans m solo)
+      rw [RefFlow.of_reads] at none_
+      rw [none_] at out
+      cases out
 
 /-- Obtain an interval and the two table checks for the very same
 entry. The activation and member index are fixed by this launch. -/
@@ -589,7 +603,8 @@ theorem startWriter (checks : ReferenceChecks c.code) (past : Followed c env m L
   obtain ⟨_, ⟨u, position⟩⟩ :=
     ReferenceDelivery.Waiting.at_entry past run step live entry here found source writes
   obtain ⟨_, refs, headers, _⟩ := Ledger.atLaunchEntry past run step live entry here found source
-  have transfer := (checks.atSite (List.mem_of_find?_eq_some here) found).2.2.2
+  have atSite := checks.atSite (List.mem_of_find?_eq_some here) found
+  have transfer := (atSite.2.2.1 (atSite.2.2.2 _ (List.mem_of_getElem? source) _ writes)).1
   refine ⟨⟨u, .launch past run step live entry here found source ready writes position⟩, refs, headers, ?_⟩
   exact RefFlow.transfers.writer transfer (List.mem_of_getElem? source) (by rw [RefFlow.of_reads]; exact writes)
 
@@ -680,15 +695,12 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
       ∀ holder, f.point.inside = some holder → holder.region <+: member.region ∧ holder.region <+: q)
     (rooted : f.point.Rooted)
     (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+              w.closed = true → ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
                 UnusedAt c env m L f.act f.point w r) :
     ListedFrame c env n (L.step c.code m (.strand t.id) n)
       (f.origin ++ [(m.counts f.origin).started + j], 0) e.1 := by
   let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
   have mem := List.mem_of_find?_eq_some here
-  have check := List.all_eq_true.mp checks.entries s mem
-  rw [found, Option.any_some] at check
-  change w.entryCopies c.code.sites s = true at check
   have copies := (Ledger.atLaunchEntry past run step live entry here found source).2.1
   obtain ⟨atFn, node, _⟩ := siteNode here rooted w
   have initial : flowOf c.code.base.params c.code.base.source f.point = some w := by
@@ -719,14 +731,15 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
   · intro range refs other eq
     rw [role] at eq
     cases eq
-  · intro _ ends table obtainTable _ r
+  · intro _ ends table obtainTable closed r
     have tableEq : w = table := by
       unfold flowOf at obtainTable
       rw [name, found] at obtainTable
       exact Option.some.inj obtainTable
     subst table
     have start := start (ends v role)
-    rcases inputs r with known | old
+    have check := ((checks.atSite mem found).2.2.1 closed).2
+    rcases inputs closed r with known | old
     · rcases RefFlow.entryCopies.classify (now := L.now w.reads f.act) check
           (List.mem_of_getElem? source) start known with passed | ⟨unused, stable⟩
       · left
@@ -775,11 +788,11 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
       let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
       w.resume s = some (w.nodeAt next))
     (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+              w.closed = true → ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
                 UnusedAt c env m L f.act f.point w r) :
     ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act next := by
   let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-  refine ⟨after, fun _ ends table lookup _ r => ?_⟩
+  refine ⟨after, fun _ ends table lookup closed r => ?_⟩
   have eq : w = table := by
     unfold flowOf at lookup
     rw [sameFn, found] at lookup
@@ -807,9 +820,9 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     have crosses : L.row c.code w f m.store = L.leave w f := by
       apply Ledger.launched here
       simpa only [w, RefFlow.of_reads, FnReads.of] using ready
-    rcases inputs r with known | unused
+    rcases inputs closed r with known | unused
     · left
-      have transfer : w.transfers s = true := (checks.atSite (List.mem_of_find?_eq_some here) found).2.2.2
+      have transfer : w.transfers s = true := ((checks.atSite (List.mem_of_find?_eq_some here) found).2.2.1 closed).1
       have pass := RefFlow.transfers.unchanged (now := L.now w.reads f.act) transfer (resume ends)
         (fun a mem h => writer ⟨a, mem, h⟩) known
       simp only [Ledger.now, Ledger.step, Ledger.stepIn, live, frame, initial, alive, ↓reduceIte,
@@ -852,7 +865,7 @@ theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
       let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
       w.resume s = some (w.nodeAt next))
     (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+              w.closed = true → ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
                 UnusedAt c env m L f.act f.point w r) :
     StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m (.strand t.id) n)) f
       (m.counts f.origin) m.store.acts (n.members.drop m.members.length) (.overlap es cells next) := by
@@ -1045,12 +1058,9 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     unfold flowOf
     rw [← name, found]
     rfl
-  have check := List.all_eq_true.mp checks.transfers s (List.mem_of_find?_eq_some here)
-  rw [found, Option.any_some] at check
-  have closed : w.closed = true := (Bool.and_eq_true_iff.mp check).1
-  have inputs : ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+  have inputs : w.closed = true → ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
       UnusedAt c env m L f.act f.point w r := by
-    intro r
+    intro closed r
     rw [← node]
     exact listed.running past run calls ends initial closed r
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
@@ -1152,12 +1162,9 @@ theorem launchLoop {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {
     unfold flowOf
     rw [← name, found]
     rfl
-  have check := List.all_eq_true.mp checks.transfers s mem
-  rw [found, Option.any_some] at check
-  have closed : w.closed = true := (Bool.and_eq_true_iff.mp check).1
-  have inputs : ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
+  have inputs : w.closed = true → ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r ∨
       UnusedAt c env m L f.act f.point w r := by
-    intro r
+    intro closed r
     rw [← node]
     exact listed.running past run calls ends initial closed r
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=

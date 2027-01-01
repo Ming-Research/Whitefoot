@@ -102,92 +102,6 @@ theorem SourceSite.KeepsReferences.hasRows {prm : RowParams} {src : Source} {s :
     exact ⟨t, pos⟩
   | loop | certified => rw [form] at atSite; exact atSite
 
-private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
-    (h : memberOf prm src f outer (.statement first p) cells within = some v)
-    (normal : v.1.leaves = false) :
-    (FnReads.of prm src f).keepsReferences p = true ∧
-      ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
-  unfold memberOf at h
-  dsimp only at h
-  cases at' : stmtAt f.body p with
-  | none =>
-    have none_ : posInfo f p = none := by simp [posInfo, at']
-    rw [none_] at h
-    cases h
-  | some t =>
-    have some_ : ∃ pi, posInfo f p = some pi ∧ pi.stmt = t.stmt := by
-      simp only [posInfo, at', Option.map_some]
-      exact ⟨_, rfl, rfl⟩
-    obtain ⟨pi, info, stmt⟩ := some_
-    rw [info] at h
-    dsimp only at h
-    split at h
-    · cases h
-    · rename_i no
-      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at no
-      obtain ⟨_, binds, runs⟩ := no
-      refine ⟨?_, t, rfl, fun eq => by rw [stmt, eq] at runs; simp at runs⟩
-      unfold MemberCtx.bindsReference at binds
-      have binds := (Bool.or_eq_false_iff.mp binds).2
-      cases h
-      unfold FnReads.keepsReferences
-      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · rw [Bool.not_eq_true']
-        exact normal
-      refine List.all_eq_true.mpr fun q hq => ?_
-      have one := List.any_eq_false.mp binds q hq
-      cases forms : (FnReads.of prm src f).formsAt q with
-      | none => rfl
-      | some r =>
-        obtain ⟨x, e⟩ := r
-        have here : (MemberCtx.of prm src f outer (.statement first p) cells within).formsAt q = some (x, e) := forms
-        rw [here] at one
-        simp only [Option.any_some, Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false'] at one
-        simp only [Option.all_some, Bool.and_eq_true]
-        have ne : (q == p) = false := one.1
-        exact ⟨by simp only [bne, ne, Bool.not_false], one.2⟩
-
-/-- The sites derived for a source are such. -/
-theorem sitesKeepReferences (base : SourceCodeK) :
-    ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
-  intro s hs f fn
-  obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
-  rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
-  · simp only [form]
-    unfold sitePermitted SourceSite.members membersOf at ok
-    rw [fn] at ok
-    dsimp only at ok
-    refine ⟨by omega, placed, fun p hp => ?_⟩
-    cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
-        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
-    | none =>
-      rw [views] at ok
-      cases ok
-    | some ms =>
-      rw [views] at ok
-      obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 (.statement s.first p) (by
-        unfold SourceSite.solo
-        rw [form]
-        exact List.mem_map.mpr ⟨p, hp, rfl⟩)
-      have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
-      exact member_keeps view (by simpa using (Bool.and_eq_true_iff.mp quiet).2)
-  · rw [name] at fn
-    have same : f' = f := by
-      rw [found] at fn
-      cases fn
-      rfl
-    subst same
-    have here : ∃ t, stmtAt f'.body s.first = some t ∧ t.stmt.prod = "for_stmt" := by
-      unfold posInfo at info
-      obtain ⟨t, at', eq⟩ := Option.map_eq_some_iff.mp info
-      subst eq
-      exact ⟨t, at', kind⟩
-    cases kind' : s.form with
-    | run => exact absurd kind' form
-    | loop => exact here
-    | certified => exact here
-
 /-! ## A step of the table -/
 
 namespace RefFlow
@@ -1319,58 +1233,10 @@ theorem siteNode {c : SiteCode} {pt : SourcePt} {s : SourceSite}
     rw [phase]
     split <;> decide
 
-/-- The current automatic site selection excludes every external formation.
-This restriction is used only for the existing automatic-site theorem. -/
+/-- No member of the sites hands a reference back. -/
 def SiteCode.NoOutputs (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∀ f, c.base.source.fn? s.fn = some f → ∀ m ∈ s.solo,
     (FnReads.of c.base.params c.base.source f).outputs m = []
-
-private theorem outputs_empty {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
-    (view : memberOf prm src f outer m cells within = some v) :
-    (FnReads.of prm src f).outputs m = [] := by
-  have quiet : (MemberCtx.of prm src f outer m cells within).bindsReference = false := by
-    cases binds : (MemberCtx.of prm src f outer m cells within).bindsReference with
-    | false => rfl
-    | true =>
-      cases m with
-      | statement first p =>
-        cases info : posInfo f p <;> simp [memberOf, info, binds] at view
-      | iteration p => simp [memberOf, binds] at view
-  unfold MemberCtx.bindsReference at quiet
-  have no := (Bool.or_eq_false_iff.mp quiet).2
-  apply List.eq_nil_iff_forall_not_mem.mpr
-  intro r mem
-  obtain ⟨p, hp, made⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp mem)
-  have outside := List.any_eq_false.mp no p hp
-  change ¬ ((FnReads.of prm src f).formsAt p).any
-    (fun (r, _) => p == m.region || !(declaredInside m f).contains r) = true at outside
-  cases eq : (FnReads.of prm src f).formsAt p with
-  | none => simp [eq] at made
-  | some pair =>
-    obtain ⟨x, t⟩ := pair
-    simp only [eq, Option.any_some] at outside
-    simp only [eq, Option.bind_some] at made
-    split at made
-    · rename_i present
-      exact outside present
-    · cases made
-
-theorem sitesNoOutputs (base : SourceCodeK) : (siteCodeOf base).NoOutputs := by
-  intro s hs f fn m hm
-  have ok := (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1
-  unfold sitePermitted SourceSite.members membersOf at ok
-  change base.source.fn? s.fn = some f at fn
-  rw [fn] at ok
-  dsimp only at ok
-  cases views : s.solo.mapM (fun member => memberOf base.params base.source f s.outer member
-      ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
-  | none =>
-    rw [views] at ok
-    cases ok
-  | some ms =>
-    obtain ⟨_, _, view⟩ := (mapM_some_each views).2 m hm
-    exact outputs_empty view
 
 theorem SiteCode.NoOutputs.delivery_none {c : SiteCode} (quiet : c.NoOutputs)
     (f : Frame SourcePt) (born : List (StrandId × MemberKey)) (a : ActId) :
@@ -1702,16 +1568,6 @@ theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
           (fun _ h => by rw [away] at h; cases h) rfl rfl texts before).mono fun ctl h => ?_
         exact h.mono (fun _ h => h) (fun _ h act a b => h act ⟨a, b⟩) (fun _ h act a b => h act ⟨a, b⟩)
 
-/-- The last statement that bound a reference variable gave it one of its
-listed targets [REF-1]: in every execution of a source's code with its derived
-sites, whatever its entry receives, for every variable, at the point of every frame that runs or goes on
-from there. -/
-theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
-    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
-    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none) :
-    StandingFrames.On (AllReferencesListed base.params base.source L) m := fun y hy g hg =>
-  (((referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) ⟨texts.supplied⟩ h).2 runs) y hy g hg).2
-
 /-- At any node, the ledger and the list cross the same header before a
 statement binds a variable or a site passes references to its members. -/
 theorem Ledger.listedAfterHeader {L : Ledger} {g : Frame SourcePt} {w : RefFlow} {r : String}
@@ -1734,60 +1590,6 @@ theorem Ledger.listedAfterHeader {L : Ledger} {g : Frame SourcePt} {w : RefFlow}
     rw [same]
     exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, mem, rfl⟩)
   · exact .inl rfl
-
-private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : Frame SourcePt}
-    (listed : AllReferencesListed prm src L g.act g.point) (calls : ∀ a, g.point.caller ≠ some (.call a))
-    (ends : ∀ v, g.point.caller = some (.member v) → g.point.phase ≠ memberReturnPhase) {w : RefFlow}
-    (flow : flowOf prm src g.point = some w) (r : String) :
-    w.targetsAt (w.nodeAt g.point) r = [none] ∨
-      ((L.leave w g).now w.reads g.act r).target.place ∈ w.targetsAt (w.nodeAt g.point) r := by
-  exact Ledger.listedAfterHeader fun closed => listed calls ends w flow closed r
-
-/-- So where a statement of a running frame begins, once control has passed the
-header that leads to it, the place each variable refers to is one that the
-judgment reads for it (`RefFlow.targets`), or the judgment reads none. -/
-theorem boundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
-    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
-    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
-    {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
-    (calls : ∀ a, g.point.caller ≠ some (.call a)) {w : RefFlow}
-    (flow : flowOf base.params base.source g.point = some w) (r : String) :
-    w.targets g.point.pos r = [none] ∨
-      ((L.leave w g).now w.reads g.act r).target.place ∈ w.targets g.point.pos r := by
-  have node : w.nodeAt g.point = (g.point.pos, 0) := by
-    unfold RefFlow.nodeAt
-    rw [begins, FlowRows.node_plain (by omega)]
-    rfl
-  have atNode := listedAtNode (g := g) (referencesFollowed base texts h runs y hy g hg) calls
-    (fun _ _ ten => by rw [begins] at ten; cases ten) flow r
-  rw [node] at atNode
-  exact atNode
-
-/-- For each member, the table queried by `MemberCtx.placesAt` for an
-outside reference contains the last binding's place, or gives no place. -/
-theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
-    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
-    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
-    {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
-    (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
-    (outer : List SoloMember) (member : SoloMember) (cells : List String)
-    (within : List (List SoloMember)) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
-    let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
-    let targets := ctx.targetsAt (g.point.pos, 0) r
-    targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by
-  let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
-  have same : ctx.targetsAt (g.point.pos, 0) r = ctx.flow.targets g.point.pos r := by
-    have out : ctx.inner.contains r = false := outside
-    unfold MemberCtx.targetsAt
-    rw [out]
-    rfl
-  have flow : flowOf base.params base.source g.point = some ctx.flow := by
-    unfold flowOf
-    rw [fn]
-    rfl
-  dsimp only
-  rw [same]
-  exact boundIsListed base texts h runs hy hg begins calls flow r
 
 /-- Lifting a target to its referent type preserves the target. If the
 member cannot read it, the list explicitly contains an unresolved place. -/
@@ -1890,36 +1692,5 @@ theorem Ledger.outerListed {c : SiteCode} {L : Ledger} {g : Frame SourcePt} {s :
       have listed := Ledger.listedAfterHeader (g := g) (L := L) (r := r) (w := ctx.flow) (input _ flow)
       rw [node] at listed
       exact listed
-
-/-- For every execution and every reference in the actual launch list,
-the ledger's last binding gives a listed place or the list contains an
-unresolved entry. This says nothing about the values held in storage. -/
-theorem launchBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
-    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
-    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L)
-    {g : Frame SourcePt} (launch : LaunchingAt (c := (⟨siteCodeOf base, start, received⟩ : Started SiteCode)) env m g)
-    {s : SourceSite} (site : (siteCodeOf base).siteAt g.point = some s)
-    {x : String × List (Option ResolvedPlace)} (mem : x ∈ (siteCodeOf base).outerReferences s) :
-    ∃ w, flowOf base.params base.source g.point = some w ∧
-      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
-        ((L.atLaunch base.params base.source g).now w.reads g.act x.1).target.place) := by
-  obtain ⟨u, past, runs, launch⟩ := h.launchPrefix launch
-  obtain ⟨y, _, _, _, present, _, mode, ⟨fs, frames⟩, _⟩ := launch.site
-  have hy : y ∈ u.strands := List.mem_of_find?_eq_some present
-  have hg : g ∈ y.facing := by
-    unfold Strand.facing
-    rw [mode, frames]
-    exact List.mem_cons_self
-  have before := (referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) ⟨texts.supplied⟩ past).2
-    runs y hy g hg
-  refine Ledger.outerListed (g := g) site before.1 mem fun w flow closed => ?_
-  obtain ⟨_, _, calls, ends⟩ := siteNode site before.1 w
-  exact before.2 calls ends w flow closed x.1
-
--- The axioms the theorems depend on, printed where they are built.
-#print axioms referencesFollowed
-#print axioms boundIsListed
-#print axioms memberBoundIsListed
-#print axioms launchBoundIsListed
 
 end Kernel

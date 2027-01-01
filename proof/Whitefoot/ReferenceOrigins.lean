@@ -14,14 +14,6 @@ iteration of a counted loop, hand nothing back.
 
 namespace Kernel
 
-/-- A statement of a group that is a call binds no reference. It runs in the
-activation that launched it. -/
-def SiteCode.localEntries (code : SiteCode) : Bool :=
-  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
-    s.positions.all fun p => (posInfo fn p).all fun pi =>
-      !callStatement code.base.params code.base.source pi.stmt ||
-        ((FnReads.of code.base.params code.base.source fn).outputs (.statement s.first p)).isEmpty
-
 theorem SiteCode.localEntries.quiet {code : SiteCode} {s : SourceSite} {fn : SourceFn} {p : SPos} {pi : PosInfo}
     (local_ : code.localEntries = true) (mem : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn)
     (pos : p ∈ s.positions) (info : posInfo fn p = some pi)

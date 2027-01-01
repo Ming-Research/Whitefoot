@@ -62,7 +62,7 @@ theorem starterRecord {w : RefFlow} {node : FlowNode} {r : String}
     (table : w = RefFlow.of (.of c.code.base.params c.code.base.source fn))
     (ready : s.form = .run → s.ready fn f.point = true) (resume : w.resume s = some node)
     (noWriter : ∀ member ∈ s.solo, r ∉ w.reads.outputs member)
-    (inside : f.point.inside = some v) (bound : r ∈ v.bound) :
+    (closed : w.closed = true) (inside : f.point.inside = some v) (bound : r ∈ v.bound) :
     ∃ e, (L.step c.code m (.strand t.id) n).refs f.act r = some e ∧ e.target ∈ w.at_ node r := by
   have facing : f ∈ t.facing := by
     unfold Strand.facing
@@ -75,15 +75,16 @@ theorem starterRecord {w : RefFlow} {node : FlowNode} {r : String}
     unfold flowOf
     rw [← name, found, table]
     rfl
-  have check := List.all_eq_true.mp ok.checks.transfers s (List.mem_of_find?_eq_some here)
-  rw [found, Option.any_some, ← table] at check
+  have transfer : w.transfers s = true := by
+    rw [table] at closed ⊢
+    exact ((ok.checks.atSite (List.mem_of_find?_eq_some here) found).2.2.1 closed).1
   have stands : ∃ t, stmtAt w.reads.f.body f.point.pos = some t := by
     rw [table, RefFlow.of_reads]
     exact ok.source.siteStands here found
-  have known := (listed.running past run calls ends initial (Bool.and_eq_true_iff.mp check).1 r).resolve_right
+  have known := (listed.running past run calls ends initial closed r).resolve_right
     fun unused => (unused.excludes stands).2.2 v inside bound
   rw [launch] at known
-  have pass := RefFlow.transfers.unchanged (now := L.now w.reads f.act) (Bool.and_eq_true_iff.mp check).2
+  have pass := RefFlow.transfers.unchanged (now := L.now w.reads f.act) transfer
     resume noWriter known
   have frame : rowFrame? m (.strand t.id) = some f := by
     simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
@@ -153,7 +154,9 @@ theorem AtExit.site (ok : ReferenceRun c.code) (resumes : c.code.nestedResume = 
       · obtain ⟨e, record, target⟩ := starterRecord (n := n) ok listed past run live here found rfl
           (fun _ => ready) resume (fun member inSolo output => writer ⟨member, inSolo, by
             rw [RefFlow.of_reads] at output
-            exact output⟩) inside (owner.2.1.symm ▸ out)
+            exact output⟩)
+          ((ok.checks.atSite mem (by rw [fnEq]; exact found)).2.2.2 parent (List.mem_of_getElem? index) r
+            (names ▸ out)) inside (owner.2.1.symm ▸ out)
         exact .inl ⟨e, record, .passed (by rw [fnEq]; exact found) index hands resume target⟩
     · obtain ⟨p, _, created⟩ :=
         (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e entry

@@ -803,6 +803,8 @@ public import Whitefoot.LaunchSteps
 public import Whitefoot.SoloOffsets
 public import Whitefoot.SiteCallProof
 public import Whitefoot.SourceSites
+public import Whitefoot.ReferenceChecks
+public import Whitefoot.SiteSelection
 public import Whitefoot.OverlapCase
 public import Whitefoot.OverlapCaseWalk
 public import Whitefoot.OverlapCaseResults
@@ -1911,6 +1913,7 @@ public import Whitefoot.ReferenceProgress
 public import Whitefoot.ReferenceOrigins
 public import Whitefoot.ReferenceReceiver
 public import Whitefoot.ReferenceExits
+public import Whitefoot.SelectedReferences
 public import Whitefoot.StatementCover
 public import Whitefoot.CalleeCover
 public import Whitefoot.CalleeRows

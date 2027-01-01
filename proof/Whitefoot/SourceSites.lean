@@ -7,14 +7,15 @@ public import Whitefoot.Concurrency
 public import Whitefoot.SiteJudges
 
 /-!
-# Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
+# Overlap sites of a source and the permission judgment on them (PAR-1 to PAR-3)
 
 The construct table's rows (`Rows.lean`) run a source's statements one after
-another. This file derives, from a source's derivation tree, the overlap sites
-the judgments of `Permission.lean` permit (`sitesOf`): permitted runs of
-adjacent statements of one block whose normal successors lead directly from
-one member to the next, the iterations of a counted loop, and those of a loop
-with a separation certificate. A member's view is `SiteReading.lean`'s, and
+another. An overlap site of a source is a run of adjacent statements of one
+block whose normal successors lead directly from one member to the next, the
+iterations of a counted loop, or those of a loop with a separation
+certificate. This file asks the judgments of `Permission.lean` of one from the
+source's derivation tree (`sitePermitted`); `SiteSelection.lean` derives the
+sites that a source's code takes (`sitesOf`). A member's view is `SiteReading.lean`'s, and
 what the judgments ask of it `SiteJudges.lean`'s. A join required between
 statements runs in the starting strand [WAIT-3]. The resulting code
 (`SiteCode`) launches each site's members where the source reaches it, each
@@ -24,9 +25,7 @@ the reference variables declared outside the site that its members name, and the
 launch gives each member their values (`usedRefs`). Overlapped or in order,
 a member's last step writes back the bindings that outlive it (`boundRefs`).
 If a reference names a place in the member's ending activation, the starter
-keeps its previous binding (`MemberAt.handBack`). Only explicitly supplied sites can use this
-transfer while the history proof requires derived sites to preserve outer
-reference bindings. Whether the implementation
+keeps its previous binding (`MemberAt.handBack`). Whether the implementation
 takes a site's permission is a machine input (`Env.overlap`). The code without
 sites runs the same source statement by statement.
 
@@ -162,109 +161,8 @@ def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
           s.certificatesHold prm src)
   | none => false
 
-/-- Whether a site lies in a member of the site `g`. -/
-def SourceSite.around (g s : SourceSite) : Bool :=
-  g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer
-
-/-- A site with another granted too, whose members it holds where that one lies
-in one of its own. -/
-def SourceSite.holding (g s : SourceSite) : SourceSite :=
-  if g.around s then { g with inner := g.inner ++ s.solo.map fun m => s.outer ++ [m] } else g
-
-/-- Whether a site may be granted beside those of `granted`: the judgment permits
-it, and permits each that it lies in still, what is accessed inside its members
-compared with what those know alone. Two layers of members share no fact an
-earlier member establishes [PAR-1], so an outer site may rest on one that the
-members of an inner site would lose. The outer one is then kept, and the inner
-one is not granted. -/
-def fits (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : Bool :=
-  sitePermitted prm src s && granted.all fun g => !g.around s || sitePermitted prm src (g.holding s)
-
-/-- The sites granted with one more. -/
-def grant (granted : List SourceSite) (s : SourceSite) : List SourceSite := granted.map (·.holding s) ++ [s]
-
-/-- How many statements from index `i` of the block at `b` of `f` the
-longest permitted run holds that fits the sites granted before it, or 1 when no
-run of two can start there. An extension needs a direct normal successor to the
-next member (`SourceSite.direct`), so a join [WAIT-3] stays in the starter
-between sites, and one after the new last member, which the starter takes at the
-launch (`siteRow`). -/
-def runLength (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
-    (b : SPos) (i len : Nat) : Nat :=
-  (List.range (len - i + 1)).foldl (fun best count =>
-    let s : SourceSite := { fn := f.name, first := b ++ [i], count, outer }
-    if best + 1 == count && s.direct src && (following f.body (b ++ [i + best])).isSome &&
-        fits prm src granted s then count
-    else best) 1
-
-/-- The sites `granted` with the runs of the block at `b` of `f`, which holds
-`len` statements: from each index not yet in a run, the longest permitted run,
-when it holds two statements or more. `fuel` bounds the scan. -/
-def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos) (len : Nat) :
-    Nat → List SourceSite → Nat → List SourceSite
-  | 0, granted, _ => granted
-  | fuel + 1, granted, i =>
-    if len ≤ i then granted
-    else
-      let k := runLength prm src f granted outer b i len
-      if 2 ≤ k then
-        blockSites prm src f outer b len fuel (grant granted { fn := f.name, first := b ++ [i], count := k, outer })
-          (i + k)
-      else blockSites prm src f outer b len fuel granted (i + 1)
-
 /-- The name on the machine of the binder of the counted loop at `q`. -/
 def loopBinder (s : Tree) (q : SPos) : String := binderName ((bindsIn s 0).headD "") (q ++ [0])
-
-/-- The form of a counted loop's site: certified where its header writes a
-certificate [PAR-3]. -/
-def loopForm (s : Tree) : SiteForm :=
-  if (s.kids.find? (·.prod == "apart_clause")).isSome then .certified else .loop
-
-/-- The site the statement at a position is, when it is a counted loop over a
-`u64`, with a body to enter, whose iterations the judgment permits to overlap and
-that fits the sites granted before it. -/
-def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
-    (q : SPos) : Option SourceSite :=
-  match posInfo f q with
-  | some pi =>
-    let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
-    if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
-        ((siteBindings src f prm).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
-        fits prm src granted site then some site else none
-  | none => none
-
-/-- The sites `granted` with those at and below the block at `b` of `f`, which
-lies in the members `outer`: its runs, its counted loops, and those of the blocks
-of its statements, each judged from the state its outermost site is launched in
-with what the members it lies in establish [PAR-1, PAR-2]. A site is granted
-after those it lies in, and only where it takes nothing from them (`fits`).
-`fuel` bounds the depth. -/
-def sitesIn (prm : RowParams) (src : Source) (f : SourceFn) :
-    Nat → List SourceSite → List SoloMember → SPos → List SourceSite
-  | 0, granted, _, _ => granted
-  | fuel + 1, granted, outer, b =>
-    match blockAt f.body b with
-    | none => granted
-    | some ss =>
-      (List.range ss.length).foldl (init := blockSites prm src f outer b ss.length ss.length granted 0) fun granted i =>
-        let p := b ++ [i]
-        let outer := match granted.find? fun s => s.form == .run && s.positions.contains p with
-          | some r => outer ++ [.statement r.first p]
-          | none => outer
-        let loop := loopSite prm src f granted outer p
-        let outer := if loop.isNone then outer else outer ++ [.iteration p]
-        (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).foldl
-          (init := loop.elim granted (grant granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
-
-/-- The overlap sites of a source: in each block of each function, the
-maximal runs [PAR-1] permits whose adjacent statements have direct normal
-successors between them, scanned from the block's first statement, and each
-counted loop whose iterations [PAR-2], or its certificate [PAR-3], permits to
-overlap, where the sites it lies in keep their permission (`fits`). A function
-is the one its name finds, as the machine finds it. -/
-def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
-  (src.fns.filterMap fun f => src.fn? f.name).flatMap fun f =>
-    sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
 
 /-! ## The code with its sites -/
 
@@ -293,17 +191,6 @@ theorem usedRefs_in_scope {f : SourceFn} {p : SPos} {ps : List SPos} {r : String
     (h : r ∈ usedRefs f (p :: ps)) : ∃ e ∈ scopeAt f p, e.2 = r := by
   obtain ⟨e, mem, eq⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp (List.mem_filter.mp h).2).1
   exact ⟨e, mem, eq_of_beq eq⟩
-
-/-- The reference variables declared outside a member that it may bind, of those
-in `outside`: what a statement of a run declares, which the statements after it
-name, and what a statement at or below `region` assigns. -/
-def boundRefs (f : SourceFn) (region : SPos) (outside : List String) : List String :=
-  let names := (fnPositions f).filterMap fun q => do
-    guard (region.isPrefixOf q)
-    let b ← sourceBindingAt f q
-    guard (b.declaration.all (· == region))
-    return b.name
-  names.eraseDups.filter fun n => outside.contains n && isReference f ((fnPositions f).length + 1) n
 
 namespace MemberCtx
 
@@ -375,23 +262,6 @@ def alwaysValid (r : String) : Bool :=
       | .binding x => scope.any (·.2 == x)
       | _ => true) &&
     writes.all (body.keepsTarget body.contentWrites (separatedBy [] fun _ => false) t)
-
-/-- The output list the member's return row will use. -/
-def outputs : List String :=
-  boundRefs c.f c.member.region (scopeOfPoint c.f c.member.region 0)
-
-/-- Every outlasting formation has a recipient. In particular a bare
-assignment of unknown type cannot silently become a write of owned data. -/
-def outputsKnown : Bool :=
-  (c.member.positions c.f).all fun p =>
-    let known := fun r => c.inner.contains r || (c.tys.lookup r matches some (.owned _)) ||
-      ((c.tys.lookup r matches some (.ref _)) && c.outputs.contains r)
-    (declaredBy c.f p).all known &&
-      (c.formsAt p).all (fun b => known b.1) &&
-      match c.stmt? p with
-      | some (.node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: _)) =>
-        ((scopeAt c.f p).lookup x.text).any known
-      | _ => true
 
 end MemberCtx
 
@@ -792,10 +662,6 @@ theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : R
       | launch _ _ _ =>
         simp only [SiteCode.rowAt, site, role]
         exact source
-
-/-- A source's code with the sites the judgment derives for it. -/
-def siteCodeOf (base : SourceCodeK) : SiteCode :=
-  ⟨base, sitesOf base.params base.source⟩
 
 /-- The judges of a code's sites: those of all their members. -/
 def SiteCode.judges (c : SiteCode) : Judges SitePlace :=

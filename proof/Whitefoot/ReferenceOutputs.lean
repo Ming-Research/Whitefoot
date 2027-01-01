@@ -15,32 +15,6 @@ outputs must agree with the bindings the actual member row will hand back.
 namespace Kernel
 namespace FnReads
 
-/-- Names read on entering this member, including a name used only by
-a nested statement. -/
-def memberUses (c : FnReads) (m : SoloMember) : List String :=
-  match m with
-  | .statement _ p | .iteration p => usedRefs c.f [p]
-
-/-- The names used by the actual return row. Each iteration must leave
-outside references alone, since two iterations could write that name. -/
-def agreesOnOutputs (c : FnReads) (m : SoloMember) : Bool :=
-  let names := c.outputs m
-  match m with
-  | .statement _ p =>
-    (posInfo c.f p).any fun pi =>
-      boundRefs c.f p pi.here == names && names.all fun r =>
-        pi.here.contains r && !r.startsWith copyPrefix
-  | .iteration p =>
-    (posInfo c.f p).any fun pi => names.isEmpty && (boundRefs c.f (p ++ [0]) pi.header).isEmpty
-
-/-- A name returned by one member is neither used nor returned by any
-other. Number the entries even when two statements have the same text. -/
-def separateOutputs (c : FnReads) (s : SourceSite) : Bool :=
-  s.solo.zipIdx.all fun (m, i) =>
-    c.agreesOnOutputs m && s.solo.zipIdx.all fun (other, j) =>
-      i == j || (c.outputs m).all fun r =>
-        !(c.memberUses other).contains r && !(c.outputs other).contains r
-
 theorem separateOutputs.other {c : FnReads} {s : SourceSite}
     (ok : c.separateOutputs s = true) {i j : Nat} {m other : SoloMember}
     (writer : s.solo[i]? = some m) (sibling : s.solo[j]? = some other) (ne : i ≠ j)
@@ -78,10 +52,6 @@ theorem agreesOnOutputs.loop {c : FnReads} {p : SPos} (ok : c.agreesOnOutputs (.
 
 end FnReads
 
-def SiteCode.separateOutputs (c : SiteCode) : Bool :=
-  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
-    (FnReads.of c.base.params c.base.source f).separateOutputs s
-
 #print axioms FnReads.separateOutputs.other
 #print axioms FnReads.agreesOnOutputs.run
 #print axioms FnReads.agreesOnOutputs.loop
@@ -91,58 +61,10 @@ end Kernel
 namespace Kernel
 namespace RefFlow
 
-/-- The successor before an enclosing member's `next` hides an exit. -/
-def resume (w : RefFlow) (s : SourceSite) : Option FlowNode := do
-  if s.form != .run then return w.reads.node s.first loopLaunchPhase
-  let last ← s.positions.getLast?
-  let target ← followingWith w.reads.f.body last
-  let next := stmtContinuation posInfo w.reads.f last target
-  let called := (posInfo w.reads.f last).any fun pi => callStatement w.reads.prm w.reads.src pi.stmt
-  let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
-  return w.reads.node next.1.1 phase
-
-def memberEntry (w : RefFlow) : SoloMember → Option FlowNode
-  | .statement _ p => some (w.reads.node p 0)
-  | .iteration p => (enterWith w.reads.f.body p 0).map fun a => w.reads.node a.1.1 a.1.2
-
-/-- Check the image of the launching header, not the output of the
-first assignment. This check is used both for the actual entry and for
-names that must survive a group without a writer. -/
-def passesTo (w : RefFlow) (n q : FlowNode) (r : String) : Bool :=
-  (w.at_ n r).all fun x =>
-    decide ((w.reads.stepAt w.names n).passed r (w.at_ n r) x ∈ w.at_ q r)
-
 theorem passesTo.leaves {w : RefFlow} {n q : FlowNode} {r : String} {now : String → LastBound}
     (pass : w.passesTo n q r = true) (here : (now r).target ∈ w.at_ n r) :
     (w.leaves n now r).target ∈ w.at_ q r :=
   of_decide_eq_true (List.all_eq_true.mp pass _ here)
-
-def leavesRegion (w : RefFlow) (m : SoloMember) (n : FlowNode) : Bool :=
-  m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any fun e => !m.region.isPrefixOf e.1
-
-/-- A promised delivery cannot select storage declared by the member.
-For an ordinary binding, check the same list that populates seenNames,
-excluding the reference variables that the member keeps privately. -/
-def outsideRoot (w : RefFlow) (m : SoloMember) (x : BoundTarget) : Bool :=
-  x.place.any fun q =>
-    match q.place.root with
-    | .binding name =>
-      !(declaredInside m w.reads.f).contains name &&
-      !(w.reads.memberUses m).contains name && !(w.reads.outputs m).contains name &&
-      (posInfo w.reads.f m.region).any fun pi =>
-        (namesOutside w.reads.f m.region pi.here).contains name
-    | .refParam _ | .constant _ | .state _ => true
-
-/-- All possible bindings at a normal exit must be usable at resumption.
-A path without an assignment contributes its entering target via allAfter.
-Require a nonempty output at some exit as well, so a missing member in
-the table cannot pass by omission. -/
-def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
-  let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) false (w.at_ n) (w.at_ n) r
-  w.names.contains r && (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
-    w.table.all fun (n, _) =>
-      if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r) && w.outsideRoot m x
-      else true
 
 theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : String}
     {now : String → LastBound} (ok : w.exitsTo m q r = true)
@@ -161,23 +83,7 @@ theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : Str
   obtain ⟨target, root⟩ := Bool.and_eq_true_iff.mp result
   exact ⟨of_decide_eq_true target, root⟩
 
-/-- A copied name with no use in a member need not satisfy the input
-check there. A name with no writer still has to pass to the continuation. -/
-def transfers (w : RefFlow) (s : SourceSite) : Bool :=
-  (w.resume s).any fun q =>
-    (s.solo.all fun m =>
-      (w.memberEntry m).any fun entry =>
-        ((w.reads.memberUses m ++ w.reads.outputs m).all (w.passesTo s.launchNode entry)) &&
-          (w.reads.outputs m).all (w.exitsTo m q)) &&
-    w.names.all fun r =>
-      (s.solo.any fun m => (w.reads.outputs m).contains r) || w.passesTo s.launchNode q r
-
 end RefFlow
-
-def SiteCode.transfers (c : SiteCode) : Bool :=
-  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
-    let w := RefFlow.of (.of c.base.params c.base.source f)
-    w.closed && w.transfers s
 
 #print axioms RefFlow.passesTo.leaves
 #print axioms RefFlow.exitsTo.binds
@@ -217,14 +123,6 @@ theorem outerNames.lookup_none {r : String} {names : List String} (absent : r �
       first | exact (other (eq_of_beq eq)).elim | exact (other (eq_of_beq eq).symm).elim
     · exact tail
 
-/-- Whether a member declares the variable: it is none of the names that the
-member reads where it was launched. -/
-def FnReads.hides (c : FnReads) (m : SoloMember) (r : String) : Bool :=
-  match m with
-  | .statement _ p => (posInfo c.f p).any fun pi => !(namesOutside c.f p pi.here).contains r
-  | .iteration q => (posInfo c.f q).any fun pi =>
-      !(namesOutside c.f (q ++ [0]) (pi.header.filter (· != loopBinder pi.stmt q))).contains r
-
 /-- For an output bound by the enclosing member, the inner row uses
 that member's activation even if the name has an older outer owner. -/
 theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
@@ -247,10 +145,6 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
 
 namespace FnReads
 
-/-- All ordinary and block formations available at any phase of p. -/
-def possibleForms (c : FnReads) (p : SPos) : List (String × Formation) :=
-  ((c.formsAt p).toList.map fun (x, t) => (x, Formation.ordinary t)) ++ c.blockForms p
-
 theorem possibleForms.lookup {c : FnReads} {p : SPos} {names : List String}
     {phase : Nat} {r : String} {t : Formation}
     (found : (c.stepAt names (p, phase)).forms.lookup r = some t) :
@@ -266,17 +160,6 @@ theorem possibleForms.lookup {c : FnReads} {p : SPos} {names : List String}
     split at present
     · exact List.mem_append_right _ present
     · cases present
-
-/-- Resolve uses again at each statement's own scope. Also check exactly
-the group of names that a nested preparatory row passes to readRefs.
-At the entry of a run member, siteAt excludes the enclosing run itself. -/
-def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : String) : Bool :=
-  (!(c.memberUses m).contains r && !(c.outputs m).contains r) &&
-    ((m.positions c.f).all (fun p =>
-      !(usedRefs c.f [p]).contains r &&
-      (c.possibleForms p).all fun e => e.2.base?.bind (through? c.f p) != some r) &&
-    sites.all fun s => s.fn != c.f.name || !m.region.isPrefixOf s.first ||
-      (s.form == .run && m.region == s.first) || !(usedRefs c.f s.positions).contains r)
 
 theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
     {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
@@ -321,10 +204,6 @@ theorem untouched.in_member {c : FnReads} {sites : List SourceSite} {first p : S
     simp [runMember, noUse]
   simp [MemberAt.keeps, notGiven, noReturn]
 
-def siblingCopies (c : FnReads) (sites : List SourceSite) (s : SourceSite) : Bool :=
-  s.solo.zipIdx.all fun (m, i) => s.solo.zipIdx.all fun (other, j) =>
-    i == j || (c.outputs m).all (c.untouched sites other)
-
 theorem siblingCopies.unused {c : FnReads} {sites : List SourceSite} {s : SourceSite}
     (ok : c.siblingCopies sites s = true) {i j : Nat} {m other : SoloMember}
     (writer : s.solo[i]? = some m) (sibling : s.solo[j]? = some other) (ne : i ≠ j)
@@ -335,10 +214,6 @@ theorem siblingCopies.unused {c : FnReads} {sites : List SourceSite} {s : Source
   exact List.all_eq_true.mp two r out
 
 end FnReads
-
-def SiteCode.siblingCopies (c : SiteCode) : Bool :=
-  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
-    (FnReads.of c.base.params c.base.source f).siblingCopies c.sites s
 
 #print axioms FnReads.agreesOnOutputs.direct
 #print axioms FnReads.untouched.at_position
@@ -490,15 +365,6 @@ end Kernel
 
 namespace Kernel
 
-/-- The raw record of an unused sibling copy is kept across these
-positions. No binding of that name changes it, and no loop whose header
-one of them passes carries the name. -/
-def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
-  (m.positions c.f).all fun p =>
-    ((c.possibleForms p).all fun e => e.1 != r) &&
-      ((c.headerAt (p, 0)).all (fun q => !(c.carried q).contains r) &&
-        (c.headerAt (p, 1)).all fun q => !(c.carried q).contains r)
-
 theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
     (stable : c.copyStable m r = true) {p : SPos} (mem : p ∈ m.positions c.f)
     (names : List String) (ph : Nat) :
@@ -576,18 +442,6 @@ theorem FnReads.untouched.nested {c : FnReads} {sites : List SourceSite} {m inne
         | true => exact (within (List.isPrefixOf_iff_prefix.mp h)).elim
       simp [no]
   · simp [name]
-
-/-- Classify every name at each entry, including those with no use there.
-A name that cannot pass the entry table must be unused throughout this
-member. -/
-def RefFlow.entryCopies (w : RefFlow) (sites : List SourceSite) (s : SourceSite) : Bool :=
-  s.solo.all fun m => (w.memberEntry m).any fun entry =>
-    w.names.all fun r => w.passesTo s.launchNode entry r ||
-      (w.reads.untouched sites m r && w.reads.copyStable m r)
-
-def SiteCode.entryCopies (c : SiteCode) : Bool :=
-  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
-    (RefFlow.of (.of c.base.params c.base.source f)).entryCopies c.sites s
 
 theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
     {s : SourceSite} {member : SoloMember} {entry : FlowNode} {name : String}

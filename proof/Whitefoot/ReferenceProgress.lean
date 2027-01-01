@@ -237,16 +237,6 @@ end Kernel
 
 namespace Kernel
 
-/-- At every strictly enclosing member, an output of a nested site belongs to
-that member's own output list, or is a variable that the member declares.
-Check resolved names in the same function. -/
-def SiteCode.nestedOutputs (code : SiteCode) : Bool :=
-  code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
-    let reads := FnReads.of code.base.params code.base.source fn
-    code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
-      parent.region == s.first || !parent.region.isPrefixOf s.first || s.solo.all fun child =>
-        (reads.outputs child).all fun r => (reads.outputs parent).contains r || reads.hides parent r
-
 /-- Source information to carry with a member, even if it owes
 nothing. In particular the bound names do not change at a nested site. -/
 def MemberAt.RunOrigin (v : MemberAt) (code : SiteCode) : Prop :=

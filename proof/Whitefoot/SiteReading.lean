@@ -122,6 +122,17 @@ structure WriteAnalysis where
   overwritten. -/
   takenLater : List (SPos × Nat)
 
+/-- The reference variables declared outside a member that it may bind, of those
+in `outside`: what a statement of a run declares, which the statements after it
+name, and what a statement at or below `region` assigns. -/
+def boundRefs (f : SourceFn) (region : SPos) (outside : List String) : List String :=
+  let names := (fnPositions f).filterMap fun q => do
+    guard (region.isPrefixOf q)
+    let b ← sourceBindingAt f q
+    guard (b.declaration.all (· == region))
+    return b.name
+  names.eraseDups.filter fun n => outside.contains n && isReference f ((fnPositions f).length + 1) n
+
 /-- What the reading of a member's accesses takes besides its function's: the
 member, those it lies in, the outermost first, and what each reference variable
 may refer to with offsets read at this member's boundary.
@@ -1258,11 +1269,27 @@ def proved : Bool :=
   d.ready c.f.name && ((d.signatures.isEmpty && c.owesNothing) ||
     c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member])))
 
-/-- Whether a statement of a run binds a reference variable that outlives it:
-it declares one, or assigns or delivers to one declared outside, or a variable whose type is
-not known. Explicit sites can hand a reference back. Derived
-sites still preserve outer bindings for the reference history proof
-(`FnReads.keepsReferences`). A reference declared inside the member is its own. -/
+/-- The output list the member's return row will use. -/
+def outputs : List String :=
+  boundRefs c.f c.member.region (scopeOfPoint c.f c.member.region 0)
+
+/-- Every outlasting formation has a recipient. In particular a bare
+assignment of unknown type cannot silently become a write of owned data. -/
+def outputsKnown : Bool :=
+  (c.member.positions c.f).all fun p =>
+    let known := fun r => c.inner.contains r || (c.tys.lookup r matches some (.owned _)) ||
+      ((c.tys.lookup r matches some (.ref _)) && c.outputs.contains r)
+    (declaredBy c.f p).all known &&
+      (c.formsAt p).all (fun b => known b.1) &&
+      match c.stmt? p with
+      | some (.node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: _)) =>
+        ((scopeAt c.f p).lookup x.text).any known
+      | _ => true
+
+/-- Whether an iteration binds a reference variable that outlives it: it
+assigns or delivers to one declared outside, or to a variable whose type is not
+known. Two iterations could each bind it, so a loop whose body does has no site
+[PAR-2]. A reference declared inside the iteration is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with
@@ -1327,9 +1354,10 @@ end MemberCtx
 its obligations are proved, where the members may accumulate `cells`. A
 statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
-or that binds a reference variable (`MemberCtx.bindsReference`) has none. Nor
-has an invariant: it is erased [GRAM-13], so control never reaches it and a run
-that began with one would not be launched. `within` lists the paths of members
+or that may bind a reference the list it hands back does not have
+(`MemberCtx.outputsKnown`) has none. Nor has an iteration that binds one
+declared outside it, nor an invariant: it is erased [GRAM-13], so control never
+reaches it and a run that began with one would not be launched. `within` lists the paths of members
 granted inside this one. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (cells : List String := []) (within : List (List SoloMember) := []) : Option (Member SitePlace × Bool) :=
@@ -1339,7 +1367,7 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
     match posInfo f p with
     | none => none
     | some pi =>
-      if (partMove? pi.scope pi.stmt).isSome || (c.bindsReference || pi.stmt.prod == "invariant_stmt") then none
+      if (partMove? pi.scope pi.stmt).isSome || (!c.outputsKnown || pi.stmt.prod == "invariant_stmt") then none
       else some (c.view, c.proved)
   | .iteration _ => if c.bindsReference then none else some (c.view, c.proved)
 

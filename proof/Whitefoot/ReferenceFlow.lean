@@ -28,7 +28,7 @@ is read.
 
 The union is what the ways of the table give and no more where each edge's
 source hands on nothing its target lacks (`RefFlow.closed`), which is checked
-and not assumed. `referencesFollowed` (`ReferenceLedgerProof.lean`) proves from
+and not assumed. `referencesFollowed` (`SelectedReferences.lean`) proves from
 the check that a variable of any running execution refers to one of the places
 listed for its point.
 -/

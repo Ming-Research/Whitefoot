@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceSites
+public import Whitefoot.ReferenceChecks
 public import Whitefoot.OwnProofs.Common
 
 /-!
@@ -56,12 +56,6 @@ structure ReferenceDelivery where
   recipient : ActId
   names : List String
   site : SourceSite
-
-/-- A declaration inside a member ends there. A declaration that is itself
-a statement of a run can supply subsequent statements. -/
-def FnReads.outputs (c : FnReads) (m : SoloMember) : List String :=
-  ((m.positions c.f).filterMap fun p => (c.formsAt p).bind fun (r, _) =>
-    if p == m.region || !(declaredInside m c.f).contains r then some r else none).eraseDups
 
 /-- Address the output by the index supplied by the machine, also when
 the member runs on the same strand as its starter. -/

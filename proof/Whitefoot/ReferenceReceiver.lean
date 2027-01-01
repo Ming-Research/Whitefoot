@@ -14,26 +14,6 @@ writer is outstanding.
 
 namespace Kernel
 
-/-- What the references named may refer to where a nested group goes on is
-listed where the enclosing group goes on, and lies outside the member that the
-nested group stands in. -/
-def RefFlow.resumesIn (w : RefFlow) (s outer : SourceSite) (parent : SoloMember) (r : String) : Bool :=
-  (w.resume s).any fun q => (w.resume outer).any fun to =>
-    (w.at_ q r).all fun x => decide (x ∈ w.at_ to r) && w.outsideRoot parent x
-
-/-- A nested group goes on within the enclosing statement, or ends it. Then
-the enclosing member hands back what the nested group left, so those
-targets are checked against the enclosing group. -/
-def SiteCode.nestedResume (code : SiteCode) : Bool :=
-  code.sites.all fun s => s.form != .run || (code.base.source.fn? s.fn).any fun fn =>
-    (s.positions.getLast?.bind fun last =>
-      (followingWith fn.body last).map (stmtContinuation posInfo fn last)).all fun next =>
-        code.sites.all fun outer => outer.fn != s.fn || (outer.form != .run || outer.solo.all fun parent =>
-          parent.region == s.first || (!parent.region.isPrefixOf s.first ||
-            ((parent.region.isPrefixOf next.1.1 && next.1.2 != memberReturnPhase) ||
-              ((FnReads.of code.base.params code.base.source fn).outputs parent).all
-                ((RefFlow.of (.of code.base.params code.base.source fn)).resumesIn s outer parent))))
-
 end Kernel
 
 namespace Kernel.ReferenceDelivery
@@ -177,8 +157,11 @@ theorem resumeBack {pt : SourcePt} {code : SiteCode} {last : SPos} {target : Arr
   intro next called k v inside outer mem name grouped parent part region
   obtain ⟨_, _, within, strict⟩ := point.enclosing here form v inside
   have check := List.all_eq_true.mp checked s (List.mem_of_find?_eq_some here)
-  simp only [form, bne_self_eq_false, Bool.false_or, found, Option.any_some, final, Option.bind_some,
-    follows, Option.map_some, Option.all_some] at check
+  simp only [FnReads.nestedResume, form, bne_self_eq_false, Bool.false_or, found, Option.any_some]
+    at check
+  change ((s.positions.getLast?.bind fun last =>
+    (followingWith fn.body last).map (stmtContinuation posInfo fn last)).all _) = true at check
+  simp only [final, Option.bind_some, follows, Option.map_some, Option.all_some] at check
   have group := List.all_eq_true.mp check outer mem
   simp only [name, grouped, bne_self_eq_false, Bool.false_or] at group
   have one := List.all_eq_true.mp group parent part
@@ -566,10 +549,9 @@ theorem Routed.exit (ok : ReferenceRun c.code) (resumes : c.code.nestedResume = 
     unfold flowOf
     rw [← name, ← same, found]
     rfl
-  have checks := List.all_eq_true.mp ok.checks.transfers d.site mem
-  rw [found, Option.any_some] at checks
-  have closed : w.closed = true := (Bool.and_eq_true_iff.mp checks).1
-  have trans : w.transfers d.site = true := (Bool.and_eq_true_iff.mp checks).2
+  have checks := ok.checks.atSite mem found
+  have closed : w.closed = true := checks.2.2.2 member (List.mem_of_getElem? index) r (names ▸ out)
+  have trans : w.transfers d.site = true := (checks.2.2.1 closed).1
   have start : member.region.isPrefixOf (w.nodeAt f.point).1 = true := by
     rw [region]
     exact List.isPrefixOf_iff_prefix.mpr within
