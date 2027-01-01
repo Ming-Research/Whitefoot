@@ -258,15 +258,17 @@ private def decision := Ty.prelude "DecisionState" []
 /-- A word handle names a word object. A host handle has an opaque
 representation. Neither is a handle to a shared object, although SHARE-1
 excludes both types from frozen contents. -/
-private def retainedPart (word : Bool) : Ty :=
+def retainedPart (word : Bool) : Ty :=
   if word then .prelude "DecisionCell" [] else hosted "std::process::MemoryMeter"
 
-private def withPart (word : Bool) : EntryStart :=
-  let cell : StartObject := ⟨.word, 1, .agg false 0 .nil, releaseWalk actual decision⟩
+def partStart (tc : TypeCells Ty) (word : Bool) : EntryStart :=
+  let cell : StartObject := ⟨.word, 1, .agg false 0 .nil, releaseWalk tc decision⟩
   let value := if word then Owned.handle ([], 1) else .agg false 0 .nil
-  let outer : StartObject := ⟨.frozen, 1, value, releaseWalk actual (retainedPart word)⟩
+  let outer : StartObject := ⟨.frozen, 1, value, releaseWalk tc (retainedPart word)⟩
   { caller := [("k", .handle ([], 0))]
     objects := if word then [outer, cell] else [outer] }
+
+private def withPart := partStart actual
 
 theorem retainedPartTyped (word : Bool) :
     let input := withPart word
@@ -280,7 +282,7 @@ theorem retainedPartTyped (word : Bool) :
     | 0 | 1 => cases word <;> cases get <;> rfl
     | _ + 2 => cases word <;> cases get
 
-theorem retainedPartContents (word : Bool) : HandleOrigin.FrozenContents (withPart word) := by
+theorem partContents (tc : TypeCells Ty) (word : Bool) : HandleOrigin.FrozenContents (partStart tc word) := by
   intro i x get kind o mem j y eq found
   match i with
   | 0 =>
@@ -295,6 +297,9 @@ theorem retainedPartContents (word : Bool) : HandleOrigin.FrozenContents (withPa
       decide
   | 1 => cases word <;> cases get <;> cases kind
   | _ + 2 => cases word <;> cases get
+
+theorem retainedPartContents (word : Bool) : HandleOrigin.FrozenContents (withPart word) :=
+  partContents actual word
 
 private def nodes (P : Type) (ot : Nat → Ty) : NodeMap P Ty where
   node := fun _ => none

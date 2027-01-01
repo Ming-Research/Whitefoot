@@ -15,14 +15,19 @@ def caller (hidden : Bool) (_ : String) : Ty :=
 def objectType (i : Nat) : Ty :=
   if i = 0 then .u64 else .prelude "Shared" [.u64]
 
-/-- Use the reader's cells even in the stored release functions. The
-shared-state judgment still has to be supplied for the inner object. -/
+/-- Transport only the body lookup, before instantiating the dependent
+reader fields. All objects use the release walk of these same cells. -/
 theorem formed {tc : TypeCells Ty} {b : Body Ty} {constants : List (String × Ty × Owned)}
-    {hidden : Bool} {meets : (Nat → Ty) → Prop}
-    (check : startCheck tc b (retainedWith tc hidden) (caller hidden) objectType constants = true)
-    (states : meets objectType) :
-    StartFormed tc (some b) (retainedWith tc hidden) meets constants := by
-  refine startFormed_meets_of_check check ?_ states
+    {s : EntryStart} {ct : String → Ty} {ot : Nat → Ty} {meets : (Nat → Ty) → Prop}
+    {first : Option (Body Ty)} (body : first = some b)
+    (check : startCheck tc b s ct ot constants = true)
+    (walks : ∀ i x, s.objects[i]? = some x → x.walk = releaseWalk tc (ot i))
+    (states : meets ot) : StartFormed tc first s meets constants := by
+  subst first
+  exact startFormed_meets_of_check check walks states
+
+theorem retainedWalks (tc : TypeCells Ty) (hidden : Bool) :
+    ∀ i x, (retainedWith tc hidden).objects[i]? = some x → x.walk = releaseWalk tc (objectType i) := by
   intro i x get
   match i with
   | 0 | 1 => cases hidden <;> cases get <;> rfl
@@ -93,18 +98,22 @@ theorem states (I : ChapterInput) (tc : TypeCells Ty) (hidden : Bool)
   | 1 => cases hidden <;> cases get; cases kind
   | _ + 2 => cases hidden <;> cases get
 
-def observe (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) :=
+def observeStart (g : ReadProgram.Given) (p : SourceProgram) (start : EntryStart)
+    (ct : String → Ty) (ot : Nat → Ty) (stateOK : Bool) :=
   let a := reader g p.stdRoot
   let r := project g p
   let tc := r.calls.cells
   let prog := r.calls.points.bodies.prog
-  let start := retainedWith tc hidden
   let constants := prog.constants (Code.consts (a.code p))
   let checked := prog[0]?.any fun b =>
-    b.params.isEmpty && startCheck tc b start (caller hidden) objectType constants
-  (checked && stateCheck r.input, confinedCheck r, SafetyControls.entryChecked a p start,
+    b.params.isEmpty && startCheck tc b start ct ot constants
+  (checked && stateOK, confinedCheck r, SafetyControls.entryChecked a p start,
     ((a.layout p).supplied (a.entryFrame p start).point).isNone,
     EntryExhaustion.localRow a p start)
+
+def observe (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) :=
+  let r := project g p
+  observeStart g p (retainedWith r.calls.cells hidden) (caller hidden) objectType (stateCheck r.input)
 
 -- Keep the reader projection fixed while transporting the code equality.
 attribute [local irreducible] ReadProgram.project
@@ -118,6 +127,26 @@ private theorem reader_confined (g : ReadProgram.Given) (p : SourceProgram)
 
 /-- The checks refer to one projection. This implication does not use
 compiled evaluation as a proof of either the checks or acceptance. -/
+theorem original_of_checks (g : ReadProgram.Given) (p : SourceProgram) (permits : HostPermits)
+    (s : EntryStart) (ct : String → Ty) (ot : Nat → Ty) (stateOK : Bool)
+    (historyOK : permits (Kernel.history ((reader g p.stdRoot).startOf p s).trace))
+    (walks : ∀ i x, s.objects[i]? = some x → x.walk = releaseWalk (project g p).calls.cells (ot i))
+    (valid : stateOK = true →
+      let a := reader g p.stdRoot
+      let m := a.startOf p s
+      StatesMeet (σ := (project g p).input.chapterSetting) MT.ownedTy? (a.history p m.trace) m.store s ot)
+    (ok : observeStart g p s ct ot stateOK = (true, true, true, true, true)) :
+    EntryExhaustion.Original (reader g p.stdRoot) permits p s := by
+  simp only [observeStart, Prod.mk.injEq, Bool.and_eq_true] at ok
+  obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
+  refine EntryExhaustion.original entry ?_
+    historyOK (reader_confined g p bound) (Option.isNone_iff_eq_none.mp ordinary) row
+  obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
+  exact formed (first := (project g p).calls.points.bodies.prog[0]?)
+    (meets := StatesMeet (σ := (project g p).input.chapterSetting) MT.ownedTy?
+    ((reader g p.stdRoot).history p ((reader g p.stdRoot).startOf p s).trace)
+    ((reader g p.stdRoot).startOf p s).store s) get (Bool.and_eq_true_iff.mp check).2 walks (valid state)
+
 theorem original_start (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
     (historyOK : permits [])
     (ok : observe g p hidden = (true, true, true, true, true)) :
@@ -128,15 +157,9 @@ theorem original_start (g : ReadProgram.Given) (p : SourceProgram) (hidden : Boo
   have initial : permits (Kernel.history (a.startOf p (retainedWith r.calls.cells hidden)).trace) := by
     cases hidden <;> exact historyOK
   let m := a.startOf p (retainedWith r.calls.cells hidden)
-  simp only [observe, Prod.mk.injEq, Bool.and_eq_true] at ok
-  obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
-  refine EntryExhaustion.original entry ?_
-    initial (reader_confined g p bound) (Option.isNone_iff_eq_none.mp ordinary) row
-  obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
-  have body : ((reader g p.stdRoot).bodies p)[0]? = some b := get
-  rw [body]
-  exact formed (Bool.and_eq_true_iff.mp check).2
-    (states r.input r.calls.cells hidden (a.history p m.trace) m.store state)
+  exact original_of_checks g p permits (retainedWith r.calls.cells hidden) (caller hidden)
+    objectType (stateCheck r.input) initial (retainedWalks r.calls.cells hidden)
+    (states r.input r.calls.cells hidden (a.history p m.trace) m.store) ok
 
 theorem trusted_iff (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
     (historyOK : permits [])
@@ -175,6 +198,48 @@ def observations (name : String) (hidden : Bool) :=
     let (storage, confinedOK, entry, ordinary, _) := direct
     unless storage && confinedOK && entry && ordinary && actual == (true, true, true, true, true) do
       throw <| IO.userError s!"hidden={hidden}, (storage, confinement, entry, unsupplied, local row), first={reprStr direct}, second={reprStr actual}"
+
+namespace Parts
+open TrustedStarts.InitialObjects
+
+def callerType (word : Bool) (_ : String) := Ty.prelude "Frozen" [retainedPart word]
+
+def contentType (word : Bool) (i : Nat) :=
+  if i = 0 then retainedPart word else Ty.prelude "DecisionState" []
+
+def check (g : ReadProgram.Given) (p : SourceProgram) (word : Bool) :=
+  observeStart g p (partStart (project g p).calls.cells word) (callerType word) (contentType word) true
+
+/-- Neither start has a shared object. A word object and a host handle
+therefore need a separate creation check even under the value exclusion. -/
+theorem trusted (g : ReadProgram.Given) (p : SourceProgram) (word : Bool)
+    (permits : HostPermits) (historyOK : permits [])
+    (ok : check g p word = (true, true, true, true, true)) :
+    (reader g p.stdRoot).TrustedBase permits p EntryExhaustion.env
+      (partStart (project g p).calls.cells word) := by
+  let tc := (project g p).calls.cells
+  refine EntryExhaustion.Original.trusted ?_ (partContents tc word)
+  refine original_of_checks g p permits (partStart tc word) (callerType word)
+    (contentType word) true ?_ ?_ ?_ ok
+  · cases word <;> exact historyOK
+  · intro i x get
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> rfl
+    | _ + 2 => cases word <;> cases get
+  · intro _ i x get shared
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> cases shared
+    | _ + 2 => cases word <;> cases get
+
+#eval show IO Unit from do
+  let g := inputs processGraph (selecting "second").entry 64
+  for word in [false, true] do
+    let actual := check g processGraph word
+    unless actual == (true, true, true, true, true) do
+      throw <| IO.userError s!"word={word}, (storage, confinement, entry, unsupplied, local row) = {reprStr actual}"
+
+#print axioms trusted
+end Parts
 
 #print axioms hidden_initial
 #print axioms original_start
