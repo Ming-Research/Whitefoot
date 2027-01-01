@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.Linkable
-public import Whitefoot.TypeProof.Composition
+public import Whitefoot.ReadProgram.LinkCapacity
 
 /-! # Literal arguments of reachable supplied applications -/
 
@@ -86,15 +86,13 @@ theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
   rfl
 
 /-- Match each supplied application to its actual L3 expansion. The
-remaining numeric bound and layout are independent of map inputs. -/
+capacity bound comes from that same walk through the successful entry. -/
 theorem linkReached {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
     {formal : String → Nat → Option String} (read : readParallel g src = .ok r)
     (library : R.library src = r.library formal)
     (e : SuccessfulEntry) (inv : r.built.parts.inv = e.inv)
     (expanded : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∉ coveredImplementations →
       ∃ xs, e.reaches ⟨.prel app.name, xs⟩ ∧ app.types = typeParts xs ∧ app.consts = constants xs)
-    (capacity : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∈ fixedStorage →
-      ∀ n, CArg.lit n ∈ app.consts → n < 2^64)
     (page : ∀ app ∈ r.outer.apps.map Prod.fst, app.name = "paged_page_len" →
       ∀ t ∈ app.types, ∃ pair, layoutOf e.inv t = some pair)
     (inputs : Inputs) : ∃ c, R.codeFor src inputs = some c := by
@@ -102,12 +100,12 @@ theorem linkReached {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram
   intro app mem other sel chosen
   rw [inv] at chosen ⊢
   obtain ⟨xs, reach, types, consts⟩ := expanded app mem other
-  obtain ⟨closed, same, values⟩ := reachedArguments reach types consts chosen
+  obtain ⟨closed, same, _⟩ := reachedArguments reach types consts chosen
   refine ⟨?_, page app mem, fun _ _ => closed⟩
-  intro fixed a ha
-  rw [same] at ha
-  obtain ⟨n, rfl⟩ := values a ha
-  exact ⟨n, rfl, capacity app mem fixed n ha⟩
+  intro _ a ha
+  rw [same, consts] at ha
+  have bounded : LinkCapacity.Bounded xs := LinkCapacity.reached e _ reach
+  exact bounded _ (GeneratedProof.constant_mem ha) a (.self _)
 
 #print axioms literalTypes
 #print axioms reachedArguments

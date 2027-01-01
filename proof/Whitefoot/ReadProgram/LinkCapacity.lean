@@ -1,0 +1,150 @@
+module
+
+public import Whitefoot.TypeProof.Composition
+
+/-! # Bounds on the constants carried by reachable instances -/
+
+@[expose] public section
+
+namespace Kernel.L3.LinkCapacity
+open RootArguments
+open Modules (Params DeclRef)
+
+private theorem evaluated {n : Nat} {ty : Ty} {named : String → Option Int}
+    (ok : evalConstArg (some ty) named (.lit n) = some (.ok n)) : n < 2^64 := by
+  by_contra bad
+  have large : ¬ (n : Int) < 2^64 := by exact_mod_cast bad
+  have failed : inU64 (n : Int) = .error (.outside n Ty.u64) := by
+    unfold inU64
+    rw [show decide ((n : Int) < 2^64) = false from decide_eq_false large, Bool.and_false]
+    rfl
+  rw [evalConstArg, CArg.value, failed] at ok
+  cases ok
+
+private theorem operands {o : String} {x y : CArg} {ρ : List CArg} {n : Nat}
+    (h : (CArg.op o x y).subst ρ = .lit n) :
+    (∃ m, x.subst ρ = .lit m ∧ m < 2^64) ∧ ∃ m, y.subst ρ = .lit m ∧ m < 2^64 := by
+  obtain ⟨⟨a, ha⟩, ⟨b, hb⟩⟩ := op_lit h
+  rw [CArg.subst, ha, hb] at h
+  by_cases small : a < 2^64 ∧ b < 2^64
+  · exact ⟨⟨a, ha, small.1⟩, b, hb, small.2⟩
+  · rw [CArg.foldOp, ite_eq_right small] at h
+    cases h
+
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program}
+
+private theorem closedBound (evals : WrittenEvaluation pr l3 p) {c : CArg} (h : ClosedConst pr l3 p c) :
+    ∃ n, c.subst [] = .lit n ∧ n < 2^64 := by
+  induction h with
+  | written m f d slot ty c hm hd empty written elaborated =>
+    have quiet := constQuestions_nil (NameScope.of pr l3 p m f d) empty
+    have len : ([] : List CArg).length = (constBinders d.header.generics).length := by
+      rw [empty]
+      try rfl
+    obtain ⟨a, n, _, _, ha, hn, ok, _⟩ := evals m hm f d hd [] len (fun _ h => by cases h) quiet _ _
+      (.inl ⟨rfl, rfl⟩) slot ty written
+    cases elaborated.symm.trans ha
+    rw [hn] at ok
+    exact ⟨n, hn, evaluated ok⟩
+  | left o x y _ ih =>
+    obtain ⟨n, hn, _⟩ := ih
+    exact (operands hn).1
+  | right o x y _ ih =>
+    obtain ⟨n, hn, _⟩ := ih
+    exact (operands hn).2
+
+/-- At a literal vector at which the reading scope asks no failed const
+question, a const of a traced source substitutes to a literal, unless it
+is a parameter beyond the vector. -/
+private theorem boundOfSource {r : DeclRef} {sc : NameScope} {ρ : List CArg} {c : CArg}
+    (scope : ScopeOf pr l3 p r sc) (lits : ∀ x ∈ ρ, ∃ n, x = .lit n ∧ n < 2^64)
+    (len : ρ.length = (constBinders sc.d.header.generics).length)
+    (quiet : constQuestions sc ρ = []) (evals : WrittenEvaluation pr l3 p) (h : ConstFrom sc c) :
+    (∃ n, c.subst ρ = .lit n ∧ n < 2^64) ∨ ∃ k, c = .param k ∧ ρ.length ≤ k := by
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
+  have plain : ∀ x ∈ ρ, ∃ n, x = .lit n := by
+    intro x hx
+    obtain ⟨n, hn, _⟩ := lits x hx
+    exact ⟨n, hn⟩
+  induction h with
+  | param k =>
+    by_cases hk : k < ρ.length
+    · obtain ⟨n, hn, small⟩ := lits _ (List.getElem_mem hk)
+      refine .inl ⟨n, ?_, small⟩
+      rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk, Option.getD_some, hn]
+    · exact .inr ⟨k, rfl, Nat.le_of_not_gt hk⟩
+  | written slot ty c written elaborated =>
+    obtain ⟨a, n, _, _, ha, hn, ok, _⟩ := evals m hm f d hd ρ len plain quiet _ _ (.inl ⟨rfl, rfl⟩)
+      slot ty written
+    cases elaborated.symm.trans ha
+    rw [hn] at ok
+    exact .inl ⟨n, hn, evaluated ok⟩
+  | member gi g r' src slot ty c hg kind group written elaborated =>
+    obtain ⟨a, n, _, _, ha, hn, ok, _⟩ := evals m hm f d hd ρ len plain quiet src _
+      (.inr ⟨gi, g, r', hg, kind, group, rfl⟩) slot ty written
+    cases elaborated.symm.trans ha
+    rw [hn] at ok
+    have inRange := scoped_of_lit hn
+    rw [List.length_map] at inRange
+    exact .inl ⟨n, (constSubst_comp ρ inRange).trans hn, evaluated ok⟩
+  | memberClosed gi g r' src c hg kind group hc =>
+    -- A closed const takes its value at the empty vector whatever the
+    -- forwarding substitutes first.
+    obtain ⟨n, hn, small⟩ := closedBound evals hc
+    have noParams : c.closed = true := closed_of_scoped (scoped_of_lit hn)
+    refine .inl ⟨n, ?_, small⟩
+    rw [GeneratedProof.const_closed _ c noParams, hn] <;> rfl
+  | closed c hc =>
+    obtain ⟨n, hn, small⟩ := closedBound evals hc
+    have noParams : c.closed = true := closed_of_scoped (scoped_of_lit hn)
+    exact .inl ⟨n, (GeneratedProof.const_closed ρ c noParams).trans hn, small⟩
+  | left o x y _ ih =>
+    rcases ih with ⟨n, hn, _⟩ | ⟨k, hk, _⟩
+    · exact .inl (operands hn).1
+    · cases hk
+  | right o x y _ ih =>
+    rcases ih with ⟨n, hn, _⟩ | ⟨k, hk, _⟩
+    · exact .inl (operands hn).2
+    · cases hk
+
+def Bounded (xs : List Argument) : Prop :=
+  ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n ∧ n < 2^64
+
+/-- Follow the same call walk as rootArgumentsLiteral, retaining the
+range check when a written argument is evaluated or forwarded. -/
+theorem reached (e : SuccessfulEntry) (i : Instance) (reach : e.reaches i) : Bounded i.args := by
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have evals := writtenConstsEvaluate _ _ sel _ u passed
+  have step : ∀ i j, e.reaches i → Bounded i.args → Calls e.pr e.l3 e.p i j → Bounded j.args := by
+    intro i j atI bounded call
+    have atJ := GeneratedProof.joinWalk atI (.next i j j call (.refl j))
+    obtain ⟨s, sc, a, defined, written, sub⟩ := call
+    obtain ⟨scope, kinds, quiet⟩ := definition_facts e (rootInstanceChecks e).1 i sc atI defined
+    have traced := (traced_at constsTraced passed scope).1 a (.inl ⟨s, .inl written⟩)
+    have lits : ∀ c ∈ constants i.args, ∃ n, c = .lit n ∧ n < 2^64 :=
+      fun c hc => bounded _ (GeneratedProof.constant_mem hc) c (.self _)
+    intro x hx v hv
+    have part : Subterm (.function j.fn j.args) (.constant v) := .function _ _ _ _ hx hv
+    rcases const_origin part rfl sub with ⟨y, hy, prev⟩ | ⟨c, hc, prev⟩
+    · exact bounded _ hy _ prev
+    · rcases boundOfSource scope lits (const_length kinds) quiet evals (traced c hc) with
+        ⟨n, hn, small⟩ | ⟨k, rfl, hk⟩
+      · rw [hn] at prev
+        exact ⟨n, lit_part prev, small⟩
+      · have closed := const_closed_of hv (closedArgs_mem (e.view e.r e.entry j atJ).1 hx)
+        rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none hk, Option.getD_none] at prev
+        rw [param_part prev] at closed
+        cases closed
+  have along : ∀ i j, Walk (Calls e.pr e.l3 e.p) i j → e.reaches i → Bounded i.args →
+      Bounded j.args := by
+    intro i j path
+    induction path with
+    | refl => exact fun _ h => h
+    | next i j _ call _ ih =>
+      intro atI bounded
+      exact ih (GeneratedProof.joinWalk atI (.next i j j call (.refl j))) (step i j atI bounded call)
+  exact along _ i reach (.refl _) (fun _ h => by cases h)
+
+#print axioms reached
+
+end Kernel.L3.LinkCapacity
