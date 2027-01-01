@@ -740,7 +740,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
 
 omit [Code C P] [DecidableEq Ty] in
 theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
-    (S : RowStep R m st f callers u (.share o dest n) M1 fn j b node)
+    (S : RowRan R m st f callers u (.share o dest n) M1) (goes : Goes R f n)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.share o dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlShare_strands hss
@@ -761,7 +761,7 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
       (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
     rw [S.hM1] at hc
     exact hc
-  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' (S.goes hinv S.rf.edge.1 S.rf.edge.2) hmode'
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' goes hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
 /-- The root an open or awaited statement binds is a binder of the body, and a

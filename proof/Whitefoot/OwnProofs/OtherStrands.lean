@@ -1121,7 +1121,8 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     rcases matched with ⟨_, _, _, _, matched⟩ | library
     · obtain ⟨x, _, _, rfl⟩ := share_own matched
       exact own f head x
-    · exact (Bool.false_ne_true (library.control res)).elim
+    · obtain ⟨x, rfl⟩ := library.dests res d (by simp [Control.pendingDest])
+      exact own f head x
   · rintro handle d n rfl
     rcases matched with ⟨_, _, _, _, matched⟩ | library
     · obtain ⟨_, y, _, eq, _⟩ := controlMatches_close matched

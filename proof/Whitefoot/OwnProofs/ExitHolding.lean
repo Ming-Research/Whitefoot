@@ -177,6 +177,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
                 (fun _ _ _ _ _ _ _ point _ => nomatch library.absent.symm.trans point) hss
             | ret r => exact ret_inv reach hinv S (fun _ opened => opened.not_library library.absent) hss
             | create kind w v dest n => exact create_inv hinv S (goes n (by simp [Control.continuations])) hss
+            | share o dest n => exact share_inv hinv S (goes n (by simp [Control.continuations])) hss
             | close handle dest n =>
               refine close_inv hinv S (goes n (by simp [Control.continuations])) (fun a x hpr root => ?_) hss
               obtain ⟨⟨y, rfl⟩, _⟩ := library.closed res
@@ -203,7 +204,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
           | start entry args dest n walk => exact start_inv reach hinv S hss
           | join n => exact join_inv hinv S hss
           | joinOne dest n => exact joinOne_inv hinv S hss
-          | share o dest n => exact share_inv hinv S hss
+          | share o dest n => exact share_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2) hss
           | close handle dest n =>
             exact close_inv hinv S.toRowRan (S.goes hinv rf.edge.1 rf.edge.2)
               (fun _ _ hpr => close_apart reach S hpr) hss

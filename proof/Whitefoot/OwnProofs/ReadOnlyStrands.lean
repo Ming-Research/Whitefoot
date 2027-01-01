@@ -227,6 +227,7 @@ theorem library_closed (old : AllClosed R m) (stack : st.frames = f :: callers)
   | goto n => exact goes (goto_strands hss) rfl rfl rfl (by simp [Control.continuations])
   | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl (by simp [Control.continuations])
   | create kind w v dest n => exact goes (ctlCreate_strands hss) rfl rfl rfl (by simp [Control.continuations])
+  | share o dest n => exact goes (ctlShare_strands hss) rfl rfl rfl (by simp [Control.continuations])
   | close handle dest n =>
     obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     exact goes h2 rfl rfl rfl (by simp [Control.continuations])

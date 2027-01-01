@@ -309,7 +309,7 @@ theorem _root_.Kernel.shareStepShares : ShareStepShares := by
   have stored : store.put (st.reached d) (some (.owned (.handle o))) = some (commit m1 e).store := stored
   rw [Strand.reached_nil straight] at stored
   have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside hfrom.1 run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
   obtain ⟨⟨x, h, last, place⟩, k, next, edge⟩ :=
     next_of_share (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   subst place

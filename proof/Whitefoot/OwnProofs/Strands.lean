@@ -1467,6 +1467,11 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               have h2 := ctlCreate_strands hss
               unfold StrandsShape; rw [h2, hM1s]
               exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
+            | share o dest n =>
+              obtain ⟨a1, a2, a3⟩ := onward n (by simp [Control.continuations])
+              have h2 := ctlShare_strands hss
+              unfold StrandsShape; rw [h2, hM1s]
+              exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
             | close handle dest n =>
               obtain ⟨a1, a2, a3⟩ := onward n (by simp [Control.continuations])
               obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
