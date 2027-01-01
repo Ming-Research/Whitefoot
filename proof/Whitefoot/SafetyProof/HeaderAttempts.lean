@@ -95,6 +95,134 @@ theorem headerReadKind {R : Realized (Started SiteCode) SourcePt T}
     ⟨⟨ty, decl⟩, headerSelected view carry get actual (mapped.trans place) held decl⟩
   exact ⟨value, value.admits word (headerCounts view carry counts _ _ get)⟩
 
+section
+variable {R : Realized (Started SiteCode) SourcePt T} {m b q : Machine SourcePt}
+  {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
+  {base : ActId} {home : String → ActId} {runs : String → Option Bool}
+
+/-- Move the statement cut only after the corresponding physical read
+has succeeded. The statement keeps the renamed value in its argument list. -/
+private theorem headerAdvance {x : String} {v : Held} {next : Held → Row SourcePt}
+    {events : List RowEvent}
+    (sites : R.code.code.sites.isEmpty = false)
+    (plain : st.reach.redirect = []) (live : base ∈ (R.statementStore m).acts)
+    (mapped : (holderRead st.reach home x).place.renamed (viewNames m.running) =
+      Place.binding base x)
+    (cut : RowPrefix st.reach (R.statementRow m f) (R.statementStore m)
+      (.read (Place.binding base x) next) (R.statementStore m) events)
+    (get : m.store.get? (holderRead st.reach home x).place = some v) :
+    RowPrefix st.reach (R.statementRow m f) (R.statementStore m)
+      (next (v.renamed (viewNames m.running))) (R.statementStore m)
+      (events ++ [.access (holderRead st.reach (fun _ => base) x) none]) := by
+  have seen : (R.statementStore m).get? (Place.binding base x) =
+      some (v.renamed (viewNames m.running)) := by
+    rw [← mapped, Realized.statementStore, Machine.asStatements, sites]
+    exact (Store.get?_renamed (viewNames_injective _) m.store _).trans (by rw [get]; rfl)
+  refine .step cut (.read rfl (headerBindingAllowed plain live seen) ?_)
+  rw [holderRead, plain]
+  exact seen
+
+/-- The remainder of preparation can be missing a binding. No later
+lookup is needed to classify any successful read in the prefix. -/
+theorem headerSuffix {past names : List String} {seen : List (String × Held)}
+    {events : List RowEvent} {done : List (String × Held) → SourcePt}
+    (checks : StatementAttempts R m st f c a node)
+    (sites : R.code.code.sites.isEmpty = false)
+    (plain : st.reach.redirect = []) (live : base ∈ (R.statementStore m).acts)
+    (mapped : ∀ x, (holderRead st.reach home x).place.renamed (viewNames m.running) =
+      Place.binding base x)
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (counts : ∀ loc h, q.store.get? loc = some h → h.counted)
+    (held : ReferenceKinds.HeldSo c.body runs q.store (m.statementFrame f).readAct)
+    (word : ∀ h, fitsTy c.tc c.tc.word h = true ↔ h.isInt 64 false = true)
+    (decl : ∀ x ∈ names, ∃ ty, c.body.decl? x = some (ty, .ref))
+    (listed : R.headerNames m f = past ++ names)
+    (cut : RowPrefix st.reach (R.statementRow m f) (R.statementStore m)
+      (readRefs (fun _ => base) names seen fun vs => .finish (.goto (done vs)))
+      (R.statementStore m) events)
+    (offset : (RowEvent.accesses events).length =
+      (nodeAccesses (keyWidths (R.val m f)) c a node.evs).length + past.length)
+    (saved : List (String × Held)) (next : List (String × Held) → SourcePt) :
+    RowAnswers c.tc st.reach (readRefs home names saved fun vs => .finish (.goto (next vs)))
+      (names.map (bindingKind c.body runs)) m.store := by
+  induction names generalizing past seen events saved with
+  | nil => simp [readRefs, RowAnswers]
+  | cons x xs ih =>
+    rw [readRefs] at cut
+    rw [readRefs, List.map_cons, RowAnswers]
+    intro v _ get
+    obtain ⟨ty, named⟩ := decl x List.mem_cons_self
+    have same : (holderRead st.reach home x).place.renamed (viewNames m.running) =
+        (Place.binding base x).redirectBy st.reach.redirect := by
+      rw [plain]
+      exact mapped x
+    have kind := headerReadKind checks listed cut offset sites same get view carry counts held named word
+    have more := headerAdvance sites plain live (mapped x) cut get
+    refine ⟨kind.2, ih (past := past ++ [x]) (fun y hy => decl y (List.mem_cons_of_mem _ hy))
+      ?_ more ?_ _⟩
+    · simpa only [List.append_assoc, List.singleton_append] using listed
+    · simp only [RowEvent.accesses, List.filterMap_append, List.length_append] at offset ⊢
+      simp [offset, Nat.add_assoc]
+
+/-- The ordinary node accounts for the two endpoints. The statement
+attempts cover exactly the extra reads on the nonempty branch. -/
+theorem headerAlong {names : List String} {i top : String}
+    {next done : Int → Int → List (String × Held) → SourcePt} {leave exit : SourcePt}
+    (checks : StatementAttempts R m st f c a node)
+    (sites : R.code.code.sites.isEmpty = false)
+    (plain : st.reach.redirect = []) (live : base ∈ (R.statementStore m).acts)
+    (mapped : ∀ x, (holderRead st.reach home x).place.renamed (viewNames m.running) =
+      Place.binding base x)
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (counts : ∀ loc h, q.store.get? loc = some h → h.counted)
+    (held : ReferenceKinds.HeldSo c.body runs q.store (m.statementFrame f).readAct)
+    (word : ∀ h, fitsTy c.tc c.tc.word h = true ↔ h.isInt 64 false = true)
+    (decl : ∀ x ∈ names, ∃ ty, c.body.decl? x = some (ty, .ref))
+    (two : (nodeAccesses (keyWidths (R.val m f)) c a node.evs).length = 2)
+    (source : R.statementRow m f = headerReads (Place.binding base i) (Place.binding base top)
+      (fun _ => base) names done exit)
+    (listed : ∀ lo hi : Int,
+      m.store.get? (holderRead st.reach home i).place = some (.owned (.int 64 false lo)) →
+      m.store.get? (holderRead st.reach home top).place = some (.owned (.int 64 false hi)) →
+      lo < hi → R.headerNames m f = names)
+    (ends : RowAnswers c.tc st.reach (headerReads (Place.binding (home i) i)
+      (Place.binding (home top) top) home names next leave)
+      [some (.value c.tc.word), some (.value c.tc.word)] m.store) :
+    RowAnswers c.tc st.reach (headerReads (Place.binding (home i) i)
+      (Place.binding (home top) top) home names next leave)
+      (some (.value c.tc.word) :: some (.value c.tc.word) :: names.map (bindingKind c.body runs))
+      m.store := by
+  have start : RowPrefix st.reach (R.statementRow m f) (R.statementStore m)
+      (headerReads (Place.binding base i) (Place.binding base top) (fun _ => base) names done exit)
+      (R.statementStore m) [] := by
+    rw [← source]
+    exact .entry
+  unfold headerReads at start
+  simp only [headerReads, RowAnswers] at ends ⊢
+  intro v allowed low
+  obtain ⟨first, more⟩ := ends v allowed low
+  refine ⟨first, ?_⟩
+  intro w valid high
+  refine ⟨(more w valid high).1, ?_⟩
+  split
+  · rename_i lo hi
+    split
+    · rename_i lt
+      have one := headerAdvance sites plain live (mapped i) start low
+      have both := headerAdvance sites plain live (mapped top) one high
+      simp only [Held.renamed, ite_eq_left lt] at both
+      refine headerSuffix (past := []) checks sites plain live mapped view carry counts held word
+        decl (listed lo hi low high lt) both ?_ [] (next lo hi)
+      rw [two]
+      rfl
+    · simp [RowAnswers]
+  · simp [RowAnswers]
+
+#print axioms headerAlong
+
+end
+
+#print axioms headerSuffix
 #print axioms headerReadKind
 #print axioms headerAttemptAt
 

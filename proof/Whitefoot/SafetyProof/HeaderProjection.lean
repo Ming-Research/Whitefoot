@@ -76,11 +76,11 @@ theorem headerSelection {T : Type} {body : Body T} {runs : String → Option Boo
   obtain ⟨ty, named⟩ := decl x mem
   exact headerSelected view carry get ref (mapped x mem) held named
 
-private theorem headerEndpointAllowed {r : StrandReach} {base : ActId} {x : String} {v : Held}
-    (straight : r.redirect = []) (live : base ∈ q.store.acts)
-    (get : q.store.get? (Place.binding base x) = some v) :
-    (holderRead r (fun _ => base) x).defined q.store r.holding = true := by
-  have reads := SavedReads.ofBindings (s := q.store) (home := fun _ => base)
+theorem headerBindingAllowed {s : Store} {r : StrandReach} {base : ActId} {x : String} {v : Held}
+    (straight : r.redirect = []) (live : base ∈ s.acts)
+    (get : s.get? (Place.binding base x) = some v) :
+    (holderRead r (fun _ => base) x).defined s r.holding = true := by
+  have reads := SavedReads.ofBindings (s := s) (home := fun _ => base)
     (names := [x]) (value := fun _ => v) straight (fun _ _ => live) (by
       intro y mem
       obtain rfl := List.mem_singleton.mp mem
@@ -114,14 +114,14 @@ theorem headerEndpoints {T : Type} {tc : TypeCells T} {r u : StrandReach}
   simp only [headerReads, RowAnswers] at answers ⊢
   intro v _ low
   have first := transport i v low
-  have allowed := headerEndpointAllowed straight live first
+  have allowed := headerBindingAllowed straight live first
   rw [holderRead, straight] at allowed
   rw [straight] at answers
   obtain ⟨kind, more⟩ := answers _ allowed first
   refine ⟨wordBack kind, ?_⟩
   intro w _ high
   have second := transport top w high
-  have valid := headerEndpointAllowed straight live second
+  have valid := headerBindingAllowed straight live second
   rw [holderRead, straight] at valid
   refine ⟨wordBack (more _ valid second).1, ?_⟩
   split
