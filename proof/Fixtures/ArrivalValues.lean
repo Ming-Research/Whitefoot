@@ -244,6 +244,28 @@ def emptyStore (lo : Nat) : Store :=
 #guard !holderSelected OwnFixture.cells (emptyAt 1) (emptyStore 0) a
   { name := "r", targets := [.path HeaderIdentity.range] }
 
+/-- Even an empty capture determines both inputs for a direct slice. -/
+theorem empty_agree (n : Nat) (v w : Valuation)
+    (left : holderSelected OwnFixture.cells v (emptyStore n) a
+      { name := "r", targets := [.path HeaderIdentity.range] } = true)
+    (right : holderSelected OwnFixture.cells w (emptyStore n) a
+      { name := "r", targets := [.path HeaderIdentity.range] } = true) :
+    v (HeaderIdentity.identity 0) = w (HeaderIdentity.identity 0) ∧
+    v (HeaderIdentity.identity 1) = w (HeaderIdentity.identity 1) := by
+  have read (z : Valuation) (h : holderSelected OwnFixture.cells z (emptyStore n) a
+      { name := "r", targets := [.path HeaderIdentity.range] } = true) :
+      locHolds OwnFixture.cells z (emptyStore n) a (.path HeaderIdentity.range)
+        [] (some (xs.run.advance n)) = true := by
+    change [Loc.path HeaderIdentity.range].any (fun l =>
+      locHolds OwnFixture.cells z (emptyStore n) a l [] (some (xs.run.advance n))) = true at h
+    simpa using h
+  let p : RPlace String := ⟨.binding "xs", []⟩
+  exact Histories.rangeAgreement (tc := OwnFixture.cells) (st := emptyStore n) (act := a)
+    (p := p) (p' := p) (t := "Array<u64>") (left := .one xs) (right := .one xs)
+    (n := 0) (ts := []) (base := some (xs.run.advance n)) rfl rfl rfl rfl (read v left) (read w right)
+
+#print axioms empty_agree
+
 section Controls
 
 variable {σ : StateSetting} {P : Type} [BEq P] [PointReading P]

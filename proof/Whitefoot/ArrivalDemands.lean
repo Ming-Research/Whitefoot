@@ -282,4 +282,89 @@ theorem captures_iff (R : Realized C P T) (direct : Demand P) :
 
 #print axioms captures_iff
 
+section Range
+
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {st : Store} {act : ActId}
+  {p : RPlace T} {t : T} {lo hi : Sym} {ts : List Place} {base : Option RunBase}
+
+/-- The offset from which the final range counts its two endpoints. -/
+def origin : Sel → Option Nat
+  | .one _ => some 0
+  | .elems b _ => b.start
+
+/-- The last range recovers both relative endpoints even when it is
+empty. A re-slice needs the origin of the actual parent selection. -/
+theorem rangeInputs {v : Valuation} {parent : Sel} {n : Nat}
+    (before : concretize tc v st act p = some parent) (start : origin parent = some n)
+    (holds : locHolds tc v st act (.path (p.extend [.range t lo hi])) ts base = true) :
+    base.bind RunBase.start = some (n + v lo) ∧ v hi = v lo + ts.length := by
+  obtain ⟨selected, bounds⟩ := Bool.and_eq_true_iff.mp holds
+  obtain ⟨bounded, shaped⟩ := Bool.and_eq_true_iff.mp bounds
+  let q := p.extend [.range t lo hi]
+  have mem : p.steps.length ∈ List.range q.steps.length := List.mem_range.mpr (by simp [q, RPlace.extend])
+  have last : q.steps[p.steps.length]? = some (.range t lo hi) := by
+    change (p.steps ++ [.range t lo hi])[p.steps.length]? = _
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+  have take : q.take p.steps.length = p := by simp [q, RPlace.take, RPlace.extend]
+  change shapedAlong tc v st act q = true at shaped
+  have sh := List.all_eq_true.mp shaped _ mem
+  simp only [last, take, before, Option.all_some, Sel.stepShaped, Bool.and_eq_true,
+    decide_eq_true_eq] at sh
+  have order : v lo ≤ v hi := sh.2
+  have walk : concretize tc v st act q = selStep tc v st parent (.range t lo hi) := by
+    have eq : concretize tc v st act q = (concretize tc v st act p).bind
+        (fun z => selStep tc v st z (.range t lo hi)) := by
+      simp [q, concretize, RPlace.extend, List.foldl_append]
+    simp only [eq, before, Option.bind_some]
+  change locSelects tc v st act (.path q) ts base = true at selected
+  simp only [locSelects, walk] at selected
+  have finish (b : RunBase) (es : List Place) (pos : b.start = some (n + v lo))
+      (len : es.length = v hi - v lo)
+      (ok : (Sel.elems b es).matchesCapture q.steps ts base = true) :
+      base.bind RunBase.start = some (n + v lo) ∧ v hi = v lo + ts.length := by
+    simp [Sel.matchesCapture, q, RPlace.extend, StepR.isPage] at ok
+    obtain ⟨rfl, rfl⟩ := ok
+    exact ⟨pos, by omega⟩
+  cases parent with
+  | one x =>
+    have zero : 0 = n := by simpa [origin] using start
+    cases desc : descriptor st x with
+    | none => simp [selStep, desc] at selected
+    | some d =>
+      obtain ⟨_, head, cap⟩ := d
+      simp only [selStep, desc, Option.map_some] at selected
+      exact finish (x.run.advance (v lo))
+        (slotPlaces (tc.subscript t) x head cap (offsets (v lo) (v hi)))
+        (by simp [RunBase.advance, Place.run, ← zero])
+        (by simp [slotPlaces, offsets]) selected
+  | elems b es =>
+    have pos : b.start = some n := start
+    have plain : b.keyed = false := by simp [RunBase.keyed, pos]
+    have limit : v hi ≤ es.length := by
+      change boundedIn (fun a => a.holds tc v st act) q = true at bounded
+      have atLast := List.all_eq_true.mp bounded _ mem
+      simpa only [last, take, Query.holds, lenOf, before, decide_eq_true_eq] using atLast
+    simp only [selStep, plain, Bool.false_eq_true, ite_false] at selected
+    exact finish (b.advance (v lo)) ((es.drop (v lo)).take (v hi - v lo))
+      (by simp [RunBase.advance, pos])
+      (by rw [List.length_take, List.length_drop]; omega) selected
+
+/-- Joining at a stored reference fixes the two readings whenever the
+parents have the same origin. The prefix paths may differ. -/
+theorem rangeAgreement {w v : Valuation} {left right : Sel} {n : Nat} {p' : RPlace T}
+    (l : concretize tc v st act p = some left) (r : concretize tc w st act p' = some right)
+    (sl : origin left = some n) (sr : origin right = some n)
+    (hl : locHolds tc v st act (.path (p.extend [.range t lo hi])) ts base = true)
+    (hr : locHolds tc w st act (.path (p'.extend [.range t lo hi])) ts base = true) :
+    v lo = w lo ∧ v hi = w hi := by
+  obtain ⟨a, b⟩ := rangeInputs l sl hl
+  obtain ⟨c, d⟩ := rangeInputs r sr hr
+  have eq := Option.some.inj (a.symm.trans c)
+  omega
+
+#print axioms rangeAgreement
+
+end Range
+
 end Kernel.ArrivalValues.Histories
