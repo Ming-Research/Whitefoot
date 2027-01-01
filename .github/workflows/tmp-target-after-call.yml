@@ -14,7 +14,7 @@ jobs:
         run: |
           write() {
             printf '%s\n' \
-              "fn grow(window: &Slots<u64, 4>) -> result: u64 writes(window.next), writes(window.len) contract {" \
+              "fn extend(window: &Slots<u64, 4>) -> result: u64 writes(window.next), writes(window.len) contract {" \
               "  requires window^.len < window^.cap;" \
               "  ensures window^.len == entry(window)^.len + 1_u64;" \
               "} {" \
@@ -34,8 +34,8 @@ jobs:
               "  return std::process::exit_status(code: 0_u8);" \
               "}"
           }
-          call='set w^[n] = grow(window: w);'
-          apart='let x = grow(window: w); set w^[n] = x;'
+          call='set w^[n] = extend(window: w);'
+          apart=$'let x = extend(window: w);\n  set w^[n] = x;'
           write 'writes(w)' "$call" > "$RUNNER_TEMP/whole-row.wf"
           write 'writes(w.next), writes(w.len)' "$call" > "$RUNNER_TEMP/next-row.wf"
           write 'writes(w)' "$apart" > "$RUNNER_TEMP/apart.wf"

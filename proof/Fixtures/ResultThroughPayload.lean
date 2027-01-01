@@ -41,9 +41,18 @@ def Stands (now : Store) : Prop :=
     VariantsHeld cells positions now (.one choice) path ∧
     FitsAlong cells positions now (RegionReads.Shaped cells) (.one choice) path
 
+/-- The first step leads to the payload, and no other place. -/
+theorem first_step {now : Store} {y : Sel} (step : selStep cells positions now (.one choice) (.payload 1 0) = some y) :
+    y = .one (choice.below [0]) :=
+  (Option.some.inj step).symm
+
 theorem held : Stands (st 1) := by
-  refine ⟨by decide +kernel, ⟨by decide +kernel, rfl⟩, ⟨⟨value 1, by decide +kernel, rfl⟩, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩, ?_⟩
-  exact ⟨fun _ _ _ _ base => by cases base, fun _ _ _ => ⟨fun _ _ _ _ base => by cases base, fun _ _ _ => trivial⟩⟩
+  refine ⟨by decide +kernel, ⟨by decide +kernel, rfl⟩, ⟨⟨value 1, by decide +kernel, rfl⟩, fun y step => ?_⟩,
+    fun q b a _ base => by cases base, fun _ y step => ?_⟩
+  · cases first_step step
+    exact ⟨trivial, fun _ _ => trivial⟩
+  · cases first_step step
+    exact ⟨fun q b a _ base => by cases base, fun _ _ _ => trivial⟩
 
 /-- With the first variant in the store only the variant is missing. -/
 theorem other_variant : ¬ Stands (st 0) ∧ (RowEdit.addressTy cells (st 0) types written).isSome = true ∧

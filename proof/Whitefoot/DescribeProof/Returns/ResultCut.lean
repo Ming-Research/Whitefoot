@@ -18,7 +18,7 @@ point, and keeps the order of the acts of the edge (`continuation_delivered`).
 
 namespace Kernel.DescribeProof.Returns
 
-open CallLanding CallEdges FormsProof
+open CallLanding CallEdges FormsProof _root_.Kernel.DescribeProof.Formed
 
 /-- An act that is not among the later acts of a list is the first of any sublist it is in. -/
 theorem first_of_sublist {α : Type} {x y : α} {first rest ys : List α} (sub : (first ++ x :: rest).Sublist (y :: ys))
@@ -30,7 +30,8 @@ theorem first_of_sublist {α : Type} {x y : α} {first rest ys : List α} (sub :
     | nil => exact ⟨rfl, (List.cons.inj eq).1⟩
     | cons z zs =>
       have eq : zs ++ x :: rest = r := (List.cons.inj eq).2
-      exact absurd (sub.subset (eq ▸ List.mem_append_right _ List.mem_cons_self)) no
+      have later : x ∈ r := eq ▸ List.mem_append_right zs List.mem_cons_self
+      exact absurd (sub.subset later) no
 
 section Edge
 
@@ -100,7 +101,7 @@ theorem continuation_delivered {R : Reader} {src : SourceProgram} {m : Machine S
     ∃ ed ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f g.point, ∃ c, ed.call = some c ∧
       before = ed.acts ∧ info = c.info ∧ after.Sublist c.after ∧
       Delivered (R.params src) (R.stateParams src) (R.source src) f g.point t g.act dests ctl resume ed c := by
-  have listed := HeaderCounters.into_mem into fun is => by cases is
+  have listed := into_mem into fun _ _ is => nomatch is
   rw [symbolic_table] at listed
   obtain ⟨fn, mem, listed⟩ := List.mem_flatMap.1 listed
   obtain ⟨_, _, entry, table, _⟩ := part_built R src reads fn mem
