@@ -601,3 +601,28 @@ example {src : Source} (prm : RowParams) (f : SourceFn) (outer : List SoloMember
   exact SiteWithdrawal.statement_before src f.name c first here q before outside
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel
+
+/-- Two statements after the same enclosing layers. The source order
+places each redirect after the launch. No equality of edges is assumed. -/
+example {src : Source} (prm : RowParams) (f : SourceFn) (outer : List SoloMember)
+    (first x y : SPos) (pre post : List SPt) :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let a := soloCode prm src f (outer ++ [.statement first x])
+    let b := soloCode prm src f (outer ++ [.statement first y])
+    SymCode.Ordered c → c.order = pre ++ p :: post →
+    (∀ z ∈ [x, y], SoloTable.Entrance f.name c.order (.statement first z)) →
+    (∀ q ∈ pre ++ [p], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [x, y], (SoloMember.statement first z).holds f.name q = false) →
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) →
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
+  intro c p a b ordered cut entrances outside plain
+  unfold a b
+  simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  exact MemberEntry.statementAgreement c f.name first x y ordered cut entrances outside plain
+
+end LaunchRun

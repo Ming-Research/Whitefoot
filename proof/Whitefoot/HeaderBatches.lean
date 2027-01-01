@@ -603,7 +603,7 @@ theorem statement_before (src : Source) (fn : String) (c : SrcCode (siteStateSet
     · simp [m, SoloMember.code, different]
     · have ne := before different
       simp only [m, SoloMember.code, beq_eq_false_iff_ne.mpr different, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨rfl, ?_⟩
+      refine ⟨True.intro, ?_⟩
       let edit := fun x : SPt × Into (siteStateSetting src) SPt =>
         (x.1, if x.1 == ({ fn, pos := here } : SPt) then Into.step { fn, pos := first } [] else x.2)
       exact find_mapped (p := q) id edit (fun _ => rfl)
