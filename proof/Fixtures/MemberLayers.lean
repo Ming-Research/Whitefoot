@@ -156,7 +156,8 @@ example (cert : inv.certificate = some steps)
     (accepted : (owedAtInvariant inv).all
       (siteDerivationFor src (soloCode prm src f ms) (siteActs st acts)) = true) :
     ∃ made, (productHistory (siteActs st acts), made) ∈ (siteProducts src (soloCode prm src f ms)).get ∧
-      derivesWith src made (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps)) = true := by
+      derivesWith src made (siteActs st acts)
+        (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) = true := by
   obtain ⟨⟨made, mem⟩, all⟩ := MemberEntry.scaledTransfer cert scaled accepted
   exact ⟨made, mem, all made mem⟩
 

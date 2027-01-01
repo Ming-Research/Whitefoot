@@ -429,7 +429,8 @@ private theorem checkedTransfer {src : Source} (a b : SrcCode (siteStateSetting 
       exact (unscaledGoal a _ inv scaled).trans (unscaledGoal b _ inv scaled).symm
     | true =>
       obtain ⟨left, right⟩ := checked prev acts inv site edgeEq (by rw [cert]; exact scaled) st found
-      have mem : Obligation.holds .localInvariant 0 (.rel inv.rel) (some steps) ∈ owedAtInvariant inv := by
+      have mem : Obligation.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps) ∈
+          owedAtInvariant inv := by
         simp [owedAtInvariant, cert]
       exact (List.all_eq_true.mp left _ mem).trans (List.all_eq_true.mp right _ mem).symm
 

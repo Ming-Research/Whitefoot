@@ -108,13 +108,18 @@ theorem hasAlternatives (h : FactsDiffer s t) : t.hasAlternatives = s.hasAlterna
   unfold State.hasAlternatives
   rw [h.targetsOf, h.nodes]
 
+theorem partsKnown (h : FactsDiffer s t) : t.partsKnown = s.partsKnown := by
+  funext m x atEntry u
+  unfold State.partsKnown
+  rw [h.formal?, h.depKept]
+
 theorem alternativeReads (h : FactsDiffer s t) : t.alternativeReads = s.alternativeReads := by
-  funext ts version ty
+  funext known ts version ty
   unfold State.alternativeReads
   rw [h.projectionOf, h.versionRead, h.placeTy]
 
 theorem alternativeVal (h : FactsDiffer s t) : t.alternativeVal = s.alternativeVal := by
-  funext ts version ty
+  funext known ts version ty
   unfold State.alternativeVal
   rw [h.alternativeReads]
 
@@ -294,7 +299,7 @@ private theorem alternativeStep_differ (base : FactsDiffer s t) (ts : List RefTa
   subst same
   unfold alternativeStep
   dsimp only
-  rw [base.rootVer, base.isVer, base.alternativeReads, base.alternativeVal,
+  rw [base.rootVer, base.isVer, base.partsKnown, base.alternativeReads, base.alternativeVal,
     h.facts.unused (worded_observation ref) []]
   generalize (if atEntry = true then entryVers else s.rootVer) = version
   split

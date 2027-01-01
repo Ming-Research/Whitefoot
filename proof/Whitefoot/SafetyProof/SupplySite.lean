@@ -121,7 +121,7 @@ theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : M
     refine PlaceFrame.missing (RootsExist.row roots ran) ?_
     simp [Store.rootExists, (PlaceFrame.rowFrame ran).1, no]
   have plain : ctl.endsWindow = false := by
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
   obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOfPlain edge.step look owes mode frames ran plain
   have mem₂ : y ∈ m₂.strands := by rw [done] at mem; exact mem
   have stores : n.store = m₂.store :=
@@ -129,7 +129,7 @@ theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : M
   have traces : n.trace = m₂.trace :=
     (congrArg Machine.trace done).trans rfl
   have record₂ : (ReplaySteps.rowMachine m x.id out events).record = true := afterRow_record record _ _ _
-  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩ | ⟨rel, rfl⟩
   · have hs := Strands.call_strands raw
     have stored := call_store raw
     rw [ReplaySteps.rowMachine_strands] at hs
@@ -173,6 +173,25 @@ theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : M
     rw [ReplaySteps.rowMachine_counts] at now
     rw [traces]
     exact now
+  · have hs := Strands.tail_strands raw
+    have stored := Strands.tail_store raw
+    rw [ReplaySteps.rowMachine_strands] at hs
+    rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] at stored
+    rw [ReplaySteps.rowMachine_counts] at hs
+    have names : f.act = (g.origin, (m.counts g.origin).acts) := by
+      rw [hs] at mem₂
+      rcases HostCalls.mem_setL mem₂ with rfl | ⟨before, _⟩
+      · rcases List.mem_cons.1 live with rfl | rest
+        · rfl
+        · exact (edge.fresh x old f (below f rest) same).elim
+      · exact (edge.fresh y before f live same).elim
+    rw [names]
+    refine ⟨stores.trans stored, distinct, missing _ fun h => Nat.lt_irrefl _ (bounds.number _ h), ?_⟩
+    intro z v ts given refers
+    have now := transfer_valid raw record₂ given refers
+    rw [ReplaySteps.rowMachine_counts] at now
+    rw [traces]
+    exact now
 
 /-- The same row gives the issue's own argument list its store and names. -/
 theorem Issue.bound {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
@@ -195,6 +214,6 @@ theorem givenParams {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
   have passed := taken.2.2.2.2.2
-  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact passed v hv cov
+  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact passed v hv cov
 
 end Kernel.SuppliedOrigin

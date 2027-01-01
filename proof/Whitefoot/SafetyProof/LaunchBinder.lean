@@ -61,13 +61,8 @@ private theorem loopNames {s : Tree} (loop : s.stmt.prod = "for_stmt") {y : Stri
 
 private theorem usedInScope {f : SourceFn} {q : SPos} {n : String} (mem : n ∈ usedRefs f [q]) :
     n ∈ (scopeAt f q).map Prod.snd := by
-  unfold usedRefs at mem
-  dsimp only at mem
-  obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp mem).1)
-  try dsimp only at e
-  split at e
-  · exact List.mem_map.mpr ⟨_, StateProof.mem_of_lookup _ e, rfl⟩
-  · cases e
+  obtain ⟨e, mem, eq⟩ := usedRefs_in_scope mem
+  exact List.mem_map.mpr ⟨e, mem, eq⟩
 
 /-- The binder is no copy of the machine's. No name the member inherits
 and no reference read for it is the binder. -/

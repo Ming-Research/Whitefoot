@@ -75,7 +75,7 @@ theorem origin (run : RunTo c env ms p) (laid : Laid prog c r)
   obtain ⟨t, le, fn, fd, began, lookup, body⟩ := supplied_of run laid paths seen
   rcases began.how with first | ⟨j, s, st, g, gn, k, gf, gb, site, edge, node, reach, call, lt, eq⟩ |
       ⟨_, _, _, _, _, _, _, edge, node, _, absent, lt⟩
-  · obtain ⟨_, _, start⟩ := began.entry run first le
+  · obtain ⟨_, _, _, start⟩ := began.entry run first le
     obtain rfl := Option.some.inj (lookup.symm.trans start.fn)
     exact absurd (start.body.symm.trans body) (Option.some_ne_none _)
   · have before := Nat.lt_of_lt_of_le lt le
@@ -187,7 +187,7 @@ theorem through {R : Reader} {w : Witness R} {src : SourceProgram}
   obtain ⟨_, frames₀⟩ := began.2.2.2.2.2
   have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
   have top₀ : f₀ ∈ st₀.frames := by rw [frames₀]; exact List.mem_cons_self
-  obtain ⟨name, point, kept⟩ := laid.one_function paths run
+  obtain ⟨name, point, kept⟩ := laid.one_function paths run (Nat.le_refl _)
     (List.mem_of_find?_eq_some now.2.2.1) top
   have here : (R.layout src).supplied f.point = some fn := by
     cases point with

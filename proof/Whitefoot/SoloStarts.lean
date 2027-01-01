@@ -13,6 +13,7 @@ public import Whitefoot.StateProof.Call
 public import Whitefoot.StateProof.CallWrites
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.MeasureInputs
 
 /-! # Started calls in a solo member [WAIT-3, PAR-1]
 

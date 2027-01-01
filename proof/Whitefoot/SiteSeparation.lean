@@ -50,6 +50,11 @@ theorem declaredCall_eq : declaredCall? prm (sp.withSeparation g) = declaredCall
   unfold declaredCall?
   rw [declared_eq]
 
+theorem declaredTail_eq : declaredTail? prm (sp.withSeparation g) = declaredTail? prm sp := by
+  funext src f e
+  unfold declaredTail?
+  rw [declared_eq]
+
 theorem listResults_eq : listResults prm (sp.withSeparation g) = listResults prm sp := by
   funext src caller e
   unfold listResults
@@ -81,8 +86,8 @@ theorem stateBinds_eq : stateBinds (sp.withSeparation g) = stateBinds sp := by
 theorem stmtEdges_eq : stmtEdges prm (sp.withSeparation g) = stmtEdges prm sp := by
   funext src f pt s rd fuel
   unfold stmtEdges
-  rw [declared_eq, litTy_eq, refOf_eq, declaredCall_eq, startCall_eq, listResults_eq, exprActs_eq, listedValues_eq,
-    guardReadsAt_eq, stateBinds_eq]
+  rw [declared_eq, litTy_eq, refOf_eq, declaredCall_eq, declaredTail_eq, startCall_eq, listResults_eq, exprActs_eq,
+    listedValues_eq, guardReadsAt_eq, stateBinds_eq]
 
 theorem listEdges_eq : listEdges prm (sp.withSeparation g) = listEdges prm sp := by
   funext src f pt rd fuel es i second

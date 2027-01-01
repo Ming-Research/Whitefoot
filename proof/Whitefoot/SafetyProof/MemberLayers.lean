@@ -1491,8 +1491,8 @@ private theorem selectionDerivation {src : Source} (code : SrcCode (siteStateSet
 theorem unscaledGoal {src : Source} (code : SrcCode (siteStateSetting src)) (st : SiteState src)
     (inv : LocalInvariant) {steps : List ProofUse}
     (plain : steps.any (fun | .scaled .. => true | _ => false) = false) :
-    siteDerivationFor src code st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
-      siteDerives src st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) := by
+    siteDerivationFor src code st (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) =
+      siteDerives src st (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) := by
   unfold siteDerivationFor
   dsimp only
   split
@@ -1518,7 +1518,7 @@ theorem scaledTransfer {src : Source} {code : SrcCode (siteStateSetting src)} {s
     (accepted : (owedAtInvariant inv).all (siteDerivationFor src code st) = true) :
     (∃ made, (productHistory st, made) ∈ (siteProducts src code).get) ∧
     ∀ made, (productHistory st, made) ∈ (siteProducts src code).get →
-      derivesWith src made st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) = true := by
+      derivesWith src made st (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) = true := by
   apply scaledHistory scaled
   exact List.all_eq_true.mp accepted _ (by simp [owedAtInvariant, cert])
 

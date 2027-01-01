@@ -162,6 +162,7 @@ theorem named_walks (rd : ActReads σ) : ∀ fuel, Walks rd fuel
         dsimp only
         split
         · refine gives_bind (gives_any _) fun _ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (ih.run _ (hn.more " run") _ _) fun ⟨_, _⟩ h => ?_
           exact gives_bind (ih.steps _ hn _ _) fun ⟨_, _⟩ h' => gives_some (named_append h h')
         · split

@@ -611,6 +611,11 @@ private theorem overlaid (s : State σ) {h : HeaderInfo} (named : Unlike h.name)
   · intro s key mem
     exact node _ (index_names named key mem) _ _
 
+private theorem choice_named {h : HeaderInfo} (named : Unlike h.name) (r root : String) (number : Bool) :
+    Unlike (h.choiceName r root number) := by
+  unfold HeaderInfo.choiceName
+  exact (((named.append _).append _).append _).append _
+
 private theorem summarized (s : State σ) {h : HeaderInfo} (named : Unlike h.name) :
     NamesFrom s (headerSummaries s h) := by
   unfold headerSummaries
@@ -624,7 +629,7 @@ private theorem summarized (s : State σ) {h : HeaderInfo} (named : Unlike h.nam
     intro s key mem
     unfold HeaderInfo.choiceNames at mem
     obtain ⟨l, _, rfl⟩ := List.mem_map.1 mem
-    exact node _ ((((named.append " choice ").append _).append "@").append _) _ _
+    exact node _ (choice_named named r l.root l.numbered) _ _
   · exact refl _
 
 private theorem counted (s : State σ) (derive : State σ → Obligation → Bool) {h : HeaderInfo}

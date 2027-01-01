@@ -601,7 +601,7 @@ theorem formRange (h : Differ N s t) (name length root : String) (path : SPath) 
       (t.formRange name length root path ty selector e) := by
   unfold State.formRange
   dsimp only
-  rw [h.facts.rootVer, h.facts.canon, h.facts.projectionOf]
+  rw [h.facts.rootVer, h.facts.canon, h.facts.projectionOf, h.facts.formal?]
   repeat' split
   all_goals first
     | exact h

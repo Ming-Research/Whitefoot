@@ -235,8 +235,8 @@ theorem transfer_agrees {derive derive' : SiteState src → Obligation → Bool}
     {i : Into (siteStateSetting src) SPt} (plain : ∀ st o, Plain o → derive st o = derive' st o)
     (here : ∀ q acts inv site st steps, i = .invariant q acts inv site → lookup q = some st →
       inv.certificate = some steps →
-      derive (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
-        derive' (siteActs st acts) (.holds .localInvariant 0 (.rel inv.rel) (some steps))) :
+      derive (siteActs st acts) (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) =
+        derive' (siteActs st acts) (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps))) :
     siteTransfer derive lookup i = siteTransfer derive' lookup i := by
   cases i with
   | header q acts h =>
@@ -299,9 +299,9 @@ def ProductsAgree (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (si
     (siteHeaderWalk src fn m c final before).1.lookup q = some st → inv.certificate = some steps →
     derivesWith src (walkMade c (siteHeaderWalk src fn m c final before).1
         (siteHeaderWalk src fn m c final before).2.1 (.invariant q acts inv site)) (siteActs st acts)
-        (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
+        (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) =
       siteDerivationFor src (c.without final) (siteActs st acts)
-        (.holds .localInvariant 0 (.rel inv.rel) (some steps))
+        (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps))
 
 private theorem listed_invariant {c : SrcCode σ} {q : SPt} {acts : List (Act σ)} {inv : LocalInvariant} {site : String}
     (edge : SymCode.into c p = .invariant q acts inv site) : (p, Into.invariant q acts inv site) ∈ c.table := by
@@ -397,9 +397,9 @@ private theorem step_same (s : HeaderWalkState src) (mine : ∀ x ∈ final, m.h
     (here : ∀ q acts inv site st steps, SymCode.into (c.without final) p = .invariant q acts inv site →
       s.1.lookup q = some st → inv.certificate = some steps →
       derivesWith src (walkMade c s.1 s.2.1 (.invariant q acts inv site)) (siteActs st acts)
-          (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
+          (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps)) =
         siteDerivationFor src (c.without final) (siteActs st acts)
-          (.holds .localInvariant 0 (.rel inv.rel) (some steps))) :
+          (.holds .localInvariant inv.proofOffset (.rel inv.rel) (some steps))) :
     (headerWalker src fn m c s p).1 = add (c.without final) (siteDerivationFor src (c.without final)) s.1 p := by
   have base : headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 p (SymCode.into c p) =
       (SymCode.into (c.without final) p, final) := by
