@@ -54,41 +54,14 @@ path stops at a common prefix of several maps. -/
 theorem number_word {projected empty : Bool} {parent : Held} {ty : Option σ.Ty} {q m : Place}
     (found : numberAt σ s projected empty parent ty h q m = true) :
     ∃ u : EntriesWord, u.held = h ∧ u.count < 2 ^ 64 ∧ (ownedAt s u.map).any u.inMap = true := by
-  have take : ∀ base par tp, (EntriesWord.saved σ base par tp h).any
-      (fun u => u.held == h && (ownedAt s u.map).any u.inMap) = true →
-      ∃ u : EntriesWord, u.held = h ∧ u.count < 2 ^ 64 ∧ (ownedAt s u.map).any u.inMap = true := by
-    intro base par tp test
-    obtain ⟨u, saved, ok⟩ := (Option.any_eq_true _ _).mp test
-    exact ⟨u, eq_of_beq (Bool.and_eq_true_iff.mp ok).1, saved_bound saved, (Bool.and_eq_true_iff.mp ok).2⟩
   unfold numberAt at found
-  have hit := (Bool.and_eq_true_iff.mp found).2
-  cases branch : projected && empty with
-  | true =>
-    rw [branch] at hit
-    rcases Bool.or_eq_true_iff.mp hit with own | below
-    · exact take _ _ _ own
-    cases ty with
-    | none => cases below
-    | some ty =>
-      cases parent with
-      | owned _ => cases below
-      | ref _ _ => cases below
-      | range _ _ _ =>
-        obtain ⟨⟨_, _, _⟩, _, yes⟩ := List.any_eq_true.mp below
-        exact take _ _ _ yes
-  | false =>
-    rw [branch] at hit
-    rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hit).2 with direct | below
-    · exact take _ _ _ direct
-    cases ty with
-    | none => cases below
-    | some ty =>
-      cases here : ownedAt s m with
-      | none => simp [here] at below
-      | some a =>
-        rw [here] at below
-        obtain ⟨⟨_, _, _⟩, _, yes⟩ := List.any_eq_true.mp below
-        exact take _ _ _ yes
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp found).2 with own | there
+  · obtain ⟨u, saved, ok⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp own).2
+    exact ⟨u, eq_of_beq (Bool.and_eq_true_iff.mp ok).1, saved_bound saved, (Bool.and_eq_true_iff.mp ok).2⟩
+  · obtain ⟨u, named, ok⟩ := (Option.any_eq_true _ _).mp there
+    obtain ⟨same, bound⟩ := MapPaths.ofHeld_at named
+    exact ⟨u, same, bound,
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1).2⟩
 
 theorem word_typed (laws : StateLaws σ) (bound : w.count < 2 ^ 64)
     (table : (ownedAt s w.map).any w.inMap = true) :
@@ -137,8 +110,7 @@ theorem SelectsLength.facts {x : String} (sel : SelectsLength st v s x q ks ty) 
 
 /-- Between two stores, the number check recovers the type as well as
 the target. No premise about an element being occupied is needed. -/
-theorem length_kept (laws : StateLaws σ) (heads : HeadsKept s t (.ref q ks))
-    (tables : TablesKept s t (.ref q ks))
+theorem length_kept (laws : StateLaws σ) (tables : TablesKept s t (.ref q ks))
     (walk : ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
       st.isVer ver = true → st.tyOf ver = some baseTy →
       parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent → ∀ m : Place,
@@ -147,7 +119,7 @@ theorem length_kept (laws : StateLaws σ) (heads : HeadsKept s t (.ref q ks))
     (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
     (at_ : targetAt σ st v s tg (.ref q ks) ty = true) :
     targetAt σ st v t tg (.ref q ks) ty = true ∧ ReferentThere σ t ty (.ref q ks) := by
-  have now := length_target_moves laws heads tables walk length at_
+  have now := length_target_moves tables walk length at_
   exact ⟨now, length_typed laws length other now⟩
 
 /-- What the number of a map's selected entries needs of a change of the store besides
@@ -164,80 +136,44 @@ private theorem shared_number {parent : Held} {tp : Option σ.Ty} {m : Place} {p
     (base : (proj && empty) = false → ownedAt t m = ownedAt s m)
     (ok : numberAt σ s proj empty parent tp h q m = true) :
     numberAt σ t proj empty parent tp h q m = true := by
-  let holds := fun (a : Store) (u : EntriesWord) => u.held == h && (ownedAt a u.map).any u.inMap
-  have localMap : ∀ (r : Path) (u : Option σ.Ty), ownedAt t m = ownedAt s m →
-      (EntriesWord.saved σ (some (m.below r)) none u h).any (holds s) = true →
-      (EntriesWord.saved σ (some (m.below r)) none u h).any (holds t) = true := by
-    intro r u same valid
-    obtain ⟨word, at_, good⟩ := (Option.any_eq_true _ _).mp valid
-    refine (Option.any_eq_true _ _).mpr ⟨word, at_, ?_⟩
-    have over := (MapPaths.saved_at at_).1
-    have eq : ownedAt t word.map = ownedAt s word.map := by
-      rw [over]
-      unfold Place.below
-      rw [ownedAt_suffix, ownedAt_suffix, same]
-    unfold holds
-    rw [eq]
-    exact good
+  have keep : (proj && empty) = true → ∀ u : EntriesWord, MapPaths.holds s h u = true → MapPaths.holds t h u = true := by
+    intro branch u valid
+    obtain ⟨same, table⟩ := Bool.and_eq_true_iff.mp valid
+    by_cases over : ∃ y ∈ heldPlaces parent, y.covers u.map = true
+    · obtain ⟨y, hy, over⟩ := over
+      exact Bool.and_eq_true_iff.mpr ⟨same, by rw [shares y hy _ over]; exact table⟩
+    obtain ⟨x, here, good⟩ := (Option.any_eq_true _ _).mp table
+    have fixed := tables branch (fun z eq y hy => by
+      rw [MapPaths.held_inj (eq.trans (eq_of_beq same).symm)]
+      exact Bool.eq_false_iff.mpr fun yes => over ⟨y, hy, yes⟩) u (eq_of_beq same) x here good
+    unfold Place.below at fixed
+    rw [ownedAt_suffix] at fixed
+    obtain ⟨y, there, next⟩ := Option.bind_eq_some_iff.mp fixed
+    exact Bool.and_eq_true_iff.mpr ⟨same,
+      (Option.any_eq_true _ _).mpr ⟨y, there, MapPaths.inMap_iff.mpr next⟩⟩
   unfold numberAt at ok ⊢
   obtain ⟨over, hit⟩ := Bool.and_eq_true_iff.mp ok
-  refine Bool.and_eq_true_iff.mpr ⟨over, ?_⟩
-  cases branch : proj && empty with
-  | true =>
-    rw [branch] at hit
-    have keep : ∀ u : EntriesWord, MapPaths.holds s h u = true → MapPaths.holds t h u = true := by
-      intro u valid
-      obtain ⟨same, table⟩ := Bool.and_eq_true_iff.mp valid
-      by_cases over : ∃ y ∈ heldPlaces parent, y.covers u.map = true
-      · obtain ⟨y, hy, over⟩ := over
-        exact Bool.and_eq_true_iff.mpr ⟨same, by rw [shares y hy _ over]; exact table⟩
-      obtain ⟨x, here, good⟩ := (Option.any_eq_true _ _).mp table
-      have fixed := tables branch (fun z eq y hy => by
-        rw [MapPaths.held_inj (eq.trans (eq_of_beq same).symm)]
-        exact Bool.eq_false_iff.mpr fun yes => over ⟨y, hy, yes⟩) u (eq_of_beq same) x here good
-      unfold Place.below at fixed
-      rw [ownedAt_suffix] at fixed
-      obtain ⟨y, there, next⟩ := Option.bind_eq_some_iff.mp fixed
-      exact Bool.and_eq_true_iff.mpr ⟨same,
-        (Option.any_eq_true _ _).mpr ⟨y, there, MapPaths.inMap_iff.mpr next⟩⟩
-    rcases Bool.or_eq_true_iff.mp hit with own | below
-    · obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp own
-      exact Bool.or_eq_true_iff.mpr (.inl ((Option.any_eq_true _ _).mpr ⟨u, at_, keep u valid⟩))
-    refine Bool.or_eq_true_iff.mpr (.inr ?_)
-    cases tp with
-    | none => cases below
-    | some tp =>
-      cases parent with
-      | owned _ => cases below
-      | ref _ _ => cases below
-      | range b es keys =>
-        have slots : es.map (ownedAt t) = es.map (ownedAt s) :=
-          List.map_congr_left fun y hy => shares y hy y (covers_self _)
-        have run : projectRange t es = projectRange s es := by simp only [projectRange, projectSlots, slots]
-        change (valuesBelow σ true (projectRange t es) tp []).any _ = true
-        rw [run]
-        obtain ⟨⟨r, x, el⟩, mem, good⟩ := List.any_eq_true.mp below
-        obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp good
-        exact List.any_eq_true.mpr ⟨(r, x, el), mem, (Option.any_eq_true _ _).mpr ⟨u, at_, keep u valid⟩⟩
-  | false =>
-    rw [branch] at hit
-    obtain ⟨inside, hit⟩ := Bool.and_eq_true_iff.mp hit
-    refine Bool.and_eq_true_iff.mpr ⟨inside, ?_⟩
-    rcases Bool.or_eq_true_iff.mp hit with direct | below
-    · have reuse := localMap [] tp (base branch)
-      rw [show m.below [] = m by simp [Place.below]] at reuse
-      exact Bool.or_eq_true_iff.mpr (.inl (reuse direct))
-    refine Bool.or_eq_true_iff.mpr (.inr ?_)
-    rw [base branch]
-    cases tp with
-    | none => cases below
-    | some tp =>
-      cases here : ownedAt s m with
-      | none => simp [here] at below
-      | some a =>
-        rw [here] at below
-        obtain ⟨⟨r, x, el⟩, mem, good⟩ := List.any_eq_true.mp below
-        exact List.any_eq_true.mpr ⟨(r, x, el), mem, localMap r (some el) (base branch) good⟩
+  refine Bool.and_eq_true_iff.mpr ⟨over, Bool.or_eq_true_iff.mpr ?_⟩
+  rcases Bool.or_eq_true_iff.mp hit with own | there
+  · obtain ⟨branch, own⟩ := Bool.and_eq_true_iff.mp own
+    obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp own
+    exact .inl (Bool.and_eq_true_iff.mpr
+      ⟨branch, (Option.any_eq_true _ _).mpr ⟨u, at_, keep branch u valid⟩⟩)
+  obtain ⟨u, named, ok⟩ := (Option.any_eq_true _ _).mp there
+  obtain ⟨ok, part⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨valid, upper⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨same, table⟩ := Bool.and_eq_true_iff.mp valid
+  have eq : ownedAt t u.map = ownedAt s u.map := by
+    cases proj with
+    | true =>
+      obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range (q := u.map) part
+      obtain ⟨y, hy, over⟩ := List.any_eq_true.mp covered
+      exact shares y hy _ over
+    | false =>
+      obtain ⟨r, parts⟩ := covers_split upper
+      rw [parts, ownedAt_suffix, ownedAt_suffix, base rfl]
+  exact .inr ((Option.any_eq_true _ _).mpr ⟨u, named, Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+    ⟨Bool.and_eq_true_iff.mpr ⟨same, by rw [eq]; exact table⟩, upper⟩, part⟩⟩)
 
 /-- During a wait, agreement at the covered places gives the root walk and
 all the projected slots. Only the length of a projected root's own selection needs

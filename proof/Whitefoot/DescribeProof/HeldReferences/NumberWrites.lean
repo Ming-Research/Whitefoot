@@ -20,22 +20,6 @@ open StateProof Kernel.WaysKept
 variable {σ : StateSetting} {s t : Store} {p q : Place} {ks : List Place}
   {y : Option Held} {kind : WriteKind} {st : State σ} {v : SValuation} {x : String} {ty : σ.Ty}
 
-theorem heads_of_event {h : Held} (put : s.put p y = some t)
-    (gone : y = none → kind = .consumed) (kept : h.endedBy (kind.event p) = false) :
-    HeadsKept s t h := by
-  have spares := spares_of_event gone kept
-  intro z d above reason
-  apply RowKept.Edit.head (.inr ⟨y, put⟩)
-  intro over
-  have covers := covers_through over above
-  rcases reason with ⟨mem, ne⟩ | mem
-  · have eq := spares.held h rfl z mem covers
-    exact ne (covers_antisymm above (eq ▸ over))
-  · have support := (Bool.or_eq_false_iff.mp kept).2
-    have off : p.covers z = false := by
-      cases kind <;> exact any_none (f := rangePathEnds _) support mem
-    cases off.symm.trans covers
-
 theorem table_of_put {w : EntriesWord} (put : s.put p y = some t)
     (off : p.overlaps (w.map.below [Layout.lengths]) = false) :
     TablesKept s t w.held := by
@@ -60,7 +44,7 @@ theorem length_put {w : EntriesWord} {tg : RefTarget} (length : tg.entriesLength
     targetAt σ st v t tg (.ref w.place w.keys) ty = true ∧ ReferentThere σ t ty (.ref w.place w.keys) := by
   have spares := spares_of_event gone kept
   exact length_kept laws (q := w.place) (ks := w.keys) (tg := tg)
-    (heads_of_event edit gone kept) (table_of_put edit off) (by
+    (table_of_put edit off) (by
       intro r ver u g hp hr _ ht hb m walk over
       refine source_kept laws al led edit walk (fun ne z hz above =>
         base ne r ver u g hp hr ht hb z hz (covers_through above over))

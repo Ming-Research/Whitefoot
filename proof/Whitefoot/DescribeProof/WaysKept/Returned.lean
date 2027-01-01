@@ -45,14 +45,10 @@ theorem SameOwned.selected {s t : Store} (h : SameOwned s t) : selectedPlace σ 
 theorem SameOwned.target {s t : Store} (h : SameOwned s t) {st : State σ} {v : SValuation} {r : RefTarget}
     {held : Held} {ty : σ.Ty} : targetAt σ st v t r held ty = targetAt σ st v s r held ty := by
   have own : ownedAt t = ownedAt s := h
-  have runs : projectRange t = projectRange s := by
-    funext es
-    unfold projectRange projectSlots
-    rw [own]
   have number : numberAt σ t = numberAt σ s := by
     funext projected empty parent mapTy h q m
     unfold numberAt
-    rw [own, runs]
+    rw [own]
   unfold targetAt
   simp only [h.selected, own, number]
 

@@ -100,7 +100,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  refine heads.target_with_tables h.laws (body_present h know free ex direct row ends leaves actual into state taken admits covers
+  refine heads.target_with_tables (body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2) ?_ tables selected
   intro p a b el tp path r origin _ _ here there along walk
   have refers : held.targets = some (heldPlaces held) := by

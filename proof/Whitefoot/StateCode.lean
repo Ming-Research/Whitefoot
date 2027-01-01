@@ -927,31 +927,19 @@ theorem Held.holds_range {h : Held} {q : Place} (inside : h.holds q = true) :
   | range b es ks => exact ⟨b, es, ks, rfl, inside⟩
   | _ => cases inside
 
-/-- A number belongs to the map the known path selects, or, where the
-selection was one a header's cover saved, to a map below that path. The path from a
-range formal selects one of its elements, below which a map has its own table. With
-no path the selection is the formal's own, or one of a map at or below one of its
-elements, which a name of the part of the run can select after its subscript has left
-the path. -/
+/-- A number belongs to the map the known path selects, or to one below the place
+that path names, as where the selection was taken below a reference a header saved.
+The path from a range formal selects one of its elements, below which a map has its own
+table. With no path the selection is the formal's own, or one of a map at or below one of
+its elements, which a name of the part of the run can select after its subscript has left
+the path. The place of the number says which map it is, and only a map has the table that
+the store is asked for there. -/
 def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
     (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
   let holds := fun (w : EntriesWord) => w.held == h && (ownedAt s w.map).any w.inMap
-  m.covers q && match projected && empty with
-    | true => (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds ||
-      match mapTy, parent with
-      | some ty, .range _ es _ => (valuesBelow σ true (projectRange s es) ty []).any fun (r, _, el) =>
-          (EntriesWord.saved σ (partPlace (some m) (some parent) r) none (some el) h).any holds
-      | _, _ => false
-    | false => (!projected || parent.holds q) && ((EntriesWord.saved σ (some m) none mapTy h).any holds ||
-      match mapTy, ownedAt s m with
-      | some ty, some v => (valuesBelow σ false v ty []).any fun (r, _, el) =>
-          (EntriesWord.saved σ (some (m.below r)) none (some el) h).any holds
-      | _, _ => false)
-
-theorem numberAt_inside {σ : StateSetting} {s : Store} {parent h : Held} {mapTy : Option σ.Ty} {q m : Place}
-    (number : numberAt σ s true false parent mapTy h q m = true) : parent.holds q = true := by
-  unfold numberAt at number
-  exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 number).2).1
+  m.covers q &&
+    ((projected && empty && (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds) ||
+      (EntriesWord.ofHeld h).any fun w => holds w && m.covers w.map && (!projected || parent.holds w.map))
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in

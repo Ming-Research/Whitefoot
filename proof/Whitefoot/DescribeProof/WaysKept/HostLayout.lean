@@ -269,7 +269,7 @@ theorem host_target (h : DescribePremises w permits src env start received)
     (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  refine heads.target_with_tables h.laws (host_present h know free ex into state taken admits covers returned
+  refine heads.target_with_tables (host_present h know free ex into state taken admits covers returned
     mem place holds valid1 valid2 host) ?_ tables selected
   intro base a b el tp path r origin nonempty anchor here there along walk u t c d z k leads left right element slot pre
   have strict : u ≠ r := by

@@ -346,6 +346,15 @@ def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
   | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
   | _ => false
 
+/-- The number a reference to one place refers to, where the place is that of a
+number in a map's fixed table. -/
+def EntriesWord.ofHeld : Held → Option EntriesWord
+  | .ref q ks =>
+    match q.path.reverse with
+    | n :: k :: up => if k == Layout.lengths && decide (n < 2 ^ 64) then some ⟨⟨q.root, up.reverse⟩, n, ks⟩ else none
+    | _ => none
+  | _ => none
+
 /-- The number of parts of a value. -/
 def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length

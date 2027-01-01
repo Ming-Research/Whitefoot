@@ -245,20 +245,13 @@ theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path
   have own : (EntriesWord.saved σ (some p) (some par) (some b) w.held).any
       (fun u => u.held == w.held && (ownedAt s u.map).any u.inMap) = true := by
     rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).2 with own | below
-    · exact own
-    cases par with
-    | owned _ => cases below
-    | ref _ _ => cases below
-    | range b' es keys =>
-      obtain ⟨⟨r, x, el⟩, _, hit⟩ := List.any_eq_true.mp below
-      obtain ⟨u, saved, _⟩ := (Option.any_eq_true _ _).mp hit
-      obtain ⟨i, e, r, rfl, slot, at_⟩ := Kernel.WaysKept.MapPaths.part_below saved
-      rw [at_] at saved
-      obtain ⟨map, same, _⟩ := Kernel.WaysKept.MapPaths.saved_at saved
-      obtain rfl := Kernel.WaysKept.MapPaths.held_inj same
-      have no := outside _ hb e (List.mem_of_getElem? slot)
-      rw [map] at no
-      exact absurd (covers_append e r) (Bool.eq_false_iff.mp no)
+    · exact (Bool.and_eq_true_iff.mp own).2
+    obtain ⟨u, named, ok⟩ := (Option.any_eq_true _ _).mp below
+    have part : par.holds u.map = true := (Bool.and_eq_true_iff.mp ok).2
+    rw [Kernel.WaysKept.MapPaths.held_inj (Kernel.WaysKept.MapPaths.ofHeld_at named).1] at part
+    obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range part
+    obtain ⟨y, hy, over⟩ := List.any_eq_true.mp covered
+    exact absurd over (Bool.eq_false_iff.mp (outside _ hb y hy))
   obtain ⟨z, saved, valid⟩ := (Option.any_eq_true _ _).mp own
   have apart := Kernel.WaysKept.MapPaths.saved_apart saved
   obtain ⟨mapeq, same, _⟩ := Kernel.WaysKept.MapPaths.saved_at saved

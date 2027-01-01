@@ -153,8 +153,8 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
   obtain ⟨sel, empty⟩ := number t ty typed refers known
   have table := tables s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover
     params result returned r ver addr keys mem place holds before still value t ty known typed refers sel
-  obtain ⟨⟨tg, one, _, _, hit⟩, there⟩ := returned_length h covered formed free ex ended into state taken hv cover
-    returned mem place holds before still table sel (fun tg eq => (empty tg (by rw [eq]; exact List.mem_cons_self)).1.1)
+  obtain ⟨⟨tg, one, _, _, hit⟩, there⟩ :=
+    returned_length h.laws table sel (fun tg eq => (empty tg (by rw [eq]; exact List.mem_cons_self)).1.1)
   refine ⟨fun tg' listed chosen _ => ?_, fun _ => there⟩
   have among : tg' ∈ [tg] := by
     rw [← one]

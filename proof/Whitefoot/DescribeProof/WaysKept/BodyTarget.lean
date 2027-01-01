@@ -324,7 +324,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
-  refine heads.target_with_tables h.laws present ?_ tables hit
+  refine heads.target_with_tables present ?_ tables hit
   intro base a b tp₀ tp path r origin nonempty anchor here there along walk
   have aboves := heads.above along here there
   refine slots_standing h.laws law places.windows aboves (fun old => ?_) ?_

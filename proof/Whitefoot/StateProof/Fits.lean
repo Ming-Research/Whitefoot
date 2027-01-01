@@ -72,17 +72,38 @@ theorem saved_apart {a : Held} (found : EntriesWord.saved σ (some p) (some a) t
     cases Option.some.inj found
     simpa using (Bool.and_eq_true_iff.1 (of_guard_some same)).2
 
-/-- A word saved at a part of a run lies at or below one of its elements. -/
-theorem part_below {es ks : List Place} {b : RunBase} {r : Path} {el : Option σ.Ty}
-    (saved : EntriesWord.saved σ (partPlace (some p) (some (.range b es ks)) r) none el h = some w) :
-    ∃ i e r', r = i :: r' ∧ es[i]? = some e ∧
-      partPlace (some p) (some (.range b es ks)) r = some (e.below r') := by
-  cases r with
-  | nil => simp [partPlace, EntriesWord.saved] at saved
-  | cons i r =>
-    cases slot : es[i]? with
-    | none => simp [partPlace, slot, EntriesWord.saved] at saved
-    | some e => exact ⟨i, e, r, rfl, slot, by simp [partPlace, slot]⟩
+/-- The number read off a place is the one a reference to the place refers to. -/
+theorem ofHeld_at (found : EntriesWord.ofHeld h = some w) : w.held = h ∧ w.count < 2 ^ 64 := by
+  cases h with
+  | owned _ | range _ _ _ => cases found
+  | ref q ks =>
+    obtain ⟨root, path⟩ := q
+    unfold EntriesWord.ofHeld at found
+    dsimp only at found
+    split at found
+    · next n k up shape =>
+      split at found
+      · next ok =>
+        cases Option.some.inj found
+        obtain ⟨last, bound⟩ := Bool.and_eq_true_iff.1 ok
+        obtain rfl := eq_of_beq last
+        have eq : path = up.reverse ++ [Layout.lengths, n] := by
+          rw [← List.reverse_reverse path, shape]
+          simp
+        subst eq
+        exact ⟨rfl, of_decide_eq_true bound⟩
+      · cases found
+    · cases found
+
+theorem ofHeld_held (bound : w.count < 2 ^ 64) : EntriesWord.ofHeld w.held = some w := by
+  obtain ⟨⟨root, path⟩, n, ks⟩ := w
+  have back : (path ++ [Layout.lengths, n]).reverse = n :: Layout.lengths :: path.reverse := by simp
+  have bound : n < 2 ^ 64 := bound
+  unfold EntriesWord.ofHeld
+  dsimp only [EntriesWord.held, EntriesWord.place, Place.below]
+  rw [back]
+  dsimp only
+  rw [ite_eq_left (by simpa using bound), List.reverse_reverse]
 
 end Kernel.WaysKept.MapPaths
 
@@ -90,6 +111,28 @@ namespace Kernel
 namespace StateProof
 
 variable {σ : StateSetting}
+
+/-- Where an element of a run has a map, it has the map's numbers. -/
+theorem holds_word {parent : Held} {w : EntriesWord} {q : Place} {ks : List Place} (same : w.held = .ref q ks)
+    (inside : parent.holds w.map = true) : parent.holds q = true := by
+  obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range inside
+  obtain ⟨e, mem, over⟩ := List.any_eq_true.1 covered
+  refine List.any_eq_true.2 ⟨e, mem, ?_⟩
+  obtain ⟨r, parts⟩ := covers_split over
+  have below := covers_append e (r ++ [Layout.lengths, w.count])
+  rw [← List.append_assoc] at below
+  rw [← (Held.ref.inj same).1]
+  unfold EntriesWord.place Place.below
+  rw [parts]
+  exact below
+
+theorem numberAt_inside {s : Store} {parent : Held} {mapTy : Option σ.Ty} {q m : Place} {ks : List Place}
+    (number : numberAt σ s true false parent mapTy (.ref q ks) q m = true) : parent.holds q = true := by
+  unfold numberAt at number
+  rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 number).2 with own | below
+  · cases (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 own).1).2
+  · obtain ⟨_, named, ok⟩ := (Option.any_eq_true _ _).1 below
+    exact holds_word (WaysKept.MapPaths.ofHeld_at named).1 (Bool.and_eq_true_iff.1 ok).2
 
 /-! ### The part a walk finds follows its path -/
 
@@ -1030,26 +1073,12 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
             have eq : p = x := Option.some.inj found
             subst x
             rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).2 with own | below
-            · obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 own
+            · obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 own).2
               change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
               simp [hpar, hw]
-            have lead : parent.holds q = true := by
-              cases parent with
-              | owned _ => cases below
-              | ref _ _ => cases below
-              | range b es keys =>
-                obtain ⟨⟨r, x, el⟩, _, hit⟩ := List.any_eq_true.1 below
-                obtain ⟨u, saved, _⟩ := (Option.any_eq_true _ _).1 hit
-                obtain ⟨i, e, r, rfl, slot, at_⟩ := WaysKept.MapPaths.part_below saved
-                rw [at_] at saved
-                obtain ⟨map, same, _⟩ := WaysKept.MapPaths.saved_at saved
-                obtain ⟨rfl, _⟩ := Held.ref.inj same
-                refine List.any_eq_true.2 ⟨e, List.mem_of_getElem? slot, ?_⟩
-                have over := covers_append e (r ++ [Layout.lengths, u.count])
-                rw [← List.append_assoc] at over
-                change e.covers (u.map.below [Layout.lengths, u.count]) = true
-                rw [map]
-                exact over
+            obtain ⟨_, named, ok⟩ := (Option.any_eq_true _ _).1 below
+            have lead : parent.holds q = true :=
+              holds_word (WaysKept.MapPaths.ofHeld_at named).1 (Bool.and_eq_true_iff.1 ok).2
             simp [hpar, lead]
           | false =>
             rw [emp] at check

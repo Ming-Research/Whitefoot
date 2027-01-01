@@ -16,7 +16,7 @@ variable {σ : StateSetting}
 its number, without a walk through any of the selected elements. -/
 theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget}
     {q : Place} {ks : List Place} {ty : σ.Ty}
-    (laws : StateLaws σ) (heads : HeadsKept s t (.ref q ks)) (tables : TablesKept s t (.ref q ks))
+    (tables : TablesKept s t (.ref q ks))
     (selected : ∀ p ver baseTy parent, v.place r.root = some p → st.rootVer r.root = some ver →
       st.isVer ver = true → st.tyOf ver = some baseTy →
       parentIn (evalAll σ v st) (st.projectionOf r.root) p = some parent → ∀ m : Place,
@@ -48,7 +48,7 @@ theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : 
   have move : checks s = true → checks t = true := by
     intro ok
     obtain ⟨m, find, good⟩ := (Option.any_eq_true _ _).mp ok
-    obtain ⟨cover, next⟩ := MapPaths.physical laws heads tables good
+    obtain ⟨cover, next⟩ := MapPaths.physical tables good
     refine (Option.any_eq_true _ _).mpr ⟨m, ?_, next⟩
     simp only [known] at find ⊢
     split at find
@@ -153,7 +153,7 @@ theorem length_saved {st : State σ} {v : SValuation} {s : Store} {r : RefTarget
 /-- The same path comparison as for ordinary targets suffices for a
 selected length when the map's fixed table remains at its old place. -/
 theorem target_moves_at_anchors {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
-    (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : r.entriesLength = true → TablesKept s t h)
+    (tables : r.entriesLength = true → TablesKept s t h)
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
       SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q →
       AboveAnchor h q → selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
@@ -177,30 +177,30 @@ theorem target_moves_at_anchors {st : State σ} {v : SValuation} {s t : Store} {
     | root _ _ _ _ a b c d e => exact .root _ _ _ _ a b c d e
     | element _ _ _ _ a b c => exact .element _ _ _ _ a b c
   | ref q ks =>
-    exact length_target_moves laws heads (tables length) (fun p ver baseTy parent hp hr hv ht hb m path above =>
+    exact length_target_moves (tables length) (fun p ver baseTy parent hp hr hv ht hb m path above =>
       selected _ _ _ m (.root p ver baseTy parent hp hr hv ht hb) path ⟨q, List.mem_cons_self, above⟩) length at_
 
 /-- The same path comparison as for ordinary targets suffices for a
 selected length when the map's fixed table remains at its old place. -/
 theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
-    (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+    (tables : TablesKept s t h)
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
       SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q →
       LiesAlong h q → selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
-  exact target_moves_at_anchors laws heads (fun _ => tables)
+  exact target_moves_at_anchors (fun _ => tables)
     (fun u g path q source found above => selected u g path q source found above.along)
     (fun b above => owned b above.along) at_
 
 /-- Use the caller's slot comparison for both ordinary targets and lengths. -/
-theorem HeadsKept.target_with_tables (laws : StateLaws σ) {s t : Store} {h : Held} (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
+theorem HeadsKept.target_with_tables {s t : Store} {h : Held} (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
     (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
     (tables : tg.entriesLength = true → TablesKept s t h) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  exact target_moves_at_anchors laws heads tables (fun _ _ _ _ => heads.selected_from present slots)
+  exact target_moves_at_anchors tables (fun _ _ _ _ => heads.selected_from present slots)
     (fun b above => heads.holds present b above.along) at_
 
 end Kernel.WaysKept
