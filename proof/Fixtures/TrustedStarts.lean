@@ -1253,4 +1253,70 @@ private def popTrace (separate : Bool) := do
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
 
+/-- Even an empty selection requires the declared base and a value
+in the constant table of the very code used by the trusted start. -/
+theorem emptyConstant {R : Reader} {src : SourceProgram} {env : Env}
+    {permits : HostPermits} {start : EntryStart} (trusted : R.TrustedBase permits src env start)
+    {b : Body R.BodyTy} (first : (R.bodies src)[0]? = some b)
+    {x name : String} {t : R.BodyTy} {base : RunBase} {ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params)
+    (arg : (x, Held.range base [] ks) ∈ start.args) (root : base.root = .constant name) :
+    let table := (R.bodies src).constants (Code.consts (R.code src))
+    ∃ ct ot, StartTyped (R.cells src) (some b) table start ct ot ∧
+      RowEdit.selectionTyped (R.cells src) (startStore table start)
+        (startRootTy table ct ot) t (.elems base []) = true ∧
+      ∃ u v, (name, u, v) ∈ table ∧ startRootTy table ct ot base.root = some u := by
+  obtain ⟨ct, ot, typed, _⟩ := trusted.entry.2.typed
+  rw [first] at typed
+  exact ⟨ct, ot, typed, typed.declared_range param arg, typed.constant_range param arg root⟩
+
+namespace SelectorSlot
+
+-- Address typing follows the element type even at an empty slot.
+-- Keep the reference target and the selector address fixed.
+private def slot := (lent "keys").below [Layout.slots, 0]
+private def arg := Held.ref (lent "x") [slot]
+private def body : Body Ty := { params := [("a", .u64, .ref)] }
+private def ct (x : String) : Ty :=
+  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
+
+private def input (occupied : Bool) : EntryStart :=
+  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
+  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
+    else OwnFixture.storage 0 1 0 [none]
+  { args := [("a", arg), (entryName "a", arg)]
+    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
+
+theorem formed (occupied : Bool) : StartFormed actual (some body) (input occupied) := by
+  refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
+    (by cases occupied <;> decide +kernel) ?_
+  intro i obj get
+  cases i <;> cases get
+
+/-- Even after installing constants, neither the address nor comparison
+with the empty row distinguishes the two starts. The occupied slot does. -/
+theorem arrival (R : Reader) (src : SourceProgram) (occupied : Bool) :
+    let s := input occupied
+    let store := (R.startOf src s).store
+    entryKeysApart store body s.act ∧
+    ∀ x h, (x, h) ∈ s.args → ∀ q ∈ h.selectors, selectorBacked (store.get? q) = occupied := by
+  intro s store
+  constructor
+  · rintro q ⟨p, param, h, lookup, sel⟩
+    obtain rfl := List.mem_singleton.mp param
+    have eq : some arg = some h := lookup
+    obtain rfl := Option.some.inj eq
+    obtain rfl := List.mem_singleton.mp sel
+    exact ⟨rfl, by intro e mem; cases mem⟩
+  · intro x h mem q sel
+    have same : h = arg := by
+      rcases List.mem_cons.mp mem with eq | tail
+      · exact (Prod.mk.inj eq).2
+      · exact (Prod.mk.inj (List.mem_singleton.mp tail)).2
+    subst h
+    obtain rfl := List.mem_singleton.mp sel
+    cases occupied <;> rfl
+
+end SelectorSlot
+
 end TrustedStarts

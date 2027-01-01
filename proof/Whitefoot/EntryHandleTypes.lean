@@ -708,6 +708,45 @@ theorem StartTyped.declared_selection {tc : TypeCells T} [DecidableEq T] {b : Bo
   obtain ⟨selection, keys⟩ := Bool.and_eq_true_iff.mp check
   exact ⟨(Option.any_eq_true _ _).mp selection, List.all_eq_true.mp keys⟩
 
+/-- Entry placement checks the storage even when there is no selected slot. -/
+theorem StartTyped.declared_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x : String} {t : T} {base : RunBase} {es ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args) :
+    RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true := by
+  obtain ⟨z, found, selected⟩ := (typed.declared_selection param arg).1
+  change some (Sel.elems base es) = some z at found
+  obtain rfl := Option.some.inj found
+  simp only [argSelection, RowEdit.selectionPlaced, Bool.or_false] at selected
+  rcases Bool.or_eq_true_iff.mp selected with direct | readonly
+  · exact direct
+  · exact (Bool.and_eq_true_iff.mp readonly).2
+
+/-- A constant range needs a declaration paired with an installed value.
+The entry comparison alone need not observe any of its elements. -/
+theorem StartTyped.constant_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x name : String} {t : T} {base : RunBase} {es ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args)
+    (root : base.root = .constant name) :
+    ∃ u v, (name, u, v) ∈ constants ∧ startRootTy constants ct ot base.root = some u := by
+  cases found : constants.find? (·.1 == name) with
+  | none =>
+    have selected := typed.declared_range param arg
+    simp [RowEdit.selectionTyped, RowEdit.storageAt, RowEdit.addressTy, root, startRootTy, found] at selected
+  | some item =>
+    have eq : item.1 = name := by
+      have test := List.find?_some found
+      simpa using test
+    refine ⟨item.2.1, item.2.2, ?_, ?_⟩
+    · rw [← eq]
+      exact List.mem_of_find?_eq_some found
+    · simp [root, startRootTy, found]
+
 /-- A range keeps its base even when it selects no elements. The reference
 check uses the declared object typing, and the retention check uses the
 original parameter's row membership, independently of the element list. -/
@@ -720,14 +759,7 @@ theorem StartTyped.frozen_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
     (root : base.root = .frozen o) :
     RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true ∧
     HandleKept start (if b.inRow x then startWrites b start else []) o := by
-  refine ⟨?_, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
-  obtain ⟨z, found, selected⟩ := (typed.declared_selection param arg).1
-  change some (Sel.elems base es) = some z at found
-  obtain rfl := Option.some.inj found
-  simp only [argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
-  rcases Bool.or_eq_true_iff.mp selected with direct | readonly
-  · exact direct
-  · exact (Bool.and_eq_true_iff.mp readonly).2
+  exact ⟨typed.declared_range param arg, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
 
 /-- A frozen place of an entry argument has both a registered creation
 and a source at the original parameter. Use the object projection so this

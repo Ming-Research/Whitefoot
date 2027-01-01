@@ -654,15 +654,43 @@ private def intervalBody : BodyView T :=
     contributes := fun i => if i == 0 then
       [⟨true, ⟨.refParam "r", [.range "lo" "hi"]⟩⟩] else [] }
 
+private def endpoint (start : EntryStart) (x : String) : Option Int :=
+  match start.args.lookup x with
+  | some (.owned (.int 64 false z)) => some z
+  | _ => none
+
+private def intervalSetting := ComparedCalls.windows [] [(intervalWrite.root, intervalRegion)]
+
 private def lentParts (hi : Int) : List ObservedPart :=
-  let σ := ComparedCalls.windows [] [(intervalWrite.root, intervalRegion)]
   let start := lentWindowAt hi
   let store := (startWith intervalWriter start).store
   let contents := (start.args.lookup intervalWrite.root).bind (captureContents store)
-  let index := fun (x : String) => match start.args.lookup x with
-    | some (.owned (.int 64 false z)) => some z
-    | _ => none
-  observePath σ index (intervalRegion.region fun _ => none) [] ComparedCalls.window contents false
+  intervalRegion.parts intervalSetting (endpoint start) ComparedCalls.window contents false
+
+/-- Test row coverage before any store update. Coverage by itself gives no
+permission to mutate a frozen object. -/
+private def coversAttempt (start : EntryStart) (a : Access) : Bool :=
+  let store := (startWith intervalWriter start).store
+  a.kind == .write && (start.args.lookup intervalWrite.root).any fun h =>
+    (intervalRegion.places intervalSetting (endpoint start) ComparedCalls.window h
+      (captureContents store h)).any fun ps => ps.any fun p => p.covers a.place
+
+private def slotWrite (p : Place) (n : Nat) : Access :=
+  { kind := .write, place := p.below [Layout.slots, n] }
+
+/-- A different caller lends writable storage of the same shape. Its row
+covers slot zero only there, even when the two slots hold equal values. -/
+private def writableWindow : EntryStart :=
+  { args := passes "r" (lent "w") (endpoints 1)
+    caller := [("w", slotsOf (u 1) (u 2))] }
+
+theorem attemptedSlot :
+    coversAttempt lentWindow (slotWrite frozenWindow 0) = false ∧
+    coversAttempt (lentWindowAt 1) (slotWrite frozenWindow 0) = true ∧
+    coversAttempt writableWindow (slotWrite (lent "w") 0) = true ∧
+    coversAttempt writableWindow (slotWrite (lent "w") 1) = false ∧
+    coversAttempt writableWindow (slotWrite frozenWindow 0) = false := by
+  decide +kernel
 
 theorem lentWindowComparison :
     (eff2Check [] intervalBoundary intervalBody).isNone = true ∧
@@ -671,7 +699,8 @@ theorem lentWindowComparison :
     (startWrites (intervalWriter.prog.getD 0 {}) lentWindow).contains frozenWindow = true ∧
     (lentParts 0).length = 1 ∧
     (lentParts 0).all (fun part => part.support && part.typed) = true ∧
-    (lentParts 1).any (!·.support) = true := by
+    (lentParts 1).filter (fun part => !part.support) =
+      [{ path := [Layout.slots, 0], value := some (u 5), typed := true }] := by
   decide +kernel
 
 /-- The strict entry condition fails at this start for every typing of its

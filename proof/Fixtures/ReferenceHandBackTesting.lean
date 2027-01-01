@@ -390,4 +390,38 @@ def changed (writer sibling : String) : SiteCode :=
 -- The new binding names what the sibling declares.
 #guard !accepted (changed "  let u = 7_u64;" "  set q = &u;") roots
 
+namespace CopyInterval
+
+private def receiver := Root.binding ([], 0) "r"
+private def saved := Root.binding ([0], 0) "r"
+private def oldTarget := Place.binding ([], 0) "a"
+private def newTarget := Place.binding ([], 0) "b"
+
+private def bindAt (r : Root) (p : Place) : Event :=
+  ⟨r.strand?.getD [], .refBind r [p] ⟨none, []⟩, [], false⟩
+
+private def bound : History := #[bindAt receiver oldTarget]
+private def invalidated : History :=
+  bound.push ⟨[], .access { kind := .consume, place := oldTarget }, [], false⟩
+private def rebound := invalidated.push (bindAt receiver newTarget)
+private def copied := rebound.push (bindAt saved newTarget)
+
+/-- Check the source at the cut before the copy. A fresh binding makes
+the receiver valid again without restoring the original selection. Ending
+the receiver's scope leaves the private copy alone. -/
+theorem beforeCopy :
+    refValid bound receiver = true ∧
+    lastBind invalidated receiver = lastBind bound receiver ∧
+    refValid invalidated receiver = false ∧
+    refValid rebound receiver = true ∧
+    lastBind rebound receiver = some (2, [newTarget], ⟨none, []⟩) ∧
+    lastBind rebound saved = none ∧
+    lastBind copied saved = some (3, [newTarget], ⟨none, []⟩) ∧
+    refValid copied saved = true ∧
+    let ended := copied.push ⟨[], .scopeEnd [receiver], [], false⟩
+    refValid ended receiver = false ∧ refValid ended saved = true := by
+  decide +kernel
+
+end CopyInterval
+
 end ReferenceHandBackTesting
