@@ -14,7 +14,7 @@ Every program a test compiled runs as its own process group with both outputs dr
 - rejected: an agent proposed the test harness's report of a long test; the owner rejected it, because stable libtest only reports a test running past 60 s and never stops it.
 
 ### decision a-timing-run-is-judged-less-the-host-delay
-On Linux a timing test judges lateness less the time the host held up the program's threads and input; a run so excused does not count, and 250 ms or more is never excused.
+On Linux a test whose program reports its own lateness judges it less the time the host held up its threads and timed input; a run so excused does not count, and 250 ms or more is never excused.
 - rejected: an agent proposed raising the limit past 100 ms; the architect rejected it for the owner, because every machine would pass smaller real faults, such as 88 to 90 ms (data: `research/investigations/timing-test-flakes/README.md`).
 - rejected: an agent proposed running the timing tests alone on the build machine; the architect rejected it for the owner, because each batch takes about 70 s longer and a failure still shows no cause.
 - rejected: an agent proposed tolerating a few late runs in each case; the architect rejected it for the owner, because it hides a real fault that shows only now and then, on any machine.
