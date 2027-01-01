@@ -614,7 +614,9 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
       ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
       st.mode = .run → ∀ g rest, st.frames = g :: rest → ∀ store events ctl,
       execRow st.reach (Code.rowAt i.code g.point g.act) u.store [] = .ok store events ctl →
-      (ctl.realizable || ctl.concurrent) = true ∧ HostCalls.supplied i.env u g.origin ctl ∧
+      (∀ ms cells next, ctl = .overlap ms cells next →
+        lastBind v.trace (.binding act x) =
+          lastBind (u.afterRow st.id store events).trace (.binding act x)) ∧
       ∀ ts b, RowEvent.refBind (.binding act x) ts b ∉ events) :
     FixedSteps R i.src m xs s act x := by
   letI := R.bodyTypes i.src
@@ -628,12 +630,18 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
   rw [StepCounts.stepEvents_append append.symm]
   apply no_new_bind (t := u.trace)
   rw [← trace_append_of_list append]
+  have localRows := places u v _ reach (past.earlier_race_free ex u ys prior) step
   by_cases runs : st.mode = .run
   · have check := row v u ys sub trace allocated t st taken found due runs
+    have id : st.id = t := by simpa using List.find?_some found
+    subst t
     obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
-    exact FrameSteps.running_last (FrameReach.struct_reaches reach).inv.record allocated
-      found due runs raw check
-  have localRows := places u v _ reach (past.earlier_race_free ex u ys prior) step
+    refine FrameSteps.running_last (n := n) (name := x) (FrameReach.struct_reaches reach).inv.record
+      allocated found due runs raw ?_
+    intro g rest stack store evs ctl res
+    have sources := localRows.1 u st g rest store evs ctl ⟨reach, _, taken, .refl _⟩
+      (List.mem_of_find?_eq_some found) runs due stack res
+    exact ⟨sources.1, check g rest stack store evs ctl res⟩
   have refs := FrameReach.refs_reaches
     (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) localRows) reach
   have limit := none_.before reach (ObjectsMade.reaches_between xs m ex (prior.trans (List.suffix_cons _ _)))
