@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.ClauseReads.Shape
 public import Whitefoot.DescribeProof.Expressions.AtomShapes
 public import Whitefoot.DescribeProof.KnownReferents.Proved
 public import Whitefoot.DescribeProof.KnownReferents.Typed
+public import Whitefoot.DescribeProof.RootTypes.Proved
 public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!

@@ -29,7 +29,7 @@ def Records (ms : History) (w : ArrivalState SourcePt) : Prop :=
   ∀ s act r, w.get (s, act) = some r →
     (∃ t ∈ ms, t.store = r.entry) ∧ ∀ e ∈ r.opened, Captured ms act e.2
 
-variable {ms : History} {m : Machine SourcePt} {joinOf : SourcePt → Option String}
+variable {ms : History} {m : Machine SourcePt} {joinOf : JoinMap SourcePt}
   {preds : SourcePt → List SourcePt} {opens : SourcePt → List (String × String)}
 
 private theorem opened (mem : m ∈ ms) (act : ActId) :

@@ -987,7 +987,7 @@ theorem first_named (R : Reader) (src : SourceProgram) (accepts : R.Accepts src)
   obtain ⟨want, machine, slot⟩ := at_.typed r ty (RootTypes.rootTyOf_some has ht)
   rcases want.kind fun s => slot s first with binding | referent | own
   · exact .inl ⟨binding, first ▸ kept binding⟩
-  · exact .inr referent
+  · exact .inr (referent.imp fun _ h => h.2)
   · exact absurd own machine
 
 #print axioms first_named
