@@ -31,21 +31,49 @@ def question (st : State σ) (r : ScopedRead) : Stated :=
   | [] => .rel (.paired r.term r.term)
   | bs => ObligationProblem.definedQuestion st bs r.term
 
-def missing (σ : StateSetting) (ty : σ.Ty) (prior : List TypeInvariant)
-    (i : TypeInvariant) : List ScopedRead :=
-  let st := context σ ty i.binder
-  let ps := premises prior i.binder
-  i.stated.owedSelections.filter fun r => !ObligationProblem.derivesStated st [] ps (question st r)
+/-- A view of the constants actually used by a question. Integer constants
+already translate as literals. For aggregates use private bindings so a
+user binder cannot capture one of their values. -/
+structure View (σ : StateSetting) where
+  state : State σ
+  replacements : List (String × Term) := []
+
+def View.bind (v : View σ) (value : String → Option Owned) (x : String) : View σ :=
+  match σ.constant x, value x with
+  | some (ty, none), some w =>
+    let name := v.state.unused "constant value" (v.state.names.map Prod.fst)
+    let st := v.state.addValue name (.lit w) ty
+    let root := st.unused "constant binding" (st.names.map Prod.fst)
+    let ver := st.unused "constant version" [root]
+    ⟨st.declare root root name ver, (x, .name root) :: v.replacements⟩
+  | _, _ => v
+
+def View.derived (v : View σ) (ps : List Stated) (g : Stated) : Bool :=
+  ObligationProblem.derivesStated v.state [] (ps.map (·.substMany v.replacements))
+    (g.substMany v.replacements)
+
+def view (σ : StateSetting) (value : String → Option Owned) (ty : σ.Ty)
+    (prior : List TypeInvariant) (i : TypeInvariant) : View σ :=
+  let names := (i.stated :: premises prior i.binder).flatMap Stated.names
+  (names.eraseDups.filter (· != i.binder)).foldl (fun (v : View σ) x => v.bind value x)
+    { state := context σ ty i.binder }
+
+def missing (σ : StateSetting) (value : String → Option Owned) (ty : σ.Ty)
+    (prior : List TypeInvariant) (i : TypeInvariant) : List ScopedRead :=
+  let v := view σ value ty prior i
+  i.stated.owedSelections.filter fun r => !v.derived (premises prior i.binder) (question v.state r)
 
 /-- Keep the written ordinal and the failing read, including its scope. -/
-def failures (σ : StateSetting) (ty : σ.Ty) (items : List TypeInvariant) : List (Nat × ScopedRead) :=
+def failures (σ : StateSetting) (value : String → Option Owned) (ty : σ.Ty)
+    (items : List TypeInvariant) : List (Nat × ScopedRead) :=
   items.zipIdx.flatMap fun (i, k) =>
-    (missing σ ty (items.take k) i).map (k, ·)
+    (missing σ value ty (items.take k) i).map (k, ·)
 
-theorem missing_eq_nil (ty : σ.Ty) (prior : List TypeInvariant) (i : TypeInvariant) :
-    missing σ ty prior i = [] ↔
-      ∀ r ∈ i.stated.owedSelections, ObligationProblem.derivesStated (context σ ty i.binder)
-        [] (premises prior i.binder) (question (context σ ty i.binder) r) = true := by
+theorem missing_eq_nil (value : String → Option Owned) (ty : σ.Ty)
+    (prior : List TypeInvariant) (i : TypeInvariant) :
+    missing σ value ty prior i = [] ↔
+      ∀ r ∈ i.stated.owedSelections, (view σ value ty prior i).derived
+        (premises prior i.binder) (question (view σ value ty prior i).state r) = true := by
   simp [missing, List.filter_eq_nil_iff]
 
 end Kernel.InvariantDomains
