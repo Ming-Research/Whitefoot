@@ -1,0 +1,109 @@
+name: Receive the batch build
+run-name: Receive ${{ inputs.call }}
+on:
+  workflow_dispatch:
+    inputs:
+      commit: {required: true, type: string}
+      call: {required: true, type: string}
+      release: {required: true, type: string}
+      sha256: {required: true, type: string}
+
+permissions:
+  contents: write
+  checks: read
+  actions: read
+
+jobs:
+  receive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CALL: ${{ inputs.call }}
+      RELEASE: ${{ inputs.release }}
+    steps:
+      - name: Download the App's draft for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ vars.WF_AGENTS_APP_ID }}
+          COMMIT: ${{ inputs.commit }}
+          DIGEST: ${{ inputs.sha256 }}
+        run: |
+          [[ $COMMIT == "$GITHUB_SHA" && $DIGEST =~ ^[a-f0-9]{64}$ && $APP =~ ^[0-9]+$ ]]
+          [[ $RELEASE =~ ^[0-9]+$ && $CALL =~ ^[a-f0-9]{32}-[a-f0-9]{32}$ ]]
+          repo=repos/$GITHUB_REPOSITORY
+          gh api "$repo/commits/$COMMIT/check-runs?app_id=$APP" |
+            jq -e 'any(.check_runs[]; .app.id == (env.APP | tonumber) and
+              (.app.slug + "[bot]") == env.GITHUB_ACTOR and .conclusion == "success" and .name == "wf-agents check")'
+          gh api "$repo/releases/$RELEASE" |
+            jq -er 'select(.draft and .tag_name == ("wf-build-" + env.CALL) and .author.login == env.GITHUB_ACTOR)
+              | .assets | sort_by(.name)[] | .id' > "$RUNNER_TEMP/parts"
+          while read -r id; do
+            gh api --allow-escape-sequences -H 'Accept: application/octet-stream' "$repo/releases/assets/$id"
+          done < "$RUNNER_TEMP/parts" > "$RUNNER_TEMP/build.zst"
+          echo "$DIGEST  $RUNNER_TEMP/build.zst" | sha256sum -c -
+
+      - name: Remove only this draft, even on a failed download or a newer main
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $RELEASE =~ ^[0-9]+$ && $CALL =~ ^[a-f0-9]{32}-[a-f0-9]{32}$ ]]
+          path=repos/$GITHUB_REPOSITORY/releases/$RELEASE
+          gh api "$path" | jq -e '.draft and .tag_name == ("wf-build-" + env.CALL) and .author.login == env.GITHUB_ACTOR'
+          gh api --method DELETE "$path"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the build of this proof tree
+        id: build
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          zstd -dcq "$RUNNER_TEMP/build.zst" | tar -xpf -
+          rm "$RUNNER_TEMP/build.zst"
+          bash .github/actions/proof-restore/lake.sh receive
+
+      - uses: actions/cache/restore@v6
+        id: anchor
+        if: steps.build.outputs.anchor != ''
+        with:
+          path: proof/.lake
+          key: ${{ steps.build.outputs.anchor }}
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Ask Lake without building
+        id: checked
+        env:
+          KEY: ${{ steps.build.outputs.key }}
+          ANCHOR: ${{ steps.build.outputs.anchor }}
+          ANCHOR_HIT: ${{ steps.anchor.outputs.cache-hit }}
+        run: bash .github/actions/proof-restore/lake.sh check
+
+      - uses: ./.github/actions/cache-save
+        id: saved
+        if: steps.checked.outputs.key != ''
+        with:
+          path: ${{ steps.checked.outputs.path }}
+          key: ${{ steps.checked.outputs.key }}
+
+      - name: Retry delivery if GitHub did not keep the entry
+        if: steps.checked.outputs.key != '' && steps.saved.outputs.kept != 'true'
+        run: exit 1
+
+      - uses: actions/upload-artifact@v7
+        if: steps.checked.outputs.path == 'proof/.lake'
+        with:
+          name: ${{ steps.checked.outputs.key }}
+          path: proof/.lake/whitefoot-anchor.json
+          include-hidden-files: true
+          retention-days: 90

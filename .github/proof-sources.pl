@@ -5,6 +5,9 @@
 # .github/proof-check.sh, proof.yml and fast.yml run it from the root of the
 # checkout they check, over that checkout's `proof/`.
 #
+#   anchor COMMIT CONFIG
+#                       On the build machine, read main's cache keys from
+#                       stdin and name the current anchor's index artifact.
 #   record              After a build that passed, writes the source hashes to
 #                       proof/.lake/whitefoot-sources (`SHA1 PATH`) and the time
 #                       of each module to proof/whitefoot-times
@@ -272,13 +275,13 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, files => 0, assign => 3, estimate => 1);
+    anchor => 2, keep => 5, files => 0, assign => 3, estimate => 1);
 my $mode = shift @ARGV // '';
 $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @ARGV >= 1 ||
     defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
     or die "usage: proof-sources.pl record | classify PLAN [FILE...] | cold PLAN [FILE...] | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
+        . " | anchor COMMIT CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
 # over at most so many machines, the first number that finds room. The workflows
@@ -1987,6 +1990,24 @@ if ($mode eq 'record') {
     failed(@ARGV);
 } elsif ($mode eq 'estimate') {
     estimate_check(@ARGV);
+} elsif ($mode eq 'anchor') {
+    # The engine gives main's cache keys newest first. As in live_entries,
+    # ignore anchors of checks whose trees never reached main.
+    require JSON::PP;
+    my ($revision, $config) = @ARGV;
+    my ($trees, $commit) = history($revision);
+    my @keys = @{ JSON::PP::decode_json(do { local $/; <STDIN> }) };
+    my @entries = grep { $_ && $commit->{$_->{tree}} } map { parse_key($_, $config, 'formal') } @keys;
+    my ($anchor) = grep { $_->{anchor} } @entries;
+    my %answer;
+    if ($anchor) {
+        my ($run) = $anchor->{anchor} =~ /^a([0-9]+)/;
+        %answer = (run => 0 + $run, artifact => $anchor->{key});
+        if (grep { $_->{tree} eq $trees->[0] && ($_->{anchor} // $_->{base} // '') eq $anchor->{anchor} } @entries) {
+            %answer = (skip => JSON::PP::true());
+        }
+    }
+    print JSON::PP::encode_json(\%answer), "\n";
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {

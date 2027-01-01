@@ -145,7 +145,7 @@ def adopted_check(full):
         else:
             checked_run(run, f"{slug}[bot]", tail, digest)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-    return f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
+    return whole, f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
 
 
 def main():
@@ -164,12 +164,12 @@ def main():
             workflow, = sys.argv[1:]
         if workflow not in full["workflows"]:
             raise ValueError(f"{workflow} was not checked")
-        url = adopted_check(full)
+        whole, url = adopted_check(full)
         if len(sys.argv) == 1:
             print(url)
         else:
             print(f"Verified batch check {url}", file=sys.stderr)
-            print("build" if workflow == "proof.yml" else "skip")
+            print("build" if workflow == "proof.yml" and workflow not in whole else "skip")
     except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
         print(f"batch check record: {error}", file=sys.stderr)
 

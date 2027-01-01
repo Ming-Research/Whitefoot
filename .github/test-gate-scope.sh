@@ -739,7 +739,7 @@ expect 'machine proof with hosted checks' false 'verified batch check'
 only_adopted_gate_run
 grep -qxF 'repos/org/repo/actions/artifacts/1021/zip' "$FAKE_GH_ARGV" ||
     fail 'a machine proof bypassed a later hosted receipt'
-action_is proof.yml build
+action_is proof.yml skip
 action_is design-readiness.yml skip
 action_is undeclared.yml ''
 workflow=sanitizers.yml decides 'a push check absent from the declaration' push refs/heads/main "$main_push" '[]'

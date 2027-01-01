@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Whitefoot's direct checks. Copy this file outside the checkout.
+"""Whitefoot's direct checks. Install this file, proof-sources.pl and
+actions/proof-restore/{lake.sh,index.py} together outside the checkout.
+The read-only index and pack commands pin the promoted tree by its inode.
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
 The engine locks the work and sends one line to run, whole, main or remove. It asks for
@@ -267,6 +269,44 @@ def landed(q):
             raise ValueError("whole build has been replaced")
         promote(commit, tree)
     atomic(receipt, commit)
+
+
+def send(q, repo, work, action):
+    commit = require(q["commit"], REV, "commit")
+    call = require(q["call"], r"[0-9a-f]{32}", "call")
+    helpers = Path(__file__).resolve().parent
+    with (ROOT / "main.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        os.chdir(MAIN)
+        reader = os.open(".", os.O_DIRECTORY)
+        fcntl.flock(reader, fcntl.LOCK_SH)
+    try:
+        if (work / ("landed-" + call)).read_text() != commit or Path(".wf-revision").read_text() != commit:
+            raise ValueError("not the promoted build")
+        for path in ("proof", "proof/.lake", "proof/lean-toolchain", "proof/lakefile.lean"):
+            if Path(path).is_symlink():
+                raise ValueError(f"unexpected link at {path}")
+        # Same hashFiles order as the estimate in proof-sources.pl.
+        hashes = [hashlib.sha256(Path("proof", name).read_bytes()).digest()
+                  for name in ("lean-toolchain", "lakefile.lean")]
+        config = "Linux-" + hashlib.sha256(b"".join(hashes)).hexdigest()
+        if action == "index":
+            subprocess.run(["perl", helpers / "proof-sources.pl", "anchor", commit, config],
+                           cwd=repo, input=json.dumps(q["caches"]).encode(), check=True)
+            return
+        key = ""
+        with tempfile.TemporaryDirectory() as temp:
+            if q["index"] is not None:
+                prefix = "proof-lake-v2-" + config + "-"
+                anchor = require(q["artifact"], prefix + r"a[0-9]+\.[0-9]+-" + REV, "anchor")
+                proof = command(["git", "rev-parse", commit + ":proof"], cwd=repo).strip()
+                key = prefix + "on-" + anchor.removeprefix(prefix) + "-" + require(proof, REV, "proof tree")
+                Path(temp, "anchor.json").write_text(q["index"])
+            subprocess.run(["bash", helpers / "actions/proof-restore/lake.sh", "send"],
+                           env=dict(os.environ, KEY=key, RUNNER_TEMP=temp), check=True)
+    finally:
+        os.close(reader)
+        reap()
 
 
 def pinned_rust(text):
@@ -1421,6 +1461,9 @@ def main(request):
     if sys.argv[1:] == ["_inside"]:
         inside(q)
     repo, work, prefix = location(q)
+    if sys.argv[1:] in (["index"], ["pack"]):
+        send(q, repo, work, sys.argv[1])
+        return 0
     if sys.argv[1:] == ["remove"]:
         remove(repo, work, prefix)
         return 0
@@ -1440,6 +1483,8 @@ if __name__ == "__main__":
     try:
         sys.exit(main(request))
     except Exception as exc:
+        if sys.argv[1:] in (["index"], ["pack"]):
+            sys.exit(str(exc))
         root = document(request=request)
         error(root, "direct", str(exc))
         print(xml(root))

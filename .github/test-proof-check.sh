@@ -323,6 +323,7 @@ PY
         cat "$work/push-$1-$2"
     }
     [ "$(push_scope push '')" = run=true ] || fail "an unverified push was not checked"
+    [ "$(push_scope push skip)" = run=false ] || fail "a machine pass asked for a rebuild"
     [ "$(push_scope push build)" = "build_only=true
 run=true" ] || fail "a verified pass did not request just a cache fill"
     [ "$(push_scope workflow_dispatch build)" = run=true ] || fail "a manual check reused a record"
@@ -3754,7 +3755,10 @@ run_cases() {
     "$1"
 }
 
-difference_cases() { bash "$(dirname "$script")/test-proof-difference.sh"; }
+difference_cases() {
+    bash "$(dirname "$script")/test-proof-difference.sh"
+    bash "$(dirname "$script")/test-take-build.sh"
+}
 
 pending=
 for cases in difference_cases join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \

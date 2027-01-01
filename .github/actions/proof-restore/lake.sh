@@ -23,6 +23,37 @@ unpack() {
 }
 
 case $1 in
+receive)
+    tree=$(git rev-parse HEAD:proof)
+    prefix=proof-lake-v2-$CONFIG-
+    if [ -d proof-difference ]; then
+        key=$(cat "$packed/key")
+        base=${key#"$prefix"on-}
+        base=${base%"-$tree"}
+        [[ $base =~ ^a[0-9]+\.[0-9]+-[0-9a-f]{40,64}$ && $key == "$prefix"on-"$base"-"$tree" ]]
+        echo "anchor=$prefix$base" >> "$GITHUB_OUTPUT"
+    else
+        test -d proof/.lake
+        key=${prefix}a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-$tree
+    fi
+    echo "key=$key" >> "$GITHUB_OUTPUT"
+    ;;
+check)
+    if [ -n "$ANCHOR" ]; then
+        [ "$ANCHOR_HIT" = true ] || { echo "Missing $ANCHOR. Saving nothing."; exit 1; }
+        (cd proof/.lake && take_index && unpack) || { echo "Cannot unpack $KEY. Saving nothing."; exit 1; }
+    fi
+    # The Whitefoot library includes both Whitefoot and every Fixtures module.
+    if ! (cd proof && lake --no-build build Whitefoot); then
+        echo "::warning::Lake could not confirm that $KEY is up to date. Saving nothing."
+        exit 0
+    fi
+    if [ -n "$ANCHOR" ]; then
+        printf 'key=%s\npath=proof-difference\n' "$KEY" >> "$GITHUB_OUTPUT"
+    else
+        bash "$0" pack
+    fi
+    ;;
 record)
     cd proof/.lake
     take_index
@@ -67,7 +98,12 @@ restore)
     echo "anchor=$ANCHOR" >> "$GITHUB_OUTPUT"
     echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
     ;;
-pack|convert)
+pack|convert|send)
+    if [ "$1" = send ]; then
+        # Main is read only. Compare every file because these builds did
+        # not start on the same machine. Keep stdout for the archive.
+        packed=$RUNNER_TEMP/proof-difference
+    fi
     cd proof/.lake
     path=proof/.lake
     rm -f "$RUNNER_TEMP/next.json"
@@ -75,15 +111,28 @@ pack|convert)
         rm -rf "$packed"
         mkdir "$packed"
         if [ "$1" = pack ]; then files -cnewer "$mark" > "$RUNNER_TEMP/candidates"; fi
-        files | python3 "$helper" "$1"
+        if [ "$1" = send ]; then
+            # proof-sources.pl keep removes the executables before saving.
+            files ! -path './build/bin/*' | python3 -I "$helper" send
+        else
+            files | python3 "$helper" "$1"
+        fi
         tar --format=posix --null -T "$RUNNER_TEMP/changed" -cf - |
             zstd -q -T0 -3 -o "$packed/files.tar.zst"
         echo "$KEY" > "$packed/key"
         path=proof-difference
         if [[ $KEY == proof-lake-* ]] && [ "$(wc -c < "$packed/files.tar.zst")" -gt 600000000 ]; then
-            KEY=${KEY%-on-*}-a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-${KEY##*-}
+            if [ "$1" != send ]; then KEY=${KEY%-on-*}-a$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT-${KEY##*-}; fi
             path=proof/.lake
         fi
+    fi
+    if [ "$1" = send ]; then
+        if [ "$path" = proof/.lake ]; then
+            tar --exclude=proof/.lake/build/bin -C ../.. -cf - proof/.lake | zstd -q -T0 -3
+        else
+            tar -C "$RUNNER_TEMP" -cf - proof-difference | zstd -q -1
+        fi
+        exit
     fi
     if [[ $path == proof/.lake && $KEY == proof-lake-* ]]; then
         if [ -f "$RUNNER_TEMP/next.json" ]; then
