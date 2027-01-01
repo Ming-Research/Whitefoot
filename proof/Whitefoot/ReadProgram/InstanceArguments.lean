@@ -19,7 +19,7 @@ variable {g : Given} {p : Modules.Program} {sel : Modules.Select} {u : Modules.B
 /-- An instance of the walk, decoded: its calls are requests of chapter 6,
 and no constant in its arguments keeps a name. -/
 def Decoded (g : Given) (p : Modules.Program) (i : Modules.Inst) : Prop :=
-  ∃ j : L3.Instance, Walked g.modules g.types p j ∧ Plain j.args ∧ i = encoding.pack j
+  ∃ j : L3.Instance, L3.ViewProof.Walked g.modules g.types p j ∧ L3.LinkCapacity.Plain j.args ∧ i = encoding.pack j
 
 private theorem root_decoded (passed : ModulesPass g.modules g.types sel p u) {r : Modules.DeclRef}
     {f : Modules.FileId} {d : Modules.DeclView}
@@ -39,7 +39,7 @@ private theorem root_decoded (passed : ModulesPass g.modules g.types sel p u) {r
   have none : w.header.generics = [] := by
     rw [header]
     simpa [Modules.DeclView.generic] using empty
-  refine ⟨L3.root (.decl m w.name), Walked.root passed home hf hw
+  refine ⟨L3.root (.decl m w.name), L3.ViewProof.Walked.root passed home hf hw
     (kind.trans (GeneratedProof.func_of_beq func)) (has.trans body) none,
     fun _ h => (List.not_mem_nil h).elim, ?_⟩
   rw [name]
