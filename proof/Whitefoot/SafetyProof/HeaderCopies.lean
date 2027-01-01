@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.LengthCounts
 public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.SafetyProof.HeaderValues
 public import Whitefoot.SafetyProof.FirstReturn
@@ -177,5 +178,99 @@ theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Mach
 #print axioms headerLocations
 #print axioms headerCut
 #print axioms headerToMember
+
+private theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    {es : Entries} {site : SourceSite}
+    (made : site.Launches code.code.base.params code.code.base.source g.point g.act es)
+    (prep : Preparation code env ms j st g)
+    (bounds : ∀ i < j, DescribeProof.StoreCounts (ms i).store) :
+    ∀ e ∈ es, ∀ arg ∈ e.2, arg.2.counted := by
+  have saved : ∀ arg ∈ g.point.refs, arg.2.counted := by
+    rintro ⟨x, v⟩ mem
+    obtain ⟨n, r, read, got, _⟩ := prep.lookup mem
+    obtain ⟨_, _, _, _, _, _, _, _, lt, _⟩ := read
+    exact bounds n lt ⟨r, []⟩ v got
+  have inputs : ∀ w : MemberAt, ∀ arg ∈ w.inputs ++ g.point.refs, arg.2.counted := by
+    intro w arg mem
+    rcases List.mem_append.mp mem with given | ref
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp given
+      trivial
+    · exact saved _ ref
+  obtain ⟨f, _, launch⟩ := made
+  intro e listed
+  cases form : site.form with
+  | run =>
+    rw [form] at launch
+    obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp listed
+    obtain ⟨p, _, member⟩ := mappedAt launch i lt
+    unfold siteMember at member
+    repeat' split at member
+    all_goals first | (cases member; done) | (injection member with eq; rw [← eq])
+    · intro arg mem
+      rcases List.mem_append.mp mem with given | ref
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp given
+        trivial
+      · exact saved _ ref
+    · exact inputs _
+  | loop | certified =>
+    rw [form] at launch
+    obtain ⟨pi, _, each⟩ := launch
+    obtain ⟨v, args⟩ := each e listed
+    rw [args]
+    intro arg mem
+    rcases List.mem_cons.mp mem with rfl | rest
+    · trivial
+    · exact inputs _ arg rest
+
+private theorem boundArgumentsCount (act : ActId) (args : List (String × Held))
+    (allArgs : ∀ arg ∈ args, arg.2.counted) :
+    DescribeProof.StoreCounts (bindArgs {} act args) := by
+  suffices fold : ∀ s : Store, DescribeProof.StoreCounts s →
+      DescribeProof.StoreCounts (args.foldl (fun t arg => t.setRoot (.binding act arg.1) (some arg.2)) s) by
+    apply fold
+    apply DescribeProof.StoreCounts.of_roots
+    intro r h got
+    change none = some h at got
+    cases got
+  induction args with
+  | nil => exact fun _ h => h
+  | cons arg rest ih =>
+    intro s counts
+    apply ih (fun a mem => allArgs a (List.mem_cons_of_mem _ mem))
+    apply DescribeProof.StoreCounts.setRoot counts
+    intro h eq
+    rw [← Option.some.inj eq]
+    exact allArgs arg List.mem_cons_self
+
+/-- A launch only installs ranges already read during preparation. Other
+strands may have changed the bindings between preparation and launch. -/
+theorem orderedLaunchCounts {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    {es : Entries} {fs : List (Frame SourcePt)} {cs : List Cell} {q : SourcePt}
+    (run : RunTo code env ms j)
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (prep : Preparation code env ms j st g)
+    (bounds : ∀ i ≤ j, DescribeProof.StoreCounts (ms i).store) :
+    DescribeProof.StoreCounts (ms (j+1)).store := by
+  obtain ⟨_, _, made, _, _⟩ := SiteCode.launch_row (c := code.code) running.row
+  have args := launchArgumentCounts made prep (fun i lt => bounds i (Nat.le_of_lt lt))
+  have batch := (Launch.orderedLaunch (Launch.reachedValid (run.started (Nat.le_refl j))) running choice step).1
+  apply DescribeProof.StoreCounts.of_roots
+  intro root h got
+  by_cases new : ∃ i, i < es.length ∧ ∃ x, root = Root.binding
+      (g.origin ++ [((ms j).counts g.origin).started + i], 0) x
+  · obtain ⟨i, lt, x, rfl⟩ := new
+    rw [batch.argsAll i es[i] (List.getElem?_eq_getElem lt) x (by simp)] at got
+    exact boundArgumentsCount _ _ (args es[i] (List.getElem_mem lt)) ⟨_, []⟩ h got
+  · let p : Place := ⟨root, []⟩
+    have same := batch.agrees p (fun i lt x eq => new ⟨i, lt, x, eq⟩)
+    apply bounds j (Nat.le_refl j) p h
+    rw [same.2 p (by simp [Place.covers, p])]
+    exact got
+
+#print axioms orderedLaunchCounts
 
 end Kernel.MemberEntry
