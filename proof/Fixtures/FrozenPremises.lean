@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.OwnProofs.PlaceReads
 
 /-! # The attempt and guard checks on main's access lists (#2121) -/
 
@@ -9,7 +10,62 @@ variable {Ty : Type}
 def Plain (ss : List (SAccess Ty)) : Prop :=
   ∀ a ∈ ss, ∀ p i, a.subject ≠ some (.crossing p i)
 
+@[local simp] theorem plain_nil : Plain ([] : List (SAccess Ty)) :=
+  fun _ mem => (List.not_mem_nil mem).elim
+
+@[local simp] theorem plain_cons (a : SAccess Ty) (ss : List (SAccess Ty)) :
+    Plain (a :: ss) ↔ (∀ p i, a.subject ≠ some (.crossing p i)) ∧ Plain ss := by
+  simp [Plain]
+
+@[local simp] theorem plain_append (as bs : List (SAccess Ty)) :
+    Plain (as ++ bs) ↔ Plain as ∧ Plain bs := by
+  constructor
+  · exact fun h => ⟨fun a m => h a (List.mem_append_left _ m),
+      fun a m => h a (List.mem_append_right _ m)⟩
+  · exact fun h a m => (List.mem_append.mp m).elim (h.1 a) (h.2 a)
+
+@[local simp] theorem plain_if (b : Bool) (as : List (SAccess Ty)) :
+    Plain (if b then as else []) ↔ (b = true → Plain as) := by
+  cases b <;> simp
+
+theorem symbols (b : Body Ty) (i : Sym) : Plain (symRead b i) := by
+  unfold symRead
+  split <;> simp
+
+private theorem use_plain {a : SAccess Ty} {ss : List (SAccess Ty)} (mem : a ∈ ss)
+    (h : Plain ss) : ∀ p i, a.subject ≠ some (.crossing p i) := h a mem
+
 variable [DecidableEq Ty]
+
+@[local simp] theorem keys (kw : ReadWidths) (b : Body Ty) (st : AState Ty) (i : Sym) :
+    Plain (keyAccesses kw b st i) := by
+  unfold keyAccesses
+  split
+  · refine (plain_cons _ _).mpr ⟨by simp, ?_⟩
+    intro a mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    simp
+  · exact plain_nil
+
+theorem resolution (offset : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx Ty)
+    (st : AState Ty) (p : RPlace Ty) (ordinary : StepR.content ∉ p.steps)
+    (child : ∀ i, Plain (offset i)) : Plain (resolveWith offset kw c st p) := by
+  unfold resolveWith
+  rcases written : writtenSteps c p with ⟨d, below⟩
+  refine (plain_append _ _).mpr ⟨?_, ?_⟩
+  · cases holderOf c p <;> cases p.root <;> simp
+  · intro a mem
+    obtain ⟨n, _, inside⟩ := List.mem_flatMap.mp mem
+    cases hs : below[n]? with
+    | none => simp [hs] at inside
+    | some step =>
+      have ms : step ∈ p.steps :=
+        PlaceReads.written_sub (c := c) (by rw [written]; exact List.mem_of_getElem? hs)
+      refine use_plain inside ?_
+      cases step with
+      | content => exact (ordinary ms).elim
+      | _ => simp [hs, child, wordRead]
+
 
 theorem completed (c : Ctx Ty) (val : Valuation) (entry : Store)
     (before : Nat → Option Store) (act : ActId) (accs : List Access)
@@ -39,17 +95,11 @@ theorem completed (c : Ctx Ty) (val : Valuation) (entry : Store)
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, ?_⟩
   · intro n _
     rw [cut, Bool.true_and]
-    cases get : ss[n]? with
-    | none => rfl
-    | some a =>
-      have safe := plain a (List.mem_of_getElem? get)
-      simp only [Option.bind_some]
-      cases h : a.subject with
-      | none => rfl
-      | some sub =>
-        cases sub with
-        | crossing p i => exact (safe p i h).elim
-        | _ => rfl
+    split
+    · rename_i p i hit
+      obtain ⟨a, get, subject⟩ := Option.bind_eq_some_iff.mp hit
+      exact (plain a (List.mem_of_getElem? get) p i subject).elim
+    · rfl
   · cases attempt with
     | none => rfl
     | some now => exact cut _ _
@@ -83,6 +133,7 @@ theorem attemptRealizes_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeO
               (row.claimed r now).all fun v =>
                 (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) := by
   simp only [attemptRealizes, completed _ _ _ _ _ _ plain, Bool.and_true]
+  cases h : row.attempt r <;> rfl
 
 theorem guardRealizes_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
@@ -98,6 +149,7 @@ theorem guardRealizes_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf 
       | .outside why => stuckOwner why != some .ownership
       | .result _ => true) := by
   simp only [guardRealizes, completed _ _ _ _ _ _ plain, Bool.true_and]
+  cases t <;> rfl
 
 def originalTests (holding : List ObjId) (check : Test → List Access → Bool) :
     Test → Store → List Access → Bool
@@ -130,6 +182,8 @@ theorem tests_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMa
     simp only [Test.attemptsAll, originalTests, guardRealizes_eq _ _ _ _ _ _ _ _ _ _ _ plain]
   | read p k ih =>
     simp only [Test.attemptsAll, originalTests, guardRealizes_eq _ _ _ _ _ _ _ _ _ _ _ plain, ih]
+    cases root : p.root <;> cases defn : (Access.defined { kind := .read, place := p } now holding) <;>
+      cases get : now.get? p <;> rfl
 
 #print axioms tests_eq
 #print axioms attemptRealizes_eq
