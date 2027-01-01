@@ -145,7 +145,7 @@ theorem consumed_fits (d : RowPart C P Ty) (named : programPlacesNamed d.R.tc d.
       at found
     simp at found
   | some p =>
-    obtain ⟨_, t, _, _, ty, last, address⟩ := EventStores.consumed_address take held
+    obtain ⟨_, t, _, _, ty, last, address⟩ := EventCut.consumed_address take held
     rw [at_] at address
     unfold RowEdit.addressTy at address
     obtain ⟨T, typed, path⟩ := Option.bind_eq_some_iff.mp address
@@ -229,6 +229,7 @@ theorem number_primitive (d : RowPart C P Ty) (named : programPlacesNamed d.R.tc
     obtain ⟨T, decl, fit⟩ := consumed_fits (d.cut path₁) named refs starts take place defined got
     refine ⟨T, decl, ?_⟩
     have both : (d.R.tc.primitive T && d.R.tc.scalar T (.int bits sg n)) = true := by
+      change fitsTy d.R.tc T (.int bits sg n) = true at fit
       simpa [fitsTy, fitsF] using fit
     exact (Bool.and_eq_true_iff.mp both).1
   · rw [gone] at root

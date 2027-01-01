@@ -228,15 +228,18 @@ theorem row_stored (reach : R.Reached m) (run : R.Running m s st f) (stack : st.
 def RecordedAt (R : SeqRun C P Ty) (u : Store) (t : History) (g : Frame P) : Prop :=
   ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → RecordedIn R.tc b u t g.act
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The references an activation begins with depend on no key set in it. -/
-private theorem entered {act : ActId} {args : List (String × Held)} {entry : P} {dests : List Place} {o : StrandId}
+theorem entered {act : ActId} {args : List (String × Held)} {entry : P} {dests : List Place} {o : StrandId}
     (outside : StackOrder.ArgumentsOutside act args) (passed : FrameSteps.Passed N.trace act args) :
     RecordedAt R N.store N.trace { point := entry, act, dests, origin := o } := by
   intro fn j b _ _ x _ k ts support last
   obtain ⟨v, mem, targets, rfl⟩ := passed x k ts support last
   exact .outside (outside _ mem ts targets).2
 
-private theorem called (reach : R.Reached m) (run : R.Running m s st f) (stack : st.frames = f :: callers)
+/-- A call's arguments, and a self-tail transfer's, lie outside the activation it
+begins. -/
+theorem called (reach : R.Reached m) (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u es ctl) (source : ctl.suppliedRow = false) :
     StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach run res source
