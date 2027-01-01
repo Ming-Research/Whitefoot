@@ -209,7 +209,7 @@ theorem continuation_ends (at_ : stmtAt f.body pos = some s0) (kind : s0.stmt.pr
   unfold stmtContinuation
   split
   · rename_i empty
-    have empty := List.isEmpty_iff.1 empty
+    have empty := List.isEmpty_iff.1 empty.1
     rw [leaving_call at_ kind (.inl rfl)] at empty
     rw [leaving_call at_ kind h]
     by_cases back : target.1.1 = pos ∧ target.1.2 = 1
@@ -323,7 +323,8 @@ theorem next_continuation {pre : SPos} {i : Nat} {s1 : Tree} (at_ : stmtAt f.bod
       · exact hb
     simp [roots_more f even i b mem]
   unfold stmtContinuation
-  simp only [empty, List.isEmpty_nil, ↓reduceIte]
+  apply ite_eq_left
+  exact ⟨List.isEmpty_iff.mpr empty, by simp [posInfo, at_, kind]⟩
 
 end Scope
 

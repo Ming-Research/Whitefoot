@@ -1165,6 +1165,10 @@ The Lean chapter setting interprets each unknown element layout consistently acr
 Lean prepares the supplied definitions and release walks with the execution's map inputs; their names, declarations and entry points are the same for every input.
 - rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
 
+### decision lean-deliveries-return-inside-their-branch
+Lean resumes a call that delivers a branch value at that delivery before going to the common successor, so the saved point distinguishes direct calls from calls through a function parameter.
+- rejected: an agent proposed recording the call form separately in the machine; the architect rejected it for the owner, because every wait and replay would have to maintain that field, while the existing delivery point needs only a continuation step.
+
 ### decision lean-identifies-invocations-by-installation
 Lean identifies an invocation by the frame's installation and uninterrupted presence on that execution's stack, even when a later attempt reuses its number.
 - rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.

@@ -290,7 +290,7 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
         apply finish
         rw [← eq]
         simp [throughCompletion, leaves]
-      | true => exact .inr ⟨pos, x, a, init, followed, List.isEmpty_iff.mp empty, leaves⟩
+      | true => exact .inr ⟨pos, x, a, init, followed, List.isEmpty_iff.mp empty.1, leaves⟩
     · exact .inl (here 1 (congrArg some eq))
 
 /-- The machine waits for a separate row to release the caller's
@@ -314,7 +314,7 @@ theorem StatementDelivery.inside (stands : stmtAt f.body pt.pos = some t)
     unfold stmtContinuation
     split
     · rename_i empty
-      exact List.isEmpty_iff.mp empty
+      exact List.isEmpty_iff.mp empty.1
     · exact one
   cases landed with
   | tuple | bound | updated | alone => exact onward_ (followingWith f.body pt.pos) next
