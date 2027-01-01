@@ -95,7 +95,7 @@ theorem read_offsets {t : Tree} {target : Option TargetPlace} {start r : Resolve
       cases begins with
       | direct => exact ⟨[], rfl, fun _ h => by cases h⟩
       | referent r q ty h x by_ => simp [through?, kids] at by_
-    · rename_i s rest
+    · rename_i s rest _
       split at read
       · rename_i step
         obtain ⟨q, is, read⟩ := Option.bind_eq_some_iff.mp read
@@ -128,7 +128,7 @@ variable {x : MemberCtx}
 theorem place_kind (ks : List Tree) : ownKinds .function (.node "place" ks) = some [.read] := by
   have form : formOf (.node "place" ks) = some ("place", "") := by
     have listed : constructTable.any (·.form == "place") = true := by decide +kernel
-    simp only [formOf, listed, ite_true]
+    simp [formOf, listed]
   have rows : (constructTable.filter fun r => r.form == "place" && r.alt == "").map
       (fun r => (r.selects, r.footprint, r.own.filterMap TableAccess.footprint)) = [(.always, .fromAccesses, [.read])] := by
     decide +kernel
@@ -149,20 +149,28 @@ theorem place_kind (ks : List Tree) : ownKinds .function (.node "place" ks) = so
   unfold ownKinds
   rw [all]
   generalize (constructTable.filter fun r => r.form == "place" && r.alt == "") = found at rows
-  match found, rows with
-  | [r], rows =>
-    have one := List.head_eq_of_cons_eq rows
-    have foot : r.footprint = .fromAccesses := congrArg (·.2.1) one
-    have own : r.own.filterMap TableAccess.footprint = [.read] := congrArg (·.2.2) one
-    simp only [foot, own]
+  cases found with
+  | nil => cases rows
+  | cons r rest =>
+    cases rest with
+    | cons => simp at rows
+    | nil =>
+      have one := (List.cons.inj rows).1
+      have foot : r.footprint = .fromAccesses := congrArg (·.2.1) one
+      have own : r.own.filterMap TableAccess.footprint = [.read] := congrArg (·.2.2) one
+      simp only [foot, own]
 
 theorem atom_place (ks : List Tree) (n : Nat) :
     x.treeAccesses p (n + 1) entry (.node "atom" [.node "place" ks]) =
       x.placeAccess p entry .read (.node "place" ks) ++ (x.throughRead p (.node "place" ks) ++
         ks.flatMap fun k => if isNested "atom" k then [] else x.treeAccesses p n entry k) := by
   rw [MemberCtx.treeAccesses]
-  simp only [show isProofNode "atom" = false from rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
-    Tree.prod, place_kind, kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil, footUse, Tree.kids]
+  · simp only [show isProofNode "atom" = false from rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
+      Tree.prod, place_kind, kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil, footUse, Tree.kids]
+  · intro _ no
+    cases no
+  · intro _ _ no
+    exact absurd (Tree.node.inj no).1 (by decide)
 
 /-- A binding as a resolved place. -/
 def whole (c : FnReads) (r : String) : ResolvedPlace := { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
@@ -184,7 +192,7 @@ theorem offset_listed {a : Tree} {r : String} {here : SPos} (is : x.offsetOf p e
         cases (kids : ks = _)
         rw [atom_place]
         refine List.mem_append_left _ ?_
-        have one : x.placesAt p (.node "place" [.node "pbase" [.leaf y]]) entry = [some (whole x.toFnReads b)] := by
+        have one : x.placesAt p (.node "place" [.node "pbase" [.leaf y]]) entry = [some (whole x.toFnReads r)] := by
           simp [MemberCtx.placesAt, through?, FnReads.readFrom, Tree.kids, found, whole]
         have open_ : x.capturedLength p (.node "place" [.node "pbase" [.leaf y]]) = false := by
           simp [MemberCtx.capturedLength, measured?, namedLast?, Tree.kids]
@@ -214,14 +222,14 @@ theorem kid_listed {s a : Tree} {u : FootAccess SitePlace} (suffix : s.prod = "p
   | low ends =>
     obtain ⟨_, _, kids, _⟩ := range_kids ends
     exact direct (by rw [kids]; simp)
-  | @high lo hi ends =>
+  | @high lo _ ends =>
     obtain ⟨o, more, kids, _⟩ := range_kids ends
     unfold rangeEnds? at ends
     rw [kids] at ends
     dsimp only at ends
     split at ends
     · rename_i pr b top found
-      have eq : top = hi := congrArg Prod.snd (Option.some.inj ends)
+      have eq : top = a := congrArg Prod.snd (Option.some.inj ends)
       rw [eq] at found
       have named : pr = "range_tail" := eq_of_beq (by have is := List.find?_some found; exact is)
       subst named
@@ -231,8 +239,8 @@ theorem kid_listed {s a : Tree} {u : FootAccess SitePlace} (suffix : s.prod = "p
       | node prod ks =>
         cases (suffix : prod = "psuffix")
         cases (kids : ks = _)
-        have step : Evaluated x p hi 1 (.node "range_tail" [b, hi]) :=
-          .child (show hi ∈ [b, hi] by simp) (same _) .here
+        have step : Evaluated x p a 1 (.node "range_tail" [b, a]) :=
+          .child (show a ∈ [b, a] by simp) (same _) .here
         exact Evaluated.mem (n := n + 1)
           (.child (show _ ∈ Tree.leaf o :: lo :: more from List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mem)) rfl step)
           (inner n)
@@ -255,7 +263,7 @@ structure Selected (get : Place → Option Held) (c : FnReads) (p : SPos) (act :
   adds : Adds start r added os
   count : ks.length = os.length
   values : ∀ (i : Nat) (o : SiteOffset) (n : Nat), os[i]? = some o → ks[i]? = some n → Valued get act o n
-  walk : ∀ v, Numbers v start.offsets.length ks → Walk v from_ added (.one d) ds
+  walk : ∀ v, Numbers v start.offsets.length ks → ReferenceSelection.Walk v from_ added (.one d) ds
 
 /-- How a list of accesses tells a place that the row reads. -/
 inductive Told (get : Place → Option Held) (x : MemberCtx) (p : SPos) (act : ActId) (entry : Bool)
@@ -299,9 +307,9 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
       x.readFrom p (.node "place" ks) target entry ∈ x.placesAt p (.node "place" ks) entry := by
     unfold MemberCtx.placesAt
     cases thr : through? x.f p (.node "place" ks) with
-    | none => exact ⟨none, fun _ no => by cases no, List.mem_singleton_self _⟩
+    | none => exact ⟨none, (fun _ no => nomatch no), List.mem_singleton_self _⟩
     | some b =>
-      exact ⟨now b, fun _ is => by cases is; rfl, List.mem_map.mpr ⟨_, among b thr, rfl⟩⟩
+      exact ⟨now b, (fun _ is => congrArg now (Option.some.inj is)), List.mem_map.mpr ⟨_, among b thr, rfl⟩⟩
   cases read : x.readFrom p (.node "place" ks) target entry with
   | none =>
     rw [read] at candidate
@@ -321,9 +329,7 @@ theorem operand_told {ks : List Tree} (plain : measured? x.prm x.src (.node "pla
     | succ m =>
       have row : withAtom x.prm x.src act (scopeAt x.f p) (m + 1) (.node "atom" [.node "place" ks]) k =
           withPlace x.prm x.src act (scopeAt x.f p) m (.node "place" ks) fun q => .read q.place k := by
-        rw [withAtom]
-        simp only [Tree.kids, plain]
-        try rfl
+        simp [withAtom, Tree.kids, plain]
       rw [row] at go ⊢
       obtain ⟨start, from_, first, next, begins, before, kp, ps, added, os, nums, ds, F⟩ :=
         place_walk read agree unkeyed go
