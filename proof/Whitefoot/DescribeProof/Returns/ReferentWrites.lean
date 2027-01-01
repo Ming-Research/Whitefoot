@@ -64,6 +64,7 @@ theorem WritePath.row (K : RowFacts R w permits src env start received made earl
     ∃ ty c, S.tyOf ver = some ty ∧ a.capture d = some c ∧ heldRange c = d.mode.isSome ∧
       ∃ row ∈ d.writes, row.measured = false ∧
         (d.mode.isSome = true → FromElements (row.region (frozenIndex S a.entry (a.inputs d) d))) ∧
+        Stepped (R.setting src) d.mode.isSome ty (row.region (frozenIndex S a.entry (a.inputs d) d)) ∧
         ∃ ps, row.places (R.setting src) (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty c
           (captureContents a.store c) = some ps ∧ ∃ q ∈ ps, q.covers p = true := by
   letI := R.bodyTypes src
@@ -77,7 +78,8 @@ theorem WritePath.row (K : RowFacts R w permits src env start received made earl
   obtain ⟨row, listed, unmeasured, goes, whole, ps, places, covered⟩ :=
     OwnEntry.written_row (k := k) F.listed F.read entry res' sh vals F.mode F.typed F.sel stands variants fits
       (CallProof.deref_of.1 direct) plain hz under around.above
-  exact ⟨ty, c, hty, F.held, F.mode, row, listed, unmeasured, from_elements goes whole, ps, places, covered⟩
+  exact ⟨ty, c, hty, F.held, F.mode, row, listed, unmeasured, from_elements goes whole,
+    stepped_of_goes goes whole, ps, places, covered⟩
 
 /-- The comparisons at the arguments take such a place as they take one the call writes. -/
 theorem WritePath.row_write (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
@@ -93,7 +95,7 @@ theorem WritePath.row_write (K : RowFacts R w permits src env start received mad
   obtain ⟨_, _, _, t, D, O, T⟩ := trail_on K outside on ⟨v, hv⟩
   refine ⟨⟨ver, base, mem, version, here, below⟩, fun d' formal' => ?_⟩
   obtain rfl : d = d' := Option.some.inj (formal.symm.trans formal')
-  obtain ⟨ty, c, hty, cap, _, row, listed, unmeasured, _, ps, places, covered⟩ :=
+  obtain ⟨ty, c, hty, cap, _, row, listed, unmeasured, _, _, ps, places, covered⟩ :=
     path.row K on cover rooted mem formal around
   have attributed : attributedWrite S a root p true = true :=
     RowPlaces.attributed_of formal cap (by rw [version]; exact hty) listed unmeasured places covered
@@ -161,12 +163,12 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
   obtain ⟨name, ref⟩ := names
   refine ⟨?_, reads_apart_at_cut h.accepts h.reads laws K.reach outside c.at_ same cut taken hu cov rooted store ref
     here below apart⟩
-  obtain ⟨ty', c', hty, cap, mode, row, listed, unmeasured, front, ps, written, covered⟩ :=
+  obtain ⟨ty', c', hty, cap, mode, row, listed, unmeasured, front, steps, ps, written, covered⟩ :=
     path.row K on cov0 rooted0 kf.mem kf.formal around
   obtain rfl : c' = h' := Option.some.inj (cap.symm.trans kf.before)
   obtain rfl : ty' = ty := Option.some.inj (hty.symm.trans kf.typeBefore)
   obtain ⟨x, before, way⟩ := kept ty' c' cap
   exact attributed_kept (S := c.state) (a := c.a1) formal kf.after version kf.typeAfter kf.frozen mode kf.typed before
-    (by rw [store]) listed unmeasured front (way row listed unmeasured) written covered
+    (by rw [store]) listed unmeasured front steps (way row listed unmeasured) written covered
 
 end Kernel.DescribeProof.Returns

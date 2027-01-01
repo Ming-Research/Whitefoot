@@ -25,7 +25,8 @@ variable {σ : StateSetting} {before after : Store} {idx : String → Option Int
 def SavedGroupWords (σ : StateSetting) (idx : String → Option Int) (D : Place → Prop) (o : ObservationPath)
     (p : Place) (ty : σ.Ty) (a : Owned) (r : Path) : Prop :=
   ∀ (u : Path) (el : σ.Ty) (c : Owned) (sel : SRowSelection) (ks : List Nat) (k : Nat),
-    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → .group sel ∈ o → (∀ lo hi, sel ≠ .interval lo hi) →
+    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → .group sel ∈ o → Windowed σ el →
+      (∀ lo hi, sel ≠ .interval lo hi) →
       σ.rowSlots el c sel idx = some ks → k ∈ ks → (u ++ σ.toRelSetting.slotPath el k) <+: r →
         ∀ word ∈ layoutPaths σ el c (.group idx sel), ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false
 
@@ -33,7 +34,7 @@ theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned
     (kept : KeptBeside Z D before after) (root : Z p.root) (here : ownedAt before p = some a)
     (there : ownedAt after p = some b) (heads : HeadsAbove a b r) (words : SavedGroupWords σ idx D o p ty a r) :
     GroupsAbove σ idx o ty a b r := by
-  intro u el c d sel ks k leads left right mem plain slots named pre
+  intro u el c d sel ks k leads left right mem window plain slots named pre
   have strict : u ≠ r := by
     intro eq
     have le := pre.length_le
@@ -44,7 +45,7 @@ theorem saved_groups {o : ObservationPath} {p : Place} {ty : σ.Ty} {a b : Owned
   obtain rfl : d' = d := Option.some.inj (at_.symm.trans right)
   have same : SameLayout σ el c d' (.group idx sel) := laws.layout_stable el c d' _ tag.symm count.symm fun word listed =>
     saved_word word kept root here there left right
-      (words u el c sel ks k leads left mem plain slots named pre word listed)
+      (words u el c sel ks k leads left mem window plain slots named pre word listed)
   exact ⟨ks, (group_slots same).symm.trans slots, named⟩
 
 /-- The values above a place below what a store holds at `p` keep their heads. -/

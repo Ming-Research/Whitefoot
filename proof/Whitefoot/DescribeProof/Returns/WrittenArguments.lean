@@ -54,10 +54,34 @@ theorem row_written (h : StaticPremises w permits src env start received) {fa j 
   rw [cat] at cats
   exact List.any_eq_true.mpr ⟨e₇, he, Bool.and_eq_true_iff.mpr ⟨named, beq_iff_eq.mp cats⟩⟩
 
+/-- Each target of a selection of a parameter's type is the place of a part. -/
+theorem selection_address {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty} {t : Ty}
+    {v : Held} {ts : List Place} {z : Sel} (targets : v.targets = some ts) (sel : v.sel? = some z)
+    (typed : RowEdit.selectionTyped tc store rt t z = true) :
+    ∀ p ∈ ts, (RowEdit.addressTy tc store rt p).isSome = true := by
+  cases v with
+  | owned => cases targets
+  | ref q ks =>
+    obtain rfl : Sel.one q = z := Option.some.inj sel
+    obtain rfl : [q] = ts := Option.some.inj targets
+    intro p hp
+    obtain rfl := List.mem_singleton.1 hp
+    have type : RowEdit.addressTy tc store rt p = some t := eq_of_beq typed
+    rw [type]
+    rfl
+  | range base es ks =>
+    obtain rfl : Sel.elems base es = z := Option.some.inj sel
+    obtain rfl : es = ts := Option.some.inj targets
+    intro p hp
+    obtain ⟨_, _, _, _, _, _, types⟩ := RowEdit.range_types typed
+    rw [types p hp]
+    rfl
+
 /-- What an argument selects is of its parameter's referent type at the call and at
 the callee's end, where the callee's row writes through the parameter, and lies
 apart from the destinations the call left empty. The values above it have the same
-shape at both. The argument is located in the calling frames at the call. -/
+shape at both. The argument is located in the calling frames at the call, and each
+place it selects is one of a part there. -/
 theorem written_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -79,8 +103,10 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
       CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
       ReferenceAt (R.cells src) store ((w.realized src env start received).run.rootTy strand.frames store) t v ∧
-      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
-        (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape := by
+      (∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape) ∧
+      ∀ p ∈ ts, (RowEdit.addressTy (R.cells src) store ((w.realized src env start received).run.rootTy strand.frames store)
+        p).isSome = true := by
   letI := R.bodyTypes src
   obtain ⟨under, n, later, below, callers, returns, afterRow, frames, waits⟩ := ends.returns
   have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
@@ -146,7 +172,20 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     x a.type inBody written v two
   obtain ⟨value, ranged⟩ := checked.values.reference x a.type inBody v one
   refine ⟨counted, a.type, ts, own, targets, ⟨clear _ _ inBody v ts two targets,
-    ⟨.binding g.act x, checked.whole _ two _⟩, value.fits ranged, fits⟩, value, ?_⟩
+    ⟨.binding g.act x, checked.whole _ two _⟩, value.fits ranged, fits⟩, value, ?_, ?_⟩
+  swap
+  · have res : (w.realized src env start received).run.result made strand g =
+        .ok store events (.call entry passed dests resume) := row.row
+    obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of_outside owned₀ (Realized.run_running.mpr running) res
+    obtain ⟨_, fa', cb', _, _, enter', callee', _, _, _, refs⟩ := rowCallArguments
+      (SharesKept.contextOf owned₀ run₀ (Realized.run_running.mpr running) stack res place) rfl
+    obtain rfl : fa' = fa := (Prod.mk.inj (Option.some.inj (Eq.trans (Eq.symm enter') enter))).1
+    obtain rfl : cb' = cb := Option.some.inj (Eq.trans (Eq.symm callee') callee)
+    obtain ⟨u, z, mem, _, sel, placed⟩ := refs x a.type inBody
+    obtain rfl : u = v := Option.some.inj ((bound.lookup mem).symm.trans (bound.lookup given))
+    have here : argPlaced (R.cells src) store ((w.realized src env start received).run.rootTy strand.frames store) _ x
+      a.type z = true := placed
+    exact selection_address targets sel (by simpa [argPlaced, written] using here)
   intro p hp z above strict
   have present : store.holds p = true := by
     obtain ⟨u, held⟩ := CallWrites.occupied_of value targets p hp

@@ -3001,6 +3001,7 @@ public import Whitefoot.DescribeProof.Returns.TerminalKept
 public import Whitefoot.DescribeProof.Returns.WayOfEdits
 public import Whitefoot.DescribeProof.Returns.TargetWords
 public import Whitefoot.DescribeProof.Returns.MovedTarget
+public import Whitefoot.DescribeProof.Returns.CallBeside
 public import Whitefoot.DescribeProof.Returns.ObservationActs
 public import Whitefoot.DescribeProof.Returns.ObservationArguments
 public import Whitefoot.DescribeProof.Returns.ObservationCalls

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Returns.WayOfEdits
+public import Whitefoot.DescribeProof.WaysKept.ContainerTypes
 public import Whitefoot.OwnProofs.RowEditAccess
 public import Whitefoot.PathStands
 public import Whitefoot.RegionReads
@@ -36,15 +37,37 @@ theorem WrittenBeside.free (beside : WrittenBeside tc before rt D dest) :
   obtain ⟨z, above, _, off⟩ := beside d hd
   exact Bool.false_ne_true ((Bool.or_eq_false_iff.1 off).2.symm.trans (ov_covers_trans above (ov_covers_trans hit over)))
 
-/-- The values above `dest` that select a slot by words of their own are windows of the
-machine, each with its words beside its slots. -/
-def WindowsAbove (σ : StateSetting) (tc : TypeCells T) (s : Store) (rt : Root → Option T)
-    (idx : String → Option Int) (p : Place) (ty : σ.Ty) (a : Owned) (r : Path) : Prop :=
-  ∀ (u : Path) (el : σ.Ty) (c : Owned) (k : Nat), TypeLeads σ (tagsIn a) ty u el → a.at? u = some c →
-    (u ++ σ.toRelSetting.slotPath el k) <+: r →
-    ((σ.element el).isSome = true ∨
-      ∃ sel ks, (∀ lo hi, sel ≠ .interval lo hi) ∧ σ.rowSlots el c sel idx = some ks ∧ k ∈ ks) →
-    (RowEdit.storageAt tc s rt (p.below u)).isSome = true ∧ RegionReads.WordsBesideSlots σ el
+/-- A place has one type in the setting and among the cells, and its value fits it. -/
+def TypedAt (tc : TypeCells T) (rt : Root → Option T) (placeTy : σ.Ty → Option T) (s : Store) (p : Place)
+    (ty : σ.Ty) : Prop :=
+  ∃ u, placeTy ty = some u ∧ RowEdit.addressTy tc s rt p = some u ∧ holdsFitExcept tc s u p [] = true
+
+theorem TypedAt.led {placeTy : σ.Ty → Option T} (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
+    {p : Place} {ty el : σ.Ty} (typed : TypedAt tc rt placeTy before p ty) {a c : Owned} {u : Path}
+    (here : ownedAt before p = some a) (leads : TypeLeads σ (tagsIn a) ty u el) (there : a.at? u = some c) :
+    ∃ v, placeTy el = some v ∧ RowEdit.addressTy tc before rt (p.below u) = some v := by
+  obtain ⟨T0, known, address, fit⟩ := typed
+  refine led_address within law address fit leads (DescribeProof.ReferencesSelect.tagsAt_owned here).symm known address
+    (ov_covers_refl p) ⟨c, ownedAt_get ?_⟩
+  unfold Place.below
+  rw [ownedAt_suffix, here, Option.bind_some, there]
+
+/-- Where the steps of such a type lead to a value with slots two parts below it, the
+machine has a window there. -/
+theorem TypedAt.storage {placeTy : σ.Ty → Option T} (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
+    {p : Place} {ty el : σ.Ty} (typed : TypedAt tc rt placeTy before p ty) {a c : Owned} {u : Path} {k : Nat}
+    (here : ownedAt before p = some a) (leads : TypeLeads σ (tagsIn a) ty u el) (there : a.at? u = some c)
+    (element : (σ.element el).isSome = true) (slot : σ.toRelSetting.slotPath el k = [Layout.slots, k]) :
+    (RowEdit.storageAt tc before rt (p.below u)).isSome = true := by
+  obtain ⟨v, known', address'⟩ := typed.led within law here leads there
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 element
+  obtain ⟨v', _, plain, how⟩ := within el v none _ e known' (.slot k e he)
+  rw [slot] at how
+  rcases how with ⟨_, eq, _⟩ | ⟨_, _, elem⟩
+  · cases eq
+  · unfold RowEdit.storageAt
+    rw [address', Option.bind_some, plain, elem]
+    rfl
 
 /-- No such write meets a word of a window around `dest`. -/
 theorem word_clear [DecidableEq T] {w q d : Place} {i : Nat}
@@ -75,22 +98,11 @@ theorem word_clear [DecidableEq T] {w q d : Place} {i : Nat}
     · exact Bool.false_ne_true (notWord.symm.trans (ov_covers_iff.2 ⟨root2.symm.trans root1, pre⟩))
     · exact Bool.false_ne_true (outside.symm.trans (ov_covers_iff.2 ⟨root1.symm.trans root2, pre⟩))
 
-theorem WrittenBeside.word [DecidableEq T] (laws : StateLaws σ) (beside : WrittenBeside tc before rt D dest)
-    {p : Place} {ty : σ.Ty} {a : Owned} {r : Path} (eq : p.below r = dest)
-    (windows : WindowsAbove σ tc before rt idx p ty a r) {u : Path} {el : σ.Ty} {c : Owned} {k : Nat}
-    (leads : TypeLeads σ (tagsIn a) ty u el) (here : a.at? u = some c)
-    (pre : (u ++ σ.toRelSetting.slotPath el k) <+: r)
-    (selects : (σ.element el).isSome = true ∨
-      ∃ sel ks, (∀ lo hi, sel ≠ .interval lo hi) ∧ σ.rowSlots el c sel idx = some ks ∧ k ∈ ks)
-    {q : LayoutQuery} {word : Path} (listed : word ∈ layoutPaths σ el c q) {d : Place} (hd : D d) :
-    d.overlaps (p.below (u ++ word)) = false := by
-  obtain ⟨storage, words⟩ := windows u el c k leads here pre selects
-  obtain ⟨i, rest, rfl, ne, _⟩ := words c q word listed
-  have short := (laws.layout_flat el c q).1 _ listed
-  have rest0 : rest = [] := List.eq_nil_of_length_eq_zero (by
-    rw [List.length_cons] at short
-    omega)
-  subst rest0
+theorem WrittenBeside.word [DecidableEq T] (beside : WrittenBeside tc before rt D dest)
+    {p : Place} {r u t word : Path} {i : Nat} (eq : p.below r = dest)
+    (storage : (RowEdit.storageAt tc before rt (p.below u)).isSome = true) (pre : (u ++ t) <+: r)
+    (one : word = [i]) (ne : i ≠ Layout.slots) {d : Place} (hd : D d) : d.overlaps (p.below (u ++ word)) = false := by
+  subst one
   obtain ⟨z, above, typed, off⟩ := beside d hd
   have around : (p.below u).covers dest = true := by
     rw [← eq]
@@ -100,25 +112,63 @@ theorem WrittenBeside.word [DecidableEq T] (laws : StateLaws σ) (beside : Writt
   rw [List.append_assoc] at clear
   exact clear
 
+section Words
+
+variable [DecidableEq T] {placeTy : σ.Ty → Option T} {p : Place} {ty : σ.Ty} {a b : Owned} {r : Path}
+
+theorem WrittenBeside.slots (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
+    (steps : WindowSteps σ tc placeTy) (beside : WrittenBeside tc before rt D dest) (eq : p.below r = dest)
+    (typed : TypedAt tc rt placeTy before p ty) (here : ownedAt before p = some a) :
+    SavedSlotWords σ before after D p ty a b r := by
+  intro u el c d z k leads left _ element slot pre word listed edit hd over
+  obtain ⟨v, known, _⟩ := typed.led within law here leads left
+  obtain ⟨path, _⟩ := steps.physical el v c z k known slot
+  have storage := typed.storage within law here leads left element path
+  have single : ∃ i, word = [i] ∧ i ≠ Layout.slots := by
+    rcases List.mem_append.1 listed with len | support
+    · exact ⟨_, steps.len el c word (Option.mem_toList.1 len), by decide⟩
+    · rcases steps.support el c z word support with e | e
+      · exact ⟨_, e, by decide⟩
+      · exact ⟨_, e, by decide⟩
+  obtain ⟨i, one, ne⟩ := single
+  rw [beside.word eq storage pre one ne hd] at over
+  cases over
+
+theorem WrittenBeside.groups (laws : StateLaws σ) (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
+    (beside : WrittenBeside tc before rt D dest) (eq : p.below r = dest)
+    (typed : TypedAt tc rt placeTy before p ty) (here : ownedAt before p = some a) {o : ObservationPath} :
+    SavedGroupWords σ idx D o p ty a r := by
+  intro u el c sel ks k leads left _ window _ _ _ pre word listed edit hd
+  obtain ⟨element, path, words⟩ := window
+  have storage := typed.storage within law here leads left element (k := k) (by
+    unfold RelSetting.slotPath
+    show σ.slotsPath el ++ [k] = _
+    rw [path]
+    rfl)
+  obtain ⟨i, rest, one, ne, _⟩ := words c _ word listed
+  have short := (laws.layout_flat el c _).1 _ listed
+  have rest0 : rest = [] := List.eq_nil_of_length_eq_zero (by
+    rw [one, List.length_cons] at short
+    omega)
+  rw [rest0] at one
+  exact beside.word eq storage pre one ne hd
+
+end Words
+
 /-- The way to such a target is kept, whatever the call wrote. -/
-theorem way_beside [DecidableEq T] {h : Held} {r : Path} {o : ObservationPath} {ty : σ.Ty} {a : Owned}
-    (laws : StateLaws σ) (kept : KeptBeside (fun _ => True) D before after)
+theorem way_beside [DecidableEq T] {placeTy : σ.Ty → Option T} {h : Held} {r : Path} {o : ObservationPath} {ty : σ.Ty}
+    {a : Owned} (laws : StateLaws σ) (within : StepsWithin σ tc placeTy) (law : LawfulCells tc)
+    (steps : WindowSteps σ tc placeTy) (kept : KeptBeside (fun _ => True) D before after)
     (beside : WrittenBeside tc before rt D dest)
     (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
-    (one : ∀ p ks, h = .ref p ks → WindowsAbove σ tc before rt idx p ty a r)
-    (elements : ∀ base es ks i t e el c, h = .range base es ks → r = i :: t → es[i]? = some e →
-      σ.element ty = some el → ownedAt before e = some c → WindowsAbove σ tc before rt idx e el c t) :
+    (typed : ∀ x ∈ h.typedPlaces ty, TypedAt tc rt placeTy before x.1 x.2) :
     r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ idx o ty h a b r := by
   refine way_kept laws kept trivial beside.free at_ old ?_ ?_
   · intro p ks b eq _
     subst eq
     have here : p.below r = dest := Option.some.inj at_
-    refine ⟨fun u el c d z k leads left _ element slot pre word listed edit hd over => ?_,
-      fun u el c sel gs k leads left _ plain slots named pre word listed edit hd => ?_⟩
-    · exact absurd over (by
-        rw [beside.word laws here (one p ks rfl) leads left pre (.inl element) listed hd]
-        exact Bool.false_ne_true)
-    · exact beside.word laws here (one p ks rfl) leads left pre (.inr ⟨sel, gs, plain, slots, named⟩) listed hd
+    have typed := typed (p, ty) List.mem_cons_self
+    exact ⟨beside.slots within law steps here typed old, beside.groups laws within law here typed old⟩
   · intro base es ks i t e el c d eq split slot element left _
     subst eq
     subst split
@@ -126,12 +176,9 @@ theorem way_beside [DecidableEq T] {h : Held} {r : Path} {o : ObservationPath} {
       have at_ : es[i]?.map (fun p => (⟨p.root, p.path ++ t⟩ : Place)) = some dest := at_
       rw [slot] at at_
       exact Option.some.inj at_
-    have windows := elements base es ks i t e el c rfl rfl slot element left
-    refine ⟨fun u el' c' d' z k leads left' _ element' slot' pre word listed edit hd over => ?_,
-      fun s rest _ u el' c' sel gs k leads left' _ plain slots named pre word listed edit hd => ?_⟩
-    · exact absurd over (by
-        rw [beside.word laws here windows leads left' pre (.inl element') listed hd]
-        exact Bool.false_ne_true)
-    · exact beside.word laws here windows leads left' pre (.inr ⟨sel, gs, plain, slots, named⟩) listed hd
+    have typed := typed (e, el) (List.mem_flatMap.2 ⟨el, Option.mem_toList.2 element,
+      List.mem_map.2 ⟨e, List.mem_of_getElem? slot, rfl⟩⟩)
+    exact ⟨beside.slots within law steps here typed left,
+      fun s rest _ => beside.groups laws within law here typed left⟩
 
 end Kernel.DescribeProof.Returns

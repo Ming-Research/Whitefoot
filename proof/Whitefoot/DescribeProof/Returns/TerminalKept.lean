@@ -26,12 +26,60 @@ open ReferencesSelect (typeStep_of_part tagsIn_below)
 
 variable {σ : StateSetting} {idx : String → Option Int}
 
+/-- A type whose values are windows with their words beside their slots, as the parts of
+a window that a row names are selected in one. -/
+def Windowed (σ : StateSetting) (t : σ.Ty) : Prop :=
+  (σ.element t).isSome = true ∧ σ.slotsPath t = [Layout.slots] ∧ RegionReads.WordsBesideSlots σ t
+
+/-- The types an observation goes through, each group of slots being selected in a window. -/
+inductive Sequenced (σ : StateSetting) : σ.Ty → ObservationPath → Prop
+  | nil (t : σ.Ty) : Sequenced σ t []
+  | field {t u : σ.Ty} {f : String} {i : Nat} {o : ObservationPath} : σ.field t f = some (i, u) →
+      Sequenced σ u o → Sequenced σ t (.field f :: o)
+  | payload {t u : σ.Ty} {vn f : String} {i : Nat} {o : ObservationPath} : σ.payloadField t vn f = some (i, u) →
+      Sequenced σ u o → Sequenced σ t (.payload vn f :: o)
+  | index {t u : σ.Ty} {z : Int} {o : ObservationPath} : σ.element t = some u →
+      Sequenced σ u o → Sequenced σ t (.index z :: o)
+  | group {t u : σ.Ty} {sel : SRowSelection} {o : ObservationPath} : σ.element t = some u → Windowed σ t →
+      Sequenced σ u o → Sequenced σ t (.group sel :: o)
+
+/-- The same of an observation of what a parameter holds: through a range it is said
+below the range's own elements. -/
+def Stepped (σ : StateSetting) (range : Bool) (ty : σ.Ty) (o : ObservationPath) : Prop :=
+  (range = false → Sequenced σ ty o) ∧
+    (range = true → ∀ s rest el, o = s :: rest → σ.element ty = some el → Sequenced σ el rest)
+
+theorem sequenced_of_seen {T : Type} {tc : TypeCells T} {Fit : T → Owned → Prop} {val : Valuation} {t : σ.Ty}
+    {o : ObservationPath} {ts : List (StepR T)} (seen : RegionReads.Seen σ tc Fit idx val t o ts) :
+    o.length = ts.length → (∀ m, ObservationStep.measure m ∉ o) → Sequenced σ t o := by
+  have last : ∀ {s : ObservationStep} {o : ObservationPath} {x : StepR T}, (s :: o).length = [x].length → o = [] :=
+    fun h => List.eq_nil_of_length_eq_zero (Nat.succ.inj h)
+  induction seen with
+  | cut t o =>
+    intro len _
+    obtain rfl : o = [] := List.eq_nil_of_length_eq_zero len
+    exact .nil t
+  | field hf _ ih => exact fun len plain => .field hf (ih (Nat.succ.inj len) fun m h => plain m (List.mem_cons_of_mem _ h))
+  | payload _ _ hf _ ih =>
+    exact fun len plain => .payload hf (ih (Nat.succ.inj len) fun m h => plain m (List.mem_cons_of_mem _ h))
+  | index _ _ alike _ ih =>
+    exact fun len plain => .index alike.element (ih (Nat.succ.inj len) fun m h => plain m (List.mem_cons_of_mem _ h))
+  | measure => exact fun _ plain => absurd List.mem_cons_self (plain _)
+  | interval _ _ _ alike | page _ _ alike | segment _ _ alike =>
+    intro len _
+    obtain rfl := last len
+    exact .group alike.element ⟨by rw [alike.element]; rfl, alike.sequence, alike.layout⟩ (.nil _)
+  | window _ alike =>
+    intro len _
+    obtain rfl := last len
+    exact .group alike.element ⟨by rw [alike.element]; rfl, alike.sequence, alike.layout⟩ (.nil _)
+
 /-- A slot above or at `r` that a page or a segment of the observation names in `a` is
 named by it in `b`. -/
 def GroupsAbove (σ : StateSetting) (idx : String → Option Int) (o : ObservationPath) (ty : σ.Ty) (a b : Owned)
     (r : Path) : Prop :=
   ∀ (u : Path) (el : σ.Ty) (c d : Owned) (sel : SRowSelection) (ks : List Nat) (k : Nat),
-    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d → .group sel ∈ o →
+    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d → .group sel ∈ o → Windowed σ el →
       (∀ lo hi, sel ≠ .interval lo hi) → σ.rowSlots el c sel idx = some ks → k ∈ ks →
         (u ++ σ.toRelSetting.slotPath el k) <+: r → ∃ ks', σ.rowSlots el d sel idx = some ks' ∧ k ∈ ks'
 
@@ -41,9 +89,9 @@ def Shows (parts : List ObservedPart) (x : ObservedPart) : Prop := ∃ y ∈ par
 theorem groups_below {s : ObservationStep} {o : ObservationPath} {a b c d : Owned} {ty el : σ.Ty} {t r : Path}
     (groups : GroupsAbove σ idx (s :: o) ty a b (t ++ r)) (step : TypeStep σ (tagsIn a []) ty t el)
     (here : a.at? t = some c) (there : b.at? t = some d) : GroupsAbove σ idx o el c d r := by
-  intro u el' c' d' sel ks k leads at1 at2 mem plain slots named pre
+  intro u el' c' d' sel ks k leads at1 at2 mem window plain slots named pre
   refine groups (t ++ u) el' c' d' sel ks k (.cons t u el el' step (by rw [tagsIn_below here]; exact leads)) ?_ ?_
-    (List.mem_cons_of_mem _ mem) plain slots named ?_
+    (List.mem_cons_of_mem _ mem) window plain slots named ?_
   · rw [rel_at?_append, here, Option.bind_some]
     exact at1
   · rw [rel_at?_append, there, Option.bind_some]
@@ -96,13 +144,13 @@ private theorem child_kept {o : ObservationPath} {base q r : Path} {el : σ.Ty} 
 later content where the path is kept. -/
 theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a b : Owned) (r : Path),
     (∀ m, ObservationStep.measure m ∉ o) → .every ∉ o → HeadsAbove a b r → SlotsAbove σ ty a b r →
-    GroupsAbove σ idx o ty a b r → ∀ x ∈ observePath σ idx o base ty (some a) false, x.support = false →
+    GroupsAbove σ idx o ty a b r → Sequenced σ ty o → ∀ x ∈ observePath σ idx o base ty (some a) false, x.support = false →
       x.path <+: base ++ r → Shows (observePath σ idx o base ty (some b) false) x
-  | [], base, ty, a, b, r, _, _, _, _, _, x, hx, _, _ => by
+  | [], base, ty, a, b, r, _, _, _, _, _, _, x, hx, _, _ => by
     rw [observe_nil, List.mem_singleton] at hx
     rw [observe_nil]
     exact ⟨_, List.mem_singleton.2 rfl, rfl, by rw [hx]⟩
-  | s :: o, base, ty, a, b, r, plain, each, heads, slots, groups, x, hx, terminal, under => by
+  | s :: o, base, ty, a, b, r, plain, each, heads, slots, groups, seq, x, hx, terminal, under => by
     have plain' : ∀ m, ObservationStep.measure m ∉ o := fun m h => plain m (List.mem_cons_of_mem _ h)
     have each' : .every ∉ o := fun h => each (List.mem_cons_of_mem _ h)
     have no : ∀ y : ObservedPart, y.support = true → x = y → False := by
@@ -121,21 +169,22 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
       obtain ⟨b', same, tag, _⟩ := headIn_some (heads [] List.nil_prefix rne.symm) (at_nil a)
       obtain rfl : b = b' := Option.some.inj ((at_nil b).symm.trans same)
       exact tag
-    have below : ∀ (q : Path) (el : σ.Ty), TypeStep σ (tagsIn a []) ty q el →
+    have below : ∀ (q : Path) (el : σ.Ty), TypeStep σ (tagsIn a []) ty q el → Sequenced σ el o →
         x ∈ observePath σ idx o (base ++ q) el (a.at? q) false →
           Shows (observePath σ idx o (base ++ q) el (b.at? q) false) x := by
-      intro q el step mem
+      intro q el step next mem
       refine child_kept plain' heads mem terminal under fun c d r' eq here there mem' under' => ?_
       subst eq
       exact terminal_kept o _ el c d r' plain' each' (heads_below heads here there) (slots_below slots step here there)
-        (groups_below groups step here there) x mem' terminal under'
+        (groups_below groups step here there) next x mem' terminal under'
     have slotUnder : ∀ (k : Nat) (el : σ.Ty),
         x ∈ observePath σ idx o (base ++ σ.toRelSetting.slotPath ty k) el (a.at? (σ.toRelSetting.slotPath ty k)) false →
           σ.toRelSetting.slotPath ty k <+: r := fun k el mem =>
       (List.prefix_append_right_inj base).1 ((observe_prefix idx _ _ _ _ x mem).trans under)
-    have index : ∀ z, x ∈ observePath σ idx (.index z :: o) base ty (some a) false →
+    have index : ∀ z, (∀ el, σ.element ty = some el → Sequenced σ el o) →
+        x ∈ observePath σ idx (.index z :: o) base ty (some a) false →
         Shows (observePath σ idx (.index z :: o) base ty (some b) false) x := by
-      intro z hy
+      intro z next hy
       cases he : σ.element ty with
       | none =>
         rw [step_index_none idx z o base ty _ _ he, List.mem_singleton] at hy
@@ -152,7 +201,7 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
             rw [hk] at h
             rcases List.mem_cons.1 h with h | h
             · exact (no _ rfl h).elim
-            · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) h
+            · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) (next el he) h
               have later := slots [] ty a b z k (.nil _ _) (at_nil a) (at_nil b) (by rw [he]; rfl) hk
                 (by rw [List.nil_append]; exact slotUnder k el h)
               refine ⟨y, ?_, sup, path⟩
@@ -169,7 +218,11 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
         exact (no _ rfl hx).elim
       | some e =>
         rw [observe_field idx f o base ty e.2 e.1 _ hf] at hx
-        obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (.field f e.1 e.2 hf) hx
+        obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (.field f e.1 e.2 hf) (by
+          cases seq with
+          | field hf' rest =>
+            obtain rfl := Option.some.inj (hf.symm.trans hf')
+            exact rest) hx
         refine ⟨y, ?_, sup, path⟩
         rw [observe_field idx f o base ty e.2 e.1 _ hf]
         exact hy
@@ -193,7 +246,11 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
               have part : ObservationStep.part σ a ty (.payload u f) = some ([e.1], e.2) := by
                 simp only [ObservationStep.part, hv, hf]
                 exact ite_eq_left hc'
-              obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (typeStep_of_part part) h
+              obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (typeStep_of_part part) (by
+                cases seq with
+                | payload hf' rest =>
+                  obtain rfl := Option.some.inj (hf.symm.trans hf')
+                  exact rest) h
               refine ⟨y, ?_, sup, path⟩
               rw [observe_payload idx u f o base ty e.2 e.1 vs _ hv hf]
               have hc'' : (((some b).bind Owned.tag?).isSome && indexIn u vs == (some b).bind Owned.tag?) = true := by
@@ -203,10 +260,21 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
               rw [ite_eq_left hc'']
               exact List.mem_cons_of_mem _ hy
             · cases h
-    | index z => exact index z hx
+    | index z =>
+      refine index z (fun el he => ?_) hx
+      cases seq with
+      | index he' rest =>
+        obtain rfl := Option.some.inj (he.symm.trans he')
+        exact rest
     | measure m => exact absurd List.mem_cons_self (plain m)
     | every => exact absurd List.mem_cons_self each
     | group sel =>
+      obtain ⟨window, next⟩ : Windowed σ ty ∧ ∀ el, σ.element ty = some el → Sequenced σ el o := by
+        cases seq with
+        | group he' window rest =>
+          refine ⟨window, fun el he => ?_⟩
+          obtain rfl := Option.some.inj (he.symm.trans he')
+          exact rest
       by_cases interval : ∃ lo hi, sel = .interval lo hi
       · obtain ⟨lo, hi, rfl⟩ := interval
         rw [observe_interval] at hx
@@ -220,7 +288,7 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
           rcases List.mem_cons.1 hx with h | h
           · exact (no _ rfl h).elim
           · obtain ⟨j, mem, hj⟩ := List.mem_flatMap.1 h
-            obtain ⟨y, hy, sup, path⟩ := index _ hj
+            obtain ⟨y, hy, sup, path⟩ := index _ next hj
             exact ⟨y, List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, mem, hy⟩), sup, path⟩
       · have other : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi e => interval ⟨lo, hi, e⟩
         rw [observe_group idx sel o base ty a other] at hx
@@ -244,9 +312,9 @@ theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a 
                 rw [stored_whole idx o base ty el a k he] at hk
                 rcases List.mem_cons.1 hk with h | h
                 · exact (no _ rfl h).elim
-                · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) h
+                · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) (next el he) h
                   obtain ⟨ks', later, named⟩ := groups [] ty a b sel ks k (.nil _ _) (at_nil a) (at_nil b)
-                    List.mem_cons_self other hks mem (by rw [List.nil_append]; exact slotUnder k el h)
+                    List.mem_cons_self window other hks mem (by rw [List.nil_append]; exact slotUnder k el h)
                   refine ⟨y, List.mem_append_right _ ?_, sup, path⟩
                   rw [later]
                   refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, named, ?_⟩)
@@ -323,6 +391,7 @@ theorem range_terminal_kept {o : ObservationPath} {base : Path} {ty : σ.Ty} {a 
     (heads : HeadsAbove a b (i :: r))
     (within : ∀ el c d, σ.element ty = some el → a.at? [i] = some c → b.at? [i] = some d →
       SlotsAbove σ el c d r ∧ ∀ s rest, o = s :: rest → GroupsAbove σ idx rest el c d r)
+    (seq : ∀ s rest el, o = s :: rest → σ.element ty = some el → Sequenced σ el rest)
     (mem : x ∈ observePath σ idx o base ty (some a) true) (terminal : x.support = false)
     (under : x.path <+: base ++ i :: r) : Shows (observePath σ idx o base ty (some b) true) x := by
   have count : b.partCount = a.partCount := by
@@ -342,7 +411,7 @@ theorem range_terminal_kept {o : ObservationPath} {base : Path} {ty : σ.Ty} {a 
       rw [first] at split here there mem' under' ⊢
       obtain rfl : r = r' := List.tail_eq_of_cons_eq split
       obtain ⟨slots, groups⟩ := within el c d he here there
-      refine terminal_kept rest _ el c d r plain' each' ?_ slots (groups s rest eq) x mem' terminal under'
+      refine terminal_kept rest _ el c d r plain' each' ?_ slots (groups s rest eq) (seq s rest el eq he) x mem' terminal under'
       exact heads_below (t := [i]) heads here there
     refine ⟨y, ?_, sup, path⟩
     rw [observe_slot idx z rest base ty el b he, ite_eq_left ⟨low, by rw [count]; exact inside⟩]
@@ -540,6 +609,29 @@ theorem from_elements {T : Type} {tc : TypeCells T} {d : FormalReads} {val : Val
     | index => exact .inr (.inl ⟨_, _, rfl⟩)
     | interval => exact .inr (.inr ⟨_, _, _, rfl⟩)
 
+theorem stepped_of_goes {T : Type} {tc : TypeCells T} {d : FormalReads} {val : Valuation} {ty : σ.Ty} {t : T}
+    {o : ObservationPath} {ts : List (StepR T)} (goes : RegionReads.Goes σ tc d idx val ty t o ts)
+    (whole : RegionReads.Whole val o ts) : Stepped σ d.mode.isSome ty o := by
+  obtain ⟨len, _, plain, _⟩ := whole
+  unfold RegionReads.Goes at goes
+  cases mode : d.mode with
+  | none =>
+    rw [mode] at goes
+    exact ⟨fun _ => sequenced_of_seen goes.1 len plain, fun no => (Bool.false_ne_true no).elim⟩
+  | some m =>
+    rw [mode] at goes
+    refine ⟨fun no => (Bool.false_ne_true no.symm).elim, fun _ s rest el eq he => ?_⟩
+    subst eq
+    cases goes.1 with
+    | cut => cases len
+    | measure m => exact absurd List.mem_cons_self (plain m)
+    | index he' _ seen =>
+      obtain rfl := Option.some.inj (he.symm.trans he')
+      exact sequenced_of_seen seen (Nat.succ.inj len) fun m h => plain m (List.mem_cons_of_mem _ h)
+    | interval =>
+      obtain rfl : rest = [] := List.eq_nil_of_length_eq_zero (Nat.succ.inj len)
+      exact .nil el
+
 /-- A place under one that a row writes in one store is attributed to the row in another,
 where the parameter's offsets are the same, what the later store holds is typed, and the way
 to the place is kept. The whole of what a parameter refers to has no way to keep, and may be
@@ -553,6 +645,7 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
     (old : captureContents a.store h = some v) (new : captureContents b.store h = w)
     {row : RowRegion} (listed : row ∈ d.writes) (unmeasured : row.measured = false)
     (front : d.mode.isSome = true → FromElements (row.region (frozenIndex S a.entry (a.inputs d) d)))
+    (steps : Stepped σ d.mode.isSome ty (row.region (frozenIndex S a.entry (a.inputs d) d)))
     (kept : ∀ r, placeOf h r = some p → r = [] ∨ ∃ w', w = some w' ∧
       WayKept σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
         (row.region (frozenIndex S a.entry (a.inputs d) d)) ty h v w' r)
@@ -606,7 +699,8 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
     | false =>
       rw [range] at mem
       obtain ⟨slots, groups⟩ := K.one range
-      exact terminal_kept _ [] ty v w (part.path ++ tail) plain each K.heads slots groups part mem terminal
+      exact terminal_kept _ [] ty v w (part.path ++ tail) plain each K.heads slots groups
+        (steps.1 (mode.symm.trans range)) part mem terminal
         (by rw [List.nil_append]; exact List.prefix_append _ _)
     | true =>
       rw [range] at mem
@@ -620,7 +714,8 @@ theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root vb : String}
         have heads := K.heads
         rw [split] at heads
         exact range_terminal_kept (front (mode.symm.trans range)) plain each heads
-          (fun el c d => K.elements range i t el c d split) mem terminal
+          (fun el c d => K.elements range i t el c d split)
+          (steps.2 (mode.symm.trans range)) mem terminal
           (by rw [List.nil_append, ← split]; exact List.prefix_append _ _)
   obtain ⟨y, hy, sup, yp⟩ := shown
   have good : ∀ x ∈ row.parts σ (fun x => eval (.name x)) ty w (heldRange h), x.typed = true := by
