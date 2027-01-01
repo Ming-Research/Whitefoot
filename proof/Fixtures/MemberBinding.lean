@@ -1,3 +1,4 @@
+import Fixtures.PinnedActs
 import Fixtures.LaunchRun
 
 /-! # A member binds the value of a subscript [PAR-2, STATE-1]
@@ -93,5 +94,74 @@ def edge (b : Binding) : Option (SiteState source × List (Act (siteStateSetting
 #guard ((binding 1).bind edge).any fun (st, acts) => quiet st acts
 
 #print axioms supported
+
+open StatementInstances Kernel.StateProof
+
+def simple : Act (siteStateSetting src) → Bool
+  | .read .. | .declare .. => true
+  | _ => false
+
+def replay (hist : (siteStateSetting src).History) :
+    SiteState src → List (Act (siteStateSetting src)) → ArrivalAt (siteStateSetting src) → SValuation →
+    Option (ArrivalAt (siteStateSetting src))
+  | _, [], a, _ => some a
+  | st, act :: rest, a, v =>
+    if (simple act && st.WellFormed && act.formedIn st && !st.has "%quotient bound") = true then
+      (pinAct (fun _ _ _ _ => hist) LaunchRun.blank st act a v).bind fun x =>
+        replay hist (siteAct st act) rest x.1 x.2
+    else none
+
+theorem replay_sound (laws : StateLaws (siteStateSetting src)) {hist : (siteStateSetting src).History} :
+    ∀ {acts : List (Act (siteStateSetting src))} {st : SiteState src} {a b : ArrivalAt (siteStateSetting src)}
+      {v : SValuation} {prior : SValuation → Prop}, Pinned st a prior v →
+      replay hist st acts a v = some b → ∃ out, Performs st acts a b prior out
+  | [], st, a, b, _, prior, _, h => by
+    cases h
+    exact ⟨prior, .nil st a prior⟩
+  | act :: rest, st, a, b, v, prior, pinned, h => by
+    simp only [replay] at h
+    split at h
+    case isFalse => cases h
+    rename_i ok
+    obtain ⟨⟨d, w⟩, one, more⟩ := Option.bind_eq_some_iff.1 h
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
+    obtain ⟨⟨⟨plain, wf⟩, formed⟩, free⟩ := ok
+    have same : taken st act = act ∧ siteAct st act = st.perform act := by
+      cases act with
+      | read | declare => exact ⟨rfl, rfl⟩
+      | _ => cases plain
+    obtain ⟨runs, next⟩ := pinAct_sound LaunchRun.noConstants laws wf formed pinned one
+    rw [← same.2, ← same.1] at next
+    obtain ⟨out, tail⟩ := replay_sound laws next more
+    refine ⟨out, .cons st act rest a d b prior out ?_ free ?_ ?_ tail⟩
+    · rw [same.1]
+      exact formed
+    · rw [same.1]
+      exact runs
+    · intro _ _ _ _ _ _ name r args ty occ row rt eq
+      subst eq
+      cases plain
+
+def arrival (b : Binding) : ArrivalAt (siteStateSetting source) :=
+  { store := b.before.store, entry := {}, history := ValidityDigest.ofTrace b.before.trace,
+    place := fun r => some (memberBinding b.frame r), took := fun _ => none }
+
+def inputs (b : Binding) (st : SiteState source) : SValuation :=
+  let q := b.before.store.get? (memberBinding b.frame b.q)
+  let array := Owned.arrayParts 2 (Parts.ofList [some (.int 64 false 0), some (.int 64 false 0)])
+  let own := fun x => if st.tyOf x == some ((siteStateSetting source).int 64 false) then q else some (.owned array)
+  { (placed LaunchRun.blank (arrival b)) with own, base := fun x => (own x).bind fun
+      | .owned n => some n
+      | _ => none }
+
+def agrees (b : Binding) : Bool :=
+  (edge b).any fun (st, acts) =>
+    (replay (ValidityDigest.ofTrace b.after.trace) st acts (arrival b) (inputs b st)).any fun result =>
+      result.store.roots == b.after.store.roots && result.store.acts == b.after.store.acts
+
+#guard (binding 1).any agrees
+#guard (binding 0).any agrees
+
+#print axioms replay_sound
 
 end MemberBinding
