@@ -250,6 +250,16 @@ theorem realized : EntryRealized (P := OwnFixture.Pt) program
     · exact ⟨"Shared", by decide +kernel, by decide +kernel⟩
   named x v mem := by
     rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide +kernel
+  frozen b found x t v z param arg sel inside := by
+    change some body = some b at found
+    obtain rfl := Option.some.inj found
+    cases List.mem_singleton.mp param
+    obtain rfl : v = .ref (lent "k") := by
+      rcases List.mem_cons.mp arg with first | last
+      · exact (Prod.mk.inj first).2
+      · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+    obtain rfl : z = .one (lent "k") := (Option.some.inj sel).symm
+    exact absurd inside (by decide +kernel)
   args b found := by
     change some body = some b at found
     obtain rfl := Option.some.inj found
@@ -593,6 +603,10 @@ theorem scalar_realized {C P : Type} [Code C P] (c : C) :
   named x v mem := by
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
     decide +kernel
+  frozen b found _ _ _ _ param := by
+    change some ({} : Body Ty) = some b at found
+    cases found
+    cases param
   args b found := by
     change some ({} : Body Ty) = some b at found
     cases found

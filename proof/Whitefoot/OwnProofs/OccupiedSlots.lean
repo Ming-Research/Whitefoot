@@ -955,9 +955,10 @@ private theorem route_word (law : LawfulCells tc) (fit : FitsIfPresent tc st tc.
 
 private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : StaticBare st)
     (typed : bindingTyped tc st rt act t x = true ∨ bindingWord tc st rt act t x = true)
-    (external : EntriesTyped.FrozenBinding tc st rt act x t) : BindingRoutes tc st rt act x t := by
+    (ranges : rangesWellFormed st = true)
+    (external : EntriesTyped.RetainedBinding tc st act x t) : BindingRoutes tc st rt act x t := by
   intro h get sel matchSel fit
-  have support := external h get
+  have support := external h sel get matchSel
   cases h with
   | owned => cases matchSel
   | ref q ks =>
@@ -966,8 +967,8 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
     rcases typed with addr | word
     · apply route_typed plain addr
       intro frozen
-      rcases support frozen with route | ⟨word, _⟩
-      · exact fun _ _ _ => .current route
+      obtain ⟨_, _, fits, route | ⟨word, _⟩, tree⟩ := support frozen
+      · exact fun _ _ _ => .retained fits tree route
       · subst t
         exact route_word law fit.1
     · have eq : t = tc.word := beq_iff_eq.mp (Bool.and_eq_true_iff.mp word).1
@@ -980,22 +981,29 @@ private theorem binding_routes {x : String} (law : LawfulCells tc) (plain : Stat
       simpa only [bindingTyped, bindingWord, get, elem, Bool.false_eq_true, or_false] using typed
     apply route_typed plain (List.all_eq_true.mp all q mem)
     intro frozen
-    obtain ⟨_, e, _, _, decl, routes⟩ := support (.inr ⟨q, mem, frozen⟩)
+    obtain ⟨_, same⟩ := (ov_range_ok (List.all_eq_true.mp ranges _ (ov_root?_mem get))).1 q mem
+    have root : q.root = base.root := congrArg Place.root same
+    obtain ⟨_, _, fits, ⟨_, e, _, _, decl, routes⟩, tree⟩ :=
+      support (show base.root.isFrozen = true by rw [← root]; exact frozen)
     have eq := (EntriesTyped.elem_of_rangeElem decl).symm.trans elem
     cases eq
-    exact fun _ _ _ => .current (routes q mem)
+    exact fun _ _ _ => .retained fits (by rw [root]; exact tree) (routes q mem)
 
 private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     {strand : Strand P} {f : Frame P} {fn j : Nat} {a : AState Ty}
     (frames : FramesAgree) (hr : R.runs m strand f fn j) (hb : R.prog[fn]? = some b)
     (ha : R.stateAt fn j = some a)
-    (support : EntriesTyped.FrameBindings R.tc m.store (R.rootTy strand.frames m.store) b f.act a) :
+    (support : EntriesTyped.BindingsAt b a (EntriesTyped.RetainedBinding R.tc m.store f.act)) :
     InitialRoutes R.tc m.store (R.rootTy strand.frames m.store) b f.act a := by
   have frame := frameAgrees_running frames hr hb ha
   have refs : refsTyped R.tc m.store (R.rootTy strand.frames m.store) b f.act a = true := by
     unfold frameAgrees at frame
     simp only [Bool.and_eq_true] at frame
     exact frame.1.2.1.2
+  have ranges : rangesWellFormed m.store = true := by
+    unfold frameAgrees heldWellFormed at frame
+    simp only [Bool.and_eq_true] at frame
+    exact frame.1.2.2.2
   have plain := static_bare (R := R) hr.1.2.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := hr.1.1
   unfold refsTyped at refs
@@ -1008,13 +1016,13 @@ private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : 
   · intro h mem valid u decl
     have typed := List.all_eq_true.mp holders h mem
     simp [valid, holderTyped, decl] at typed
-    exact binding_routes law plain (typed.imp_right And.right)
+    exact binding_routes law plain (typed.imp_right And.right) ranges
       (support _ _ (.inl ⟨h, mem, valid, rfl, decl⟩))
   · intro x u mem row
     obtain ⟨k, get⟩ := List.mem_iff_getElem?.mp mem
     have typed := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp get).1)
     simp [get, row, argTyped] at typed
-    exact binding_routes law plain (typed.imp_right And.right)
+    exact binding_routes law plain (typed.imp_right And.right) ranges
       (support _ _ (.inr ⟨x, rfl, mem, row⟩))
 
 private theorem reference_start {lent : ObjId → Bool} {x : String} {trace : History}
@@ -1195,13 +1203,13 @@ open OccupiedSlots in
 /-- Every successful selection of an in-bounds subscript in a first
 event holds a value, including through a reference [WIN-1]. The stack
 types no frozen root, so each reference a running frame holds into a
-frozen value is typed through the handle that supports it
-(`EntriesTyped.FrameBindings`). -/
-theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEventReady)
+frozen value is typed at the cut that formed it
+(`EntriesTyped.RetainedBinding`, `RetainedRoutes.lean`). -/
+theorem noHoleObserved_of_retained (frames : FramesAgree) (ready : FirstEventReady)
     (support : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
       (f : Frame P) (fn j : Nat) (b : Body Ty) (a : AState Ty), R.runs m st f fn j → R.prog[fn]? = some b →
         R.stateAt fn j = some a →
-          EntriesTyped.FrameBindings R.tc m.store (R.rootTy st.frames m.store) b f.act a) :
+          EntriesTyped.BindingsAt b a (EntriesTyped.RetainedBinding R.tc m.store f.act)) :
     SeqRun.NoHoleObserved := by
   intro C P Ty _ _ R m st f fn j hr b node hb hn ev hev p hp base u i eq bounds variants ht parts sel hs q hq
   have last : p.steps.getLast? = some (.index u i) := by

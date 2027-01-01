@@ -5207,9 +5207,18 @@ structure EntryObjects {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog
     ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedWith c nodeOf o u
   heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedWith c nodeOf o u
 
+/-- The declared types of the frozen objects present at the entry call. A
+stack gives a frozen root no type, and at the start no row of the run has
+formed a reference yet, so a reference the caller lends into a frozen object
+is typed by the object's own declaration [PROG-3, SHARE-1]. -/
+def startFrozenTy {P : Type} (nodeOf : NodeMap P Ty) : Root → Option Ty
+  | .frozen ([], i) => nodeOf.object i
+  | _ => none
+
 /-- The ownership premises of the entry call [PROG-3]. The caller's
 bindings have types and names distinct from machine bindings. The machine's
-initial registry supplies the bounds for references into frozen objects. -/
+initial registry supplies the bounds for references into frozen objects, and
+what a reference argument selects in one has its parameter's type there. -/
 structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
@@ -5218,6 +5227,9 @@ structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (pro
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
     (LiveSupport (lentObjects prog[0]? (Code.entryStart c)) (Machine.start c).store)
+  frozen : ∀ b, prog[0]? = some b → ∀ x t h z, (x, t, BindMode.ref) ∈ b.params →
+    (x, h) ∈ (Code.entryStart c).args → h.sel? = some z → z.inFrozen = true →
+      RowEdit.selectionPlaced tc (Machine.start c).store (startFrozenTy nodeOf) t z = true
 
 /-- An entry with no parameter that receives nothing meets it. -/
 theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
@@ -5251,6 +5263,10 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
     · rintro q ⟨x, h, _⟩; rw [none] at h; cases h
     · intro q h; simp [writeEntryPlaces, row] at h
     · intro q h; simp [writeEntryPlaces, row] at h
+  frozen b hb x t h z param := by
+    have none : b.params = [] := by simpa [hb] using params
+    rw [none] at param
+    cases param
 
 /-- Original declaration before the linker renames its instance. -/
 def ObjKind.creatorName : ObjKind → String

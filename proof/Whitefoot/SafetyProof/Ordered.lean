@@ -449,6 +449,46 @@ theorem Received.selections {i : Input R} {d : Reading R} (e : i.Received d)
     (EntryCreationTypes.canonical (nodes := d.nodes) objects)
     (fun _ _ held => Machine.start_root?_of_holds (c := i.code) held) param arg sel placed⟩
 
+/-- A selection in a frozen object has its parameter's type under the
+declaration of that object alone. -/
+theorem Received.frozen_placed {i : Input R} {d : Reading R} (e : i.Received d)
+    {b : Body R.BodyTy} (found : (R.bodies i.src)[0]? = some b)
+    {x : String} {t : R.BodyTy} {v : Held} {z : Sel}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, v) ∈ i.start.args)
+    (sel : v.sel? = some z) (inside : z.inFrozen = true) :
+    RowEdit.selectionPlaced (R.cells i.src) (Machine.start i.code).store (startFrozenTy d.nodes) t z = true := by
+  obtain ⟨y, picked, placed⟩ := e.selections found param arg
+  obtain rfl : y = z := Option.some.inj (picked.symm.trans sel)
+  have whole : RowEdit.selectionPlaced (R.cells i.src) (Machine.start i.code).store
+      (HandleTypes.withFrozen (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store)
+        (i.start.creations d.nodes.object)) t y = true := by
+    rcases Bool.or_eq_true_iff.mp placed with direct | word
+    · exact Bool.or_eq_true_iff.mpr (.inl direct)
+    · exact (Bool.and_eq_true_iff.mp word).2
+  refine (RowEdit.selectionPlaced_root ?_).trans whole
+  obtain ⟨o, root⟩ : ∃ o, y.storage.root = .frozen o := by
+    change y.storage.root.isFrozen = true at inside
+    cases eq : y.storage.root <;> simp [eq, Root.isFrozen] at inside
+    exact ⟨_, rfl⟩
+  have part : y.storage ∈ v.targets.getD [] ∨ y.storage ∈ v.support.places := by
+    cases v with
+    | owned => cases sel
+    | ref => cases sel; exact .inl List.mem_cons_self
+    | range => cases sel; exact .inr List.mem_cons_self
+  have admits := i.base.entry.2.formed.refs (x, v) arg _ part
+  rw [root] at admits
+  obtain ⟨k, obj, rfl, get, kind⟩ := admits
+  obtain ⟨_, _, _, _, _, objects⟩ := e.declarations
+  have decl := objects k obj get
+  rw [root]
+  refine decl.trans (((HandleTypes.withFrozen_iff _ _ _ fun o u w left right => ?_).mpr
+    (EntryStart.mem_creations.mpr ⟨k, obj, rfl, get, kind.symm, decl⟩)).symm)
+  obtain ⟨i, a, rfl, geta, ka, ta⟩ := EntryStart.mem_creations.mp left
+  obtain ⟨j, c, eq, getc, kc, tc⟩ := EntryStart.mem_creations.mp right
+  obtain rfl := (Prod.mk.inj eq).2
+  obtain rfl := Option.some.inj (geta.symm.trans getc)
+  exact Prod.ext (ka.trans kc.symm) (Option.some.inj (ta.symm.trans tc))
+
 theorem Received.entrySelections {i : Input R} {d : Reading R} (e : i.Received d) :
     EntrySelections d.witness i.src i.start i.base.entry.2.formed :=
   fun _ found _ _ _ param arg => e.selections found param arg
@@ -465,7 +505,8 @@ theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (formed : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true) :
     EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
-  refine ⟨e.objects, e.domain, ?_, ?_, ?_⟩
+  refine ⟨e.objects, e.domain, ?_, ?_, ?_, fun b found _ _ _ _ param arg sel inside =>
+    e.frozen_placed found param arg sel inside⟩
   · exact fun x v mem => ⟨ct x, caller x v mem, startValue_fits (typed.caller x v mem).1⟩
   · exact fun x v mem => (typed.caller x v mem).2.1
   intro b found

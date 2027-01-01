@@ -1204,6 +1204,7 @@ public import Whitefoot.OwnProofs.FrozenBindings
 public import Whitefoot.OwnProofs.FrozenSteps
 public import Whitefoot.OwnProofs.Resolution
 public import Whitefoot.OwnProofs.OccupiedSlots
+public import Whitefoot.OwnProofs.RetainedRoutes
 public import Whitefoot.OwnProofs.RangeLength
 public import Whitefoot.OwnProofs.DistinctReleases
 public import Whitefoot.OwnProofs.OccupiedReleases

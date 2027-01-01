@@ -6,7 +6,7 @@ public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.HandlesAtEnd
 public import Whitefoot.OwnProofs.MemberFacts
 public import Whitefoot.OwnProofs.OccupiedReleases
-public import Whitefoot.OwnProofs.OccupiedSlots
+public import Whitefoot.OwnProofs.RetainedRoutes
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RangeLength
 public import Whitefoot.OwnProofs.Resolution
@@ -481,6 +481,8 @@ namespace SeqRun
 theorem consumedNotReused : ConsumedNotReused := consumedNotReused_of_framesAgree framesAgree
 
 theorem headerSummaryCovers : HeaderSummaryCovers := headerSummaryCovers_of_framesAgree framesAgree
+
+theorem noHoleObserved : NoHoleObserved := noHoleObserved_of_framesAgree framesAgree firstEventReady
 
 theorem releaseFixedPerEdge : ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts distinctReleases (occupiedReleases_of_framesAgree framesAgree)

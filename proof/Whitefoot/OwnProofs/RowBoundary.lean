@@ -685,9 +685,9 @@ theorem FrozenOrigin.retained (d : RowInput C P Ty) (noBegin : d.node.beginsAtom
   obtain ⟨_, _, _, finish, _⟩ := id cut
   rcases FrozenOrigin.position d noBegin initial decl picked inside cut mem valid origin with
     ⟨q, k, a, _, current⟩ | ⟨row, s, prior, _, q, k, a, path, _, _, _, _, position⟩
-  · exact ⟨_, _, q, k, a, d.contents finish, current, .of_same (fun _ => rfl) inside⟩
+  · exact ⟨_, _, d.contents finish, current.current, .of_same (fun _ => rfl) inside⟩
   · have same := (RowEdit.prefix_frozen finish).trans (RowEdit.prefix_frozen path).symm
-    exact ⟨_, _, q, k, a, d.contents path, position, .of_same (RowEdit.frozen_root same) inside⟩
+    exact ⟨_, _, d.contents path, position.current, .of_same (RowEdit.frozen_root same) inside⟩
 
 /-- A reference valid after an event that records no binding of it was valid
 before the event. -/

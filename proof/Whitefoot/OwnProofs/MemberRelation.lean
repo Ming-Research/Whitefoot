@@ -327,6 +327,7 @@ theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     rw [stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) (fs := []) (gs := []) R.prog
       (Machine.start R.code : Machine P).store rfl rfl] at args
     exact args
+  frozen := e.frozen
 
 theorem Ordered.creations (h : Ordered R sizes last)
     (walks : ∀ u, UpTo R.code R.env last u → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf u) (v : Machine (Point P)) :

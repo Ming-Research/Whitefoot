@@ -697,6 +697,35 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
       have here := of_decide_eq_true (List.all_eq_true.mp all q mem)
       rw [here] at eq
       cases eq
+  frozen := by
+    intro b body x t v z param arg sel inside
+    obtain rfl := Option.some.inj body
+    obtain ⟨rfl, rfl⟩ := mixed_ref param
+    obtain rfl := mixed_r arg
+    obtain rfl : z = .one (lent "k") := (Option.some.inj sel).symm
+    exact absurd inside (by decide +kernel)
+
+-- A reference into a frozen window is typed by the object it selects in: the
+-- window is a `Slots<u64>`, and an entry whose start declares it a `u64` is
+-- refused.
+private def windowTypes (t : T) : NodeMap Pt T where
+  node := some
+  caller x := if x == "keep" then some "Shared<Slots<u64>>" else none
+  object i := if i == 0 then some t else none
+
+private theorem lentWindow_formed : lentWindow.Formed := formed_of_check (by decide +kernel)
+
+example : RowEdit.selectionPlaced cells (startWith intervalWriter lentWindow).store
+    (startFrozenTy (windowTypes "Slots<u64>")) "Slots<u64>" (.one frozenWindow) = true := by decide +kernel
+
+example : ¬ EntryRealized (P := Pt) (⟨intervalWriter, lentWindow, lentWindow_formed⟩ : Started Lowered) cells
+    intervalWriter.prog (windowTypes "u64") := by
+  intro h
+  have placed := h.frozen _ rfl "r" "Slots<u64>" (.ref frozenWindow) (.one frozenWindow) List.mem_cons_self
+    List.mem_cons_self rfl rfl
+  have refused : RowEdit.selectionPlaced cells (startWith intervalWriter lentWindow).store
+      (startFrozenTy (windowTypes "u64")) "Slots<u64>" (.one frozenWindow) = false := by decide +kernel
+  exact absurd (placed.symm.trans refused) (by decide)
 
 -- An argument of another type than its parameter's: a record for a number.
 def wrongType : EntryStart :=

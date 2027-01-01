@@ -1,6 +1,6 @@
 import Whitefoot.HeaderPaths
 import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.OccupiedSlots
+import Whitefoot.OwnProofs.RetainedRoutes
 import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
@@ -10011,11 +10011,7 @@ example (frames : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand 
     ∀ pw ∈ rel, store.holds pw.1 = true :=
   occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs _ rel hres rfl
 
-example (support : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat) (b : Body Ty) (a : AState Ty), R.runs m st f fn j → R.prog[fn]? = some b →
-      R.stateAt fn j = some a → EntriesTyped.FrameBindings R.tc m.store (R.rootTy st.frames m.store) b f.act a) :
-    FramesAgree → FirstEventReady → SeqRun.NoHoleObserved :=
-  fun frames ready => noHoleObserved_of_framesAgree frames ready support
+example : FramesAgree → FirstEventReady → SeqRun.NoHoleObserved := noHoleObserved_of_framesAgree
 
 -- The same first-event statement applies to a return or share, with
 -- either a single or an aggregate source, even if execution gets stuck.
