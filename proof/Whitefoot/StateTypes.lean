@@ -351,7 +351,7 @@ theorem entriesBorrow?_unkeyed {key : Tree → Option KeyOffset} (none_ : ∀ s,
   | none => rfl
   | some r =>
     rw [Option.bind_some]
-    exact if_neg fun both => by
+    exact ite_eq_right fun both => by
       rw [none_] at both
       cases both.1
 

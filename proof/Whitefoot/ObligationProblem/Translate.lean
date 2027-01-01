@@ -1598,13 +1598,6 @@ def factConcls (gs : List RelRes) (cs : List (Lit × List Lit)) : List (Lit × L
   (gs.flatMap (·.facts)).map (·, []) ++ cs.map fun c => (c.1, gs.map (·.lit) ++ c.2)
 
 
-/-- Definedness of a checked return is a condition on its valuation.
-The relation and schema translations use only the original clause. -/
-theorem backExit_translation (E : Env σ) (f : Fact) :
-    factTr E { f with backExit := none, exitClause := by intro _ h; cases h } = factTr E f ∧
-    schemaTr E { f with backExit := none, exitClause := by intro _ h; cases h } = schemaTr E f :=
-  ⟨rfl, rfl⟩
-
 /-- The term a relation says holds one of some variants. -/
 def variantOf : Rel → Option Term
   | .isV t false _ => some t
@@ -1807,6 +1800,13 @@ def schemaTr (E : Env σ) (f : Fact) (defs : List (Nat × VerDef) := []) : Tr σ
       let s ← clauseTr E f.cond false false route.toList c (E.laterParts defs c)
       if readsOrdered s then return { s with cond } else .error .none
   | .rel _ => .error .none
+
+/-- Definedness of a checked return is a condition on its valuation.
+The relation and schema translations use only the original clause. -/
+theorem backExit_translation (E : Env σ) (f : Fact) (defs : List (Nat × VerDef)) :
+    factTr E { f with backExit := none, exitClause := by intro _ h; cases h } = factTr E f ∧
+    schemaTr E { f with backExit := none, exitClause := by intro _ h; cases h } defs = schemaTr E f defs :=
+  ⟨rfl, rfl⟩
 
 /-- A literal without the premises (`under`) that others state. -/
 def discharge (ls : List Lit) : Lit → Lit
@@ -3864,8 +3864,8 @@ theorem fill_ordinary (E : Env σ) (fs : List Fact) (held : List Stated)
     unfold settleEach
     rw [List.foldl_map]
     rfl
-  have schemas (e : Env σ) : settleEach schemaTr (fs.map ordinaryClause) e =
-      settleEach schemaTr fs e := by
+  have schemas (ds : List (Nat × VerDef)) (e : Env σ) :
+      settleEach (schemaTr · · ds) (fs.map ordinaryClause) e = settleEach (schemaTr · · ds) fs e := by
     unfold settleEach
     rw [List.foldl_map]
     rfl
