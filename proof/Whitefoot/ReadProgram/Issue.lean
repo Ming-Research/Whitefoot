@@ -12,9 +12,10 @@ namespace Kernel.ReadProgram.Parallel
 open Prelude
 
 private theorem issuedIndex {b : Built} {o : Outer} {sel : Selected}
-    {caller : String} {offset : Nat} {t : CallTarget} {i : Nat}
+    {caller : String} {offset : Nat} {t : CallTarget} {pt : SourcePt}
     (lookup : (rowInputs b o sel).target caller offset = some t)
-    (kind : t.kind = .supplied (suppliedPt i)) :
+    (kind : t.kind = .supplied pt) :
+    ∃ i, pt = suppliedPt i ∧
     targetAtIndex b.relationInput.cells (o.apps.map Prod.fst)
       (o.apps.map (·.2.fn)) i = some t := by
   simp only [rowInputs, linkedParams] at lookup
@@ -22,9 +23,7 @@ private theorem issuedIndex {b : Built} {o : Outer} {sel : Selected}
   · rename_i j _
     obtain ⟨_, _, _, _, _, eq⟩ := targetAtIndex_origin lookup
     rw [eq] at kind
-    have index : [j] = [i] := congrArg SourcePt.pos (TargetKind.supplied.inj kind)
-    cases index
-    exact lookup
+    exact ⟨j, (TargetKind.supplied.inj kind).symm, lookup⟩
   · cases lookup
     cases kind
   · cases lookup
@@ -61,10 +60,11 @@ private theorem indexedParams {b : Built} {o : Outer} {app : Application}
   rw [oldEq, suppliedParams, ← fnEq, same]
 
 private theorem readIndex {r : Parallel} {g : Given} {src : SourceProgram}
-    {caller : String} {offset : Nat} {old : CallTarget} {i : Nat}
+    {caller : String} {offset : Nat} {old : CallTarget} {pt : SourcePt}
     (read : readParallel g src = .ok r)
     (lookup : r.code.base.params.target caller offset = some old)
-    (supplied : old.kind = .supplied (suppliedPt i)) :
+    (supplied : old.kind = .supplied pt) :
+    ∃ i, pt = suppliedPt i ∧
     targetAtIndex r.built.relationInput.cells (r.outer.apps.map Prod.fst)
       (r.outer.apps.map (·.2.fn)) i = some old := by
   obtain ⟨tc, releases⟩ := Laws.releases read
@@ -94,8 +94,10 @@ theorem issueBindings {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
   obtain ⟨i, app, spec, _, point, idx, _, _, _, chosen, _, targetEq, _⟩ :=
     Reader.execution_entry run lookup supplied actual
   rw [params] at lookup
-  rw [point] at supplied
-  have staticParams := indexedParams (numbered read).2 idx chosen (readIndex read lookup supplied)
+  obtain ⟨j, pt, indexed⟩ := readIndex read lookup supplied
+  have indices : [i] = [j] := congrArg SourcePt.pos (point.symm.trans pt)
+  cases indices
+  have staticParams := indexedParams (numbered read).2 idx chosen indexed
   have modes : target.params = old.params := by
     rw [targetEq, suppliedParams, staticParams]
   exact ⟨modes, fun args => by unfold CallTarget.Binds; rw [modes]⟩
@@ -113,14 +115,98 @@ def SameStage (prm old : RowParams) (src : Source) (p : SourcePt) : Prop :=
   ∀ f s, src.fn? p.fn = some f → stmtAt f.body p.pos = some s →
     listStage? prm src f.name s.stmt p.phase = listStage? old src f.name s.stmt p.phase
 
-theorem ordinaryStage {prm old : RowParams} {src : Source} {p : SourcePt}
-    {f : SourceFn} {s : Tree} (found : src.fn? p.fn = some f)
-    (atStmt : stmtAt f.body p.pos = some s) (ordinary : s.stmt.prod ≠ "return_stmt") :
-    SameStage prm old src p := by
-  intro g t lookup placed
-  cases Option.some.inj (found.symm.trans lookup)
-  cases Option.some.inj (atStmt.symm.trans placed)
-  simp [listStage?, ordinary]
+private theorem inheritedPresent {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} {tc : TypeCells Ty} {fns : List (Fn Ty RelClause)}
+    {i : Nat} {old : CallTarget}
+    (linked : sourceDefinitions inv inputs apps = some defs)
+    (index : targetAtIndex tc apps fns i = some old) :
+    (inheritedTarget (executionCells inv inputs) apps (defs.map (·.fn)) old).isSome = true := by
+  obtain ⟨app, fn, located, _, named, rfl⟩ := targetAtIndex_origin index
+  have bound : i < defs.length := by
+    rw [linkDefinitions_length linked]
+    obtain ⟨h, _⟩ := List.getElem?_eq_some_iff.mp located
+    exact h
+  have hit := List.getElem?_eq_getElem bound
+  obtain ⟨a, _, _, found, _, _, eq⟩ := linkDefinitions_at linked hit
+  have same : a = app := Option.some.inj (found.symm.trans located)
+  subst a
+  have id : defs[i].fn.name = app.id := by rw [eq]
+  let cells := executionCells inv inputs
+  have refreshed : targetAtIndex cells apps (defs.map (·.fn)) i =
+      some (suppliedTarget cells app i defs[i].fn) := by
+    unfold targetAtIndex
+    rw [located, List.getElem?_map, hit]
+    simp [guard, id]
+  have point : suppliedPoint? (suppliedPt i) = some (i, true) := suppliedPoint?_eq.mpr rfl
+  have kind : (suppliedTarget tc app i fn).kind = .supplied (suppliedPt i) := rfl
+  have name : (suppliedTarget cells app i defs[i].fn).name = (suppliedTarget tc app i fn).name :=
+    id.trans named
+  simp [inheritedTarget, kind, point, refreshed, name, guard]
+
+/-- Refreshing release walks preserves the domain of the target table.
+In particular a call in a later result cannot disappear during linking. -/
+theorem targetPresent {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src inputs = some c) (caller : String) (off : Nat) :
+    (c.sites.base.params.target caller off).isSome = ((R.params src).target caller off).isSome := by
+  unfold Reader.codeFor at prepared
+  rw [library] at prepared
+  change R.executionCode src r.built.parts.inv (r.outer.apps.map Prod.fst) inputs = some c at prepared
+  cases lookup : (R.params src).target caller off with
+  | none => rw [Reader.execution_missing prepared lookup]
+  | some old =>
+    cases k : old.kind with
+    | host => rw [Reader.execution_host prepared lookup k]
+    | supplied =>
+      obtain ⟨linked, _, _, _, targets⟩ := Reader.execution_parts prepared
+      rw [targets, lookup, Option.bind_some]
+      rw [params] at lookup
+      obtain ⟨_, _, index⟩ := readIndex read lookup k
+      exact inheritedPresent linked index
+
+private theorem sameCalls {prm old : RowParams} (callee : prm.callee = old.callee)
+    (domain : ∀ caller off, (prm.target caller off).isSome = (old.target caller off).isSome)
+    (src : Source) (caller : String) (e : Tree) :
+    callsFunction prm src caller e = callsFunction old src caller e := by
+  have atCall : ∀ t, (instanceAt prm caller t).isSome = (instanceAt old caller t).isSome := by
+    intro t
+    unfold instanceAt
+    cases ((t.kids.find? fun x => x.prod == "callee").bind fun x => x.tokens.head?) with
+    | none => rfl
+    | some tok => exact domain caller tok.start
+  have resolved : resolveCall prm src = resolveCall old src := by
+    funext t
+    simp only [resolveCall, callee]
+  have inst : (instanceOf? prm src caller none e).isSome =
+      (instanceOf? old src caller none e).isSome := by
+    simp only [instanceOf?, resolved]
+    split
+    · split
+      · rfl
+      · split
+        · rw [Option.isSome_map, Option.isSome_map, atCall]
+        · rfl
+    · rfl
+  simp only [callsFunction, inst, callOf, resolved]
+
+theorem preparedStage {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src inputs = some c) (p : SourcePt) :
+    SameStage c.sites.base.params (R.params src) (R.source src) p := by
+  have callee : c.sites.base.params.callee = (R.params src).callee := by
+    unfold Reader.codeFor Reader.executionCode at prepared
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp prepared
+    cases Option.some.inj eq
+    rfl
+  have calls := sameCalls callee (targetPresent read library params prepared)
+  intro f s _ _
+  simp only [listStage?, calls, objectOf, resolveCall, callee]
 
 /-- Recover the static callee and its ordered arguments directly from a
 linked call or start. No second evaluation in the static machine is needed. -/
@@ -133,13 +219,13 @@ theorem issuedToken {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSi
     (accepts : R.Accepts src) (reads : R.Reads src)
     {p entry : SourcePt} (caller : p.caller = none) (outside : ¬ R.InSource src entry)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
-    (stages : SameStage c.sites.base.params (R.params src) (R.source src) p)
     {act : ActId} {reach : StrandReach} {store out : Store} {events : List RowEvent}
     {ctl : Control SourcePt} {args : List (String × Held)}
     (ran : execRow reach (Code.rowAt c p act) store [] = .ok out events ctl)
     (enters : EntryRows.Entering ctl entry args) :
     ∃ offset path t, EntryCalls.AtToken (R.params src) (R.source src) p offset path ∧
       (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.Binds args := by
+  have stages := preparedStage read library params prepared p
   have begins : ¬ BeginsNone 0 ctl := by
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact fun no => no
   have row := EntryRows.siteSourceBegins caller begins (Reader.preparedIssue prepared ran enters).2
