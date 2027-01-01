@@ -247,6 +247,59 @@ theorem tail_part (h : StaticPremises w permits src env start received)
   exact (shapes y.1 (places ▸ mem) z above strict).symm.trans
     (congrArg (Option.map Held.shape) eq.symm)
 
+/-- Only a proper subplace was replayed, and the resulting element
+differs from both the argument and the physical return. -/
+def MixedReplay (ws : List (String × Place)) (initial restored finish : Store) (p : Place) : Prop :=
+  restored.get? p ≠ initial.get? p ∧ restored.get? p ≠ finish.get? p ∧
+    (∀ w ∈ ws, w.2.covers p = false) ∧ ∃ w ∈ ws, p.covers w.2 = true
+
+/-- An element kept intact or copied in full is already typed. Ancestor
+shapes follow from the replay even if another argument writes a sibling. -/
+theorem tail_part_replayed (h : StaticPremises w permits src env start received)
+    {v : Held} {rty : (R.setting src).Ty} {finish : Store} {ws : List (String × Place)}
+    (stores : a1.store = store) (taken : ReplayedWrites ws a1 a2 finish)
+    (fit : v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+      CallWrites.FitsAcross (R.cells src) store finish [] t v ts ∧
+      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (finish.get? z).map Held.shape = (store.get? z).map Held.shape)
+    (mixed : ∀ p ∈ heldPlaces v, MixedReplay ws a1.store a2.store finish p → False) :
+    ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+  obtain ⟨first, parts⟩ := tail_part (a2 := { a2 with store := finish }) (Z := fun _ => True)
+    h stores (fun _ _ => rfl) fit (fun _ _ => trivial)
+  refine ⟨first, fun y hy => ?_⟩
+  have last := parts y hy
+  have copied (p : Place) (w : String × Place) (hw : w ∈ ws) (over : w.2.covers p = true) :
+      a2.store.get? p = finish.get? p := by
+    obtain ⟨l, rfl⟩ := covers_split over
+    exact StorePut.below_of (taken.taken w hw) l
+  refine ⟨last.before, ?_, ?_⟩
+  · obtain ⟨mem, a, here, typed⟩ := (named_typed first).2 y hy
+    by_cases old : a2.store.get? y.1 = a1.store.get? y.1
+    · exact ⟨a, old.trans here, typed⟩
+    by_cases full : a2.store.get? y.1 = finish.get? y.1
+    · rw [full]
+      exact last.after
+    have off : ∀ w ∈ ws, w.2.covers y.1 = false :=
+      fun w hw => Bool.eq_false_iff.mpr fun hit => full (copied _ w hw hit)
+    refine (mixed _ mem ⟨old, full, off, ?_⟩).elim
+    apply Classical.byContradiction
+    intro none
+    apply old
+    apply taken.outside
+    intro w hw hit
+    unfold Place.overlaps at hit
+    rcases Bool.or_eq_true_iff.mp hit with over | under
+    · exact Bool.false_ne_true ((off w hw).symm.trans over)
+    · exact none ⟨w, hw, under⟩
+  · intro z above strict
+    by_cases hit : ∃ w ∈ ws, w.2.covers z = true
+    · obtain ⟨w, hw, over⟩ := hit
+      unfold SameShape
+      rw [copied z w hw over]
+      exact last.above z above strict
+    exact quiet_shape (changed_at_return taken.outside taken.around) z
+      fun w hw => Bool.eq_false_iff.mpr fun over => hit ⟨w, hw, over⟩
+
 /-- The supplied case uses the same caller restoration as the source case. -/
 theorem Supplied.passed_part (h : StaticPremises w permits src env start received)
     {b : BodyReturn R src m prior} {run : Supplied.Run b env start received}

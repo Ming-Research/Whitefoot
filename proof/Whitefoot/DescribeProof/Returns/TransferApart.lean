@@ -23,6 +23,9 @@ def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
     (w : Witness R) (received : start.Formed) (m : Machine SourcePt) : Prop :=
   letI := R.bodyTypes src
   let c := t.calling
+  ∀ a2, t.Restores a2 → ∀ v, c.args v → CoversUnder (R.setting src) c.state c.a1 v →
+  ∀ name u, (name, u) ∈ t.passed → ∀ p ∈ heldPlaces u,
+  MixedReplay (callPlaces (R.setting src) c.state c.info v c.a1.store) c.a1.store a2.store t.atEnd.store p →
   prior = t.n :: t.later →
   stepBy (R.started src start received) env t.n c.s = none →
   ∀ fn body,
@@ -91,44 +94,45 @@ theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src en
     gives' P.first point distinct P.received arrives first sigEntry
   obtain ⟨listed, ends⟩ := replacement_listed pr free so.execution so.inOrder inner P t.segment current handed.mem
     point handed.callee sigEntry handed.given gives handed.wellFormed ok hv cov (params v hv cov) (one v hv cov) reads
-  have edits : KeptOutside W.Old
-      (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-        t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
-      t.store t.atEnd.store := by
-    rw [ended]
-    cases step : stepBy (R.started src start received) env t.n c.s with
-    | some next =>
-      -- The recorded successor may be another strand's. Extend only
-      -- the prefix ending at n, for the physical edit bound alone.
-      have ex := Execution.cons_strand step (soFar_before so inner).execution
-      have ordered := Realized.noneTaken_of_launchesNone pr.unlaunched (newest_reached ex)
-      exact replacement_edits pr free ex ordered (List.suffix_refl _) P t.segment L.run
-        (.inl ⟨next, List.suffix_refl _, step⟩) L.ran
-    | none =>
-      have eq : prior = t.n :: t.later := by
-        by_cases lt : t.later.length + 1 < prior.length
-        · obtain ⟨x, _, _, recorded⟩ := return_step pr free so.execution t.returns lt
-          have impossible := step.symm.trans recorded
-          cases impossible
-        exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
-      have placed := final eq step fn body current out evs L.ran
-      rw [history] at placed
-      exact replacement_edits pr free so.execution so.inOrder inner P t.segment L.run
-        (.inr ⟨L.stack, ends, placed⟩) L.ran
-  rw [← stores, ended] at edits
-  rw [ended] at taken
-  have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>
-    (selected_agreement (ps := []) (changed_at_return taken.outside taken.around) taken.taken
-      edits listed old (by simp)).1
   refine replay_typed pr covered free soM frames reach
     (led covered formed ways references R w permits src env start received pr free c.made c.earlier soM)
     t.row.ready c.at_ gives ?_ handed.wellFormed hv cov taken (returned _ v hv cov) (fun x hx => ?_)
     separate apart lookups
   · intro x region written ty rty param refers u passed
-    exact tail_part pr.static stores kept
+    refine tail_part_replayed pr.static stores taken
       (P.written pr free (soFar_before so inner).execution L current handed.mem point handed.callee c.at_.into
-        written param refers passed)
-      fun p hp => P.reference_old pr current rfl handed.mem point handed.callee c.at_.into param refers passed p hp
+        written param refers passed) ?_
+    intro p hp mixed
+    have old := P.reference_old pr current rfl handed.mem point handed.callee c.at_.into param refers passed p hp
+    have edits : KeptOutside W.Old
+        (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+          t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
+        t.store t.atEnd.store := by
+      rw [ended]
+      cases step : stepBy (R.started src start received) env t.n c.s with
+      | some next =>
+        -- The recorded successor may be another strand's. Extend only
+        -- the prefix ending at n, for the physical edit bound alone.
+        have ex := Execution.cons_strand step (soFar_before so inner).execution
+        have ordered := Realized.noneTaken_of_launchesNone pr.unlaunched (newest_reached ex)
+        exact replacement_edits pr free ex ordered (List.suffix_refl _) P t.segment L.run
+          (.inl ⟨next, List.suffix_refl _, step⟩) L.ran
+      | none =>
+        have eq : prior = t.n :: t.later := by
+          by_cases lt : t.later.length + 1 < prior.length
+          · obtain ⟨x, _, _, recorded⟩ := return_step pr free so.execution t.returns lt
+            have impossible := step.symm.trans recorded
+            cases impossible
+          exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
+        have placed := final a2 restored v hv cov x u passed p hp mixed eq step fn body current out evs L.ran
+        rw [history] at placed
+        exact replacement_edits pr free so.execution so.inOrder inner P t.segment L.run
+          (.inr ⟨L.stack, ends, placed⟩) L.ran
+    rw [← stores, ended] at edits
+    rw [ended] at taken
+    rw [ended] at mixed
+    exact mixed.2.1 (selected_agreement (ps := []) (changed_at_return taken.outside taken.around)
+      taken.taken edits listed old (by simp)).1
   · obtain ⟨target, _, only, _⟩ := one v hv cov x hx
     exact ⟨target, only⟩
 
