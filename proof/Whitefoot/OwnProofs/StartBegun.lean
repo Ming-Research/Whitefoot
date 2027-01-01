@@ -57,18 +57,85 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
     rw [trace_eq]
     exact bindEvents_valid _ _ _ _ _ rfl (.inr ⟨x, v, ts, arg, ht, rfl⟩)
 
+private theorem checked_inputs (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
+    {support : String → Held → Prop}
+    (args : EntryInputs R.tc (Machine.start R.code : Machine P).store
+      (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
+      (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args support)
+    (keys : entryKeysApart (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act)
+    (ranges : rangesWellFormed (Machine.start R.code : Machine P).store = true)
+    (values : ArgumentValues R.tc (before (P := P) R.code)
+      (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
+      (Code.entryStart (P := P) R.code).args ((starting R b).argumentSupport (before (P := P) R.code))) :
+    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+      (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
+  have bound : EntryBindings b (before (P := P) R.code) (Code.entryStart (P := P) R.code).act
+      (Code.entryStart (P := P) R.code).args :=
+    ⟨before_fresh R.code, by rw [← args.names]; exact (Code.entryStart_formed (P := P) R.code).args,
+      args.names, args.copies⟩
+  have rootOf {x : String} {v : Held} (arg : (x, v) ∈ (Code.entryStart (P := P) R.code).args) :
+      (Machine.start R.code : Machine P).store.root? (.binding (Code.entryStart (P := P) R.code).act x) = some v := by
+    rw [store_eq R.code]
+    exact bound.lookup arg
+  have apart := args.apart
+  rw [store_eq R.code] at apart keys
+  refine ⟨bound, ?_, apart, values, keys, ?_⟩
+  · rintro ⟨x, v⟩ arg r
+    have one := List.all_eq_true.mp ranges _ (EntryStart.mem_of_lookup (rootOf arg))
+    cases v with
+    | owned => rfl
+    | ref => rfl
+    | range => exact one
+  · intro c chosen
+    have chosen : c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b
+        (Code.entryStart (P := P) R.code).act := chosen
+    unfold writeEntryPlaces at chosen
+    obtain ⟨e, inRow, hc⟩ := List.mem_flatMap.mp chosen
+    split at hc
+    · rename_i cat
+      obtain ⟨T, param⟩ := rowParameter rows (List.mem_of_getElem? body) inRow
+      obtain ⟨u, _, copy, _⟩ := entry_pair bound.names bound.copies param
+      have root := rootOf copy
+      have root : (Machine.start R.code : Machine P).store.root?
+          (.binding (Code.entryStart (P := P) R.code).act (entryName e.path.param)) = some u := root
+      rw [root] at hc
+      exact ⟨e, inRow, beq_iff_eq.mp cat, u, copy, hc⟩
+    · cases hc
+
+/-- Check the external activation directly from the entry inputs. The
+saved copy of an unused argument needs its actual source only at entry. -/
+theorem external_checked (body : R.prog[0]? = some b) (rows : rowsOnRefParams R.prog = true)
+    (args : EntryInputs R.tc (Machine.start R.code : Machine P).store
+      (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
+      (Code.entryStart (P := P) R.code).act (Code.entryStart (P := P) R.code).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start R.code : Machine P).store.get? a) = true))
+    (keys : entryKeysApart (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act)
+    (kept : FrozenKept b (Code.entryStart (P := P) R.code)) :
+    Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
+      (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
+  have frameOk := (external_frame R.code args kept (R.val (Machine.start R.code) (frame R.code))).1
+  simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at frameOk
+  have values := (EntryInputs.external (c := R.code) args kept).2
+  refine checked_inputs (R := R) body rows args keys frameOk.1.2.2.2
+    ⟨values.owned, values.reference, ?_, values.parts⟩
+  intro x t param v arg
+  have src := values.selectors x t param v arg
+  cases used : b.inRow x with
+  | false => exact .inr ⟨rfl, used, src⟩
+  | true =>
+    refine Or.inl ?_
+    change LiveSupport (lentObjects R.prog[0]? (Code.entryStart (P := P) R.code)) _ x v
+    rw [body]
+    exact EntryAnchors.live_of_used kept param arg used src.1
+
 /-- What the implementation establishes of the entry's arguments. -/
 theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
     Checked (starting R b) (before (P := P) R.code) (Code.entryStart (P := P) R.code).args
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have real := reach.1
   have args := (realized real).args b body
-  have bound := bindings (SeqRun.EntryChecks.of_realizes real reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)) body
-  have begun := start_begun reach body
   have values := args.values
-  have apart := args.apart
   have store := store_eq (P := P) R.code
-  rw [store] at apart
   have values : ArgumentValues R.tc (before (P := P) R.code)
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
       (Code.entryStart (P := P) R.code).args (LiveSupport R.lent (before (P := P) R.code)) := by
@@ -81,30 +148,8 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
     obtain ⟨_, _, _, _, _, _, _, held⟩ := agrees.1
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at held
     exact held.1.2.2.2
-  have keys := args.keys
-  rw [store] at keys
-  refine ⟨bound, ?_, apart, values, keys, ?_⟩
-  · rintro ⟨x, v⟩ arg r
-    have one := List.all_eq_true.mp ranges _ (EntryStart.mem_of_lookup (begun.root arg))
-    cases v with
-    | owned => rfl
-    | ref => rfl
-    | range => exact one
-  · intro c chosen
-    have chosen : c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b
-        (Code.entryStart (P := P) R.code).act := chosen
-    unfold writeEntryPlaces at chosen
-    obtain ⟨e, inRow, hc⟩ := List.mem_flatMap.mp chosen
-    split at hc
-    · rename_i cat
-      obtain ⟨T, param⟩ := rowParameter (reached_rows reach) (List.mem_of_getElem? body) inRow
-      obtain ⟨u, _, copy, _⟩ := entry_pair bound.names bound.copies param
-      have root := begun.root copy
-      have root : (Machine.start R.code : Machine P).store.root?
-          (.binding (Code.entryStart (P := P) R.code).act (entryName e.path.param)) = some u := root
-      rw [root] at hc
-      exact ⟨e, inRow, beq_iff_eq.mp cat, u, copy, hc⟩
-    · cases hc
+  exact checked_inputs (R := R) body (reached_rows reach) args.toEntryInputs args.keys ranges
+    ⟨values.owned, values.reference, fun x t p v a => .inl (values.selectors x t p v a), values.parts⟩
 
 end CallWrites
 end Kernel

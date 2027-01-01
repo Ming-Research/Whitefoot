@@ -179,6 +179,12 @@ theorem call_parts (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
 
 variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
+/-- Only an unused external argument may rely on a source that the
+entry itself can overwrite. Ordinary calls have positive depth. -/
+def Ongoing.argumentSupport (w : Ongoing R) (before : Store) (x : String) (v : Held) : Prop :=
+  LiveSupport R.lent before x v ∨ (w.call.depth = 0 ∧ w.body.inRow x = false ∧
+    EntryAnchors.Supports w.body (Code.entryStart (P := P) R.code) before x v)
+
 /-- What the maker of an activation checked of the arguments, which it bound
 over the store `before`: how they are bound, that each range is whole, that
 the body's row is apart from itself over them, that they are of the
@@ -189,10 +195,21 @@ structure Checked (w : Ongoing R) (before : Store) (args : List (String × Held)
   bind : EntryBindings w.body before w.call.act args
   whole : ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   apart : rowsApartHeld (bindArgs before w.call.act args) w.body w.call.act = true
-  values : ArgumentValues R.tc before rt w.body args (LiveSupport R.lent before)
+  values : ArgumentValues R.tc before rt w.body args (w.argumentSupport before)
   keys : entryKeysApart (bindArgs before w.call.act args) w.body w.call.act
   writes : ∀ c, w.chosen c → ∃ e ∈ w.body.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
     c ∈ heldRowPlaces e.path (some h)
+
+theorem Checked.live {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Checked w before args rt) {x : String} {t : Ty} {v : Held}
+    (param : (x, t, BindMode.ref) ∈ w.body.params) (arg : (x, v) ∈ args)
+    (used : 0 < w.call.depth ∨ w.body.inRow x = true) : LiveSupport R.lent before x v := by
+  rcases h.values.selectors x t param v arg with live | ⟨entry, unused, _⟩
+  · exact live
+  rcases used with called | read
+  · exact False.elim ((Nat.ne_of_gt called) entry)
+  · rw [unused] at read
+    cases read
 
 /-- No place the activation writes at lies strictly above a target of a
 reference whose parameter its row writes. -/
@@ -610,7 +627,9 @@ theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat}
     obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
     have filled := occupied_of (values.reference x t member v one).1 ht
     exact dest_apart d rfl last called body fresh atIndex passed ht filled mem gone
-  refine ⟨pos, begun, ⟨bind, whole, apart, values, d.calleeKeysApart rfl enter body fresh outside, ?_⟩, clear, ?_⟩
+  refine ⟨pos, begun, ⟨bind, whole, apart,
+    ⟨values.owned, values.reference, fun x t p v a => .inl (values.selectors x t p v a), values.parts⟩,
+    d.calleeKeysApart rfl enter body fresh outside, ?_⟩, clear, ?_⟩
   · rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩
     exact ⟨f', inRow, cat, h, copied, hc⟩
   intro j x t v ts param passed ht read
