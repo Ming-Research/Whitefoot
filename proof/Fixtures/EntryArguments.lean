@@ -887,7 +887,10 @@ source with both parameters bound to a normal end, if it does not. -/
 def labelRepeatedProblems (text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
-    let code := Fixture.codeOf (readSource tree)
+    -- Exercise the helper as a local machine frame with the two owned arguments.
+    let src := readSource tree
+    let code := Fixture.codeOf { src with fns := src.fns.map fun f =>
+      if f.name == "test" then { f with name := "main" } else f }
     let start : EntryStart := { args := [("args", .owned noParts), ("again", .owned noParts)] }
     let m : Machine SourcePt := startWith code start
     let bound := ["args", "again"].all fun x => m.store.root? (.binding start.act x) == some (.owned noParts)

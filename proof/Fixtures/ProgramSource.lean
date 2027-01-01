@@ -234,29 +234,100 @@ def uncalled : SourceProgram := bundle
 #guard formsOf (bundle "fn main() -> result: unit pure {\n  let x = absent();\n  return unit;\n}\n") == [.unresolvedCallee]
 #guard ((unreadSource { given with fuel := 1 } constants).map (·.form)).contains .unfinishedWalk
 
+/-! ## The process signature before selecting a body -/
+
+namespace Process
+
+open Kernel.Modules
+open Kernel.Modules.Fixtures (bundleProgram runProbe)
+open Kernel.Modules.Fixtures.Forms (file recordOf)
+
+def program (text : String) := bundleProgram file (recordOf text)
+
+def reports (text : String) := (signatureReports given (program text)).map fun (stage, r) =>
+  (stage, r.rule, r.site.start, r.site.stop)
+
+def statusBody := " -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
+def generic := "fn main<T: drop>()" ++ statusBody
+def nullary := "fn main()" ++ statusBody
+
+#guard reports generic == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "fn main() -> status: unit pure {\n  return unit;\n}\n" == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports nullary == []
+#guard match runProbe (program generic) with
+  | .reject r => r.rule == "PROG-3" && r.site == ⟨file, 3, 7⟩
+  | _ => false
+#guard match runProbe (program nullary) with
+  | .accept => true
+  | _ => false
+
+#guard reports "fn helper() -> result: unit pure { return unit; }" == []
+#guard reports ("fn main(x: u8)" ++ statusBody) == [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "fn main() -> (a: u8, b: u8) pure { return 1_u8, 2_u8; }" ==
+  [(.signatureClosure, "PROG-3", 3, 7)]
+#guard reports "alias Status = std::process::ExitStatus; fn main() -> s: Status pure { return std::process::exit_status(code: 0_u8); }" == []
+
+end Process
+
 /-! ## The entry the build selects [PROG-3, MOD-9] -/
 
-/-- A graph with two entries, and a third function that none names. -/
-def entries : SourceProgram :=
-  inputOf (.graph []) [[]]
-    [(([], "modules.wfg"), "pkg: [];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
-     (([], "module.wfm"), "public fn first() -> result: unit pure doc \"One.\";\n\npublic fn second() -> result: unit pure doc \"Two.\";\n"),
+open Kernel.Modules.Reader (stdDir)
+
+/-- Two named entries, a private alternative and an unselected generic.
+The process function has an interface and no source body. -/
+def entryGraph (secondResult : String) : SourceProgram :=
+  inputOf (.graph []) [[], stdDir, stdDir ++ ["process"]]
+    [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
+     ((stdDir, "modules.wfg"), "pkg::process: [];\n"),
+     ((stdDir ++ ["process"], "module.wfm"),
+      "public opaque nocopy struct ExitStatus {\n}\n\npublic struct Inputs {\n  drivers: u64;\n}\n\npublic fn exit_status(code: u8) -> result: ExitStatus pure doc \"Reports code.\";\n"),
+     (([], "module.wfm"),
+      "public fn first() -> result: std::process::ExitStatus pure doc \"One.\";\n\npublic fn second() -> result: " ++
+      secondResult ++ " pure doc \"Two.\";\n"),
      (([], "main.wf"),
-      "fn first() -> result: unit pure {\n  return unit;\n}\n\nfn second() -> result: unit pure {\n  let x = 2_u8;\n  return unit;\n}\n\nfn third() -> result: unit pure {\n  let x = 3_u8;\n  return unit;\n}\n\nfn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n")]
+      "fn first() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\n" ++
+      "fn second() -> result: std::process::ExitStatus pure {\n  let x = 2_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
+      "fn third() -> result: std::process::ExitStatus pure {\n  let x = 3_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
+      "fn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n")]
+
+def entries := entryGraph "std::process::ExitStatus"
+
+/-- These probes judge only the private declaration's signature. -/
+def privateReports (params : String) :=
+  let src := { entries with records := entries.records.map fun record =>
+    if record.1 == mainFile then
+      (mainFile, .source, ("fn run(" ++ params ++ ")" ++ Process.statusBody).toUTF8.toList.map (·.toNat))
+    else record }
+  (signatureReports given (ReadRecords.readProgram src)).map (·.2.rule)
+
+#guard privateReports "invocation: std::process::Inputs" == []
+#guard privateReports "invocation: &std::process::Inputs" == ["PROG-3"]
+#guard privateReports "a: std::process::Inputs, b: std::process::Inputs" == ["PROG-3"]
 
 def selecting (name : String) : Given := { given with entry := some (.decl ⟨[], []⟩ name) }
 
 def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
   ((sourceOf g src).decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main").map texts
 
--- each entry gives a source that starts at it, a function the graph does not name included
-#guard ["first", "second", "third"].all fun f => unreadSource (selecting f) entries == []
-#guard mainText (selecting "first") entries == some
-  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "return", "unit", ";", "}"]
-#guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) => mainText (selecting f) entries == some
-  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "let", "x", "=", x, ";", "return", "unit", ";", "}"]
+def expectedMain (localValue : Option String) : List String :=
+  let exit := instanceName ⟨.decl ⟨stdDir, ["process"]⟩ "exit_status", [], []⟩
+  ["fn", "main", "(", ")", "->", "result", ":", nominalName (.host "std::process::ExitStatus"), "pure", "{"] ++
+  (match localValue with | none => [] | some x => ["let", "x", "=", x, ";"]) ++
+  ["return", exit, "(", "code", ":", if localValue.isSome then "x" else "0_u8", ")", ";", "}"]
+
 #guard ["first", "second", "third"].all fun f =>
-  (sourceOf (selecting f) entries).fns.length == 3 && (unitInstances (selecting f) entries).length == 3
+  signatureReports (selecting f) (ReadRecords.readProgram entries) == [] && unreadSource (selecting f) entries == []
+#guard mainText (selecting "first") entries == some (expectedMain none)
+#guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) =>
+  mainText (selecting f) entries == some (expectedMain (some x))
+#guard ["first", "second", "third"].all fun f =>
+  (sourceOf (selecting f) entries).fns.length == 3 && (unitInstances (selecting f) entries).length == 4
+
+-- A different named entry still participates when the build selects first.
+#guard (signatureReports (selecting "first") (ReadRecords.readProgram (entryGraph "unit"))).map
+  (fun r => (r.1, r.2.rule)) == [(.signatureClosure, "PROG-3")]
+#guard (signatureReports (selecting "keep") (ReadRecords.readProgram entries)).map
+  (fun r => (r.1, r.2.rule)) == [(.signatureClosure, "PROG-3")]
 -- a generic function, one of no body and none at all start nothing
 #guard [selecting "keep", selecting "absent", { given with entry := none }].all fun g =>
   ((unreadSource g entries).map (·.form)) == [.unselectedEntry]

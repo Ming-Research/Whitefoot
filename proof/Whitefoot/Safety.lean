@@ -100,6 +100,8 @@ structure Reader where
   sites : SourceProgram → List SourceSite
   /-- Chapter 5: the views of the records. -/
   modules : SourceProgram → Modules.Program
+  /-- An additional module entry selected by the build [BUILD-1]. -/
+  selectedEntry : Option Modules.DeclRef := none
   moduleParams : Modules.Params
   /-- How far the module walks are followed. A walk that does not end within
   it gives no verdict. -/
@@ -220,7 +222,7 @@ structure Accepts (src : SourceProgram) : Prop where
   records : ∀ r ∈ src.records, ∃ tree toks, judgeRecord r.2.1 r.2.2 = .derived tree toks ∧
     canonical tree r.2.2 = true ∧ giveFailures tree = []
   modules : Modules.check R.moduleParams (R.fuel src) R.select R.judgments R.instances R.suppliedDecl
-    (R.modules src) = .accept
+    (R.modules src) R.selectedEntry = .accept
   ownership : accepted (R.cells src) (R.answers src) (R.bodies src) = true
   calls : letI := R.bodyTypes src; Accepted (R.functions src) (R.nodeStates src)
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)

@@ -990,12 +990,13 @@ The Lean statement that the derivation is sound in a state takes that each refer
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
 ### decision lean-code-carries-what-its-entry-receives
-A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's storage they reach and the objects their handles name.
+A code of the Lean model carries what its entry receives, as it carries its named constants' values: the arguments, the caller's retained storage and the objects in the starting store.
 - rejected: an agent proposed a start as a parameter of every statement; the architect rejected it for the owner, because about 820 places would change and every running proof would have to follow at its merge, for the same theorems.
 - rejected: an agent proposed the arguments in the execution environment beside the host's outcomes; the architect rejected it for the owner, because about as much would change and the draft does not list the entry's arguments among the inputs of an execution.
 
 ### decision lean-starts-may-hold-shared-objects
-An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
+The caller may retain objects when it starts the program, even at a nullary entry. Their handles count from the start. Frozen contents hold no shared handles [SHARE-1].
+- replaced: Allowing arbitrary shared handles as entry arguments was on main. The owner fixed the invocation signature [PROG-3], leaving ordinary calls and caller storage intact.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
 
 ### decision lean-state-says-where-references-lead
