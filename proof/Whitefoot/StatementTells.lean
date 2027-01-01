@@ -406,7 +406,7 @@ theorem match_listed {v e : Tree} (kind : v.prod = "match_stmt" ∨ v.prod = "va
       · simp only [show isProofNode "match_stmt" = false from rfl, String.reduceBEq, Bool.or_true, Bool.or_false,
           Bool.false_eq_true, ite_false, ite_true]
         exact List.mem_append_left _ (List.mem_append_right _ tag)
-      · simp only [show isProofNode "value_match" = false from rfl, String.reduceBEq, Bool.or_true, Bool.or_false,
+      · simp only [show isProofNode "value_match" = false from rfl, String.reduceBEq, Bool.or_false,
           Bool.false_eq_true, ite_false, ite_true]
         exact List.mem_append_left _ (List.mem_append_right _ tag)
 
