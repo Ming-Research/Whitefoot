@@ -174,15 +174,16 @@ theorem local_placed (laws : StateLaws σ) {B : State σ} {r : String} {l : Head
       cases some_
     change (if l.entriesLength = true then _ else _) = true
     rw [exact_, ite_eq_left rfl]
-    change (l.root == l.root && l.entriesLength && (h.indexPath r l.root l.path).shape == l.path.shape &&
+    change (l.root == l.root && true && (h.indexPath r l.root l.path).shape == l.path.shape &&
       if ((h.indexPath r l.root l.path).isEmpty && (B.projectionOf l.root).isSome) = true then _
       else RangeSource.numberPlace ⟨l.root, "", B.projectionOf l.root, []⟩ σ base parent (some (σ.int 64 false)) word.place) = true
-    rw [own, ite_eq_right Bool.false_ne_true, exact_, shape]
+    rw [own, ite_eq_right Bool.false_ne_true, shape]
     simpa using number
 
 /-- Each input supplies either the ordinary path witnesses or a projected
 view and the size of the overlaid version, or the place of a length whose map is none
-of a range parameter's own run. An empty projection still has a size. Selection and the type of the choice follow from formation alone. -/
+of a range parameter's own run. An empty projection still has a size. Selection and
+the type of the choice follow from formation alone. -/
 theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
     (empty : NoSuffix h) (describes : h.describesInput I = true) (n :
     let B := headerBases E h

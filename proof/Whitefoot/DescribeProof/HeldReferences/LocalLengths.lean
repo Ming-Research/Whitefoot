@@ -202,7 +202,7 @@ theorem LocalLength.inside {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {q
     ∃ p parent, v.place tg.root = some p ∧ parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent ∧
       Inside st tg p parent q := by
   obtain ⟨l, _, settled⟩ := was.saved
-  exact settled_inside cover settled (by simp [underLengths])
+  exact settled_inside (tg := underLengths tg l) cover settled (by simp [underLengths])
 
 /-- A call that keeps the number's check, and the tags above its place, keeps the length. -/
 theorem LocalLength.returned (was : LocalLength σ st v s A tg h ty) (now : targetAt σ st v t tg h ty = true)

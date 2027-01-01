@@ -97,6 +97,19 @@ def CallTables (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
       (R.setting src).referent t = some ty → SelectsLength (S.applyAll pre) v a1.store ver addr keys ty →
       TablesKept a1.store a2.store (.ref addr keys)
 
+/-- The walks of a length start where those of the saved reference do. -/
+theorem local_walks {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop}
+    {tg : RefTarget} {h : Held} {ty : σ.Ty} (was : DescribeProof.HeldReferences.LocalLength σ st v s A tg h ty) :
+    ∃ l : HeaderLoc, l.mode = none ∧ WalkPlaced st v s A { tg with capture := .saved l } h := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  refine ⟨l, none_, ?_⟩
+  intro base el path r origin ne anchor
+  obtain ⟨baseTy, parent, full, source, start⟩ := origin
+  cases source with
+  | root p ver _ _ hp hr hv ht hb =>
+    exact walkPlaced_of_settled settled ⟨_, _, _, .root p ver _ _ hp hr hv ht hb, start⟩ ne anchor
+  | element _ _ _ _ hc => cases hc
+
 /-- Both the selection and the referent survive an actual return. -/
 theorem returns_keep_numbers (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -112,7 +125,7 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
   have heads := return_heads h covered formed free ex ended into state taken hv cover returned mem place holds
     before still
   refine ⟨fun t ty known typed refers => ?_, fun x hx d over ne => heads.tags x hx d over ne⟩
-  rcases al.held r ver _ mem place before with ordinary | ⟨addr, keys, value, number⟩
+  rcases al.held r ver _ mem place before with ordinary | ⟨addr, keys, value, number⟩ | here
   · obtain ⟨tg, one, settled⟩ := ordinary.1 held t ty content typed refers known
     obtain ⟨target, there⟩ := return_keeps h covered formed free ex direct ended into state taken hv cover returned
       mem place holds before still al.aligned written settled
@@ -120,6 +133,22 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
     have among : tg' ∈ [tg] := one ▸ List.mem_filter.2 ⟨listed, chosen⟩
     rw [List.mem_singleton.1 among]
     exact target
+  rotate_left
+  · obtain ⟨tg, one, here⟩ := here held t ty content typed refers known
+    obtain ⟨addr, keys, rfl⟩ := here.ref
+    have table := tables s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover
+      params result returned r ver addr keys mem place holds before still content t ty known typed refers
+      ⟨tg, one, here.mark, here.other, here.hit⟩
+    obtain ⟨l, none_, placed⟩ := local_walks here
+    have alike := fun u => length_saved none_ here.mark here.other here.hit u
+    have now := return_target h covered formed free ex direct ended into state taken hv cover returned mem place
+      holds before still al.aligned written placed (fun _ => table) ((alike _).trans here.hit)
+    rw [alike] at now
+    refine ⟨fun tg' listed chosen _ => ?_, fun _ =>
+      DescribeProof.HeldReferences.length_typed h.laws here.mark here.other now⟩
+    have among : tg' ∈ [tg] := one ▸ List.mem_filter.2 ⟨listed, chosen⟩
+    rw [List.mem_singleton.1 among]
+    exact now
   obtain rfl := Option.some.inj (content.symm.trans value)
   obtain ⟨sel, empty⟩ := number t ty typed refers known
   have table := tables s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover

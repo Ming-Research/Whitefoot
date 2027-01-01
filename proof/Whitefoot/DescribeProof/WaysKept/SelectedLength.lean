@@ -93,6 +93,63 @@ theorem length_target_moves {st : State σ} {v : SValuation} {s t : Store} {r : 
       exact ⟨at_.1, move at_.2⟩
     | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
 
+/-- What a borrow adds to the check of a length does not ask the store, so once it is
+found the length is checked as that of a saved reference is. -/
+theorem length_saved {st : State σ} {v : SValuation} {s : Store} {r : RefTarget} {q : Place} {ks : List Place}
+    {ty : σ.Ty} {l : HeaderLoc} (none_ : l.mode = none) (length : r.entriesLength = true) (other : r.capture ≠ .plain)
+    (at_ : targetAt σ st v s r (.ref q ks) ty = true) (t : Store) :
+    targetAt σ st v t { r with capture := .saved l } (.ref q ks) ty = targetAt σ st v t r (.ref q ks) ty := by
+  cases hp : v.place r.root with
+  | none => simp [targetAt, hp] at at_
+  | some p =>
+  cases hr : st.rootVer r.root with
+  | none => simp [targetAt, hp, hr] at at_
+  | some ver =>
+  cases hv : st.isVer ver with
+  | false => simp [targetAt, hp, hr, hv] at at_
+  | true =>
+  cases hty : st.tyOf ver with
+  | none => simp [targetAt, hp, hr, hv, hty] at at_
+  | some baseTy =>
+  cases hb : parentIn (evalAll σ v st) (st.projectionOf r.root) p with
+  | none => simp [targetAt, hp, hr, hv, hty, hb] at at_
+  | some parent =>
+  let memo := evalAll σ v st
+  let checks := fun S => (if r.path.isEmpty then some p else selectedPlace σ S (contentIndex memo) baseTy parent r.path).any
+    (numberAt σ S (st.projectionOf r.root).isSome r.path.isEmpty parent (pathTy σ baseTy r.path) (.ref q ks) q)
+  have new : targetAt σ st v t { r with capture := .saved l } (.ref q ks) ty =
+      (σ.sameTy ty (σ.int 64 false) && checks t) := by
+    simp [targetAt, hp, hr, hv, hty, hb, length, Capture.isSaved, Capture.isRun, Capture.mode?, none_, checks, memo]
+  cases saved : r.capture.isSaved with
+  | true =>
+    have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
+        (!r.capture.isRun && σ.sameTy ty (σ.int 64 false) && checks S) := by
+      intro S
+      simp [targetAt, hp, hr, hv, hty, hb, other, saved, length, checks, memo]
+    rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_
+    rw [new, eq, at_.1.1, Bool.true_and]
+  | false =>
+    cases taken : r.capture with
+    | plain => exact absurd taken other
+    | saved _ => rw [taken] at saved; cases saved
+    | element source below =>
+      cases hs : (st.tyOf source).bind σ.referent with
+      | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
+      | some sourceTy =>
+      cases hg : contentIn (evalAll σ v st) source with
+      | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+      | some g =>
+      let given : Bool := if below.isEmpty then g == .ref q ks else
+        (EntriesWord.ofView σ sourceTy g below).any (·.held == .ref q ks)
+      have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
+          (given && σ.sameTy ty (σ.int 64 false) && checks S) := by
+        intro S
+        simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, length, Capture.isSaved,
+          checks, memo, given]
+      rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_
+      rw [new, eq, at_.1.1, Bool.true_and]
+    | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+
 /-- The same path comparison as for ordinary targets suffices for a
 selected length when the map's fixed table remains at its old place. -/
 theorem target_moves_at_anchors {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}

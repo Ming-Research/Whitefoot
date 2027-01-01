@@ -143,7 +143,7 @@ private theorem move_argument (laws : StateLaws σ) (entry : HasEntry S)
   obtain ⟨ty, ht⟩ := Option.isSome_iff_exists.1 ref
   obtain ⟨tr, type, refer⟩ := Option.bind_eq_some_iff.1 ht
   have n := named known ref t one g content
-  exact n.map fun n => (n.quiet wf wf (.refl S) output.1 place has).wrote wf W coverW after
+  exact n.map (tyOf_cases wf wt adds.nodes (.inl has)) fun n => (n.quiet wf wf (.refl S) output.1 place has).wrote wf W coverW after
     (was.captured.quiet wf wf (.refl S) output.1) caps put has (spared g content)
     (here g tr ty content type refer known)
 
