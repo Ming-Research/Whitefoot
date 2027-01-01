@@ -51,6 +51,24 @@ theorem countedAfterIteration {old : InOrder.Kept} {was now : Store}
   · exact counts ⟨r, []⟩ v (Store.root?_of_mem once (List.mem_filter.mp new).1)
   · exact prior _ (part.subset kept)
 
+private theorem renamedRootCount {r : Root} {h : Held}
+    (counts : ∀ p v, m.store.get? p = some v → v.counted)
+    (hit : m.asSource.store.root? r = some h) : h.counted := by
+  have mem := ov_root?_mem hit
+  change (r, h) ∈ (m.store.renamed (viewNames m.running)).roots at mem
+  unfold Store.renamed at mem
+  obtain ⟨⟨a, _⟩, _, eq⟩ := List.mem_map.mp mem
+  have key : viewNames m.running a = r := congrArg Prod.fst eq
+  change (m.store.renamed (viewNames m.running)).root? r = some h at hit
+  rw [← key, Store.root?_renamed (viewNames_injective _)] at hit
+  obtain ⟨raw, original, rfl⟩ := Option.map_eq_some_iff.mp hit
+  have bound := counts ⟨a, []⟩ raw original
+  cases raw with
+  | owned _ | ref _ _ => trivial
+  | range base es ks =>
+    simpa only [Held.renamed, Held.counted, List.length_map] using bound
+
+
 /-- Transfer range bounds to a projection boundary. A lookup in the
 renamed part must be the first lookup at its preimage, even if other
 entries in the list have the same name. -/
@@ -80,19 +98,79 @@ theorem projectedCounts {P : Type} {b q : Machine P}
       change some h = some v at get
       have hv := Option.some.inj get
       subst v
-      have mem := ov_root?_mem hit
-      change (r, h) ∈ (m.store.renamed (viewNames m.running)).roots at mem
-      unfold Store.renamed at mem
-      obtain ⟨⟨a, _⟩, _, eq⟩ := List.mem_map.mp mem
-      have key : viewNames m.running a = r := congrArg Prod.fst eq
-      change (m.store.renamed (viewNames m.running)).root? r = some h at hit
-      rw [← key, Store.root?_renamed (viewNames_injective _)] at hit
-      obtain ⟨raw, original, rfl⟩ := Option.map_eq_some_iff.mp hit
-      have bound := counts ⟨a, []⟩ raw original
-      cases raw with
-      | owned _ | ref _ _ => trivial
-      | range base es ks =>
-        simpa only [Held.renamed, Held.counted, List.length_map] using bound
+      exact renamedRootCount counts hit
+
+
+section Prefix
+
+variable {ms : Nat → Machine SourcePt} {n : Nat}
+
+/-- Each retained binding comes from an actual earlier lookup. Keep the
+renaming at the time of that lookup, even across later rebindings. -/
+def RetainedAt (ms : Nat → Machine SourcePt) (n : Nat) (k : InOrder.Kept) : Prop :=
+  ∀ e ∈ k.roots, ∃ i < n, (ms i).asSource.store.root? e.1 = some e.2
+
+theorem RetainedAt.finish {old : InOrder.Kept} {now : Store}
+    (base : ActId) (ended : List Root) (earlier : RetainedAt ms n old)
+    (part : k.roots.Sublist old.roots)
+    (once : ((ms n).asSource.store.roots.map Prod.fst).Nodup) :
+    RetainedAt ms (n + 1) (k.finish base ended (ms n).asSource.store now) := by
+  intro e mem
+  rcases List.mem_append.mp mem with new | kept
+  · exact ⟨n, Nat.lt_succ_self _, Store.root?_of_mem once (List.mem_filter.mp new).1⟩
+  · obtain ⟨i, lt, hit⟩ := earlier e (part.subset kept)
+    exact ⟨i, Nat.lt_succ_of_lt lt, hit⟩
+
+theorem RetainedAt.counts (earlier : RetainedAt ms n k)
+    (physical : ∀ i ≤ n, ∀ p h, (ms i).store.get? p = some h → h.counted) :
+    ∀ e ∈ k.roots, e.2.counted := by
+  rintro ⟨r, h⟩ mem
+  obtain ⟨i, lt, hit⟩ := earlier _ mem
+  exact renamedRootCount (physical i lt.le) hit
+
+/-- A projection boundary and the intervening stores during a change of
+iteration. Dropping an activation and writing the next binder need no
+new physical turn. -/
+inductive HeaderStore (ms : Nat → Machine SourcePt) (n : Nat) : Store → Prop where
+  | boundary {P : Type} {a u : Machine P} {i : Nat} {left : InOrder.Kept}
+      (before : i < n) (view : a.store = (ms i).asSource.store)
+      (carry : left.Carries a u) (kept : RetainedAt ms i left) : HeaderStore ms n u.store
+  | drop {s : Store} (act : ActId) (old : HeaderStore ms n s) : HeaderStore ms n (s.dropActivation act)
+  | binder {s : Store} (r : Root) (v : Int) (old : HeaderStore ms n s) :
+      HeaderStore ms n (s.setRoot r (some (.owned (.int 64 false v))))
+
+theorem HeaderStore.counts {s : Store} (history : HeaderStore ms n s)
+    (physical : ∀ i ≤ n, ∀ p h, (ms i).store.get? p = some h → h.counted) :
+    ∀ p h, s.get? p = some h → h.counted := by
+  suffices roots : ∀ r h, s.root? r = some h → h.counted by
+    rintro ⟨r, path⟩ h hit
+    cases path with
+    | nil => exact roots r h hit
+    | cons =>
+      obtain ⟨_, rfl⟩ := ov_get_deep (by simp) hit
+      trivial
+  induction history with
+  | boundary before view carry kept =>
+    intro r h hit
+    exact projectedCounts view carry (physical _ before.le)
+      (kept.counts fun i le => physical i (le.trans before.le)) ⟨r, []⟩ h hit
+  | drop act _ ih =>
+    intro r h hit
+    exact ih r h (Store.root?_of_dropActivation hit)
+  | binder root v _ ih =>
+    intro r h hit
+    by_cases same : r = root
+    · subst r
+      rw [Store.root?_setRoot_self] at hit
+      cases hit
+      trivial
+    · rw [Store.root?_setRoot_other _ _ same] at hit
+      exact ih r h hit
+
+#print axioms RetainedAt.finish
+#print axioms HeaderStore.counts
+
+end Prefix
 
 #print axioms countedAfterIteration
 #print axioms projectedCounts

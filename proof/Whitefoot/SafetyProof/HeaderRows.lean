@@ -360,9 +360,10 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
         expandBlocks (nodeTape sourceWidths c runs a node) widths = some (nodeTape kw c runs a node))
     (named : programPlacesNamed S.tc S.pr S.prog = true)
     (formed : referencesFormed S.prog x.runs (Code.entryStart (P := P) S.code).args = true)
-    (prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted)
-    (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
-    (kept : ∀ entry ∈ k.roots, entry.2.counted)
+    {ms : Nat → Machine SourcePt} {turn : Nat} (here : m = ms turn)
+    (history : ∀ u, S.StrictlyBefore q u → HeaderStore ms turn u.store)
+    (physicalBounds : ∀ i ≤ turn, ∀ loc h, (ms i).store.get? loc = some h → h.counted)
+    (retained : RetainedAt ms turn k)
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     {ty : SourceTyping}
     (accepts : sourceRejections started.code.base.params started.code.base.source ty = [])
@@ -375,6 +376,11 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
+  have prior := fun u h => (history u h).counts physicalBounds
+  have physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted := by
+    rw [here]
+    exact physicalBounds turn (Nat.le_refl _)
+  have kept := retained.counts physicalBounds
   have mapped := (headerPlacesAtTop accepts sitesFormed texts once run).2
   rw [act] at mapped
   obtain ⟨_, _, physicalRow⟩ := headerLocations f.act (noHeaderLaunch role phase) role body phase loop info
