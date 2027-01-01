@@ -429,7 +429,7 @@ theorem group_found {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gr
     intro y e hs hp
     rw [e]
     exact ⟨[], by rw [hp, List.append_nil], Or.inl ⟨hs, rfl⟩⟩
-  have slots : ∀ {b : T} {n d c : Nat} {offs : List Nat} {out : List Nat × Option Nat} {k : Nat},
+  have slots : ∀ {b : T} {d c : Nat} {offs : List Nat} {out : List Nat × Option Nat} {k : Nat},
       WindowAlike σ tc Fit b t u →
       pickRun picks (offs.map ((tc.subscript b).slot d c)) = some out → k ∈ out.1 →
       StepNow tc val st false (.one p) r (.elems p.run (slotPlaces (tc.subscript b) p d c offs)) →
@@ -438,7 +438,7 @@ theorem group_found {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gr
         pickRun picks ks = some out ∧ StepNow tc val st false (.one p) r (.elems p.run es) ∧ Tracks ks es P ∧
         k ∈ out.1 ∧ P k = some (p.below q) ∧
         x ∈ observePath σ idx o (base ++ q) u (ownedAt st (p.below q)) false := by
-    intro b n d c offs out k alike picked hk step hx
+    intro b d c offs out k alike picked hk step hx
     rw [slot_at alike] at hx
     refine ⟨_, _, fun k => some (p.below (Layout.slotPath k)), out, k, Layout.slotPath k, picked, step,
       places_at p ((tc.subscript b).slot d c) offs, hk, rfl, ?_⟩
@@ -789,7 +789,7 @@ theorem seen_found {Keeps : Place → StepR T → Prop}
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, beside.found ha typed rs⟩
       · obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
-   (b := p.run) rfl picked track
+          (b := p.run) rfl picked track
         obtain ⟨r', hr⟩ := observe_prefix idx o _ _ _ x hx
         have mem := tracked kept (pickRun_mem (n := out.2) left k hk) at_
         refine ⟨q ++ r', by rw [← hr, List.append_assoc], Or.inl (Or.inl (Or.inr ⟨.elems p.run es',
@@ -815,7 +815,7 @@ theorem seen_found {Keeps : Place → StepR T → Prop}
         ⟨q, hp, beside⟩ | ⟨ks, es, P, out, k, q, picked, step, track, hk, at_, hx⟩
       · exact ⟨q, hp, beside.found ha typed _⟩
       · obtain ⟨ks', es', left, kept, walk, next⟩ := narrowed (tc := tc) (st := st) (stop := stop) narrows
-   (b := p.run) rfl picked track
+          (b := p.run) rfl picked track
         have at_ := pick_one kept left hk at_ named
         have step := fun more => now_ordered (m' := more) (Or.inl front) step
         have here := next Keeps _ (fits.2 (variant p) _ (step _))

@@ -43,7 +43,7 @@ theorem walk_join {bs : List (StepR T)} : ∀ {as : List (StepR T)} {x : Sel},
     refine ⟨q, ?_, walk_join one two⟩
     have flag : (more || !(as ++ bs).isEmpty) = ((more || !bs.isEmpty) || !as.isEmpty) := by
       cases as <;> cases bs <;> cases more <;> rfl
-    rw [flag]
+    rw [← flag] at here
     exact here
 
 omit [DecidableEq T] in
@@ -152,6 +152,8 @@ theorem place_walks (cells : LawfulCells tc) (held : heldWellFormed st act = tru
       exact walks_apart cells yes ranges steps na nb root.1 (fun _ => root.2) wx wy
     · obtain rfl : a = b := Option.some.inj (ha.symm.trans hb)
       refine walk_clears (base := ⟨r, []⟩) (same := true) (tail := as.drop k) cells yes ranges ?_ nb na root.1 (fun _ => root.2) wy wz
+      show judgeSteps tc pr ⟨r, []⟩ bs (as.take k ++ as.drop k) true = .disjoint ∨
+        judgeSteps tc pr ⟨r, []⟩ (as.take k ++ as.drop k) bs true = .disjoint
       rw [List.take_append_drop]
       exact steps.symm
   · have grounds : ∀ {p q : RPlace T}, p.root ≠ q.root → judge tc pr p q = .disjoint →
@@ -396,7 +398,7 @@ theorem now_alike {many : Bool} {a b : StepR T} (here : a.shape = b.shape ∨ ma
       obtain ⟨rfl, rfl⟩ := shape
       have like (p : WinPart) : formationStep tc w u z (.part t p) = formationStep tc v s z (.part t p) := by
         rw [store]
-        exact (formation_alike rfl rfl).symm
+        exact (formation_alike (v := v) (w := w) (a := .part t p) (b := .part t p) rfl rfl).symm
       show if (more && p.oneSlot) = true then
           ∃ q, formationStep tc w u z (.part t p.duringCall) = some q ∧ ∃ e ∈ q.places, y = .one e
         else formationStep tc w u z (.part t p) = some y
