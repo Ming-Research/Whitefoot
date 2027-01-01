@@ -15,7 +15,7 @@ far. So what an event of one node recorded is still there in the finished body
 
 namespace Kernel.ReadBodies
 
-variable {Ty : Type}
+variable {Ty α β σ : Type}
 
 attribute [local irreducible] Grows
 

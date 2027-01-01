@@ -41,7 +41,7 @@ structure Placing (t x : Tree) : Prop where
 
 variable {t : Tree}
 
-theorem Placing.kid (R : Root t) {n k : Tree} (h : Placing t n) (mem : k ∈ n.kids) : Placing t k := by
+theorem Placing.kid (R : RootTypes.Root t) {n k : Tree} (h : Placing t n) (mem : k ∈ n.kids) : Placing t k := by
   have named : k.prod ∈ placeNames := by
     cases k with
     | leaf => exact List.mem_cons_self
@@ -49,7 +49,7 @@ theorem Placing.kid (R : Root t) {n k : Tree} (h : Placing t n) (mem : k ∈ n.k
       cases n with
       | leaf => cases mem
       | node p ns =>
-        obtain ⟨pr, found, shape⟩ : Derived (.node p ns) := (h.own.derived R).self
+        obtain ⟨pr, found, shape⟩ : RootTypes.Derived (.node p ns) := (h.own.derived R).self
         have listed := DeliveryProof.production_mem found
         exact place_kids pr listed.1 (by rw [listed.2]; exact h.named) q (DeliveryProof.kid_ref shape mem)
   refine ⟨own_child R.small h.own mem (place_live _ named) ?_, named⟩
@@ -57,10 +57,10 @@ theorem Placing.kid (R : Root t) {n k : Tree} (h : Placing t n) (mem : k ∈ n.k
   rw [(place_apart _ named).1, (place_apart _ named).2, Bool.and_false]
   rfl
 
-theorem Placing.fit (R : Root t) {n : Tree} (h : Placing t n) : Fit n := (h.own.derived R).self.fit
+theorem Placing.fit (R : RootTypes.Root t) {n : Tree} (h : Placing t n) : Fit n := (h.own.derived R).self.fit
 
 /-- A tree with a base is a place. -/
-theorem Placing.based (R : Root t) {n : Tree} (h : Placing t n) (based : Based n) : n.prod = "place" := by
+theorem Placing.based (R : RootTypes.Root t) {n : Tree} (h : Placing t n) (based : Based n) : n.prod = "place" := by
   obtain ⟨x, steps, shape⟩ := based
   cases n with
   | leaf => cases shape
@@ -69,7 +69,7 @@ theorem Placing.based (R : Root t) {n : Tree} (h : Placing t n) (based : Based n
     exact (h.fit R).2.1 (has_kid List.mem_cons_self rfl)
 
 /-- What follows the base of a place is a step of it. -/
-theorem Placing.step (R : Root t) {n s : Tree} {j : Nat} (h : Placing t n) (based : Based n)
+theorem Placing.step (R : RootTypes.Root t) {n s : Tree} {j : Nat} (h : Placing t n) (based : Based n)
     (at_ : n.kids[j + 1]? = some s) : s.prod = "psuffix" := by
   have is := h.based R based
   cases n with
@@ -81,7 +81,7 @@ theorem Placing.step (R : Root t) {n s : Tree} {j : Nat} (h : Placing t n) (base
     rw [List.getElem?_drop, Nat.add_comm]
     exact at_
 
-theorem suffix_atom {ks : List Tree} (h : Derived (.node "psuffix" ks)) {br : Tok} {an : String}
+theorem suffix_atom {ks : List Tree} (h : RootTypes.Derived (.node "psuffix" ks)) {br : Tok} {an : String}
     {ak more : List Tree} (shape : ks = .leaf br :: .node an ak :: more) : an = "atom" ∧ more ≠ [] := by
   obtain ⟨p, found, sh⟩ := h
   have rhs : p.rhs = .alt [.seq [.k ".", .term .ident], .seq [.k ".", .term .typeid, .k ".", .term .ident],
@@ -124,7 +124,7 @@ theorem suffix_atom {ks : List Tree} (h : Derived (.node "psuffix" ks)) {br : To
 
 /-- Two trees of one step: the same, or a bracket around another atom. -/
 inductive SameStep : Tree → Tree → Prop where
-  | same (s : Tree) : SameStep s s
+  | refl (s : Tree) : SameStep s s
   | bracket {s s' : Tree} {br : Tok} {an an' : String} {ak ak' more more' : List Tree}
       (here : s.kids = .leaf br :: .node an ak :: more) (there : s'.kids = .leaf br :: .node an' ak' :: more')
       (ends : hasNode more "range_tail" = hasNode more' "range_tail") (start : startOf s = startOf s') : SameStep s s'
@@ -136,8 +136,8 @@ structure Rewritten (t n n' : Tree) : Prop where
   place : n'.prod = "place"
   step : ∀ j s, n.kids[j + 1]? = some s → ∃ s', n'.kids[j + 1]? = some s' ∧ SameStep s s'
 
-theorem Placing.rewritten (R : Root t) {n : Tree} (h : Placing t n) (based : Based n) : Rewritten t n n :=
-  ⟨h.own, h.based R based, fun _ s at_ => ⟨s, at_, .same s⟩⟩
+theorem Placing.rewritten (R : RootTypes.Root t) {n : Tree} (h : Placing t n) (based : Based n) : Rewritten t n n :=
+  ⟨h.own, h.based R based, fun _ s at_ => ⟨s, at_, .refl s⟩⟩
 
 theorem startOf_leaf {s : Tree} {x : Tok} {ks : List Tree} (shape : s.kids = .leaf x :: ks) :
     startOf s = some x.start := by
@@ -182,7 +182,7 @@ theorem Setting.answer (S : Setting r f pos t N at_) (clean : (selectedOf r.buil
     (gives : ∀ s', SameStep s s' → typedStep r.built.relationInput.cells at_.types pos u s' = some a) :
     indexedStep r s = some a := by
   obtain ⟨s', there', same⟩ := re.step n s there
-  have first : startOf s' = startOf s := by cases same with | same => rfl | bracket _ _ _ h => exact h.symm
+  have first : startOf s' = startOf s := by cases same with | refl => rfl | bracket _ _ _ h => exact h.symm
   obtain ⟨x, ks, shape⟩ := leaf
   have starts : startOf s' = some x.start := first.trans (startOf_leaf shape)
   rw [S.at_pos] at type
@@ -198,7 +198,7 @@ theorem Setting.answer (S : Setting r f pos t N at_) (clean : (selectedOf r.buil
       cases at_v.symm.trans at_v'
       have two' : w.kids = [.leaf dot, .leaf y] := by
         cases same' with
-        | same => exact two
+        | refl => exact two
         | bracket _ there _ _ => rw [there] at two; cases two
       have yes := past m w dot y u' mode' rfl hw two' (by rw [S.at_pos]; exact type')
       cases hf : at_.types.field u' y.text with
@@ -243,12 +243,13 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
     have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
-        | same => unfold typedStep; rw [shape]
+        | refl => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
     obtain ⟨one, _, three⟩ := stepCells r read s
     rw [S.prm, S.src, one, three, answer, Option.bind_some, Option.bind_some]
     unfold stepRead
     rw [shape]
+    dsimp only
     refine ⟨field, ?_⟩
     cases how : at_.types.measure u x.text with
     | none => rfl
@@ -258,7 +259,7 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
     have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
-        | same => unfold typedStep; rw [shape]
+        | refl => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
     obtain ⟨_, _, three⟩ := stepCells r read s
     rw [S.prm, S.src, three, answer, Option.bind_some]
@@ -270,7 +271,7 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
     have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
-        | same => unfold typedStep; rw [shape]
+        | refl => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
     obtain ⟨one, _, _⟩ := stepCells r read s
     rw [S.prm, S.src, one, answer, Option.bind_some]
@@ -299,7 +300,7 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
         rfl
     have answer := S.answer clean (source mine based) there ⟨_, _, shape⟩ past type fun s' same => by
       cases same with
-      | same => exact cell shape
+      | refl => exact cell shape
       | bracket _ there' _ _ => exact cell there'
     rw [S.prm, S.src, S.cells, (stepCells r read s).2.1, keyCell r read s, answer]
     exact ⟨rfl, rfl⟩
