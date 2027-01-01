@@ -1,8 +1,6 @@
 //! The bundled executable runner's ordinary caller.
 //!
-//! This is build glue, applied after acceptance. The language does not require
-//! an entry name or signature. Other signatures remain callable from linked
-//! code; this runner supplies Inputs, or no arguments.
+//! The caller supplies the arguments checked under [PROG-3].
 
 use std::fmt::Write;
 
@@ -84,9 +82,8 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
                     && matches!(nominal.kind(), IrNominalKind::Opaque)
             }) =>
         {
-            Some(id)
+            id
         }
-        ResultAbi::Value(IrType::Unit) => None,
         _ => return Ok(Module::default()),
     };
     let mut module = Module::default();
@@ -102,7 +99,7 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
             ],
         ));
     }
-    if status.is_some() {
+    {
         module.text("\n");
         module.declare(Signature::new(
             "wf__ordinary_exit_code",
@@ -130,7 +127,8 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
         output.push_str("  ret i32 70\n");
         output.open_block("invoke".to_owned());
     }
-    if let Some(id) = status {
+    {
+        let id = status;
         let ty = output.type_name(program, IrType::Nominal(id))?;
         writeln!(output, "  %status = alloca {ty}, align 16")
             .map_err(|_| BackendFailure::TextEmission)?;
@@ -141,20 +139,15 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
     // the root context with the no-op coroutine as its parent, and the root
     // context runs every context until that frame has finished
     // (design/decisions/runtime/waiting-contexts.md). Its result is always
-    // constructed through a destination, a unit one included.
+    // constructed through the status destination.
     let waiting = main.waits();
     if waiting {
-        if status.is_none() {
-            output.push_str("  %unit.slot = alloca i8, align 1\n");
-            arguments.insert(0, "ptr %unit.slot".to_owned());
-        }
         arguments.insert(1, "ptr %wf.parent".to_owned());
         output.instructions(
             "  call void @wf__context_root_begin()\n  %wf.parent = call ptr @llvm.coro.noop()\n",
             &["wf__context_root_begin", "llvm.coro.noop"],
         );
     }
-    let result_type = if status.is_some() { "void" } else { "i8" };
     // One call of the selected entry or of its sequential clone, named apart
     // by `suffix` where both are emitted.
     let entry_call = |output: &mut FunctionBody, symbol: &str, suffix: &str| {
@@ -167,14 +160,9 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
                 arguments.join(", ")
             )
         } else {
-            let assignment = if status.is_some() {
-                String::new()
-            } else {
-                format!("%unit{suffix} = ")
-            };
             writeln!(
                 output,
-                "  {assignment}call {result_type} @\"{symbol}\"({})",
+                "  call void @\"{symbol}\"({})",
                 arguments.join(", ")
             )
         }
@@ -194,11 +182,7 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
     } else {
         entry_call(&mut output, &callee, "")?;
     }
-    if status.is_some() {
-        output.instructions("  %code = call i8 @wf__ordinary_exit_code(ptr %status)\n  %exit = zext i8 %code to i32\n  ret i32 %exit\n", &["wf__ordinary_exit_code"]);
-    } else {
-        output.push_str("  ret i32 0\n");
-    }
+    output.instructions("  %code = call i8 @wf__ordinary_exit_code(ptr %status)\n  %exit = zext i8 %code to i32\n  ret i32 %exit\n", &["wf__ordinary_exit_code"]);
     module.define(signature.define(output, "")?);
     module.text("\n");
     let signature = Signature::new(
@@ -312,15 +296,10 @@ pub(super) fn caller_source(
         .map(|parameter| format!("{}: move {}", parameter.name, parameter.name))
         .collect::<Vec<_>>()
         .join(", ");
-    let transfer = if function.result == crate::CheckedType::Unit {
-        ""
-    } else {
-        "move "
-    };
     Some((
         name,
         format!(
-            "{aliases}{header} {{\n  let executable_value_{suffix} = {selected}({arguments});\n  return {transfer}executable_value_{suffix};\n}}\n"
+            "{aliases}{header} {{\n  let executable_value_{suffix} = {selected}({arguments});\n  return move executable_value_{suffix};\n}}\n"
         ),
     ))
 }

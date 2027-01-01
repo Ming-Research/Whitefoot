@@ -2189,20 +2189,23 @@ mod tests {
             "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         ))
         .expect("an ExitStatus entry has a runner");
-        let unit = checked("fn main() -> result: unit pure {\n  return unit;\n}\n");
-        require_runner(&unit).expect("a unit entry has a runner");
+        let unit = whitefoot::compile(
+            &[whitefoot::SourceInput::new("entry.wf", b"fn main() -> result: unit pure {\n  return unit;\n}\n")],
+            whitefoot::CompilerLimits::default(),
+        ).expect_err("a unit entry fails before linking");
+        assert!(unit.to_string().contains("PROG-3"), "{unit}");
         let integer = require_runner(&checked(
-            "fn main() -> result: u8 pure {\n  return 7_u8;\n}\n",
+            "fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n",
         ))
         .expect_err("a u8 result has no runner")
         .render(DiagnosticFormat::Text);
         assert!(integer.contains("no executable runner;"), "{integer}");
         assert!(
-            integer.contains("repair: select a function taking no parameters or one std::process::Inputs and returning std::process::ExitStatus or unit"),
+            integer.contains("repair: select a function taking no parameters or one std::process::Inputs and returning std::process::ExitStatus"),
             "{integer}"
         );
         let unproved = require_runner(&checked(
-            "fn main() -> result: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n",
+            "fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         ))
         .expect_err("an unprovable requirement leaves no runner")
         .render(DiagnosticFormat::Text);
@@ -2211,11 +2214,11 @@ mod tests {
             "{unproved}"
         );
         assert!(
-            unproved.contains("returning std::process::ExitStatus or unit; satisfy the generated caller refusal reported above"),
+            unproved.contains("returning std::process::ExitStatus; satisfy the generated caller refusal reported above"),
             "{unproved}"
         );
         require_runner(&checked(
-            "fn main() -> result: unit pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return unit;\n}\n",
+            "fn main() -> status: std::process::ExitStatus pure contract {\n  requires 0_u64 <= 1_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n",
         ))
         .expect("the generated caller proves the repaired requirement");
     }
@@ -2225,11 +2228,11 @@ mod tests {
         let module = whitefoot::compile(
             &[whitefoot::SourceInput::new(
                 "entry.wf",
-                b"fn main() -> result: u8 pure {\n  return 7_u8;\n}\n",
+                b"fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n",
             )],
             whitefoot::CompilerLimits::default(),
         )
-        .expect("a u8 entry is valid library source");
+        .expect("a u8 library function is valid library source");
         let output =
             std::env::temp_dir().join(format!("whitefootc-entry-stop-{}", std::process::id()));
         let failure = super::compile_executable(

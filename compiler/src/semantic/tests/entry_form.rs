@@ -76,18 +76,18 @@ fn a_bundle_without_a_build_selected_entry_is_ordinary_source() {
 }
 
 #[test]
-fn main_has_ordinary_parameters_results_and_generics() {
+fn helpers_have_ordinary_parameters_results_and_generics() {
     for source in [
-        &b"fn main() -> result: unit pure {\n  return unit;\n}\n"[..],
-        &b"fn main(value: i32) -> result: i32 pure {\n  return value;\n}\n"[..],
-        &b"fn main<T: drop>(value: T) -> result: T pure {\n  return move value;\n}\n"[..],
+        &b"fn helper() -> result: unit pure {\n  return unit;\n}\n"[..],
+        &b"fn helper(value: i32) -> result: i32 pure {\n  return value;\n}\n"[..],
+        &b"fn helper<T: drop>(value: T) -> result: T pure {\n  return move value;\n}\n"[..],
         // v0.59 also wrote a region-parameterized `main['s](heap: Heap<'s>)`
         // here. Region parameters retired with [FORM-8] and the store retired
         // with [PROV-1]; the ordinary-parameter subject survives through the
         // owned-handle row below, and [STOR-8]'s one heap is not a parameter.
-        &b"fn main(cell: Box<u64>) -> result: unit pure {\n  let value = cell.inner;\n  return unit;\n}\n"[..],
-        &b"fn main(env: std::text::Args, again: std::text::Args) -> result: unit pure {\n  return unit;\n}\n"[..],
-        &b"fn main(args: std::fs::DirectoryRead) -> result: std::fs::DirectoryRead pure {\n  return move args;\n}\n"[..],
+        &b"fn helper(cell: Box<u64>) -> result: unit pure {\n  let value = cell.inner;\n  return unit;\n}\n"[..],
+        &b"fn helper(env: std::text::Args, again: std::text::Args) -> result: unit pure {\n  return unit;\n}\n"[..],
+        &b"fn helper(args: std::fs::DirectoryRead) -> result: std::fs::DirectoryRead pure {\n  return move args;\n}\n"[..],
     ] {
         assert_complete(source);
     }
@@ -98,20 +98,20 @@ fn a_main_requirement_is_an_ordinary_contract_not_a_launcher_promise() {
     assert_complete(include_bytes!(
         "../../../../tests/conformance/cases/fn8-neg-entry-contract.wf"
     ));
-    let source = b"fn main(value: u64) -> result: u64 pure contract {\n  requires value < 4_u64;\n} {\n  return value;\n}\n\nfn call() -> result: u64 pure {\n  return main(value: 4_u64);\n}\n";
+    let source = b"fn main() -> status: std::process::ExitStatus pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return std::process::exit_status(code: 0_u8);\n}\n\nfn call() -> status: std::process::ExitStatus pure {\n  return main();\n}\n";
     assert_rule_kind(source, SemanticRule::Rel6, |_| true);
 }
 
 #[test]
 fn a_source_call_to_main_uses_the_ordinary_function_contract() {
-    assert_complete(b"fn main(value: u64) -> result: u64 pure {\n  return value;\n}\n\nfn helper() -> result: u64 pure {\n  return main(value: 7_u64);\n}\n");
+    assert_complete(b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 7_u8);\n}\n\nfn helper() -> status: std::process::ExitStatus pure {\n  return main();\n}\n");
     assert_complete(include_bytes!(
         "../../../../tests/conformance/cases/reject-sysentry-call-to-kind-entry.wf"
     ));
 }
 
 #[test]
-fn unexhibited_main_effects_are_still_rejected_by_eff2() {
+fn unexhibited_helper_effects_are_still_rejected_by_eff2() {
     // v0.59's first source was `main['s](heap: Heap<'s>) ... allocates(heap)`.
     // The `allocates` category retired with [STOR-8], which gives allocation
     // and release no effect entry at all, and the store retired with
@@ -119,7 +119,7 @@ fn unexhibited_main_effects_are_still_rejected_by_eff2() {
     // that row is refused one rule earlier. The surviving [EFF-2] subject is
     // an unexhibited entry on a reference parameter.
     assert_rule_kind(
-        b"fn main(handle: &std::io::HandleFactory) -> result: unit writes(handle) {\n  return unit;\n}\n",
+        b"fn helper(handle: &std::io::HandleFactory) -> result: unit writes(handle) {\n  return unit;\n}\n",
         SemanticRule::Eff2,
         |kind| matches!(kind, SemanticIssueKind::EffectMismatch { .. }),
     );

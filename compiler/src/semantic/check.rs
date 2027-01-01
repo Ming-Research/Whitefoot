@@ -1580,7 +1580,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.types
             .collect_function_templates(check_context, items)?;
         self.validate_formal_declarations(check_context)?;
-        self.collect_concrete_function_signatures(check_context)
+        self.collect_concrete_function_signatures(check_context)?;
+        if self.types.verdict_scope == VerdictScope::Bundle {
+            self.types.check_entry_signature(crate::ModuleId::BUNDLE_ROOT, "main")?;
+        }
+        Ok(())
     }
 
     /// Collects every const declaration with a nominal-free type. Runs before
@@ -2980,6 +2984,53 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok((missing, extra))
     }
+    fn process_type(&self, ty: CheckedType, name: &str) -> bool {
+        let CheckedType::Nominal(id) = ty else { return false };
+        let bundle = self.declarations.resolved.syntax().classified_bundle().source_bundle();
+        self.nominals[id.0 as usize].name == name
+            && self.nominal_module(id).and_then(|module| bundle.module(module))
+                .is_some_and(|module| module.package() == crate::Package::Standard && module.path() == ["process"])
+    }
+
+    /// [PROG-3] Look up the declaration before inspecting its instances.
+    /// Even an unused generic function has a declaration.
+    fn check_entry_signature(&self, module: crate::ModuleId, name: &str) -> Result<(), CheckStop> {
+        let resolved = self.declarations.resolved;
+        let Some(entry) = self.function_templates.iter().find(|entry| {
+            entry.name == name && resolved.declaration(entry.declaration)
+                .and_then(crate::DeclarationRecord::module) == Some(module)
+        }) else { return Ok(()) };
+        if entry.generic_parameters.is_empty()
+            && let Some(sig) = self.signatures.iter().find(|sig| sig.declaration == entry.declaration)
+            && sig.results.len() == 1 && sig.result_mode == CheckedMode::Own
+            && self.process_type(sig.result, "ExitStatus")
+            && match sig.parameters.as_slice() {
+                [] => true,
+                [p] => p.mode == CheckedMode::Own && self.process_type(p.ty, "Inputs"),
+                _ => false,
+            }
+        {
+            return Ok(());
+        }
+        let tree = &self.declarations.tree;
+        let effects = tree.first_child_with(entry.node, Production::Effects)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let start = tree.coordinate(entry.node)?.start().value() as usize;
+        let end = tree.coordinate(effects)?.end().value() as usize;
+        let coordinate = resolved.declaration(entry.declaration)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?.origin().coordinate();
+        let file = resolved.syntax().classified_bundle().source_bundle().file(coordinate.source())
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let signature = std::str::from_utf8(&file.bytes()[start..end])
+            .map_err(|_| SemanticCompilerFailure::InvalidCanonicalTree)?.to_owned();
+        self.declarations.issue_at(SemanticRule::Prog3, entry.node, coordinate,
+            SemanticIssueKind::InvalidEntrySignature {
+                signature,
+                required_signature: "nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus",
+                mechanical_fix: repairs::entry_signature_repair(),
+            })
+    }
+
     /// The module whose inventory declares a source nominal; `None` for a
     /// PRE-1 or compiler-owned nominal [MOD-3].
     pub(in crate::semantic::check) fn nominal_module(

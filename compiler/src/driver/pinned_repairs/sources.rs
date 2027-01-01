@@ -33,6 +33,18 @@ macro_rules! truth_goal {
 
 pub(super) const SOURCES: &[RepairPair] = &[
     RepairPair {
+        name: "unit-entry.wf",
+        rejected: b"fn main() -> status: unit pure {\n  return unit;\n}\n",
+        rule: "PROG-3",
+        sentences: &[
+            "]: InvalidEntrySignature\n",
+            "\n  signature: fn main() -> status: unit pure\n",
+            "\n  required_signature: nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus\n",
+            "\n  mechanical_fix: use a nongeneric entry and return a status built with std::process::exit_status\n",
+        ],
+        repaired: &[b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"],
+    },
+    RepairPair {
         name: "source-effect-entries-out-of-order.wf",
         rejected: br#"struct Span {
   low: u64;

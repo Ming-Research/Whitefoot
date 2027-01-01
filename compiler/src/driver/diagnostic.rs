@@ -1369,6 +1369,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidPropagation { enclosing_return_type, operand_type, mechanical_fix };
     InvalidGive;
     EmptyDeliverySet { binding, mechanical_fix };
+    InvalidEntrySignature { signature, required_signature, mechanical_fix };
     InvalidEffectRow { reason, mechanical_fix };
     SubsumedEffectEntry { entry, covering };
     EffectMismatch { expected_row, found_row, missing, extra, mechanical_fix };
