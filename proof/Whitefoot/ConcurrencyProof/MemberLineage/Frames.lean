@@ -736,7 +736,7 @@ theorem Executing.publish {g : Frame P} {v : Machine P}
     ⟨h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty, h.stack,
       h.draining, h.finished, h.pending, h.host, h.atomic, h.joining⟩
   refine r.turn.afterReturn ctx (Retained.all (v := m) rfl rfl (fun _ => rfl)) upd rfl ctx
-    (by rw [eq]; exact keys) same (by rw [eq]; exact roots) (here t (by rw [← id]; exact upd.here)) ?_
+    (by rw [eq]; exact keys) same (by rw [eq]; exact roots) here ?_
   intro y get diff
   exact (r.turn.state.sound y get).move growth fun _ =>
     survivesPop r.stack.head.act r.turn.present ⟨_, get⟩ diff keep
