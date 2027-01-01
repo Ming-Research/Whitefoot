@@ -932,13 +932,27 @@ structure EmptyInv (st0 : State σ) (r : State σ × ReadMap) : Prop where
   wf : WF r.1
   noRequest : NoRequest r.2
   unused : ∀ x, State.madeByTransfer x = false → Unused st0 x → Unused r.1 x
+  places : r.1.nodeRoots = st0.nodeRoots
 
 theorem EmptyInv.idle {st0 st : State σ} {m : ReadMap} (h : EmptyInv st0 (st, m)) {r : State σ × ReadMap}
     (i : Idle st r) : EmptyInv st0 r := by
   obtain ⟨s, n⟩ := r
   have hs : s = st := i.state
   subst hs
-  exact ⟨h.wf, i.noRequest, h.unused⟩
+  exact ⟨h.wf, i.noRequest, h.unused, h.places⟩
+
+private theorem readVer_places (st : State σ) (name ver : String) (path : SPath) :
+    (st.readVer name ver path).nodeRoots = st.nodeRoots := by
+  unfold State.readVer
+  dsimp only
+  split
+  · rfl
+  · split
+    · rw [State.nodeRoots, addTypeFacts_nodes, alias_nodes]
+      rfl
+    · rw [State.nodeRoots, addValue_nodes]
+      unfold State.addNode
+      split <;> rfl
 
 theorem nameStep_empty (hl : StateLaws σ) {st0 : State σ} {acc : State σ × ReadMap} (h : EmptyInv st0 acc)
     (x : String) : EmptyInv st0 (nameStep (fun _ => none) acc x) := by
@@ -972,11 +986,14 @@ theorem nameStep_empty (hl : StateLaws σ) {st0 : State σ} {acc : State σ × R
         refine hu.readInto (fun he => ?_) r []
         rw [he, readKey_made] at hy
         cases hy
-      generalize st.readInto (st.readKey ver []) r [] = st1 at R hun ⊢
+      have places : (st.readInto (st.readKey ver []) r []).nodeRoots = st0.nodeRoots := by
+        rw [State.readInto, hr, hp]
+        exact (readVer_places st _ _ _).trans h.places
+      generalize st.readInto (st.readKey ver []) r [] = st1 at R hun places ⊢
       generalize st1.canon (st.readKey ver []) = ref
       have h1 : EmptyInv st0 (st1, { m with name := fun y => if y == x then some ref else m.name y }) := by
         exact ⟨R.wf, ⟨h.noRequest.requests, h.noRequest.deref, h.noRequest.entryDeref⟩,
-          fun y hy hu => hun y hy (h.unused y hy hu)⟩
+          fun y hy hu => hun y hy (h.unused y hy hu), places⟩
       cases hs : st1.singleTarget ref with
       | none => exact h1.idle (mapAlternatives_idle h1.noRequest x ref _)
       | some t =>
@@ -990,7 +1007,7 @@ theorem valuesFor_empty (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : Li
     EmptyInv st (st.valuesFor xs (fun _ => none) (some [])) := by
   rw [valuesFor_eq]
   refine foldl_inv (EmptyInv st) _ (fun r x _ hr => nameStep_empty hl hr x) _ ?_
-  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun _ _ h => h⟩
+  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun _ _ h => h, rfl⟩
 
 end Extend
 end StateProof
