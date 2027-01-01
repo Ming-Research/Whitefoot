@@ -19,7 +19,8 @@ site's reading to say.
 
 namespace Kernel.PlaceWalk
 
-open IndependentOperand CallProof
+open IndependentOperand (readAt finish operand_source operand_resolved)
+open CallProof (passesThrough evaluatedChildren Evaluated)
 
 /-! ## From the run of an operand to its reads -/
 
@@ -30,7 +31,7 @@ variable {c : SiteCode} {q : SourcePt} {act : ActId} {pi : PosInfo} {atom : Tree
 
 /-- What the strand finds at a place that the source's row of an operand names. -/
 def seenBy (st : Strand SourcePt) (s : Store) (q : SourcePt) (act : ActId) (p : Place) : Option Held :=
-  s.get? (st.reached (home q act p))
+  s.get? (st.reached (IndependentOperand.home q act p))
 
 theorem operand_goes
     (ran : execRow st.reach (c.operandRow q act pi atom) s [] = .ok out events ctl) :
@@ -38,7 +39,7 @@ theorem operand_goes
   have go := goes_of_ok ran
   revert go
   unfold SiteCode.operandRow
-  delta seenBy home
+  delta seenBy IndependentOperand.home
   cases q.caller with
   | none => exact id
   | some caller =>
@@ -49,7 +50,7 @@ theorem operand_goes
 theorem operand_seen {ps : List Place} {v : Held}
     (seen : Seen (seenBy st s q act)
       (withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom finish) ps (finish v)) :
-    Seen (through st.reach s) (c.operandRow q act pi atom) (ps.map (home q act)) (finish v) := by
+    Seen (through st.reach s) (c.operandRow q act pi atom) (ps.map (IndependentOperand.home q act)) (finish v) := by
   have same : ∀ {row : Row Held}, Seen (through st.reach s) row ps (finish v) →
       Seen (through st.reach s) row (ps.map fun p => p) (finish v) := by
     intro row h
@@ -57,7 +58,7 @@ theorem operand_seen {ps : List Place} {v : Held}
     exact h
   revert seen
   unfold SiteCode.operandRow
-  delta seenBy home
+  delta seenBy IndependentOperand.home
   cases q.caller with
   | none => exact same
   | some caller =>
