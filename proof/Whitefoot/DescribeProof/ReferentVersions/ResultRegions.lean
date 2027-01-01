@@ -65,7 +65,7 @@ theorem frozen_integer {st : State σ} {entry : Store} {memo : List (String × O
     let e : RootEntry τ := { name := x, root := .binding ([], 0) x, held := .owned (.int bits signed z), ty }
     apply False.elim
     apply List.find?_eq_none.mp absent e
-    · exact List.mem_filterMap.mpr ⟨x, param, by rw [typed, value]; rfl⟩
+    · exact List.mem_filterMap.mpr ⟨x, param, by rw [typed, value]⟩
     · exact beq_iff_eq.mpr rfl
 
 /-- Read a position of the initial activation straight from the
@@ -82,6 +82,96 @@ theorem entry_integer (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt �
   rw [← entry_frozenIndex laws arrival y]
   obtain ⟨value, typed⟩ := entry_param_content laws arrival param placed held
   exact frozen_integer (List.mem_map.mpr ⟨_, param, rfl⟩) typed value
+
+/-- Positions along the observed path. An expression used as an
+offset may itself contain reads, which have observations of their own. -/
+def pathOffsets : Term → List Term
+  | .field t _ | .payload t .. | .measure t _ => pathOffsets t
+  | .index t i => i :: pathOffsets t
+  | _ => []
+
+private theorem missing_first (pos : Term → ObservationStep) :
+    ∀ t : Term, (∀ i ∈ pathOffsets t, pos i ≠ .missing) →
+      .missing ∈ t.observation pos → ∃ rest, t.observation pos = .missing :: rest
+  | .deref _, _, mem => (List.not_mem_nil mem).elim
+  | .lit .. | .flt .. | .name _ | .entry _ | .row .. | .add .. | .sub .. | .mul ..,
+      _, _ => ⟨[], rfl⟩
+  | .field t _ | .payload t .. | .measure t _, ok, mem => by
+    rw [Term.observation] at mem ⊢
+    rcases List.mem_append.mp mem with earlier | last
+    · obtain ⟨rest, eq⟩ := missing_first pos t ok earlier
+      rw [eq]
+      exact ⟨_, rfl⟩
+    · cases List.mem_singleton.mp last
+  | .index t i, ok, mem => by
+    rw [Term.observation] at mem ⊢
+    rcases List.mem_append.mp mem with earlier | last
+    · obtain ⟨rest, eq⟩ := missing_first pos t (fun j hj => ok j (List.mem_cons_of_mem _ hj)) earlier
+      rw [eq]
+      exact ⟨_, rfl⟩
+    · exact (ok i List.mem_cons_self (List.mem_singleton.mp last).symm).elim
+
+/-- Only a retained name needs an independent value. Literals
+evaluate directly and an undefined compound offset gives index -1. -/
+def ClauseNames (σ : StateSetting) (d : FormalReads) (eval : Term → Option Int) : Prop :=
+  ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+    ∀ x, Term.name x ∈ pathOffsets u.term → u.keepPosition σ d req (.name x) = true →
+      ∃ z, eval (.name x) = some z
+
+theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known)
+    (counted : ∀ row ∈ d.rows, ∀ n ∈ row.positions, ∃ k : Nat,
+      entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name n) = some (k : Int))
+    (names : ClauseNames σ d (entryIndex σ sig a.entry (entryFrame σ sig a).roots d)) :
+    EntryOffsets σ d (entryIndex σ sig a.entry (entryFrame σ sig a).roots d) := by
+  obtain ⟨x, ty, param, rfl, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
+  obtain ⟨p, h, placed, stored, _, _, ref⟩ := arrival.2.2.2.1 x ty true param
+  obtain ⟨_, _, _, _, referent, _⟩ := ref rfl
+  have checked := (compared_typed arrival.2.2.1 known
+    (entryFrame_lookup arrival.1 param placed stored) referent).2
+  let d := formalReads σ sig x
+  let eval := entryIndex σ sig a.entry (entryFrame σ sig a).roots d
+  refine ⟨counted, ?_⟩
+  intro region member missing
+  have valid := checked region member
+  have clause : ∀ (req : Bool) (u : ReadUse), u ∈ (if req then d.requirements else d.postconditions) →
+      region = u.region σ d req eval → False := by
+    intro req u mem eq
+    let pos := fun t => if u.keepPosition σ d req t then keptStep eval t else ObservationStep.every
+    change region = u.term.observation pos at eq
+    have ok : ∀ i ∈ pathOffsets u.term, pos i ≠ .missing := by
+      intro i hi
+      unfold pos
+      split
+      · next keep =>
+        unfold keptStep
+        cases got : eval i.norm with
+        | some z => simp
+        | none =>
+          cases i with
+          | name n =>
+            obtain ⟨z, found⟩ := names req u mem n hi keep
+            change eval (.name n) = none at got
+            rw [found] at got
+            contradiction
+          | lit b s z =>
+            have lit : eval (Term.lit b s z).norm = some z := rfl
+            rw [lit] at got
+            contradiction
+          | _ => simp [Term.direct]
+      · simp
+    rw [eq] at missing valid
+    obtain ⟨rest, first⟩ := missing_first pos u.term ok missing
+    rw [first, observe_missing] at valid
+    cases valid
+  rcases List.mem_append.mp member with left | post
+  · rcases List.mem_append.mp left with row | req
+    · exact List.not_mem_nil (show region ∈ ([] : List ObservationPath) from row)
+    obtain ⟨u, hu, eq⟩ := List.mem_map.mp req
+    exact clause true u (List.mem_filter.mp hu).1 eq.symm
+  obtain ⟨u, hu, eq⟩ := List.mem_map.mp post
+  exact clause false u (List.mem_filter.mp hu).1 eq.symm
 
 /-- Read the entry versions at their original bindings, even when the
 current version of a parameter holds a different value. -/
@@ -123,8 +213,9 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
       ∀ fn ∈ (R.source src).fns, g.point = entryOf fn → ∀ sig, (R.stateParams src).entry fn = some sig →
         let b := R.reading src first [] s g
         EntryArrival (R.setting src) sig b → ∀ r d, (r, d) ∈ (entryRoots (R.setting src) sig).known →
-          EntryOffsets (R.setting src) d (entryIndex (R.setting src) sig first.store
-            (entryFrame (R.setting src) sig b).roots d)) (r : String) :
+          let eval := entryIndex (R.setting src) sig b.entry (entryFrame (R.setting src) sig b).roots d
+          (∀ row ∈ d.rows, ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int)) ∧
+            ClauseNames (R.setting src) d eval) (r : String) :
     TargetRegions (callContinuation (R.setting src) (st.applyAll before) info) a2 r := by
   letI := R.bodyTypes src
   have know := FormalsApart.runsKnown covered formed h.static
@@ -168,7 +259,10 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
       (entryFrame (R.setting src) sig (R.reading src first prev s g)).roots d) := by
     by_cases empty : prev = []
     · subst prev
-      exact initial first g earlier.execution began.ready fn hg point sig sigEntry arrival r d known
+      obtain ⟨counted, names⟩ := initial first g earlier.execution began.ready fn hg point sig sigEntry arrival r d known
+      have offsets := entry_offsets arrival known counted names
+      rw [arrival.2.1] at offsets
+      exact offsets
     · have pos := (h.entered free first prev earlier.execution earlier.inOrder empty s g began.ready began.arrives
         began.first fn hg point sig sigEntry i j body decl view n o K.node K.code K.view).1
       exact ⟨pos.counted r d known, pos.known r d known⟩
