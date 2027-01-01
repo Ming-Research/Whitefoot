@@ -821,6 +821,23 @@ def apart (z : Int) : Stated := clause2 9 2 [pos (at' true (.add (n "x") (n "y")
 #guard derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 5)
 #guard !derived (over true [four (vs true), all "k" (len (vs true)) (le (at' true (n "k")) (lit 5))]) (apart 4)
 
+/-- At the only tuple, slot zero holds zero and slot one is absent.
+Each conclusion has its own definedness condition [REL-4]. -/
+def singletonZero : St := over true [is (len (vs true)) 1, is (at' true (lit 0)) 0]
+def separately (swap : Bool) (z : Int) : Stated :=
+  let here := ge (at' true (n "k")) (lit z)
+  let past := ge (at' true (.add (n "k") (lit 1))) (lit 1)
+  .range { name := "separate", binders := [{ var := "k", lo := lit 0, hi := lit 1 }],
+           guards := [], concl := if swap then [past, here] else [here, past] }
+#guard singletonZero.WellFormed && derived singletonZero (is (at' true (lit 0)) 0)
+#guard [false, true].all fun swap => derived singletonZero (separately swap 0)
+#guard [false, true].all fun swap => !derived singletonZero (separately swap 1)
+#guard !readsDefined singletonZero (separately false 0)
+-- An absent guard read disables the conclusion. A range end must still exist.
+#guard derived singletonZero (all "k" (lit 1) (ge (at' true (n "k")) (lit 1))
+  [pos (at' true (.add (n "k") (lit 1)))])
+#guard !derived singletonZero (all "k" (at' true (lit 1)) (pos (at' true (n "k"))))
+
 /-- `forall k in 0..4: v^[i + k] <= p^[k]`, a run of one parameter and another. -/
 def copied (op : Cmp := .le) : Stated := all "k" (lit 4) (.cmp op (.index (deref "v") (.add (n "i") (n "k"))) (.index (deref "p") (n "k")))
 def rooms : List Stated := [room (deref "v"), four (deref "p")]
@@ -1142,6 +1159,19 @@ def callOnce : St := conditionalCalls 1 (ranged 0) true
 def literals (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [.write "xs" [.index "zero"] (.value "one") s!"xs{i}"]) id st)
   ((stateAtEntry stSetting (sig ([("xs", .arr u64, false), ("m", u64, false)] ++ flags.map (fun x => (x, u64, false)))
     [is (len (n "xs")) 4, is (.index (n "xs") (lit 1)) 5, is (.index (n "xs") (lit 0)) 5])).applyAll (small ++ [.lit "zero" (u 0) u64, .lit "one" (u 1) u64]))
+-- Only a literal offset separates the two reads before the problem is
+-- formed. The requirement m == 0 separates them in the derivation.
+def indexedAgain (index : String) : St :=
+  (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("m", u64, false)]
+    [is (len (n "xs")) 4, is (n "m") 0, is (.index (n "xs") (lit 1)) 5])).applyAll
+    [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .read "vm" "m" [],
+     .read "before" "xs" [.index "one"], .write "xs" [.index index] (.value "one") "afterWrite",
+     .read "after" "xs" [.index "one"]]
+#guard (indexedAgain "zero").WellFormed && (indexedAgain "zero").oneValue 9 "before" "after"
+#guard !(indexedAgain "vm").oneValue 9 "before" "after" &&
+  derived (indexedAgain "vm") (is (.index (n "xs") (lit 1)) 5)
+#guard (indexedAgain "one").WellFormed && !(indexedAgain "one").oneValue 9 "before" "after" &&
+  !derived (indexedAgain "one") (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 1) (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 2) (is (len (n "xs")) 4)
 #guard derived (literals 2) (is (.index (n "xs") (lit 1)) 5)
@@ -1286,6 +1316,9 @@ def grid (m : Nat) : St := times m "g" [.index "vi", .index "vj", .field "lo"] (
 #guard !derived (grid 2) (cellHi 4)
 def rowOf (m : Nat) : St := (grid m).applyAll [.read "vrow" "g" [.index "vi"], .declare "t" "t" "vrow" "t0"]
 -- `let t = g[i];` holds what the clause over `g` says of its row.
+#guard derived (rowOf 0) (hU "t" 5)
+#guard !derived (rowOf 0) (hU "t" 4)
+#guard derived (rowOf 2) (hU "t" 5)
 #guard derived (rowOf 1) (hU "t" 5)
 #guard !derived (rowOf 1) (hU "t" 4)
 #guard !derived (rowOf 2) (hU "t" 4)

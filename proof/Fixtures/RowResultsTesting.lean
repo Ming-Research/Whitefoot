@@ -200,7 +200,17 @@ def repeated := translated (twice "ixor" ["x", "k"] ["y", "k"] (put "head" "vh")
 #guard repeated.any fun (_, p) => p.rows.length == 1 && decide p.WellFormed
 #guard [put "head" "vh", called "head"].all fun step =>
   let st := twice "ixor" ["x", "k"] ["y", "k"] step
-  st.canon "x" != st.canon "y" && derived st same
+  st.canon "x" != st.canon "y" && st.oneValue 9 "x" "y" &&
+    st.oneValue 9 "first" "last" && derived st same
+-- The measured field has the same identity across a sibling write,
+-- including a call whose effect names that sibling.
+def measured (step : State σ → State σ) : State σ :=
+  (step (start.applyAll [.read "oldHead" "p" [.field "head"]])).applyAll
+    [.read "newHead" "p" [.field "head"]]
+#guard [put "tail" "vz", called "tail"].all fun step =>
+  (measured step).WellFormed && (measured step).oneValue 9 "oldHead" "newHead"
+#guard [put "head" "vh", called "head"].all fun step =>
+  (measured step).WellFormed && !(measured step).oneValue 9 "oldHead" "newHead"
 -- A step that may change the field, another row's operand and another order.
 #guard [put "tail" "vz", called "tail"].all fun step =>
   let st := twice "ixor" ["x", "k"] ["y", "k"] step

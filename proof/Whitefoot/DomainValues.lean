@@ -100,6 +100,7 @@ def domainAtoms (ls : List Lit) : List (Nat × List Affine) :=
     | .dom k c _ => some (k, c)
     | _ => none))
 
+-- spec OP-17 554e243d000fb80d
 /-- The literals that give each domain atom of `ls` its truth value, where the
 state's facts fix its operands. `reads` are those that make two of them one
 value where their subscripts agree. -/
