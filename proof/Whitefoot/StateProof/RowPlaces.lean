@@ -47,10 +47,10 @@ theorem elements_untyped (i : String → Option Int) (base : Path) (ty : σ.Ty) 
 
 /-! ## An observation that ends where a path does -/
 
-theorem offsets_one (s : ObservationStep) : 0 < (stepOffsets s).length := by
+theorem offsets_one (s : ObservationStep) : 0 < (observedOffsets s).length := by
   cases s <;> exact Nat.succ_pos _
 
-theorem offsets_nil {o : ObservationPath} (h : (o.flatMap stepOffsets).length = 0) : o = [] := by
+theorem offsets_nil {o : ObservationPath} (h : (o.flatMap observedOffsets).length = 0) : o = [] := by
   cases o with
   | nil => rfl
   | cons s o =>
@@ -60,12 +60,12 @@ theorem offsets_nil {o : ObservationPath} (h : (o.flatMap stepOffsets).length = 
 
 /-- The path ends where the observation does, or at a measure. -/
 def Ends (o : ObservationPath) (ts : List (StepR T)) : Prop :=
-  ((o.flatMap stepOffsets).length = ts.length ∧ ∀ m, StepR.measure m ∉ ts) ∨ ∃ m, StepR.measure m ∈ ts
+  ((o.flatMap observedOffsets).length = ts.length ∧ ∀ m, StepR.measure m ∉ ts) ∨ ∃ m, StepR.measure m ∈ ts
 
 theorem whole_ends {o : ObservationPath} {ts : List (StepR T)} (h : Whole o ts) : Ends o ts := Or.inl ⟨h.1, h.2.1⟩
 
 theorem ends_tail {s : ObservationStep} {o : ObservationPath} {front ts : List (StepR T)}
-    (long : (stepOffsets s).length = front.length) (no : ∀ m, StepR.measure m ∉ front) (h : Ends (s :: o) (front ++ ts)) :
+    (long : (observedOffsets s).length = front.length) (no : ∀ m, StepR.measure m ∉ front) (h : Ends (s :: o) (front ++ ts)) :
     Ends o ts := by
   rcases h with ⟨len, none_⟩ | ⟨m, hm⟩
   · refine Or.inl ⟨?_, fun m hm => none_ m (List.mem_append_right _ hm)⟩
@@ -76,12 +76,12 @@ theorem ends_tail {s : ObservationStep} {o : ObservationPath} {front ts : List (
     · exact Or.inr ⟨m, hm⟩
 
 theorem ends_one {s : ObservationStep} {o : ObservationPath} {r : StepR T} {ts : List (StepR T)}
-    (long : (stepOffsets s).length = 1) (no : ∀ m, r ≠ .measure m) (h : Ends (s :: o) (r :: ts)) : Ends o ts :=
+    (long : (observedOffsets s).length = 1) (no : ∀ m, r ≠ .measure m) (h : Ends (s :: o) (r :: ts)) : Ends o ts :=
   ends_tail (front := [r]) long (fun m hm => no m (List.mem_singleton.1 hm).symm) h
 
 theorem offsets_tail {s : ObservationStep} {o : ObservationPath}
-    (h : ∀ z, some z ∈ (s :: o).flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) :
-    ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int) :=
+    (h : ∀ z, some z ∈ (s :: o).flatMap observedOffsets → ∃ k : Nat, z = (k : Int)) :
+    ∀ z, some z ∈ o.flatMap observedOffsets → ∃ k : Nat, z = (k : Int) :=
   fun z hz => h z (by rw [List.flatMap_cons]; exact List.mem_append_right _ hz)
 
 /-- No selection of an observation reads a window's `last` or `next` as the one slot it is
@@ -122,13 +122,13 @@ theorem narrows_length {picks rest : List (RunPick (Option Int))} {rs : List (St
     omega
 
 theorem offsets_group (sel : SRowSelection) (picks : List (RunPick (Option Int))) :
-    (stepOffsets (.group sel picks)).length = picks.length + 1 := by
+    (observedOffsets (.group sel picks)).length = picks.length + 1 := by
   show (_ :: List.map _ picks).length = _
   rw [List.length_cons, List.length_map]
 
 theorem offset_at {sel : SRowSelection} {picks : List (RunPick (Option Int))} {z : Int}
-    (h : RunPick.at (some z) ∈ picks) : some z ∈ stepOffsets (.group sel picks) := by
-  unfold stepOffsets
+    (h : RunPick.at (some z) ∈ picks) : some z ∈ observedOffsets (.group sel picks) := by
+  unfold observedOffsets
   exact List.mem_cons_of_mem _ (List.mem_map.2 ⟨_, h, rfl⟩)
 
 theorem group_step {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : GroupSeen σ tc Fit idx val t u sel r) :
@@ -554,7 +554,7 @@ the path selects at or above `z` is one the region observes, no support of it. T
 values above `z` are there. -/
 theorem seen_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)}
     (alike : Seen σ tc Fit idx val t o ts) :
-    .deref ∉ ts → (∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) → Ends o ts →
+    .deref ∉ ts → (∀ z, some z ∈ o.flatMap observedOffsets → ∃ k : Nat, z = (k : Int)) → Ends o ts →
       (call = true → Wide o) → ∀ {p : Place} {base : Path} {X : Sel} {e z : Place}, FitsAlong tc val st Fit (.one p) ts →
       SelectsAt tc val st call false (.one p) ts X → e ∈ X.places → e.covers z = true →
       (∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true) →
@@ -773,7 +773,7 @@ theorem seen_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationP
 /-- `seen_reaches` through a reference to a range. -/
 theorem run_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)}
     (alike : RunSeen σ tc Fit idx val t o ts) (nd : .deref ∉ ts)
-    (nat : ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
+    (nat : ∀ z, some z ∈ o.flatMap observedOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
     (wide : call = true → Wide o) {b : RunBase} {es ks : List Place} {X : Sel} {e z : Place}
     (fits : FitsAlong tc val st Fit (.elems b es) ts) (walk : SelectsAt tc val st call false (.elems b es) ts X)
     (he : e ∈ X.places) (hc : e.covers z = true)
@@ -1200,7 +1200,7 @@ theorem row_placed {row : RowRegion} {ty : σ.Ty} {h : Held} {w : Option Owned}
 the region's own parts. -/
 theorem row_reaches [DecidableEq T] {call : Bool} {d : FormalReads} {o : ObservationPath} {ty : σ.Ty} {u : T}
     {h : Held} {x X : Sel} {ts : List (StepR T)} {e z : Place} (goes : Goes σ tc d idx val ty u o ts)
-    (nd : .deref ∉ ts) (nat : ∀ z, some z ∈ o.flatMap stepOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
+    (nd : .deref ∉ ts) (nat : ∀ z, some z ∈ o.flatMap observedOffsets → ∃ k : Nat, z = (k : Int)) (ends : Ends o ts)
     (wide : call = true → Wide o) (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x)
     (fits : FitsAlong tc val st (Shaped tc) x ts) (walk : SelectsAt tc val st call false x ts X) (he : e ∈ X.places)
     (hc : e.covers z = true)

@@ -249,7 +249,7 @@ theorem touches_apart {o : OverlapAt T} {val : Valuation} {entry now : Store} {a
     {targets : Nat × String → Option Sel} {l r : Loc T} {w : Place}
     (hl : LocTouches true o.tc val now act targets l w) (hr : LocTouches false o.tc val now act targets r w)
     (sep : Grounded o val entry now act l r) : False := by
-  obtain ⟨_, facts, rows, gone, _, judged, _⟩ := sep
+  obtain ⟨_, facts, rows, gone, _, _, judged⟩ := sep
   obtain ⟨q, vs, y, rfl, _, hq, tq, sq, how⟩ := hl
   obtain ⟨c, us, x, rfl, nd, hc, tc', sc, plain, meets, side⟩ := hr
   have known := extend_known hc nd

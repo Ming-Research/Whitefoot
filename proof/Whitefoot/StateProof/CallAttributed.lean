@@ -106,12 +106,12 @@ theorem reachedStep_group {s : ObservationStep} {sel : SRowSelection} {picks : L
     exact ⟨_, rfl⟩
   · exact ⟨_, h⟩
 
-theorem step_offsets (s : ObservationStep) : stepOffsets (reachedStep s) = stepOffsets s := by
+theorem step_offsets (s : ObservationStep) : observedOffsets (reachedStep s) = observedOffsets s := by
   cases s with
   | group sel picks => cases sel <;> rfl
   | _ => rfl
 
-theorem offsets_reached (o : ObservationPath) : (o.map reachedStep).flatMap stepOffsets = o.flatMap stepOffsets :=
+theorem offsets_reached (o : ObservationPath) : (o.map reachedStep).flatMap observedOffsets = o.flatMap observedOffsets :=
   offsets_map step_offsets o
 
 theorem whole_reached {o : ObservationPath} {ts : List (StepR T)} (h : Whole o ts) :
@@ -159,8 +159,8 @@ theorem places_parts {row : RowRegion} {idx : String → Option Int} {ty : σ.Ty
 
 /-- An offset a row's region has is the value of a position of the row. -/
 theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
-    (h : some z ∈ (row.region eval).flatMap stepOffsets) : ∃ x ∈ row.positions, eval (.name x) = some z := by
-  have one : ∀ s : SStep, some z ∈ stepOffsets (s.observed eval) →
+    (h : some z ∈ (row.region eval).flatMap observedOffsets) : ∃ x ∈ row.positions, eval (.name x) = some z := by
+  have one : ∀ s : SStep, some z ∈ observedOffsets (s.observed eval) →
       ∃ x ∈ SPath.subscripts [s], eval (.name x) = some z := by
     intro s h
     cases s with
@@ -168,7 +168,7 @@ theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
     | payload => cases List.mem_singleton.1 (show some z ∈ [(none : Option Int)] from h)
     | index x =>
       refine ⟨x, List.mem_cons_self, ?_⟩
-      have h : some z ∈ stepOffsets (((eval (.name x)).map ObservationStep.index).getD .missing) := h
+      have h : some z ∈ observedOffsets (((eval (.name x)).map ObservationStep.index).getD .missing) := h
       cases hx : eval (.name x) with
       | none =>
         rw [hx] at h
@@ -279,7 +279,7 @@ theorem counted_places [DecidableEq T] {row : RowRegion} {d : FormalReads} {eval
     | true =>
       obtain ⟨m, hm⟩ := measured hm
       exact Or.inr ⟨m, measure_duringCall hm⟩
-  have nat' : ∀ z, some z ∈ (row.reached.region eval).flatMap stepOffsets → ∃ k : Nat, z = (k : Int) := by
+  have nat' : ∀ z, some z ∈ (row.reached.region eval).flatMap observedOffsets → ∃ k : Nat, z = (k : Int) := by
     intro z hz
     rw [region, offsets_reached] at hz
     obtain ⟨x, hx, at_⟩ := region_offset hz
