@@ -62,7 +62,12 @@ private theorem return_logs (ret : FrameReturns R src prior s under n later k rs
   have pre := FrameSample.emit_grows (m := a) record under.id (activationEnd a k.act)
   have kept := (Machine.emit_record a under.id (activationEnd a k.act)).trans record
   rw [← ExitOthers.strand_id ret.running]
-  exact FrameRows.writes_grow (a := a) pre kept wrote
+  -- Dropping the activation changes the store. Installing the
+  -- caller and committing preserve the trace after the writes.
+  change a.trace.toList <+: y.trace.toList
+  exact FrameRows.writes_grow (a := a)
+    (m := (a.emit under.id (activationEnd a k.act)).dropActivation k.act)
+    (m' := y) pre kept wrote
 
 /-- If a different strand took the last step and the same frame
 is still on top at the member return, its row has no events. -/
