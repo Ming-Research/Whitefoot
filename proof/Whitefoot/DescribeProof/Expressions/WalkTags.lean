@@ -106,9 +106,10 @@ theorem payload_tags {idx : String → Option Int} : ∀ {path : SPath} {x y : O
     | payload vn f =>
       obtain ⟨o, px, ex, stepX, partX, restX⟩ := walk_uncons walkX
       obtain ⟨o', py, ey, stepY, partY, restY⟩ := walk_uncons walkY
-      simp only [stepAt, Option.some.injEq] at stepX stepY
-      subst o
-      subst o'
+      change some (ObservationStep.payload vn f) = some o at stepX
+      change some (ObservationStep.payload vn f) = some o' at stepY
+      cases Option.some.inj stepX
+      cases Option.some.inj stepY
       obtain ⟨rfl, rfl, first⟩ := payload_step partX partY
       rcases restX with ⟨c, r, here, nextX, rfl⟩ | ⟨_, eq, _⟩
       · rcases restY with ⟨d, r', there, nextY, same⟩ | ⟨_, same, _⟩
