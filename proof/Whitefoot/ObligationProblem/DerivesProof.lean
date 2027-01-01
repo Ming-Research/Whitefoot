@@ -519,8 +519,8 @@ theorem derivesWith_sound (laws : StateLaws σ) {st : State σ} {hs ps : List St
     exact ContractMeasures.prepare_spec laws t m (entryVersion st) us
   have grow : Grow t out := prepared.1
   obtain ⟨choices, facts, kept⟩ := prepared.keeps (a := a) hwt later hch hfacts
-  have bindings := ContractMeasures.point_bindings laws hw hev frame present hsrc'
-    (fun _ => constantsKept_of_fold hfold) hr hown hm'.1 prepared later
+  have bindings := ContractMeasures.point_bindings (m := m) laws hw hev frame present hsrc'
+    (fun _ => constantsKept_of_fold hfold) cover hr rfl hown hm'.1 prepared later
   have typedOut : ∀ x ∈ mappedTyped st t m us, ∀ n, out.node? x = some n → (∃ sv, n.kind = .val sv) →
       ∃ W, contentValue (evalAll σ w out) x = some W ∧ σ.typed W n.ty = true := by
     intro x hx n hn kind

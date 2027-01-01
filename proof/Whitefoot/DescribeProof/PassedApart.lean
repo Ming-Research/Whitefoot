@@ -614,15 +614,19 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
     have isVal : (st.perform act).isVal name = true := isVal_of_node (wf_parts wT.wellFormed).1 mem rfl
     rw [← output.2 name isVal] at content
     exact ValueActs.ranged_content wT.wellFormed mem runs content
-  -- a run with the older one's base and key sets, or of the one place the older has
-  have based : ∀ b es ks, h = .range b es ks → ((∃ es', g = .range b es' ks) ∨ g = .ref b.toPlace ks) → Inherits g h := by
+  -- Re-slicing advances the start but keeps the underlying place and keys.
+  have based : ∀ b es ks, h = .range b es ks → ((∃ b0 es', g = .range b0 es' ks ∧ b.toPlace = b0.toPlace) ∨ g = .ref b.toPlace ks) → Inherits g h := by
     rintro b es ks rfl from_ r touches
     have base : b.toPlace.root = r → Touches (.range b es ks) r := fun root => .inl (.inr ⟨b, rfl, root⟩)
-    rcases from_ with ⟨es', rfl⟩ | rfl
+    rcases from_ with ⟨b0, es', rfl, same⟩ | rfl
     · rcases touches with (⟨q, hq, root⟩ | ⟨b', hb, root⟩) | sets
-      · exact base ((uniform b es' ks rfl q hq).symm.trans root)
+      · apply base
+        rw [same, ← uniform b0 es' ks rfl q hq]
+        exact root
       · cases Option.some.inj hb
-        exact base root
+        apply base
+        rw [same]
+        exact root
       · exact .inr sets
     · rcases touches with (⟨q, hq, root⟩ | ⟨_, hb, _⟩) | sets
       · obtain rfl := List.mem_singleton.1 hq
@@ -657,8 +661,8 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
       obtain ⟨tc, hcells, part⟩ := Option.bind_eq_some_iff.1 part
       obtain ⟨b', es', ks', _, _, eq, _, _, _, _, from_⟩ := runPartOf_parts laws hcells part
       refine based b' es' ks' eq ?_
-      rcases from_ with ⟨es0, old, _⟩ | ⟨old, _⟩
-      · exact .inl ⟨es0, Option.some.inj (held.symm.trans old)⟩
+      rcases from_ with ⟨b0, es0, old, advance, _⟩ | ⟨old, _⟩
+      · exact .inl ⟨b0, es0, Option.some.inj (held.symm.trans old), by rw [advance]; rfl⟩
       · exact .inr (Option.some.inj (held.symm.trans old))
     · cases sliced
   | entries n len map set t e =>
@@ -712,7 +716,7 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
         (.interval mode (st.canon lo) (st.canon hi) (some (st.canon ref))) _ = some h := selection
       obtain ⟨b', es, ks, eq, run⟩ := selectionAt_run laws hcells
         (fun none_ => by exact absurd none_ (Option.some_ne_none _)) selection
-      obtain ⟨es0, ks0, _, _, old, _⟩ := run
+      obtain ⟨b0, es0, ks0, _, _, old, advance, _⟩ := run
       obtain rfl := Option.some.inj (held.symm.trans old)
       have same : ks = ks0 := by
         rw [eq] at selection
@@ -720,7 +724,7 @@ theorem part_inherits (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
         rw [held] at sets
         exact sets.symm
       subst same
-      exact based b' es ks eq (.inl ⟨es0, rfl⟩)
+      exact based b' es ks eq (.inl ⟨b0, es0, rfl, by rw [advance]; rfl⟩)
     | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
   | form => exact absurd parent List.not_mem_nil
   | _ => cases forms
