@@ -182,8 +182,28 @@ pub(in crate::semantic) const fn keeps_its_name(role: crate::DeclarationRole) ->
     )
 }
 
-pub(super) const fn entry_signature_repair() -> &'static str {
-    "use a nongeneric entry and return a status built with std::process::exit_status"
+/// [PROG-3] one change for each part of an entry's signature that does not
+/// fit, and nothing when every part does.
+pub(super) fn entry_signature_repair(
+    nongeneric: bool,
+    parameters_fit: bool,
+    result_fits: bool,
+) -> Option<String> {
+    let changes = [
+        (nongeneric, "remove the generic parameters"),
+        (
+            parameters_fit,
+            "take no parameters, or one `std::process::Inputs` by value",
+        ),
+        (
+            result_fits,
+            "return exactly one `std::process::ExitStatus`, built with `std::process::exit_status`",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(fits, change)| (!fits).then_some(change))
+    .collect::<Vec<_>>();
+    (!changes.is_empty()).then(|| changes.join("; "))
 }
 
 /// The executable builder's signature route does not reject checked source.

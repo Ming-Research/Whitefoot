@@ -1,11 +1,14 @@
-//! Signature closure is relative to an invocation. Only successful checks
-//! may also supply an ordinary module acceptance.
+//! The signatures of entries are relative to the graph and the invocation.
+//! They are a question apart from each module's own verdict, so adding or
+//! selecting an entry checks no body again.
 
 use super::{
     BuildCache, CheckOutcome, CompilationFailure, CompilerLimits, EntryRequest, MODULE_VERDICTS,
-    ModuleCheck, Selection, SourceInput, content_digest, decode_outcome, encode_outcome,
-    module_syntax, record_acceptances, validated_acceptance,
+    ModuleCheck, ResolutionOutcome, Selection, SourceInput, canonical_program, content_digest,
+    decode_outcome, encode_outcome, module_syntax, record_acceptances, resolve,
+    validated_acceptance,
 };
+use crate::semantic::EntrySignatures;
 
 /// [MOD-8] a composition holds only while every selected module's own
 /// verdict does. Each module is checked against its dependencies' interfaces
@@ -37,42 +40,21 @@ pub(super) fn require_selected_verdicts(
     let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
     for (check, canonical) in checks.iter().zip(prepared) {
         let entries = signature_requests(graph, check.target, selection);
+        judge(graph, check, &entries, limits, cache)?;
+        if validated_acceptance(graph, inputs, check, limits, cache)?.is_some() {
+            continue;
+        }
         let reading = content_digest(&check.reading);
-        let signature_key = cache.filter(|_| !entries.is_empty()).map(|_| {
-            let mut key = check.material.clone();
-            for entry in &entries {
-                key.extend_from_slice(
-                    format!("\nentry {} {}\n", entry.public, entry.name).as_bytes(),
-                );
-            }
-            key
-        });
-        if let Some((cache, key)) = cache.zip(signature_key.as_ref()) {
-            if limits == CompilerLimits::default()
-                && cache.load("entry-signatures", key).as_deref() == Some(b"accepted")
-            {
-                continue;
-            }
-        } else {
-            if validated_acceptance(graph, inputs, check, limits, cache)?.is_some() {
-                continue;
-            }
-            let recorded = cache
-                .and_then(|cache| cache.load(MODULE_VERDICTS, &check.material))
-                .and_then(|payload| decode_outcome(&payload, &reading));
-            if matches!(recorded, Some(CheckOutcome::Accepted { .. })) {
-                continue;
-            }
+        let recorded = cache
+            .and_then(|cache| cache.load(MODULE_VERDICTS, &check.material))
+            .and_then(|payload| decode_outcome(&payload, &reading));
+        if matches!(recorded, Some(CheckOutcome::Accepted { .. })) {
+            continue;
         }
         // A rejection is left to a module check, which records it with its
         // impact report; a build needs only its first failure.
-        let judged = check.run_using(graph, limits, cache, canonical, &entries)?;
+        let judged = check.run_using(graph, limits, cache, canonical)?;
         if let Some(cache) = cache {
-            if let Some(key) = signature_key
-                && limits == CompilerLimits::default()
-            {
-                let _ = cache.store("entry-signatures", &key, b"accepted");
-            }
             record_acceptances(graph, inputs, check, &judged, limits, cache);
             let pending = judged
                 .first()
@@ -87,6 +69,67 @@ pub(super) fn require_selected_verdicts(
         }
     }
     Ok(())
+}
+
+/// The cache family of modules whose entries' signatures fit.
+pub(super) const ENTRY_SIGNATURES: &str = "entry-signatures";
+
+/// What the signature judgment of a module's entries depends on: the
+/// records its check reads and which functions are its entries.
+pub(super) fn signature_material(
+    check: &ModuleCheck<'_>,
+    entries: &[EntryRequest<'_>],
+    limits: CompilerLimits,
+) -> Vec<u8> {
+    let mut material = format!("entry-signatures 1\nlimits {limits:?}\n").into_bytes();
+    for entry in entries {
+        material.extend_from_slice(format!("entry {} {}\n", entry.public, entry.name).as_bytes());
+    }
+    material.extend_from_slice(&check.material);
+    material
+}
+
+/// [PROG-3] judges the signatures of one module's entries, or reuses the
+/// answer recorded for the same records and entries. It checks no function
+/// body, and the module's own verdict, which does not depend on the entries,
+/// is reused or computed beside it. Signature closure precedes every
+/// judgment of a body [DIAG-4], so this failure comes before the verdict's;
+/// a fault of an earlier stage is no answer here and is left to the verdict.
+pub(super) fn judge(
+    graph: &crate::ModuleGraph,
+    check: &ModuleCheck<'_>,
+    entries: &[EntryRequest<'_>],
+    limits: CompilerLimits,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let material = signature_material(check, entries, limits);
+    if let Some(cache) = cache
+        && cache.load(ENTRY_SIGNATURES, &material).as_deref() == Some(b"fit".as_slice())
+    {
+        return Ok(());
+    }
+    let canonical = canonical_program(&check.selected, Some(graph.modules()), limits)?;
+    let bundle = canonical.classified_bundle().source_bundle().clone();
+    let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
+        return Ok(());
+    };
+    let scope = crate::VerdictScope::Module(check.target);
+    match crate::semantic::judge_entry_signatures(&resolved, scope, entries) {
+        EntrySignatures::Fit => {
+            if let Some(cache) = cache {
+                // A failed publication costs only a later recomputation.
+                let _ = cache.store(ENTRY_SIGNATURES, &material, b"fit");
+            }
+            Ok(())
+        }
+        EntrySignatures::Unfit(issue) => {
+            Err(CompilationFailure::semantic(&issue, &resolved, &bundle))
+        }
+        EntrySignatures::Unjudged => Ok(()),
+    }
 }
 
 /// [MOD-9] Every named entry declared in a checked module must fit,

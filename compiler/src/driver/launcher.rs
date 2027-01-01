@@ -99,14 +99,12 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
             ],
         ));
     }
-    {
-        module.text("\n");
-        module.declare(Signature::new(
-            "wf__ordinary_exit_code",
-            "i8",
-            vec![Parameter::unnamed("ptr")],
-        ));
-    }
+    module.text("\n");
+    module.declare(Signature::new(
+        "wf__ordinary_exit_code",
+        "i8",
+        vec![Parameter::unnamed("ptr")],
+    ));
     module.text("\n");
     let signature = Signature::new(
         "wf__main_body",
@@ -127,13 +125,10 @@ pub(crate) fn render(program: &IrProgram, selected: &str) -> Result<Module, Back
         output.push_str("  ret i32 70\n");
         output.open_block("invoke".to_owned());
     }
-    {
-        let id = status;
-        let ty = output.type_name(program, IrType::Nominal(id))?;
-        writeln!(output, "  %status = alloca {ty}, align 16")
-            .map_err(|_| BackendFailure::TextEmission)?;
-        arguments.insert(0, "ptr %status".to_owned());
-    }
+    let ty = output.type_name(program, IrType::Nominal(status))?;
+    writeln!(output, "  %status = alloca {ty}, align 16")
+        .map_err(|_| BackendFailure::TextEmission)?;
+    arguments.insert(0, "ptr %status".to_owned());
     let callee = source_symbol(main.name());
     // A waiting entry [WAIT-1] is a resumable frame: the launcher makes it in
     // the root context with the no-op coroutine as its parent, and the root

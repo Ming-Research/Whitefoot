@@ -230,7 +230,6 @@ impl Checker<'_, '_> {
                         true,
                         None,
                         RepairMode::Validate(rows.clone()),
-                        &[],
                     )
                     .is_ok();
                 }

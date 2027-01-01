@@ -47,13 +47,13 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 pub(crate) use check::check_semantics_division_obligations;
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
-    executable_runner_repair,
+    executable_runner_repair, judge_entry_signatures,
 };
 #[cfg(test)]
 pub(crate) use check::{
     contract_questions, decisions, judged_bindings, take_expansion_work, take_reads_met,
 };
-pub(crate) use entry::{EntryRejection, EntryRequest};
+pub(crate) use entry::{EntryRejection, EntryRequest, EntrySignatures};
 #[cfg(test)]
 pub(crate) use kernel::sources::own::withheld;
 
@@ -1528,8 +1528,8 @@ pub enum SemanticIssueKind {
         signature: String,
         /// The process boundary common to all entries.
         required_signature: &'static str,
-        /// How to provide a matching entry.
-        mechanical_fix: &'static str,
+        /// The change each part that does not fit needs.
+        mechanical_fix: String,
     },
     /// The effect row is not a valid exact EFF-1 row.
     InvalidEffectRow {

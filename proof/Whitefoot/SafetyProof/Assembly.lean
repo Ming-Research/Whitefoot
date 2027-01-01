@@ -1,12 +1,12 @@
 module
 
-public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.ViewBounds
 public import Whitefoot.ReadProgram.CellLaws
 public import Whitefoot.ReadRecords.ProgramProof
-public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.ChapterSettingProof.OwnTypes
+public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
@@ -15,8 +15,6 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
-public import Whitefoot.CreationTypes
-public import Whitefoot.EntryOccurrences
 public import Whitefoot.StateCallLengths
 public import Whitefoot.ViewsProof.Arguments
 public import Whitefoot.ViewsProof.Typed
@@ -58,20 +56,15 @@ theorem concretePlain (g : ReadProgram.Given) (src : SourceProgram) (prm : RowPa
     split at made <;> cases made
     rfl
 
-/-- For the concrete reader, both window fields use the inventory already
-needed for the remaining chapter laws. -/
 theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
     let b := ReadProgram.builtOf g src
     let I := ReadProgram.chapterInput b (ReadProgram.outerOf b) prm
-    L3.ProgramInventory I.inv →
     (∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
     (∀ id d, I.inv.find? id = some d →
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
     (∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
     I.Lawful := by
-  intro _ _ program variants fields constants
-  obtain ⟨keeps, changes⟩ := ReadProgram.chapterInput_windows g src prm program
-  exact ⟨program, concretePlain g src prm, variants, fields, constants, keeps, changes⟩
+  exact ReadProgram.programLawful g src prm (concretePlain g src prm)
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)

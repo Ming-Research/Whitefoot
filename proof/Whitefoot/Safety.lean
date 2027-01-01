@@ -55,7 +55,7 @@ namespace Kernel
 
 /-! ## A program and how it is read -/
 
--- spec BUILD-1 c95d2e58110e0e0b
+-- spec BUILD-1 1fa5b7eb78043bf8
 /-- A program as the build receives it: the directory tree the host gives,
 the standard library's directory, what the build checks, and the bytes of
 each record with its kind [PROG-1, BUILD-1]. -/

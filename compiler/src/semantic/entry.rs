@@ -24,6 +24,17 @@ pub(crate) struct EntryRequest<'a> {
     pub(crate) no_heap: bool,
 }
 
+/// What judging the signatures of a module's entries concluded [PROG-3].
+pub(crate) enum EntrySignatures {
+    /// Every entry has the process signature.
+    Fit,
+    /// An entry does not.
+    Unfit(Box<super::SemanticIssue>),
+    /// The unit stops before its signatures close; the module's own verdict
+    /// reports why.
+    Unjudged,
+}
+
 /// Why a checked module program does not compose one entry.
 #[derive(Debug)]
 pub(crate) enum EntryRejection<'resolved> {

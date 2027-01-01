@@ -2090,9 +2090,6 @@ public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
 public import Whitefoot.EntryHandleTypes
 public import Whitefoot.EntryBindings
-public import Whitefoot.EntrySelections
-public import Whitefoot.EntryComparison
-public import Whitefoot.EntryCapture
 public import Whitefoot.EntryOccurrences
 public import Whitefoot.EntryWritePlaces
 public import Whitefoot.CreationTypes

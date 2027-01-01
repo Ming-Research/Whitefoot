@@ -92,7 +92,7 @@ use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
-use super::{CheckStop, CheckedProgram};
+use super::{CheckStop, CheckedProgram, EntrySignatures};
 use control::{ControlCounters, ControlScope};
 use effect_set::{EffectGraph, EffectRow, EffectSet};
 use generics::{GenericParameter, GenericSubstitution};
@@ -848,7 +848,7 @@ struct Checker<'check, 'unit> {
 /// `scope` says whose verdict the check is.
 #[must_use]
 pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, None, &[])
+    check_semantics_with(resolved, scope, true, None)
 }
 
 /// [`check_semantics`] with proof receipts [MOD-8]: a function whose
@@ -864,10 +864,41 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit, scope: VerdictScope) -> Se
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
     scope: VerdictScope,
-    receipts: Option<&dyn receipts::ProofReceipts>,
-    entries: &[crate::EntryRequest<'_>],
+    receipts: &dyn receipts::ProofReceipts,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, scope, true, receipts, entries)
+    check_semantics_with(resolved, scope, true, Some(receipts))
+}
+
+/// [PROG-3, MOD-9] judges the signatures of a module's entries, stopping
+/// once signature closure is complete. The module's own verdict does not
+/// depend on which functions are entries, so this is a question of its own.
+pub(crate) fn judge_entry_signatures(
+    resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
+    entries: &[crate::EntryRequest<'_>],
+) -> EntrySignatures {
+    let closed = with_checker(
+        resolved,
+        scope,
+        true,
+        None,
+        effect_repairs::RepairMode::Ordinary,
+        |checker| {
+            checker.close_signatures(&CheckContext::default())?;
+            entries.iter().try_for_each(|entry| {
+                checker
+                    .types
+                    .check_entry_signature(entry.module, entry.name, entry.public)
+            })
+        },
+    );
+    match closed {
+        Ok(()) => EntrySignatures::Fit,
+        Err(CheckStop::Issue(issue)) if issue.rule == SemanticRule::Prog3 => {
+            EntrySignatures::Unfit(issue)
+        }
+        Err(_) => EntrySignatures::Unjudged,
+    }
 }
 
 /// [`check_semantics`] with entailment rejection disabled, so unit tests can
@@ -878,7 +909,7 @@ pub(crate) fn check_semantics_with_receipts(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, false, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -888,7 +919,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -898,7 +929,7 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::Bundle, true, None, &[])
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 fn check_semantics_with(
@@ -906,7 +937,6 @@ fn check_semantics_with(
     scope: VerdictScope,
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
-    entries: &[crate::EntryRequest<'_>],
 ) -> SemanticOutcome {
     let result = check_semantics_attempt(
         resolved,
@@ -914,7 +944,6 @@ fn check_semantics_with(
         reject_entailment,
         receipts,
         effect_repairs::RepairMode::Ordinary,
-        entries,
     );
     let result = match result {
         Err(CheckStop::Issue(mut issue))
@@ -936,7 +965,6 @@ fn check_semantics_with(
                 reject_entailment,
                 None,
                 effect_repairs::RepairMode::Capture(HashMap::new()),
-                entries,
             ) {
                 Err(CheckStop::Issue(repaired)) if repaired.rule == SemanticRule::Eff2 => {
                     Err(CheckStop::Issue(repaired))
@@ -983,8 +1011,33 @@ fn check_semantics_attempt(
     reject_entailment: bool,
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
-    entries: &[crate::EntryRequest<'_>],
 ) -> Result<CheckedProgramData, CheckStop> {
+    with_checker(
+        resolved,
+        scope,
+        reject_entailment,
+        receipts,
+        repair_mode,
+        |checker| {
+            let result = checker.check_program(&CheckContext::default());
+            let result = checker.analysis.match_diagnostics.finish(result);
+            // A test's recording of type properties reads what this attempt
+            // formed, on a stop as on success.
+            checker.analysis.finish_musttail_checks(result)
+        },
+    )
+}
+
+/// Runs `check` on a fresh checker of the unit, after the judgments that
+/// precede every declaration's.
+fn with_checker<T>(
+    resolved: &ResolvedSyntaxUnit,
+    scope: VerdictScope,
+    reject_entailment: bool,
+    receipts: Option<&dyn receipts::ProofReceipts>,
+    repair_mode: effect_repairs::RepairMode,
+    check: impl FnOnce(&mut Checker<'_, '_>) -> Result<T, CheckStop>,
+) -> Result<T, CheckStop> {
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations, scope);
@@ -1017,12 +1070,7 @@ fn check_semantics_attempt(
             reject_entailment,
             receipts,
         );
-        let result = checker.check_program(&CheckContext::default(), entries);
-        let result = checker.analysis.match_diagnostics.finish(result);
-        let result = checker.analysis.finish_musttail_checks(result);
-        // A test's recording of type properties reads what this attempt
-        // formed, on a stop as on success.
-        result
+        check(&mut checker)
     })
 }
 
@@ -1378,11 +1426,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
     }
 
-    fn check_program(
+    /// The judgments through signature closure [DIAG-4]; gives the unit's
+    /// item declarations.
+    fn close_signatures(
         &mut self,
         check_context: &CheckContext<'_>,
-        entries: &[crate::EntryRequest<'_>],
-    ) -> Result<CheckedProgramData, CheckStop> {
+    ) -> Result<Vec<NodeId>, CheckStop> {
         self.types.declarations.check_documentation_text()?;
         self.check_musttail_positions()?;
         self.check_spawn_positions()?;
@@ -1395,10 +1444,14 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.complete_nominals(check_context)?;
         self.collect_deferred_nominal_constants(check_context, &items)?;
         self.collect_function_signatures(check_context, &items)?;
-        for entry in entries {
-            self.types
-                .check_entry_signature(entry.module, entry.name, entry.public)?;
-        }
+        Ok(items)
+    }
+
+    fn check_program(
+        &mut self,
+        check_context: &CheckContext<'_>,
+    ) -> Result<CheckedProgramData, CheckStop> {
+        let items = self.close_signatures(check_context)?;
         self.collect_type_invariants(check_context)?;
         self.form_generic_invariants(check_context)?;
         self.types.judge_member_contracts()?;
@@ -2997,23 +3050,30 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok((missing, extra))
     }
-    fn process_type(&self, ty: CheckedType, name: &str) -> bool {
-        let CheckedType::Nominal(id) = ty else {
-            return false;
+
+    /// Whether a written type names the declaration `name` of `std::process`,
+    /// directly or through an alias.
+    fn names_process_type(&self, node: NodeId, name: &str) -> Result<bool, CheckStop> {
+        let declarations = &self.declarations;
+        let resolved = declarations.resolved;
+        if !declarations.tree.names_nominal(node)? {
+            return Ok(false);
+        }
+        let usage =
+            declarations.use_at(&CheckContext::default(), node, crate::LexicalUseRole::Type)?;
+        let crate::ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return Ok(false);
         };
-        let bundle = self
-            .declarations
-            .resolved
-            .syntax()
-            .classified_bundle()
-            .source_bundle();
-        self.nominals[id.0 as usize].name == name
-            && self
-                .nominal_module(id)
-                .and_then(|module| bundle.module(module))
-                .is_some_and(|module| {
-                    module.package() == crate::Package::Standard && module.path() == ["process"]
-                })
+        let bundle = resolved.syntax().classified_bundle().source_bundle();
+        Ok(resolved.declaration(declaration).is_some_and(|declared| {
+            declared.spelling() == name
+                && declared
+                    .module()
+                    .and_then(|module| bundle.module(module))
+                    .is_some_and(|module| {
+                        module.package() == crate::Package::Standard && module.path() == ["process"]
+                    })
+        }))
     }
 
     /// [PROG-3] Look up the declaration before inspecting its instances.
@@ -3044,23 +3104,40 @@ impl<'unit> TypeContext<'unit> {
         {
             return Ok(());
         }
-        if entry.generic_parameters.is_empty()
-            && let Some(sig) = self
-                .signatures
-                .iter()
-                .find(|sig| sig.declaration == entry.declaration)
-            && sig.results.len() == 1
-            && sig.result_mode == CheckedMode::Own
-            && self.process_type(sig.result, "ExitStatus")
-            && match sig.parameters.as_slice() {
-                [] => true,
-                [p] => p.mode == CheckedMode::Own && self.process_type(p.ty, "Inputs"),
-                _ => false,
-            }
-        {
-            return Ok(());
-        }
         let tree = &self.declarations.tree;
+        let written_type = |node: NodeId| -> Result<NodeId, CheckStop> {
+            tree.first_child_with(node, Production::Type)?
+                .ok_or_else(|| CheckStop::from(SemanticCompilerFailure::InvalidCanonicalTree))
+        };
+        let parameters = match tree.first_child_with(entry.node, Production::ParamList)? {
+            Some(list) => tree.children_with(list, Production::Param)?,
+            None => Vec::new(),
+        };
+        let parameters_fit = match parameters.as_slice() {
+            [] => true,
+            [parameter] => {
+                self.declarations.parse_parameter_mode(*parameter)? == CheckedMode::Own
+                    && self.names_process_type(written_type(*parameter)?, "Inputs")?
+            }
+            _ => false,
+        };
+        let results = tree.children_with(entry.node, Production::ResultBinding)?;
+        let result_fits = match results.as_slice() {
+            [result] => {
+                let rtype = tree
+                    .first_child_with(*result, Production::Rtype)?
+                    .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+                self.names_process_type(written_type(rtype)?, "ExitStatus")?
+            }
+            _ => false,
+        };
+        let Some(mechanical_fix) = repairs::entry_signature_repair(
+            entry.generic_parameters.is_empty(),
+            parameters_fit,
+            result_fits,
+        ) else {
+            return Ok(());
+        };
         let effects = tree
             .first_child_with(entry.node, Production::Effects)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
@@ -3084,7 +3161,7 @@ impl<'unit> TypeContext<'unit> {
             SemanticIssueKind::InvalidEntrySignature {
                 signature,
                 required_signature: "nongeneric, () or (input: std::process::Inputs) -> status: std::process::ExitStatus",
-                mechanical_fix: repairs::entry_signature_repair(),
+                mechanical_fix,
             })
     }
 

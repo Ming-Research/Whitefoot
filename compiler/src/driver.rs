@@ -53,8 +53,8 @@ use crate::{
     EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
     LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
     ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, classify_terminals, finalize, lex, parse, parse_graph,
-    render_canonical, resolve,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
+    parse_graph, render_canonical, resolve,
 };
 
 pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
@@ -1349,7 +1349,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, cache, prepared, &[]) {
+        || match check.run_using(graph, limits, cache, prepared) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1713,7 +1713,6 @@ impl<'input> ModuleCheck<'input> {
         limits: CompilerLimits,
         cache: Option<&BuildCache>,
         prepared: Option<CanonicalSyntaxUnit>,
-        entries: &[EntryRequest<'_>],
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
             let reads = reads::DeclarationReads::new(resolved);
@@ -1743,7 +1742,6 @@ impl<'input> ModuleCheck<'input> {
             canonical,
             scope,
             cache.map(|cache| cache as &dyn ProofReceipts),
-            entries,
             continuation,
         )
     }
@@ -2209,12 +2207,13 @@ const COMPOSITION_VERDICTS: &str = "composition-verdicts";
 const ENTRY_MODULES: &str = "entry-modules";
 
 /// [MOD-8, MOD-9] checks one entry's composition, stopping before lowering,
-/// and reports its verdict: every module of the entry's closure must hold its
-/// own verdict, in row order, and then the composition must hold its
-/// definitions, instances and the entry's own requirements. With a cache, a
-/// verdict recorded for exactly the same composition is reused, and so is
-/// each module's. `known` holds complete module verdicts this caller has
-/// already computed, which are not computed again.
+/// and reports its verdict: every module of the entry's closure must hold the
+/// signatures of its entries [PROG-3] and its own verdict, in row order, and
+/// then the composition must hold its definitions, instances and the entry's
+/// own requirements. With a cache, a verdict recorded for exactly the same
+/// composition is reused, and so is each module's and each signature
+/// judgment. `known` holds complete module verdicts this caller has already
+/// computed, which are not computed again.
 ///
 /// # Errors
 ///
@@ -2282,15 +2281,11 @@ pub fn entry_verdict(
                 let name = module_name(graph, check.target);
                 let entries =
                     entry_signatures::signature_requests(graph, check.target, Some(&selection));
-                if !entries.is_empty() {
-                    let canonical = prepared
-                        .lock()
-                        .expect("one owner per prepared module")
-                        .take();
-                    let result = check.run_using(graph, limits, cache, canonical, &entries);
+                if let Err(failure) = entry_signatures::judge(graph, check, &entries, limits, cache)
+                {
                     return Ok(CheckVerdict {
                         subject: name,
-                        outcome: outcome_of(result.map(|_| Vec::new()), &check.selected)?,
+                        outcome: outcome_of(Err(failure), &check.selected)?,
                         reused: false,
                     });
                 }
@@ -3569,7 +3564,7 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let canonical = canonical_program(inputs, modules, limits)?;
-    with_canonical_program_using(canonical, scope, receipts, &[], continuation)
+    with_canonical_program_using(canonical, scope, receipts, continuation)
 }
 
 fn canonical_program(
@@ -3594,7 +3589,6 @@ fn with_canonical_program_using<T, F>(
     canonical: CanonicalSyntaxUnit,
     scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
-    entries: &[EntryRequest<'_>],
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
@@ -3621,10 +3615,11 @@ where
             ));
         }
     };
-    let outcome = if receipts.is_none() && entries.is_empty() {
-        crate::check_semantics(&resolved, scope)
-    } else {
-        crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts, entries)
+    let outcome = match receipts {
+        Some(receipts) => {
+            crate::semantic::check_semantics_with_receipts(&resolved, scope, receipts)
+        }
+        None => check_semantics(&resolved, scope),
     };
     let checked = match outcome {
         SemanticOutcome::Complete(complete) => *complete,
