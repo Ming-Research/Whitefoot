@@ -634,7 +634,9 @@ interface Size {
   };
 }
 
-fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure {
+fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
   return 0_u64;
 }
 
@@ -652,7 +654,9 @@ interface Size {
   };
 }
 
-fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure {
+fn zero(a: &[Slots<u8, 4>], i: u64) -> r: u64 pure contract {
+  ensures r == 0_u64;
+} {
   return 0_u64;
 }
 

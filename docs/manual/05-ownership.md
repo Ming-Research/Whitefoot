@@ -472,14 +472,14 @@ struct Id {
   invariant low(v): v.n < 4_u8;
 }
 
-fn give(x: Id) -> r: Box<Id> pure {
+fn pack(x: Id) -> r: Box<Id> pure {
   let b = box_new::<Id>(value: x);
-  set b.inner.n = 3_u8;
+  let n = b.inner.n;
   return move b;
 }
 ```
 
-被拒：交出盒子时字段越界。
+被拒：把字段改到界外再交出盒子。
 
 ```whitefoot reject REL-6
 struct Id {
@@ -487,7 +487,7 @@ struct Id {
   invariant low(v): v.n < 4_u8;
 }
 
-fn give(x: Id) -> r: Box<Id> pure {
+fn pack(x: Id) -> r: Box<Id> pure {
   let b = box_new::<Id>(value: x);
   set b.inner.n = 4_u8;
   return move b;
@@ -533,6 +533,46 @@ fn touch(part: &[Id], other: &Id) -> r: unit writes(other) {
 fn send(a: &Array<Id, 3>) -> r: unit writes(a) {
   touch(part: &a^[0_u64..2_u64], other: &a^[1_u64]);
   return unit;
+}
+```
+
+## 删元素后要重新取引用
+
+`take_back` 和 `remove_at` 都会使原引用失效，哪怕原下标仍有值。
+
+能过：
+
+```whitefoot
+fn first(w: &Slots<u8, 3>) -> r: u8 writes(w) contract {
+  requires 2_u64 <= w^.len;
+} {
+  let p = &w^[0_u64];
+  set w^[1_u64] = 0_u8;
+  return p^;
+}
+```
+
+被拒：取走末项后用旧引用。
+
+```whitefoot reject REF-2
+fn first(w: &Slots<u8, 3>) -> r: u8 writes(w) contract {
+  requires 2_u64 <= w^.len;
+} {
+  let p = &w^[0_u64];
+  let last = take_back(window: w);
+  return p^;
+}
+```
+
+被拒：移除第二项后用旧引用。
+
+```whitefoot reject REF-2
+fn first(w: &Slots<u8, 3>) -> r: u8 writes(w) contract {
+  requires 2_u64 <= w^.len;
+} {
+  let p = &w^[0_u64];
+  let last = remove_at(window: w, index: 1_u64);
+  return p^;
 }
 ```
 

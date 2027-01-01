@@ -549,6 +549,42 @@ fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit pure contr
 }
 ```
 
+## 乘积调换因子仍是原值
+
+基本事实能认出同一精确乘积，不能再测试它们是否相等。
+
+能过：
+
+```whitefoot
+fn test(a: u64, b: u64) -> r: Bool pure contract {
+  requires a < 100_u64;
+  requires b < 100_u64;
+} {
+  let x = a * b;
+  let y = b * b;
+  if x == y {
+    return True();
+  }
+  return False();
+}
+```
+
+被拒：两个结果必定相同。
+
+```whitefoot reject OP-5
+fn test(a: u64, b: u64) -> r: Bool pure contract {
+  requires a < 100_u64;
+  requires b < 100_u64;
+} {
+  let x = a * b;
+  let y = b * a;
+  if x == y {
+    return True();
+  }
+  return False();
+}
+```
+
 ## 接受了也要看
 
 - 静默（结果变了）：`+wrap`、`-wrap`、`*wrap`、`cvt.wrap` 取模，不报错。拿它们去消掉精确运算的拒绝，会让溢出悄悄变成取模，而不是证明它不会发生。`iabs.wrap` 对最小值仍给最小值。

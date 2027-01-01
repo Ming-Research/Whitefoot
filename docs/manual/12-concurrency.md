@@ -566,6 +566,60 @@ fn drain(t: Shared<ConcurrentHashMap<u8>>) -> r: unit pure waits {
 }
 ```
 
+## 一次原子操作中才可以这样复用读出的界
+
+两次都用同一个键。另一个键即使也有值，也不一定有同一个值。
+
+能过：
+
+```whitefoot
+fn get(t: Shared<ConcurrentHashMap<u64>>, b: &Array<u8, 2>) -> r: u64 reads(b) waits {
+  atomic m = &t {
+    match m^[&b^[0_u64..1_u64]] {
+      Some(value: first) => {
+        if first^ == 2_u64 {
+          match m^[&b^[0_u64..1_u64]] {
+            Some(value: found) => {
+              return 10_u64 / found^;
+            }
+            None() => {
+            }
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
+被拒：第二次换了键。
+
+```whitefoot reject OP-17
+fn get(t: Shared<ConcurrentHashMap<u64>>, b: &Array<u8, 2>) -> r: u64 reads(b) waits {
+  atomic m = &t {
+    match m^[&b^[0_u64..1_u64]] {
+      Some(value: first) => {
+        if first^ == 2_u64 {
+          match m^[&b^[1_u64..2_u64]] {
+            Some(value: found) => {
+              return 10_u64 / found^;
+            }
+            None() => {
+            }
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
 ## 接受了也要看
 
 - 最后一个句柄结束才回收对象。可丢弃的状态能持有自身的句柄，或与其他对象的句柄成环。环未断开，环内对象就一直占用存储。

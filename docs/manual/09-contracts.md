@@ -2,7 +2,7 @@
 
 ## 条件要写出 `Bool` 持有的变体
 
-`requires` 是调用者要证明的关系，`ensures` 是函数交回时要证明的关系。用 `is True` 或 `is False` 把布尔值写成关系。
+`requires` 是调用者要证明的关系，`ensures` 是函数交回时要证明的关系。保证、不变式、区间守卫和证书里也要写 `is True` 或 `is False`。
 
 能过：
 
@@ -32,7 +32,8 @@ fn guarded(flag: Bool) -> result: unit pure contract {
 
 ```whitefoot
 fn update(buf: &Array<u64, 4>) -> result: u64 writes(buf) contract {
-  ensures result == entry(buf^[0_u64]);
+  define t = buf;
+  ensures result == entry(t)^[0_u64];
 } {
   let first = buf^[0_u64];
   set buf^[0_u64] = 1_u64;
@@ -44,7 +45,8 @@ fn update(buf: &Array<u64, 4>) -> result: u64 writes(buf) contract {
 
 ```whitefoot reject REL-5
 fn update(buf: &Array<u64, 4>) -> result: u64 writes(buf) contract {
-  ensures result == entry(buf^[0_u64]);
+  define t = buf;
+  ensures result == entry(t)^[0_u64];
 } {
   let first = entry(buf^[0_u64]);
   set buf^[0_u64] = 1_u64;
@@ -150,7 +152,7 @@ fn keep(t: &Triple<Triple<Triple<Triple<Triple<Leaf>>>>>) -> result: unit pure {
 
 ## 发布给调用者的后置条件要能同时成立
 
-调用者同时取得这些保证，所以它们不能矛盾。
+保证必须相容。
 
 能过：
 
@@ -205,7 +207,7 @@ fn mutable_clause(x: i32) -> result: i32 pure contract {
 
 ## 调用前证明每条要求，返回时兑现每条保证
 
-调用者只能用签名、效果和契约。递归调用也按同一契约推理；这不保证递归会停。
+调用者只看签名、效果和契约。
 
 能过：
 
@@ -744,6 +746,42 @@ fn take(n: u8) -> r: unit pure contract {
 
 fn call() -> r: unit pure {
   return take(n: 5_u8);
+}
+```
+
+## 保证也要和类型不变式相容
+
+同一路线合看前置条件、区间和各项保证。要求本身矛盾时函数不可调用。
+
+能过：
+
+```whitefoot
+struct Span {
+  a: u8;
+  b: u8;
+  invariant order(s): s.a <= s.b;
+}
+
+fn keep(x: Span) -> r: Span pure contract {
+  ensures r.a <= r.b;
+} {
+  return x;
+}
+```
+
+被拒：返回值不可能满足两者。
+
+```whitefoot reject CALL-6
+struct Span {
+  a: u8;
+  b: u8;
+  invariant order(s): s.a <= s.b;
+}
+
+fn keep(x: Span) -> r: Span pure contract {
+  ensures r.b < r.a;
+} {
+  return x;
 }
 ```
 

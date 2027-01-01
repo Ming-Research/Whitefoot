@@ -321,9 +321,59 @@ fn mark(flags: &[u64], keys: &[u64]) -> r: unit reads(keys), writes(flags) {
 }
 ```
 
+## 辅助函数也能做归约
+
+检查长度再按位或入贡献量，各次更新只为累加而读旧值。
+
+能过：
+
+```whitefoot
+fn mark(a: &Box<Array<u8>>, n: u64, bits: u8) -> r: unit writes(a) {
+  for (i in 0_u64..n) {
+    if i < a^.inner.len {
+      let old = a^.inner[i];
+      set a^.inner[i] = ior(old, bits);
+    }
+  }
+  return unit;
+}
+
+fn reduce() -> r: unit pure {
+  let a = box_array_filled::<u8>(count: 4_u64, value: 16_u8);
+  for (row in 0_u64..4_u64) {
+    mark(a: &a, n: 2_u64, bits: 3_u8);
+  }
+  return unit;
+}
+```
+
+也能过：旧值还决定要不要更新，外层迭代只能顺序执行。
+
+```whitefoot
+fn mark(a: &Box<Array<u8>>, n: u64, bits: u8) -> r: unit writes(a) {
+  for (i in 0_u64..n) {
+    if i < a^.inner.len {
+      let old = a^.inner[i];
+      if old == 16_u8 {
+        set a^.inner[i] = ior(a^.inner[i], bits);
+      }
+    }
+  }
+  return unit;
+}
+
+fn reduce() -> r: unit pure {
+  let a = box_array_filled::<u8>(count: 4_u64, value: 16_u8);
+  for (row in 0_u64..4_u64) {
+    mark(a: &a, n: 2_u64, bits: 3_u8);
+  }
+  return unit;
+}
+```
+
 ## 接受了也要看
 
-辅助函数先查下标再按位或入贡献量，也能归约。检查旧值是否满足条件才更新，就多读了一次旧值。用 `whitefootc --par-ledger` 区分重叠许可和实际并行。
+用 `whitefootc --par-ledger` 区分重叠许可和实际并行。
 
 ## 怎样选
 

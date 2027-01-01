@@ -4,7 +4,7 @@
 
 - `Array`：槽永远是满的，只有 `len`（槽数）。
 - `Slots`：前缀窗口，前 `len` 个槽有值，度量是 `len` 和 `cap`。
-- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（窗口起点）。
+- `Ring`：环形窗口，度量是 `len`、`cap` 和 `head`（起点，至多等于容量，容量为零时也为零）。
 - `Segments`：一整块元素按段计数，外层 `len` 是段数，每一段有自己的 `len`。
 - `Paged`：元素按页存放的窗口，度量是 `len` 和 `cap`。
 
@@ -530,7 +530,10 @@ fn test(b: &Box<Array<u8>>) -> r: unit pure {
 ```whitefoot
 fn probe() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 512_u64);
-  for (i in 0_u64..512_u64) {
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
     place_back(window: &p.inner, value: i);
   }
   let first = &p.inner.pages[0_u64];
@@ -543,7 +546,10 @@ fn probe() -> result: unit pure {
 ```whitefoot reject OP-4
 fn probe() -> result: unit pure {
   let p = box_paged_new::<u64>(capacity: 512_u64);
-  for (i in 0_u64..512_u64) {
+  for (
+    i in 0_u64..512_u64,
+    invariant filled: p.inner.len == i
+  ) {
     place_back(window: &p.inner, value: i);
   }
   let first = &p.inner.pages[1_u64];
@@ -567,7 +573,7 @@ fn need(p: &Run<Id>) -> r: unit pure {
   return unit;
 }
 
-fn send(a: &Paged<Id>) -> r: unit reads(a) contract {
+fn send(a: &Paged<Id>) -> r: unit pure contract {
   requires 0_u64 < a^.len;
 } {
   need(p: &a^[0_u64..1_u64]);
@@ -587,7 +593,7 @@ fn need(p: &[Id]) -> r: unit pure {
   return unit;
 }
 
-fn send(a: &Paged<Id>) -> r: unit reads(a) contract {
+fn send(a: &Paged<Id>) -> r: unit pure contract {
   requires 0_u64 < a^.len;
 } {
   need(p: &a^.pages[0_u64]);

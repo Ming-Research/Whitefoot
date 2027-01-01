@@ -485,7 +485,7 @@ fn fill(a: &[Id]) -> r: unit writes(a) contract {
 
 ## 写整个容器的调用也能交还未改元素的事实
 
-`unchanged` 让调用者继续使用已知字段，前提是保证覆盖该位置。
+区间中的 `unchanged` 让调用者继续使用已知字段，前提是保证覆盖该位置。
 
 能过：
 
@@ -495,7 +495,7 @@ struct Cell {
 }
 
 fn write(a: &Array<Cell, 2>) -> r: unit writes(a) contract {
-  ensures a^[0_u64] unchanged;
+  ensures forall kept(k in 0_u64..1_u64): a^[k] unchanged;
 } {
   set a^[1_u64].n = 2_u8;
   return unit;
@@ -615,6 +615,56 @@ fn scale(n: u64, x: u64, y: u64, a: Bool, b: Bool) -> r: unit pure contract {
   invariant same: u == v {
     use n times (a == b);
   }
+  return unit;
+}
+```
+
+## 泛型循环也得交还每个实例的元素不变式
+
+`copy` 不保证类型没有不变式。只写回一个元素时，其他元素的事实仍在。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn spread<T: copy>(a: &[T]) -> r: unit writes(a) contract {
+  requires 0_u64 < a^.len;
+} {
+  let first = a^[0_u64];
+  set a^[0_u64] = first;
+  return unit;
+}
+
+fn call(a: &Array<Id, 2>) -> r: unit writes(a) {
+  spread::<Id>(a: &a^[0_u64..2_u64]);
+  return unit;
+}
+```
+
+被拒：循环没有逐轮保持 `Id` 所需的事实。
+
+```whitefoot reject REL-6
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn spread<T: copy>(a: &[T]) -> r: unit writes(a) contract {
+  requires 0_u64 < a^.len;
+} {
+  let first = a^[0_u64];
+  for (i in 0_u64..a^.len) {
+    set a^[i] = first;
+  }
+  return unit;
+}
+
+fn call(a: &Array<Id, 2>) -> r: unit writes(a) {
+  spread::<Id>(a: &a^[0_u64..2_u64]);
   return unit;
 }
 ```
