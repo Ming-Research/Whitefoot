@@ -209,11 +209,10 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           exact walkV.1.symm
         rw [top]
         exact stands_nil _
-      · refine stands_of_present (fun w same => ?_) ?_
+      · refine SavedPlaces.stands_of_present (fun w same => ?_) ?_
         · cases same
           exact partAt_unmapped (LedAlike.walk_inside laws typedV bare walkV)
-        · rw [Option.bind_some, atX]
-          rfl
+        · exact Option.isSome_iff_exists.2 ⟨x, atX⟩
     · obtain ⟨V', r, _, version', is', _, part⟩ := version_at (t := st) well holds typeVer none_ rfl (.inr (reads yes))
         (fun y inside => ⟨fixed y inside, rfl⟩) selected got
       obtain rfl := Option.some.inj (version.symm.trans version')
@@ -297,11 +296,10 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       show TagsKept ((projectRange a.store es).at? [z.toNat]) (V.at? [z.toNat]) r0
       rw [atCapture, hereV]
       exact LedAlike.walk_tags laws typedC typedC' walkC walkV
-    · refine stands_of_present (fun w same => ?_) ?_
+    · refine SavedPlaces.stands_of_present (fun w same => ?_) ?_
       · cases same
         exact partAt_unmapped inside
-      · rw [Option.bind_some, atX]
-        rfl
+      · exact Option.isSome_iff_exists.2 ⟨x, atX⟩
     · obtain ⟨V', r', version', address', part⟩ := version_slot (t := st) (ref := d.capture) (base := v.place root) well
         holds typeVer formal isSome_ rfl (.inr (reads yes)) (fun y inside => ⟨fixed y inside, rfl⟩) content refers selected
         got

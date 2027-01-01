@@ -181,7 +181,6 @@ theorem FormalAt.place (laws : StateLaws σ) (covers : CoversUnder σ T a v)
   refine ⟨p, at_, fun q ks is_ => ?_⟩
   have version := versionOf_of_agreement laws agrees
   unfold VersionOf at version
-  dsimp only at version
   rw [A.formal] at version
   obtain ⟨h2, ty2, content2, _, typed2, _⟩ := version
   rw [← A.captured, A.capture] at content2

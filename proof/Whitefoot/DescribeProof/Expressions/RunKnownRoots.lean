@@ -142,7 +142,8 @@ theorem base_reached {at_ : PlaceAt} {above rest : List Tree} {S : State (R.sett
     exact ⟨rfl, [], congrArg (Place.mk p0.root) (List.append_nil p0.path).symm, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩,
       fun _ mem => absurd mem List.not_mem_nil⟩
   · rw [below] at reached
-    rcases reached with ⟨_, direct, _⟩ | ⟨ref', goes', ⟨p0, ks, content, _⟩ | ⟨rb, es, ks, content, _⟩⟩
+    have whole := reached
+    rcases whole with ⟨_, direct, _⟩ | ⟨ref', goes', ⟨p0, ks, content, _⟩ | ⟨rb, es, ks, content, _⟩⟩
     · rw [goes] at direct
       cases direct
     · rw [goes] at goes'
