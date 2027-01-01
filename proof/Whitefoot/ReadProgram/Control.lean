@@ -27,7 +27,7 @@ def controlTargets (ss : List Modules.StmtW) : List RecordTarget :=
   let children := (Modules.indexed ss).flatMap fun (i, s) =>
     let block := fun k => RecordTarget.block (s.scope ++ [k])
     match s.kind with
-    | .loop _ k | .letValue _ k => [block k]
+    | .loop _ k | .letValue _ k | .atomicS _ k => [block k]
     | .forLoop _ _ _ _ k => [.header i, .update i, block k]
     | .ifS _ a b => [block a, block b]
     | .matchS _ arms => arms.map fun a => block a.inner
@@ -49,6 +49,11 @@ def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (
     if phase == 2 || branch.isSome then return (.header i, branch)
     if phase == 3 then return (.update i, none)
     return (.stmt i, none)
+  | .atomicS _ k =>
+    -- The atomic end and its continuation follow the contents of the
+    -- block. Grouping them with the begin would end the binding too soon.
+    if phase == 7 || phase == 8 then return (.exit (s.scope ++ [k]), none)
+    return (.stmt i, none)
   | .ifS .. | .matchS .. => return (.stmt i, branch)
   | _ => return (.stmt i, none)
 
@@ -64,7 +69,7 @@ def RecordBody.afterInvariant (r : RecordBody) (pos : SPos) : Option RecordTarge
   let branch ← block.getLast?
   let (_, parent) ← r.statement block.dropLast
   let child ← match parent.kind with
-    | .loop _ k | .letValue _ k | .forLoop _ _ _ _ k => some k
+    | .loop _ k | .letValue _ k | .forLoop _ _ _ _ k | .atomicS _ k => some k
     | .ifS _ a b => [a, b][branch]?
     | .matchS _ arms => arms[branch]?.map (·.inner)
     | _ => none
