@@ -1210,6 +1210,7 @@ public import Whitefoot.OpProof.Windows
 public import Whitefoot.OpProof.Singles
 public import Whitefoot.OpProof.Compose
 public import Whitefoot.OpProof.JudgedDomain
+public import Whitefoot.OpProof.Selected
 public import Whitefoot.OperandViews
 public import Whitefoot.StateProof.OperandViews
 public import Whitefoot.StateProof.DomainAtom
@@ -2816,6 +2817,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.Ended
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.RowsRan
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.AtomForms
 public import Whitefoot.DescribeProof.Expressions.OperationShape

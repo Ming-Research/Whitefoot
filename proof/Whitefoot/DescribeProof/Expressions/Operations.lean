@@ -7,6 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 public import Whitefoot.DescribeProof.Expressions.Operands
 public import Whitefoot.DescribeProof.Expressions.OperandTrees
 public import Whitefoot.DescribeProof.Expressions.OperationRow
+public import Whitefoot.DescribeProof.Expressions.RowsRan
 
 /-!
 # An expression that applies an operation (part L8, #2182)
@@ -44,6 +45,20 @@ def EndsTaken (K : Walking σ Q act E) (W : (α → Row Q) → Row Q) (acts : Li
   ∃ fin, K.Ends a.store W fin ∧
     WalkTaken st acts a held (fun events b => K.Left acc events st a (st.applyAll acts) b) (says (st.applyAll acts)) []
       fin
+
+/-- More may be said of the value by what is known of the run. -/
+theorem EndsTaken.adds {W : (α → Row Q) → Row Q} {acts : List (Act σ)} {says says' : Says σ α}
+    (h : EndsTaken K W acts says acc st a held)
+    (more : ∀ b out, ActsTaken σ st acts a b held out → ∀ v, out v → CoversUnder σ (st.applyAll acts) b v →
+      ∀ x, says (st.applyAll acts) b v x → says' (st.applyAll acts) b v x) :
+    EndsTaken K W acts says' acc st a held := by
+  obtain ⟨fin, walk, taken⟩ := h
+  refine ⟨fin, walk, ?_⟩
+  cases fin with
+  | gives s evs x =>
+    obtain ⟨b, out, run, same, left, value⟩ := taken
+    exact ⟨b, out, run, same, left, fun v holds covers => more b out run v holds covers x (value v holds covers)⟩
+  | stops why => exact taken
 
 /-- A walk that finds a value, and then the last one. -/
 theorem Evaluated.then_ends {W : (α → Row Q) → Row Q} {V : α → (β → Row Q) → Row Q} {j : α → Row Q}
@@ -127,6 +142,14 @@ theorem PartsOf.rootless {fuel : Nat} {ns : List Tree} {ps : List (List (Act σ)
     · rw [is]
       exact atom_rootless (x := p.2) one
     · exact ih hy
+
+theorem PartsOf.rowFree {fuel : Nat} {ns : List Tree} {ps : List (List (Act σ) × String)}
+    (made : PartsOf rd fuel ns ps) : RowFree (ps.flatMap (·.1)) := by
+  induction made with
+  | nil => exact fun _ mem => by cases mem
+  | @cons _ _ p _ _ one _ ih =>
+    rw [List.flatMap_cons]
+    exact rowFree_append (rowFree_argument ((DescribeProof.Formed.argument_walks rd fuel).atom _ _ p one)) ih
 
 /-- The names of operands before others stand for what they did after the acts
 of those. -/
@@ -305,7 +328,8 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
     {says : Says σ Held}
     (value : ∀ v h,
       contentIn (evalAll σ v (st.applyRow name r xs ty)) ((st.applyRow name r xs ty).canon name) = some h →
-        TypeHolds (st.applyRow name r xs ty) name h → says (st.applyRow name r xs ty) a v h)
+        TypeHolds (st.applyRow name r xs ty) name h → RowsRan st [.row name r xs ty] v →
+          says (st.applyRow name r xs ty) a v h)
     {next : Row Q} (stand : K.Stands next acc st a) :
     EndsTaken K (operated prm row targs hs) [.row name r xs ty] says acc st a held := by
   cases owned : ownedAll hs with
@@ -339,8 +363,25 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           have typed := result ts ws w given typed applies
           exact row_named laws wf formed a len (fun x y mem => ⟨content_of_inputs keeps (values x y mem).1, (values x y mem).2⟩) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
-      exact ⟨WalkEnd.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
-        K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
+      refine ⟨WalkEnd.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
+        K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out covers =>
+          value v _ (holds v out).1 (holds v out).2 ?_⟩
+      have formed' : st.actsFormed [.row name r xs ty] = true := by
+        simp only [State.actsFormed, Bool.and_eq_true]
+        exact ⟨formed, rfl⟩
+      obtain ⟨u, before, covered, keeps⟩ := acts_from laws taken wf formed' v out covers
+      obtain ⟨len, values, _⟩ := (stands u before covered).owned owned
+      intro pre act post eq
+      cases pre with
+      | cons _ pre =>
+        have no := (List.cons.inj eq).2
+        cases pre <;> cases no
+      | nil =>
+        obtain ⟨rfl, _⟩ := List.cons.inj eq
+        intro name' r' args' ty' is
+        cases is
+        exact ⟨ws, w, len, fun x y mem => ⟨content_of_inputs keeps (values x y mem).1, (values x y mem).2⟩, applies,
+          (holds v out).1⟩
     | error why =>
       have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside why := by
         funext k
@@ -557,8 +598,9 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 
 /-- **An operation.** An expression that applies a row of the operation table is
 evaluated as its acts are taken, whatever walks it: its name stands for the
-row's value at its operands' values, or it stops where an act is undefined. -/
-theorem operation_taken (given : EdgePremises W K fn rd q written)
+row's value at its operands' values, or it stops where an act is undefined. The run
+knows those values (`RowsRan`). -/
+theorem operation_ran (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
     (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written e)
@@ -569,7 +611,7 @@ theorem operation_taken (given : EdgePremises W K fn rd q written)
     (placed : NamesPlaced rd.names f.readAct st b held)
     (row : K.Stands (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st b) :
     EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
-      (fun st _ v h => StandsFor rd st e x v h) acc st b held := by
+      (fun st' _ v h => StandsFor rd st' e x v h ∧ RowsRan st acts v) acc st b held := by
   have h := given.facts.toEdgeTyping
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.facts.fn_
@@ -608,6 +650,7 @@ theorem operation_taken (given : EdgePremises W K fn rd q written)
     fun events hs _ c out taken _ value _ stand => ?_
   have rootless : Rootless (ps.flatMap (·.1)) := fun act mem =>
     expr_rootless gives act (List.mem_append_left _ mem)
+  have free : RowFree (ps.flatMap (·.1)) := made.rowFree
   obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h
   have formed : (Act.row x (rowKeyOf spelling targs) (ps.map (·.2)) ty).formedIn
       (st.applyAll (ps.flatMap (·.1))) = true := by
@@ -619,12 +662,27 @@ theorem operation_taken (given : EdgePremises W K fn rd q written)
         some t := node
   cases (applyRow_type h.laws wf formed).symm.trans node
   refine row_ends h.reads h.laws wf formed key value (fun ts ws w => result t ts ws w is)
-    (fun v z content holds => ?_) stand
-  refine ⟨content, fun t' given' => ?_⟩
+    (fun v z content holds ran => ?_) stand
+  refine ⟨⟨content, fun t' given' => ?_⟩, (RowFree.ran free st v).append ran⟩
   cases is.symm.trans given'
   obtain ⟨ty', is', holds⟩ := holds
   cases node.symm.trans is'
   exact holds
+
+/-- The same, of the value alone. -/
+theorem operation_taken (given : EdgePremises W K fn rd q written)
+    (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} {r : String} {args : List Tree}
+    (applied : rowApplied (R.params src) (R.source src) e = some (r, args)) (typed : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
+    {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
+      some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st b) :
+    EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
+      (fun st _ v h => StandsFor rd st e x v h) acc st b held :=
+  (operation_ran given atoms applied typed origin gives edge placed row).adds fun _ _ _ _ _ _ _ says => says.1
 
 end TheExpression
 
