@@ -1,4 +1,4 @@
-import Whitefoot.InvariantDomains
+import Whitefoot.ReadProgram.ConstantObligations
 import Fixtures.ProgramCalls
 
 /-! The five REL-3 sources. A declaration can owe a bound even if
@@ -32,7 +32,11 @@ private def check (label text : String) (expected : List Nat) (count : Nat) (tru
   let actual := evaluated b
   unless actual == truth.toList.map some do
     throw (IO.userError s!"{label}: constant evaluations {reprStr actual}")
-  unless b.unreadInvariants.isEmpty && counts.sum == count && failures.isEmpty != (truth == some false) && domains == expected do
+  let some rejected := b.constantFailures | throw (IO.userError s!"{label}: no carried set")
+  let wanted := if truth == some false then [0] else []
+  unless rejected.map Prod.snd == wanted do
+    throw (IO.userError s!"{label}: rejected constant clauses {rejected.map Prod.snd}")
+  unless b.unreadInvariants.isEmpty && counts.sum == count && failures.isEmpty && domains == expected do
     throw (IO.userError s!"{label}: clauses {counts}, missing reads {domains}, state failures {failures}")
 
 #eval check "field named len"
@@ -52,5 +56,20 @@ private def fixedIndex (index : String) :=
 
 #eval check "last element" (fixedIndex "1_u64") [] 1
 #eval check "one past end" (fixedIndex "2_u64") [0] 1
+
+private def constructionPair (label text before after : String) : IO Unit := do
+  let original := builtOf given (processBundle text)
+  let changed := builtOf given (processBundle (text.replace before after))
+  let ids := fun (b : Built) => b.constantFailures.map fun rs => rs.map Prod.snd
+  unless evaluated original == [some false] && evaluated changed == [some true] &&
+      ids original == some [0] && ids changed == some [] do
+    throw (IO.userError s!"{label}: {reprStr (evaluated original, evaluated changed, ids original, ids changed)}")
+
+#eval constructionPair "generic"
+  (include_str "../../tests/conformance/cases/inv2-neg-a-constant-of-a-generic-struct-owes-its-invariant.wf")
+  "99_u64" "9_u64"
+#eval constructionPair "sum"
+  (include_str "../../tests/conformance/cases/inv2-neg-a-constant-owes-an-invariant-over-a-sum.wf")
+  "right: 2_u64" "right: 3_u64"
 
 end Kernel.ReadProgram.Fixtures.ConstantInvariants

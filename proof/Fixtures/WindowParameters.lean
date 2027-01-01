@@ -36,17 +36,19 @@ private def traceWrites (label : String) (r : Parallel)
             let why := (answers k j (.apart p q), reachedApart c w t, mayProperPrefixAt c w t)
             IO.println s!"{label} {j} {reprStr (p.root, p.steps.map StepR.tag, q.root, covers, why)}"
 
-private def check (label text : String) : IO Unit := do
-  let src := bundle text
-  let .ok r := readParallel given src | throw (IO.userError s!"{label}: unread body")
+private def answersFor (r : Parallel) : Nat → Nat → Query Ty → Bool :=
   let ps := r.calls.points
   letI := r.built.typeSys
-  let answers : Nat → Nat → Query Ty → Bool := fun k j q =>
+  fun k j q =>
     let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
     (r.calls.functions.fn? name).any fun f =>
       ((r.calls.nodeStates name j).withRow f.boundary).pr q
-  traceWrites label r answers
-  let issues := checkOwnership r.calls.cells answers ps.bodies.prog
+
+private def check (label text : String) : IO Unit := do
+  let src := bundle text
+  let .ok r := readParallel given src | throw (IO.userError s!"{label}: unread body")
+  traceWrites label r (answersFor r)
+  let issues := checkOwnership r.calls.cells (answersFor r) r.calls.points.bodies.prog
   let states := refused src
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
     throw (IO.userError s!"{label}: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
