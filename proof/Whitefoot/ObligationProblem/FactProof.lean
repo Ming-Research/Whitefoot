@@ -930,7 +930,7 @@ private theorem part_type_of_step {L : Labels} {s : Der.Step} {val : Nat → Int
         cases he
         simp [readPartTy, hi, ht]
       · subst step
-        unfold ObservationStep.part at part
+        simp only [ObservationStep.part] at part
         split at part
         · next vs i el _ hp =>
           split at part <;> cases part
@@ -982,7 +982,8 @@ theorem Base.enclosing_holds (B : Base E v entry now hist) {J : Interp} {f : Rel
         · next plain =>
           obtain ⟨b, hb, rfl⟩ := rel_map_some hk
           have hb' : E.endAt {} o.1 (o.2.take k) .present = .ok b := by
-            cases h : E.endAt {} o.1 (o.2.take k) .present <;> simp [h] at hb <;> subst_vars <;> rfl
+            cases h : E.endAt {} o.1 (o.2.take k) .present <;> rw [h] at hb <;> cases hb
+            rfl
           obtain ⟨n, hn, hr⟩ := endAt_ok ha
           obtain ⟨m, hm, hr'⟩ := endAt_ok hb'
           rw [hn] at hm
@@ -1047,7 +1048,7 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
         have hit : J.val a = 1 := by rw [R.present ha hsub, ite_eq_left hrange]
         rcases List.mem_cons.1 hl with rfl | enclosed
         · exact holds_isOne.2 hit
-        · exact B.enclosing_holds hJ R (isSome_of (Growing.contentValue_of h6)) ha hit enclosed
+        · exact B.enclosing_holds hJ R (isSome_of h6) ha hit enclosed
     · cases pure_ok h1
       cases hl
   · cases pure_ok h
