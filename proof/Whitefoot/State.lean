@@ -658,8 +658,14 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   | some (.ref p _) => src.placeAddress σ idx base parent p ty version path
   | _ => src.elementAddress σ idx base parent capture ty version path
 
+/-- Whether a place lies at or below an element that a run holds. -/
+def Held.holds : Held → Place → Bool
+  | .range _ es _, q => es.any (·.covers q)
+  | _, _ => false
+
 /-- Recover a saved scalar from its map, without consulting the variable
-that supplied the selection. A projected root still has its entry capture. -/
+that supplied the selection. A projected root still has its entry capture. A place
+inside one of its entries is no length of the selection: it is a part of that entry. -/
 def EntriesWord.saved (σ : StateSetting) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (h : Held) : Option EntriesWord := do
   let m ← base
@@ -668,7 +674,7 @@ def EntriesWord.saved (σ : StateSetting) (base : Option Place) (parent : Option
   match parent with
   | some cap =>
     let w ← ofView σ t cap [.field "len"]
-    guard (w.map == m && w.held == h)
+    guard (w.map == m && w.held == h && !cap.holds w.place)
     return w
   | none =>
     guard (σ.rangeCells.any fun tc => tc.keyed t)
@@ -959,11 +965,6 @@ def heldPlaces : Held → List Place
   | .ref p _ => [p]
   | .range _ es _ => es
   | _ => []
-
-/-- Whether a place lies at or below an element that a run holds. -/
-def Held.holds : Held → Place → Bool
-  | .range _ es _, q => es.any (·.covers q)
-  | _, _ => false
 
 /-- Whether the locations of a reference name each place it holds, in the
 content `w` of a version of its root, of type `ty`, that a write through it is

@@ -68,7 +68,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
         (contentValue memo t.ver) ((t.choice.bind S.tyOf).bind σ.referent) word.place = true := by
   obtain ⟨exact_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root mark nil
     (by rw [proj]; rfl)
-  obtain ⟨k, u, g, place, hv', _, ht, cap, view, table⟩ := projected_view proj nil mark other outside hit
+  obtain ⟨k, u, g, place, hv', _, ht, cap, view, table, apart⟩ := projected_view proj nil mark other outside hit
   obtain ⟨_, selected⟩ := A.one_chosen hr hl hty hv hp valid content range one root.symm
   rw [root] at place hv' proj
   obtain ⟨ev, first⟩ := A.ok.located r ls hr l hl
@@ -95,7 +95,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
   have addr : w.place t.root = some word.map := (congrFun A.inputs.2.2.1 l.root).trans atRoot
   have currentHit := projected_saved A.laws view table addr version
     (wf_rootVer A.wfS _ (mem_of_lookup _ version)) bt
-    ((projection_known A.wf A.wfS A.knownS _).trans pe) now (tg := t) exact_ path saved mode
+    ((projection_known A.wf A.wfS A.knownS _).trans pe) now (tg := t) exact_ path saved mode apart
   refine ⟨⟨t, selected, exact_, by rw [saved]; nofun, currentHit⟩, length_typed A.laws mark other hit, ?_⟩
   have made := Extend.headerBases_made (Extend.wellFormed_iff.mp A.wf) (Extend.headerOk_of A.formed)
   have projection : t.projection = some c :=
@@ -105,7 +105,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
     Extend.tyOf_of_node? ((summariesShape A.ok).choices r ls hr _ key rt hty)
   have name : t.ver = bv := by change ((headerBases E h).rootVer l.root).getD "" = _; rw [base]; rfl
   rw [addr, projection, Option.bind_some, now, name, bt, stored, choice, Option.bind_some, ref]
-  exact projected_placed A.laws view (count.trans size.symm) rfl projection exact_ exact_ path empty
+  exact projected_placed A.laws view (count.trans size.symm) rfl projection exact_ exact_ path empty apart
 
 /-- The input judgment suffices for a projected length. This is the
 scalar branch of HeaderPlaced, including the case where this iteration

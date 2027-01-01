@@ -41,7 +41,8 @@ theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
       obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
       cases Option.some.inj found
       have both := Bool.and_eq_true_iff.1 (of_guard_some same)
-      refine ⟨eq_of_beq both.1, eq_of_beq both.2, ?_⟩
+      have pair := Bool.and_eq_true_iff.1 both.1
+      refine ⟨eq_of_beq pair.1, eq_of_beq pair.2, ?_⟩
       intro a' eq
       cases Option.some.inj eq
       cases a with
@@ -56,6 +57,20 @@ theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
         have eq := eq_of_beq (Bool.and_eq_true_iff.1 (of_guard_some same)).2
         exact ⟨rfl, congrArg (fun d => Held.ref d ks) eq.symm, by simp⟩
       · cases found
+
+/-- A selection's own saved word is not at a place inside an entry of the selection. -/
+theorem saved_apart {a : Held} (found : EntriesWord.saved σ (some p) (some a) ty h = some w) :
+    a.holds w.place = false := by
+  unfold EntriesWord.saved at found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  cases h with
+  | owned _ | range _ _ _ => cases found
+  | ref q ks =>
+    obtain ⟨u, view, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
+    cases Option.some.inj found
+    simpa using (Bool.and_eq_true_iff.1 (of_guard_some same)).2
 
 /-- A word saved at a part of a run lies at or below one of its elements. -/
 theorem part_below {es ks : List Place} {b : RunBase} {r : Path} {el : Option σ.Ty}

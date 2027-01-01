@@ -95,7 +95,7 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
         contentIn memo c = some parent ∧ S.tyOf x = some ty ∧
         EntriesWord.ofView σ ty parent [.field "len"] = some word ∧ g = word.held ∧
         placeType σ (E.versionType r []) g = some (σ.int 64 false) ∧
-        contentValue memo x = some a' ∧ a'.partCount = word.count)) :
+        contentValue memo x = some a' ∧ a'.partCount = word.count ∧ parent.holds word.place = false)) :
     HeaderPlaced σ E I h v a := by
   intro r ls hr l hl nonplain
   let w := h.atArrival E I a v (h.indexValues I v)
@@ -121,7 +121,7 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
   change t.placed σ l (w.place t.root) (t.projection.bind (contentIn memo)) (S.tyOf t.ver)
     (contentValue memo t.ver) (placeType σ (t.choice.bind S.tyOf) g) p = true
   rw [choice]
-  rcases alt with ⟨short, at_⟩ | ⟨mark, path, projected, c, ty, parent, word, value, proj, place, cap, ht, view, same, type, hc, size⟩
+  rcases alt with ⟨short, at_⟩ | ⟨mark, path, projected, c, ty, parent, word, value, proj, place, cap, ht, view, same, type, hc, size, apart⟩
   · obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
     obtain ⟨z, hz, named⟩ := ns _ (List.mem_singleton_self _)
     have hbt' : S.tyOf t.ver = some bt := hbt
@@ -137,6 +137,6 @@ theorem headerPlaced_with_numbers (laws : StateLaws σ) (wf : E.WellFormed = tru
     have count : contentValue memo t.ver = some value := hc
     rw [loc, address, projection, Option.bind_some, cap, base, count, type]
     exact projected_placed laws view size rfl projection exact_ exact_
-      (by change h.indexPath r l.root l.path = []; rw [nil]; rfl) nil
+      (by change h.indexPath r l.root l.path = []; rw [nil]; rfl) nil apart
 
 end Kernel.DescribeProof.HeldReferences

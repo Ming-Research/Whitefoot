@@ -283,7 +283,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
     have outside := fun {c} (h : I.projectionOf u.root = some c) => info.outside h
     obtain ⟨nil, _, c, _, hc, _⟩ := info
-    obtain ⟨k, bty, g, place, hv, _, ht, cap, view, _⟩ := HeldReferences.projected_view
+    obtain ⟨k, bty, g, place, hv, _, ht, cap, view, _, apart⟩ := HeldReferences.projected_view
       (w := word) hc nil mark other (outside hc) hit
     obtain ⟨ev, first⟩ := located
     obtain ⟨base, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.mp wf) first
@@ -306,7 +306,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     exact ⟨mark, nil, by rw [hc]; rfl, c, _, _, word, z,
       (projection_known wf made.wf.wellFormed made.rooted.known _).trans pe,
       (congrFun A.inputs.2.2.1 _).trans addr, now, bt, view, rfl,
-      by rw [← type, hty]; exact refers, stored, count.trans size.symm⟩
+      by rw [← type, hty]; exact refers, stored, count.trans size.symm, apart⟩
   obtain ⟨⟨ver, found, names⟩, _⟩ := (n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live u one g hg).ordinary settled.fixed.noLength
   have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))
   have step := transfer x u.root g located

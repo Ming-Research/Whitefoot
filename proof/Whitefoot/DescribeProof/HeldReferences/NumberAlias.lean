@@ -89,7 +89,7 @@ theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain rfl : t = tg := List.singleton_inj.mp (selected.symm.trans one)
   have outside := fun {c} (h : st.projectionOf t.root = some c) => root.outside h
   obtain ⟨nil, _, c, g, proj, cap, apart⟩ := root
-  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table⟩ := projected_view proj nil mark other (outside proj) hit
+  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table, _⟩ := projected_view proj nil mark other (outside proj) hit
   obtain rfl := Option.some.inj (cap.symm.trans hb)
   have immune := FormsProof.scalar_immutable (s := a.store) (st := st) (v := v) (ref := ref) (path := path) mark other
   unfold throughReadPlace at place

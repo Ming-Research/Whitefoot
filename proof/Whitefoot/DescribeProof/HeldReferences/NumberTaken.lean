@@ -92,7 +92,7 @@ theorem taken_projected_data (laws : StateLaws σ) (wf : st.WellFormed = true)
       (st.tyOf (st.canon ref)).bind σ.referent)
     {c : String} (proj : st.projectionOf tg.root = some c)
     (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) :
+    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
     let next := st.perform (.refPart name ref [.field "len"] ty)
     let word : EntriesWord := ⟨m, es.length, ks⟩
     contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
@@ -104,7 +104,7 @@ theorem taken_projected_data (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨ver, found⟩ := taken_run_at wf formed taken one run held
   rw [found.version, Option.bind_some] at base
   obtain ⟨_, value, sel, there, empty⟩ := projected_borrow_at laws wf formed one taken.2.2.1 found run held
-    place base proj parent path
+    place base proj parent path apart
   rw [taken.1]
   refine ⟨value, sel, ?_⟩
   suffices type : ∀ t u, (st.perform (.refPart name ref [.field "len"] ty)).tyOf
@@ -164,7 +164,11 @@ theorem taken_projected_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
       SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
       TypedName next v b.store (next.canon name) ∧
       TracksNumber next v b.store A (next.canon name) := by
-  obtain ⟨value, sel, typed, type, empty⟩ := taken_projected_data laws wf formed taken one run held place base proj parent path
+  have apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false := by
+    refine List.any_eq_false.mpr fun y hy over => ?_
+    exact absurd (Bool.or_eq_true_iff.mpr (.inl over)) (Bool.eq_false_iff.mp (separate y hy))
+  obtain ⟨value, sel, typed, type, empty⟩ :=
+    taken_projected_data laws wf formed taken one run held place base proj parent path apart
   obtain ⟨quiet, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed rfl
   have has : st.has c = true := by
     cases e : st.has c with
@@ -192,13 +196,13 @@ theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
       (st.tyOf (st.canon ref)).bind σ.referent)
     {c : String} (proj : st.projectionOf tg.root = some c)
     (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) :
+    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
     let next := st.perform (.refPart name ref [.field "len"] ty)
     let word : EntriesWord := ⟨m, es.length, ks⟩
     contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
       SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
       TypedName next v b.store (next.canon name) := by
-  obtain ⟨value, sel, typed, _⟩ := taken_projected_data laws wf formed taken one run held place base proj parent path
+  obtain ⟨value, sel, typed, _⟩ := taken_projected_data laws wf formed taken one run held place base proj parent path apart
   exact ⟨value, sel, typed⟩
 
 end Kernel.DescribeProof.HeldReferences

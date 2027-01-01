@@ -39,17 +39,17 @@ theorem projected_placed (laws : StateLaws σ) {l : HeaderLoc} {a : Owned}
     (view : EntriesWord.ofView σ u g [.field "len"] = some w)
     (size : a.partCount = w.count) (root : tg.root = l.root) (proj : tg.projection = some c)
     (length : tg.entriesLength = true) (exact_ : l.entriesLength = true)
-    (path : tg.path = []) (empty : l.path = []) :
+    (path : tg.path = []) (empty : l.path = []) (apart : g.holds w.place = false) :
     tg.placed σ l (some w.map) (some g) (some u) (some a) (some (σ.int 64 false)) w.place = true := by
   obtain ⟨xs, rfl, _, _, _⟩ := view_count view
   simp [RefTarget.placed, length, root, proj, path, empty, exact_, RangeSource.numberFor, RangeSource.numberAtMap,
-    EntriesWord.saved, view, size, laws.same_ty_refl, guard, Held.selectors, EntriesWord.held]
+    EntriesWord.saved, view, size, laws.same_ty_refl, guard, Held.selectors, EntriesWord.held, apart]
 
 theorem projected_physical (view : EntriesWord.ofView σ u g [.field "len"] = some w)
-    (table : (ownedAt s w.map).any w.inMap = true) :
+    (table : (ownedAt s w.map).any w.inMap = true) (apart : g.holds w.place = false) :
     numberAt σ s true true g (some u) w.held w.place w.map = true := by
   have over : w.map.covers w.place = true := ov_covers_below _ _
-  simp [numberAt, over, EntriesWord.saved, view, table, guard, EntriesWord.held]
+  simp [numberAt, over, EntriesWord.saved, view, table, guard, EntriesWord.held, apart]
 
 /-- The view itself and a saved reference to its length are the two
 sources of an element capture. -/
@@ -63,16 +63,16 @@ theorem projected_element (laws : StateLaws σ) {par : String} {below : SPath}
     (origin : (below = [.field "len"] ∧ (st.tyOf par).bind σ.referent = some u ∧
         contentIn (evalAll σ v st) par = some g) ∨
       (below = [] ∧ (st.tyOf par).bind σ.referent = some (σ.int 64 false) ∧
-        contentIn (evalAll σ v st) par = some w.held)) :
+        contentIn (evalAll σ v st) par = some w.held)) (apart : g.holds w.place = false) :
     targetAt σ st v s tg w.held (σ.int 64 false) = true := by
-  have check := projected_physical view table
+  have check := projected_physical view table apart
   obtain ⟨xs, rfl, size, _, _⟩ := view_count view
   have slots : (projectRange s xs).partCount = w.count := (projectRange_count s xs).trans size.symm
   rcases origin with ⟨rfl, ht, hg⟩ | ⟨rfl, ht, hg⟩ <;>
     simp [targetAt, place, root, version, base, parentIn, proj, parent, path, element, length, ht, hg,
       Capture.isSaved, State.rangeSource, RangeSource.stored, captureContents, RangeSource.number,
       RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, EntriesWord.saved, view,
-      slots, guard, laws.same_ty_refl, check, pathTy, EntriesWord.held] at check ⊢
+      slots, guard, laws.same_ty_refl, check, pathTy, EntriesWord.held, apart] at check ⊢
 
 /-- A saved target no longer needs the name of the original selection. -/
 theorem projected_saved (laws : StateLaws σ) {l : HeaderLoc}
@@ -82,9 +82,9 @@ theorem projected_saved (laws : StateLaws σ) {l : HeaderLoc}
     (version : st.isVer ver = true) (base : st.tyOf ver = some u)
     (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some g)
     (length : tg.entriesLength = true) (path : tg.path = []) (saved : tg.capture = .saved l)
-    (single : l.mode = none) :
+    (single : l.mode = none) (apart : g.holds w.place = false) :
     targetAt σ st v s tg w.held (σ.int 64 false) = true := by
-  have check := projected_physical view table
+  have check := projected_physical view table apart
   simpa [targetAt, place, root, version, base, parentIn, proj, parent, path, saved, length, Capture.isSaved,
     Capture.isRun, Capture.mode?, single, laws.same_ty_refl, pathTy, EntriesWord.held] using check
 
@@ -164,7 +164,7 @@ theorem projected_borrow_at (laws : StateLaws σ) (wf : st.WellFormed = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
     (place : v.place tg.root = some w.map) (base : st.tyOf ver = (st.tyOf (st.canon ref)).bind σ.referent)
     (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) :
+    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds w.place = false) :
     let act := Act.refPart (σ := σ) name ref [.field "len"] ty
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
@@ -193,7 +193,7 @@ theorem projected_borrow_at (laws : StateLaws σ) (wf : st.WellFormed = true)
     simp [part, FormsProof.elementPart, run, type, declared]
   have hit := projected_element laws view at_.table place root
     (wf_rootVer wf _ (mem_of_lookup _ root)) base proj parent (tg := part) length path
-    (par := st.canon ref) (below := [.field "len"]) rfl (.inl ⟨rfl, type, held⟩)
+    (par := st.canon ref) (below := [.field "len"]) rfl (.inl ⟨rfl, type, held⟩) apart
   obtain ⟨one, good⟩ := selected_part laws wf formed one made hit
   have other : part.capture ≠ .plain := by change Capture.element (st.canon ref) [.field "len"] ≠ .plain; nofun
   refine ⟨taken, content, ⟨part, one, length, other, good⟩, length_typed laws length other hit, ?_⟩
@@ -212,14 +212,14 @@ theorem projected_borrow (laws : StateLaws σ) (wf : st.WellFormed = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
     (place : v.place tg.root = some w.map) (base : st.tyOf ver = (st.tyOf (st.canon ref)).bind σ.referent)
     (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) :
+    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds w.place = false) :
     let act := Act.refPart (σ := σ) name ref [.field "len"] ty
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
       SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) ∧
       ReferentThere σ a.store (σ.int 64 false) w.held := by
   obtain ⟨taken, value, sel, there, _⟩ := projected_borrow_at laws wf formed found.one found.valid
-    found.number run held place base proj parent path
+    found.number run held place base proj parent path apart
   exact ⟨taken, value, sel, there⟩
 
 /-- Recover the original view from a projected target. This uses the
@@ -231,7 +231,8 @@ theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path
     (hit : targetAt σ st v s tg w.held (σ.int 64 false) = true) :
     ∃ ver u g, v.place tg.root = some w.map ∧ st.rootVer tg.root = some ver ∧ st.isVer ver = true ∧
       st.tyOf ver = some u ∧ contentIn (evalAll σ v st) c = some g ∧
-      EntriesWord.ofView σ u g [.field "len"] = some w ∧ (ownedAt s w.map).any w.inMap = true := by
+      EntriesWord.ofView σ u g [.field "len"] = some w ∧ (ownedAt s w.map).any w.inMap = true ∧
+      g.holds w.place = false := by
   obtain ⟨p, k, b, hp, hr, hv, ht, source⟩ := sourceAt_of_targetAt (v' := v)
     (memo := evalAll σ v st) (tyOf := st.tyOf) hit (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
   unfold EntriesWord.held at source
@@ -261,10 +262,11 @@ theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path
       rw [map] at no
       exact absurd (covers_append e r) (Bool.eq_false_iff.mp no)
   obtain ⟨z, saved, valid⟩ := (Option.any_eq_true _ _).mp own
+  have apart := Kernel.WaysKept.MapPaths.saved_apart saved
   obtain ⟨mapeq, same, _⟩ := Kernel.WaysKept.MapPaths.saved_at saved
   obtain rfl := Kernel.WaysKept.MapPaths.held_inj same
   subst p
-  refine ⟨k, b, par, hp, hr, hv, ht, hb, ?_, (Bool.and_eq_true_iff.mp valid).2⟩
+  refine ⟨k, b, par, hp, hr, hv, ht, hb, ?_, (Bool.and_eq_true_iff.mp valid).2, apart⟩
   unfold EntriesWord.saved at saved
   obtain ⟨_, e, saved⟩ := Option.bind_eq_some_iff.mp saved
   cases e
@@ -296,7 +298,7 @@ theorem projected_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨taken, content, _⟩ := FormsProof.number_form_at laws wf formed chosen valid nonplain recorded number FormsProof.counted_nil
   have held := FormsProof.NumberRef.content (st := st) (v := v) (s := a.store) (ref := ref) (w := w)
     ⟨tg, ver, chosen, nonplain, by simp [RefTarget.writable, length], number⟩
-  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table⟩ := projected_view proj path length nonplain outside hit
+  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table, apart⟩ := projected_view proj path length nonplain outside hit
   refine ⟨taken, content, ?_⟩
   have give : ∀ part, st.partTarget (st.canon ref) [] tg = some part → part.entriesLength = true →
       part.capture ≠ .plain → targetAt σ st v a.store part w.held (σ.int 64 false) = true →
@@ -326,7 +328,7 @@ theorem projected_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
     refine give part ?_ mark (by change Capture.element (st.canon ref) [] ≠ .plain; nofun) ?_
     · simp only [State.partTarget, hr, Option.map_some, cap, part, FormsProof.elementPart]
     · exact projected_element laws view table hp hr hv ht proj hb mark path (par := st.canon ref)
-        (below := []) rfl (.inr ⟨rfl, type, held⟩)
+        (below := []) rfl (.inr ⟨rfl, type, held⟩) apart
   | _ => simp [targetAt, hp, hr, hv, ht, proj, parentIn, hb, cap, Capture.isSaved, EntriesWord.held] at hit
 
 theorem projected_alias (laws : StateLaws σ) (wf : st.WellFormed = true)

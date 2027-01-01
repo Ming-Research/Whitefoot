@@ -90,7 +90,7 @@ theorem saved_keys {base : Option Place} {parent : Option Held} {ty : Option σ.
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
       cases Option.some.inj found
-      have same := eq_of_beq (Bool.and_eq_true_iff.1 (of_guard_some same)).2
+      have same := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (of_guard_some same)).1).2
       exact (congrArg Held.selectors same).symm
     | none =>
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
