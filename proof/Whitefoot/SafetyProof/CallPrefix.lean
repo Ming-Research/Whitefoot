@@ -165,7 +165,7 @@ theorem process_made {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
     (row : f.boundary.row = [])
     (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
     EntryCallMade c prog r (processCall name f.boundary (r.states name j).tc) := by
-  intro other g view atNode
+  intro other g view index atNode
   obtain ⟨same, point⟩ := Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))
   subst other j
   have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)
