@@ -218,7 +218,8 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
     (reach : RowReach (Fit u f home from_)
       (ReadHandle (st := st) u (Fit u f home from_) (RowEvent.accesses evs)) true row)
     (g : Grounds u f home from_) (ran : execRow st.reach row u.store [] = .ok t evs ctl)
-    (keeps : RoutesKept u st.id from_ (RowEvent.accesses evs))
+    (keeps : (∀ a ∈ RowEvent.accesses evs, LocalTo [u.store] f.act [] a.place) →
+      RoutesKept u st.id from_ (RowEvent.accesses evs))
     (supplied : ctl.receivesValue env u f.origin = true)
     (handed : ∀ r ts b, RowEvent.refBind r ts b ∈ evs → ∃ a n, r = .binding a n ∧
       (a = f.act ∨ ∀ q ∈ ts ++ b.places, localB [u.store] a [] q = true))
@@ -242,6 +243,7 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
     cases e with
     | access b v => cases is; exact (events _ he).1
     | refBind => cases is
+  have keeps := keeps fun a ha => (fits a ha).near
   have picked : ∀ o, ReadHandle (st := st) u (Fit u f home from_) (RowEvent.accesses evs) o →
       SelectsHandle (FrozenBorrow.Order.Keeps u st.id) u.store st f (ReadIn (RowEvent.accesses evs)) o := by
     rintro o ⟨p, fit, read, get, held⟩

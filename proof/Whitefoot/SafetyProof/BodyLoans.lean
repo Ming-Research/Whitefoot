@@ -144,11 +144,12 @@ theorem EntryPaths.entryKeeps [PointReading P] [DecidableEq Ty] {R : Realized C 
     (path : Reaches R.code env (Machine.start R.code) m)
     (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
     (at_ : R.prog[0]? = some body) (stored : StoredHandlesLive m) (same : Ordinary.Same m y [])
-    (names : ∀ x, r = .binding (Code.entryStart (P := P) R.code).act x →
+    (names : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) R.code).args →
+      r = .binding (Code.entryStart (P := P) R.code).act x →
       (∃ t, (x, t, BindMode.ref) ∈ body.params) ∧ body.row.any (·.path.param == x) = true) :
     EntryKeeps R.code m y r := by
   intro x h arg is p mem o root
-  obtain ⟨⟨t, param⟩, named⟩ := names x is
+  obtain ⟨⟨t, param⟩, named⟩ := names x h arg is
   exact paths.retaining path reach at_ stored same param arg named mem root
 
 #print axioms BodyLoans.row

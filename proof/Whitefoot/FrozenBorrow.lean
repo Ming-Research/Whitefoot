@@ -199,18 +199,24 @@ structure Resources (m : Machine P) : Prop where
   stored : StoredHandlesLive m
   counted : HandlesCountedIn m
 
-theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
-    (kind : Kind m l.obj .frozen) : m.liveRoot l.obj (.frozen l.obj) = true := by
-  have has : l.obj ∈ (Held.owned (.handle l.obj)).handleList := List.mem_cons_self
+/-- An object whose handle a place holds lives, and the root its kind gives is
+live. -/
+theorem Resources.liveRoot (res : Resources m) {p : Place} {o : ObjId} {k : ObjKind}
+    (at_ : m.store.get? p = some (.owned (.handle o))) (kind : Kind m o k) : m.liveRoot o (k.root o) = true := by
+  have has : o ∈ (Held.owned (.handle o)).handleList := List.mem_cons_self
   obtain ⟨w, mem, there⟩ := Store.handleAtRoot at_ has
   obtain ⟨ob, get, live⟩ := res.stored _ mem _ there
-  have count : 0 < (m.store.roots.flatMap fun x => x.2.handleList).count l.obj :=
+  have count : 0 < (m.store.roots.flatMap fun x => x.2.handleList).count o :=
     HandleCells.count_pos at_ has
   have pos : 0 < ob.handles := by
     rw [res.counted _ _ get live]
     unfold handlesHeld
     omega
-  simp [Machine.liveRoot, get, kind ob get, ObjKind.root, live, pos]
+  simp [Machine.liveRoot, get, kind ob get, live, pos]
+
+theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
+    (kind : Kind m l.obj .frozen) : m.liveRoot l.obj (.frozen l.obj) = true :=
+  res.liveRoot (k := .frozen) at_ kind
 
 theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
     ∃ l ∈ ls, l.obj = o := by

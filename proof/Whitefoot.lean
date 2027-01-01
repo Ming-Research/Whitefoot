@@ -2204,6 +2204,7 @@ public import Whitefoot.CallProof.TamePlaces
 public import Whitefoot.SafetyProof.FittingRows
 public import Whitefoot.SafetyProof.WaitingOutside
 public import Whitefoot.SafetyProof.LocalRows
+public import Whitefoot.SafetyProof.LocalSupplies
 public import Whitefoot.SafetyProof.MemberIteration
 public import Whitefoot.SafetyProof.MemberSelection
 public import Whitefoot.SafetyProof.MemberOldValue

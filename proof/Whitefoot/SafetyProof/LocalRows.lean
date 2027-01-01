@@ -76,7 +76,9 @@ structure OuterReads (c : Started SiteCode) (env : Env) (z : Machine SourcePt) :
 delivered to it, that it binds references in a binding and, in another
 activation's, only to places of that activation, that a constant holds no
 handle, that the objects an atomic statement begins on are live and shared, and
-the routes of the frozen objects it reads in through a reference. -/
+the routes of the frozen objects it reads in through a reference. The routes may
+be shown from the steps before and from the places the step itself names being
+local. -/
 structure Supplies (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : Prop where
   delivered : CopiesUnnamed.Deliveries c env z
   handed : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl → ∀ r ts b, RowEvent.refBind r ts b ∈ evs →
@@ -85,9 +87,11 @@ structure Supplies (c : Started SiteCode) (env : Env) (z : Machine SourcePt) : P
     u.store.get? p = some (.owned (.handle o)) → False
   shared : ∀ u st f evs o h next, RowTaken c env z u st f evs (.atomicBegin o h next) → ∀ i ∈ h.held o,
     (∃ p, u.store.get? p = some (.owned (.handle i))) → u.liveRoot i (.state i) = true
-  rowRoutes : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl →
+  rowRoutes : ∀ u st f evs ctl, RowTaken c env z u st f evs ctl → RowsStayLocalIn c env u →
+    (∀ a ∈ RowEvent.accesses evs, LocalTo [u.store] f.act [] a.place) →
     RoutesKept u st.id (RowReaches.Took evs) (RowEvent.accesses evs)
-  testRoutes : ∀ u st f reads, TestTaken c env z u st f reads → RoutesKept u st.id (ReadIn reads) reads
+  testRoutes : ∀ u st f reads, TestTaken c env z u st f reads → RowsStayLocalIn c env u →
+    (∀ a ∈ reads, LocalTo [u.store] f.act [] a.place) → RoutesKept u st.id (ReadIn reads) reads
   outer : OuterReads c env z
 
 /-! ## Endpoints on the way -/
@@ -232,9 +236,9 @@ theorem row_local (P : Program c ty sp bound) (run : RunTo c env ms t) (none_ : 
     (s.delivered.immediate _ _ _ callers store _ _ row.taken row.mem row.running row.idle frames ran)
     (s.handed _ _ _ _ _ row) (s.constants _ _ _ _ _ row)
     (fun o h next is => s.shared _ _ _ evs o h next (is ▸ row))
-  intro r h q a o taken found hq ha cov root
+  intro near r h q a o taken found hq ha cov root
   rcases taken with took | ⟨e, he, _⟩
-  · exact s.rowRoutes _ _ _ _ _ row r h q a o took found hq ha cov root
+  · exact s.rowRoutes _ _ _ _ _ row rows near r h q a o took found hq ha cov root
   · rw [launch_quiet (c := c.code) ran he] at ha
     cases ha
 
@@ -327,8 +331,11 @@ theorem local_next (P : Program c ty sp bound) (s : Supplies c env z) (past : Pa
         alike_of_none (s.outer.test _ st f callers o h seen next b reads on mem mode frames len ran)⟩
     have sources := test_sources (st := st) (holding := h.held o)
       (by rw [WaitingOutside.waiting_header reach mem mode frames]; exact header_fits P.names plain _) grounds ran
-    exact ⟨fun taken => sources.2 (s.testRoutes _ st f reads
-        ⟨taken, mem, ⟨callers, frames⟩, o, h, seen, next, b, mode, len, ran⟩),
+    exact ⟨fun taken => by
+        obtain ⟨_, n, step, rest⟩ := id taken
+        exact sources.2 (s.testRoutes _ st f reads
+          ⟨taken, mem, ⟨callers, frames⟩, o, h, seen, next, b, mode, len, ran⟩
+          (past _ n (.strand st.id) reach step rest).2 sources.1),
       fun r hr => wider (sources.1 r hr)⟩
 
 /-- **Each step to an endpoint whose strict predecessors have taken no
