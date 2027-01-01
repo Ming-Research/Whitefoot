@@ -55,7 +55,7 @@ theorem puts_besides : Puts (Besides act x) act (Elsewhere act x) where
   reached _ ok _ is := (ok _ _ is).2 ⟨rfl, rfl⟩
 
 omit reads hf param in
-private theorem target_besides {q : SPos} {s p : Tree} {s0 : Tree} {scope : List (String × String)}
+private theorem target_besides {q : SPos} {p s0 : Tree} {scope : List (String × String)}
     (hs : stmtAt f.body q = some s0) (is : s0.stmt.prod = "set_stmt")
     (found : s0.stmt.kids.find? (·.prod == "place") = some p) (fixed : rebindsRoot f (fnPositions f) x = false)
     (names : ∀ t, scope.lookup t = some x → (scopeAt f q).lookup t = some x) {k : KeyedPlace}
@@ -173,7 +173,7 @@ theorem row_unbinding (texts : ReaderTexts b.code.base.params b.code.base.source
             exact List.mem_map.mpr ⟨g, List.mem_cons_self, rfl⟩
           have uncalled : g.point.callAct? = none := by simp only [SourcePt.callAct?, role]
           have known : fnOf b.code g.point = some f :=
-            (fnOf_here whole uncalled (good_steady whole role).2.1).trans found
+            (fnOf_here whole uncalled (SourceJoins.good_steady whole role).2.1).trans found
           exact Bool.noConfusion (ref.symm.trans (declared y hy _ at_ f known).1)
       have forms : Forms (Foreign b.code) (Elsewhere g.act x) (Besides g.act x) (b.code.plainRow g.point g.act) := by
         refine plain_forms lib names.source (puts_besides reads hf param) (fun fn is pi info => ?_)
