@@ -114,6 +114,7 @@ theorem RowTurn.closeQueue {c : Prelude.LinkedSites} {env : Env} {a b : Machine 
     (found : b.strand? s = some z) :
     ∃ o ob, out.get? (st.reached handle) = some (.owned (.handle o)) ∧
       out.put (st.reached handle) none = some b.store ∧ a.obj? o = some ob ∧
+      z.frames = { f with point := next } :: fs ∧ z.mode = .run ∧ z.reach = st.reach ∧
       ob.handles ≠ 0 ∧ z.pending = if ob.handles - 1 == 0 then
         [.endOfLife o (if ob.kind == .shared then some (st.reached dest) else none)] else [] := by
   obtain ⟨look, empty, mode, stack, step, _⟩ := turn
@@ -128,9 +129,14 @@ theorem RowTurn.closeQueue {c : Prelude.LinkedSites} {env : Env} {a b : Machine 
   rw [ReplaySteps.stamped_store] at get put
   rw [SerialMemberShared.stamped_obj] at hit
   obtain ⟨old, original, rfl⟩ := Option.map_eq_some_iff.mp hit
-  refine ⟨o, old, get, ?_, original, pos, ?_⟩
+  refine ⟨o, old, get, ?_, original, ?_, ?_, ?_, pos, ?_⟩
   · rw [← stored] at put
     exact put
+  · rw [eq]
+  · rw [eq]
+    exact mode
+  · have same := congrArg Strand.reach eq
+    exact same
   · rw [eq]
     change ps ++ st.pending = _
     rw [empty, List.append_nil]
@@ -229,6 +235,36 @@ theorem receiverDone {c : LinkedSites} {env : Env} {s : StrandId}
     exact Strands.strandAt_setL_self (y := z) look rfl
   · cases ran
 
+/-- Once the private result is ready, a surviving frame has no
+further work before its return. This applies both to the initial None
+and to the Some written when the lifetime ends. -/
+theorem resultKept {c : LinkedSites} {env : Env} {s : StrandId}
+    {start y m : Machine SourcePt} {z st : Strand SourcePt} {dest : Place}
+    {earlier later : List (Machine SourcePt)} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {Z : Root → Prop}
+    (ready : y.strand? s = some z) (empty : z.pending = [])
+    (mode : z.mode = .run) (stack : z.frames = f :: fs)
+    (result : Code.rowAt c f.point f.act = takeResult f.act)
+    (place : (resultPlace f.act).redirectBy z.reach.redirect = dest)
+    (history : ExecutionFrom c env start (m :: later)) (inv : FrameStep.Inv y)
+    (path : (FrameSlot.mk s fs.length f.act).Through (y :: earlier) (m :: later))
+    (going : m.ended = none) (now : m.strand? s = some st)
+    (root : Z dest.root)
+    (keep : ∀ a b past src,
+      (y :: earlier) <:+ (a :: past) → (b :: a :: past) <:+ (m :: later) →
+      stepAt c env a src = some b → a.strand? s = some z →
+      src ≠ .strand s → src ≠ .host s → SameOn Z a.store b.store) :
+    m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = y.store.get? dest := by
+  obtain ⟨final, idle⟩ := returnIdle inv ready empty mode stack history going path (by
+    intro store out events ctl ran
+    rw [result] at ran
+    obtain ⟨v, eq, _⟩ := takeResult_ran ran
+    exact ⟨[v], eq⟩)
+  have same := idle.sameOn (List.suffix_refl _) keep
+  rw [Option.some.inj (now.symm.trans final)]
+  rw [place]
+  exact same.get? dest.path root
+
 /-- After the receiver ran, only steps of other sources can separate
 the written result from its read. Check isolation on these steps alone. -/
 theorem receiverKept {c : LinkedSites} {env : Env} {s : StrandId}
@@ -251,18 +287,54 @@ theorem receiverKept {c : LinkedSites} {env : Env} {s : StrandId}
     m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = y.store.get? dest := by
   have ready := receiverDone look due step
   have inv := (FrameStep.stepAt_rel initial (env := env) (c := c) (src := .strand s) step).now
-  obtain ⟨final, idle⟩ := returnIdle inv ready rfl mode stack history going path (by
-    intro store out events ctl ran
-    rw [result] at ran
-    obtain ⟨v, eq, _⟩ := takeResult_ran ran
-    exact ⟨[v], eq⟩)
-  have same := idle.sameOn (List.suffix_refl _) keep
-  rw [Option.some.inj (now.symm.trans final)]
-  change m.store.get? ((resultPlace f.act).redirectBy z.reach.redirect) = _
-  rw [place]
-  exact same.get? dest.path root
+  exact resultKept ready rfl mode stack result place history inv path going now root keep
 
 #print axioms receiverDone
 #print axioms receiverKept
+
+end Kernel.FrameSlot
+
+namespace Kernel.FrameSlot
+open Prelude StrandLocal
+
+/-- The pre-close object had exactly one handle if the private result
+changed from None. A non-last close has no pending receiver, so only
+intervening sources could have changed the result. -/
+theorem RowTurn.lastClose {c : LinkedSites} {env : Env} {s : StrandId}
+    {start a b m : Machine SourcePt} {x z st : Strand SourcePt}
+    {f : Frame SourcePt} {fs : List (Frame SourcePt)} {handle : Place} {next : SourcePt}
+    {out : Store} {events : List RowEvent} {earlier later : List (Machine SourcePt)}
+    {Z : Root → Prop}
+    (turn : RowTurn c env a b s x f fs)
+    (ran : execRow x.reach (Code.rowAt c f.point f.act) a.store [] =
+      .ok out events (.close handle (resultPlace f.act) next))
+    (init : out.get? (x.reached (resultPlace f.act)) = some (.owned (.agg false 0 .nil)))
+    (apart : (x.reached handle).overlaps (x.reached (resultPlace f.act)) = false)
+    (found : b.strand? s = some z)
+    (result : Code.rowAt c next f.act = takeResult f.act)
+    (history : ExecutionFrom c env start (m :: later)) (inv : FrameStep.Inv b)
+    (path : (FrameSlot.mk s fs.length f.act).Through (b :: earlier) (m :: later))
+    (going : m.ended = none) (now : m.strand? s = some st)
+    (changed : m.store.get? (st.reached (resultPlace f.act)) ≠ some (.owned (.agg false 0 .nil)))
+    (root : Z (x.reached (resultPlace f.act)).root)
+    (keep : ∀ u v past src,
+      (b :: earlier) <:+ (u :: past) → (v :: u :: past) <:+ (m :: later) →
+      stepAt c env u src = some v → u.strand? s = some z →
+      src ≠ .strand s → src ≠ .host s → SameOn Z u.store v.store) :
+    ∃ o ob, out.get? (x.reached handle) = some (.owned (.handle o)) ∧
+      a.obj? o = some ob ∧ ob.handles = 1 ∧
+      z.pending = [.endOfLife o (if ob.kind == .shared then some (x.reached (resultPlace f.act)) else none)] := by
+  obtain ⟨o, ob, get, put, hit, stack, mode, reach, pos, queue⟩ := turn.closeQueue ran found
+  split at queue
+  · rename_i last
+    have zero := beq_iff_eq.mp last
+    exact ⟨o, ob, get, hit, by omega, queue⟩
+  · have place : (resultPlace f.act).redirectBy z.reach.redirect = x.reached (resultPlace f.act) := by
+      unfold Strand.reached
+      rw [reach]
+    have same := resultKept found queue mode stack result place history inv path going now root keep
+    exact (changed (same.trans ((StateProof.get?_put_apart put apart).trans init))).elim
+
+#print axioms RowTurn.lastClose
 
 end Kernel.FrameSlot
