@@ -1,3 +1,5 @@
+import Whitefoot.SafetyProof.FirstStop
+import Whitefoot.SafetyProof.SiteSource
 import Whitefoot.SafetyProof.FirstTurnInputs
 
 namespace Kernel.MemberEntry
@@ -34,5 +36,31 @@ example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
       SourceBatch (R.started src start received) (ms i) (ms (i+1)) st g es cs q ∧
       LaunchInputs w src start received run L ∧ BirthValues w src start received run L :=
   firstTurnBirth accepted rows formed reads names run starter kept base past
+
+open StateProof QuotientProof SiteEdges
+variable {ctx : MemberCtx} {bound : List (String × Owned)} {D : SPt → Prop}
+  {a : ArrivalAt (siteStateSetting ctx.src)} {prior : SValuation → Prop} {v : SValuation}
+
+example (d : OperationInput ctx)
+    (reads : SiteReads ctx.src ctx.prm bound) (laws : StateLaws (siteStateSetting ctx.src))
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D d.point d.start
+      d.acts)
+    (cut : Measured d.here a prior v) : d.LocalModel v :=
+  OperationInput.modelAtCut d reads laws hf starts formed edge cut
+
+example (d : ActInput ctx)
+    (reads : SiteReads ctx.src ctx.prm bound) (laws : StateLaws (siteStateSetting ctx.src))
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D d.point d.start
+      ((d.pre ++ d.rest) ++ d.act :: d.post))
+    (cut : Measured (siteActs d.start d.pre) a prior v) : d.LocalModel v :=
+  ActInput.modelAtCut d reads laws hf starts formed edge cut
 
 end Kernel.MemberEntry
