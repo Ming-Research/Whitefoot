@@ -1,0 +1,47 @@
+# Temporary (#2090): builds the modules that .github/tmp-lean-targets names, one
+# a line, from the kept build that leaves the least to rebuild.
+name: tmp-lean
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: |
+          echo "TREE=$(git rev-parse HEAD:proof)" >> "$GITHUB_ENV"
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ env.TREE }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Build the named modules
+        working-directory: proof
+        run: |
+          WHITEFOOT_CHECK_TIMEOUT=2700 perl ../.github/run-check.pl tmp-lean lake build --wfail $(grep -v '^#' ../.github/tmp-lean-targets)
