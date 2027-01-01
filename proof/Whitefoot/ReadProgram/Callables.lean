@@ -37,19 +37,6 @@ open ReadRecords (Unread)
 
 /-! ## Effect rows -/
 
-/-- An entry as the record holds it: its category, its root and its suffixes. -/
-abbrev WrittenEntry := Cat × String × List String
-
-/-- The entries of a row's tokens. -/
-def writtenEntries (row : List STok) : List WrittenEntry :=
-  (row.foldr (init := (([], none), [])) fun t ((after, root), done) =>
-    match t, root with
-    | .lit "reads", some r => (([], none), (Cat.reads, r, after) :: done)
-    | .lit "writes", some r => (([], none), (Cat.writes, r, after) :: done)
-    | .binder r, _ => ((after, some r), done)
-    | .lit s, _ => ((s :: after, none), done)
-    | .path _, _ => ((after, none), done)).2
-
 /-- A text's characters split at each `.`. -/
 def splitAtDots : List Char → List (List Char)
   | [] => [[]]
