@@ -558,6 +558,17 @@ def ParentDescent (S : State σ) (c : ArrivalAt σ) (inputs : SValuation → Pro
       SelectedSource σ S u c.store parent g base →
       ExtendsSelection (evalAll σ u S) (S.canon parent) path result
 
+/-- Only the range actually read at this cut can supply the element. -/
+theorem ParentDescent.of_strict {inputs : SValuation → Prop} {path : SPath}
+    (strict : ∀ u, inputs u → CoversUnder σ st a u → PassedLive.ParentValid st a u ref →
+      ∀ g rt base, contentIn (evalAll σ u st) (st.canon ref) = some g →
+        st.tyOf (st.canon ref) = some rt → σ.referent rt = some base →
+        SelectedSource σ st u a.store ref g base → StrictRun g) :
+    ParentDescent st a inputs ref path h := by
+  intro u hu cu valid g rt base content typed refers selected _ _ b es ks found p _ _ mem
+  exact strict u hu cu valid g rt base content typed refers selected b es ks
+    (Option.some.inj (content.symm.trans found)) p mem
+
 theorem ParentDescent.canonical {inputs : SValuation → Prop} {path : SPath}
     (proper : ParentDescent st a inputs ref path h) :
     ParentDescent st a inputs ref (path.canonical st.canon) h := by

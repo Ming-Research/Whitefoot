@@ -1178,7 +1178,7 @@ theorem RunMade.strict_elements {sub : Option Subscript} {store : Store} {source
     obtain ⟨_, eq⟩ := made
     cases eq
     intro e mem
-    exact prior b whole keys rfl e (List.mem_of_mem_drop (List.mem_of_mem_take mem))
+    exact prior b whole _ rfl e (List.mem_of_mem_drop (List.mem_of_mem_take mem))
   | ref q keys =>
     obtain ⟨cell, hd, cp, _, _, _, eq⟩ := made
     cases eq
@@ -1392,6 +1392,8 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
 #print axioms RunActsOf.projection_cases
+#print axioms StrictRun.interval
+#print axioms StrictRun.slice
 #print axioms RunMade.strict_elements
 #print axioms RunActsOf.projected_facts
 #print axioms PointProjection.selected
