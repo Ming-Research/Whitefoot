@@ -371,13 +371,13 @@ Lake includes each fixture's file inputs in that module's build trace. The direc
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision kept-lean-builds-share-an-anchor
-A formal pass becomes the anchor after a cold start or a difference over 600 MB. Use its ten newest formal differences. A work can also reuse its own differences on the previous anchor. Until its configuration has a formal anchor, a work keeps and reuses whole builds.
-- replaced: Keeping every build whole was on main; the owner approved trying to keep only differences, because fifty works at 2.4 GB each fill the cache. The overseer chose one shared anchor for the owner.
-- rejected: the overseer proposed a difference from each work's own starting build of main; the overseer rejected it for the owner, because 26 whole builds and 50 differences would take about 104 GB.
+Kept Lean builds share a formal anchor per configuration, with whole work builds until one exists and a new anchor for a formal save without one or with a difference over 600 MB.
+- replaced: Keeping every build whole was on main; the owner changed it, because fifty whole work builds alone would fill the cache (data: `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed keeping a difference from each work's own starting build of main; the overseer rejected it for the owner, because 26 whole builds and 50 differences would take about 104 GB (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision lean-builds-start-from-the-closest-history
-Hosted checks minimize rebuilds from history, else main. Only fast checks admit work builds. Part zero sends the starting difference to the join. A miss prompts one fresh choice.
-- replaced: Restoring the start from cache alone was on main; the overseer changed it for the owner, because eviction during a divided build left the last machine rebuilding modules the parts had relied on.
+Hosted checks minimize rebuilds from history, else main, with work builds only for fast checks and a copy for the join when part zero restores the chosen difference.
+- replaced: Restoring the start from cache alone was on main; the overseer changed it for the owner, because three joins rebuilt thousands of modules after eviction (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Reusing the initial candidates at a fast join was on main; the architect changed it for the owner, because they may omit main and the selected build can disappear while parts run (data: `research/investigations/lean-cache-size/README.md`).
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).

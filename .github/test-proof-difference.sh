@@ -7,7 +7,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-difference.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 export RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/out GITHUB_ENV=$PWD/env
-export ANCHOR=proof-lake-v2-config-tree ANCHOR_HIT=true DIFFERENCE_HIT=true
+export ANCHOR=proof-lake-v2-config-a1.1-tree ANCHOR_HIT=true DIFFERENCE_HIT=true
 export KEY=$ANCHOR
 restore() {
     : > out
@@ -27,6 +27,8 @@ mkdir proof whole part
 echo same > whole/unchanged
 echo old > whole/replaced
 echo old > whole/written
+echo old > whole/M.olean
+echo same > whole/M.trace
 echo gone > whole/'deleted file'
 ln -s unchanged whole/link
 echo joined > part/product
@@ -34,10 +36,11 @@ touch -t 200002020000 part/product
 tar -cf part.tar -C part product
 restore
 matched
-KEY=fast-proof-v3-config-on-tree-work
+KEY=fast-proof-v3-config-on-a1.1-tree-work
 rm proof/.lake/'deleted file' proof/.lake/link
 ln -s missing proof/.lake/link
 echo new > proof/.lake/written
+echo new > proof/.lake/M.olean
 echo new > replacement
 touch -t 200001010000 replacement
 mv replacement proof/.lake/replaced
@@ -46,6 +49,76 @@ zstd -dcq proof-difference/files.tar.zst | tar -tf - > names
 ! grep -q unchanged names || exit 1
 mv proof-difference carried
 rm -r proof/.lake
+
+# Exercise the action's conditions, paths, shell steps and output expressions.
+# Supply the downloads and the selector's answer locally.
+python3 - "$lake" <<'PY'
+import os, re, shutil, subprocess, sys, textwrap
+from pathlib import Path
+
+action = Path(sys.argv[1]).parent
+header, *steps = action.joinpath('action.yml').read_text().split('    - id: ')
+anchor, key = os.environ['ANCHOR'], os.environ['KEY']
+lake = Path('proof/.lake')
+def check(copy, next_anchor, next_key, hits, requests, expected):
+    values = {'inputs.key':key, 'inputs.anchor':anchor, 'inputs.copy':copy}
+    def expand(expr):
+        expr = re.sub(r'(?:inputs|steps)\.[\w.-]+', lambda m: repr(values.get(m[0], '')), expr)
+        return eval(expr.replace('&&', ' and ').replace('||', ' or '), {'__builtins__':{}})
+    def field(name):
+        found = re.search(r'^ +'+name+r': (.+)', step, re.M)
+        if not found:
+            return ''
+        value = found[1]
+        if value.startswith('${{ '):
+            value = expand(value[4:-3])
+        return str(value).lower() if isinstance(value, bool) else value.strip("'")
+    asked = []
+    for step in steps:
+        name = step.splitlines()[0]
+        prefix = 'steps.'+name+'.'
+        if '      if:' in step and field('if') != 'true':
+            continue
+        outputs = {}
+        if field('uses'):
+            item = field('key') or field('name')
+            asked.append(item)
+            if item in hits:
+                shutil.copytree(hits[item], field('path'), symlinks=True)
+                values[prefix+'outcome'] = 'success'
+                outputs['cache-hit'] = 'true'
+        elif name == 'again':
+            assert field('MISSING') == key
+            outputs = {'key': next_key, 'anchor': next_anchor}
+        else:
+            env = {n:field(n) for n in re.findall(r'^        ([A-Z_]+):', step, re.M)}
+            run = field('run')
+            if run == '|':
+                run = textwrap.dedent(step.split('run: |')[1])
+            Path('out').write_text('')
+            subprocess.run(['bash','-e','-c',run], check=True,
+                           env=dict(os.environ, GITHUB_ACTION_PATH=str(action), **env))
+            outputs = dict(line.split('=',1) for line in Path('out').read_text().splitlines())
+        values.update({prefix+'outputs.'+n:v for n,v in outputs.items()})
+    result = [expand(expr) for expr in re.findall(r'value: \$\{\{ (.*?) }}',header)]
+    assert asked == requests and result == expected, (asked,result)
+    if expected[0]:
+        assert (lake/'written').read_text().strip() == ('new' if expected[0] != expected[1] else 'old')
+        shutil.rmtree(lake)
+    else:
+        assert not lake.exists() and not Path('proof-difference').exists()
+    shutil.rmtree('proof-difference', ignore_errors=True)
+
+check('proof-start-1','','',{anchor:'whole','proof-start-1':'carried'},
+      [anchor,'proof-start-1'],[key,anchor])
+check('',anchor,anchor,{anchor:'whole'},[anchor,key],[anchor,anchor])
+shutil.copytree('carried', 'retry')
+Path('retry/key').write_text('D2\n')
+check('',anchor,'D2',{anchor:'whole','D2':'retry'},[anchor,key,'D2'],['D2',anchor])
+check('','B','B',{anchor:'whole','B':'whole'},[anchor,key,'B'],['B','B'])
+check('','B','D2',{anchor:'whole','B':'whole'},[anchor,key,'B','D2'],['',''])
+check('','','',{anchor:'whole'},[anchor,key],['',''])
+PY
 
 ANCHOR_HIT=false restore
 clean
@@ -58,12 +131,14 @@ cp -R carried proof-difference
 restore
 matched
 tar -xf part.tar -C proof/.lake
-KEY=fast-proof-v3-config-on-tree-joined
+KEY=fast-proof-v3-config-on-a1.1-tree-joined
 bash "$lake" pack
 rm -r proof/.lake
 restore
 matched
 [ "$(cat proof/.lake/written)" = new ]
+[ "$(cat proof/.lake/M.olean)" = new ]
+[ "$(cat proof/.lake/M.trace)" = same ]
 [ "$(cat proof/.lake/replaced)" = new ]
 [ "$(cat proof/.lake/product)" = joined ]
 [ "$(readlink proof/.lake/link)" = missing ]
@@ -71,8 +146,15 @@ matched
 [ proof/.lake/unchanged -nt proof/.lake/replaced ]
 [ proof/.lake/unchanged -nt proof/.lake/product ]
 
-# Drop only the last byte so tar can have written files when zstd fails.
+# A valid zstd stream can contain a broken tar archive.
 rm -r proof/.lake
+cp -R proof-difference valid
+printf invalid | zstd -q -f -o proof-difference/files.tar.zst
+restore
+clean
+mv valid proof-difference
+
+# Drop only the last byte so tar can have written files when zstd fails.
 perl -e 'truncate $ARGV[0], (-s $ARGV[0]) - 1 or die $!' proof-difference/files.tar.zst
 restore
 clean
@@ -84,7 +166,7 @@ clean
 KEY=$ANCHOR
 restore
 matched
-KEY=proof-lake-v2-config-on-tree-next
+KEY=proof-lake-v2-config-on-a1.1-tree-next
 export GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=2
 mkdir bin
 printf '%s\n' '#!/bin/sh' 'echo "$SIZE"' > bin/wc
@@ -97,6 +179,14 @@ grep -Fxq path=proof-difference out
 PATH=$PWD/bin:$PATH SIZE=600000001 bash "$lake" pack
 grep -Fxq key=proof-lake-v2-config-a7.2-next out
 grep -Fxq path=proof/.lake out
+
+# A failed traversal can still produce a valid empty archive.
+printf '%s\n' '#!/bin/sh' 'case "$*" in *-cnewer*) exit 1 ;; esac' 'exec /usr/bin/find "$@"' > bin/find
+chmod +x bin/find
+: > out
+if PATH=$PWD/bin:$PATH bash "$lake" pack; then exit 1; fi
+[ ! -s out ]
+rm bin/find
 
 # A compressor that leaves a partial archive must publish no save key.
 printf '%s\n' '#!/bin/sh' 'cat >/dev/null' 'echo cut > "$5"' 'exit 1' > bin/zstd

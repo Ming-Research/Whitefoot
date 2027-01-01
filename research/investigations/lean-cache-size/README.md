@@ -97,3 +97,58 @@ the long cases. The engine recorded the following successful fast
 These times confirm long joins. They do not independently identify
 the evicted keys, count rebuilt modules or measure time saved by the
 higher limit. The third job itself took less than 18 minutes.
+
+## Lean differences on 2027-01-01
+
+### Hosted measurements
+
+The following readings were supplied for this change. Each work had a
+2,400 MB compressed Lake directory. The runner listed the anchor's files
+and marked the time before unpacking or building. It packed files with
+newer ctime and recorded missing names. It used tar and zstd at level 3
+with all cores. Restoring the difference includes putting it on the
+anchor. The last column includes packing and saving.
+
+| Difference (MB) | Restore and apply (s) | Pack and save (s) |
+| ---: | ---: | ---: |
+| 5 | 1 | 1 |
+| 335 | 15 | 7 |
+| 922 | 26 | 14 |
+| 1,127 | 28 | 15 |
+| 1,719 | 49 | 21 |
+
+All five restored directories matched the corresponding whole builds by
+file content. A whole save took 28 to 37 seconds. A difference between
+two main builds one merge apart was 270 MB. For 14 works, differences
+from either of those builds ranged from 0 to 1,850 MB and were similar
+for the two bases.
+
+Three divided checks lost their chosen start before the join on January 1.
+The readings count the modules built again on the last machine.
+
+| Modules rebuilt | Total modules | Seconds |
+| ---: | ---: | ---: |
+| 4,395 | 4,483 | 1,937 |
+| 2,798 | 4,464 | 393 |
+| 4,473 | 4,473 | 9,388 |
+
+### Space estimates
+
+Use decimal GB and round the five-work mean of 821.6 MB to 822 MB.
+Fifty whole work entries alone take 50 × 2.4 = 120 GB. The owner set the
+shared limit to 120 GB. The previous record was 60 GB with a 5 USD monthly
+budget. No new budget figure was supplied.
+
+The proposal to keep each work's starting main build assumed 26 distinct
+whole builds for 50 works. At the sample mean it needs
+26 × 2.4 + 50 × 0.822 = 103.5 GB, about 104 GB. The shared anchor estimate
+allows its predecessor, ten formal differences at the 600 MB rotation
+threshold and one difference per work after cleanup. It gives
+2 × 2.4 + 10 × 0.6 + 50 × 0.822 = 51.9 GB for one configuration.
+With three of the fifty still whole the estimate is 56.634 GB.
+
+These calculations use the same sample mean for both proposals. There
+was no paired measurement across all 26 bases. The estimates exclude
+other configurations, old entries awaiting eviction, concurrent saves,
+cache metadata, deletion lists, timings and other jobs. A run's one-day
+artifact is separate. The threshold measures the inner compressed stream.

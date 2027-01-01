@@ -19,7 +19,8 @@ restore)
         missing=$KEY
     fi
     if [ -n "$missing" ]; then
-        rm -rf proof/.lake "$packed"
+        rm -rf "$packed"
+        if [ "${FIRST:-}" != true ] || [ "$ANCHOR_HIT" != true ]; then rm -rf proof/.lake; fi
         echo "missing=$missing" >> "$GITHUB_OUTPUT"
         echo "Could not restore $missing."
         exit 0

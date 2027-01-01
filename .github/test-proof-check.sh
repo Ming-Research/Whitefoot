@@ -1268,7 +1268,8 @@ if [ "$2" = --method ]; then
 fi
 query=${!#}
 prefix=${query##*&key=}
-jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
+jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]} |
+    .total_count = ((.actions_caches | length) + (env.INCOMPLETE // "0" | tonumber))]' "$FAKE_GH_ENTRIES"
 STANDIN
 chmod +x "$work/bin/gh"
 tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
@@ -1288,9 +1289,13 @@ entries() {
         IFS=: read -r space name seconds <<< "$word"
         case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
         name=$(tree_of "$name")
-        if [ -n "$base" ] && { [ "$space" != proof-lake-v2 ] || [ "$name" != "$base" ]; }; then name=on-$base-$name; fi
+        if [ -n "$base" ] && { [ "$space" != proof-lake-v2 ] || [ "$name" != "$base" ]; }; then
+            name=on-a1.1-$base-$name
+        elif [ -n "$base" ]; then
+            name=a1.1-$name
+        fi
         printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$name" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1), created_at:"2027-01-01T00:00:00Z"})' > "$work/entries"
 }
 start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
 start_failures=0
@@ -1352,7 +1357,7 @@ git update-ref refs/remotes/origin/main main
 git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
-echo 's/:on-a[0-9]*[.][0-9]*-/:on-/g; s/:on-[0-9a-f]*-/:/g' >> "$work/names"
+echo 's/:a1[.]1-/:/g; s/:on-a[0-9]*[.][0-9]*-/:on-/g; s/:on-[0-9a-f]*-/:/g' >> "$work/names"
 cat "$work/tree-names" >> "$work/names"
 start_times() { printf '10000 Base.lean\n%s Left.lean\n30000 Right.lean\n5000 Solo.lean\n40000 Far.lean\n' "$1" > proof/whitefoot-times; }
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
@@ -1438,16 +1443,26 @@ start_times 50000
 # A missing key may still be listed. A missing anchor rules out all
 # differences on it, even a full one of these sources.
 entries fast:head formal:main1
-MISSING="fast-proof-v3-Linux-cfg-on-$(tree_of main1)-$(tree_of head)" start_case expect_start 'difference gone' fast 'none formal:main1'
-MISSING="proof-lake-v2-Linux-cfg-$(tree_of main1)" start_case expect_start 'anchor gone' fast none
+MISSING="fast-proof-v3-Linux-cfg-on-a1.1-$(tree_of main1)-$(tree_of head)" start_case expect_start 'difference gone' fast 'none formal:main1'
+MISSING="proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" start_case expect_start 'anchor gone' fast none
 jq '.[0:1]' "$work/entries" > "$work/orphan"
 mv "$work/orphan" "$work/entries"
 start_case expect_start 'an orphan cannot suppress a save' fast none
 add_anchor() {
-    jq --arg key "proof-lake-v2-Linux-${2:-cfg}-$1" '. + [{id: (length + 1), ref: "refs/heads/main", key: $key}]' "$work/entries" > "$work/new"
+    jq --arg key "proof-lake-v2-Linux-${2:-cfg}-$1" '. + [{id: (length + 1), created_at:"2027-01-01T00:00:00Z", ref: "refs/heads/main", key: $key}]' "$work/entries" > "$work/new"
     mv "$work/new" "$work/entries"
 }
+entries fast:head formal:main1
+sed 's/a1[.]1-//g' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_start 'old keys cannot carry differences' fast 'none formal:main1'
+entries formal:main1
+add_anchor "a2.1-$(tree_of other)"
+start_case expect_start 'unmerged anchor leaves main available' formal 'none formal:main1'
+start_case expect_start 'unmerged anchor leaves works on main' fast 'none formal:main1'
 entries fast:head
+add_anchor "a2.1-$(tree_of other)"
+start_case expect_start 'unmerged anchor cannot displace a whole work' fast 'full fast:head'
 add_anchor "$(tree_of main1)" other
 start_case expect_start 'whole work before the first anchor' fast 'full fast:head'
 start_case expect_start 'a whole work cannot seed main' formal none
@@ -1456,12 +1471,14 @@ start_case expect_start 'the first anchor displaces even an exact whole work' fa
 MISSING="proof-lake-v2-Linux-cfg-a14.1-$(tree_of main1)" start_case expect_start 'last compatible anchor gone' fast 'full fast:head'
 entries fast:head:9
 start_case expect_start 'whole partial work before the first anchor' fast 'partial-9 fast:head-partial-9'
-add_anchor "$(tree_of main1)"
+add_anchor "a1.1-$(tree_of main1)"
 start_case expect_start 'ignore a whole partial after the first anchor' fast 'none formal:main1'
 entries fast:head formal:main1
 add_anchor "a15.1-$(tree_of main2)"
-MISSING="proof-lake-v2-Linux-cfg-$(tree_of main1)" start_case expect_start 'anchor gone, new one available' fast 'none formal:a15.1-main2'
+MISSING="proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" start_case expect_start 'anchor gone, new one available' fast 'none formal:a15.1-main2'
 start_case expect_start 'work on previous anchor' fast 'full fast:head'
+grep -Fxq "fast-proof-v3-Linux-cfg-on-a1.1-$(tree_of main1)-$(tree_of head)" "$work/start-output" &&
+    grep -Fxq "proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" "$work/start-output" || start_case fail 'previous anchor changed'
 start_case expect_start 'formal on current only' formal 'none formal:a15.1-main2'
 add_anchor "a16.2-$(tree_of root)"
 start_case expect_start 'retired anchor' fast 'none formal:a16.2-root'
@@ -1515,12 +1532,12 @@ make_partial() {
     read -r count seconds finished roots <<< "$unfinished"
     echo "$seconds" > "$work/partial-logs/unfinished"
     echo "${roots:--}" > "$work/partial-logs/unfinished-roots"
-    GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none "proof-lake-v2-Linux-cfg-$(tree_of main1)" > "$work/keep.txt" 2>&1 \
+    GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none "proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" > "$work/keep.txt" 2>&1 \
         || fail "keeping a failed build: $(cat "$work/keep.txt")"
     partial_key=$(sed -n '/^key<</{n;p;}' "$work/partial-output")
     rm -rf proof/.lake
     git checkout -q work
-    jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-$(tree_of main1)" \
+    jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" \
         '[$partial, $main | {id: 1, ref: "refs/heads/main", key: .}]' > "$work/entries"
     partial_name=$(printf '%s' "$partial_key" | sed -f "$work/names")
 }
@@ -1545,6 +1562,8 @@ start_case expect_start 'a failed build with no roots takes the larger cost' fas
 start_times 20000
 
 entries fast:other fast:main2 formal:main2 formal:other
+start_case expect_start "a main difference on an unrelated anchor" fast none
+entries fast:other fast:main2 formal:main2
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
 start_case expect_start 'no build a check may start from' fast none ''
@@ -1553,6 +1572,11 @@ start_case expect_start 'an empty cache' fast none
 entries formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:root formal:main1 formal:merge
 start_case expect_start 'more builds than one request takes' fast \
     'none formal:merge formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4 formal:old3'
+entries formal:head formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:main1 formal:root
+jq '.[0].id=90 | .[0].created_at="2026-12-31T23:59:59Z"' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_start 'an exact eleventh difference by time despite a higher ID' formal \
+    'none formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4 formal:old3 formal:old2'
 entries fast:other fast:head
 FAKE_GH_STATUS=1 start_case expect_start 'the list fails' fast \
     'none formal:head'
@@ -1571,7 +1595,7 @@ cd "$work/one-commit"
 start_case expect_start 'a checkout of one commit' fast 'none formal:main1 fast:work1'
 cd "$work/cut-off"
 start_case expect_start 'a history that cannot be fetched' fast none
-entries fast:head formal:main1
+entries fast:head
 start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
 cd "$starts"
 
@@ -1827,19 +1851,21 @@ expect_keep() {
     [ "$6" = - ] || echo "$6" > "$logs/build-class"
     [ "$7" = - ] || echo "$7" > "$logs/unfinished"
     [ "$4" = - ] || matched=${4/:/-Linux-cfg-}
+    [[ $matched != formal-* || $matched == *-on-* ]] || matched=${matched/cfg-/cfg-a1.1-}
+    matched=${matched/legacy/proof-lake-v2}
     matched=${matched/formal/proof-lake-v2} matched=${matched/fast/fast-proof-v3}
     matched=${matched/head/$(tree_of head)} matched=${matched/main1/$(tree_of main1)}
-    matched=${matched/fast-proof-v3-Linux-cfg-/fast-proof-v3-Linux-cfg-on-$dummy-}
+    matched=${matched/fast-proof-v3-Linux-cfg-/fast-proof-v3-Linux-cfg-on-a1.1-$dummy-}
     matched=${matched/whole/fast-proof-v3}
     GITHUB_RUN_ID=17 GITHUB_RUN_ATTEMPT=1 GITHUB_OUTPUT=$work/keep-output perl "$sources" keep "$logs" Linux-cfg "$2" "$3" "$matched" > "$work/keep.txt" 2>&1 \
         || fail "$1: $(cat "$work/keep.txt")"
     got=$(sed -n '/^key<</{n;p;}' "$work/keep-output")
-    if [[ -z $matched || $4 == whole:* ]]; then
+    if [[ -z $matched || $4 == whole:* || $4 == legacy:* ]]; then
         [[ $got != *-on-* ]] || fail "$1: unexpected difference $got"
     elif [ -n "$got" ]; then
         local anchor=${matched#proof-lake-v2-Linux-cfg-}
         if [[ $anchor == on-* ]]; then anchor=${anchor#on-}; anchor=${anchor%-*}; fi
-        [[ $matched != fast-* ]] || anchor=$dummy
+        [[ $matched != fast-* ]] || anchor=a1.1-$dummy
         [[ $got == *"-on-$anchor-"* ]] || fail "$1: $got lost the anchor of $matched"
     fi
     got=$(echo "$got" | sed -f "$work/names")
@@ -1856,6 +1882,8 @@ start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow -
 start_case expect_keep 'a build that never ran' formal none - - - - -
 start_case expect_keep 'a wide fast build' fast none formal:main1 0 wide - fast:head
 start_case expect_keep 'a work on a formal difference' fast none formal:on-a12.3-main1-$dummy 0 wide - fast:head
+start_case expect_keep 'legacy formal start cannot carry a work difference' fast none legacy:main1 0 wide - fast:head
+start_case expect_keep 'legacy formal start makes a fresh anchor' formal none legacy:main1 0 wide - formal:a17.1-head
 start_case expect_keep 'a fast build from nothing' fast none - 0 cold - fast:head
 start_case expect_keep 'work from a whole fast start stays whole' fast none whole:main1 0 wide - fast:head
 start_case expect_keep 'finish a whole partial' fast partial-9 whole:head-partial-9 0 narrow - fast:head
@@ -1923,7 +1951,7 @@ printf 'proof-build-cached 1\n' > logs/stages
 echo wide > logs/build-class
 echo "$seconds" > logs/unfinished
 echo "$roots" > logs/unfinished-roots
-GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none "proof-lake-v2-Linux-cfg-$dummy" > keep.txt || fail "keeping many roots: $(cat keep.txt)"
+GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none "proof-lake-v2-Linux-cfg-a1.1-$dummy" > keep.txt || fail "keeping many roots: $(cat keep.txt)"
 many_key=$(sed -n '/^key<</{n;p;}' output)
 [[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
@@ -1986,21 +2014,25 @@ git commit -q -a -m 'Trial: not to be merged either' && git tag tree/trial2
 git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
-echo 's/:on-a[0-9]*[.][0-9]*-/:on-/g; s/:on-[0-9a-f]*-/:/g' >> "$work/names"
+echo 's/:a1[.]1-/:/g; s/:on-a[0-9]*[.][0-9]*-/:on-/g; s/:on-[0-9a-f]*-/:/g' >> "$work/names"
 cat "$work/tree-names" >> "$work/names"
 # expect_sweep CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted when
 # the fast build of NAME was just kept by a check of COMMIT, or where both are
 # empty by a sweep that knows of no check.
 expect_sweep() {
     local name seconds got base_for_sweep
-    base_for_sweep=$(jq -r '.[] | select(.key | startswith("proof-lake-")) | .key | split("-") | last' "$work/entries")
+    base_for_sweep=$(jq -r '[.[] | select(.key | startswith("proof-lake-")) | .key | split("-") | last][0] // empty' "$work/entries")
     local -a kept=()
     if [ -n "$2" ]; then
         IFS=: read -r name seconds <<< "$2"
-        kept=("fast-proof-v3-Linux-cfg-${base_for_sweep:+on-$base_for_sweep-}$(tree_of "$name")${seconds:+-partial-$seconds}" "$(git rev-parse "tree/$3")")
+        kept=("fast-proof-v3-Linux-cfg-${base_for_sweep:+on-a1.1-$base_for_sweep-}$(tree_of "$name")${seconds:+-partial-$seconds}" "$(git rev-parse "tree/$3")")
     fi
+    # Include the save in the listing, except when testing its eviction.
+    jq --arg key "${kept[0]:-}" --arg ref "${SWEEP_REF:-refs/heads/main}" '
+        if $key == "" or any(.[]; .key == $key) or env.UNLISTED then .
+        else . + [{key:$key,ref:$ref,id:100}] end' "$work/entries" > "$work/listed"
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/listed FAKE_GH_DELETED=$work/deleted \
         perl "$sources" sweep ${kept[@]+"${kept[@]}"} > "$work/sweep.txt" 2>&1 \
         || fail "$1: it failed: $(cat "$work/sweep.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
@@ -2015,9 +2047,19 @@ start_case expect_sweep 'a failed build over a passed one of the same sources' a
 start_case expect_sweep 'a trial merge of a work' trial trial ''
 start_case expect_sweep 'a trial merge from a work' trial2 trial2 ''
 entries fast:a1 formal:root
+INCOMPLETE=1 start_case expect_sweep 'a truncated list' a3 a3 ''
+UNLISTED=1 start_case expect_sweep 'the save disappeared' a3 a3 ''
 jq '.[0:1]' "$work/entries" > "$work/new"
 mv "$work/new" "$work/entries"
 start_case expect_sweep 'late whole save leaves a converted difference alone' a3 a3 ''
+entries fast:a1 fast:a3:9 formal:root
+jq 'map(if .key | startswith("fast-") then .key |= sub("a1.1-"; "a2.1-") else . end)
+    + [ (.[-1] | .id=8 | .key |= sub("a1.1-";"a2.1-")), (.[-1] | .id=9 | .key |= sub("a1.1-";"a3.1-")) ]' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_sweep 'a retired save cannot remove usable partial progress' a3:5 a3 ''
+jq 'map(select(.id != 3))' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_sweep 'a lost anchor cannot remove usable progress' a3 a3 ''
 entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
 start_case expect_sweep 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
 entries fast:b1 fast:d2
@@ -2136,7 +2178,7 @@ divided_times
             bash "$script" "$work/class-logs" > "$work/class.log" 2>&1 || fail "a named build, Left $left: $(cat "$work/class.log")"
         grep -qx "$class" "$work/class-logs/build-class" || fail "a named build, Left $left, is $(cat "$work/class-logs/build-class")"
         rm -f "$work/class-key"
-        GITHUB_OUTPUT="$work/class-key" perl "$sources" keep "$work/class-logs" Linux-cfg fast none "fast-proof-v3-Linux-cfg-on-$dummy-$base_tree-partial-9" > "$work/class.txt"
+        GITHUB_OUTPUT="$work/class-key" perl "$sources" keep "$work/class-logs" Linux-cfg fast none "fast-proof-v3-Linux-cfg-on-a1.1-$dummy-$base_tree-partial-9" > "$work/class.txt"
         got=$(sed -n '/^key<</{n;p;}' "$work/class-key")
         [ "${got:+yes}" = "${kept#no}" ] && grep -qx false "$work/class-key" || fail "a named build, Left $left: kept as '$got': $(cat "$work/class.txt" "$work/class.log")"
         rm -rf "$work/class-logs" proof/.lake
@@ -2154,7 +2196,7 @@ NAMED
         bash "$script" "$work/named-logs" > "$work/named.log" 2>&1 || fail "named build: $(cat "$work/named.log")"
     [ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail +Sub.Left' ] || fail "named stages: $(cat "$FAKE_LAKE_LOG")"
     [ "$(cut -d' ' -f2 proof/.lake/whitefoot-sources | paste -sd' ' -)" = 'Base.lean Mid.lean Sub/Left.lean' ] || fail 'wrong named record'
-    GITHUB_OUTPUT="$work/named-key" perl "$sources" keep "$work/named-logs" Linux-cfg fast none "proof-lake-v2-Linux-cfg-$dummy" > /dev/null
+    GITHUB_OUTPUT="$work/named-key" perl "$sources" keep "$work/named-logs" Linux-cfg fast none "proof-lake-v2-Linux-cfg-a1.1-$dummy" > /dev/null
     key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
     [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
     divided_times
@@ -2196,11 +2238,11 @@ mkdir proof/.lake
 git ls-tree -r --name-only "$far_tree" | grep 'lean$' | grep -vx -e Solo.lean -e Far.lean | while read -r file; do
     printf '%s %s\n' "$(git show "$far_tree:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "$file"
 done > proof/.lake/whitefoot-sources
-expect_split "a failed build's unfinished modules" "fast-proof-v3-Linux-cfg-on-$dummy-$far_tree-partial-45" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
-expect_split "a failed build's key with its roots" "fast-proof-v3-Linux-cfg-on-$dummy-$far_tree-partial-45-0a1b2c3d.4e5f6a7b" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
-expect_split "a passed build's key beside a record" "fast-proof-v3-Linux-cfg-on-$dummy-$far_tree" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+expect_split "a failed build's unfinished modules" "fast-proof-v3-Linux-cfg-on-a1.1-$dummy-$far_tree-partial-45" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
+expect_split "a failed build's key with its roots" "fast-proof-v3-Linux-cfg-on-a1.1-$dummy-$far_tree-partial-45-0a1b2c3d.4e5f6a7b" 2 5 '[0,1]' '["+Far +Solo","+Sub.Left +Sub.Right"]' '["40.000","40.000"]'
+expect_split "a passed build's key beside a record" "fast-proof-v3-Linux-cfg-on-a1.1-$dummy-$far_tree" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
 rm -r proof/.lake
-expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-on-$dummy-$far_tree-partial-45" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
+expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-on-a1.1-$dummy-$far_tree-partial-45" 2 5 '[0,1]' '["+Sub.Right","+Sub.Left"]' '["40.000","30.000"]'
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
@@ -3009,7 +3051,7 @@ STANDIN
     # expect_kept CASE KEY [KEPT MATCHED CHOSEN]: the key after the fast keep step.
     expect_kept() {
         rm -f "$work/kept-output"
-        GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-proof-lake-v2-Linux-cfg-$far_tree} CHOSEN=${5:-} \
+        GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-proof-lake-v2-Linux-cfg-a1.1-$far_tree} CHOSEN=${5:-} \
             bash -e "$work/fast-keep.sh" > "$work/kept.txt" \
             || fail "$1: naming the build failed: $(cat "$work/kept.txt")"
         got=$(sed -n '/^key<<END_OF_KEYS$/{n;p;}' "$work/kept-output" | sed "s/$(git rev-parse HEAD:proof)/TREE/")
@@ -3036,7 +3078,7 @@ STANDIN
     # What was finished is kept, and a check that starts from it makes the rest.
     # The three modules left took 1.25 s each in the restored build.
     roots=$(printf '%s\n' "$(hash_of Checks.lean)" "$(hash_of Sub/Right.lean)" | LC_ALL=C sort | paste -sd. -)
-    expect_kept 'a module that failed' "fast-proof-v3-Linux-cfg-on-$far_tree-TREE-partial-4-$roots"
+    expect_kept 'a module that failed' "fast-proof-v3-Linux-cfg-on-a1.1-$far_tree-TREE-partial-4-$roots"
     divided_times
     perl "$sources" classify "$work/after.plan" > "$work/after.txt" || fail 'the joined directory has no valid record'
     [ "$(cut -d' ' -f2 "$work/after.plan" | LC_ALL=C sort | tr '\n' ' ')" = 'Checks.lean Sub/Right.lean Whitefoot.lean ' ] \
@@ -3218,6 +3260,10 @@ PY_RESULT
     # A setup without a trace must not inherit the newer fallback trace's
     # interval, even after this partial build is saved and restored.
     new_join fallback
+    product=proof/.lake/build/lib/lean/Sub/Left.olean
+    mkdir -p "$FAKE_JOIN/runner-0/$(dirname "$product")"
+    echo joined > "$FAKE_JOIN/runner-0/$product"
+    touch -d @1800000011 "$FAKE_JOIN/runner-0/$product"
     logged_part 0 success - Mid Sub/Left
     runner=$FAKE_JOIN/runner-1
     mkdir -p "$runner/proof/.lake/build/ir/Sub"
@@ -3229,16 +3275,18 @@ PY_RESULT
         rm -rf proof/.lake
         restored_far
         make_products . 1800003608.75 Sub/Right
+        echo old > "$product"
         make_products . 1800000010.5 Mid
         origin='from lake'
         [ "$answer" = 3 ] || origin='from times: lake ended with 127'
         FALLBACK=1 FAKE_START=other FAKE_ANSWER=$answer expect_failed 'mixed fallback' classify \
             'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' "$origin" "${broken[@]}"
         # The original listing said full, but its entry disappeared before the join.
-        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-on-$far_tree-TREE-partial-4-$roots" full "proof-lake-v2-Linux-cfg-$far_tree" gone
+        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-on-a1.1-$far_tree-TREE-partial-4-$roots" full "proof-lake-v2-Linux-cfg-a1.1-$far_tree" gone
         tar --format=posix -cf "$work/saved.tar" -C proof .lake
         rm -rf proof/.lake
         tar -xf "$work/saved.tar" -C proof
+        [ "$(cat "$product")" = joined ] || fail 'the fallback lost the joined olean'
         for trial in '3000 4.250' '1250 2.500'; do
             read -r weight seconds <<< "$trial"
             : > proof/whitefoot-times

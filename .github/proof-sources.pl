@@ -143,7 +143,8 @@
 # CONFIG is the runner's system and the hash of the toolchain and the lakefile.
 # USE is `formal` or `fast`. An entry is named by the Git tree of `proof/`:
 #
-#   proof-lake-v2-CONFIG-TREE             whole passed formal build (anchor)
+#   proof-lake-v2-CONFIG-TREE             old whole formal build
+#   proof-lake-v2-CONFIG-aRUN.TRY-TREE    formal anchor
 #   proof-lake-v2-CONFIG-on-ANCHOR-TREE   passed formal build
 #   fast-proof-v3-CONFIG-on-ANCHOR-TREE   passed fast build
 #   fast-proof-v3-CONFIG-TREE             whole fast build until a formal anchor exists
@@ -214,7 +215,7 @@
 #               tree. A key names no commit: the build may be of another with the
 #               same tree.
 #   candidates  at most ten in CI's order, the start first, each with `modules` and
-#               `work_seconds`. Where the first is gone, CI restores the next.
+#               `work_seconds`. On a miss CI lists and chooses again.
 #   modules     `rebuild`, the modules to make by CI's choice, of `total`. It counts
 #               all that import a changed or unfinished module. Lake makes fewer
 #               where a module it makes again comes out as it was or does not
@@ -765,18 +766,18 @@ sub parse_key {
     my ($key, $config, $use) = @_;
     my $tree = qr/[0-9a-f]{40,64}/;
     my $run = qr/a[0-9]+\.[0-9]+-/;
-    $key =~ /\A(proof-lake-v2|fast-proof-v3)-\Q$config\E-(?:on-((?:$run)?$tree)-|($run))?($tree)(?:-partial-([0-9]+)(?:-([0-9a-f]{8}(?:\.[0-9a-f]{8})*))?)?\z/ or return;
+    $key =~ /\A(proof-lake-v2|fast-proof-v3)-\Q$config\E-(?:on-($run$tree)-|($run))?($tree)(?:-partial-([0-9]+)(?:-([0-9a-f]{8}(?:\.[0-9a-f]{8})*))?)?\z/ or return;
     my %entry = (key => $key, space => $1, base => $2, tree => $4, unfinished => $5, roots => $6);
     my $formal = $entry{space} eq 'proof-lake-v2';
     return if $formal ? defined $entry{unfinished} : $use ne 'fast' || defined $3;
     # Only a formal anchor can have differences on it.
-    $entry{anchor} = $entry{base} // (($3 // '') . $entry{tree}) if $formal || $entry{base};
+    $entry{anchor} = $3 . $entry{tree} if defined $3;
     return \%entry;
 }
 
 # The cache's entries whose key begins with the prefix, as GitHub lists them.
 sub list_caches {
-    my ($prefix) = @_;
+    my ($prefix, $strict) = @_;
     require JSON::PP;
     my @listed;
     open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
@@ -786,6 +787,7 @@ sub list_caches {
     close $list or return (undef, 'gh ended with status ' . ($? >> 8));
     my $pages = eval { JSON::PP::decode_json($text // '') };
     return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
+    return (undef, 'incomplete cache list') if $strict && !whole_list($pages);
     for my $page (@$pages) {
         return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
         push @listed, @{ $page->{actions_caches} };
@@ -814,12 +816,11 @@ sub read_pages {
 # builds move to the current one. Leave older anchors to age out so a
 # running join can still restore its exact key.
 sub live_entries {
-    my ($entries, $missing) = @_;
-    delete $entries->{$missing} if defined $missing;
+    my ($entries, $commit, $in_main) = @_;
     my @recent = sort {
         ($b->{created_at} // '') cmp ($a->{created_at} // '') || $b->{id} <=> $a->{id}
-    } values %$entries;
-    my ($current, $previous) = map { $_->{anchor} } grep { !$_->{base} && $_->{anchor} } @recent;
+    } grep { $commit->{ $_->{tree} } || ($_->{space} eq 'proof-lake-v2' && $in_main->{ $_->{tree} }) } @$entries;
+    my ($current, $previous) = grep { defined } map { $_->{anchor} } @recent;
     return [grep { !$_->{base} } @recent] unless $current;
     my $formal = 0;
     return [grep {
@@ -837,7 +838,8 @@ sub list_entries {
         $failure //= read_pages([{ actions_caches => $caches }], $config, $use, $ENV{GITHUB_REF}, \%entries);
         return (undef, $failure) if defined $failure;
     }
-    return (live_entries(\%entries, $ENV{MISSING}), undef);
+    delete $entries{$ENV{MISSING}} if defined $ENV{MISSING};
+    return ([values %entries], undef);
 }
 
 sub git_lines {
@@ -860,7 +862,7 @@ sub changed_files {
 sub history {
     my (@revisions) = @_;
     my (@trees, %commit, %place);
-    open my $out, '-|', 'sh', '-c',
+    open my $out, '-|', 'bash', '-o', 'pipefail', '-c',
         'git rev-list "$@" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', @revisions
         or die "start git: $!\n";
     while (my $line = <$out>) {
@@ -908,11 +910,13 @@ sub ranked_starts {
     my ($entries, $tree, $revision, $main) = @_;
     my $searched = $revision;
     my (undef, $commit, $place) = history($revision);
+    my (undef, $in_main, $order) = defined $main ? history($main) : (undef, {}, {});
+    $entries = live_entries($entries, $commit, $in_main);
     my @starts = grep { $commit->{ $_->{tree} } } @$entries;
     if (!@starts && defined $main) {
         $searched = $main;
-        (undef, $commit, $place) = history($main);
-        @starts = grep { $_->{space} eq 'proof-lake-v2' && $commit->{ $_->{tree} } } @$entries;
+        ($commit, $place) = ($in_main, $order);
+        @starts = @$entries;
     }
     return ([], $searched) unless @starts;
     read_model();
@@ -961,10 +965,10 @@ sub choose {
             print "Asking for $key\n";
         }
     } else {
-        my @same = grep { $_->{tree} eq $tree } @$entries;
+        my ($starts, $searched) = ranked_starts($entries, $tree, 'HEAD', $have_main ? $main : undef);
+        my @same = grep { $_->{tree} eq $tree } @$starts;
         $kept = (grep { !defined $_->{unfinished} } @same) ? 'full'
             : @same ? 'partial-' . min(map { $_->{unfinished} } @same) : 'none';
-        my ($starts, $searched) = ranked_starts($entries, $tree, 'HEAD', $have_main ? $main : undef);
         my @starts = @$starts;
         print "No kept build is of these sources' history; reading main's.\n" if $searched ne 'HEAD';
         splice @starts, 10 if @starts > 10;
@@ -1447,7 +1451,7 @@ sub keep {
     my ($held) = $kept =~ /\Apartial-([0-9]+)\z/;
     my $from_failed = $restored && defined $restored->{unfinished};
     my $stopped = defined $status && $status == 124;
-    my $base = $restored && $restored->{anchor};
+    my $base = $restored && ($restored->{base} // $restored->{anchor});
     my $suffix = $base ? "on-$base-$tree" : $tree;
     my ($key, $why) = ('');
     if (!defined $status) {
@@ -1507,30 +1511,30 @@ sub superseded_trees {
     return { map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners };
 }
 
-# A fast entry's key, read as `parse_key` does, with the configuration it names.
-sub parse_fast_key {
-    my ($key) = @_;
-    my ($config) = $key =~ /\Afast-proof-v3-(.+?)-(?:on-.+|[0-9a-f]{40,64}(?:-partial-.*)?)\z/ or return;
-    my $entry = parse_key($key, $config, 'fast') or return;
-    $entry->{config} = $config;
-    return $entry;
-}
-
 sub sweep {
     my ($saved, $revision) = @_;
     my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
     die "the history is shallow\n" if $shallow ne 'false';
-    my ($listed, $failure) = list_caches('fast-proof-v3-');
-    if (defined $failure) {
-        print "No kept build is deleted: they could not be listed: $failure.\n";
-        return;
-    }
-    my @entries;
-    for my $cache (sort { $a->{key} cmp $b->{key} } @$listed) {
-        next if $cache->{ref} ne $ENV{GITHUB_REF};
-        my $entry = parse_fast_key($cache->{key}) or next;
-        $entry->{id} = $cache->{id};
-        push @entries, $entry;
+    my (@entries, %formal);
+    for my $space ('proof-lake-v2', 'fast-proof-v3') {
+        my ($listed, $failure) = list_caches("$space-", 1);
+        if (defined $failure) {
+            print "No kept build is deleted: they could not be listed: $failure.\n";
+            return;
+        }
+        for my $cache (@$listed) {
+            next unless $cache->{ref} eq $ENV{GITHUB_REF} || $cache->{ref} eq 'refs/heads/main';
+            my ($config) = $cache->{key} =~ /\A$space-([^-]+-[^-]+)-/ or next;
+            my $entry = parse_key($cache->{key}, $config, 'fast') or next;
+            @$entry{qw(config id created_at)} = ($config, @$cache{qw(id created_at)});
+            if ($space eq 'proof-lake-v2') {
+                next unless $entry->{anchor};
+                return unless defined $entry->{created_at};
+                push @{ $formal{$config} }, $entry;
+            } elsif ($cache->{ref} eq $ENV{GITHUB_REF}) {
+                push @entries, $entry;
+            }
+        }
     }
     my (undef, $in_main) = history('refs/remotes/origin/main');
     # The works' commits off main that remote branches hold, by their sources. A
@@ -1540,12 +1544,21 @@ sub sweep {
         sort { $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $a->{key} cmp $b->{key} }
         grep { !$in_main->{ $_->{tree} } && $commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries;
     if (defined $saved) {
-        my $entry = parse_fast_key($saved) or die "not the key of a fast build: $saved\n";
+        my ($entry) = grep { $_->{key} eq $saved } @entries;
+        return unless $entry;
         unshift @kept, { %$entry, commit => $revision };
     }
     printf "%d kept builds, %d of sources main has, %d of no work's commit on a branch now.\n", scalar @entries,
         scalar(grep { $in_main->{ $_->{tree} } } @entries),
         scalar(grep { !$in_main->{ $_->{tree} } && !$commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries);
+    # Check every successor before deleting anything. A late save may
+    # already have lost its anchor by the time this job lists the cache.
+    @kept = grep {
+        my $entry = $_;
+        my (undef, $own) = history($entry->{commit}, '--not', 'refs/remotes/origin/main');
+        my $anchors = $formal{$entry->{config}} // [];
+        grep { $_ == $entry } @{ live_entries([$entry, @$anchors], $own, $in_main) }
+    } @kept;
     # Newest first, and an entry that is deleted supersedes nothing after that,
     # so that two entries never delete each other.
     my %gone;
@@ -1554,7 +1567,7 @@ sub sweep {
         my $trees = superseded_trees($kept->{commit}, $in_main);
         for my $entry (@entries) {
             next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
-            # A late whole build cannot supersede a difference after the switch.
+            # A late whole save may have raced the first anchor.
             next if !$kept->{base} && $entry->{base};
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
             # Two checks of the same sources may finish in either order: of them,
@@ -1729,7 +1742,7 @@ sub whole_list {
         return 0 unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY' && defined $page->{total_count};
         for my $listed (@{ $page->{actions_caches} }) {
             return 0 unless ref $listed eq 'HASH' && !grep { !defined $listed->{$_} || ref $listed->{$_} } qw(id key ref);
-            $seen{ $listed->{id} } = 1;
+            return 0 if $seen{ $listed->{id} }++;
         }
     }
     return !grep { $_->{total_count} ne keys %seen } @$pages;
@@ -1843,7 +1856,7 @@ sub answer {
         push @$uncertain, 'order_by_module_count';
     }
 
-    my ($starts, $searched) = ranked_starts(live_entries(\%entries), $tree, $commit, $main);
+    my ($starts, $searched) = ranked_starts([values %entries], $tree, $commit, $main);
     my $start = $starts->[0];
     my $rebuilt = $start ? $start->{rebuilt} : { map { $_ => 1 } keys %sha };
     my $limit = $limits{$use};

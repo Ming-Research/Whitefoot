@@ -49,6 +49,7 @@ runs:
     - id: first
       shell: bash
       env:
+        FIRST: 'true'
         KEY: ${{ inputs.key }}
         ANCHOR: ${{ inputs.anchor }}
         ANCHOR_HIT: ${{ steps.anchor.outputs.cache-hit }}
@@ -65,15 +66,27 @@ runs:
         USE: ${{ inputs.use }}
       run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" "$USE"
 
+    - id: reuse
+      if: ${{ steps.first.outputs.missing != '' }}
+      shell: bash
+      env:
+        SAME: ${{ steps.anchor.outputs.cache-hit == 'true' && steps.again.outputs.anchor == inputs.anchor }}
+      run: |
+        if [ "$SAME" = true ]; then
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+        else
+          rm -rf proof/.lake
+        fi
+
     - id: next
-      if: ${{ steps.again.outputs.anchor != '' }}
+      if: ${{ steps.again.outputs.anchor != '' && steps.reuse.outputs.hit != 'true' }}
       uses: actions/cache/restore@v6
       with:
         path: proof/.lake
         key: ${{ steps.again.outputs.anchor }}
 
     - id: retry
-      if: ${{ steps.again.outputs.key != steps.again.outputs.anchor && steps.next.outputs.cache-hit == 'true' }}
+      if: ${{ steps.again.outputs.key != steps.again.outputs.anchor && (steps.reuse.outputs.hit == 'true' || steps.next.outputs.cache-hit == 'true') }}
       uses: actions/cache/restore@v6
       with:
         path: proof-difference
@@ -85,6 +98,6 @@ runs:
       env:
         KEY: ${{ steps.again.outputs.key }}
         ANCHOR: ${{ steps.again.outputs.anchor }}
-        ANCHOR_HIT: ${{ steps.next.outputs.cache-hit }}
+        ANCHOR_HIT: ${{ steps.reuse.outputs.hit || steps.next.outputs.cache-hit }}
         DIFFERENCE_HIT: ${{ steps.retry.outputs.cache-hit }}
       run: bash "$GITHUB_ACTION_PATH/lake.sh" restore
