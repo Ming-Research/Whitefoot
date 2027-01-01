@@ -296,7 +296,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
         unfold AtomicAt Formed.prodAt at at'
         rw [H.stands, Option.map_some] at at'
         exact Option.some.inj at'
-      exact ⟨_, s0, ⟨by rw [seven]; rfl, .inr ⟨rfl, seven, at_⟩⟩, H.stands,
+      exact ⟨_, s0, ⟨by rw [seven]; rfl, .inr ⟨rfl, .inr (.inr seven), at_⟩⟩, H.stands,
         symEdges_seven_root H.stands seven kind e he⟩
     · obtain ⟨b, t, around, stands, first⟩ := symEdges_twelve_root twelve e he
       exact ⟨b, t, ⟨by rw [twelve]; rfl, .inl (around_of around)⟩, stands, first⟩
@@ -314,9 +314,9 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
     target_for ran covered so ready began0 holds H.mem H.named stands kind
   have first := first x target targets
   have inside : AtomicInside.Inside b (f.point.pos, f.point.phase) := by
-    rcases opened.2 with around | ⟨eq, seven, _⟩
+    rcases opened.2 with around | ⟨eq, held, _⟩
     · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
-    · exact .inr ⟨eq.symm, .inl seven⟩
+    · exact .inr ⟨eq.symm, AtomicInside.open_inside held⟩
   obtain ⟨o', place, began⟩ := placed_inside ran.toLandsAt covered so ready H.fn_ stands kind targets inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by

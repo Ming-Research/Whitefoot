@@ -624,6 +624,25 @@ theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     exact List.mem_map.2 ⟨(x, target), mem, rfl⟩
   · cases he
 
+/-- No edge leaves the call of an atomic statement's guard or the test of what it
+returned: the source's edges do not yet follow such a call. -/
+theorem symEdges_guard {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
+    (stands : stmtAt f.body pt.pos = some s0) (held : pt.phase = 2 ∨ pt.phase = 3) (kind : s0.stmt.prod = "atomic_stmt") :
+    ∀ e, e ∉ symEdgesOf prm sp src f pt := by
+  intro e he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at held he
+  have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
+  rcases held with rfl | rfl
+  · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+    simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
+    cases he
+  · have early : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
+    simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
+    cases he
+
 /-! ## The edge of an atomic statement's first row -/
 
 /-- The only acts of the bindings that open roots are those of their targets. -/

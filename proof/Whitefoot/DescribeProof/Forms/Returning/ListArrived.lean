@@ -85,61 +85,6 @@ theorem first_phase (h : DescribePremises w permits src env start received)
     | call row _ _ => exact entering_phase h covered free ex described row source (.inl ⟨_, _, _, rfl⟩)
     | start row _ _ => exact entering_phase h covered free ex described row source (.inr ⟨_, _, _, _, rfl⟩)
 
-/-- The row at a loop's phase 2 is the header of a counted loop that is a
-site, or the source's own. -/
-private theorem header_row {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
-    {inputs : SValuation → Prop} (h : DescribePremises w permits src env start received)
-    (here : Here R src m prior s g strand fn s0 st0 inputs) (phase : g.point.phase = 2) :
-    s0.stmt.prod = "for_stmt" ∨ Code.rowAt (R.code src) g.point g.act =
-      sourceRowOf (R.params src) (R.source src) posInfo g.point g.act := by
-  have found : (R.code src).base.source.fn? g.point.fn = some fn := here.fn_
-  change _ ∨ (R.code src).rowAt g.point g.act = _
-  cases site : (R.code src).siteAt g.point with
-  | some z =>
-    have form : z.form = .run := by
-      have listed := List.find?_some site
-      cases kind : z.form <;> simp [here.caller, kind] at listed ⊢
-    have := SiteCode.siteAt_run site form
-    omega
-  | none =>
-    have row : (R.code src).rowAt g.point g.act = (R.code src).plainRow g.point g.act := by
-      simp only [SiteCode.rowAt, site, here.caller]
-    have leave : (g.point.phase == runLeavePhase) = false := by rw [phase]; rfl
-    have resume : (g.point.phase == loopLaunchPhase) = false := by rw [phase]; rfl
-    cases header : (g.point.phase == 2 && (R.code src).isLoop g.point.fn g.point.pos) with
-    | false =>
-      right
-      rw [row]
-      show (R.code src).plainRow g.point g.act =
-        sourceRowOf (R.code src).base.params (R.code src).base.source posInfo g.point g.act
-      simp only [SiteCode.plainRow, found, header, leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    | true =>
-      left
-      obtain ⟨z, mem, is⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 header).2
-      simp only [Bool.and_eq_true, beq_iff_eq] at is
-      obtain ⟨⟨name, kind⟩, first⟩ := is
-      obtain ⟨k, fnz, _, sound⟩ := h.contexts.sites z mem
-      rw [name, found] at fnz
-      obtain rfl := Option.some.inj fnz
-      have loops : ∃ pi, posInfo fn z.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
-          (enterWith fn.body z.first 0).isSome = true := by
-        cases form : z.form with
-        | run =>
-          rw [form] at kind
-          exact absurd kind (by decide)
-        | loop =>
-          rw [form] at sound
-          exact sound
-        | certified =>
-          rw [form] at sound
-          exact sound
-      obtain ⟨pi, info, is, _⟩ := loops
-      rw [first] at info
-      obtain ⟨pi', info', stmt, _⟩ := position_info here.stands
-      obtain rfl := Option.some.inj (info.symm.trans info')
-      rw [← stmt]
-      exact is
-
 private theorem header_next {p : SourcePt} {ph : Nat} {c : Option SiteCaller} (h : ph ≠ 17) :
     (⟨p.fn, p.pos, ph, c⟩ : SourcePt).fn = p.fn ∧ (⟨p.fn, p.pos, ph, c⟩ : SourcePt).pos = p.pos ∧
       (⟨p.fn, p.pos, ph, c⟩ : SourcePt).phase ≠ 17 :=
@@ -195,7 +140,7 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
       · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ row
         rw [List.mem_singleton.1 goes] at caller
         cases caller
-      · rcases header_row h here two with loop | shape'
+      · rcases here.site_header h.static two with loop | shape'
         · -- The header goes on in the loop, which is no return.
           have onLoop : ∀ q ∈ ctl.continuations, q.fn = g.point.fn ∧ q.pos = g.point.pos ∧ q.phase ≠ 17 := by
             rw [shape] at row

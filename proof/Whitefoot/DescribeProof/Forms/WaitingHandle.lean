@@ -38,7 +38,8 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
     (step : stepBy (R.started src start received) env made s = some after)
     (idle : ∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g, ¬ Ready n s g) :
     (∃ entry : Arrival, enterWith fn.body f.point.pos 0 = some entry ∧
-      next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2}) ∧
+      (guardCall? (R.params src) (R.source src) f.point.fn tree.stmt = none →
+        next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2})) ∧
     ∀ z ∈ atomicTargets tree.stmt,
       (∃ i ∈ hd.held o, m.store.get? (Place.binding f.readAct (binderName z.1 (f.point.pos ++ [0]))) =
         some (.ref ⟨.state i, []⟩)) ∧

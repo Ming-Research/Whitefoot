@@ -160,15 +160,19 @@ theorem header_open {body : List Tree} {pos q : SPos} {phase : Nat} (h : entryLo
     · rcases kind with kind | kind <;>
       · rw [AtomicAt, kind] at at'
         exact absurd (Option.some.inj at') (by decide)
-  have shape : closedPhase phase = false ∧ phase ≠ 7 ∧ (pos = q ∨ ∃ j, pos = q ++ [0] ++ [j]) := by
+  have shape : closedPhase phase = false ∧ (pos = q ∨ phase = 0 ∧ ∃ j, pos = q ++ [0] ++ [j]) := by
     rcases Formed.entryLoop_cases h with ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl, _⟩ | ⟨_, j, _, _, _, rfl, rfl⟩
-    · exact ⟨rfl, by decide, .inl rfl⟩
-    · exact ⟨rfl, by decide, .inl rfl⟩
-    · exact ⟨rfl, by decide, .inr ⟨j, rfl⟩⟩
+    · exact ⟨rfl, .inl rfl⟩
+    · exact ⟨rfl, .inl rfl⟩
+    · exact ⟨rfl, .inr ⟨rfl, j, rfl⟩⟩
   constructor
   · intro o
-    have around := o.2.resolve_right fun e => shape.2.1 e.2.1
-    rcases shape.2.2 with rfl | ⟨j, rfl⟩
+    have around := o.2.resolve_right fun e => by
+      rcases shape.2 with same | ⟨zero, _⟩
+      · exact odd.2 (same ▸ e.1 ▸ e.2.2)
+      · have held := e.2.1
+        omega
+    rcases shape.2 with rfl | ⟨_, j, rfl⟩
     · exact around
     · have pre := prefix_snoc around.2.1 around.2.2
       have pre := prefix_snoc pre fun e => by
@@ -178,7 +182,7 @@ theorem header_open {body : List Tree} {pos q : SPos} {phase : Nat} (h : entryLo
       exact ⟨atomic, pre, fun e => odd.2 (e ▸ atomic)⟩
   · intro around
     refine ⟨shape.1, .inl ?_⟩
-    rcases shape.2.2 with rfl | ⟨j, rfl⟩
+    rcases shape.2 with rfl | ⟨_, j, rfl⟩
     · exact around
     · exact around.trans ((List.prefix_append _ _).trans (List.prefix_append _ _))
 
@@ -239,14 +243,16 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     · exact .inl param
     obtain ⟨s0, x, target, stands, kind, targets, rfl⟩ := id is
     rcases open_ with o | ⟨rfl, zero⟩
-    · rcases o.2 with around | ⟨rfl, seven, _⟩
+    · rcases o.2 with around | ⟨rfl, held, _⟩
       · by_cases twelve : e.src.phase = 12
         · obtain ⟨b, t, found, stands', lets⟩ := symEdges_twelve twelve e at_
           obtain rfl := Option.some.inj ((flat.innermost around).symm.trans found)
           obtain rfl := Option.some.inj (stands.symm.trans stands')
           exact absurd (gone_lets (lets _ _ targets)) off
         · exact .inr ⟨a, is, (symEdges_inside prm sp src flat e at_).1 live a ⟨around, o.1, twelve⟩⟩
-      · exact absurd (gone_lets (symEdges_seven stands seven kind e at_ _ _ targets)) off
+      · by_cases seven : e.src.phase = 7
+        · exact absurd (gone_lets (symEdges_seven stands seven kind e at_ _ _ targets)) off
+        · exact absurd at_ (symEdges_guard stands (by omega) kind e)
     · exact .inr ⟨_, is, (symEdges_first stands zero kind e at_).2.1 _ (.inr rfl)⟩
   have loops : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q →
       entryLoop f.body e.dst.pos e.dst.phase = some q := fun e he q headed =>

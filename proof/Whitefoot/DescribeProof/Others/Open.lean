@@ -6,7 +6,8 @@ public import Whitefoot.DescribeProof.Formed.Targets
 # The atomic statements open at a point
 
 An atomic statement is open at a point whose activation is inside its block,
-or at its end before its completion (`Open`). A transfer to a statement that
+at its end before its completion, or at the call of its guard or the test of
+what the call returned (`Open`). A transfer to a statement that
 runs arrives at a point where only statements around its source, or the one
 whose block it enters, are open (`follow_open`, `enter_open`, `join_open`,
 `wayOut_open`). A transfer inside an atomic statement's block keeps it open
@@ -38,7 +39,7 @@ def closedPhase (phase : Nat) : Bool := phase == 4 || phase == 9 || phase == 13 
 /-- The atomic statement at `a` has begun at the point and has not
 completed. -/
 def Open (body : List Tree) (a pos : SPos) (phase : Nat) : Prop :=
-  closedPhase phase = false ∧ (Around body a pos ∨ a = pos ∧ phase = 7 ∧ AtomicAt body a)
+  closedPhase phase = false ∧ (Around body a pos ∨ a = pos ∧ (phase = 2 ∨ phase = 3 ∨ phase = 7) ∧ AtomicAt body a)
 
 theorem AtomicAt.odd {a : SPos} (h : AtomicAt body a) : a.length % 2 = 1 := by
   unfold AtomicAt prodAt at h
@@ -103,6 +104,14 @@ def Plain (body : List Tree) (pos : SPos) (phase : Nat) : Prop :=
 theorem Plain.notClosed {pos : SPos} {phase : Nat} (h : Plain body pos phase) : closedPhase phase = false := by
   rcases h with rfl | ⟨rfl | rfl | rfl | rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
 
+/-- A transfer to an atomic statement that has begun arrives at the end of its block. -/
+theorem Plain.ends {pos : SPos} {phase : Nat} (h : Plain body pos phase) (atomic : AtomicAt body pos)
+    (begun : phase ≠ 0) : phase = 7 := by
+  rcases h with zero | ⟨_, no⟩ | ⟨seven, _⟩
+  · exact absurd zero begun
+  · exact absurd atomic no
+  · exact seven
+
 theorem not_atomic_of {pos : SPos} {p : String} (prod : prodAt body pos = some p) (ne : p ≠ "atomic_stmt") :
     ¬ AtomicAt body pos := by
   intro h
@@ -140,9 +149,9 @@ theorem prefix_snoc {a b : SPos} {j : Nat} (h : a <+: b ++ [j]) (ne : a ≠ b ++
 theorem lands_at {b : SPos} {j phase : Nat} (plain : Plain body (b ++ [j]) phase) (ne : phase ≠ 7) :
     Lands body b (b ++ [j], phase) := by
   refine ⟨plain, fun a o => ?_⟩
-  rcases o.2 with around | ⟨_, seven, _⟩
+  rcases o.2 with around | ⟨rfl, held, atomic⟩
   · exact ⟨around.1, prefix_snoc around.2.1 around.2.2⟩
-  · exact absurd seven ne
+  · exact absurd (plain.ends atomic (by omega)) ne
 
 /-- A point of the statement whose block it is. -/
 theorem lands_over {b : SPos} {phase : Nat} (plain : Plain body b.dropLast phase) :
@@ -322,9 +331,10 @@ theorem wayOut_open {pos a : SPos} {t : Arrival} (h : wayOut body pos = some t)
       have q' := enclosingLoop_around loop
       split at h
       · cases h
-        rcases o.2 with around | ⟨_, seven, _⟩
+        rcases o.2 with around | ⟨same, _, atomic⟩
         · exact around.trans q'.1
-        · cases seven
+        · have same : a = q := same
+          exact absurd (same ▸ atomic) q'.2.2.2
       · rcases enter_open q'.2.2.1 h o with around | ⟨rfl, at'⟩
         · exact around.trans q'.1
         · exact absurd at' q'.2.2.2
@@ -472,7 +482,7 @@ theorem resume_inside {a : SPos} (atomic : AtomicAt body a) : ∀ (fuel : Nat) (
           · rename_i prod
             cases h'
             by_cases same : a = b.dropLast
-            · exact ⟨rfl, .inr ⟨same, rfl, atomic⟩⟩
+            · exact ⟨rfl, .inr ⟨same, .inr (.inr rfl), atomic⟩⟩
             · refine ⟨rfl, .inl ⟨atomic, ?_, same⟩⟩
               have ne0 : b ≠ [] := by
                 rintro rfl
@@ -521,16 +531,17 @@ theorem join_inside {pos a : SPos} {ss : List Tree} {key : Option Nat} {s : Tree
 /-- A transfer to a point where the innermost atomic statement around its
 source is open does not leave it. -/
 theorem no_leave {pos a q : SPos} {phase : Nat} {s : Tree} (around : atomicAround body pos = some a)
-    (at' : stmtAt body q = some s) (o : Open body a q phase) : leavesAtomic body pos q phase = false := by
+    (at' : stmtAt body q = some s) (plain : Plain body q phase) (o : Open body a q phase) :
+    leavesAtomic body pos q phase = false := by
   simp only [leavesAtomic, around, inBlock, Bool.and_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true,
     decide_eq_true_eq, beq_iff_eq]
-  rcases o.2 with inside | ⟨same, seven, _⟩
+  rcases o.2 with inside | ⟨same, held, atomic⟩
   · have pre := inside.inBlock at'
     have odd := stmtAt_length _ _ _ at'
     have le := pre.length_le
     rw [List.length_dropLast] at le
     exact .inl ⟨by omega, (List.prefix_iff_eq_take.1 (pre.trans (List.dropLast_prefix _))).symm⟩
-  · exact .inr ⟨same.symm, seven⟩
+  · exact .inr ⟨same.symm, plain.ends (same ▸ atomic) (by omega)⟩
 
 /-- A transfer that does not leave the atomic statement around its source
 arrives where the statement is open. -/
@@ -544,7 +555,7 @@ theorem stays_open {pos a q : SPos} {phase : Nat} (around : atomicAround body po
   · refine .inl ⟨at', (List.prefix_append a [0]).trans (pre ▸ List.take_prefix _ _), fun e => ?_⟩
     rw [← e, List.length_append] at lt
     omega
-  · exact .inr ⟨rfl, seven, at'⟩
+  · exact .inr ⟨rfl, .inr (.inr seven), at'⟩
 
 theorem wayOut_not_atomic {pos : SPos} {t : Arrival} (h : wayOut body pos = some t) : ¬ AtomicAt body pos := by
   intro atomic

@@ -721,9 +721,17 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     (hs : ScopeAt N act pi.scope)
     (counter : N (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
+  have absent : pi.stmt.prod = "atomic_stmt" → pt.phase ≠ 2 := by
+    intro atomic two
+    rcases fine with zero | ⟨one, _⟩ | ⟨_, counted⟩
+    · omega
+    · omega
+    · rw [atomic] at counted
+      exact absurd counted (by decide)
   simp only [stmtRow, routeReturn]
   refine begins_ite begins_edge ?_
   repeat' first
+    | exact absurd (by assumption) (absent (by assumption))
     | with_reducible exact begins_outside _
     | with_reducible exact begins_finish _
     | with_reducible exact begins_write _ _ _

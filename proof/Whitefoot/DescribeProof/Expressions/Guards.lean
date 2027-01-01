@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.GuardSite
+public import Whitefoot.DescribeProof.Expressions.NoCalls
 public import Whitefoot.DescribeProof.Expressions.Taken
 public import Whitefoot.SourceGuards
 
@@ -76,7 +77,8 @@ theorem guard_not_borrowed (types : TypesRead source prm sp) (laws : StateLaws �
 private theorem at_guard (positions : GuardPositions source) (site : HeaderSite prm source pt)
     (fn_ : source.fn? pt.fn = some fn) {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {w : Tree → Tree}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads prm sp source fn pt)
-    (test : atomicGuard? tree = some g) (typed : (q, w g) ∈ typedExprs fn) :
+    (test : atomicGuard? tree = some g) (typed : (q, w g) ∈ typedExprs fn)
+    (plain : callsFunction prm source pt.fn g = false) :
     w = id ∧ ∃ s, stmtAt fn.body pt.pos = some s ∧ s.stmt.prod = "atomic_stmt" ∧ atomicGuard? s.stmt = some g ∧
       (pt.pos ++ [0, 0], g) ∈ typedExprs fn ∧
       ∀ act vs, (atomicHeaderAt prm source pt act).test vs =
@@ -105,7 +107,8 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
     · cases List.mem_singleton.mp other
       refine ⟨rfl, s, here, atomic, test, typed, ?_⟩
       intro act vs
-      simp only [atomicHeaderAt, atomicHeaderBy, fn_, posInfo, here, Option.map_some, selected, atomicHeader, test] <;> rfl
+      simp only [atomicHeaderAt, atomicHeaderBy, fn_, posInfo, here, Option.map_some, selected, atomicHeader, test, plain,
+        Bool.false_eq_true, ↓reduceIte] <;> rfl
     · cases other
 
 /-- Two walks of a test can report different lists of events. Neither
@@ -141,6 +144,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : E
   have runs := h.runsAt free (newest_reached so.execution)
   have site := waiting_site runs.toLandsAt found mode frames
   obtain ⟨rfl, stmt, here, kind, guard, listed, same⟩ := at_guard (positions R src h.reads) site fn_ reads test inside
+    (FormsProof.no_function gives _)
   have mem := List.mem_of_find?_eq_some fn_
   have plain := guard_not_borrowed h.reads.types h.laws mem here kind guard listed
   have silent := SourceGuards.guard_of_accepted h.accepts.contexts mem here kind

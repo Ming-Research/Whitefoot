@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Binding
 public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.DescribeProof.Expressions.NoCalls
 
 /-!
 # The forms of a statement that evaluate at most one expression (part L8, #2000)
@@ -151,25 +152,6 @@ theorem continue_takes
       simp only [stmtRow, early0, early13, kind, loop, ↓reduceIte] <;> split <;> rfl
 
 /-! ## An expression evaluated for its effects -/
-
-/-- An expression with acts of its own calls no function without a source
-body. -/
-theorem no_instance {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
-    {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
-    (gives : exprActs prm sp src rd truth fuel tag e = some r) (caller : String) (marked : Option String) :
-    instanceOf? prm src caller marked e = none := by
-  unfold instanceOf?
-  split
-  · rename_i ck kids
-    split
-    · rfl
-    · split
-      · rename_i external
-        exfalso
-        unfold exprActs at gives
-        exact absurd gives (by simp [kids, external])
-      · rfl
-  · rfl
 
 theorem expr_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)

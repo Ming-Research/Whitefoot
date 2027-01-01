@@ -7,7 +7,8 @@ public import Whitefoot.DescribeProof.Forms.WaitingHandle
 # The source point of a waiting strand (part L8, #2123)
 
 The source of the begin control identifies the statement. Of its
-reachable phases, completion and the following jump cannot begin it,
+reachable phases, the call of its guard, the test of what that returned,
+completion and the following jump cannot begin it,
 and it has no edge after a part move.
 -/
 
@@ -51,13 +52,22 @@ theorem waiting_origin (h : DescribePremises w permits src env start received)
     exact Began.mem_targets List.mem_cons_self
   have atomic : prodAt fn.body f.point.pos = some "atomic_stmt" := by
     rw [prodAt, H.stands, Option.map_some, kind]
-  have phase : f.point.phase = 0 ∨ f.point.phase = 7 ∨ f.point.phase = 8 ∨ f.point.phase = 11 :=
+  have phase : f.point.phase = 0 ∨ f.point.phase = 2 ∨ f.point.phase = 3 ∨ f.point.phase = 7 ∨
+      f.point.phase = 8 ∨ f.point.phase = 11 :=
     arrived.1 fn H.fn_ atomic
   have stage : listStage? (R.params src) (R.source src) f.point.fn tree.stmt f.point.phase = none := by
     simp [listStage?, kind]
   simp only [sourceRowOf, sourceRowWith, H.caller, H.fn_, info, stmt, stage, Opening.whole_atomic kind] at row
-  rcases phase with first | done | jump | moved
+  have guarded : ¬ (f.point.phase = 2 ∨ f.point.phase = 3) := fun held => by
+    have leads := own_execRow_finishes x.reach
+      (AtomicPoints.guardRow_leads (scope := []) (h.runsAt free (newest_reached so.execution)).rows.texts
+        H.fn_ H.caller H.stands (.inl stmt) (by rw [stmt]; exact kind) held) row
+    have zero := (leads.first _ _ _ rfl).1
+    omega
+  rcases phase with first | call | test | done | jump | moved
   · exact first
+  · exact absurd (.inl call) guarded
+  · exact absurd (.inr test) guarded
   · simp only [stmtRow, done, early7, stmt, kind, ↓reduceIte, execRow] at row
     cases row
   · simp only [stmtRow, jump, early8, stmt, kind, ↓reduceIte] at row
@@ -84,7 +94,8 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       R.StartedHold src (m :: prior) s f inputs ∧
       (∃ entry : Arrival, enterWith fn.body f.point.pos 0 = some entry ∧
-        next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2}) ∧
+        (guardCall? (R.params src) (R.source src) f.point.fn tree.stmt = none →
+          next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2})) ∧
       ∀ z ∈ atomicTargets tree.stmt,
         (∃ i ∈ hd.held o, m.store.get? (Place.binding f.readAct (binderName z.1 (f.point.pos ++ [0]))) =
           some (.ref ⟨.state i, []⟩)) ∧

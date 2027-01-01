@@ -85,12 +85,12 @@ private theorem opened_binding {store : Store} {act : ActId} {pos : SPos} {x : S
 /-- The first point of a statement is not inside it. -/
 theorem not_begin {c pos : SPos} {phase : Nat} (inside : Inside c (pos, phase)) (at_ : pos = c) (zero : phase = 0) :
     False := by
-  rcases inside with pre | ⟨_, seven | eight⟩
+  rcases inside with pre | ⟨_, later⟩
   · have := pre.length_le
     simp only [List.length_append, List.length_singleton, at_] at this
     omega
-  · exact absurd (zero.symm.trans seven) (by decide)
-  · exact absurd (zero.symm.trans eight) (by decide)
+  · have later : phase = 2 ∨ phase = 3 ∨ phase = 7 ∨ phase = 8 := later
+    omega
 
 section Execution
 
@@ -288,14 +288,15 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : RunsCov
           exact Option.some.inj this
         -- No atomic statement is inside another.
         have nested : ¬ Inside c (g.point.pos, g.point.phase) := by
-          rintro (pre | ⟨_, seven | eight⟩)
+          rintro (pre | ⟨_, later⟩)
           · refine AtomicPoints.not_nested h.accepts.contexts G.mem c g.point.pos atomic first.1
               ⟨atomic, (List.prefix_append c [0]).trans pre, fun eq => ?_⟩
             have := pre.length_le
             simp only [List.length_append, List.length_singleton, eq] at this
             omega
-          · exact absurd (first.2.symm.trans seven) (by decide)
-          · exact absurd (first.2.symm.trans eight) (by decide)
+          · have later : g.point.phase = 2 ∨ g.point.phase = 3 ∨ g.point.phase = 7 ∨ g.point.phase = 8 := later
+            have zero := first.2
+            omega
         obtain ⟨code, row⟩ : Code.rowAt (R.code src) g.point g.act =
             sourceRowOf (R.params src) (R.source src) posInfo g.point g.act ∧
               execRow strand1.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
@@ -348,10 +349,12 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : RunsCov
           · exact in_
           have same : g.point.pos = c := same
           subst same
-          rcases cameG.1 fn1 G.fn_ atomic with zero | seven | eight | eleven
+          rcases cameG.1 fn1 G.fn_ atomic with zero | two | three | seven | eight | eleven
           · exact absurd zero (away atomic)
-          · exact .inr ⟨rfl, .inl seven⟩
-          · exact .inr ⟨rfl, .inr eight⟩
+          · exact .inr ⟨rfl, .inl two⟩
+          · exact .inr ⟨rfl, .inr (.inl three)⟩
+          · exact .inr ⟨rfl, .inr (.inr (.inl seven))⟩
+          · exact .inr ⟨rfl, .inr (.inr (.inr eight))⟩
           · obtain rfl := Option.some.inj (stands.symm.trans G.stands)
             exact absurd (no_second stands kind eleven) (G.listed h.accepts h.reads).1
         obtain ⟨o, place, began⟩ := before_ in_

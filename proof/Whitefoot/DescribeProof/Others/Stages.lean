@@ -11,7 +11,8 @@ public import Whitefoot.ConcurrencyProof.OwedRows
 A row goes on at a point where an atomic statement is open only from such a point
 of the same statement, or by beginning it; and a row that completes a statement
 goes on where none is open (`sourceRow_leads`). A point's phase says which: at an
-atomic statement it is the first, the block's end or the point after it, and at a
+atomic statement it is the first, the call of the guard or its test, the block's end
+or the point after it, and at a
 completion on the way out of a block the statement leaves the block (`Stage`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
@@ -35,7 +36,7 @@ variable {body : List Tree} {pos : SPos}
 /-- What the phase of a point says of its statement, as far as atomic statements
 go. -/
 structure Stage (body : List Tree) (q : SPos) (ph : Nat) : Prop where
-  own : AtomicAt body q → ph = 0 ∨ ph = 7 ∨ ph = 8
+  own : AtomicAt body q → ph = 0 ∨ ph = 2 ∨ ph = 3 ∨ ph = 7 ∨ ph = 8
   ends : ph = 7 → AtomicAt body q
   leaves : ph = 12 ∨ ph = 13 → (∃ a, atomicAround body q = some a) ∧
     (prodAt body q = some "return_stmt" ∨ prodAt body q = some "let_stmt" ∨
@@ -45,7 +46,7 @@ theorem Plain.stage {q : SPos} {ph : Nat} (h : Plain body q ph) : Stage body q p
   rcases h with rfl | ⟨phases, no⟩ | ⟨rfl, at'⟩
   · exact ⟨fun _ => .inl rfl, fun h => by omega, fun h => by omega⟩
   · exact ⟨fun at' => absurd at' no, fun h => by omega, fun h => by omega⟩
-  · exact ⟨fun _ => .inr (.inl rfl), fun _ => at', fun h => by omega⟩
+  · exact ⟨fun _ => .inr (.inr (.inr (.inl rfl))), fun _ => at', fun h => by omega⟩
 
 /-- A phase of a statement that is no atomic one. -/
 theorem stage_own {ph : Nat} (no : ¬ AtomicAt body pos) (ne : ph ≠ 7 ∧ ph ≠ 12 ∧ ph ≠ 13) : Stage body pos ph :=
@@ -75,14 +76,21 @@ theorem aim_join {s : Tree} {ss : List Tree} {key : Option Nat} {a : Arrival} (a
   exact ⟨lands.1.stage, fun _ o => join_open (ne_nil_of_odd (stmtAt_length _ _ _ at')) h o,
     .inl (OwedJoins.target_stays at' h)⟩
 
-theorem open_other {b : SPos} {ph : Nat} (h : Open body b pos ph) (ne : ph ≠ 7) : Around body b pos := by
-  rcases h.2 with around | ⟨_, seven, _⟩
+/-- At a statement that is no atomic one the open atomic statements are around it. -/
+theorem open_apart {b : SPos} {ph : Nat} (h : Open body b pos ph) (no : ¬ AtomicAt body pos) : Around body b pos := by
+  rcases h.2 with around | ⟨rfl, _, atomic⟩
   · exact around
-  · exact absurd seven ne
+  · exact absurd atomic no
+
+theorem open_other {b : SPos} {ph : Nat} (h : Open body b pos ph) (ne : ph ≠ 2 ∧ ph ≠ 3 ∧ ph ≠ 7) :
+    Around body b pos := by
+  rcases h.2 with around | ⟨_, held, _⟩
+  · exact around
+  · omega
 
 theorem aim_own {s : Tree} {ph : Nat} {passed : List Passed} (at' : stmtAt body pos = some s)
     (no : ¬ AtomicAt body pos) (ne : ph ≠ 7 ∧ ph ≠ 12 ∧ ph ≠ 13) : Aim body pos ((pos, ph), passed) :=
-  ⟨stage_own no ne, fun _ o => open_other o ne.1, .inl (own_stays at' ph)⟩
+  ⟨stage_own no ne, fun _ o => open_apart o no, .inl (own_stays at' ph)⟩
 
 theorem aim_out {a : Arrival} (h : wayOut body pos = some a) : Aim body pos a :=
   ⟨(wayOut_plain h).stage, fun _ o => wayOut_open h o, .inr h⟩
@@ -99,7 +107,7 @@ theorem aim_twelve {s : Tree} {passed : List Passed} (at' : stmtAt body pos = so
     have atomic := Option.some.inj atomic
     rcases prod with prod | prod <;> rw [prod] at atomic <;> exact absurd atomic (by decide)
   refine ⟨⟨fun atomic => absurd atomic no, fun h => ?_, fun _ => ⟨Option.isSome_iff_exists.1 around, ?_⟩⟩,
-    fun _ o => open_other o (by show (12 : Nat) ≠ 7; decide), .inl (own_stays at' 12)⟩
+    fun _ o => open_apart o no, .inl (own_stays at' 12)⟩
   · have h : (12 : Nat) = 7 := h
     omega
   · show prodAt body pos = _ ∨ prodAt body pos = _ ∨ _
@@ -126,7 +134,7 @@ theorem Aim.through {a : Arrival} {ph : Nat} (h : Aim body pos a) (live : closed
       fun _ => ⟨⟨c, around⟩, .inr (.inr ⟨a, out, leaves⟩)⟩⟩, fun b o => ⟨live, .inl ?_⟩⟩
     · have h : (12 : Nat) = 7 := h
       omega
-    · exact open_other o (by show (12 : Nat) ≠ 7; decide)
+    · exact open_apart o (wayOut_not_atomic out)
   · exact ⟨h.stage, fun b o => ⟨live, .inl (h.back b o)⟩⟩
 
 /-! ## Where a row leads -/
@@ -350,13 +358,15 @@ theorem of_edge {est own : List String} {target : Option Arrival} {first : List 
 /-! ## The rows of a statement -/
 
 set_option maxHeartbeats 8000000 in
-/-- Each row of a statement at a phase that completes no atomic statement goes on at a
+/-- Each row of a statement at a phase that completes no atomic statement, and that is
+neither the call of a guard nor its test, goes on at a
 point where one is open only from such a point, or by beginning the statement. -/
 theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f) (plain : p.caller = none)
     (at' : stmtAt f.body p.pos = some t) (carried : SourceStarts.Carries scope t.stmt pi.stmt)
     (stage : Stage f.body p.pos p.phase) (next_ : pi.next = followingWith f.body p.pos)
     (four : p.phase ≠ 4) (nine : p.phase ≠ 9) (thirteen : p.phase ≠ 13) (fourteen : p.phase ≠ 14)
-    (seven : p.phase ≠ 7) (twelve : p.phase ≠ 12) (eight : p.phase ≠ 8) :
+    (seven : p.phase ≠ 7) (twelve : p.phase ≠ 12) (eight : p.phase ≠ 8)
+    (guard : pi.stmt.prod = "atomic_stmt" → p.phase ≠ 2 ∧ p.phase ≠ 3) :
     RowFinishes (Leads src f p) (stmtRow (fun q _ => q) prm src info p act f pi) := by
   have name : f.name = p.fn := by simpa using List.find?_some fn
   have same : pi.stmt.prod = t.stmt.prod := carried.prod
@@ -368,13 +378,13 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     unfold AtomicAt at eq
     rw [here, is] at eq
     exact ne (Option.some.inj eq)
-  have late : ∀ k, p.phase = k → (k ≠ 0 ∧ k ≠ 7 ∧ k ≠ 8) → ¬ AtomicAt f.body p.pos := by
+  have late : ∀ k, p.phase = k → (k ≠ 0 ∧ k ≠ 2 ∧ k ≠ 3 ∧ k ≠ 7 ∧ k ≠ 8) → ¬ AtomicAt f.body p.pos := by
     intro k is ne eq
-    have fit : p.phase = 0 ∨ p.phase = 7 ∨ p.phase = 8 := stage.own eq
+    have fit : p.phase = 0 ∨ p.phase = 2 ∨ p.phase = 3 ∨ p.phase = 7 ∨ p.phase = 8 := stage.own eq
     omega
   -- The points the row goes on at.
   have own : ¬ AtomicAt f.body p.pos → ∀ {ph : Nat}, (ph ≠ 7 ∧ ph ≠ 12 ∧ ph ≠ 13) → To f p { p with phase := ph } :=
-    fun no _ ne => ⟨rfl, plain, stage_own no ne, fun _ o => ⟨live, .inl (open_other o ne.1)⟩⟩
+    fun no _ ne => ⟨rfl, plain, stage_own no ne, fun _ o => ⟨live, .inl (open_apart o no)⟩⟩
   have goes : ∀ {a : Arrival}, Aim f.body p.pos a → To f p { fn := p.fn, pos := a.1.1, phase := a.1.2 } :=
     fun h => ⟨rfl, rfl, h.stage, fun b o => ⟨live, .inl (h.back b o)⟩⟩
   have after : ∀ {a}, pi.next = some a → Aim f.body p.pos a := by
@@ -477,16 +487,16 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
   have joinAll : ¬ (atomicAround f.body p.pos).isSome = true → ¬ AtomicAt f.body p.pos → ∀ {ph : Nat},
       (ph ≠ 7 ∧ ph ≠ 12 ∧ ph ≠ 13) → Leads src f p (.join { p with phase := ph }) := fun none_ no _ ne =>
     leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq) (own no ne) fun b o =>
-      absurd (open_other o seven) (alone none_ b)
+      absurd (open_apart o no) (alone none_ b)
   have joinSix : p.phase = 5 → ∀ {d}, Leads src f p (.joinOne d { p with phase := 6 }) := fun five _ =>
     leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq)
       (own (late 5 five (by decide)) (by decide)) fun b o =>
-      ⟨rfl, .inl (open_other o seven)⟩
-  have joined : ∀ {ss : List Tree} {d : String × List Tree}, spawnBinding? pi.stmt = some d →
+      ⟨rfl, .inl (open_apart o (late 5 five (by decide)))⟩
+  have joined : ¬ AtomicAt f.body p.pos → ∀ {ss : List Tree} {d : String × List Tree}, spawnBinding? pi.stmt = some d →
       blockAt f.body p.pos.dropLast = some ss → ∀ {key a j more dest},
         (joinsAt f.body p.pos.dropLast ss key).dropWhile (· != p.pos.getLast?.getD 0) = a :: j :: more →
           Leads src f p (.joinOne dest { p with pos := p.pos.dropLast ++ [j], phase := 5 }) := by
-    intro ss d _ block key a j more dest chain
+    intro no ss d _ block key a j more dest chain
     have mem : j ∈ joinsAt f.body p.pos.dropLast ss key := by
       refine (List.dropWhile_sublist (fun i => i != p.pos.getLast?.getD 0)).subset ?_
       rw [chain]
@@ -494,24 +504,46 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     have odd := stmtAt_length _ _ _ at'
     refine leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq) ⟨rfl, plain, Plain.stage (.inr (.inl
       ⟨.inr (.inr (.inr rfl)), join_not_atomic block mem⟩)), fun b o => ⟨live, .inl ?_⟩⟩ fun b o => ⟨rfl, .inl ?_⟩
-    · have around : Around f.body b (p.pos.dropLast ++ [j]) := open_other o (by show (5 : Nat) ≠ 7; decide)
+    · have around : Around f.body b (p.pos.dropLast ++ [j]) := open_apart o (join_not_atomic block mem)
       exact ⟨around.1, dropLast_strict (ne_nil_of_odd odd) (prefix_snoc around.2.1 around.2.2)⟩
-    · have around := open_other o seven
+    · have around := open_apart o no
       have pre : b <+: p.pos.dropLast := (List.prefix_append b [0]).trans (around.inBlock at')
       refine ⟨around.1, pre.trans (List.prefix_append _ _), fun eq => ?_⟩
       have := pre.length_le
       rw [eq, List.length_append, List.length_singleton] at this
       omega
-  have joins : ∀ {x chain key}, AtomicInside.siteOf f.body p.pos pi.stmt = some (x, chain, key) → ∀ {a j more dest},
+  have joins : ¬ AtomicAt f.body p.pos → ∀ {x chain key}, AtomicInside.siteOf f.body p.pos pi.stmt = some (x, chain, key) → ∀ {a j more dest},
       chain.dropWhile (· != p.pos.getLast?.getD 0) = a :: j :: more →
         Leads src f p (.joinOne dest { p with pos := p.pos.dropLast ++ [j], phase := 5 }) := by
-    intro x chain key site a j more dest eq
+    intro no x chain key site a j more dest eq
     unfold AtomicInside.siteOf at site
     split at site
     · rename_i binds block
       cases site
-      exact joined binds block eq
+      exact joined no binds block eq
     · cases site
+  have evaluates : pi.stmt.prod = "atomic_stmt" → ∀ {o hd},
+      Leads src f p (.atomicBegin o hd { p with phase := guardCallPhase }) := by
+    intro prod o hd
+    have atomic : AtomicAt f.body p.pos := by
+      unfold AtomicAt
+      rw [here, prod]
+    have zero : p.phase = 0 := by
+      have := stage.own atomic
+      have := guard prod
+      omega
+    refine ⟨fun n' mem => ?_, fun n' eq => by (cases eq), fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil,
+      fun _ _ _ _ => ⟨zero, atomic⟩⟩
+    · obtain rfl := List.mem_singleton.1 mem
+      refine ⟨rfl, plain, ⟨fun _ => .inr (.inl rfl), fun h => ?_, fun h => ?_⟩, fun b o' => ?_⟩
+      · have h : (2 : Nat) = 7 := h
+        omega
+      · have h : (2 : Nat) = 12 ∨ (2 : Nat) = 13 := h
+        omega
+      · rcases o'.2 with around | ⟨same, _, atomic⟩
+        · exact .inl ⟨⟨live, .inl around⟩, fun q eq => by cases eq⟩
+        · exact .inr ⟨same.symm, zero, atomic, o, hd, rfl⟩
+    · rcases eq with eq | ⟨d, eq⟩ | ⟨ms, cs, eq⟩ <;> cases eq
   have begins : pi.stmt.prod = "atomic_stmt" → ∀ {o hd entry}, enterWith f.body p.pos 0 = some entry → Leads src f p
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) := by
     intro prod o hd entry h
@@ -520,6 +552,7 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
       rw [here, prod]
     have zero : p.phase = 0 := by
       have := stage.own atomic
+      have := guard prod
       omega
     refine ⟨fun n' mem => ?_, fun n' eq => by (cases eq), fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil,
       fun _ _ _ _ => ⟨zero, atomic⟩⟩
@@ -538,6 +571,8 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
     | with_reducible exact .outside _
+    | exact absurd (by assumption) (guard (by assumption)).1
+    | exact absurd (by assumption) (guard (by assumption)).2
     | exact absurd (by assumption) four
     | exact absurd (by assumption) nine
     | exact absurd (by assumption) thirteen
@@ -612,10 +647,11 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     | (with_reducible refine .finish _ ?_
        first
          | exact begins (by assumption) (by assumption)
+         | exact evaluates (by assumption)
          | exact shut rfl trivial rfl
          | exact joinSix (by assumption)
-         | exact joins (by assumption) (by assumption)
-         | exact joined (by assumption) (by assumption) (by assumption)
+         | exact joins (other _ (by assumption) (by decide)) (by assumption) (by assumption)
+         | exact joined (other _ (by assumption) (by decide)) (by assumption) (by assumption) (by assumption)
          | exact joinAll (by assumption) (other _ (by assumption) (by decide)) (by decide)
          | exact leads_one rfl trivial rfl (own (other _ (by assumption) (by decide)) (by decide))
          | exact leads_one rfl trivial rfl (chosen (other _ (by assumption) (by decide)) (by assumption))
@@ -625,6 +661,53 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
              (entry_shut (spawnOf_fn (by assumption)) (by first | assumption | rfl)))
     | dsimp only
     | split
+
+/-- The call of an atomic statement's guard, and the test of what it returned, keep the
+statement open. -/
+theorem guardRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f) (plain : p.caller = none)
+    (at' : stmtAt f.body p.pos = some t) (carried : SourceStarts.Carries scope t.stmt pi.stmt)
+    (prod : pi.stmt.prod = "atomic_stmt") (phase : p.phase = 2 ∨ p.phase = 3) :
+    RowFinishes (Leads src f p) (stmtRow (fun q _ => q) prm src info p act f pi) := by
+  have atomic : AtomicAt f.body p.pos := by
+    unfold AtomicAt
+    simp [prodAt, at', ← carried.prod, prod]
+  have live : closedPhase p.phase = false := by rcases phase with h | h <;> rw [h] <;> rfl
+  have returned : p.phase = 2 → To f p { p with phase := guardTestPhase } := by
+    intro two
+    refine ⟨rfl, plain, ⟨fun _ => .inr (.inr (.inl rfl)), fun h => ?_, fun h => ?_⟩, fun b o => ⟨live, ?_⟩⟩
+    · have h : (3 : Nat) = 7 := h
+      omega
+    · have h : (3 : Nat) = 12 ∨ (3 : Nat) = 13 := h
+      omega
+    · rcases o.2 with around | ⟨same, _, atomic⟩
+      · exact .inl around
+      · exact .inr ⟨same, .inl two, atomic⟩
+  have tested : p.phase = 3 → ∀ {entry : Arrival}, enterWith f.body p.pos 0 = some entry →
+      To f p { fn := p.fn, pos := entry.1.1, phase := entry.1.2 } := by
+    intro three entry h
+    refine ⟨rfl, rfl, (enter_lands h).1.stage, fun b o => ⟨live, ?_⟩⟩
+    rcases enter_open (stmtAt_length _ _ _ at') h o with around | ⟨same, atomic⟩
+    · exact .inl around
+    · exact .inr ⟨same, .inr (.inl three), atomic⟩
+  rcases phase with h | h
+  · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+    simp only [stmtRow, h, early, prod, ↓reduceIte]
+    repeat' first
+      | exact .outside _
+      | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
+         exact of_callRow (callOf_fn (by assumption)) fun _ eq => some_to eq (returned h))
+      | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
+         exact of_targetRow (instance_supplies texts (by assumption)) fun _ eq => some_to eq (returned h))
+      | dsimp only
+      | split
+  · have early : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
+    simp only [stmtRow, h, early, prod, ↓reduceIte]
+    repeat' first
+      | exact .outside _
+      | (apply RowFinishes.read; intro)
+      | exact .finish _ (leads_one rfl trivial rfl (tested h (by assumption)))
+      | dsimp only
+      | split
 
 /-- The rows at a completion, and after a completion on the way out. -/
 theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain : p.caller = none)
@@ -775,13 +858,13 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
     have early : (leavePhase 0 ≤ 7) = False := eq_false (by decide)
     have atomic := stage.ends h
     simp only [stmtRow, h, early, ↓reduceIte]
-    refine .finish _ (completes rfl plain ⟨fun _ => .inr (.inr rfl), fun eq => ?_, fun eq => ?_⟩ (fun b o => ?_)
-      ⟨p.pos, by rw [h]; rfl, .inr ⟨rfl, h, atomic⟩⟩)
+    refine .finish _ (completes rfl plain ⟨fun _ => .inr (.inr (.inr (.inr rfl))), fun eq => ?_, fun eq => ?_⟩ (fun b o => ?_)
+      ⟨p.pos, by rw [h]; rfl, .inr ⟨rfl, .inr (.inr h), atomic⟩⟩)
     · have eq : (8 : Nat) = 7 := eq
       omega
     · have eq : (8 : Nat) = 12 ∨ (8 : Nat) = 13 := eq
       omega
-    · have around : Around f.body b p.pos := open_other o (by show (8 : Nat) ≠ 7; decide)
+    · have around : Around f.body b p.pos := open_other o (by show (8 : Nat) ≠ 2 ∧ (8 : Nat) ≠ 3 ∧ (8 : Nat) ≠ 7; decide)
       exact flat b p.pos around.1 atomic around
   · -- A completion on the way out.
     have early : (leavePhase 0 ≤ 12) = False := eq_false (by decide)
@@ -852,9 +935,11 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       · exact lateRow_leads flat (by rw [fn']; exact fn) plain' (by rw [pos']; exact at') carried stage' late
           (by rw [next', next_, pos'])
       · simp only [not_or] at late
+        by_cases guard : pi'.stmt.prod = "atomic_stmt" ∧ (pt.phase = 2 ∨ pt.phase = 3)
+        · exact guardRow_leads texts (by rw [fn']; exact fn) plain' (by rw [pos']; exact at') carried guard.1 guard.2
         exact stmtRow_leads texts (by rw [fn']; exact fn) plain' (by rw [pos']; exact at') carried stage' (by rw [next', next_, pos'])
           late.1 late.2.1 late.2.2.1 late.2.2.2.1 late.2.2.2.2.1 late.2.2.2.2.2.1
-          late.2.2.2.2.2.2
+          late.2.2.2.2.2.2 fun prod => ⟨fun h => guard ⟨prod, .inl h⟩, fun h => guard ⟨prod, .inr h⟩⟩
     cases list : listStage? prm src p.fn pi.stmt p.phase with
     | some found =>
       obtain ⟨es, i, second⟩ := found
@@ -868,7 +953,7 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       have live : closedPhase p.phase = false := by
         simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
         omega
-      exact of_listRow texts fun ph ne => ⟨rfl, plain, stage_own no ne, fun _ o => ⟨live, .inl (open_other o ne.1)⟩⟩
+      exact of_listRow texts fun ph ne => ⟨rfl, plain, stage_own no ne, fun _ o => ⟨live, .inl (open_apart o no)⟩⟩
     | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
@@ -885,16 +970,16 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
         by_cases zero : p.phase = 0
         · simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_left zero]
           refine AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl ⟨rfl, plain, stage_own no (ph := 11) (by decide),
-            fun b o => ⟨by rw [zero]; rfl, .inl (open_other o (by show (11 : Nat) ≠ 7; decide))⟩⟩
+            fun b o => ⟨by rw [zero]; rfl, .inl (open_apart o no)⟩⟩
         · by_cases second : p.phase = afterPartMove
           · have row := rows { p with phase := 0 } { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope } rfl
               plain rfl carried (stage_own no (ph := 0) (by decide)) rfl
             simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_right zero, ite_eq_left second]
             have row := row.mono (Q' := Leads src f p) fun ctl h => by
               have back : ∀ b, Open f.body b p.pos 0 → Open f.body b p.pos p.phase := fun b o =>
-                ⟨by rw [second]; rfl, .inl (open_other o (by decide))⟩
+                ⟨by rw [second]; rfl, .inl (open_apart o no)⟩
               have forth : ∀ b, Open f.body b p.pos p.phase → Open f.body b p.pos 0 := fun b o =>
-                ⟨rfl, .inl (open_other o (by rw [second]; decide))⟩
+                ⟨rfl, .inl (open_apart o no)⟩
               refine ⟨fun n mem => ?_, fun n eq => (h.ends n eq).imp back, fun n eq b o => h.waits n eq b (forth b o),
                 h.begins, fun o hd n eq => absurd (h.first o hd n eq).2 no⟩
               obtain ⟨name, called, there, opens⟩ := h.goes n mem

@@ -342,13 +342,13 @@ theorem lands_released {c : Tree} {rest : List Tree} {g : SourceFn} {as as' : Li
     rfl
 
 set_option maxHeartbeats 8000000 in
-/-- A row of a statement that calls a function of the source writes the results
-and resumes as the statement's form has it. -/
+/-- A row of a statement that calls a function of the source, other than an atomic
+statement's guard, writes the results and resumes as the statement's form has it. -/
 theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
-    (following : pi.next = followingWith f.body pt.pos) :
+    (following : pi.next = followingWith f.body pt.pos) (apart : pi.stmt.prod = "atomic_stmt" → pt.phase ≠ 2) :
     RowFinishes (RowLands prm src f act pt.pos pi.stmt) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
   obtain ⟨name, pos, ph, own⟩ := pt
-  dsimp only at named caller following
+  dsimp only at named caller following apart
   subst named caller
   have jump : ∀ {est ends : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, RowFinishes (RowLands prm src f act pos pi.stmt)
@@ -365,6 +365,7 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
   simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
+    | exact absurd (by first | assumption | rfl) (apart (by assumption))
     | with_reducible exact .outside _
     | with_reducible exact jump
     | with_reducible apply RowFinishes.write

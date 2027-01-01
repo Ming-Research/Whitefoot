@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.GuardWalks
+public import Whitefoot.DescribeProof.Expressions.NoCalls
 public import Whitefoot.DescribeProof.Expressions.FoundPlaces
 public import Whitefoot.DescribeProof.Forms.Formals
 public import Whitefoot.DescribeProof.Forms.Plain
@@ -166,6 +167,20 @@ def guardActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       acts ++ [.branch x true site]
   | none => some []
 
+/-- A guard with acts calls no function, so its statement goes into the block once
+its header's test holds. -/
+theorem guardActs_plain {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+    {fn : SourceFn} {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {name site caller : String}
+    {acts : List (Act σ)} (made : guardActs prm sp source fn pt tree rd fuel name site = some acts) :
+    guardCall? prm source caller tree = none := by
+  unfold guardActs at made
+  cases guard_ : atomicGuard? tree with
+  | none => simp [guardCall?, guard_]
+  | some g =>
+    simp only [guard_] at made
+    obtain ⟨_, gives, _⟩ := Option.map_eq_some_iff.mp made
+    exact no_guard_call guard_ (no_function gives caller)
+
 /-- The source header and the last acts of the opening edge agree for
 every test. With no guard, the test succeeds without an expression or branch. -/
 theorem header_takes {start : EntryStart} {env : Env} (expressions : ExpressionsTake R src env start m prior)
@@ -235,6 +250,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       rw [eq] at made
       cases made
       rw [← List.append_assoc] at edge ⊢
+      simp only [no_function gives f.point.fn, Bool.false_eq_true, ↓reduceIte]
       exact guard_takes expressions live found idle mode frames alone fn_ listed guard_ inside gives typed
         along edge valid same
 

@@ -138,7 +138,7 @@ theorem Flat.out_shut (flat : Flat body) {pos a : SPos} {t : Arrival} (h : wayOu
   have around := wayOut_open h o
   have stays : leavesAtomic body pos t.1.1 t.1.2 = false := by
     obtain ⟨s, at'⟩ := wayOut_stands h
-    exact no_leave (flat.innermost around) at' o
+    exact no_leave (flat.innermost around) at' (wayOut_plain h) o
   rw [stays] at leaves
   cases leaves
 

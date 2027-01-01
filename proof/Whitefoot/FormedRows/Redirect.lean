@@ -36,7 +36,7 @@ theorem safe_of (h : RowSteps c row) : SafeRow c row :=
 
 theorem phase_marked {pos : SPos} {ph : Nat} :
     Phase c.marking.base.params c.base.source f pos ph ↔ Phase c.base.params c.base.source f pos ph :=
-  ⟨fun h => ⟨h.bound, h.discard, h.release⟩, fun h => ⟨h.bound, h.discard, h.release⟩⟩
+  ⟨fun h => ⟨h.bound, h.discard, h.release, h.guard⟩, fun h => ⟨h.bound, h.discard, h.release, h.guard⟩⟩
 
 private theorem moved_reaches (formed : SourceFormed c.base.params c.base.source)
     (fn : c.base.source.fn? f.name = some f) (name : w.fn = f.name)

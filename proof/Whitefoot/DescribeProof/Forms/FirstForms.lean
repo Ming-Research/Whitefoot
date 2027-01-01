@@ -173,7 +173,7 @@ theorem calls_acts {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} (calls : Call
   | none => rfl
   | some r =>
     rcases calls with call | inst | decl
-    · exact absurd (ListStage.no_call gives) call
+    · exact absurd (FormsProof.no_call gives) call
     · exact absurd (no_instance gives caller none) inst
     · exact absurd declared decl
 

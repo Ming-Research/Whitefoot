@@ -235,6 +235,61 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
     (f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act)) ∨
     (f.point.phase = 2 ∧ Code.rowAt (R.code src) f.point f.act = loopHeaderRow fn f.point f.act)
 
+/-- The row at a loop's phase 2 is the header of a counted loop that is a
+site, or the source's own. -/
+theorem Here.site_header {w : Witness R} {permits : HostPermits}
+    (here : Here R src m prior s f strand fn s0 st0 inputs)
+    (h : StaticPremises w permits src env entryStart received) (phase : f.point.phase = 2) :
+    s0.stmt.prod = "for_stmt" ∨ Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
+  have found : (R.code src).base.source.fn? f.point.fn = some fn := here.fn_
+  change _ ∨ (R.code src).rowAt f.point f.act = _
+  cases site : (R.code src).siteAt f.point with
+  | some z =>
+    have form : z.form = .run := by
+      have listed := List.find?_some site
+      cases kind : z.form <;> simp [here.caller, kind] at listed ⊢
+    have := SiteCode.siteAt_run site form
+    omega
+  | none =>
+    have row : (R.code src).rowAt f.point f.act = (R.code src).plainRow f.point f.act := by
+      simp only [SiteCode.rowAt, site, here.caller]
+    have leave : (f.point.phase == runLeavePhase) = false := by rw [phase]; rfl
+    have resume : (f.point.phase == loopLaunchPhase) = false := by rw [phase]; rfl
+    cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) with
+    | false =>
+      right
+      rw [row]
+      show (R.code src).plainRow f.point f.act =
+        sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+      simp only [SiteCode.plainRow, found, header, leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    | true =>
+      left
+      obtain ⟨z, mem, is⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 header).2
+      simp only [Bool.and_eq_true, beq_iff_eq] at is
+      obtain ⟨⟨name, kind⟩, first⟩ := is
+      obtain ⟨k, fnz, _, sound⟩ := h.contexts.sites z mem
+      rw [name, found] at fnz
+      obtain rfl := Option.some.inj fnz
+      have loops : ∃ pi, posInfo fn z.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
+          (enterWith fn.body z.first 0).isSome = true := by
+        cases form : z.form with
+        | run =>
+          rw [form] at kind
+          exact absurd kind (by decide)
+        | loop =>
+          rw [form] at sound
+          exact sound
+        | certified =>
+          rw [form] at sound
+          exact sound
+      obtain ⟨pi, info, is, _⟩ := loops
+      rw [first] at info
+      obtain ⟨pi', info', stmt, _⟩ := position_info here.stands
+      obtain rfl := Option.some.inj (info.symm.trans info')
+      rw [← stmt]
+      exact is
+
 theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (quiet : PlainPoints.LaunchFreeAt (R.started src entryStart received) env m)

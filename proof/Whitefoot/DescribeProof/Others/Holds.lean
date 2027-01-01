@@ -597,9 +597,9 @@ theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × Sou
       rw [act, eq]
       exact List.mem_map.2 ⟨g, there, rfl⟩
   rw [head] at o
-  obtain ⟨f, _, live, around | ⟨_, seven, _⟩⟩ := o
+  obtain ⟨f, _, live, around | ⟨_, held, _⟩⟩ := o
   · exact around.2.2 pos.symm
-  · exact absurd (phase.symm.trans seven) (by decide)
+  · rcases held with held | held | held <;> exact absurd (phase.symm.trans held) (by decide)
 
 /-- Preparing a site changes no enclosing atomic statement. -/
 private theorem preparation_turns {q : SourcePt} (name : q.fn = p.fn)
@@ -616,7 +616,8 @@ private theorem preparation_turns {q : SourcePt} (name : q.fn = p.fn)
   begins _ mem := nomatch mem
   first _ _ _ eq := by cases eq
 
-private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn : SourceFn) (act : ActId) :
+private theorem header_turns (apart : ∀ f, src.fn? p.fn = some f → ¬ AtomicAt f.body p.pos) (phase : p.phase = 2)
+    (fn : SourceFn) (act : ActId) :
     RowFinishes (Turns src p) (loopHeaderRow fn p act) := by
   have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → q.phase ≠ 7 → q.phase ≠ 12 → q.phase ≠ 13 →
       Turns src p (.goto q) := by
@@ -625,14 +626,15 @@ private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn :
     · intro f found
       rw [name] at found
       rw [pos]
-      refine ⟨fun atomic => ?_, fun eq => (seven eq).elim, fun eq => (eq.elim twelve thirteen).elim⟩
-      have first := (staged f found).own atomic
-      omega
-    · rintro b ⟨f, found, _, around | ⟨_, eq, _⟩⟩
+      exact ⟨fun atomic => absurd atomic (apart f found), fun eq => (seven eq).elim,
+        fun eq => (eq.elim twelve thirteen).elim⟩
+    · rintro b ⟨f, found, _, around | ⟨same, _, atomic⟩⟩
       · rw [name] at found
         rw [pos] at around
         exact ⟨f, found, by rw [phase]; rfl, .inl around⟩
-      · exact (seven eq).elim
+      · rw [name] at found
+        rw [same, pos] at atomic
+        exact absurd atomic (apart f found)
   unfold loopHeaderRow
   split
   · exact .outside _
@@ -670,8 +672,16 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} {m : Machine SourceP
       (staged fn H.fn_)) ran).turns H.fn_
   · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
     exact preparation_turns rfl staged (fun _ open_ => open_)
-  · rw [row] at ran
-    exact own_execRow_finishes reach (header_turns staged phase fn _) ran
+  · rcases H.site_header h.static phase with loop | plain
+    · rw [row] at ran
+      refine own_execRow_finishes reach (header_turns (fun f found atomic => ?_) phase fn _) ran
+      obtain rfl := Option.some.inj (found.symm.trans H.fn_)
+      unfold AtomicAt Formed.prodAt at atomic
+      rw [H.stands, Option.map_some, loop] at atomic
+      exact absurd (Option.some.inj atomic) (by decide)
+    · rw [plain] at ran
+      exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller
+        (not_nested h.accepts.contexts H.mem) (staged fn H.fn_)) ran).turns H.fn_
 
 theorem first_shut : Shut (R.source src) (R.source src).entryPt := by
   unfold Source.entryPt
@@ -908,9 +918,9 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
       obtain ⟨r, i, record, place, bound⟩ := opened_inside covered later.length later n (Nat.le_refl _)
         hN soN s g ready fn b t x target (by rw [same]; exact found) stands kind targets_ inside
       exact ⟨r, i, record, place, bound.named⟩
-    rcases o'.2 with around | ⟨eq, seven, _⟩
+    rcases o'.2 with around | ⟨eq, held, _⟩
     · exact .inl ((around.inBlock at').trans (List.dropLast_prefix _))
-    · exact .inr ⟨eq.symm, .inl seven⟩
+    · exact .inr ⟨eq.symm, AtomicInside.open_inside held⟩
   have fmem : f ∈ y.frames := by
     rw [frames]
     exact List.mem_cons_self
@@ -957,9 +967,9 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     · rintro ⟨k, there, _, pos, phase⟩
       rw [own] at there
       obtain rfl := ready_frame ready there
-      obtain ⟨_, _, _, around | ⟨_, seven, _⟩⟩ := o'
+      obtain ⟨_, _, _, around | ⟨_, held, _⟩⟩ := o'
       · exact around.2.2 pos.symm
-      · exact absurd (phase.symm.trans seven) (by decide)
+      · rcases held with held | held | held <;> exact absurd (phase.symm.trans held) (by decide)
     · rintro n' rest' within longer ⟨k, there, same, _⟩
       rw [own] at there
       exact later n' rest' within (by simp only [List.length_cons] at longer; omega) k same there

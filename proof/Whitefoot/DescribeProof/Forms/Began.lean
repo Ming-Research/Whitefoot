@@ -203,19 +203,21 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
     rw [List.length_map] at len
     split
     · rename_i o found
-      refine .batch _ _ ⟨o, _, _, rfl, ?_, ?_⟩ ?_
-      · rw [← stmt]
-        intro z hz
-        obtain ⟨i, _, pair⟩ := zip_of_left len.symm hz
-        exact ⟨_, List.mem_map.mpr ⟨(z, i), pair, rfl⟩⟩
-      · rw [← stmt]
-        intro w hw
-        obtain ⟨⟨z, i⟩, pair, rfl⟩ := List.mem_map.mp hw
-        exact ⟨⟨z, (List.of_mem_zip pair).1, rfl⟩,
-          i, Atomic.mem_held.mpr (selected_or_beside found (List.of_mem_zip pair).2), rfl⟩
-      · intro w hw
-        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw
-        rfl
+      split
+      all_goals
+        refine .batch _ _ ⟨o, _, _, rfl, ?_, ?_⟩ ?_
+        · rw [← stmt]
+          intro z hz
+          obtain ⟨i, _, pair⟩ := zip_of_left len.symm hz
+          exact ⟨_, List.mem_map.mpr ⟨(z, i), pair, rfl⟩⟩
+        · rw [← stmt]
+          intro w hw
+          obtain ⟨⟨z, i⟩, pair, rfl⟩ := List.mem_map.mp hw
+          exact ⟨⟨z, (List.of_mem_zip pair).1, rfl⟩,
+            i, Atomic.mem_held.mpr (selected_or_beside found (List.of_mem_zip pair).2), rfl⟩
+        · intro w hw
+          obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw
+          rfl
     · exact .outside _
 
 end Rows

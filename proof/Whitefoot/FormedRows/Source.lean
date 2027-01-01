@@ -76,13 +76,13 @@ private theorem prepare (formed : SourceFormed prm src) (fn : src.fn? f.name = s
     refine ⟨by simp [empty], ?_⟩
     intro scope phase _ a
     rw [unchanged empty]
-    exact counted_ends counted h.full arr (not_return info (by rw [counted]; decide))
+    exact counted_ends counted h.full arr ((prod_info info).trans (congrArg some counted))
   · have empty : rowExprs pi.stmt = [] := by simp [rowExprs, atomic]
     refine ⟨by simp [empty], ?_⟩
-    intro scope phase _ a
+    intro scope phase reached a
     rw [unchanged empty]
     exact begin_ends formed atomic h.full arr placed (enters_atomic atPos ((congrArg Tree.prod stmt).trans atomic))
-      ((prod_info h.info).trans (congrArg some atomic))
+      info rfl reached
   · obtain ⟨ks, shape⟩ := node_of give (by decide)
     obtain ⟨all, selected⟩ := selected_after shape h (by decide)
     have site : (enclosingInit f.body pos).isSome = true := by

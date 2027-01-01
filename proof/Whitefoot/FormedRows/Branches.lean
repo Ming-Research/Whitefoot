@@ -45,8 +45,9 @@ theorem branch_ends (formed : SourceFormed prm src)
 set_option maxHeartbeats 4000000 in
 theorem counted_ends (kind : pi.stmt.prod = "for_stmt")
     (checked : Within pi.fuel pi.stmt) (arrival : Arrivals prm src f pi.next)
-    (other : prodAt f.body pos ≠ some "return_stmt") :
+    (here : prodAt f.body pos = some "for_stmt") :
     StatementFlows prm src f tail info pos ph act pi := by
+  have other : prodAt f.body pos ≠ some "return_stmt" := by rw [here]; decide
   obtain ⟨ks, eq⟩ := DescribeProof.RootTypes.node_of kind (by decide)
   rw [eq] at checked
   obtain ⟨b, lo, hi, found, ends, lower, upper⟩ := checked.counted
@@ -56,6 +57,7 @@ theorem counted_ends (kind : pi.stmt.prod = "for_stmt")
   splitStatement
   all_goals repeat' first
     | commonPhase arrival
+    | (with_reducible refine .finish _ ?_; exact ⟨rfl, rfl, Phase.counting here (.inl rfl)⟩)
     | (rename_i found; exact choose_ends arrival other found)
     | (with_reducible refine Operand.ends lower ?_; intro)
     | (with_reducible refine Operand.ends upper ?_; intro)

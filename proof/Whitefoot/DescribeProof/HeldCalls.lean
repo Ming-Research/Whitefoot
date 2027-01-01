@@ -611,10 +611,10 @@ local macro "row_call" : tactic => `(tactic| first
   | exact .returned (by assumption) (by assumption))
 
 set_option maxHeartbeats 8000000 in
-/-- The row of a statement that ends in a call consumes a binding each of its
-calls uses. -/
+/-- The row of a statement that ends in a call, other than an atomic statement's
+guard, consumes a binding each of its calls uses. -/
 theorem stmtRow_spent {info : PosLookup} {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (straight : r.redirect = [])
-    (there : pi.scope.lookup x = some y) (use : HeldUse prm src pt.fn pi.stmt x) :
+    (there : pi.scope.lookup x = some y) (use : HeldUse prm src pt.fn pi.stmt x) (apart : pt.phase ≠ 2) :
     Spent r (.binding act y) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, RowFinishes NoCall
@@ -623,6 +623,7 @@ theorem stmtRow_spent {info : PosLookup} {pt : SourcePt} {f : SourceFn} {pi : Po
   simp only [stmtRow, routeReturn]
   refine Spent.of_ite (fun _ => .of_finishes jump) (fun _ => ?_)
   repeat' first
+    | exact absurd (by assumption) apart
     | with_reducible exact RowFinishes.outside _
     | with_reducible exact jump
     | with_reducible apply RowFinishes.write
@@ -846,7 +847,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
     (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
-    _ _ _ _ _ ran calls
+    (show (0 : Nat) ≠ 2 by decide) _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl rfl quiet
 
 /-- The stage of a result list whose expression moves a part does too. -/

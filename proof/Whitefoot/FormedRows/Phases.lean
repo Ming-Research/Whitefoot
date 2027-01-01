@@ -29,6 +29,8 @@ structure Phase (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (ph
   release : ph = 15 → ∀ pi, posInfo f pos = some pi → pi.stmt.prod = "expr_stmt" →
     ((firstExpr (effective pi)).bind (objectOf prm src)).isSome = true ∨
     ((firstExpr (effective pi)).bind (instanceOf? prm src f.name none)).isSome = true
+  guard : ph = guardCallPhase ∨ ph = guardTestPhase → ∀ pi, posInfo f pos = some pi → pi.stmt.prod = "atomic_stmt" →
+    (guardCall? prm src f.name pi.stmt).isSome = true
 
 def Next (prm : RowParams) (src : Source) (f : SourceFn) (q : SourcePt) :=
   q.fn = f.name ∧ q.caller = none ∧ Phase prm src f q.pos q.phase
@@ -37,9 +39,10 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SPos} {ph : Nat}
   {a : Arrival} {target : Option Arrival} {act : ActId} {tail : Prop}
 
 theorem Phase.low (small : ph < 20 := by exact of_decide_eq_true rfl) (three : ph ≠ 3 := by exact of_decide_eq_true rfl)
-    (fifteen : ph ≠ 15 := by exact of_decide_eq_true rfl) : Phase prm src f p ph :=
+    (fifteen : ph ≠ 15 := by exact of_decide_eq_true rfl) (two : ph ≠ 2 := by exact of_decide_eq_true rfl) :
+    Phase prm src f p ph :=
   ⟨fun _ _ _ ge => (Nat.not_le_of_lt small ge).elim, fun eq => (three eq).elim,
-    fun eq => (fifteen eq).elim⟩
+    fun eq => (fifteen eq).elim, fun eq => (eq.elim two three).elim⟩
 
 theorem prod_info {pi : PosInfo} (info : posInfo f p = some pi) :
     prodAt f.body p = some pi.stmt.prod := by
@@ -48,28 +51,50 @@ theorem prod_info {pi : PosInfo} (info : posInfo f p = some pi) :
   rw [found]
   rfl
 
-theorem Phase.counted (kind : prodAt f.body p = some "for_stmt") : Phase prm src f p 3 := by
-  refine ⟨fun _ _ _ ge => by omega, ?_, fun eq => by contradiction⟩
-  intro _ pi info expr
-  rw [prod_info info, expr] at kind
-  contradiction
+/-- The header and the update of a counted loop. -/
+theorem Phase.counting (kind : prodAt f.body p = some "for_stmt") (at_ : ph = 2 ∨ ph = 3) :
+    Phase prm src f p ph := by
+  refine ⟨fun _ _ _ (ge : 20 ≤ ph) => by omega, fun _ _ info expr => ?_, fun eq => by omega,
+    fun _ _ info atomic => ?_⟩
+  · rw [prod_info info, expr] at kind
+    contradiction
+  · rw [prod_info info, atomic] at kind
+    contradiction
 
-theorem Phase.guardTest (kind : prodAt f.body p = some "atomic_stmt") : Phase prm src f p guardTestPhase := by
-  refine ⟨fun _ _ _ ge => absurd ge (by decide), ?_, fun eq => absurd eq (by decide)⟩
-  intro _ pi info expr
-  rw [prod_info info, expr] at kind
-  contradiction
+theorem Phase.counted (kind : prodAt f.body p = some "for_stmt") : Phase prm src f p 3 :=
+  Phase.counting kind (.inr rfl)
+
+/-- The call of an atomic statement's guard and its test. -/
+theorem Phase.guarded {pi : PosInfo} (info : posInfo f p = some pi) (atomic : pi.stmt.prod = "atomic_stmt")
+    (call : (guardCall? prm src f.name pi.stmt).isSome = true) (at_ : ph = 2 ∨ ph = 3) : Phase prm src f p ph := by
+  refine ⟨fun _ _ _ (ge : 20 ≤ ph) => by omega, fun _ _ found expr => ?_, fun eq => by omega,
+    fun _ _ found _ => ?_⟩
+  · rw [info] at found
+    cases found
+    rw [atomic] at expr
+    exact absurd expr (by decide)
+  · rw [info] at found
+    cases found
+    exact call
 
 theorem Phase.leaving {k : Nat} (kind : prodAt f.body p ≠ some "return_stmt") :
     Phase prm src f p (leavePhase k) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro pi info ret
     exact (kind ((prod_info info).trans (congrArg some ret))).elim
-  all_goals unfold leavePhase; intro eq; omega
+  · unfold leavePhase
+    intro eq
+    omega
+  · unfold leavePhase
+    intro eq
+    omega
+  · intro eq
+    have eq : 20 + k = 2 ∨ 20 + k = 3 := eq
+    omega
 
 theorem Phase.listed (lo : 17 ≤ ph) {pi : PosInfo} (info : posInfo f p = some pi)
     (bound : InBounds pi.stmt ph) : Phase prm src f p ph := by
-  refine ⟨?_, fun eq => by omega, fun eq => by omega⟩
+  refine ⟨?_, fun eq => by omega, fun eq => by omega, fun (eq : ph = 2 ∨ ph = 3) => by omega⟩
   intro other found
   rw [info] at found
   cases found

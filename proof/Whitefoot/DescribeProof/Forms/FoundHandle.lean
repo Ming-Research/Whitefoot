@@ -115,7 +115,8 @@ private theorem handles_ran {r : StrandReach} (plain : r.redirect = []) {t : Sto
 
 end Rows
 
-/-- What the row of a begin did for each target of its header. The hypothesis
+/-- What the row of a begin did for each target of its header, and where the
+statement goes once its header's test holds, if its guard calls no function. The hypothesis
 `only` is what the node of the row says of its log. -/
 theorem found_handles {prm : RowParams} {src : Source} {fn : SourceFn} {pt : SourcePt}
     {act : ActId} {s0 : Tree} {r : StrandReach} {s t : Store}
@@ -125,7 +126,7 @@ theorem found_handles {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sou
     (only : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write)
     (ran : execRow r (sourceRowOf prm src posInfo pt act) s [] = .ok t evs (.atomicBegin o hd next)) :
     (∃ entry : Arrival, enterWith fn.body pt.pos 0 = some entry ∧
-      next = { fn := pt.fn, pos := entry.1.1, phase := entry.1.2 }) ∧
+      (guardCall? prm src pt.fn s0.stmt = none → next = { fn := pt.fn, pos := entry.1.1, phase := entry.1.2 })) ∧
     (∀ z ∈ atomicTargets s0.stmt,
       RowEvent.access { kind := .write, place := Place.binding act (binderName z.1 (pt.pos ++ [0])) } none ∈ evs) ∧
     ∀ z ∈ atomicTargets s0.stmt, ∃ i events place, Passes (P := SourcePt) r s
@@ -146,11 +147,20 @@ theorem found_handles {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sou
     try dsimp only at done
     rw [List.length_map] at len
     split at done
-    · have eq := (Control.atomicBegin.inj (writes_finish done)).2.2
-      refine ⟨⟨entry, entered, eq⟩, fun z hz => ?_, fun z hz => walks z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩)⟩
-      obtain ⟨j, _, pair⟩ := zip_of_left len.symm hz
-      exact writes_logged (w := (Place.binding act (binderName z.1 (pt.pos ++ [0])), .ref ⟨.state j, []⟩)) plain
-        (List.mem_map.mpr ⟨(z, j), pair, rfl⟩) done
+    · have logged : ∀ {ctl : Control SourcePt} {more evs : List RowEvent} {row : Row SourcePt},
+          execRow r (writeAll (((atomicTargets s0.stmt).zip os).map fun t =>
+            (Place.binding act (binderName t.1.1 (pt.pos ++ [0])), .ref ⟨.state t.2, []⟩)) row) s more =
+              .ok t evs ctl → ∀ z ∈ atomicTargets s0.stmt,
+          RowEvent.access { kind := .write, place := Place.binding act (binderName z.1 (pt.pos ++ [0])) } none ∈ evs := by
+        intro ctl more evs row done z hz
+        obtain ⟨j, _, pair⟩ := zip_of_left len.symm hz
+        exact writes_logged (w := (Place.binding act (binderName z.1 (pt.pos ++ [0])), .ref ⟨.state j, []⟩)) plain
+          (List.mem_map.mpr ⟨(z, j), pair, rfl⟩) done
+      have walks := fun z hz => walks z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩)
+      split at done
+      · rename_i called
+        exact ⟨⟨entry, entered, fun none_ => nomatch called.symm.trans none_⟩, logged done, walks⟩
+      · exact ⟨⟨entry, entered, fun _ => (Control.atomicBegin.inj (writes_finish done)).2.2⟩, logged done, walks⟩
     · cases done
 
 open StrandLocal

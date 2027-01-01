@@ -185,6 +185,8 @@ theorem stmtRow_near (fn : src.fn? p.fn = some f) (next_ : pi.next = followingWi
   have begins : ∀ {o hd entry}, enterWith f.body p.pos 0 = some entry → All (Near f p)
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) :=
     fun h => all_one rfl (near_walk h)
+  have tested : ∀ {entry}, enterWith f.body p.pos 0 = some entry → All (Near f p)
+      (.goto { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) := fun h => all_one rfl (near_walk h)
   clear edge_ tests
   simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
@@ -247,6 +249,7 @@ theorem stmtRow_near (fn : src.fn? p.fn = some f) (next_ : pi.next = followingWi
     | (with_reducible refine .finish _ ?_
        first
          | exact begins (by assumption)
+         | exact tested (by assumption)
          | exact all_none rfl
          | exact all_one rfl near_here
          | exact all_one rfl (near_lit (by decide))

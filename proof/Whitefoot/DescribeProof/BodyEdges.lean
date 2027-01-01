@@ -86,7 +86,7 @@ theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd 
     subst ck'
     rcases resolved with callee | ⟨_, _, callee, _⟩ <;> rw [callee] at op <;> cases op
   obtain ⟨l, landed, result⟩ := lands ends
-  have actual := own_execRow_finishes r (stmtRow_lands named caller following) ran
+  have actual := own_execRow_finishes r (stmtRow_lands named caller following fun _ => by rw [zero]; decide) ran
   obtain ⟨other, h, places, next⟩ : ∃ l, Landed prm src f pt.pos pi.stmt l ∧
       l.Dests act pt.pos pi.stmt dests ∧ l.next.map (pointOf f.name) = some resume := by
     cases returns <;> exact actual

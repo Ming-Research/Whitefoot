@@ -25,23 +25,6 @@ namespace FormsProof
 
 open DescribeProof DescribeProof.Formed
 
-/-- An expression with acts of its own calls no function of the source. -/
-theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
-    {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
-    (gives : exprActs prm sp src rd truth fuel tag e = some r) : callOf prm src e = none := by
-  unfold callOf
-  split
-  · rename_i ck kids
-    split
-    · rfl
-    · split
-      · rename_i callee resolved
-        exfalso
-        unfold exprActs at gives
-        exact absurd gives (by simp [kids, resolved])
-      · rfl
-  · rfl
-
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}

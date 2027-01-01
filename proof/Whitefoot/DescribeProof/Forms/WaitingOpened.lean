@@ -284,7 +284,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
   refine ⟨fn, tree, entry, state, done ++ opens, gs, b, inputs, out, {
     mem := H.mem, fn_ := H.fn_, caller := H.caller, own := H.own
     here := (H.listed h.accepts h.reads).2.2
-    stands := H.stands, kind, first, targets, entered, dst, wellFormed := H.wellFormed, formed := H.formed, atRow
+    stands := H.stands, kind, first, targets, entered, dst := dst (guardActs_plain guard_), wellFormed := H.wellFormed, formed := H.formed, atRow
     started, edge, only := ⟨_, only⟩, guard_ := ⟨name, site, guard_⟩
     quiet := gsRootless, starts
     stays := fun root mem => ?_

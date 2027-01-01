@@ -29,24 +29,29 @@ theorem discard_ends {ck rest : List Tree} (formed : SourceFormed prm src)
   let e := Tree.node "expr" [.node "call" ck]
   have expr : Expression pi.fuel e := .call call
   have head : firstExpr (effective orig) = some e := by rw [same, firstExpr, kids]; rfl
+  have original : orig.stmt.prod = "expr_stmt" := effective_prod.symm.trans ((congrArg Tree.prod same).trans kind)
   have source : ∀ g as, callOf prm src e = some (g, as) → Phase prm src f pos discardPhase := by
     intro g as hit
-    refine ⟨fun _ _ _ ge => by unfold discardPhase at ge; omega, ?_, fun eq => by contradiction⟩
-    intro _ u hu _
-    rw [atPos] at hu
-    cases hu
-    rw [head, Option.bind_some, hit]
-    rfl
+    refine ⟨fun _ _ _ ge => by unfold discardPhase at ge; omega, ?_, fun eq => by contradiction, ?_⟩
+    · intro _ u hu _
+      rw [atPos] at hu
+      cases hu
+      rw [head, Option.bind_some, hit]
+      rfl
+    · intro _ u hu atomic
+      rw [atPos] at hu
+      cases hu
+      rw [original] at atomic
+      exact absurd atomic (by decide)
   have external : (objectOf prm src e).isSome = true ∨
       (instanceOf? prm src f.name none e).isSome = true → Phase prm src f pos 15 := by
     intro hit
-    refine ⟨fun _ _ _ ge => by omega, fun eq => by contradiction, ?_⟩
+    refine ⟨fun _ _ _ ge => by omega, fun eq => by contradiction, ?_, fun eq => absurd eq (by decide)⟩
     intro _ u hu _
     rw [atPos] at hu
     cases hu
     rw [head, Option.bind_some, Option.bind_some]
     exact hit
-  have original : orig.stmt.prod = "expr_stmt" := effective_prod.symm.trans ((congrArg Tree.prod same).trans kind)
   have discard := fun eq => phase.discard eq orig atPos original
   have release := fun eq => phase.release eq orig atPos original
   simp only [head, Option.bind_some] at discard release

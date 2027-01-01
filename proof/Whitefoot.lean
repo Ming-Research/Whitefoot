@@ -3242,6 +3242,7 @@ public import Whitefoot.DescribeProof.Expressions.HoldersKept
 public import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 public import Whitefoot.DescribeProof.Expressions.TakenApart
 public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.DescribeProof.Expressions.NoCalls
 public import Whitefoot.DescribeProof.Expressions.TakenAsRead
 public import Whitefoot.DescribeProof.Expressions.UpdateKept
 public import Whitefoot.DescribeProof.Expressions.ReadsValid
