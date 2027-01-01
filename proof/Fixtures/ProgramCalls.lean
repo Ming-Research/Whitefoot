@@ -546,6 +546,30 @@ def atomicEdges (body : String) : Option (List (List RecordTarget)) := do
   [.block [0]], [.stmt 2], [.exit [0]], [.sink], [.stmt 1], [.stmt 3]]
 #guard atomicEdges "{}" == some [[.block [0]], [.sink], [.exit [0]], [.stmt 1]]
 
+/-- The begin reads the handle and the guard's outer operand. The body
+and both exit phases have their own points. -/
+def atomicControl : Option Bool := do
+  let src := bundle ("fn main(c: Shared<u64>, n: u64) -> result: unit pure waits {\n" ++
+    "  atomic v = &c when v^ == n { set v^ = 1_u64; }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let data ← readCalls b (outerOf b) []
+  let ps := data.points
+  let prm := ps.code.base.params
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  guard (prm.settles b.source pt 0 == some false && prm.readOnlyTarget b.source pt 0 == some false)
+  guard (prm.settles b.source pt 1 == none && prm.readOnlyTarget b.source pt 1 == none)
+  let view := (← data.readings.lookup "main").view
+  let (_, start) ← ps.bodies.nodeAt "main" ([0], 0)
+  let (_, body) ← ps.bodies.nodeAt "main" ([0, 0, 0], 0)
+  let (_, finish) ← ps.bodies.nodeAt "main" ([0], 7)
+  let (_, resume) ← ps.bodies.nodeAt "main" ([0], 8)
+  guard (start < body && body < finish && finish < resume && (view.succ finish).contains resume)
+  let reads := (view.contributes start).filterMap fun a =>
+    if a.write then none else some a.path.root
+  return (fn11Check view).isNone && reads.contains (.binding "c") && reads.contains (.binding "n")
+
+#guard atomicControl == some true
+
 end Kernel.ReadProgram.Fixtures
 
 namespace Kernel.ReadProgram.Fixtures
