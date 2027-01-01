@@ -1037,6 +1037,21 @@ def directEntries := bundle
 def incomingEntries := processBundle
   (include_str "../../tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf")
 
+/-- The same map accepts a byte key and a set. Neither classification
+applies to the numeric subscript of the resulting entries. -/
+private def subscriptKinds : Option (List (Option KeyOffset)) := do
+  let b := builtOf given (bundle
+    ("fn pick(m: &ConcurrentHashMap<u8>, key: &[u8], keys: &KeySet) -> result: unit reads(m), reads(key), reads(keys) {\n" ++
+     "  let one = &m^[key];\n  let many = &m^[keys^];\n  let item = &many^[0_u64];\n  return unit;\n}\n" ++
+     "fn main() -> result: unit pure { return unit; }\n"))
+  let f ← b.callables.find? (·.inst.fn.name == "pick")
+  let src ← b.source.fn? f.name
+  let prm := rowInputs b (outerOf b) (selectedOf b)
+  let steps := src.body.flatMap fun s => (s.own.filter (·.prod == "place")).flatMap (·.kids.drop 1)
+  return (steps.filter fun s => s.tokens.head?.any (·.text == "[")).map (prm.key b.source)
+
+#guard subscriptKinds == some [some .bytes, some .set, none]
+
 /-- Compare the actual event and the independently read call at the same
 point, including the capture and the argument number of the selector. -/
 def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
