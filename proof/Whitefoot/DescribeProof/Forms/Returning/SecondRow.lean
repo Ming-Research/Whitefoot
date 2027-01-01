@@ -129,10 +129,10 @@ theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
     | none =>
       dsimp only
       by_cases joined : (e.dst.phase == 16) = true
-      · simp only [if_pos joined, List.map_nil]
+      · simp only [ite_eq_left joined, List.map_nil]
       · first
-          | (simp only [if_neg joined]; done)
-          | (simp only [if_neg joined]; rfl)
+          | (simp only [ite_eq_right joined]; done)
+          | (simp only [ite_eq_right joined]; rfl)
   have named : ((move.names f.point.pos).map fun (_, r) => (Act.leave r : Act (R.setting src))) =
       (heldNames move f.point.pos).map Act.leave := by
     unfold heldNames
