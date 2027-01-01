@@ -224,6 +224,65 @@ fn main() -> status: std::process::ExitStatus pure waits {
 #eval expectNone "nested calls in when and if"
   (ends (nestedGuard "ready(p: value)") (news 1) 5 [("main", binderName "cell" [0])] (allEnded 1))
 
+/-- The starter reaches its false guard before the writer gets a turn.
+The same supplied definition receives the new value on retry [SHARE-3].
+The second call in the block is an ordinary invocation after effect. -/
+private def retryText : String := "fn ready(p: &u8) -> result: Bool reads(p) repeatable {
+  let x = p^;
+  let xs = array_filled::<u8, 1>(value: x);
+  if xs[0_u64] == 0_u8 {
+    return False();
+  }
+  return True();
+}
+
+fn put(cell: Shared<u8>) -> result: unit pure waits {
+  atomic value = &cell {
+    set value^ = 1_u8;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 0_u8);
+  let handle = shared_share::<u8>(shared: &cell);
+  spawn put(cell: move handle);
+  let code = 0_u8;
+  atomic value = &cell when ready(p: value) {
+    if ready(p: value) {
+      set code = value^;
+    }
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+private def retryPicks : List Pick :=
+  [("array_filled", [u8], [.lit 1]), ("shared_new", [u8], []), ("shared_share", [u8], [])]
+
+private def retryHandles : List (String × String) := [("put", "cell"), ("main", binderName "cell" [0])]
+
+#eval expectNone "a linked call before and after wakeup"
+  (ends retryText retryPicks 1 retryHandles (allEnded 1))
+
+private def filledEntries (record : Bool) : Option (List (ActId × Held)) := do
+  let env := answering [(([], 0), statusV 1)]
+  let l ← link retryText retryPicks retryHandles env
+  let ms := picked l.code env 4000 (Machine.start l.code record)
+  let last ← ms.getLast?
+  guard (last.ended == some [.owned (statusV 1)] && last.record == record && allEnded 1 last)
+  return ms.filterMap fun m => do
+    let f ← (← m.strand? []).frames.head?
+    let .enter 0 := f.point | none
+    let v ← m.store.get? (Place.binding f.act "value")
+    return (f.act, v)
+
+#guard [false, true].all fun record =>
+  match filledEntries record with
+  | some [(a, x), (b, y), (c, z)] =>
+    a == b && b != c && x == .owned (codeV 0) && y == .owned (codeV 1) && z == y
+  | _ => false
+
 /-- Library calls in an atomic block, the last of its statements a discarded
 one, so that the statement completes after the release of its result
 [SHARE-2, SHARE-3]. -/
