@@ -139,9 +139,9 @@ state at the call covers; the actual returned to the arrival after it
 of the formal hold in the frame of the formal's return, and so do its type
 invariants. `formals` is that frame's parameters, and the last two premises say
 of the references among them what `CalleeEnds.derived` asks at any exit. -/
-theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesCountedSound σ derives)
     {b : BoundActual σ} (read : b.unread = none)
-    (after : ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true)
+    (after : ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter)
     (shape : ReturnShape b.returned) (ctx : b.given.ctx.params = b.formal.params.map fun p => (p.1, p.2.1))
     (sameResult : b.declared.resultTy = b.given.resultTy) (apart : RouteNamesApart σ b.formal.contract)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
@@ -161,10 +161,12 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
     (values : ∀ e ∈ formals, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ e ∈ formals, b.returned.readsThrough e.name → (σ.referent e.ty).isSome = true →
       ∀ early, PassedThere σ a'.entry a'.store a'.history early e)
+    (counts : ReturnCounts σ b.returned (returnFrame σ formals
+      { result with name := b.formal.contract.result, ty := b.given.resultTy } a'.entry a'.store a'.history))
     (valid : ∀ o ∈ b.owedAfter,
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ b.formal.params.map (·.1) →
       (∀ i rt, exitRoute b.formal.contract o = some (i, rt) → ∀ k ∈ rt.binds, k.bound ≠ x) →
-      ∀ p h, a'.place x = some p → a'.entry.get? p = some h → (∀ w, h ≠ .owned w) →
+      b.returned.readsThrough x → ∀ p h, a'.place x = some p → a'.entry.get? p = some h → (∀ w, h ≠ .owned w) →
         σ.refValid a'.history (.binding act (entryName x)) = true ∧
           ∀ q ks, h = .ref q ks → ((if early then a'.entry else a'.store).get? q).isSome = true) :
     let final : RootEntry σ.toRelSetting :=
@@ -187,7 +189,7 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
   rw [same] at after
   obtain ⟨_, _, owned, heldEq, fits⟩ := entry
   refine derived (ex := { mayHold := none }) (number := b.number) laws sound formed shape rfl ctx apart plain record ?_
-    covers (left_kept laws read covers) fold stand ?_ atEntry rfl ⟨owned, heldEq⟩ values there (fun _ => rfl)
+    covers (left_kept laws read covers) fold stand ?_ atEntry rfl ⟨owned, heldEq⟩ values there counts (fun _ => rfl)
     (fun _ h => nomatch h) after valid
   · unfold State.readsVal
     rw [same]

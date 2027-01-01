@@ -156,6 +156,24 @@ def guardFaults (src : SourceProgram) : List (List String × Nat) :=
 #eval demand (if (refusedBy (guardedBy " repeatable" "")).contains "6 FN-4" then []
   else [s!"a plain function for a repeatable formal: {refusedBy (guardedBy " repeatable" "")}\n"])
 
+/-- A guard whose formal takes a decision cell. The function bound to it is
+repeatable, so what its formal says alone decides. -/
+def decidedBy (formal : String) : SourceProgram := bundle
+  ("fn open(c: &DecisionCell) -> r: Bool pure repeatable {\n  return True();\n}\n\nfn apply<fn op(at: &DecisionCell) -> r: Bool pure" ++
+    formal ++ ">() -> result: unit pure waits {\n  let held = decision_cell_new();\n  let cell = shared_new::<u8>(value: 0_u8);\n" ++
+    "  atomic v = &cell when op(at: &held) {\n    set v^ = 1_u8;\n  }\n  return unit;\n}\n\n" ++
+    "fn main() -> result: unit pure waits {\n  let x = apply::<fn open>();\n  return unit;\n}\n")
+
+/-- The calls of each atomic statement's guard that are not repeatable. -/
+def guardCalls (src : SourceProgram) : List (List String) :=
+  let b := builtOf given src
+  let o := outerOf b
+  (atomicStmtsOf (rowInputs b o (selectedOf b)) b.source contextTyping).map (·.guardUnrepeatable)
+
+#eval context "a guard's formal takes a decision cell" (decidedBy " repeatable") []
+#eval context "a guard's plain formal takes a decision cell" (decidedBy "") ["SHARE-2"]
+#eval demand (if guardCalls (decidedBy "") == [["op"]] then [] else [s!"the guard's calls: {guardCalls (decidedBy "")}\n"])
+
 /-- A shared object made through a formal. -/
 def making (type value : String) : SourceProgram :=
   beside ("struct State {\n  n: u64;\n}\n\nfn apply<fn make(v: " ++ type ++ ") -> r: Shared<" ++ type ++ "> pure>(v: " ++ type ++

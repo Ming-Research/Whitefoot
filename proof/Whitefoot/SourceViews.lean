@@ -143,23 +143,25 @@ def guardWriteAt (c : Tree) (params : List String) (x : String) : String :=
 through a formal, against the formal's [FN-5]. An unavailable boundary gives no
 evidence that the call only reads. -/
 def guardCallWrite (prm : RowParams) (src : Source) (caller : String) (c : Tree) : Option String :=
-  match formalCallee prm caller c with
-  | some d => (d.row.find? Prod.fst).map fun e => guardWriteAt c d.params (d.params.getD e.2.1 "")
-  | none =>
   match prm.callee src (callPath c) with
   | .exchange => some "the exchange's places"
-  | .function name =>
-    match src.fnDecl? name with
-    | none => some s!"through an unresolved boundary of {name}"
-    | some d =>
-      ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
-  | .external name =>
-    match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
-    | none => some s!"through an unresolved boundary of {name}"
-    | some d =>
-      (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
-  | .unresolved why => some s!"through an unresolved call ({why})"
-  | _ => none
+  | called =>
+    match formalCallee prm caller c with
+    | some d => (d.row.find? Prod.fst).map fun e => guardWriteAt c d.params (d.params.getD e.2.1 "")
+    | none =>
+      match called with
+      | .function name =>
+        match src.fnDecl? name with
+        | none => some s!"through an unresolved boundary of {name}"
+        | some d =>
+          ((rowEntries d).find? (·.writes)).map fun e => guardWriteAt c (readFn d).params e.param
+      | .external name =>
+        match (instanceAt prm caller c).bind (fun t => src.linked.lookup t.name) with
+        | none => some s!"through an unresolved boundary of {name}"
+        | some d =>
+          (d.effects.find? Prod.fst).map fun e => guardWriteAt c (d.params.map Prod.fst) e.2.1
+      | .unresolved why => some s!"through an unresolved call ({why})"
+      | _ => none
 
 /-- Guard calls with a write effect and consuming moves [EXEC-3, SHARE-2]. -/
 def guardWritesOf (prm : RowParams) (src : Source) (caller : String) (s : Tree) : List String :=

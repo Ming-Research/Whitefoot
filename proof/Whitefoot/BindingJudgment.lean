@@ -102,7 +102,7 @@ def faults (derives : State σ → Obligation → Bool) : List SiteFault :=
   | none =>
     match callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call with
     | some r => [.obligation r.obligation]
-    | none => firstRefused derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter
+    | none => firstExitRefused b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter
 
 end BoundActual
 
@@ -116,11 +116,11 @@ def bindingRejections (derives : State σ → Obligation → Bool) (bs : List (S
     | (site, some b) => (b.faults derives).map (site, ·)
     | (site, none) => [(site, .unread "a bound function")]
 
-private theorem refused_none {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
-    {os : List Obligation} (ok : firstRefused derives asked os = []) :
-    ∀ o ∈ os, derives (asked o) o = true := by
-  unfold firstRefused at ok
-  cases found : os.find? (fun o => !derives (asked o) o) with
+private theorem refused_none {sig : EntrySig σ} {derives : State σ → Obligation → Bool}
+    {asked : Obligation → State σ} {os : List Obligation} (ok : firstExitRefused sig derives asked os = []) :
+    ExitDerived sig derives asked os := by
+  unfold firstExitRefused at ok
+  cases found : (ExitOccurrence.ofList os).find? (fun o => !o.derived sig derives asked) with
   | some o => rw [found] at ok; cases ok
   | none =>
     intro o ho
@@ -132,7 +132,7 @@ theorem bindingRejections_nil {derives : State σ → Obligation → Bool} {bs :
     (ok : bindingRejections derives bs = []) {site : String} {bound : Option (BoundActual σ)} (mem : (site, bound) ∈ bs) :
     ∃ b, bound = some b ∧ b.unread = none ∧
       callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none ∧
-      ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true := by
+      ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter := by
   have one := List.flatMap_eq_nil_iff.1 ok _ mem
   cases bound with
   | none => cases one
@@ -150,25 +150,6 @@ theorem bindingRejections_nil {derives : State σ → Obligation → Bool} {bs :
       | none =>
         rw [before] at none_
         exact ⟨rfl, rfl, refused_none none_⟩
-
-/-- What an accepted binding gives under a sound derivation: in every frame
-the state before the call describes, the actual's requirements and its
-parameters' type invariants hold, and in every frame the state at the exit
-describes, each clause the formal owes there holds with its reads defined. -/
-theorem BoundActual.refines {derives : State σ → Obligation → Bool}
-    (sound : DerivationSound σ.toRelSetting (stateDerivation σ derives)) {b : BoundActual σ}
-    (before : callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none)
-    (after : ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true) :
-    (∀ f, Models σ (callArgView b.called b.call).1 f → ∀ o ∈ b.call.owed (callArgView b.called b.call).2,
-      ObligationHolds σ.toRelSetting f o) ∧
-    ∀ o ∈ b.owedAfter, ∀ f, Models σ (exitState b.formal b.left (b.left.canon b.call.result) o) f →
-      ObligationHolds σ.toRelSetting f o := by
-  refine ⟨fun f models o mem => ?_, fun o mem f models => sound _ o f (after o mem) models⟩
-  have none_ : ((b.call.owed (callArgView b.called b.call).2).find? fun o =>
-      !derives (callArgView b.called b.call).1 o) = none := Option.map_eq_none_iff.1 before
-  have derived : derives (callArgView b.called b.call).1 o = true := by
-    simpa using List.find?_eq_none.1 none_ o mem
-  exact sound _ o f derived models
 
 /-- The formation an accepted binding has. -/
 theorem BoundActual.read_formed {b : BoundActual σ} (read : b.unread = none) :
