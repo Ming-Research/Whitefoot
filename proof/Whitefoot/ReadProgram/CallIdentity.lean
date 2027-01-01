@@ -13,7 +13,8 @@ open ReadRecords DeliveryProof
 
 private def headForms : List String :=
   ["callee", "callee_path", "pack_use", "targs", "targ", "type", "type_path",
-    "const", "infix_op", "function_arg"]
+    "const", "infix_op", "function_arg", "atom", "atom_list", "borrow_expr",
+    "epsuffix", "erange", "fieldinit", "fieldinit_list", "pbase", "place", "psuffix", "range_tail"]
 
 set_option maxRecDepth 4096 in
 private theorem closed_heads :
@@ -48,6 +49,19 @@ private theorem no_call {d n : Tree} {fuel : Nat} (good : ReadRecords.Good d)
         rw [eq, missing] at prod
         contradiction
       exact ih valid (good.among rfl hk ne headForms (List.all_eq_true.mp closed_heads _ form)) inside
+
+/-- A node containing a call strictly below it cannot itself be a
+call or a form whose rewriting can discard its children. -/
+theorem enclosing_call {p : String} {ks : List Tree} {k n : Tree} {fuel : Nat}
+    (good : ReadRecords.Good (.node p ks)) (mem : k ∈ ks)
+    (valid : ReadRecords.Good k) (ne : k.prod ≠ "")
+    (sub : n ∈ k.all fuel) (kind : n.prod = "call") :
+    p ≠ "type" ∧ p ≠ "targs" ∧ p ≠ "type_path" ∧ p ≠ "atom" ∧ p ≠ "epsuffix" ∧
+      p ≠ "call" ∧ p ≠ "const" ∧ p ≠ "pbase" ∧ p ≠ "erange" := by
+  have impossible : onRhs p (fun e => (refsE e).all headForms.contains) = true → False :=
+    fun h => no_call valid (good.among rfl mem ne headForms h) sub kind
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    intro eq <;> subst p <;> apply impossible <;> decide +kernel
 
 def CalleeAt (n : Tree) (a : Tok) : Prop :=
   n.prod = "call" ∧ ∃ k ∈ n.kids, ReadRecords.Good k ∧ k.prod = "callee" ∧ a ∈ k.tokens

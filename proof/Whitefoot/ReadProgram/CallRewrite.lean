@@ -201,6 +201,77 @@ theorem rewrite_call_start {ks : List Tree} {e : Setting} {a : Around} {fuel : N
       | some j => exact replaced_start _ _ _ head
       | none => simp [called, Setting.report] at quiet
 
+/-- Keep the exact prefix and suffix around a rewrite. An occurrence is
+retained even if another child emits the same tokens. -/
+private theorem join_child {ks : List Tree} {k : Tree} {f : Tree → Out}
+    (mem : k ∈ ks) (quiet : (Out.join (ks.map f)).unread = []) :
+    (f k).unread = [] ∧ ∃ pre post, (Out.join (ks.map f)).toks = pre ++ (f k).toks ++ post := by
+  refine ⟨List.flatMap_eq_nil_iff.mp quiet _ (List.mem_map.mpr ⟨k, mem, rfl⟩), ?_⟩
+  obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
+  exact ⟨(Out.join (xs.map f)).toks, (Out.join (ys.map f)).toks, by simp [Out.join]⟩
+
+private theorem child_rewrite {p q : String} {ks ls : List Tree} {e : Setting}
+    {a : Around} {fuel : Nat} {n : Tree}
+    (good : ReadRecords.Good (.node p ks)) (mem : Tree.node q ls ∈ ks)
+    (valid : ReadRecords.Good (.node q ls)) (ne : (Tree.node q ls).prod ≠ "")
+    (sub : DeliveryProof.Desc n (.node q ls)) (kind : n.prod = "call")
+    (quiet : (rewrite e (fuel + 1) a (.node p ks)).unread = []) :
+    ∃ b pre post, (rewrite e fuel b (.node q ls)).unread = [] ∧
+      (rewrite e (fuel + 1) a (.node p ks)).toks =
+        pre ++ (rewrite e fuel b (.node q ls)).toks ++ post := by
+  have inside := valid.subtree sub
+  unfold Tree.subtrees at inside
+  obtain ⟨ty, args, path, atom, suffix_, call, const_, base, range_⟩ :=
+    enclosing_call good mem valid ne inside kind
+  have mapped : ∃ f : Tree → Out, ∃ b, rewrite e (fuel + 1) a (.node p ks) =
+      Out.join (ks.map f) ∧ f (.node q ls) = rewrite e fuel b (.node q ls) := by
+    rw [rewrite]
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, ty, args, path, atom, suffix_,
+      call, const_, base, range_, false_and, false_or, or_false, ↓reduceIte]
+    split
+    · exact ⟨_, _, rfl, rfl⟩
+    split
+    · exact ⟨_, _, rfl, rfl⟩
+    split <;> exact ⟨_, _, rfl, rfl⟩
+  obtain ⟨f, b, eq, child⟩ := mapped
+  rw [eq] at quiet ⊢
+  obtain ⟨clean, pre, post, toks⟩ := join_child mem quiet
+  rw [child] at clean toks
+  exact ⟨b, pre, post, clean, toks⟩
+
+/-- Descend through the actual production rewrite, including the special
+handling of let statements, match arms and contract binders. -/
+theorem rewrite_contains_call {d : Tree} {ck : List Tree} {e : Setting} {a : Around} {fuel : Nat}
+    (good : ReadRecords.Good d) (sub : DeliveryProof.Desc (.node "call" ck) d)
+    (quiet : (rewrite e fuel a d).unread = []) :
+    ∃ b depth pre post, ReadRecords.Good (.node "call" ck) ∧
+      (rewrite e (depth + 1) b (.node "call" ck)).unread = [] ∧
+      (rewrite e fuel a d).toks =
+        pre ++ (rewrite e (depth + 1) b (.node "call" ck)).toks ++ post := by
+  induction fuel generalizing d a with
+  | zero =>
+    cases d with
+    | leaf => cases sub
+    | node => simp [rewrite, Setting.report] at quiet
+  | succ fuel ih =>
+    cases sub with
+    | refl => exact ⟨a, fuel, [], [], good, quiet, by simp⟩
+    | @kid k p ks mem inside =>
+      rcases good.below mem with ⟨t, rfl⟩ | valid
+      · cases inside
+      have ne : k.prod ≠ "" := by
+        obtain ⟨r, prod, _⟩ := valid.derived
+        intro eq
+        have missing : production? "" = none := by decide +kernel
+        rw [eq, missing] at prod
+        contradiction
+      cases k with
+      | leaf => cases inside
+      | node q ls =>
+        obtain ⟨b, pre, post, clean, eq⟩ := child_rewrite good mem valid ne inside rfl quiet
+        obtain ⟨c, depth, xs, ys, gc, ok, out⟩ := ih valid inside clean
+        exact ⟨c, depth, pre ++ xs, ys ++ post, gc, ok, by rw [eq, out]; simp⟩
+
 private theorem kid_token {n k : Tree} {a : Tok} (kid : k ∈ n.kids)
     (mem : a ∈ k.tokens) : a ∈ n.tokens := by
   cases n with
