@@ -241,13 +241,13 @@ private theorem member_origin {u : Event} {k st h rest store events ctl act}
     have stop := own_execRow_finishes st.reach (EntryRows.site_begins (ph := 0)) ran
     cases ctl <;> first | exact True.intro | exact False.elim stop
   | none =>
-    simp only [SiteCode.rowAt, site, caller, good.2.1, if_true] at ran
+    simp only [SiteCode.rowAt, site, caller, good.2.1, ite_true] at ran
     by_cases ret : h.point.returnsMember = true
-    · rw [if_pos ret, execRow] at ran
+    · rw [ite_eq_left ret, execRow] at ran
       cases ran
       exact True.intro
     · have zero := good.1.resolve_right ret
-      rw [if_neg ret, if_pos (beq_iff_eq.mpr zero)] at ran
+      rw [ite_eq_right ret, ite_eq_left (beq_iff_eq.mpr zero)] at ran
       exact own_execRow_finishes st.reach (member_origins i h.point act) ran
 
 section Origins
