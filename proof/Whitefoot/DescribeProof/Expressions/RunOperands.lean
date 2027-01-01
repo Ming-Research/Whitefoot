@@ -429,7 +429,7 @@ private theorem plain_projected (laws : StateLaws σ) {s : Store} {g : Held}
     (plain : t.capture = .plain) (at_ : targetAt σ st v s t g base = true)
     (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) base g path = some p)
     (typed : pathTy σ base path = some ty) :
-    targetAt σ st v s {t with ver, path := t.path ++ path} (.ref p keys) ty = true := by
+    targetAt σ st v s {t with ver, path := t.path ++ path, capture := .plain} (.ref p keys) ty = true := by
   obtain ⟨q, ks, rfl⟩ := HeldReferences.one_place at_ (by rw [plain]; rfl)
   obtain ⟨r, k, rootTy, place, root, version, type, source⟩ :=
     sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st) (tyOf := st.tyOf)
@@ -441,12 +441,52 @@ private theorem plain_projected (laws : StateLaws σ) {s : Store} {g : Held}
     have result : pathTy σ rootTy (t.path ++ path) = some ty := by
       rw [RootTypes.pathTy_append, parentType]
       exact typed
-    simp [targetAt, place, root, version, type, from_, plain, result, full, laws.same_ty_refl]
+    simp [targetAt, place, root, version, type, from_, result, full, laws.same_ty_refl]
   · rw [plain] at saved
     cases saved
   · exact (other plain).elim
   · rw [plain] at elem
     cases elem
+
+/-- A projection below an already selected element extends its suffix.
+The backing run still has the same base, distinct from the deeper place. -/
+private theorem element_projected (laws : StateLaws σ) {s : Store} {g : Held}
+    {base : σ.Ty} {path below : SPath} {p : Place} {keys : List Place} {ver par : String}
+    (cap : t.capture = .element par below) (ordinary : t.entriesLength = false)
+    (at_ : targetAt σ st v s t g base = true)
+    (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) base g path = some p)
+    (typed : pathTy σ base path = some ty) :
+    targetAt σ st v s {t with ver, capture := .element par (below ++ path)} (.ref p keys) ty = true := by
+  obtain ⟨q, ks, rfl⟩ := HeldReferences.one_place at_ (by rw [cap]; rfl)
+  obtain ⟨r, k, rootTy, parent, place, root, version, type, from_, way⟩ := targetAt_open at_ ordinary
+  rcases way with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨par', way', sourceTy, source, elem, src, value, before, first, rest⟩
+  · rw [cap] at plain
+    cases plain
+  · rw [cap] at saved
+    cases saved
+  rw [cap] at elem
+  obtain ⟨rfl, rfl⟩ := Capture.element.inj elem
+  have parentType := sameTy_some laws before
+  have full := selected_append laws first parentType sel
+  have result : pathTy σ sourceTy (below ++ path) = some ty := by
+    rw [RootTypes.pathTy_append, parentType]
+    exact typed
+  let part := {t with ver, capture := Capture.element par (below ++ path)}
+  refine (targetAt_iff (tg := part) place root version type from_ ordinary).2
+    (.inr (.inr ⟨par, below ++ path, sourceTy, source, rfl, src, value, ?_, full, ?_⟩))
+  · rw [result]
+    exact laws.same_ty_refl ty
+  rcases rest with ⟨b, es, keys', eq, run, ne⟩ | ⟨y, keys', eq, over, inside⟩
+  · refine .inl ⟨b, es, keys', eq, runThere_alike (t' := part) rfl rfl (fun _ h => h) run, fun e => ne ?_⟩
+    obtain ⟨x, mem, above⟩ := source_covers first
+    subst source
+    exact below_self (covers_through (run_covers (fun y h => (run.each y h).1) mem) above) (selected_covers sel) e
+  · exact .inr ⟨y, keys', eq, over, inside⟩
+
+/-- The projection continues an existing path, either from the root
+or from a previously captured source other than the operand itself. -/
+def ExtendsSelection (parent : String) (part : RefTarget) : Prop :=
+  part.capture = .plain ∨ part.entriesLength = false ∧ part.capture.source parent ≠ parent
 
 open StateProof.ValueActs in
 theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -472,7 +512,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base ∧ TargetKept σ st u ref)) :
     let T := st.perform (.refPart name ref path tr)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
-      InputsKept T t.cond ∧ (t.capture = .plain → targetAt σ T w c.store t h ty = true) ∧
+      InputsKept T t.cond ∧ (ExtendsSelection (st.canon ref) t → targetAt σ T w c.store t h ty = true) ∧
       RunOrigins T w c t.root h ty := by
   let T := st.perform (.refPart name ref path tr)
   obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
@@ -572,6 +612,10 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
   obtain ⟨ver', hr, eq⟩ := Option.map_eq_some_iff.1 isPart
   have sameVer : ver' = ver := Option.some.inj (hr.symm.trans current)
   subst ver'
+  obtain ⟨other, oneSource, hit⟩ := source_later prior k (has_of_isVal read)
+    (s := a.store) (held := g) (ty := base) ⟨parent, inputOne, resolved⟩
+  have same : other = parent := (List.cons.inj (oneSource.symm.trans selected)).1
+  subst other
   cases cap : parent.capture with
   | plain =>
     have own := projects parent mem (by rw [cap]; rfl)
@@ -598,10 +642,6 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       rw [RootTypes.pathTy_append, prefixTy] at full
       exact full
     refine ⟨fun _ => move ?_, (RunOrigins.select laws origin sel pathType).later after⟩
-    obtain ⟨other, oneSource, hit⟩ := source_later prior k (has_of_isVal read)
-      (s := a.store) (held := g) (ty := base) ⟨parent, inputOne, resolved⟩
-    have same : other = parent := (List.cons.inj (oneSource.symm.trans selected)).1
-    subst other
     exact plain_projected laws cap hit sel pathType
   | element par below =>
     have own := projects parent mem (by rw [cap]; rfl)
@@ -636,7 +676,10 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       · exact False.elim (notCount (Option.some.inj full.symm))
       · rw [RootTypes.pathTy_append, prefixTy] at full
         exact full
-    exact ⟨fun bad => (by cases bad), (RunOrigins.select laws origin sel pathType).later after⟩
+    refine ⟨?_, (RunOrigins.select laws origin sel pathType).later after⟩
+    rintro (bad | ⟨ordinary, _⟩)
+    · cases bad
+    exact move (element_projected laws cap ordinary hit sel pathType)
   | _ =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
@@ -660,7 +703,10 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         capture := .element (st.canon ref) (path.canonical st.canon)
         projection := st.projectionOf parent.root
         entriesLength := _ }) rfl rfl current canon address given
-    exact ⟨fun bad => (by cases bad), (RunOrigins.select laws origin sel pathType).later after⟩
+    refine ⟨?_, (RunOrigins.select laws origin sel pathType).later after⟩
+    rintro (bad | ⟨_, bad⟩)
+    · cases bad
+    · exact (bad rfl).elim
 
 /-- The selected target supplies the version. Only the type equality
 for a range may use another target from the same list. -/
