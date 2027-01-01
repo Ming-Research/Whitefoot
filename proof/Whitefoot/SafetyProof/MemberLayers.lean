@@ -567,6 +567,90 @@ theorem liveJoin {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams �
   exact List.mem_map.mpr ⟨r, List.mem_filterMap.mpr ⟨e.dst, target, found⟩,
     joined_key prm src fn _ found⟩
 
+/-- Only loop arrivals need a header record. The destination determines
+the header for all edges reaching it. -/
+theorem liveDestination {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn)
+    (opened : ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
+      ∃ part, fnHeaderPart prm sp src fn settled q = some part) :
+    e.dst = entryOf fn ∨ SPt.of e.dst ∈
+      (((fnLoops prm sp src fn).filterMap (fnHeaderPart prm sp src fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp src fn).map (·.1)).map (·.1) := by
+  by_cases same : e.dst = entryOf fn
+  · exact .inl same
+  right
+  rw [List.map_append]
+  cases loop : entryLoop fn.body e.dst.pos e.dst.phase with
+  | none =>
+    apply List.mem_append_right
+    rw [List.map_map]
+    apply liveJoin prm sp src fn live same
+    intro other used eq
+    have head : DescribeProof.Formed.headerOf other.passed =
+        entryLoop fn.body other.dst.pos other.dst.phase := (live_arrives prm sp src fn other used).1.headed
+    rw [head, eq, loop]
+  | some q =>
+    have head : DescribeProof.Formed.headerOf e.passed = some q :=
+      (live_arrives prm sp src fn e live).1.headed.trans loop
+    have listed : q ∈ fnLoops prm sp src fn := by
+      refine List.mem_eraseDups.mpr (List.mem_filterMap.mpr
+        ⟨chainOf fn (sp.localInvariant fn) e, List.mem_map.mpr ⟨e, live, rfl⟩, ?_⟩)
+      exact (chain_facts fn (sp.localInvariant fn) e).2.2.1.trans head
+    obtain ⟨part, found⟩ := opened q loop
+    obtain ⟨other, used, passed, rest, info, shape⟩ := headerPart_facts prm sp src fn settled found
+    have dst := header_dst used live passed head
+    apply List.mem_append_left
+    rw [List.map_flatMap]
+    refine List.mem_flatMap.mpr ⟨part, List.mem_filterMap.mpr ⟨q, listed, found⟩, ?_⟩
+    change SPt.of e.dst ∈ part.1.map (·.1)
+    rw [shape, List.map_append, dst]
+    exact List.mem_append_right _ List.mem_cons_self
+
+#print axioms liveDestination
+
+/-- Only loop records and internal dependencies are supplied. -/
+theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let c := siteSym prm source fn
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
+      c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      (∀ e ∈ liveEdges prm sp source fn, ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
+        ∃ part, fnHeaderPart prm sp source fn settled q = some part) ∧
+      ∀ x ∈ fnPointsOnEdges prm sp source fn ++
+        ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp source fn).map (·.1),
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c := by
+  intro prm source sp c compareRows
+  apply bodyOrder accepts read sites listed
+  intro settled core built table
+  obtain ⟨opened, deps⟩ := compareRows settled core built table
+  refine ⟨?_, deps⟩
+  intro e live
+  obtain ⟨sig, entry, _⟩ := sites.entry fn listed
+  have found : sp.entry fn = some sig := entry
+  have shape := List.append_cancel_right
+    (table.symm.trans (built.trans (buildFn_table prm sp source fn settled found)))
+  rw [shape]
+  rcases liveDestination prm sp source fn settled live (opened e live) with first | inside
+  · rw [first]
+    simp only [List.map_append]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ List.mem_cons_self)))
+  · rw [List.map_append] at inside
+    rw [List.map_append, List.map_append]
+    rcases List.mem_append.mp inside with head | joined
+    · exact List.mem_append_left _ (List.mem_append_right _ head)
+    · exact List.mem_append_right _ joined
+
+#print axioms liveOrder
+
 #print axioms liveJoin
 
 #print axioms bodyOrder
