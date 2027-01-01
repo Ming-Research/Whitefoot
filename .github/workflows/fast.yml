@@ -710,10 +710,28 @@ jobs:
       - name: Take the workflow's restore action
         run: git archive "$GITHUB_SHA" .github/actions/proof-restore | tar -xf -
 
-      # Only the source record lists every unfinished module.
+      # Only the source record lists every unfinished module. It is kept alone as
+      # well: the whole build is 2.5 GB, which took this job 77 s to restore.
+      - name: Name the record of the failed build
+        id: named
+        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.start.outputs.key }}
+          ANCHOR: ${{ steps.start.outputs.anchor }}
+        run: bash .github/actions/proof-restore/lake.sh record-name
+
+      - name: Restore the record of the failed build
+        id: record
+        if: ${{ steps.named.outputs.record != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake/whitefoot-sources
+          key: ${{ steps.named.outputs.record }}
+
       - name: Restore the failed build to start from
         id: partial
-        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') && hashFiles('.github/actions/proof-restore/action.yml') != '' }}
+        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') && steps.record.outputs.cache-hit != 'true' && hashFiles('.github/actions/proof-restore/action.yml') != '' }}
         uses: ./.github/actions/proof-restore
         with:
           key: ${{ steps.start.outputs.key }}
@@ -1199,6 +1217,26 @@ jobs:
           key: ${{ steps.packed.outputs.key }}
           lookup-only: true
 
+      - &name-record
+        name: Name the record of a failed build
+        id: named
+        if: ${{ !cancelled() && steps.kept.outputs.cache-hit == 'true' && contains(steps.packed.outputs.key, '-partial-') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.packed.outputs.key }}
+        run: bash .github/actions/proof-restore/lake.sh record-name saved
+
+      # The job `proof-start` of a later check reads it instead of the build.
+      - &save-record
+        name: Keep the record of a failed build
+        if: ${{ !cancelled() && steps.named.outputs.record != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: proof/.lake/whitefoot-sources
+          key: ${{ steps.named.outputs.record }}
+
       - &warn-lake
         name: Say that the Lake build directory was not kept
         if: ${{ !cancelled() && steps.keep.outputs.key != '' && steps.kept.outputs.cache-hit != 'true' }}
@@ -1416,6 +1454,8 @@ jobs:
       - *pack-lake
       - *save-lake
       - *verify-lake
+      - *name-record
+      - *save-record
       - *warn-lake
       - *part-times
 

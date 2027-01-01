@@ -281,4 +281,38 @@ bash "$lake" pack
 grep -Fxq "key=$KEY" out
 grep -Fxq path=proof/.lake out
 [ ! -e proof-difference ]
+# A record is named by the number of the build's entry: none where the entry or
+# its anchor is gone, where two have the key, or where another check kept it.
+mkdir stub
+cat > stub/gh <<'END'
+#!/usr/bin/env bash
+[ ! -e refuse ] || exit 1
+jq -r "${!#}" entries
+END
+chmod +x stub/gh
+named() {
+    : > out
+    PATH=$PWD/stub:$PATH GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try KEY=work ANCHOR=whole bash "$lake" record-name "$@" > /dev/null
+    cat out
+}
+entry() { echo "{\"id\":$1,\"key\":\"$2\",\"created_at\":\"2027-01-01T0$3:00:00.5Z\",\"ref\":\"refs/heads/${4:-main}\"}"; }
+list() { printf '%s\n' "$@" | jq -s '{actions_caches: .}' > entries; }
+list "$(entry 7 work 2)" "$(entry 8 work-partial 2)" "$(entry 9 whole 1)"
+[ "$(named)" = record=lean-record-7 ]
+echo 2027-01-01T02:00:00 > packed-at
+[ "$(named saved)" = record=lean-record-7 ]
+echo 2027-01-01T02:30:00 > packed-at
+[ -z "$(named saved)" ]
+list "$(entry 7 work 2 try)" "$(entry 9 whole 1)"
+[ "$(named)" = record=lean-record-7 ]
+list "$(entry 7 work 2)" "$(entry 9 whole 1 other)"
+[ -z "$(named)" ]
+list "$(entry 7 work 2)"
+[ -z "$(named)" ]
+list "$(entry 9 whole 1)"
+[ -z "$(named)" ]
+list "$(entry 7 work 2)" "$(entry 6 work 1)" "$(entry 9 whole 1)"
+[ -z "$(named)" ]
+: > refuse
+[ -z "$(named)" ]
 echo 'test-proof-difference: ok'
