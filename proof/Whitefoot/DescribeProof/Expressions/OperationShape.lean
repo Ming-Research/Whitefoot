@@ -120,14 +120,16 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
     (∀ entry args rel, c ≠ .tail entry args rel) := by
   have ends := own_execRow_finishes r stmtRow_called ran
-  have noHost : ∀ fn waits stopsHere, (∃ y, RowCall pi.stmt y ∧ HostRow prm src pt.fn y fn waits stopsHere) → False := by
+  have row : ∀ {y}, CallAt pt.phase pi.stmt y → RowCall pi.stmt y :=
+    fun h => h.resolve_right fun guard => rowCall_plain at_ guard.2.1
+  have noHost : ∀ fn waits stopsHere, (∃ y, CallAt pt.phase pi.stmt y ∧ HostRow prm src pt.fn y fn waits stopsHere) → False := by
     rintro fn waits stopsHere ⟨y, here, host⟩
-    obtain rfl := rowCall_same one here at_
+    obtain rfl := rowCall_same one (row here) at_
     exact not_hosted kids resolved host.calls
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rintro entry args dest resume rfl
     obtain ⟨y, here, entered⟩ := ends
-    obtain rfl := rowCall_same one here at_
+    obtain rfl := rowCall_same one (row here) at_
     exact not_entered kids resolved entered
   · rintro entry args dest next walk rfl
     obtain ⟨y, here, entered⟩ := ends

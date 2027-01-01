@@ -44,6 +44,18 @@ theorem host_reason {fn : HostFn} {ends : Bool} (calls : CallsDeclareWaits prm s
       simpa [endsDeclared, external_, target, kind] using declared
   exact ⟨s, at', .inr ⟨_, mem, rfl, by simp [callWaits, external_, target, wait]⟩⟩
 
+/-- A call enters at the first point of a function or definition. -/
+theorem entry_plain {caller : String} {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm src)
+    {args : List (String × Held)} (enters : Enters prm src caller marked e entry args) :
+    entry.caller = none ∧ entry.phase = 0 := by
+  obtain ⟨_, _, _, ⟨_, g, _, _, rfl⟩ | ⟨_, t, _, inst, kind, _⟩⟩ := enters
+  · obtain ⟨_, phase, plain, _⟩ :=
+      OwedRows.entry_shape (g := g) (e := (entryWith g).1) (ps := (entryWith g).2) rfl
+    exact ⟨plain, phase⟩
+  · obtain ⟨tok, _, there⟩ := Option.bind_eq_some_iff.1 inst
+    obtain ⟨plain, phase, _⟩ := texts.supplied _ tok.start t entry there kind
+    exact ⟨plain, phase⟩
+
 /-- A start waits at once. An ordinary call carries the callee's declaration
 back to this statement. Supplied entries are outside the source. -/
 theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm src)

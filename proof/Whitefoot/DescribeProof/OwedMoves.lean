@@ -150,7 +150,7 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
       have parts' := parts
       rw [sc, st] at parts'
       rcases phase with zero | later | ⟨_, moves⟩
-      · refine stmtRow_taken (fun e at_ => ?_) ?_
+      · refine stmtRow_taken (fun e at_ => ?_) ?_ fun _ guard => absurd (zero.symm.trans guard.1) (by decide)
         · rw [st] at at_
           rw [sc, named, ← rowNames_whole parts']
           exact placed_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩) at_
@@ -171,7 +171,8 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
         show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
         rw [ite_eq_right other, Formed.partMove_prod parts']
         exact later
-      · refine stmtRow_taken (fun e at_ => ?_) ?_
+      · refine stmtRow_taken (fun e at_ => ?_) ?_ fun _ guard =>
+          absurd ((ite_eq_left eleven).symm.trans guard.1) (by decide)
         · have there := placed_moves reads caller hf named stands listed moved (.inr ⟨eleven, m, parts', rfl⟩) at_
           rw [rowNames_moved parts', ← sc, ← named] at there
           exact there

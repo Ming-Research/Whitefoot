@@ -52,9 +52,12 @@ def Machine.atStatement (m : Machine P) (s : StrandId) : Bool :=
 
 /-- The states an atomic statement may read, in the order it names them. -/
 def Machine.namedStates (m : Machine P) (s : StrandId) : List (Option Held) :=
-  match (m.strand? s).map (·.mode) with
-  | some (.atomic o h _ _) => (h.held o).map fun o => m.store.root? (.state o)
-  | _ => []
+  match m.strand? s with
+  | some st =>
+    match st.mode with
+    | .atomic o h _ _ => (h.held o).map fun o => m.store.root? (.state o)
+    | _ => []
+  | none => []
 
 /-- Whether a step belongs to the evaluation strand `s` began in machine `m`:
 it is the strand's, or that of a context the evaluation started or of one below
@@ -172,7 +175,8 @@ theorem Running.takeBack_cases {s : StrandId} (back : w.takeBack c env s = some 
     simp only [Bool.and_eq_true, beq_iff_eq] at yes
     obtain ⟨rfl, stands⟩ := yes
     simp only [found, at_, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at back
-    obtain ⟨v, run, rfl⟩ := Option.bind_eq_some_iff.mp back
+    obtain ⟨v, run, eq⟩ := Option.bind_eq_some_iff.mp back
+    cases eq
     exact ⟨i, n, v, at_, stands, run, rfl, rfl⟩
 
 theorem Running.Sound.step (h : w.Sound c env start) (step : w.step c env src = some u) :
@@ -196,10 +200,9 @@ machine an execution of `stepAt` reaches, by the steps it lists. So what is
 proved of every machine `stepAt` reaches is proved of it, inside an evaluation
 and after one that was taken back alike. -/
 theorem Running.sound (reach : Running.Reaches c env { machine := start } w) : w.Sound c env start := by
-  generalize first : ({ machine := start } : Running P) = v at reach
   induction reach with
-  | refl => subst first; exact rfl
-  | tail _ step ih => exact (ih first).step step
+  | refl => exact rfl
+  | tail _ step ih => exact ih.step step
 
 theorem Running.machine_reached (reach : Running.Reaches c env { machine := start } w) :
     Kernel.Reaches c env start w.machine := (Running.sound reach).reaches

@@ -205,7 +205,7 @@ theorem marking_fits {pi : PosInfo} {q : SourcePt} (fits : PointFits c.base.para
     PointFits c.marking.base.params c.base.source N q pi :=
   ⟨fits.free, fits.whole, fits.held, fits.second, fun ph es i second stage e he =>
     ⟨(fits.listed ph es i second stage e he).whole, (fits.listed ph es i second stage e he).held,
-      (fits.listed ph es i second stage e he).second⟩⟩
+      (fits.listed ph es i second stage e he).second⟩, fits.guard⟩
 
 /-- A call that is a member evaluates its arguments in the launcher. -/
 theorem callee_forms {caller : ActId}
@@ -244,15 +244,6 @@ section Wider
 
 variable {prm : RowParams} {src : Source} {N' : String → Prop} {scope : List (String × String)}
 
-theorem PlaceOk.mono {p : Tree} (h : PlaceOk scope N p) (sub : ∀ n, N n → N' n) : PlaceOk scope N' p :=
-  fun n base => sub n (h n base)
-
-theorem AtomOk.mono {a : Tree} (h : AtomOk prm src scope N a) (sub : ∀ n, N n → N' n) :
-    AtomOk prm src scope N' a := by
-  intro w p kids
-  obtain ⟨kind, place, sets⟩ := h w p kids
-  exact ⟨kind, place.mono sub, fun m set chosen => (sets m set chosen).mono sub⟩
-
 private theorem args_mono {A B : Tree → Prop} {e : Tree} (h : KnownReferents.Args A e) (sub : ∀ a, A a → B a) :
     KnownReferents.Args B e := fun a mem => sub a (h a mem)
 
@@ -278,6 +269,7 @@ theorem PointFits.mono {pi : PosInfo} {q : SourcePt} (h : PointFits prm src N q 
     { whole := args_mono one.whole fun _ ok => ok.mono sub
       held := fun m moves a mem => (one.held m moves a mem).mono sub
       second := fun m moves => ⟨(one.second m moves).1, args_mono (one.second m moves).2 fun _ ok => ok.mono sub⟩ }
+  guard kind g found := ⟨(h.guard kind g found).1, args_mono (h.guard kind g found).2 fun _ ok => ok.mono sub⟩
 
 end Wider
 

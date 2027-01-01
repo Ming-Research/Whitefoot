@@ -528,6 +528,27 @@ theorem guard_scope {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.pr
   unfold scopeAt
   rw [scope_inner pos f.body [] _ hs hb] <;> rfl
 
+/-- What a guard's scope names is a binding of the function. -/
+theorem guard_root (here : pos ∈ fnPositions f) {s : Tree} (hs : stmtAt f.body pos = some s)
+    (is : s.stmt.prod = "atomic_stmt") {y r : String}
+    (hy : (boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos).lookup y = some r) : r ∈ bindingRoots f := by
+  rw [lookup_append] at hy
+  cases e : (boundIn s.stmt 0 (pos ++ [0])).lookup y with
+  | some r' =>
+    rw [e] at hy
+    have same : r' = r := Option.some.inj hy
+    rw [same, bound_atomic is] at e
+    have mem := mem_of_lookup _ e
+    unfold boundIn at mem
+    obtain ⟨x, hx, shape⟩ := List.mem_map.1 mem
+    obtain ⟨blk, hb⟩ := atomic_block is
+    rw [← (Prod.mk.inj shape).2]
+    exact introduced_root (e := (x, binderName x (pos ++ [0]))) here hs
+      (.inr ⟨0, (List.getElem?_eq_some_iff.1 hb).1, List.mem_reverse.1 hx, rfl⟩)
+  | none =>
+    rw [e] at hy
+    exact scope_root here hy
+
 theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : RootsTyped prm sp src f rootTy pos phase st)
     {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") (none_ : m.held = [])
     (names : rd.names = boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos)
@@ -536,23 +557,7 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
     Rooted rd (nameTy sp f (pos ++ [0, 0]) m rootTy) st := by
   intro y r hy
   rw [names] at hy
-  have bound : r ∈ bindingRoots f := by
-    rw [lookup_append] at hy
-    cases e : (boundIn s.stmt 0 (pos ++ [0])).lookup y with
-    | some r' =>
-      rw [e] at hy
-      have same : r' = r := Option.some.inj hy
-      rw [same, bound_atomic is] at e
-      have mem := mem_of_lookup _ e
-      unfold boundIn at mem
-      obtain ⟨x, hx, shape⟩ := List.mem_map.1 mem
-      obtain ⟨blk, hb⟩ := atomic_block is
-      rw [← (Prod.mk.inj shape).2]
-      exact introduced_root (e := (x, binderName x (pos ++ [0]))) here hs
-        (.inr ⟨0, (List.getElem?_eq_some_iff.1 hb).1, List.mem_reverse.1 hx, rfl⟩)
-    | none =>
-      rw [e] at hy
-      exact scope_root here hy
+  have bound : r ∈ bindingRoots f := guard_root here hs is hy
   rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is, hy, Option.bind_some, refers]
   refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht

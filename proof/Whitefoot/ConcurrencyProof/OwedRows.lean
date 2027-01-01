@@ -707,6 +707,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
        refine of_callRow (callOf_fn (by assumption)) fun _ eq => ?_
        first
          | exact some_next eq (own (by omega))
+         | exact some_next eq (own (ph := 3) (by omega))
          | exact map_next eq resumed
          | exact map_next eq fun _ _ => own (ph := 3) (by omega)
          | exact map_next eq fun _ h => goes (continues (given (by assumption) (by assumption) h)))
@@ -716,6 +717,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact bound_supplies texts (by assumption)) fun _ eq => ?_
        first
          | exact some_next eq (own (by omega))
+         | exact some_next eq (own (ph := 3) (by omega))
          | exact map_next eq resumed
          | exact map_next eq fun _ h => goes (continues (given (by assumption) (by assumption) h)))
     | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)

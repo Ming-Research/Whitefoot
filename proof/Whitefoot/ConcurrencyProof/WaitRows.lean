@@ -46,19 +46,25 @@ private theorem explained_stmt {t : Tree} {scope : List (String × String)} {ph 
   have own : ∀ {e}, RowCall t e → Occurs s e := fun {_} call {_} kids => rowCall_own carries call kids
   cases ctl with
   | call entry _ _ _ =>
-    obtain ⟨e, call, enters⟩ := h
+    obtain ⟨e, call | guard, enters⟩ := h
+    rotate_left
+    · exact ⟨(entry_plain texts enters).1, fun _ => ⟨s, at', .inl (carries.prod.symm.trans guard.2.1)⟩⟩
     have why := entry_reason texts at' (own call) enters
     exact ⟨why.1, fun w => why.2.2 (.inr w)⟩
   | start entry _ _ _ _ =>
     obtain ⟨e, start, enters⟩ := h
     exact (entry_reason texts at' (own start.call) enters).2.2 (.inl rfl)
   | host _ _ waits _ _ _ =>
-    obtain ⟨e, call, host⟩ := h
+    obtain ⟨e, call | guard, host⟩ := h
+    rotate_left
+    · exact fun _ => ⟨s, at', .inl (carries.prod.symm.trans guard.2.1)⟩
     intro w
     subst waits
     exact host_reason calls hf at' (own call) host
   | endExecution _ _ _ _ =>
-    obtain ⟨e, call, host⟩ := h
+    obtain ⟨e, call | guard, host⟩ := h
+    rotate_left
+    · exact ⟨s, at', .inl (carries.prod.symm.trans guard.2.1)⟩
     exact host_reason calls hf at' (own call) host
   | atomicBegin _ _ _ => exact ⟨s, at', .inl (carries.prod.symm.trans h)⟩
   | join _ =>

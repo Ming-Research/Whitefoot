@@ -381,6 +381,32 @@ private theorem whole_held (hs : stmtAt f.body q = some s) (moves : partMove? (s
   rw [none_, moves]
   exact List.mem_cons_self
 
+omit store reads hf in
+/-- A binding in scope at an atomic statement's guard that is no reference
+variable is in scope at the statement: the statement binds references. -/
+theorem guard_owner (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
+    (own : Owner f (q ++ [0, 0]) n) : Owner f q n := by
+  obtain ⟨⟨x, look⟩, plain⟩ := own
+  refine ⟨⟨x, ?_⟩, plain⟩
+  rw [RootTypes.guard_scope hs is, lookup_append] at look
+  cases e : (boundIn s.stmt 0 (q ++ [0])).lookup x with
+  | none => rw [e] at look; exact look
+  | some r =>
+    rw [e] at look
+    obtain rfl : r = n := Option.some.inj look
+    rw [RootTypes.bound_atomic is] at e
+    obtain ⟨y, hy, shape⟩ := List.mem_map.mp (mem_of_lookup _ e)
+    obtain ⟨blk, hb⟩ := RootTypes.atomic_block is
+    have refers : isReference f ((fnPositions f).length + 1) r = true := by
+      unfold isReference
+      refine Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr ⟨q, mem_bodyPositions hs, ?_⟩))
+      rw [hs]
+      refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [is], List.any_eq_true.mpr
+        ⟨0, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1, List.any_eq_true.mpr
+          ⟨y, List.mem_reverse.mp hy, beq_iff_eq.mpr (Prod.mk.inj shape).2⟩⟩⟩))
+    rw [refers] at plain
+    cases plain
+
 /-- At each position of a source function, whose borrows start at storage, a
 row's new references start at owned bindings in scope there. -/
 theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info : posInfo f pt.pos = some pi) :
@@ -393,7 +419,7 @@ theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info 
     have h := scope_free reads hf hs (m := noMove) .nil
     rwa [none_] at h
   refine ⟨free, fun _ => ?_, fun m moves => held_ok store reads hf hs (whole_held hs moves), fun m moves => ?_,
-    fun ph es i second stage e he => ?_⟩
+    fun ph es i second stage e he => ?_, ?_⟩
   · have h := row_fits store reads hf hs (KnownReferents.row_plain reads hf hs)
     rwa [none_] at h
   · have held := whole_held (prm := prm) (src := src) hs moves
@@ -428,6 +454,22 @@ theorem point_fits {pt : SourcePt} {pi : PosInfo} (name : pt.fn = f.name) (info 
       obtain ⟨back, kind⟩ := KnownReferents.list_restored expr (RootTypes.row_written R source) moves
       exact ⟨scope_free reads hf hs atoms,
         args_ok store hf atoms (KnownReferents.seen_args atoms (by rw [back]; exact seen) kind)⟩
+  · intro kind g found
+    have kind : s.stmt.prod = "atomic_stmt" := kind
+    have guard : atomicGuard? s.stmt = some g := (Option.filter_eq_some_iff.mp found).1
+    obtain ⟨seen, expr⟩ := KnownReferents.guard_seen reads hf hs kind guard
+    have operands := args_ok store hf .nil (KnownReferents.seen_args (q := pt.pos ++ [0, 0]) .nil
+      (by rw [written_none rfl]; exact seen) expr)
+    show ScopeFree (boundIn s.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos) ∧
+      Args (AtomOk prm src (boundIn s.stmt 0 (pt.pos ++ [0]) ++ scopeAt f pt.pos) (Owner f pt.pos)) g
+    constructor
+    · intro y r look
+      have root := RootTypes.guard_root (mem_bodyPositions hs) hs kind look
+      exact ⟨MemberStacks.bindingNotInput reads hf root, root_unopened reads hf root⟩
+    · intro a ha
+      have ok := (operands a ha).mono fun n own => guard_owner hs kind own
+      rw [RootTypes.guard_scope hs kind] at ok
+      exact ok
 
 #print axioms point_fits
 

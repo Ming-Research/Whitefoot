@@ -700,10 +700,16 @@ local macro "value_only" : tactic => `(tactic|
     | exact owned_only _
     | assumption)
 
+/-- What the source owes of the guard of a statement that calls a function: its
+call's operands fit in the scope of the statement's block. -/
+def GuardFits (prm : RowParams) (src : Source) (N : String → Prop) (pt : SourcePt) (pi : PosInfo) : Prop :=
+  pi.stmt.prod = "atomic_stmt" → ∀ g, guardCall? prm src pt.fn pi.stmt = some g →
+    ScopeFree (guardScope pi pt) ∧ Args (AtomOk prm src (guardScope pi pt) N) g
+
 set_option maxHeartbeats 2000000 in
 theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies mk prm Y)
     (fns : SourceNames.Fns src) (own : FnNames f) (clean : pi.stmt.Clean) (free : ScopeFree pi.scope)
-    (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
+    (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) (guard : GuardFits prm src (R act) pt pi) :
     Forms Y R (stmtRow mk prm src posInfo pt act f pi) := by
   have pick : ∀ {c : Prop} [Decidable c] {a b : Row P}, Forms Y R a → Forms Y R b → Forms Y R (if c then a else b) := by
     intro c _ a b ha hb
@@ -732,6 +738,10 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
        · exact called (by assumption) (by args_fit fits)
        · exact SourceNames.call_open fns (by assumption) (by tree_clean neat)
        · places_unopened)
+    | (with_reducible refine call_forms (guard (by assumption) _ (by assumption)).1 ?_ ?_ ?_
+       · exact called (by assumption) (guard (by assumption) _ (by assumption)).2
+       · exact SourceNames.call_open fns (by assumption) (SourceCopies.guard_clean (by assumption) clean)
+       · places_unopened)
     | (with_reducible refine update_forms free ?_ ?_
        · exact updated (by assumption) fun _ is => Fits.expr fits _ is (tested (by assumption) (by decide))
        · exact SourceNames.update_open fns clean (by assumption))
@@ -747,6 +757,10 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
        · first
            | exact placed (by assumption) (by args_fit fits)
            | exact placedIn (by assumption) (Fits.tuple fits (by assumption))
+       · place_unopened)
+    | (with_reducible refine target_forms (guard (by assumption) _ (by assumption)).1 ?_ ?_ ?_
+       · exact instance_entered lib (by assumption)
+       · exact placed (by assumption) (guard (by assumption) _ (by assumption)).2
        · place_unopened)
     | (with_reducible refine startTarget_forms free ?_ ?_ ?_
        · exact instance_entered lib (by assumption)
@@ -896,6 +910,7 @@ structure PointFits (prm : RowParams) (src : Source) (N : String → Prop) (pt :
     Fits (AtomOk prm src (m.names pt.pos ++ pi.scope) N) m.stmt
   listed : ∀ ph es i second, listStage? prm src pt.fn pi.stmt ph = some (es, i, second) →
     ∀ e ∈ es, Listed prm src N pt pi e
+  guard : GuardFits prm src N pt pi
 
 theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (fns : SourceNames.Fns src)
     (ok : pt.caller = none → src.fn? pt.fn = some f → ∀ pi, posInfo f pt.pos = some pi →
@@ -924,7 +939,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
         cases moves : partMove? pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
-          exact stmt_forms lib fns own tidy.stmt fits.free (fits.whole moves)
+          exact stmt_forms lib fns own tidy.stmt fits.free (fits.whole moves) fits.guard
         | some m =>
           by_cases start : pt.phase = 0
           · simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_left start]
@@ -934,6 +949,7 @@ theorem source_forms {pt : SourcePt} {f : SourceFn} (lib : Supplies mk prm Y) (f
               (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) lib fns own
               (SourceNames.partMove_plain tidy.scope tidy.stmt moves).1
               (fits.second m moves).1 (fits.second m moves).2
+              fun kind => absurd kind (partMove_not_atomic moves)
             simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_right start]
             simpa only [caller] using row
 

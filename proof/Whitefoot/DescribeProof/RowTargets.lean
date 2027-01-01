@@ -270,6 +270,17 @@ def AtomOk (prm : RowParams) (src : Source) (scope : List (String × String)) (N
   ∀ w p, a.kids = [.node "borrow_expr" [w, p]] → p.prod = "place" ∧ PlaceOk scope N p ∧
     ∀ m set, entriesBorrow? (prm.key src) p = some (m, set) → PlaceOk scope N set
 
+theorem PlaceOk.mono {scope : List (String × String)} {N N' : String → Prop} {p : Tree}
+    (h : PlaceOk scope N p) (sub : ∀ n, N n → N' n) : PlaceOk scope N' p :=
+  fun n base => sub n (h n base)
+
+theorem AtomOk.mono {prm : RowParams} {src : Source} {scope : List (String × String)} {N N' : String → Prop}
+    {a : Tree} (h : AtomOk prm src scope N a) (sub : ∀ n, N n → N' n) :
+    AtomOk prm src scope N' a := by
+  intro w p kids
+  obtain ⟨kind, place, sets⟩ := h w p kids
+  exact ⟨kind, place.mono sub, fun m set chosen => (sets m set chosen).mono sub⟩
+
 theorem plain_two {s a b : Tree} {l : List Tree} (h : s.kids = a :: b :: l) : isReferentStep s = false := by
   unfold isReferentStep
   rw [h]

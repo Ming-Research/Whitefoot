@@ -136,7 +136,8 @@ variable {prm : RowParams} {src : Source} {info : PosLookup} {pt : SourcePt} {ac
   {pi : PosInfo} {p : Place}
 
 set_option maxHeartbeats 8000000 in
-theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Entering⟩ pt.fn pi.stmt) :
+theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Entering⟩ pt.fn pi.stmt)
+    (guard : ∀ e, GuardCall pt.phase pi.stmt e → CallTakes ⟨prm, src, act, guardScope pi pt, p, Entering⟩ pt.fn e) :
     Takes p Entering (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, Takes p Entering
@@ -164,6 +165,10 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
     intro t as dest resume kind form found
     obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
     exact fromTarget (.tuple kind form call) (not_set kind (by decide)) found
+  have guarded : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
+      guardCall? prm src pt.fn pi.stmt = some g →
+      CallTakes ⟨prm, src, act, guardScope pi pt, p, Entering⟩ pt.fn g :=
+    fun kind two found => guard _ ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
   simp only [stmtRow, routeReturn]
   refine past_ite jump ?_
   repeat' first
@@ -205,7 +210,9 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
          | exact fromCall (.alone (by assumption) (by assumption))
              (not_set (k := "expr_stmt") (by assumption) (by decide)) (by assumption)
          | exact fromCall (.returned (by assumption) (by assumption))
-             (not_set (k := "return_stmt") (by assumption) (by decide)) (by assumption))
+             (not_set (k := "return_stmt") (by assumption) (by decide)) (by assumption)
+         | exact callRow_take (c := ⟨prm, src, act, guardScope pi pt, p, Entering⟩)
+             ((guarded (by assumption) (by assumption) (by assumption)).1 _ _ (by assumption)) _)
     | (with_reducible show Takes _ _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
          | exact fromTarget (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
@@ -230,6 +237,8 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
              (not_set (k := "expr_stmt") (by assumption) (by decide)) (by assumption)
          | exact fromTarget (.returned (by assumption) (by assumption))
              (not_set (k := "return_stmt") (by assumption) (by decide)) (by assumption)
+         | exact targetRow_take (c := ⟨prm, src, act, guardScope pi pt, p, Entering⟩)
+             ((guarded (by assumption) (by assumption) (by assumption)).2.1 _ _ (by assumption)) _
          | exact fromBound (by assumption) (by simp only [*, Option.map_some]) (by assumption))
     | (with_reducible show Takes _ _ (updateRow _ _ _ _ _ _ _ _)
        exact updateRow_take (c := ⟨prm, src, act, pi.scope, p, Entering⟩) _
@@ -338,7 +347,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
       have moved' := moved
       rw [sc, st] at moved'
       rcases phase with zero | later | ⟨_, moves⟩
-      · refine stmtRow_take ?_
+      · refine stmtRow_take ?_ fun _ guard => absurd (zero.symm.trans guard.1) (by decide)
         rw [named, st, sc]
         exact row _ _ (.inl ⟨zero, moved', rfl, rfl⟩)
       · exact quiet_take (stmtRow_quiet (by rw [st]; exact later))
@@ -358,7 +367,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
           show laterAt m.stmt.prod (if pt.phase = afterPartMove then 0 else pt.phase) = true
           rw [ite_eq_right other, Formed.partMove_prod moved']
           exact later
-        · refine stmtRow_take ?_
+        · refine stmtRow_take ?_ fun _ guard => absurd ((ite_eq_left eleven).symm.trans guard.1) (by decide)
           show StatementTakes ⟨prm, src, act, m.names pt.pos ++ pi.scope, p, Entering⟩ pt.fn m.stmt
           rw [named, sc]
           exact row _ _ (.inr ⟨eleven, m, moved', rfl, rfl⟩)

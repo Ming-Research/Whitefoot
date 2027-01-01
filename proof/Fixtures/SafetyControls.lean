@@ -206,7 +206,7 @@ theorem firstCase_meets (env : Env) :
   have safe := safeRunsUnderEnv SourceCodeK SourcePt firstCaseCode env (firstCaseSafe env)
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
-    exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
+    exact absurd ((stepStrand_nil m s).symm.trans stuck) ((safe m (reaches_nil reach)).1 s why)
   · intro ms ex _ x hx _
     have plain : Machine.asStatements ((reader firstCaseCode).code program) = id := rfl
     rw [plain, List.map_id] at hx

@@ -45,7 +45,8 @@ theorem statement_lands (returns : Resumes ctl dests resume) {pi : PosInfo} {rd 
       l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f pt pi.stmt l ed c := by
   obtain ⟨x, hx, enters⟩ : ∃ x, RowCall pi.stmt x ∧ Operand prm src pt.fn x ctl := by
     have fired := own_execRow_finishes r stmtRow_called ran
-    cases returns <;> exact fired
+    have first : pt.phase ≠ guardCallPhase := by rw [zero]; decide
+    cases returns <;> exact fired.imp fun _ h => ⟨h.1.row first, h.2⟩
   have ordinary : ∀ {e' dc'}, pi.stmt.prod = "return_stmt" → pi.stmt.kids.filter (·.prod == "expr") = [e'] →
       declaredTail? prm sp src f e' = some dc' → False := by
     intro e' dc' kind sole made

@@ -145,15 +145,37 @@ continuation, including the failure edge of a propagating binding. -/
 def CanReturn (s : Tree) : Prop :=
   s.prod = "return_stmt" ∨ s.prod = "let_stmt" ∧ (s.kids.find? (·.prod == "propagate_let_rhs")).isSome = true
 
+/-- The expression `e` is the guard of the atomic statement `s`, whose call the
+row at `ph` makes (`guardCallPhase`). -/
+def GuardCall (ph : Nat) (s e : Tree) : Prop :=
+  ph = guardCallPhase ∧ s.prod = "atomic_stmt" ∧ atomicGuard? s = some e
+
+/-- The expression `e` is one whose call the row at `ph` of the statement `s`
+makes. -/
+def CallAt (ph : Nat) (s e : Tree) : Prop := RowCall s e ∨ GuardCall ph s e
+
+/-- No statement whose first row makes a call is an atomic one. -/
+theorem rowCall_plain {s e : Tree} (h : RowCall s e) : s.prod ≠ "atomic_stmt" := by
+  intro atomic
+  cases h with
+  | tested kind _ => rw [atomic] at kind; exact absurd kind (by decide)
+  | tuple kind | value kind | bound kind | passed kind | assigned kind | given kind | alone kind | returned kind =>
+    exact absurd (atomic.symm.trans kind) (by decide)
+
+/-- At another point than a guard's call a row makes that of its
+statement. -/
+theorem CallAt.row {ph : Nat} {s e : Tree} (h : CallAt ph s e) (other : ph ≠ guardCallPhase) : RowCall s e :=
+  h.resolve_right fun guard => other guard.1
+
 /-- A row's end that begins an activation or calls the host evaluates the call,
 the start or the transfer one of the statement's expressions is, and one that joins a
 started call is at the phase `ph` of a join. A transfer is past the join of the
 calls its function starts as whole statements. -/
 def Called (prm : RowParams) (src : Source) (owner : SourceFn) (caller : String) (ph : Nat) (s : Tree) : Control SourcePt → Prop
-  | .call entry args _ _ => ∃ e, RowCall s e ∧ Enters prm src caller false e entry args
+  | .call entry args _ _ => ∃ e, CallAt ph s e ∧ Enters prm src caller false e entry args
   | .start entry args _ _ _ => ∃ e, RowStart s e ∧ Enters prm src caller true e entry args
-  | .host fn _ waits .. => ∃ e, RowCall s e ∧ HostRow prm src caller e fn waits false
-  | .endExecution fn .. => ∃ e, RowCall s e ∧ HostRow prm src caller e fn true true
+  | .host fn _ waits .. => ∃ e, CallAt ph s e ∧ HostRow prm src caller e fn waits false
+  | .endExecution fn .. => ∃ e, CallAt ph s e ∧ HostRow prm src caller e fn true true
   | .join .. => ph = 14 ∨ CanReturn s
   | .atomicBegin .. => s.prod = "atomic_stmt"
   | .close .. | .input .. | .overlap .. => False
@@ -229,10 +251,15 @@ theorem enters_startInstance {t : CallTarget} {ts : List Tree}
   obtain ⟨ck, n, kids, mark, callee, inst⟩ := startInstance_shape h
   exact ⟨ck, kids, ⟨mark, fun no => by cases no⟩, .inr ⟨n, t, callee, inst, kind, binds⟩⟩
 
-theorem called_callRow (at_ : RowCall s e) (h : callOf prm src e = some (g, as)) {args : List (String × Tree)}
+theorem called_guardRow (at_ : CallAt ph s e) (h : callOf prm src e = some (g, as)) {args : List (String × Tree)}
     {dests : List Place} {resume : Option SourcePt} :
     RowFinishes (Called prm src owner caller ph s) (callRow (fun q _ => q) prm src act scope fuel g args dests resume) :=
   callRow_ends_at fun _ _ _ _ entry _ => ⟨e, at_, enters_call h (by rw [entryOf, entry])⟩
+
+theorem called_callRow (at_ : RowCall s e) (h : callOf prm src e = some (g, as)) {args : List (String × Tree)}
+    {dests : List Place} {resume : Option SourcePt} :
+    RowFinishes (Called prm src owner caller ph s) (callRow (fun q _ => q) prm src act scope fuel g args dests resume) :=
+  called_guardRow (Or.inl at_) h
 
 theorem called_started (at_ : RowStart s e) (h : spawnOf prm src e = some (g, as)) {q r : SourcePt}
     {ps : List Passed} (entry : entryWith g = (q, ps)) {args : List (String × Held)} {dest : Option Place}
@@ -278,7 +305,7 @@ theorem called_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (h : upda
       · exact .read _ _ fun _ => RowFinishes.of_withArgs fun _ => .outside _
     | some r =>
       have ends : ∀ args dests, RowFinishes (Called prm src owner caller ph s) (.finish (.call q args dests r)) := fun _ _ =>
-        .finish _ ⟨e, .assigned kind expr, enters_call call (by rw [entryOf, entry])⟩
+        .finish _ ⟨e, Or.inl (.assigned kind expr), enters_call call (by rw [entryOf, entry])⟩
       simp only [entry]
       split
       · exact .consume _ _ fun _ => RowFinishes.of_withArgs fun _ => ends _ _
@@ -295,7 +322,7 @@ theorem finishes_passed {Q : Control SourcePt → Prop} {t : CallTarget} {hs : L
   · exact .outside _
 
 theorem called_enterTarget {t : CallTarget} {ts : List Tree}
-    (found : instanceOf? prm src caller none e = some (t, ts)) (at_ : RowCall s e) {hs : List Held} {dest : Place}
+    (found : instanceOf? prm src caller none e = some (t, ts)) (at_ : CallAt ph s e) {hs : List Held} {dest : Place}
     {resume : Option SourcePt} :
     RowFinishes (Called prm src owner caller ph s) (enterTarget (fun q _ => q) t hs dest resume) := by
   unfold enterTarget
@@ -314,11 +341,17 @@ theorem called_enterTarget {t : CallTarget} {ts : List Tree}
         · exact .finish _ ⟨e, at_, t, ts, writes, found, kind, by simp⟩
         · exact .outside _
 
-theorem called_targetRow {t : CallTarget} (at_ : RowCall s e)
+theorem called_guardTarget {t : CallTarget} (at_ : CallAt ph s e)
     {ts : List Tree} (found : instanceOf? prm src caller none e = some (t, ts)) {dest : Place}
     {resume : Option SourcePt} :
     RowFinishes (Called prm src owner caller ph s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) :=
   RowFinishes.of_withAtoms fun _ => called_enterTarget found at_
+
+theorem called_targetRow {t : CallTarget} (at_ : RowCall s e)
+    {ts : List Tree} (found : instanceOf? prm src caller none e = some (t, ts)) {dest : Place}
+    {resume : Option SourcePt} :
+    RowFinishes (Called prm src owner caller ph s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) :=
+  called_guardTarget (Or.inl at_) found
 
 /-- The instance a binding of a result list calls. -/
 theorem called_boundTarget {t : CallTarget} (kind : s.prod = "let_stmt")
@@ -347,8 +380,8 @@ theorem called_targetUpdateRow {u : TargetUpdate} (kind : s.prod = "set_stmt")
   unfold targetUpdateRow takeUpdated
   refine RowFinishes.of_withPlace fun q => ?_
   split
-  · exact .consume _ _ fun _ => RowFinishes.of_withAtoms fun _ => called_enterTarget called (.assigned kind expr)
-  · exact .read _ _ fun _ => RowFinishes.of_withAtoms fun _ => called_enterTarget called (.assigned kind expr)
+  · exact .consume _ _ fun _ => RowFinishes.of_withAtoms fun _ => called_enterTarget called (Or.inl (.assigned kind expr))
+  · exact .read _ _ fun _ => RowFinishes.of_withAtoms fun _ => called_enterTarget called (Or.inl (.assigned kind expr))
 
 theorem called_startTargetRow {t : CallTarget} (at_ : RowStart s e) {ts : List Tree}
     (found : instanceOf? prm src caller (some "spawn") e = some (t, ts)) {dest : Option Place}
@@ -392,6 +425,9 @@ theorem stmtRow_called :
       {target : Option Arrival}, RowFinishes (Called prm src f pt.fn pt.phase pi.stmt)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have guard : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
+      guardCall? prm src pt.fn pi.stmt = some g → CallAt pt.phase pi.stmt g :=
+    fun kind two found => Or.inr ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
   simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
@@ -424,7 +460,8 @@ theorem stmtRow_called :
          | exact called_callRow (.assigned (by assumption) (by assumption)) (by assumption)
          | exact called_callRow (.given (by assumption) (by assumption)) (by assumption)
          | exact called_callRow (.alone (by assumption) (by assumption)) (by assumption)
-         | exact called_callRow (.returned (by assumption) (by assumption)) (by assumption))
+         | exact called_callRow (.returned (by assumption) (by assumption)) (by assumption)
+         | exact called_guardRow (guard (by assumption) (by assumption) (by assumption)) (by assumption))
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
          | exact called_targetRow (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
@@ -441,6 +478,7 @@ theorem stmtRow_called :
          | exact called_targetRow (.given (by assumption) (by assumption)) (by assumption)
          | exact called_targetRow (.alone (by assumption) (by assumption)) (by assumption)
          | exact called_targetRow (.returned (by assumption) (by assumption)) (by assumption)
+         | exact called_guardTarget (guard (by assumption) (by assumption) (by assumption)) (by assumption)
          | exact called_boundTarget (by assumption) (by simp only [*, Option.map_some]) (by assumption))
     | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
        exact called_targetUpdateRow (by assumption) (by assumption))

@@ -75,10 +75,12 @@ private def rest (m : Machine Pt) :=
     m.origins.map (fun x => (x.1, x.2.acts, x.2.started, x.2.creations, x.2.sites, x.2.inputs, x.2.hostCalls)),
     m.members, m.endedBindings, m.launches, m.memberWindows)
 
+private def strandView (x : Strand Pt) :=
+  (x.id, x.frames.map (fun f => (f.point, f.act, f.dests, f.children, f.origin)), x.holding, x.pending.length,
+    x.completed, x.steps)
+
 private def same (a b : Machine Pt) : Bool :=
-  a.store.roots == b.store.roots && rest a == rest b &&
-    a.strands.map (fun x => (x.id, x.frames, x.holding, x.pending.length, x.completed, x.steps)) ==
-      b.strands.map fun x => (x.id, x.frames, x.holding, x.pending.length, x.completed, x.steps)
+  a.store.roots == b.store.roots && rest a == rest b && a.strands.map strandView == b.strands.map strandView
 
 /-- One evaluation: what it holds and numbers, and the value of its guard. -/
 private def evaluate (c : Script) (env : Env) (taken : Bool) (w : Running Pt) : Option (Running Pt) := do
@@ -115,8 +117,8 @@ private def quiet (w : Running Pt) : Bool := (machines w).all fun m => !races m.
 private def schedule (record taken early : Bool) : Option Bool := do
   let c := program 0
   let env := envOf taken
-  let start : Running Pt := { machine := (Machine.start c record).setCounts []
-    { acts := 6, started := 2, creations := 3, sites := 4, inputs := 5, hostCalls := 6 } }
+  let counts : Counts := { acts := 6, started := 2, creations := 3, sites := 4, inputs := 5, hostCalls := 6 }
+  let start : Running Pt := { machine := (Machine.start c record).setCounts [] counts }
   let begun ← drive c env start [[], [], [], [], [2]]
   let waiting ← if early then do
     let failed ← evaluate c env taken begun
@@ -163,8 +165,8 @@ comes to its statement only after the reader has its members. -/
 private def besideOthers (record taken : Bool) : Option Bool := do
   let c := program 0
   let env := envOf taken
-  let start : Running Pt := { machine := (Machine.start c record).setCounts []
-    { acts := 6, started := 2, creations := 3, sites := 4 } }
+  let counts : Counts := { acts := 6, started := 2, creations := 3, sites := 4 }
+  let start : Running Pt := { machine := (Machine.start c record).setCounts [] counts }
   let begun ← drive c env start [[], [], [], []]
   let launched ← drive c env begun [[], [], []]
   let met ← drive c env launched [[2]]

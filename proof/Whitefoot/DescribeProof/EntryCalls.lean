@@ -227,16 +227,17 @@ def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : T
 
 theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (first : ph = 0)
     (c : Control SourcePt) (h : Called prm src f f.name ph s c) : Fired prm src f p s0 c := by
+  have row : ∀ {e}, CallAt ph s e → RowCall s e := fun at_ => at_.row (by rw [first]; decide)
   cases c with
   | call entry args dests resume =>
     obtain ⟨e, at_, enters⟩ := h
-    exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+    exact ⟨e, enters, .inl ⟨s, rowed, row at_⟩⟩
   | start entry args dest next walk =>
     obtain ⟨e, at_, enters⟩ := h
     exact ⟨e, enters, s, rowed, at_⟩
   | host fn args waits dest writes next =>
     obtain ⟨e, at_, enters⟩ := h
-    exact ⟨e, enters.calls, .inl ⟨s, rowed, at_⟩⟩
+    exact ⟨e, enters.calls, .inl ⟨s, rowed, row at_⟩⟩
   | tail entry args rel =>
     obtain ⟨point, kind, e, at_, waits, transfers⟩ := h
     have early : p.phase ≠ 16 := by

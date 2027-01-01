@@ -1035,7 +1035,7 @@ statement is clean. -/
 private theorem guard_scope {pi : PosInfo} {pt : SourcePt} (h : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
     ScopePlain (guardScope pi pt) := ScopePlain.append (SourceNames.boundIn h 0 _) hs
 
-private theorem guard_clean {caller : String} {s g : Tree} (e : guardCall? prm src caller s = some g) (h : s.Clean) :
+theorem guard_clean {caller : String} {s g : Tree} (e : guardCall? prm src caller s = some g) (h : s.Clean) :
     g.Clean := by
   have guard : atomicGuard? s = some g := (Option.filter_eq_some_iff.mp e).1
   unfold atomicGuard? at guard

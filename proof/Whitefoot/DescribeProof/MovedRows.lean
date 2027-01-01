@@ -1180,6 +1180,18 @@ theorem taken_args {as : List (String × Tree)} (moves : ∃ x ∈ as, ArgMoves 
   unfold withArgs
   exact taken_atoms ⟨x.2, List.mem_map_of_mem mem, moves⟩ _
 
+theorem taken_guardRow (moves : CallMoves prm src names root caller e) {g : SourceFn} {as : List (String × Tree)}
+    (h : callOf prm src e = some (g, as)) {dests : List Place} {resume : Option SourcePt} :
+    Taken (Place.binding act root) (callRow (fun q _ => q) prm src act names fuel g as dests resume) := by
+  unfold callRow
+  exact taken_args (moves.1 g as h) _
+
+theorem taken_guardTarget (moves : CallMoves prm src names root caller e) {t : CallTarget} {ts : List Tree}
+    (h : instanceOf? prm src caller none e = some (t, ts)) {dest : Place} {resume : Option SourcePt} :
+    Taken (Place.binding act root) (targetRow (fun q _ => q) prm src act names fuel t ts dest resume) := by
+  unfold targetRow
+  exact taken_atoms (moves.2 t ts h) _
+
 theorem taken_callRow (H : ∀ e, RowCall s e → CallMoves prm src names root caller e) (at_ : RowCall s e)
     {g : SourceFn} {as : List (String × Tree)} (h : callOf prm src e = some (g, as)) {dests : List Place}
     {resume : Option SourcePt} : Taken (Place.binding act root)
@@ -1300,12 +1312,16 @@ set_option maxHeartbeats 8000000 in
 arguments move. -/
 theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.scope root pt.fn e)
     (tail : ∀ e as, pi.stmt.prod = "return_stmt" → RowCall pi.stmt e → tailArgs prm src f e = some as →
-      ∃ a ∈ as, ArgMoves prm src pi.scope root a) :
+      ∃ a ∈ as, ArgMoves prm src pi.scope root a)
+    (guard : ∀ e, GuardCall pt.phase pi.stmt e → CallMoves prm src (guardScope pi pt) root pt.fn e) :
     Taken (Place.binding act root) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, Taken (Place.binding act root)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     Taken.of_quiet (RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro)
+  have guarded : ∀ {g : Tree}, pi.stmt.prod = "atomic_stmt" → pt.phase = 2 →
+      guardCall? prm src pt.fn pi.stmt = some g → CallMoves prm src (guardScope pi pt) root pt.fn g :=
+    fun kind two found => guard _ ⟨two, kind, (Option.filter_eq_some_iff.mp found).1⟩
   simp only [stmtRow, routeReturn]
   refine Taken.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
@@ -1338,7 +1354,8 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
          | exact taken_callRow H (.assigned (by assumption) (by assumption)) (by assumption)
          | exact taken_callRow H (.given (by assumption) (by assumption)) (by assumption)
          | exact taken_callRow H (.alone (by assumption) (by assumption)) (by assumption)
-         | exact taken_callRow H (.returned (by assumption) (by assumption)) (by assumption))
+         | exact taken_callRow H (.returned (by assumption) (by assumption)) (by assumption)
+         | exact taken_guardRow (guarded (by assumption) (by assumption) (by assumption)) (by assumption))
     | (with_reducible show Taken _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
          | exact taken_targetRow H (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
@@ -1355,6 +1372,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
          | exact taken_targetRow H (.given (by assumption) (by assumption)) (by assumption)
          | exact taken_targetRow H (.alone (by assumption) (by assumption)) (by assumption)
          | exact taken_targetRow H (.returned (by assumption) (by assumption)) (by assumption)
+         | exact taken_guardTarget (guarded (by assumption) (by assumption) (by assumption)) (by assumption)
          | exact taken_boundTarget H (by assumption) (by simp only [*, Option.map_some]) (by assumption))
     | (with_reducible show Taken _ (targetUpdateRow _ _ _ _ _ _ _ _)
        exact taken_targetUpdateRow H (by assumption) (by assumption))
