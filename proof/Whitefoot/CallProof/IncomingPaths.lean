@@ -156,7 +156,7 @@ theorem stand (pass : passArgs t.params values = .ok xs)
     obtain ⟨u, root, target⟩ := forward x ps arg
     obtain ⟨_, _, y, _, resolved, stands, pre⟩ := ops.paths.operand x u target
     refine ⟨ops.paths.chosenArg x ps arg, u, y, ?_, root, pre⟩
-    unfold Realization.selectedAt OverlapAt.selected
+    unfold Realization.selectedSeen OverlapAt.selected
     rw [resolved]
     exact stands.select
   refine ⟨paths, ⟨ch, paths, ?_⟩, ?_⟩

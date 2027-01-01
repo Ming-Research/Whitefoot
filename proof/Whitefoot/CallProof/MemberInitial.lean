@@ -57,7 +57,7 @@ theorem RowPremises.initial_argument (R : RowPremises prog c r env ms p)
     rootSel (ms j).store g.act (.refParam x) = some u ∧
       u.RootsIn (fun w => ∀ d name, w = .binding d name → FrameStep.Allocated (ms j) d) := by
   obtain ⟨_, _, _, _, at_, _, node⟩ := L.node R.laid R.paths R.run
-  have start := R.refs.members _ _ _ _ _ _ _ _ _ x u L.begins.begins L.begins.lt at_ node hu
+  have start := R.refs.launched L.begins.begins L.begins.lt at_ node hu
   obtain ⟨reach, _, look, _, _, _, frames⟩ := L.begins.begins.running
   exact ⟨start, start_old reach
     (MemberRestriction.localRows (R.run.reaches (Nat.le_of_lt L.begins.lt) (Nat.le_refl _)) rows)
