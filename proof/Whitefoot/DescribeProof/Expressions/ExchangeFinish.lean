@@ -57,6 +57,47 @@ def _root_.Kernel.ExchangeOrigin.Site.readEvents {σ : StateSetting} (e : Exchan
     List RowEvent :=
   [.access { kind := .read, place := e.p } none, .access { kind := .read, place := e.q } none]
 
+open StateProof.Growing StateProof.Extend FormsProof HeldReferences in
+/-- The first write changes the store but retains the reference node
+and its selection. Use the old typed paths for that exact selection
+and check the address and temporary resolution in the new store. -/
+theorem exchange_resolved {σ : StateSetting} (laws : StateLaws σ) (e : ExchangeOrigin.Site σ)
+    {b : ArrivalAt σ} {v z : SValuation} {root old : String} {bt : σ.Ty} {base : Place} {steps : Path}
+    (wf : e.read.WellFormed = true)
+    (write : Writes.Wrote e.read (e.read.perform e.put) e.atReads z root old bt base e.p steps (some (.owned e.y)))
+    (same : e.atReads.sameBut b) (put : e.atReads.store.put e.p (some (.owned e.y)) = some b.store)
+    (memo : evalAll σ z e.read = evalAll σ v e.read) (places : z.place = v.place) (took : z.took = v.took)
+    {A : Place → σ.Ty → Prop} (aligned : Aligned σ e.atReads.store A)
+    (led : HeldReferences.Reached σ e.atReads.store A e.p e.ty)
+    (replacement : typedHeld σ (.owned e.y) e.ty = true)
+    {tg : RefTarget} {g : Held} {tr ty : σ.Ty}
+    (one : (e.read.targetsOf e.read.nodes.length e.ref).filter (RefTarget.selected v (evalAll σ v e.read)) = [tg])
+    (value : contentIn (evalAll σ v e.read) (e.read.canon e.ref) = some g)
+    (type : e.read.tyOf (e.read.canon e.ref) = some tr) (refers : σ.referent tr = some ty)
+    (was : ReferentThere σ e.atReads.store ty g)
+    (placed : ∀ x ∈ g.typedPlaces ty, HeldReferences.Placed σ e.atReads.store A x)
+    (spared : Spares e.p (some (.owned e.y)) (some g))
+    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces e.read e.atReads tg.root, ∃ q, x.1 = u.1.below q ∧
+      TypeLeads σ (tagsAt e.atReads.store u.1) u.2 q x.2)
+    (formal : ∀ d, e.read.formal? tg.root = some d → ∃ c k t, e.atReads.capture d = some c ∧
+      e.read.rootVer tg.root = some k ∧ e.read.tyOf k = some t ∧ ReferentThere σ e.atReads.store t c ∧
+      (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ e.atReads.store A x) ∧ Spares e.p (some (.owned e.y)) (some c))
+    (address : throughPlace σ (e.read.perform e.put) z b.store e.ref tg e.right.path = some e.q)
+    (temporary : TemporaryResolves σ (e.read.perform e.put) z b e.ref) :
+    ExchangeOrigin.Resolved e (e.read.perform e.put) b z := by
+  have carry : Carried e.read (e.read.perform e.put) v z :=
+    ⟨wf, write.wf.wellFormed, write.rooted.adds, write.rooted.known, fun _ _ => by rw [write.rooted.canon],
+      fun _ _ => by rw [memo], took, places⟩
+  have node := has_of_tyOf type
+  have now := (filter_carried carry (known_of_content value) node).trans one
+  refine ⟨⟨⟨tg, now, address⟩, temporary⟩, ?_⟩
+  intro target selected
+  cases (List.cons.inj (now.symm.trans selected)).1
+  exact exchange_storage (ref := e.ref) (r := tg.root) (g := g) (ty := ty) laws wf write same put aligned led
+    (by rw [ownedAt_some e.oldLeft]; rfl)
+    replacement (by rw [write.rooted.canon, carry.content node, value])
+    (by rw [write.rooted.canon, carry.type node, type]; exact refers) was placed spared paths formal
+
 /-- A successful resolution supplies an actual path type. The write
 typing rule equates it to the type of the left name, retained across
 the first edit. No inhabitedness of the output predicate is needed. -/

@@ -223,13 +223,13 @@ theorem exchange_storage (laws : StateLaws σ) (wf : S.WellFormed = true)
     (value : contentIn (evalAll σ w T) (T.canon ref) = some g)
     (type : (T.tyOf (T.canon ref)).bind σ.referent = some ty)
     (was : ReferentThere σ a.store ty g)
-    (placed : ∀ x ∈ g.typedPlaces ty, Placed σ a.store A x)
+    (placed : ∀ x ∈ g.typedPlaces ty, HeldReferences.Placed σ a.store A x)
     (spared : Spares p (some (.owned y)) (some g))
     (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a r, ∃ q, x.1 = u.1.below q ∧
       TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
     (formal : ∀ d, S.formal? r = some d → ∃ c k t, a.capture d = some c ∧
       S.rootVer r = some k ∧ S.tyOf k = some t ∧ ReferentThere σ a.store t c ∧
-      (∀ x ∈ c.typedPlaces t, Placed σ a.store A x) ∧ Spares p (some (.owned y)) (some c)) :
+      (∀ x ∈ c.typedPlaces t, HeldReferences.Placed σ a.store A x) ∧ Spares p (some (.owned y)) (some c)) :
     TargetStorage T b w ref r := by
   intro h t content typed
   obtain rfl := Option.some.inj (content.symm.trans value)
