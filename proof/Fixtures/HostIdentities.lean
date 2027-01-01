@@ -42,6 +42,44 @@ def statusCode (ids : Identities) (returned : List Held) : Except String UInt8 :
   let some (.status code) := item.definition | throw "wrong status type"
   return code
 
+private def occupied : Sparse → Nat → List Nat
+  | .nil _, _ => []
+  | .cell gap ps tail, base =>
+    let index := base + gap
+    let rest := occupied tail (index + 1)
+    match ps with
+    | .nil => rest
+    | _ => index :: rest
+
+/-- Walk only initialized slots and the selected variant. A host enum with
+a nullary arm has no identity of its own. -/
+private def leaves (tc : TypeCells Ty) : Nat → Ty → Owned → Path → Except String (List Leaf)
+  | 0, _, _, _ => throw "unfinished identity walk"
+  | n+1, t, v, path => do
+    let .agg _ _ parts := v | return []
+    if let .named (.host name) _ _ _ := t then
+      if (tc.fields t).isEmpty && (tc.variants t).isEmpty && (tc.elem t).isNone then
+        return [⟨path, name⟩]
+    let mut result := #[]
+    if let some elem := tc.elem t then
+      let indices ← match v.at? [Layout.slots] with
+        | some (.keyed s) => pure (occupied s 0)
+        | some (.agg _ _ slots) => pure (slots.toList.zipIdx.filterMap fun (x, i) => x.map fun _ => i)
+        | _ => throw "missing element slots"
+      for i in indices do
+        let some child := v.at? (Layout.slotPath i) | throw "missing element"
+        result := result ++ (← leaves tc n elem child (path ++ Layout.slotPath i)).toArray
+    else
+      for (part, i) in parts.toList.zipIdx do
+        if let some child := part then
+          if let some field := partTy tc t v i then
+            result := result ++ (← leaves tc n field child (path ++ [i])).toArray
+    return result.toList
+
+def requiredLeaves (tc : TypeCells Ty) (t : Ty) (v : Owned) : Except String (List Leaf) := do
+  unless fitsTy tc t v do throw "ill-typed input"
+  leaves tc (v.size + 1) t v []
+
 /-- The caller derives the required leaves from the declaration and actual
 variant. The record must supply exactly those leaves, in order. -/
 def restore (prior : Identities) (source : DeliverySite) (value : Owned) (required : List Leaf)
@@ -76,5 +114,9 @@ def restore (prior : Identities) (source : DeliverySite) (value : Owned) (requir
     ids := record :: ids
   unless eraseValue result == value do throw "identity changed formal value"
   return (result, ids)
+
+def restoreTyped (tc : TypeCells Ty) (prior : Identities) (source : DeliverySite)
+    (ty : Ty) (v : Owned) (records : Identities) : Except String (Owned × Identities) := do
+  restore prior source v (← requiredLeaves tc ty v) records
 
 end Kernel.HostReplay
