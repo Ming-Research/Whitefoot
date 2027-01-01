@@ -1566,4 +1566,24 @@ example (x : String) :
   MemberEntry.guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable x
 
 end
+
+example
+    {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt}
+    (run : RunTo code env ms p) (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (x : String)
+    (moved : z.reached (Place.binding act x) ≠ Place.binding act x) :
+    ∃ l < i, ∃ (parent : Strand SourcePt) (g : Frame SourcePt) entries cells next (site : SourceSite) (fn : SourceFn),
+      stepBy code env (ms l) parent.id = some (ms (l+1)) ∧
+      AtSite code.code (ms l) parent g entries cells next ∧
+      code.code.siteAt g.point = some site ∧ code.code.base.source.fn? site.fn = some fn ∧
+      act = homeIn g.point.inside g.act x ∧
+      (∃ cl ∈ cells, cl.cell = Place.binding act x) ∧
+      (∃ u, (siteBindings code.code.base.source fn code.code.base.params).lookup x = some (.owned u)) ∧
+      ∃ m ∈ site.solo, x ∉ declaredInside m fn ∧
+        ∃ pos node name, (pos,node) ∈ m.statementNodes fn ∧
+          name ∈ (MemberCtx.of code.code.base.params code.code.base.source fn site.outer m).mayCell node ∧
+          (scopeAt fn pos).lookup name = some x :=
+  MemberEntry.redirectCandidate run le look act x moved
+
 end LaunchRun
