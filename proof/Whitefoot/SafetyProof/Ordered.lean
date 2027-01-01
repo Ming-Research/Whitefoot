@@ -312,6 +312,48 @@ structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
 
+theorem ReceivedArgs.inputs {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {b : Body Ty} {act : ActId} {args : List (String × Held)} {support : String → Held → Prop}
+    (a : ReceivedArgs tc s rt b act args support) :
+    EntryInputs tc s rt b act args support :=
+  ⟨a.names, a.copies, a.selections, a.values, a.apart⟩
+
+/-- Construct the initial frame and the argument check before any write.
+A saved copy has the source of its formal at entry. Only a formal used by
+the row needs that source protected against the row's writes. -/
+theorem ReceivedArgs.firstFrame {C P : Type} [Code C P] {run : SeqRun C P Ty}
+    {b : Body Ty} {constants : List (String × Ty × Owned)}
+    {ct : String → Ty} {ot : Nat → Ty}
+    (a : ReceivedArgs run.tc (Machine.start run.code : Machine P).store
+      (stackRootTy run.prog run.nodeOf [] (Machine.start run.code : Machine P).store) b
+      (Code.entryStart (P := P) run.code).act (Code.entryStart (P := P) run.code).args
+      (fun _ h => ∀ q ∈ h.selectors, selectorBacked ((Machine.start run.code : Machine P).store.get? q) = true))
+    (body : run.prog[0]? = some b) (rows : rowsOnRefParams run.prog = true)
+    (typed : StartTyped run.tc (some b) constants (Code.entryStart (P := P) run.code) ct ot)
+    (kept : FrozenKept b (Code.entryStart (P := P) run.code))
+    (decl : ∀ x v, (x, v) ∈ (Code.entryStart (P := P) run.code).caller →
+      stackRootTy run.prog run.nodeOf [] (Machine.start run.code : Machine P).store
+        (.binding ([], 0) x) = some (ct x)) (val : Valuation) :
+    let m : Machine P := Machine.start run.code
+    let start := Code.entryStart (P := P) run.code
+    let rt := stackRootTy run.prog run.nodeOf [] m.store
+    EntryAnchors.InitialFrame run.tc val m.store m.trace rt b start ∧
+    EntriesTyped.FrameBindings run.tc m.store rt b start.act (entryState b) ∧
+    CallWrites.Checked (CallWrites.starting run b) (StartState.before (P := P) run.code) start.args rt ∧
+    ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      ∃ h, (x, h) ∈ start.args ∧ (entryName x, h) ∈ start.args ∧
+        EntryAnchors.Supports b start m.store x h ∧
+        (b.inRow x = true → LiveSupport run.lent m.store x h) := by
+  obtain ⟨frame, bindings, inherited⟩ :=
+    HandleOrigin.external_entry (c := run.code) typed kept decl a.inputs val
+  refine ⟨frame, bindings, CallWrites.external_checked (R := run) body rows a.inputs a.keys kept, ?_⟩
+  intro x t param
+  obtain ⟨h, _, arg, copy, _, _, source, _⟩ := inherited x t param
+  refine ⟨h, arg, copy, source, fun used => ?_⟩
+  change LiveSupport (lentObjects run.prog[0]? (Code.entryStart (P := P) run.code)) _ x h
+  rw [body]
+  exact EntryAnchors.live_of_used kept param arg used source.1
+
 /-- The physical observation and the row must refer to the same
 entry signature. Keep the direct proofs available for readers whose
 comparison does not expose the observation. -/
@@ -437,7 +479,7 @@ theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
       exact fun _ written => entry_writes_readonly (c := i.code) rows found a.names a.copies
         meets readonly (observed sig named) written
     · exact direct
-  exact ⟨⟨a.names, a.copies, a.selections, a.values, a.apart⟩, a.keys,
+  exact ⟨a.inputs, a.keys,
     fun q written => (safe q written).1, fun q written => (safe q written).2⟩
 
 end Entry
