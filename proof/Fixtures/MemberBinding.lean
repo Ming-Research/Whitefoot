@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.MemberCuts
+import Whitefoot.SafetyProof.MemberTransitions
 import Fixtures.PinnedActs
 import Fixtures.LaunchRun
 
@@ -479,6 +479,58 @@ def nestedCuts : Option (List (ActId × Option Nat) × Bool × Bool × Bool) := 
 
 #guard nestedCuts == some ([(([0,0],0), some 0), (([0,1],0), some 1), (([0,2],0), some 2)],
   true, false, true)
+
+/-- The machine entering the inner launch and its immediate predecessor. -/
+def innerLaunch (c : SiteCode) (y : StrandId) :
+    Nat → Machine SourcePt → Option (Machine SourcePt × Machine SourcePt × Frame SourcePt)
+  | 0, _ => none
+  | fuel + 1, prior => do
+    let u ← stepBy c SharedOffsets.env prior y
+    let st ← u.strand? y
+    let g ← st.frames.head?
+    match execRow st.reach (Code.rowAt c g.point g.act) u.store [] with
+    | .ok _ _ (.overlap ..) => return (prior, u, g)
+    | _ => innerLaunch c y fuel u
+
+/-- Compare the enclosing binding in the raw stores and in the namespace
+used to read the inner launch. Check the two endpoints there as well. -/
+def nestedStores : Option (Bool × Bool × Bool × Bool × List (Option Nat)) := do
+  let src := DerivedSites.nested
+  let prm := DerivedSites.params
+  let c : SiteCode := ⟨{ source := src, params := prm }, sitesOf prm src⟩
+  let (m, _) ← SharedOffsets.launched c
+  let first ← stepBy c SharedOffsets.env m []
+  let (y, _) ← first.members.find? fun x => x.2.taken && x.2.index == 0
+  let (prior, u, g) ← innerLaunch c y 60 first
+  let s := binderName "s" [0]
+  let owner := homeIn g.point.inside g.act s
+  let localKey := Place.binding g.act s
+  let view := siteStore src {} u g
+  return (g.point.pos == [1,0,0] && owner != g.act,
+    u.store.get? (Place.binding owner s) == some (.owned (.int 64 false 10)),
+    (prior.store.get? localKey).isNone && (u.store.get? localKey).isNone,
+    view.get? localKey == some (.owned (.int 64 false 10)),
+    [binderName "j" [1,0,0,0], hiddenName "upper" [1,0,0]].map (countIn view g))
+
+#eval show IO Unit from do
+  let result := nestedStores
+  unless result == some (true, true, true, true, [some 0, some 3]) do
+    throw (IO.userError s!"inner launch stores: {repr result}")
+
+/-- A missing local binding in the predecessor suffices to separate the
+two stores for every choice of launch ledger. -/
+theorem distinctStores {c : Started SiteCode} {env : Env} {prior u : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger)
+    {x : String} {pos : SPos} {value : Owned}
+    (read : u.store.get? (Place.binding (homeIn g.point.inside g.act (binderName x pos)) (binderName x pos)) =
+      some (.owned value))
+    (missing : prior.store.get? (Place.binding g.act (binderName x pos)) = none) :
+    prior.store ≠ siteLaunchStore c env u g history := by
+  intro eq
+  rw [eq, SiteEdges.launch_binder (c := c) (env := env) (g := g) (x := x) (pos := pos) history read] at missing
+  contradiction
+
+#print axioms distinctStores
 
 /-- Use the binder as an actual offset in the access list. -/
 def nestedIndex : Source :=
