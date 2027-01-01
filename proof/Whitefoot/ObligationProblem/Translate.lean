@@ -952,6 +952,16 @@ def rowOperand (E : Env σ) (C : Ctx) (r : RowRes σ) (ds : List Lit) : Tr σ Ro
     | some n => return (Affine.var a, some n, ds ++ [isOne p])
     | none => .error .none
 
+/-- Arithmetic combines only integer operands. Each result read keeps
+the conditions under which it supplied an integer. -/
+def arithOperand (op : Affine → Affine → Tr σ Affine) (left right : Tr σ RowOperand) : Tr σ RowOperand := do
+  let x ← left
+  let y ← right
+  if x.2.1 = none ∧ y.2.1 = none then do
+    let e ← op x.1 y.1
+    return (e, none, x.2.2 ++ y.2.2)
+  else .error .none
+
 mutual
 /-- An operand of a row. -/
 def operandTr (E : Env σ) (C : Ctx) : Term → Tr σ RowOperand
@@ -960,6 +970,9 @@ def operandTr (E : Env σ) (C : Ctx) : Term → Tr σ RowOperand
     let x ← rowOperands E C args
     let r ← rowResult E C q tys args x
     rowOperand E C r x.2.2
+  | .add a b => arithOperand (fun x y => .ok (x + y)) (operandTr E C a) (operandTr E C b)
+  | .sub a b => arithOperand (fun x y => .ok (x - y)) (operandTr E C a) (operandTr E C b)
+  | .mul a b => arithOperand (mulTr E C a b) (operandTr E C a) (operandTr E C b)
   | t => operandRead E C t
 
 /-- The operands of a row, in order. -/
@@ -1117,8 +1130,10 @@ def readIsV (E : Env σ) (C : Ctx) (t : Term) (neg : Bool) (vn : String) : Tr σ
     | _, _ => .error .none
   | _ => .error .none
 
+/-- A comparison may read a computed result through arithmetic [REL-2]. -/
 def application : Term → Bool
   | .row .. => true
+  | .add a b | .sub a b | .mul a b => application a || application b
   | _ => false
 
 /-- Compare integer applications by the same result reads that occur in

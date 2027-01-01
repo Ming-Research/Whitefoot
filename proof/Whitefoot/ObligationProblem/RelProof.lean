@@ -688,6 +688,32 @@ theorem rowOperand_den (R : Reading E C f I) {r : RowRes σ} {t : Term} {ds : Li
         | _ => simp [valFits, hr, hn] at hf
     · cases h
 
+theorem arithOperand_den {t a b : Term} {x : RowOperand} {op : Affine → Affine → Tr σ Affine}
+    (left : ∀ y, operandTr E C a = .ok y → (∀ l ∈ y.2.2, l.holds I) →
+      evalVal σ.toRelSetting f a = some (operandVal y.2.1 (y.1.eval I.val)))
+    (right : ∀ y, operandTr E C b = .ok y → (∀ l ∈ y.2.2, l.holds I) →
+      evalVal σ.toRelSetting f b = some (operandVal y.2.1 (y.1.eval I.val)))
+    (h : arithOperand op (operandTr E C a) (operandTr E C b) = .ok x)
+    (hh : ∀ l ∈ x.2.2, l.holds I)
+    (value : ∀ m n e, op m n = .ok e →
+      evalVal σ.toRelSetting f a = some (.int (m.eval I.val)) →
+      evalVal σ.toRelSetting f b = some (.int (n.eval I.val)) →
+      evalVal σ.toRelSetting f t = some (.int (e.eval I.val))) :
+    evalVal σ.toRelSetting f t = some (operandVal x.2.1 (x.1.eval I.val)) := by
+  unfold arithOperand at h
+  obtain ⟨y, hy, h⟩ := bind_ok h
+  obtain ⟨z, hz, h⟩ := bind_ok h
+  split at h
+  · next ints =>
+    obtain ⟨e, he, h⟩ := bind_ok h
+    cases pure_ok h
+    have ha := left y hy fun l hl => hh l (List.mem_append_left _ hl)
+    have hb := right z hz fun l hl => hh l (List.mem_append_right _ hl)
+    rw [ints.1] at ha
+    rw [ints.2] at hb
+    exact value _ _ e he ha hb
+  · cases h
+
 mutual
 /-- An operand has the value its translation says, where what it needs holds. -/
 theorem operandTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
@@ -710,9 +736,35 @@ theorem operandTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
   | .deref _, _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
   | .index .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
   | .measure .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
-  | .add .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
-  | .sub .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
-  | .mul .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .add a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    cases he
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, Der.Affine.add_def, Der.Affine.eval_add]
+  | .sub a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    cases he
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, Der.Affine.sub_def, Der.Affine.eval_sub]
+  | .mul a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    have product : e.eval I.val = m.eval I.val * n.eval I.val := by
+      unfold mulTr at he
+      split at he
+      · next hc =>
+        cases he
+        rw [Der.Affine.eval_scale, Der.TheoryProof.eval_of_isConst hc]
+      · split at he
+        · next hc =>
+          cases he
+          rw [Der.Affine.eval_scale, Der.TheoryProof.eval_of_isConst hc, Int.mul_comm]
+        · refine opaque_den R.toReading he ?_
+          simp only [Spelled.fill, evalInt, evalVal, Option.bind_some, Val.asInt]
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, product]
 
 theorem rowOperands_den (laws : StateLaws σ) (R : RelReading E C f I) :
     ∀ (ts : Terms) (x : List Affine × List (Option Nat) × List Lit), rowOperands E C ts = .ok x →
