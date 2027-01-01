@@ -1494,12 +1494,16 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         · exact hs entry mem
       simp only [listedItem, moves] at inner
       dsimp only [ListedItem.evaluated]
+      split
+      case isFalse =>
+        let item : ListedItem := ⟨i, e, some m⟩
+        have ended : NamesOf N (item.saving m).ended := partMove_ended (m := m) hs moves
+        exact holdRow_reach (pt := pt) (pi := pi) (m := item.saving m) S rd at_ hs
+          (SourceNames.listedSaving item (m := m) named) ended item.resume
       repeat' first
         | exact .outside _
         | with_reducible exact reach_callRow S inner (oneDest slot)
         | with_reducible exact reach_targetRow S inner slot
-        | exact holdRow_reach (pt := pt) (pi := pi) (m := (ListedItem.mk i e (some m)).saving m)
-            S rd at_ hs (SourceNames.listedSaving (m := m) ⟨i, e, some m⟩ named) (partMove_ended hs moves) _
         | exact reach_apply (by assumption) slot
         | exact .write slot (by assumption) (finishQuiet rfl rfl rfl trivial trivial)
         | (refine reach_withAtom S inner ?_; intro _ _)
