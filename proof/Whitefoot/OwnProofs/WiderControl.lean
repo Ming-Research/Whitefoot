@@ -363,7 +363,7 @@ theorem update_up (h : Wider F s t) (plain : Plain c p) {st0 sa : AState Ty} {ev
         simp only [taken, Bool.false_eq_true, ↓reduceIte] at rest ⊢
         split at rest
         · rename_i a old at_ held
-          rw [h.get held]
+          rw [at_, h.get held]
           exact rest
         · cases rest
 
@@ -655,7 +655,10 @@ theorem control_up {P : Type} {fn : Nat} {prog : OwnProgram Ty} {nodes : NodeMap
         simp only [Bool.and_eq_true] at ok ⊢
         obtain ⟨none_, entered, target⟩ := ok
         exact ⟨none_, entered, target_up h (apart dest (List.mem_singleton_self dest)) target⟩
-      | call _ _ _ _ tail => cases tail <;> exact ok
+      | call _ _ _ ds tail =>
+        cases ds with
+        | nil => exact ok
+        | cons _ more => cases more <;> cases tail <;> exact ok
       | _ => exact ok
   | tail entry args rel =>
     simp only [Bool.and_eq_true] at ok ⊢
@@ -684,6 +687,7 @@ theorem arguments_up (h : Wider F s t) {starter : ActId} {args : List (String ×
     rw [h.held _ old held]
     exact same
 
+omit [DecidableEq Ty] in
 theorem chain_up (h : Wider F s t) {starter : Frame P} {next : P} :
     ∀ (ms : List (P × List (String × Held))) (prev : Node Ty) (k : Nat),
       MemberControl.chain s b fn nodes starter next prev k ms = true →
@@ -749,6 +753,7 @@ theorem holdsFit_up (h : Wider F s t) {ty : Ty} {q : Place} {holes : List Place}
       rw [h.get held]
       exact fits
 
+omit [DecidableEq Ty] in
 theorem fitsIn_up (h : Wider F s t) {b : Body Ty} {holes : List Place} {a : AState Ty}
     (ok : fitsIn tc s b act holes a = true) : fitsIn tc t b act holes a = true := by
   unfold fitsIn at ok ⊢

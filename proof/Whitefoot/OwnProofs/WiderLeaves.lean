@@ -155,7 +155,7 @@ theorem argReads_eq {accs : List Access} {a : AState Ty} : ∀ (as : List (Arg T
     argRunReadsMatch c val s act accs a n as = argReads c val s act accs a n as
   | [], _ => rfl
   | arg :: as, n => by
-    have rest := argReads_eq as
+    have rest := argReads_eq (accs := accs) (a := a) as
     unfold argRunReadsMatch at rest ⊢
     rw [List.forIn_cons]
     unfold argReads
