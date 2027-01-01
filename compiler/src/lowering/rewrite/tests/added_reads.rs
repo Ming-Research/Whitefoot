@@ -113,8 +113,7 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ("held_row", 1),
         ("callee_boxes", 1),
         ("callee_guarded", 1),
-        ("shelf_row", 1),
-        ("callee_shelves", 2),
+        ("callee_nested", 2),
     ] {
         assert_eq!(
             splits(&program, name),
@@ -371,20 +370,17 @@ fn a_guarded_call_keeps_the_mark() {
 #[test]
 fn a_mark_reaches_the_chunk_of_a_nested_loop() {
     let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    let chunks = parts(&program, "callee_shelves")
+    let chunks = parts(&program, "callee_nested")
         .into_iter()
         .map(|function| entered(&program, function))
         .filter(|entered| !entered.is_empty())
         .collect::<Vec<_>>();
-    assert_eq!(chunks, [["shelf_row"]]);
+    assert_eq!(chunks, [["gated_row"]]);
     let line = line(
         &program,
-        &["PAR split       callee_shelves  ", "runs in order: "],
+        &["PAR split       callee_nested  ", "runs in order: "],
     );
-    for part in [
-        "`shelf_row(u: &u, i: i, k: k)`",
-        "`append_shelf(u: &u, i: i, k: 0_u64)`",
-    ] {
+    for part in ["`gated_row(t: &t, i: i)`", "`append_gate(t: &t, i: base)`"] {
         assert!(line.contains(part), "{part:?}: {line}");
     }
 }

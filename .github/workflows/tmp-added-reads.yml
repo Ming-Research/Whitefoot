@@ -43,13 +43,13 @@ jobs:
         run: |
           cp tests/programs/parallel/added_reads.wf .tmp-probe/
           cd .tmp-probe
-          for shape in callee_records callee_boxes callee_guarded callee_shelves; do
+          for shape in callee_records callee_boxes callee_guarded callee_nested; do
             sed '/^fn main() -> status/,$d' added_reads.wf > $shape.wf
             printf 'fn main() -> status: std::process::ExitStatus pure {\n  if %s() {\n    return std::process::exit_status(code: 1_u8);\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n' $shape >> $shape.wf
           done
           for side in unfixed lost judged after; do
             echo "SIDE $side"
-            TSAN=1 perl ../.github/run-check.pl probe/run-$side sh run.sh /tmp/wf/$side 5 callee_records callee_boxes callee_guarded callee_shelves added_reads
+            TSAN=1 perl ../.github/run-check.pl probe/run-$side sh run.sh /tmp/wf/$side 5 callee_records callee_boxes callee_guarded callee_nested added_reads
           done
       - name: Ledgers
         run: |
