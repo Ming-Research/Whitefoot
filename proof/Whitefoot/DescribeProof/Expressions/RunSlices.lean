@@ -340,6 +340,8 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
     (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks) →
       SelectedSource (R.setting src) T w a.store ref (.ref p ks) base) ∧
+    (∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t] ∧
+      throughPlace (R.setting src) T w a.store ref t [] = some p) ∧
     TargetKept (R.setting src) T w ref ∧ SpotPaths (R.setting src) T w a ref (.ref p ks) base ∧
     ∀ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t] →
       t.capture ≠ .plain → heldWithin (R.setting src) T w t (t.capture.source (T.canon ref)) = true := by
@@ -370,9 +372,17 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
         (at_.path.canonical st.canon) (.ref p ks) →
         targetAt (R.setting src) T w a.store part (.ref p ks) base = true) ∧
       (part.capture ≠ .plain → heldWithin (R.setting src) T w part (part.capture.source (T.canon ref)) = true) ∧
-      RunOrigins T w a part.root (.ref p ks) base by
-    obtain ⟨actual, one, kept, hit, inside, _, _, _, _, paths⟩ := origin
-    refine ⟨fun proper => ⟨actual, one, hit (proper.canonical st.canon)⟩, ?_, ?_, ?_⟩
+      ProjectedAddress T w ref part (.ref p ks) ∧ RunOrigins T w a part.root (.ref p ks) base by
+    obtain ⟨actual, one, kept, hit, inside, address, _, _, _, _, paths⟩ := origin
+    refine ⟨fun proper => ⟨actual, one, hit (proper.canonical st.canon)⟩, ⟨actual, one, ?_⟩, ?_, ?_, ?_⟩
+    · have selected := (List.mem_filter.mp (show actual ∈ (T.targetsOf T.nodes.length ref).filter
+          (RefTarget.selected w (evalAll (R.setting src) w T)) by rw [one]; exact List.mem_cons_self)).2
+      refine through_ways selected value typed rfl ?_ ?_
+      · rw [show SPath.canonical [] T.canon = [] from rfl, List.append_nil, List.append_nil]
+        exact address p ks rfl
+      · by_cases plain : actual.capture = .plain
+        · exact Bool.or_eq_true.mpr (.inl (beq_iff_eq.mpr plain))
+        · exact Bool.or_eq_true.mpr (.inr (inside plain))
     · intro y picked
       obtain rfl := (List.cons.inj (one.symm.trans picked)).1
       exact kept
@@ -428,6 +438,51 @@ theorem projected_valid {parent : String} {path : SPath} {tr : (R.setting src).T
   rw [Bool.or_eq_true]
   have temporary : T.temporaryReference (T.canon ref) = true := projected_temporary wf formed
   exact .inr (by rw [temporary, empty, value]; rfl)
+
+/-- Assemble the reference and place at the slice cut from the actual
+projection, with its own valuation and the same store as the parent. -/
+theorem SliceAt.projected (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    {tree : Tree} {at_ : PlaceAt} {parent : String} {tr : (R.setting src).Ty}
+    (cut : ThroughCut R src m prior s f fn rd q written tree at_ parent []
+      (.refPart ref parent at_.path tr :: .slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later)
+      st a out)
+    (steps : at_.path ≠ []) (refers : (R.setting src).referent tr = some base)
+    {mid : SValuation → Prop} (taken : ActsTaken (R.setting src) st [.refPart ref parent at_.path tr] a a out mid)
+    (roots : RootsPlaced R src m prior s f a) (own : referentBinding ref = none)
+    (absent : a.store.root? (.binding f.readAct ref) = none)
+    (there : ReferentThere (R.setting src) a.store base (.ref p ks)) {w : SValuation} (holds : mid w) :
+    let T := st.perform (.refPart ref parent at_.path tr)
+    CoversUnder (R.setting src) T a w →
+    contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
+    ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks) →
+    SliceAt T a w ref p ks base := by
+  intro T covers value proper
+  obtain ⟨_, _, prem⟩ := given.premises
+  have edge := cut.stands.edge
+  rw [List.nil_append] at edge
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  have part := (RootTypes.formed_cons formed).1
+  have valid := projected_valid wf part roots own absent value
+  obtain ⟨selects, place, kept, paths, inside⟩ :=
+    projected_slice_paths given targets P cut steps refers taken holds covers value
+  have picked := selects proper
+  refine ⟨value, ⟨valid, there, picked, kept, fun _ => paths, inside⟩,
+    ⟨fun _ bad => by cases bad, ?_⟩⟩
+  intro x eq
+  have same := Option.some.inj (show some ref = some x from eq)
+  subst x
+  refine ⟨place, valid, ?_⟩
+  intro _ h rt b content type refer
+  obtain ⟨t, one, hit⟩ := picked
+  have node := (KnownReferents.FixedSource.part part).1
+  have typed : T.tyOf (T.canon ref) = some tr := by
+    rw [node.canon]
+    exact tyOf_of_node? node.node
+  cases Option.some.inj (value.symm.trans content)
+  cases Option.some.inj (typed.symm.trans type)
+  cases Option.some.inj (refers.symm.trans refer)
+  exact ⟨t, one, hit, kept t one, fun y mem => ⟨spot_present there y mem, paths t one y mem⟩⟩
 
 /-- Read the storage type from the reference at the endpoint cut. One
 covered valuation suffices to recover the element check, which applies
