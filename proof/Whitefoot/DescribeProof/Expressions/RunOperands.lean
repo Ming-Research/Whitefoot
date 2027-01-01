@@ -411,7 +411,7 @@ theorem PartSourceTyped.of_target (laws : StateLaws σ) {s : Store}
     · cases cap : t.capture <;> first | trivial | (rw [cap] at saved; cases saved)
     · rw [laws.same_ty _ _ word, SavedPaths.selected_one, SavedPaths.placeBelow] at sel
       obtain ⟨step, rest, rfl⟩ := List.exists_cons_of_ne_nil nonempty
-      rw [if_neg (show (step :: rest).isEmpty ≠ true by simp)] at sel
+      rw [ite_eq_right (show (step :: rest).isEmpty ≠ true by simp)] at sel
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp sel
       obtain ⟨⟨_, _⟩, walk, _⟩ := Option.map_eq_some_iff.mp found
       have bad := Writes.walk_type walk

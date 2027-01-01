@@ -23,23 +23,47 @@ section Form
 variable {σ : StateSetting} {st : State σ} {rd : ActReads σ} {name lo hi x : String} {run : RunBorrow}
   {made : RunSource} {ty : σ.Ty} {form : List (Act σ)}
 
-/-- The act that divides a run knows which places its parent may refer to. -/
-theorem RunForm.parent_known (forms : RunForm rd name run made lo hi ty form) (from_ : made.parent = some x)
-    (empty : made.below = []) (formed : st.actsFormed form = true) : st.placesKnown x = true := by
-  cases forms with
-  | known root path place =>
-    rw [from_] at formed
-    have one := (RootTypes.formed_cons formed).1
-    simp only [Act.formedIn, Bool.and_eq_true] at one
-    obtain ⟨⟨⟨_, known⟩, _⟩, _⟩ := one.2.2
-    exact known
-  | part y place same _ =>
-    have eq : y = x := Option.some.inj (same.symm.trans from_)
+/-- A division uses its parent either at the empty path or by the
+projection preceding the slice. The first act checks the parent's places. -/
+theorem RunForm.parent_use {at1 : PlaceAt} {later : List (Act σ)}
+    (forms : RunForm rd name run made lo hi ty form) (source : runSource rd run at1 ty = some made)
+    (from_ : made.parent = some x) (formed : st.actsFormed form = true) :
+    at1.InUse st (form ++ later) := by
+  have through := parent_through source from_
+  refine ⟨fun none_ => (Option.some_ne_none x (through.symm.trans none_)).elim, ?_, ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases source
+    rcases ways with ⟨_, nil, _⟩ | ⟨_, other⟩
+    · exact .inl nil
+    rcases other with ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, absent, path, _⟩
+    · cases none_.symm.trans from_
+    · cases none_.symm.trans from_
+    cases forms with
+    | known _ _ place => cases absent.symm.trans place
+    | part _ _ _ empty => exact .inl (path.symm.trans empty)
+    | below y _ _ same _ _ =>
+      have eq : y = x := Option.some.inj (same.symm.trans from_)
+      subst y
+      refine .inr ⟨_, List.mem_cons_self, ⟨.through x, at1.path⟩, ?_, [], ?_⟩
+      · unfold PlaceAt.paths
+        rw [through]
+        exact List.mem_append_right _ List.mem_cons_self
+      · change some (ActPath.mk (.through x) made.below) = some ⟨.through x, at1.path ++ []⟩
+        rw [List.append_nil, path]
+  · intro _ y same
+    have eq : y = x := Option.some.inj (same.symm.trans through)
     subst y
-    have one := (RootTypes.formed_cons formed).1
-    simp only [Act.formedIn, Bool.and_eq_true] at one
-    exact one.1.2
-  | below _ _ _ _ ne _ => exact (ne empty).elim
+    cases forms with
+    | known root steps place =>
+      rw [from_] at formed
+      have one := (RootTypes.formed_cons formed).1
+      simp only [Act.formedIn, Bool.and_eq_true] at one
+      obtain ⟨⟨⟨_, known⟩, _⟩, _⟩ := one.2.2
+      exact known
+    | part _ _ eq _ | below _ _ _ eq _ _ =>
+      cases Option.some.inj (eq.symm.trans from_)
+      have one := (RootTypes.formed_cons formed).1
+      simp only [Act.formedIn, Bool.and_eq_true] at one
+      exact one.1.2
 
 end Form
 
@@ -62,10 +86,12 @@ theorem RunActsOf.through_ends (given : OperandPremises env start received m pri
     (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out)
     (row : ∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out)
-    (through : at1.through = some x) (path : at1.path = [])
-    (known : ((st.applyAll bs).applyAll (ls ++ us)).placesKnown x = true) :
+    (from_ : made.parent = some x) :
     ThroughCut R src m prior s f fn rd q written run.base at1 x [] (form ++ later)
       ((st.applyAll bs).applyAll (ls ++ us)) c out := by
+  have through := parent_through parts.source from_
+  obtain ⟨_, _, prem⟩ := given.premises
+  have formed := ((onEdge_after (onEdge_after edge base) ends).formed prem.accepts prem.reads prem.laws).2
   obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
   obtain ⟨recorded, row⟩ := row
   have whole : Kernel.OnEdge R src m prior s f ((bs ++ (ls ++ us)) ++ ([] ++ (form ++ later))) st b held := by
@@ -74,10 +100,8 @@ theorem RunActsOf.through_ends (given : OperandPremises env start received m pri
     ⟨name, fuel, bs, ls ++ us, [], ls ++ us, st, b, held, by rw [List.append_nil]; exact parts.base,
       (place_made parts.base).2 x through, empties, (List.append_nil _).symm, whole, placed, base.append ends,
       (State.applyAll_append _ _ _).symm⟩,
-    ⟨fun none_ => (Option.some_ne_none x (through.symm.trans none_)).elim, .inl path, fun _ y same => ?_⟩,
+    parts.forms.parent_use parts.source from_ (RootTypes.formed_append formed).1,
     ⟨onEdge_after (onEdge_after edge base) ends, fun _ inside => (List.not_mem_nil inside).elim, c, out, recorded, .nil _ _ _, row⟩⟩
-  cases through.symm.trans same
-  exact known
 
 /-- Where a reference in use is of one type, it selects one target at each of its cuts, as it
 does where it is given. -/
@@ -131,17 +155,12 @@ theorem RunActsOf.parent_named (given : OperandPremises env start received m pri
       ThroughCut R src m prior s f fn rd q written run.base at1 x [] (form ++ later)
         ((st.applyAll bs).applyAll (ls ++ us)) c out ∧
       NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out (.range rb es ks) := by
-  obtain ⟨x, through, path, from_, empty, parent⟩ := parent_at_ends given targets parts is borrowed mem origin edge
+  obtain ⟨x, _, _, from_, empty, parent⟩ := parent_at_ends given targets parts is borrowed mem origin edge
     placed base says ends
     (fun cut nowhere rp known named u hu cu value => known_place given targets cut nowhere known named u hu cu rb es ks value)
     input
-  obtain ⟨_, _, prem⟩ := given.premises
-  have formed := (onEdge_after (onEdge_after edge base) ends).formed prem.accepts prem.reads prem.laws
-  have formed := formed.2
-  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   exact ⟨x, from_, empty, parent,
-    parts.through_ends given is borrowed mem origin edge placed base ends row through path
-      (parts.forms.parent_known from_ empty formed.1),
+    parts.through_ends given is borrowed mem origin edge placed base ends row from_,
     parent.named parts.forms from_ empty⟩
 
 end Kernel.DescribeProof
