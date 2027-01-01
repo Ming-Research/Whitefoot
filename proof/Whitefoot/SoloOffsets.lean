@@ -49,7 +49,7 @@ theorem carry (path : OffsetsSeen c env y fn os start initial u seen L)
     (P : Machine SourcePt → Ledger → Prop) (birth : P start initial)
     (advance : ∀ a b l, P a l → stepBy c env.solo a y = some b →
       P b (l.step c.code a (.strand y) b)) :
-    P u L ∧ ∀ i o v, os[i]? = some o → seen[i]?.join = some v →
+    P u L ∧ ∀ (i : Nat) o v, os[i]? = some o → seen[i]?.join = some v →
       ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧ P a l ∧
         offsetAt y fn a o = some v ∧ Unchanged c env y fn o a l u L := by
   induction path with
@@ -131,7 +131,7 @@ theorem Visit.carry (a : Visit c env m f k p history) (reach : Reaches c env (Ma
       P key w (l.step c.code u (.strand a.strand) w)) :
     ∃ key : MemberKey, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
       P key a.last a.ledger ∧ standsAt a.strand p.fn p.here a.last = true ∧
-      ∀ launch i r pos v, p.offsets[i]? = some (.value r pos) →
+      ∀ launch (i : Nat) r pos v, p.offsets[i]? = some (.value r pos) →
         a.observed launch i (.value r pos) = some v →
         ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
           (history.handoff c.code m f a.first) u prior l ∧ P key u l ∧
