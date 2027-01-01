@@ -58,14 +58,54 @@ variable {P : Type} [DecidableEq P]
 
 def current (t : Tracking P) := t.auxiliary.getD t.actual
 
-private def stack (m : Machine P) :=
-  m.strands.map fun s => (s.id, s.completed, s.pending.length, s.frames.map fun f =>
-    (f.point, f.act, f.dests, f.children, f.origin))
+/-- Compare the queue entries in order. Release walks and other functions
+come from the shared code. Their effects are compared when executed. -/
+private def samePending : Pending → Pending → Bool
+  | .release p _, .release q _ => p == q
+  | .endOfLife o p, .endOfLife u q => o == u && p == q
+  | .drop a, .drop b => a == b
+  | _, _ => false
+
+private def sameList {α : Type} (test : α → α → Bool) (xs ys : List α) : Bool :=
+  xs.length == ys.length && (xs.zip ys).all fun (x, y) => test x y
+
+private def sameCell (a b : Cell) : Bool :=
+  a.cell == b.cell && a.elements.map (·.steps) == b.elements.map (·.steps) &&
+    match a.family, b.family with
+    | .op x _, .op y _ | .mark x, .mark y => x == eraseValue y
+    | _, _ => false
+
+private def sameMode : Kernel.Mode P → Kernel.Mode P → Bool
+  | .run, .run => true
+  | .joining xs cs p, .joining ys ds q => xs == ys && p == q && sameList sameCell cs ds
+  | .host k d xs p v, .host l e ys q w =>
+    k == l && d == e && xs == ys && p == q && v == w.map eraseHeld
+  | .atomic o h xs p, .atomic u g ys q =>
+    o == u && p == q && h.readOnly == g.readOnly && h.words == g.words && h.beside == g.beside &&
+    xs == ys.map (fun (v, n) => (eraseHeld v, n))
+  | _, _ => false
+
+private def sameStrand (a b : Strand P) : Bool :=
+  let frame := fun (f : Frame P) => (f.point, f.act, f.dests, f.children, f.origin)
+  let redirect := fun (s : Strand P) => s.redirect.map fun (c, p) => (c.toPlace, c.elements.map (·.steps), p)
+  a.id == b.id && a.completed == b.completed && a.steps == b.steps &&
+  a.frames.map frame == b.frames.map frame && sameMode a.mode b.mode &&
+  sameList samePending a.pending b.pending && a.holding == b.holding && a.readOnly == b.readOnly &&
+  a.member == b.member && a.starter == b.starter && redirect a == redirect b &&
+  a.within == b.within && a.withinReadOnly == b.withinReadOnly && a.windows == b.windows &&
+  a.resultTo == b.resultTo && a.result == b.result.map eraseHeld &&
+  a.resultRelease.isSome == b.resultRelease.isSome
+
+private def counts (m : Machine P) :=
+  m.origins.map fun (o, c) => (o, c.acts, c.started, c.creations, c.inputs, c.hostCalls, c.sites)
 
 def agrees (a b : Machine P) (fromIndex : Nat) : Bool :=
   a.hostDone == b.hostDone && a.shared == b.shared && a.ends == b.ends &&
   a.endedByHost == b.endedByHost && a.ended == b.ended.map (·.map eraseHeld) &&
-  a.objects == b.objects && stack a == stack b &&
+  a.objects == b.objects && sameList sameStrand a.strands b.strands &&
+  a.record == b.record && counts a == counts b && a.members == b.members &&
+  a.endedBindings == b.endedBindings && a.launches == b.launches &&
+  a.memberWindows == b.memberWindows && a.walks.map Prod.fst == b.walks.map Prod.fst &&
   a.store.acts == b.store.acts &&
   a.store.roots == b.store.roots.map (fun (r, h) => (r, eraseHeld h)) &&
   a.trace.size == b.trace.size &&
