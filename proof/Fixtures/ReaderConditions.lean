@@ -96,15 +96,19 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     have given : (none : Option CallTarget) = some t := given
     cases given
 
+/-- A host function that waits and takes no reference. -/
+def startedHost : CallTarget :=
+  { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false }
+
 /-- A host function that waits and takes no reference is one WAIT-3 lets a
 call start, so no reader gives one. -/
 theorem started_host (src : Source) (caller : String) (n c : Tree) (t : Tok) (written : StartWritten src caller n)
     (found : n.kids.find? (·.prod == "callee") = some c) (first : c.tokens.head? = some t) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
-    src := fun h => h.host caller n _ "f" [] false written
-      (by simp only [instanceAt, found, first]; rfl) rfl rfl
-      (by simp only [judgedReferences, formalCallee, found, first]; rfl)
+      target := fun _ _ => some startedHost }
+    src := fun h => h.host caller n startedHost "f" [] false written
+      (by simp only [instanceAt, found, Option.bind_some, first]) rfl rfl
+      (by simp only [judgedReferences, formalCallee, found, Option.bind_some, first]; rfl)
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>

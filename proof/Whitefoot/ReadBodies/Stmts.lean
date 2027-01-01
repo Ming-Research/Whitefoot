@@ -738,10 +738,12 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
     arms at_ taken (.operand l) t
   | "set_stmt", ph =>
     match updateOf at_.inp.prm at_.inp.src s, targetUpdateOf? at_.inp.prm at_.inp.src at_.f.name s with
-    | some u, _ => if ph == 0 then
+    | some u, _ =>
+      if ph == 0 then
         update at_ (← need expr? (.form "an update of no call")) u.fn.name u.place u.moves (u.rest.map (·.2))
       else go at_ at_.next
-    | none, some u => if ph == 0 then
+    | none, some u =>
+      if ph == 0 then
         update at_ (← need expr? (.form "an update of no call")) u.target.name u.place u.moves u.rest
       else go at_ at_.next
     | none, none =>

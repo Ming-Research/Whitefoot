@@ -54,6 +54,8 @@ tests/conformance/cases/prov6-neg-a-linear-bounded-body-drops-its-value.wf Gener
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
+tests/conformance/cases/type11-neg-shared-close-function-actual.wf FormalCalls
+tests/conformance/cases/type11-pos-generic-function-formal.wf FormalCalls
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting

@@ -205,7 +205,8 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
 /-- The type arguments of shared objects a source writes, each as
 `shareTypes` reads it: the type arguments of each call whose callee makes a
 shared object or a further handle to one, as a state, and of each that makes
-a frozen object, as a value. -/
+a frozen object, as a value. Through a formal, what the call makes and its type
+arguments are those of the function bound to it. -/
 def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List ShareCase :=
   src.fns.flatMap fun f =>
     f.positions.flatMap fun p =>
@@ -216,7 +217,7 @@ def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List Sha
           if n.prod != "call" then none
           else
             let location := s!"{f.name} {p}: {"::".intercalate (callPath n)}"
-            let instances := (callTargs n.kids).map ty.typeOf
+            let instances := (((formalCallee prm f.name n).map (·.typeArgs)).getD (callTargs n.kids)).map ty.typeOf
             let op : Option ObjectOp := match prm.callee src (callPath n) with
               | .object op => some op
               | .external _ => (instanceAt prm f.name n).bind (·.object)

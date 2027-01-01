@@ -429,6 +429,9 @@ structure FormalDecl where
   waits : Bool := false
   references : List String := []
   row : List (Bool × Nat × RowRegion) := []
+  /-- The type arguments of the library function the call runs, as a call of it
+  writes them: a call through a formal writes none. -/
+  typeArgs : List String := []
 
 /-- What the later parts give the rows. -/
 structure RowParams where

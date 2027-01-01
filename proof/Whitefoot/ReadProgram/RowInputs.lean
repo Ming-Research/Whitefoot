@@ -199,6 +199,17 @@ def Callable.formalDecl (c : Callable) : FormalDecl where
   references := (c.params.filter (·.2.isRef)).map (·.1)
   row := c.row.filterMap fun e => (c.params.findIdx? (·.1 == e.entry.root)).map (e.entry.cat == .writes, ·, e.region)
 
+/-- A type as the source writes it. -/
+def Built.writtenType (b : Built) (t : Ty) : String :=
+  ((typeWords b.parts.name t).map fun ws => String.join (ws.map (·.2))).getD t.text
+
+/-- What the formal that a call goes through declares, by the function that
+writes the call and the offset of its callee. -/
+def formalDecls (b : Built) (o : Outer) (caller : String) (offset : Nat) : Option FormalDecl :=
+  (o.formals.find? fun c => c.caller == caller && c.offset == offset).bind fun c =>
+    (b.callable? c.formal).map fun d =>
+      { d.formalDecl with typeArgs := ((o.app? c.target).map fun x => x.1.types.map b.writtenType).getD [] }
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells
@@ -206,7 +217,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
     { boundaries := BoundaryGraph.read b o
-      formal := fun caller at_ => ((o.formal? caller at_).bind b.callable?).map Callable.formalDecl
+      formal := formalDecls b o
       concrete := fun fn => (b.callable? fn).any (fun c => concreteInstance c.inst)
       operation := tableOperation
       callee := calleeAt hosts
