@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.DescriptorCases
 import Whitefoot.SitePoints
 import Whitefoot.SafetyProof.FirstStop
 import Whitefoot.SafetyProof.SiteSource
@@ -120,5 +121,33 @@ example (c : FirstCut w src start received env m b y k row)
           (∀ act ∈ d.rest, ∀ n ∈ names, act.gives n = false) →
           UndefinedBefore _ (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act) :=
   FirstCut.readingsAfter c reads rules hf starts formed edge initial ran beside fn pos
+
+open DescribeProof
+
+example (d : RangeInput ctx) {ordinary : SiteState ctx.src} {held : SValuation → Prop}
+    (beside : SiteBeside held prior ordinary d.here a)
+    (laws : StateLaws (siteStateSetting ctx.src)) (pub : Published d.here.facts)
+    (input : prior v) (cover : CoversUnder _ d.here a v)
+    {lo hi : String} {parent : Option String} {l h : Int}
+    (interval : d.act.interval? = some (lo, hi, parent))
+    (lower : OperandHolds _ ordinary v lo (.owned (.int 64 false l)))
+    (upper : OperandHolds _ ordinary v hi (.owned (.int 64 false h)))
+    (bad : h < l ∨ ∃ ref es, parent = some ref ∧ ordinary.startsInRun (.through ref) = true ∧
+      runElements ordinary (evalAll _ v ordinary) (.through ref) = some es ∧ (es.length : Int) < h) :
+    d.toAct.LocalModel v ∧ SiteUndefined _ d.here v d.act :=
+  d.intervalAtCut beside laws pub input cover interval lower upper bad
+
+example (d : RangeInput ctx) {s : SiteState ctx.src} {desc : DescriptorBorrow}
+    {q : KeyedPlace} {name root i : String} {path : SPath} {ty : (siteStateSetting ctx.src).Ty}
+    (laws : StateLaws (siteStateSetting ctx.src)) (pub : Published s.facts)
+    (cut : Measured s a prior v)
+    (formed : (extentAct (siteStateSetting ctx.src) name).formedIn s = true)
+    (here : d.here = s.perform (extentAct _ name))
+    (act : d.act = captureAct name root path ty desc.selector i)
+    (checks : DescriptorChecks desc (q, none) name root path ty i s a prior) :
+    ∃ z, KeepsInputs s v z ∧ CoversUnder _ d.here a z ∧
+      contentIn (evalAll _ z d.here) (name ++ " extent") = some (.owned (.int 64 false 0)) ∧
+      d.toAct.LocalModel z ∧ SiteUndefined _ d.here z d.act :=
+  d.descriptorAtCut laws pub cut formed here act checks
 
 end Kernel.MemberEntry
