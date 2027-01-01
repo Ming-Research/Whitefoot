@@ -221,7 +221,7 @@ theorem part_of_fit (h : StaticPremises w permits src env start received)
 surviving root therefore also gives agreement at every ancestor. -/
 theorem tail_part (h : StaticPremises w permits src env start received)
     {v : Held} {rty : (R.setting src).Ty} {Z : Root → Prop} {finish : Store}
-    (stores : a1.store = store) (kept : StrandLocal.SameOn Z finish a2.store)
+    (stores : a1.store = store) (kept : ∀ p : Place, Z p.root → a2.store.get? p = finish.get? p)
     (fit : v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
       CallWrites.FitsAcross (R.cells src) store finish [] t v ts ∧
       ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
@@ -237,13 +237,13 @@ theorem tail_part (h : StaticPremises w permits src env start received)
     | range => cases targets; rfl
   have first := fits_there h (s' := a1.store) own (fun _ _ => rfl) fits.atCall fits.whole counted
   have last := fits_there h (s' := a2.store) own
-    (fun p hp => kept.get? p.path (roots p hp)) fits.atEnd fits.whole counted
+    (fun p hp => kept p (roots p hp)) fits.atEnd fits.whole counted
   refine ⟨first, fun y hy => ?_⟩
   obtain ⟨mem, a, here, _⟩ := (named_typed first).2 y hy
   obtain ⟨_, b, there, typed⟩ := (named_typed last).2 y hy
   refine ⟨⟨a, here⟩, ⟨b, there, typed⟩, fun z above strict => ?_⟩
   have root : Z z.root := (ov_covers_iff.mp above).1 ▸ roots y.1 mem
-  have eq : a2.store.get? z = finish.get? z := kept.get? z.path root
+  have eq : a2.store.get? z = finish.get? z := kept z root
   exact (shapes y.1 (places ▸ mem) z above strict).symm.trans
     (congrArg (Option.map Held.shape) eq.symm)
 

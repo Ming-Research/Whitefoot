@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.CalleeNames
 public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 public import Whitefoot.DescribeProof.Returns.TransferArguments
 
@@ -102,5 +103,63 @@ theorem TransferReturn.handoff (pr : DescribePremises w permits src env start re
   · rw [show t.fresh.act.2 = k from congrArg Prod.snd P.act]
     exact P
   · rw [ended, Machine.afterRow_store]
+
+section
+
+variable {W : CallWrites.Ongoing (w.realized src env start received).run} {v a : Machine SourcePt}
+  {whole earlier : List (Machine SourcePt)} {st z : Strand SourcePt}
+  {old g : Frame SourcePt} {k : Nat} {store : Store} {events : List RowEvent}
+  {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+  {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+  {σ : State (R.setting src)} {inputs values : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+
+/-- A transfer's row passes its arguments to the source function the new
+activation runs, which its continuation names. -/
+theorem Replacement.passed (pr : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m earlier)
+    (passes : RowPassesArguments R src env start m earlier)
+    (P : Replacement w src env start received W whole m v earlier a prior st old z g k store events args rel)
+    (at_ : ArgumentsAt R src m earlier W.call.strand old q before info after σ inputs a1 values)
+    (described : R.Described src env start (m :: earlier))
+    (given : ArgumentsGiven R src m W.call.strand old σ before info (R.reading src m earlier W.call.strand old) inputs
+      store events (.tail g.point args rel) a1 values) :
+    ∃ fn, g.point = entryOf fn ∧
+      EntryRows.Passed R src m earlier W.call.strand old st store events (.tail g.point args rel) fn args σ before
+        info inputs a1 values ∧
+      ArgumentsPassed R src σ before info (R.reading src m earlier W.call.strand old) inputs store g.point args a1
+        values := by
+  have plain := Others.ready_plain (pr.runsAt free (newest_reached so.execution)) P.row.ready
+  have five : (SPt.of old.point).phase ≠ 5 := by
+    intro eq
+    have eq : old.point.phase = 5 := by
+      rw [SPt.of_plain plain] at eq
+      exact eq
+    have ran : execRow st.reach (Code.rowAt (R.code src) old.point old.act) m.store [] =
+        .ok store events (.tail g.point args rel) := P.row.ran
+    rw [InPlaceCalls.source_at_join plain eq] at ran
+    obtain ⟨_, _, no⟩ := InPlaceCalls.sourceRow_joins eq ran
+    cases no
+  obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given pr.accepts pr.reads at_.into five
+  have gives := passes described W.call.strand old st P.row.ready P.row.found σ before info inputs at_.state owed
+    at_.traced store events _ g.point args P.row.ran (.inr (.inr ⟨rel, rfl⟩)) a1 values given
+  have transfer := EntryRows.owed_transfer pr.reads owed at_.state
+  obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src pr.accepts pr.reads pr.laws pr.sound
+    (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  obtain ⟨entry, enters, names, _⟩ := EntryRows.owed_row pr.accepts pr.reads plain at_.state owed P.row.ran
+    (args := args) rfl
+  have same : entry = g.point := by
+    rcases enters with ⟨_, _, no⟩ | ⟨_, _, _, no⟩ | ⟨_, eq⟩
+    · cases no
+    · cases no
+    · cases eq
+      rfl
+  rw [same] at names
+  obtain ⟨fn, mem, point, callee⟩ := CalleeNames.source_of_node pr P.node names
+  exact ⟨fn, point, ⟨⟨P.row.ready, P.row.found, P.row.ran, .inr (.inr ⟨rel, by rw [point]⟩),
+    .inl ⟨fn, mem, rfl, callee⟩, at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩,
+    mem, callee.symm⟩, gives⟩
+
+end
 
 end Kernel.DescribeProof.Returns
