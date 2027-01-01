@@ -11,7 +11,6 @@
 //! measurement of the runtime rather than as a pass. A run of 250 or more is
 //! never accounted for, since its lateness has no known end.
 
-use std::io::Write as _;
 use std::process::Output;
 use std::time::Duration;
 
