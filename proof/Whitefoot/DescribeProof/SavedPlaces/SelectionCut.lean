@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
 public import Whitefoot.DescribeProof.Returns.PassedLocations
 public import Whitefoot.DescribeProof.SavedPlaces.MapTypes
 public import Whitefoot.DescribeProof.SavedPlaces.StoreView
@@ -28,6 +29,63 @@ def SelectionOrigin {σ : StateSetting} (S : State σ) (v : SValuation) (a : Arr
       (t.projection.bind (contentIn memo)) (S.tyOf ev) (S.tyOf y) (.ref p ks)
       [contentValue memo ev, ownedOf (rootContent S a t.root)]
 
+/-- What remains to check for a formal root. The naming witness
+already gives content at the empty path, even for a partial version. -/
+structure FormalSelection {σ : StateSetting} (S : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (t : RefTarget) (p : Place) (ev : String) (d : FormalReads) : Prop where
+  captured : contentIn (evalAll σ v S) d.capture = a.capture d
+  bases : ∀ ty, S.tyOf ev = some ty → ∀ w, some w ∈
+    [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a t.root)] →
+    ReadBase σ ty (some w) t.projection.isSome
+  below : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
+    ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
+    (t.projection.bind (contentIn (evalAll σ v S))) p q →
+    ((contentValue (evalAll σ v S) ev).bind (·.at? q)).isSome = true
+
+/-- The store base comes from the actual referent. When the version
+is the store view, the same typing proof covers both contents. -/
+theorem SelectionOrigin.of_referent {σ : StateSetting} {S : State σ} {v : SValuation}
+    {a : ArrivalAt σ} {x ev : String} {t : RefTarget} {p : Place} {el : σ.Ty} {d : FormalReads}
+    (origin : SelectionOrigin S v a x t p el ev)
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps : Captured S v a)
+    (formal : S.formal? t.root = some d)
+    (there : ∀ c ty, a.capture d = some c → S.tyOf ev = some ty → ReferentThere σ a.store ty c)
+    (partialBase : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
+      ∀ ty, S.tyOf ev = some ty → ReadBase σ ty (contentValue (evalAll σ v S) ev) d.mode.isSome)
+    (below : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
+      ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root) (t.projection.bind (contentIn (evalAll σ v S))) p q →
+      ((contentValue (evalAll σ v S) ev).bind (·.at? q)).isSome = true) :
+    FormalSelection S v a t p ev d := by
+  have mem : (t.root, ev) ∈ S.roots := mem_of_lookup _ origin.1
+  have captured := caps _ _ _ mem formal
+  refine ⟨captured, ?_, below⟩
+  intro ty typed w hw
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (t.root, ev) mem
+  dsimp only at agree
+  have current := versionOf_of_agreement laws agree
+  unfold VersionOf at current
+  rw [formal] at current
+  obtain ⟨c, u, read, type, held, _⟩ := current
+  obtain rfl : u = ty := Option.some.inj (type.symm.trans typed)
+  have actual := captured.symm.trans read
+  have store := ReferentVersions.there_typed (a := a) (d := d) held (there c _ actual typed)
+  have mode : t.projection.isSome = d.mode.isSome := by
+    rw [← origin.2.1, projection_of_formal formal]
+    cases d.mode <;> rfl
+  rw [mode]
+  have atStore : ReadBase σ ty (ownedOf (rootContent S a t.root)) d.mode.isSome := by
+    unfold rootContent
+    rw [formal, actual, Option.bind_some]
+    cases eq : captureContents a.store c <;> rw [eq] at store <;> exact store
+  rcases List.mem_cons.1 hw with eq | rest
+  · rw [eq]
+    by_cases same : contentValue (evalAll σ v S) ev = ownedOf (rootContent S a t.root)
+    · rw [same]
+      exact atStore
+    exact partialBase same ty typed
+  rw [List.mem_singleton.1 rest]
+  exact atStore
+
 variable {I : ChapterInput} {S : State I.chapterSetting} {v : SValuation}
   {a : ArrivalAt I.chapterSetting} {x ev : String} {t : RefTarget} {p : Place} {el : MT}
 
@@ -35,13 +93,8 @@ variable {I : ChapterInput} {S : State I.chapterSetting} {v : SValuation}
 Ordinary roots use the actual map, not membership of a selected key. -/
 theorem SelectionOrigin.layout (origin : SelectionOrigin S v a x t p el ev)
     (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v) (caps : Captured S v a)
-    (bases : ∀ ty, S.tyOf ev = some ty → ∀ w, some w ∈
-      [contentValue (evalAll I.chapterSetting v S) ev, ownedOf (rootContent S a t.root)] →
-      ReadBase I.chapterSetting ty (some w) t.projection.isSome)
-    (formal : (S.formal? t.root).isSome = true → ∀ q, LandsFrom t.projection (v.place t.root)
-      (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) p q →
-      ((contentValue (evalAll I.chapterSetting v S) ev).bind (·.at? q)).isSome = true) :
+    (cover : CoversUnder I.chapterSetting S a v)
+    (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d) :
     let parent := t.projection.bind (contentIn (evalAll I.chapterSetting v S))
     let cs := [contentValue (evalAll I.chapterSetting v S) ev, ownedOf (rootContent S a t.root)]
     NamesSelection S t x (v.place t.root) parent (S.tyOf ev) p el cs ∧
@@ -49,36 +102,57 @@ theorem SelectionOrigin.layout (origin : SelectionOrigin S v a x t p el ev)
         (w.at? q).bind Owned.tag? = some 0 := by
   obtain ⟨ver, proj, there, has, member, y, set, ks, map, cap, ref, entry, names⟩ := origin
   have apart := capture_apart laws cover ver
-  have view := root_storeView cover caps ver
+  have view := root_storeView_at cover (fun d h => (formal d h).captured) ver
   rw [proj] at apart view
-  obtain ⟨_, _, _, _, _, _, ty, _, _, typed, _⟩ := names p List.mem_cons_self
+  obtain ⟨_, _, _, _, _, _, ty, _, _, typed, _, _, all⟩ := names p List.mem_cons_self
   dsimp only
   rw [typed] at names ⊢
   refine NamesHeld.selected_of_bases (I := I) laws wf has member cap names ref entry apart
-    (bases ty typed) (selection_present view there ?_)
-  intro different
-  apply formal
+    ?_ (selection_present view there ?_)
+  · intro w mem
+    cases h : S.formal? t.root with
+    | none =>
+      rw [← proj]
+      exact ordinary_base cover ver h typed mem
+    | some d => exact (formal d h).bases ty typed w mem
+  intro different q lands
   cases h : S.formal? t.root with
   | none => exact absurd (ordinary_content cover ver h) different
-  | some _ => rfl
+  | some d =>
+    by_cases empty : q = []
+    · obtain ⟨w, found, _⟩ := all _ List.mem_cons_self
+      rw [empty, found, Option.bind_some, Writes.at_nil]
+      rfl
+    exact (formal d h).below different q empty lands
 
 /-- An argument retains its ordered keys and selectors. Its projected
 slot checks come from the same valuation as the map's version. -/
 theorem SelectionOrigin.argument {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : MT}
     (origin : SelectionOrigin S v a (S.canon r) t p el ev)
     (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
-    (cover : CoversUnder I.chapterSetting S a v) (caps : Captured S v a)
+    (cover : CoversUnder I.chapterSetting S a v)
     (read : contentIn (evalAll I.chapterSetting v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
     (href : (S.tyOf (S.canon r)).bind I.chapterSetting.referent = some view)
     (viewed : I.chapterSetting.entryElement view = some el) (elem : I.chapterSetting.element view = some el)
-    (bases : ∀ ty, S.tyOf ev = some ty → ∀ w, some w ∈
-      [contentValue (evalAll I.chapterSetting v S) ev, ownedOf (rootContent S a t.root)] →
-      ReadBase I.chapterSetting ty (some w) t.projection.isSome)
-    (formal : (S.formal? t.root).isSome = true → ∀ q, LandsFrom t.projection (v.place t.root)
-      (t.projection.bind (contentIn (evalAll I.chapterSetting v S))) p q →
-      ((contentValue (evalAll I.chapterSetting v S) ev).bind (·.at? q)).isSome = true) :
+    (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d) :
     Returns.ArgumentLocation S v r t ev := by
-  have named := (origin.layout laws wf cover caps bases formal).1
+  have named := (origin.layout laws wf cover formal).1
   exact Returns.ArgumentLocation.of_selection laws cover origin.1 read named origin.2.1 href viewed elem
+
+/-- For a local map the argument check follows at the covered cut
+without any formal version or call-table comparison. -/
+theorem SelectionOrigin.ordinary_within {r : String} {keys : Prelude.KeySet} {selectors : List Place} {view : MT}
+    (origin : SelectionOrigin S v a (S.canon r) t p el ev)
+    (laws : StateLaws I.chapterSetting) (wf : S.WellFormed = true)
+    (cover : CoversUnder I.chapterSetting S a v) (localRoot : S.formal? t.root = none)
+    (read : contentIn (evalAll I.chapterSetting v S) (S.canon r) = some ((Sel.entries p keys).capture selectors))
+    (href : (S.tyOf (S.canon r)).bind I.chapterSetting.referent = some view)
+    (viewed : I.chapterSetting.entryElement view = some el) (elem : I.chapterSetting.element view = some el) :
+    Returns.SourceWithin S v (S.writeSource (S.locationsOf t) t.root (S.canon r)) ev := by
+  have loc := origin.argument laws wf cover read href viewed elem (by
+    intro d h
+    rw [localRoot] at h
+    cases h)
+  exact loc.within laws wf
 
 end Kernel.DescribeProof.SavedPlaces

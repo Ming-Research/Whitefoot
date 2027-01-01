@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
 public import Whitefoot.StateProof.Header.Backedge
 public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 public import Whitefoot.DescribeProof.ReferentVersions.Headers
@@ -32,32 +33,6 @@ theorem range_of_capture {entry : Store} {p : Place}
   | ref =>
     obtain ⟨m, eq⟩ := Option.isSome_iff_exists.mp mode
     simp [captureTyped, eq] at held
-
-/-- What a captured place holds has the type of the parameter's referent. -/
-theorem there_typed {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
-    (there : ReferentThere σ a.store ty c) : ReadBase σ ty (captureContents a.store c) d.mode.isSome := by
-  cases c with
-  | owned => cases held
-  | ref =>
-    simp only [captureTyped, Bool.and_eq_true] at held
-    obtain ⟨_, eq, typed⟩ := there
-    cases mode : d.mode with
-    | some => rw [mode] at held; cases held.1.1
-    | none =>
-      intro y value
-      cases eq.symm.trans value
-      exact typed_of_typedHeld typed
-  | range b es ks =>
-    simp only [captureTyped, Bool.and_eq_true] at held
-    rw [held.1.1.1.1]
-    obtain ⟨_, _, _, _, el, elem, each⟩ := there
-    refine ⟨el, projectRange a.store es, elem, rfl, ?_⟩
-    intro i y value
-    rw [projectRange_get] at value
-    obtain ⟨q, slot, actual⟩ := Option.bind_eq_some_iff.mp value
-    obtain ⟨_, same, typed⟩ := each q (List.mem_of_getElem? slot)
-    cases same.symm.trans actual
-    exact typed_of_typedHeld typed
 
 /-- A version a header takes whole from the store. -/
 theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
