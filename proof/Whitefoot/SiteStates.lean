@@ -355,6 +355,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
       out := out.addFact given.id given.cond given.stated given.source given.route
   return out
 
+open ObligationProblem in
 /-- The state a question uses. Only the finite instances of the stored
 families selected by this question are presented to DER-1. -/
 def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (State σ) :=
@@ -364,8 +365,8 @@ def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (St
     let (ps, g) := match o with
       | .entails ps g => (ps, g)
       | .holds _ _ g _ | .routed _ _ g => ([], g)
-      | .defined _ _ t => ([], Stated.rel (.paired t t))
-      | .scopedDefined _ _ bs t => ([], Stated.range ⟨"", bs, [], [.paired t t]⟩)
+      | .defined _ _ t => ([], definedQuestion st [] t)
+      | .scopedDefined _ _ bs t => ([], definedQuestion st bs t)
     selectedFamilies base ps g fs
 
 def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=

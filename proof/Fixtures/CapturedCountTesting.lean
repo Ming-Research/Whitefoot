@@ -10,7 +10,7 @@ import Whitefoot.ViewsAgree
 REF-4 fixes the length of a range where its reference is formed, MSR-3 has a
 postcondition read a parameter at its value at entry, and REL-4 owes each read
 of a later range's endpoint under the ranges before it. The programs vary what
-`CapturedReturn.lean` and `ScopedCountExit.lean` hold fixed: the endpoint the
+`CapturedReturn.lean` and `RangePrefixes.lean` hold fixed: the endpoint the
 length is in, the version it is read at, a second range, a route, a parameter
 the body binds again, a false claim and an earlier endpoint with no value.
 Nothing here names a definition that reads a captured length, so the file also
