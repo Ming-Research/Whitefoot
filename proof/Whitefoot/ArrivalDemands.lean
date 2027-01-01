@@ -284,7 +284,7 @@ theorem captures_iff (R : Realized C P T) (direct : Demand P) :
 
 section Range
 
-variable {T : Type} [DecidableEq T] {tc : TypeCells T} {st : Store} {act : ActId}
+variable {T : Type} {tc : TypeCells T} {st : Store} {act : ActId}
   {p : RPlace T} {t : T} {lo hi : Sym} {ts : List Place} {base : Option RunBase}
 
 /-- The offset from which the final range counts its two endpoints. -/
