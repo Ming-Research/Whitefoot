@@ -4,6 +4,7 @@ import Fixtures.ProgramReaderDefs
 
 namespace FormalProbe
 open Kernel Kernel.ReadProgram ProgramReader
+open Kernel.SafetyControls (headersPass headersAccepted isAccept)
 open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -37,11 +38,11 @@ private def report (name text : String) : IO String := do
     | .error es => "error:" ++ reprStr es
   return s!"PROBE {name} | {failed} | {n} bindings {bs} | {rules} | {unread.take 500}"
 
-def runAll (names : List String) (dir : String) (k n : Nat) : IO Unit := do
-  for (f, i) in names.zipIdx do
-    if i % n == k then
-      let t ← IO.monoMsNow
-      let line ← report f (← IO.FS.readFile s!"{dir}/{f}.wf")
-      IO.println s!"{line} [{(← IO.monoMsNow) - t} ms]"
-      (← IO.getStdout).flush
+def runAll (names : List String) (dir : String) : IO Unit := do
+  let mut out := ""
+  for f in names do
+    let t ← IO.monoMsNow
+    let line ← report f (← IO.FS.readFile s!"{dir}/{f}.wf")
+    out := out ++ s!"{line} [{(← IO.monoMsNow) - t} ms]\n"
+  throw (IO.userError out)
 end FormalProbe

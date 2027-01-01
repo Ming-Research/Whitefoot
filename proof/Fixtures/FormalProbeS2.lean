@@ -29,5 +29,4 @@ def namesS2 : List String := [
   "share2-neg-guard-calls-a-plain-formal-with-a-repeatable-actual",
   "rel6-pos-binding-small-invariant"]
 
-#eval FormalProbe.runAll namesS2 "../tests/conformance/cases" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesS2 "../tests/conformance/cases"

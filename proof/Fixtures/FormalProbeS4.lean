@@ -28,5 +28,4 @@ def namesS4 : List String := [
   "rep1-run-guard-calls-a-repeatable-member",
   "fn4-neg-plain-formal-forwarded-to-a-repeatable-one"]
 
-#eval FormalProbe.runAll namesS4 "../tests/conformance/cases" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesS4 "../tests/conformance/cases"

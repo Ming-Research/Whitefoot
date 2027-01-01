@@ -23,5 +23,4 @@ def namesC1 : List String := [
   "type-in-struct-field.REL6",
   "written-invariant-enough.ok"]
 
-#eval FormalProbe.runAll namesC1 "Fixtures/FormalProbe" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesC1 "Fixtures/FormalProbe"

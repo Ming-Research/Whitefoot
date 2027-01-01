@@ -29,5 +29,4 @@ def namesS3 : List String := [
   "fn4-pos-supplied-functions-for-repeatable-formals",
   "rel6-pos-binding-no-invariant"]
 
-#eval FormalProbe.runAll namesS3 "../tests/conformance/cases" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesS3 "../tests/conformance/cases"

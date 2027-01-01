@@ -23,5 +23,4 @@ def namesC0 : List String := [
   "type-in-struct-field-ok.ok",
   "type-in-window-element.REL6"]
 
-#eval FormalProbe.runAll namesC0 "Fixtures/FormalProbe" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesC0 "Fixtures/FormalProbe"

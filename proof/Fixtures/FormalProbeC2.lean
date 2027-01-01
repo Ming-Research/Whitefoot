@@ -23,5 +23,4 @@ def namesC2 : List String := [
   "type-in-window-element-ok.ok",
   "written-invariant-not-enough.REL6"]
 
-#eval FormalProbe.runAll namesC2 "Fixtures/FormalProbe" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesC2 "Fixtures/FormalProbe"

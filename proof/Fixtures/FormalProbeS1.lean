@@ -29,5 +29,4 @@ def namesS1 : List String := [
   "fn4-neg-unrepeatable-raw-actual-for-a-repeatable-formal",
   "rel6-neg-argument-invariant-over-ceiling"]
 
-#eval FormalProbe.runAll namesS1 "../tests/conformance/cases" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesS1 "../tests/conformance/cases"

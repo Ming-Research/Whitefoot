@@ -28,5 +28,4 @@ def namesS5 : List String := [
   "fn4-pos-a-plain-formal-admits-a-repeatable-actual",
   "rep1-neg-calls-a-plain-formal"]
 
-#eval FormalProbe.runAll namesS5 "../tests/conformance/cases" 0 1
-#eval (throw (IO.userError "probe end") : IO Unit)
+#eval FormalProbe.runAll namesS5 "../tests/conformance/cases"
