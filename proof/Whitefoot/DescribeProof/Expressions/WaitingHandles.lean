@@ -135,8 +135,11 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     split
     · rw [withSteps, HandleReads]
       trivial
-    · rw [HandleReads]
-      trivial
+    · split
+      · rw [withSteps, HandleReads]
+        trivial
+      · rw [HandleReads]
+        trivial
   · rename_i y step kids
     unfold isReferentStep at bare
     split at bare
@@ -147,7 +150,14 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       simp only [kids] at outer ⊢
       rw [same] at outer
       cases lookup : rd.names.lookup y.text with
-      | none => rw [lookup] at outer; exact outer
+      | none =>
+        simp only [lookup] at outer
+        cases value : (R.params src).constant (R.source src) y.text with
+        | none => simp only [value] at outer; exact outer
+        | some v =>
+          simp only [value] at outer
+          rw [final_deref_scope rd.names leaf] at outer
+          exact outer
       | some r =>
         simp only [lookup] at outer
         rw [final_deref_scope rd.names leaf] at outer

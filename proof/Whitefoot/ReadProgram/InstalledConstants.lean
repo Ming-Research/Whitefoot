@@ -21,7 +21,7 @@ theorem installedConstant (read : readParallel g program = .ok r)
     exact StaticConstants.staticValues (partsOf g program)
   obtain ⟨tc, installed⟩ := releases read
   rw [installed]
-  exact rowInputs_constant r.built r.outer (selectedOf r.built) _ x names static
+  exact rowInputs_constant r.built r.outer (selectedOf r.built) r.code.base.source x names static
 
 /-- The declaration supplying the state type also supplies the value at the
 initial root, with either trace setting. -/

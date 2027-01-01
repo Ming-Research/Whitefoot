@@ -508,9 +508,11 @@ example : ¬ RowAnswers cells {} row srcTape (store [mapP] bad) := by
   rw [vals] at g
   cases g.2.1
 
--- Production row inputs have no key classification yet.
+-- Production rows use exactly the classification recorded at the step's
+-- first token. A missing token, step or classification gives no key.
 example (b : ReadProgram.Built) (o : ReadProgram.Outer) (sel : ReadProgram.Selected) (s : Tree) :
-    (ReadProgram.rowInputs b o sel).key b.source s = none := rfl
+    (ReadProgram.rowInputs b o sel).key b.source s =
+      ((ReadProgram.startOf s).bind (sel.steps.lookup ·)).bind (·.key) := rfl
 
 -- The forced (but never read) extra byte does not make the premises impossible.
 theorem stoppedOK :
