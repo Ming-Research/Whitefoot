@@ -642,7 +642,12 @@ theorem Turn.afterReturn (d : Turn c env last m n st)
       exact d.clear _ _ _ wait.mode wait.pending _ wait.listed ⟨_, was, live⟩
     have held := upd.other ((cut.lookup _ _).mpr ⟨wait.atParent, stays⟩) diff
     rw [foundId wait.lookup] at held
-    exact ⟨b, occ, starts, append path (d.follow (.refl _)), p, js, wait.ofLookup held mem (.refl _)⟩
+    refine ⟨b, occ, starts, append path (d.follow (.refl _)), p, js, wait.ofLookup held ?_ mem (.refl _)⟩
+    intro w hw l record
+    have parent := others p ((cut.lookup _ _).mpr ⟨wait.atParent, stays⟩) diff
+    obtain ⟨sibling, found⟩ := ((parent.joining _ _ _ wait.mode).1 w hw).1
+    obtain ⟨_, _, survives, _⟩ := lookup _ _ found
+    exact (key w l).mpr ⟨record, survives⟩
 
 /-- Saved frame metadata comes from the reservation. The live activation
 and its number will instead be recovered from the returning stack. -/

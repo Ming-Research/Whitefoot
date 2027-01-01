@@ -39,9 +39,7 @@ theorem readsResult_of_header {g : GuardAttempt SourcePt} {info : PosLookup}
         | ok pair =>
           obtain ⟨_, ro⟩ := pair
           refine ⟨pi, ro, ?_⟩
-          try rw [lookup]
-          try rw [choice]
-          all_goals rfl
+          simp only [lookup, choice]
   obtain ⟨pi, ro, eq⟩ := source
   rw [eq] at selected run
   rw [atomicHeader_result_read selected run]

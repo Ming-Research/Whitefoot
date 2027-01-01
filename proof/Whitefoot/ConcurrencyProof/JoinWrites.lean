@@ -3,7 +3,7 @@ module
 public import Whitefoot.ConcurrencyLemmas
 public import Whitefoot.ConcurrencyProof.StepWalk
 public import Whitefoot.ConcurrencyProof.OwnStep
-public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MemberLineage.History
 public import Whitefoot.OwnProofs.Strands
 
 /-! # Accesses of the strands below a launch's children (#1128, #830)

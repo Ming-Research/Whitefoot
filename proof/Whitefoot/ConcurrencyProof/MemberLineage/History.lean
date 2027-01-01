@@ -348,16 +348,6 @@ theorem SameInstallation.suspended {parent : Strand P} {ids : List StrandId}
     have now := same.active inv (append here rest) live
     exact ih later first.now live (blocked_lookup inv step get open_ pending mode listed now)
 
-theorem Waiting.alongInstallation {b : MemberSite P} {parent t : Strand P}
-    {ids : List StrandId} (wait : Waiting b m st parent ids)
-    (same : SameInstallation m n st.id) (inv : FrameStep.Inv m)
-    (path : Reaches c env m n) (live : Active n st.id)
-    (member : st.member = true) (child : Continues st t) :
-    Waiting b n t parent ids := by
-  have held := same.suspended inv path live wait.atParent wait.active wait.pending wait.mode wait.listed
-  rw [foundId wait.lookup] at held
-  exact wait.ofLookup held member child
-
 section MemberInterval
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
@@ -520,20 +510,6 @@ theorem SameInstallation.continues (same : SameInstallation m n y)
     obtain ⟨w, hw, lastStep⟩ := ih later (append before here) after hv (kept.member.trans member) live
     exact ⟨w, hw, kept.trans lastStep⟩
 
-theorem Waiting.current {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
-    (wait : Waiting b m st parent ids) (same : SameInstallation m n st.id)
-    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
-    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
-    (after : Reaches c env n last) (get : m.strand? st.id = some st)
-    (member : st.member = true) (now : n.strand? st.id = some t)
-    (live : t.completed = false) :
-    Waiting b n t parent ids ∧ t.reach = st.reach := by
-  have active : Active n st.id := ⟨t, now, live⟩
-  obtain ⟨v, hv, kept⟩ := same.continues facts running before path after get member active
-  cases Option.some.inj (hv.symm.trans now)
-  exact ⟨wait.alongInstallation same (FrameStep.inv_reaches before (FrameStep.inv_start c))
-    path active member kept, kept.inheritReach member⟩
-
 /-- An ancestor may itself be a member. Its activity at every cut
 suffices to transport the waiting relationship to its own starter. -/
 theorem Waiting.through {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
@@ -559,9 +535,30 @@ theorem Waiting.through {b : MemberSite P} {parent : Strand P} {ids : List Stran
       step wait.atParent wait.active wait.pending wait.mode wait.listed
       (by rw [foundId get]; exact alive a (.refl _) full)
     rw [foundId wait.lookup] at held
-    obtain ⟨t, ht, waiting, reach⟩ := ih (wait.ofLookup held member keep) (append before first)
+    have next := (trackedPrefix (n := d) facts.faithful.stayLocal facts.faithful.sites
+      facts.permitted running ⟨append before first, append rest after⟩).state
+    have keys : ∀ w ∈ ids, ∀ l, (w, l) ∈ a.members → (w, l) ∈ d.members := by
+      intro w hw l old
+      have present := (((next.get held).joining _ _ _ wait.mode).1 w hw).1
+      exact key_survives (src := src) (frameRecords _ _ c env a d src before step) present (self _) old
+    obtain ⟨t, ht, waiting, reach⟩ := ih (wait.ofLookup held keys member keep) (append before first)
       after hv (keep.member.trans member) (fun u p => alive u (append first p))
     exact ⟨t, ht, waiting, reach.trans (keep.inheritReach member)⟩
+
+theorem Waiting.current {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
+    (wait : Waiting b m st parent ids) (same : SameInstallation m n st.id)
+    (facts : MemberFacts c env J V den T last) (running : last.ended = none)
+    (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (after : Reaches c env n last) (get : m.strand? st.id = some st)
+    (member : st.member = true) (now : n.strand? st.id = some t)
+    (live : t.completed = false) :
+    Waiting b n t parent ids ∧ t.reach = st.reach := by
+  have active : Active n st.id := ⟨t, now, live⟩
+  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+  obtain ⟨v, hv, held, reach⟩ := wait.through facts running before path after get member
+    (fun _ pre post => (same.split inv pre post).2.active (FrameStep.inv_reaches pre inv) post active)
+  cases Option.some.inj (hv.symm.trans now)
+  exact ⟨held, reach⟩
 
 /-- Intermediate records of the current installation, even across
 deciding returns in other subtrees. -/

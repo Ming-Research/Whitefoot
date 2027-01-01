@@ -95,6 +95,9 @@ structure Waiting (b : MemberSite P) (m : Machine P) (st parent : Strand P)
   mode : parent.mode = .joining ids b.cells b.next
   listed : st.id ∈ ids
   siblings : ∀ w ∈ ids, ∃ l, b.Starts w l
+  /-- Even completed siblings remain listed until the waiting parent
+  can join. Their keys belong to this same launch. -/
+  batch : ∀ w ∈ ids, ∀ l, b.Starts w l → (w, l) ∈ m.members
   frames : parent.frames = b.starter.frames
   reach : parent.reach = b.starter.reach
   holding : st.reach.holding = parent.reach.holding
@@ -190,15 +193,17 @@ structure Progress (m n : Machine P) : Prop where
     ∀ js cells next, p.mode = .joining js cells next →
       ∀ x ∈ js, Active m x → n.strand? p.id = some p
 
-/-- Moving the child needs only its own continuity and the suspended
-parent's lookup. Unrelated completed siblings need not be retained. -/
+/-- Transport the suspended parent and its batch of keys. No keys
+from other batches are needed. -/
 theorem Waiting.ofLookup (h : Waiting b m st parent ids)
     (holds : n.strand? b.starter.id = some parent)
+    (keys : ∀ w ∈ ids, ∀ l, (w, l) ∈ m.members → (w, l) ∈ n.members)
     (mem : st.member = true) (same : Continues st t) :
     Waiting b n t parent ids := by
   have reach := same.inheritReach mem
   have redirect : t.redirect = st.redirect := by rw [← reachRedirect t, reach, reachRedirect]
   refine ⟨same.starter.trans h.starter, holds, h.active, h.pending, h.mode, ?_, h.siblings,
+    fun w hw l starts => keys w hw l (h.batch w hw l starts),
     h.frames, h.reach, ?_, ?_, ?_, ?_, ?_⟩
   · rw [same.id]; exact h.listed
   · rw [reach]; exact h.holding
@@ -213,7 +218,7 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
     Waiting b n t parent ids := by
   have holds := g.blocked _ h.atParent h.pending _ _ _ h.mode _ h.listed ⟨_, get, live⟩
   rw [foundId h.lookup] at holds
-  exact h.ofLookup holds mem same
+  exact h.ofLookup holds (fun _ _ _ => g.records _) mem same
 
 /-- The conclusions needed from inversion of a single actual step. -/
 structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
