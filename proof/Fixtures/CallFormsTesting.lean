@@ -227,7 +227,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /-- The starter reaches its false guard before the writer gets a turn.
 The same supplied definition receives the new value on retry [SHARE-3].
 The second call in the block is an ordinary invocation after effect. -/
-private def retryText : String := "fn ready(p: &u8) -> result: Bool reads(p) repeatable {
+private def retryProgram (condition : String) : String := "fn ready(p: &u8) -> result: Bool reads(p) repeatable {
   let x = p^;
   let xs = array_filled::<u8, 1>(value: x);
   if xs[0_u64] == 0_u8 {
@@ -248,7 +248,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let handle = shared_share::<u8>(shared: &cell);
   spawn put(cell: move handle);
   let code = 0_u8;
-  atomic value = &cell when ready(p: value) {
+  atomic value = &cell when " ++ condition ++ " {
     if ready(p: value) {
       set code = value^;
     }
@@ -257,17 +257,22 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "
 
+private def retryText := retryProgram "ready(p: value)"
+
 private def retryPicks : List Pick :=
   [("array_filled", [u8], [.lit 1]), ("shared_new", [u8], []), ("shared_share", [u8], [])]
 
 private def retryHandles : List (String × String) := [("put", "cell"), ("main", binderName "cell" [0])]
 
+#eval expectNone "a linked call in the block after an inline guard wakes"
+  (ends (retryProgram "value^ != 0_u8") retryPicks 1 retryHandles (allEnded 1))
+
 #eval expectNone "a linked call before and after wakeup"
   (ends retryText retryPicks 1 retryHandles (allEnded 1))
 
-private def filledEntries (record : Bool) : Option (List (ActId × Held)) := do
+private def filledEntries (text : String) (record : Bool) : Option (List (ActId × Held)) := do
   let env := answering [(([], 0), statusV 1)]
-  let l ← link retryText retryPicks retryHandles env
+  let l ← link text retryPicks retryHandles env
   let ms := picked l.code env 4000 (Machine.start l.code record)
   let last ← ms.getLast?
   guard (last.ended == some [.owned (statusV 1)] && last.record == record && allEnded 1 last)
@@ -278,10 +283,38 @@ private def filledEntries (record : Bool) : Option (List (ActId × Held)) := do
     return (f.act, v)
 
 #guard [false, true].all fun record =>
-  match filledEntries record with
+  match filledEntries (retryProgram "value^ != 0_u8") record with
+  | some [(_, v)] => v == .owned (codeV 1)
+  | _ => false
+
+#guard [false, true].all fun record =>
+  match filledEntries retryText record with
   | some [(a, x), (b, y), (c, z)] =>
     a == b && b != c && x == .owned (codeV 0) && y == .owned (codeV 1) && z == y
   | _ => false
+
+private def recursiveGuard (marker : String) : String := "fn check(n: u64, p: &u8) -> result: Bool reads(p) repeatable {
+  if n == 0_u64 {
+    return p^ == 5_u8;
+  }
+  let next = n - 1_u64;
+  return " ++ marker ++ "check(n: next, p: p);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 5_u8);
+  let code = 0_u8;
+  atomic value = &cell when check(n: 2_u64, p: value) {
+    set code = value^;
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+#eval expectNone "a reference through recursive guard calls"
+  (ends (recursiveGuard "") (news 1) 5 [("main", binderName "cell" [0])] (allEnded 1))
+#eval expectNone "a reference through guard tail transfers"
+  (ends (recursiveGuard "musttail ") (news 1) 5 [("main", binderName "cell" [0])] (allEnded 1))
 
 /-- Library calls in an atomic block, the last of its statements a discarded
 one, so that the statement completes after the release of its result
