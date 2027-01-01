@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.BindingChain
 public import Whitefoot.ReadProgram.Applications
 public import Whitefoot.ReadProgram.Bindings
+public import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The bindings a chain of links stands for (FN-3, FN-4, #2267)
@@ -75,6 +76,82 @@ theorem actual_named {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → 
     cases named
     exact ⟨entered, rfl⟩
 
+/-- The declaration uses the contract's names. Its typed parameters have one
+entry for each parameter of the callable, including parameters passed by value. -/
+private theorem declared_params {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → Option σ.Ty}
+    {c : Callable} {d : DeclaredFn σ} (read : declaredOf b o σ toTy c = some d) :
+    d.params = d.contract.params ∧ d.ctx.params.length = c.params.length ∧ d.ctx.routeFields = [] := by
+  unfold declaredOf at read
+  obtain ⟨_, params, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
+  cases read
+  exact ⟨rfl, DomainAtom.mapM_length params, rfl⟩
+
+private theorem supplied_params {σ : StateSetting} {toTy : MT → Option σ.Ty}
+    {a : Prelude.Application} {s : Prelude.Specialization} {d : DeclaredFn σ}
+    (read : suppliedOf σ toTy a s = some d) : d.params = d.contract.params := by
+  unfold suppliedOf Prelude.Specialization.declared at read
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 read
+  split at rest <;> try contradiction
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 rest
+  cases eq
+  rfl
+
+/-- The formal is read twice, as an entry and as a declaration. Both use
+one contract and the typed parameters in their original order. -/
+theorem actual_shape {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → Option σ.Ty}
+    {site : String} {x : BoundAt} {y : BoundActual σ} (read : x.actual b o σ toTy site = some y) :
+    y.given.contract = y.formal.contract ∧
+    y.given.ctx.params = y.formal.params.map (fun p => (p.1, p.2.1)) ∧
+    y.declared.params = y.declared.contract.params ∧ y.returned.ctx.routeFields = [] := by
+  unfold BoundAt.actual at read
+  obtain ⟨⟨_, actual⟩, _, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨c, _, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨sig, signature, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨given, decl, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨⟨_, d⟩, target, read⟩ := Option.bind_eq_some_iff.1 read
+  cases read
+  unfold signatureOf at signature
+  obtain ⟨_, found, signature⟩ := Option.bind_eq_some_iff.1 signature
+  rw [decl] at found
+  cases found
+  cases signature
+  obtain ⟨_, len, fields⟩ := declared_params decl
+  refine ⟨rfl, ?_, ?_, fields⟩
+  · change given.ctx.params = ((c.params.zip given.ctx.params).map
+      (fun (p, x, ty) => (x, ty, p.2.isRef))).map (fun p => (p.1, p.2.1))
+    rw [List.map_map]
+    exact (List.map_snd_zip (Nat.le_of_eq len)).symm
+  · cases actual with
+    | formal _ | declared _ =>
+      obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.1 target
+      obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
+      cases eq
+      exact (declared_params found).1
+    | supplied _ _ =>
+      obtain ⟨⟨_, _⟩, _, target⟩ := Option.bind_eq_some_iff.1 target
+      obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
+      cases eq
+      exact supplied_params found
+
+/-- The remaining signature conditions are the FN-4 result type check
+and the formation and resolution of the formal's postconditions. -/
+structure BindingChecks {σ : StateSetting} (y : BoundActual σ) : Prop where
+  result : y.declared.resultTy = y.given.resultTy
+  clauses : y.returned.clausesFormed = true
+  owned : σ.referent y.given.resultTy = none
+  apart : RouteNamesApart σ y.formal.contract
+
+theorem listed_signed {b : Built} {o : Outer} {prm : RowParams}
+    {y : BoundActual (chapterInput b o prm).chapterSetting}
+    (listed : ∃ site, (site, some y) ∈ bindingsOf b o prm) (checked : BindingChecks y) :
+    BoundActual.Signed y := by
+  obtain ⟨_, mem⟩ := listed
+  obtain ⟨_, _, eq⟩ := List.mem_map.1 mem
+  obtain ⟨contract, ctx, names, fields⟩ := actual_shape (Prod.mk.inj eq).2
+  exact ⟨contract, ctx, names, checked.result, ⟨checked.clauses, fields, checked.owned⟩, checked.apart⟩
+
 /-- In a program whose bindings have no rejection, each link stands for a binding
 that was read. -/
 theorem link_listed {b : Built} {o : Outer} {prm : RowParams}
@@ -100,12 +177,12 @@ theorem formals_lead {b : Built} {prm : RowParams}
     {sign : String → EntrySig (chapterInput b (outerOf b) prm).chapterSetting}
     {decl : String → DeclaredFn (chapterInput b (outerOf b) prm).chapterSetting}
     (same : ∀ y, (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) →
-      BoundActual.Signed y ∧ BoundActual.ReadAs sign decl y)
+      BindingChecks y ∧ BoundActual.ReadAs sign decl y)
     {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
     ∃ ys, BoundActual.Leads (fun y => (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) ∧ BoundActual.Signed y)
       ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) := by
   refine BoundActual.Leads.of_chain (fun f g link => ?_) (fun y h => (same y h.1).2) (formals_chained read mem).2.2
   obtain ⟨y, listed, formal, actual⟩ := link_listed accepted link
-  exact ⟨y, ⟨listed, (same y listed).1⟩, formal, actual⟩
+  exact ⟨y, ⟨listed, listed_signed listed (same y listed).1⟩, formal, actual⟩
 
 end Kernel.ReadProgram
