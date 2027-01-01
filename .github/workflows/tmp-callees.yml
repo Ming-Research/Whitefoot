@@ -1,0 +1,93 @@
+# Temporary (W2452): counts what the reader's check of row callees reports on
+# the accepted conformance cases.
+name: tmp-callees
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-w2452
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+      - if: ${{ steps.start.outputs.key != '' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build the probe
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 16000
+        run: |
+          set -o pipefail
+          printf '\nlean_exe callees where\n  root := `TmpCallees\n' >> lakefile.lean
+          perl ../.github/run-check.pl callees-build lake build callees 2>&1 | grep -v '^✔\|^ℹ\|^info' | tail -n 120
+      - uses: actions/upload-artifact@v7
+        with:
+          name: callees
+          path: proof/.lake/build/bin/callees
+          retention-days: 2
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: callees
+          path: ${{ runner.temp }}/bin
+      - name: Run
+        working-directory: proof
+        env:
+          PART: ${{ matrix.part }}
+          WHITEFOOT_CHECK_TIMEOUT: 5000
+        run: |
+          cat > "$RUNNER_TEMP/part.sh" <<'S'
+          ulimit -s unlimited || ulimit -s 1000000 || true
+          bin=$RUNNER_TEMP/bin/callees; chmod +x "$bin"; export bin
+          one() {
+            local out s; ulimit -v 5000000
+            out=$(timeout 90 "$bin" "$1" 2>&1); s=$?
+            grep '^RESULT' <<<"$out" || printf 'NONE\t%s\texit %s %s\n' "$1" "$s" "$(tail -c 200 <<<"$out" | tr '\n' ' ')"
+          }
+          export -f one
+          "$bin" list | awk -v n="$PART" '(NR - 1) % 10 == n' | xargs -P 3 -I{} bash -c 'one "$@"' _ {} > "$RUNNER_TEMP/all.txt"
+          echo "SUMMARY $PART: $(grep -c '^RESULT' "$RUNNER_TEMP/all.txt") read, $(grep -c '^NONE' "$RUNNER_TEMP/all.txt") without a result"
+          awk -F'\t' '$1=="RESULT"{s+=$3;a+=$4;if($3>0)c++;if($6~/^linked/){l++;split($6,w," ");ls+=w[2]}else if($6!="no site")u++} END{printf "SUMMARY stray %d in %d cases, calls looked at %d, with sites %d (stray %d), bodies unread %d\n",s,c,a,l,ls,u}' "$RUNNER_TEMP/all.txt"
+          awk -F'\t' '$1=="NONE" || $3>0 || ($6!="no site" && $6!~/^linked 0 /)' "$RUNNER_TEMP/all.txt" | head -80
+          S
+          perl ../.github/run-check.pl callees-run bash "$RUNNER_TEMP/part.sh"
