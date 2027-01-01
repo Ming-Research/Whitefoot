@@ -202,7 +202,7 @@ theorem stands_plain (reach : Reaches c env (Machine.start c) m) {p : Place} (pl
   · rename_i cell copy found
     obtain ⟨u, hu, look⟩ := List.exists_of_findSome?_eq_some found
     have covers : copy.covers p = true := List.find?_some (p := fun e : CellPlaces × Place => e.2.covers p) look
-    have root : copy.root = p.root := (ov_covers_iff.mp covers).1
+    have root : copy.root = p.root := (ov_covers_iff.mp covers).1.symm
     have no := LaunchAccesses.copied reach u hu _ (List.mem_of_find?_eq_some look)
     rw [Place.plain_of_root root plain] at no
     cases no
@@ -374,6 +374,27 @@ theorem launched_ready {code : SiteCode} {pt : SourcePt} {act : ActId} {σ : Sou
       | call _ | member _ => simp [form, role] at at_
       | launch _ _ _ => rfl
 
+/-- A site launched in a member stands in the member's function and region, and a
+run does not begin with the member's own statement. -/
+theorem inner_region {code : SiteCode} {f : Frame SourcePt} {σ : SourceSite} (site : code.siteAt f.point = some σ)
+    (good : code.Good f.point) {w₀ w : MemberAt} (two : f.point.inside = some w)
+    (near : code.base.source.fn? w₀.fn = code.base.source.fn? w.fn) (region : w₀.region <+: w.region) :
+    code.base.source.fn? σ.fn = code.base.source.fn? w₀.fn ∧ w₀.region <+: σ.first ∧
+      (σ.form = .run → w₀.region ≠ σ.first) := by
+  have first := List.find?_some site
+  simp only [Bool.and_eq_true, beq_iff_eq] at first
+  obtain ⟨⟨name, pos⟩, _⟩ := first
+  obtain ⟨_, fnAt, regionAt⟩ := (SourceJoins.launching site good).inside w two
+  refine ⟨by rw [name, fnAt, ← near], by rw [pos]; exact region.trans regionAt, fun run eq => ?_⟩
+  apply SourceJoins.run_strict site good run w two
+  rw [pos] at eq
+  rw [eq] at region
+  exact regionAt.eq_of_length (Nat.le_antisymm regionAt.length_le region.length_le)
+
+theorem named_fn {src : Source} {name : String} {g : SourceFn} (h : src.fn? name = some g) : g.name = name := by
+  unfold Source.fn? at h
+  exact eq_of_beq (List.find?_some (p := fun f : SourceFn => f.name == name) h)
+
 /-! ## The cover -/
 
 /-- The reading `den` finds, in member `y`, each cell the join of strand `x`
@@ -434,10 +455,7 @@ theorem join_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
   have home := (enc.homes d.root).resolve_left own
   obtain ⟨other, above⟩ := given d.root (by rw [← home]; exact own)
   -- The members' region and the site stand in one function.
-  have first := List.find?_some site
-  simp only [Bool.and_eq_true, beq_iff_eq] at first
-  obtain ⟨⟨name, pos⟩, _⟩ := first
-  obtain ⟨_, fnAt, regionAt⟩ := (SourceJoins.launching site good).inside w two
+  obtain ⟨near, pre, proper⟩ := inner_region site good two near region
   obtain ⟨σ₀, sm, listed₀, name₀, mem₀, at₀⟩ : ∃ (σ₀ : SourceSite) (sm : SoloMember), σ₀ ∈ c.code.sites ∧
       σ₀.fn = w₀.fn ∧ sm ∈ σ₀.solo ∧ sm.region = w₀.region := by
     obtain ⟨⟨σ₀, listed₀, _, _, _, _, ⟨form, p, mem, _, rfl⟩ | ⟨form, _, rfl⟩⟩, _⟩ := id made
@@ -453,7 +471,7 @@ theorem join_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
   obtain ⟨g₀, found, _⟩ := i.formed σ₀ listed₀
   rw [name₀] at found
   have found' : c.code.base.source.fn? σ.fn = some g₀ := by
-    rw [name, fnAt, ← near]
+    rw [near]
     exact found
   obtain ⟨τ, there, nameτ, tm, memτ, atτ, ctx⟩ := memberCtx_some listed₀ name₀ found mem₀ at₀
   have ctxOf : c.code.ctxOf? m y = some (τ.ctx c.code.base.params c.code.base.source g₀ tm) := by
@@ -461,22 +479,14 @@ theorem join_covered (i : CalleeRows.Inputs c ty) (derived : c.code = siteCodeOf
     rw [CalleeRows.base_frame reach on enc.act]
     simp only [Option.bind_some, one]
     exact ctx
-  have pre : tm.region <+: σ.first := by
-    rw [atτ, pos]
-    exact region.trans regionAt
-  have proper : σ.form = .run → tm.region ≠ σ.first := by
-    intro run eq
-    apply SourceJoins.run_strict site good run w two
-    rw [atτ, pos] at eq
-    rw [eq] at region
-    exact regionAt.eq_of_length (Nat.le_antisymm regionAt.length_le region.length_le)
+  rw [← atτ] at pre proper
   have sites : c.code.sites = sitesOf c.code.base.params c.code.base.source := by
     rw [derived]
     rfl
   have hσ : σ ∈ c.code.sites := List.mem_of_find?_eq_some site
   obtain ⟨t, standing⟩ := first_stands i.formed hσ (sitesOf_first (sites ▸ hσ)) found'
   have same : τ.fn = σ.fn := by
-    rw [nameτ, ← DescribeProof.RootTypes.named_fn found, ← DescribeProof.RootTypes.named_fn found']
+    rw [nameτ, ← named_fn found, ← named_fn found']
   obtain ⟨u, told, writes, spot, mine⟩ := joined_listed (base := c.code.base) (sites ▸ there) same memτ pre proper
     (by rw [← derived]; exact site) standing cell
   rw [← derived] at told

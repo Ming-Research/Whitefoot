@@ -58,9 +58,8 @@ theorem LaunchedAt.base {code : SiteCode} (made : LaunchedAt code inside act w) 
 
 /-- A name stands for the member's own binding, or for what it stood for at the
 launch. -/
-theorem LaunchedAt.home {code : SiteCode} (made : LaunchedAt code inside act w) (own : ActId) (n : String) :
+theorem seen_home {names : List String} (seen : w.seen = seenNames inside act names) (own : ActId) (n : String) :
     w.home own n = own ∨ w.home own n = homeIn inside act n := by
-  obtain ⟨names, seen⟩ := made.seen
   unfold MemberAt.home
   split
   · exact .inl rfl
@@ -68,6 +67,11 @@ theorem LaunchedAt.home {code : SiteCode} (made : LaunchedAt code inside act w) 
   split
   · exact .inr rfl
   · exact .inl rfl
+
+theorem LaunchedAt.home {code : SiteCode} (made : LaunchedAt code inside act w) (own : ActId) (n : String) :
+    w.home own n = own ∨ w.home own n = homeIn inside act n := by
+  obtain ⟨_, seen⟩ := made.seen
+  exact seen_home seen own n
 
 /-- A name that stands for what it stood for at the launch is one the launch
 gave. -/

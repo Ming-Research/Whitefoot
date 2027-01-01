@@ -101,13 +101,17 @@ theorem region_longer {s : SourceSite} {c : SPos} {j : Nat} {m : SoloMember} (at
 
 /-! ## Granting one more site -/
 
+/-- No member of the one site has the region of a member of the other. -/
+def Distinct (g h : SourceSite) : Prop := ∀ m ∈ g.solo, ∀ m' ∈ h.solo, m.region ≠ m'.region
+
 /-- Each granted site is one of `f`, and records each other that lies in a member
-of it. -/
+of it. No two have a member of one region. -/
 structure Good (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) : Prop where
   name : ∀ s ∈ granted, s.fn = f.name
   placed : ∀ s ∈ granted, Placed s
   nested : ∀ g ∈ granted, ∀ s ∈ granted, ∀ m ∈ g.solo, m.region <+: s.first →
     (s.form = .run → m.region ≠ s.first) → g.around s = true ∧ s.asInner prm src ∈ g.inner
+  distinct : granted.Pairwise Distinct
 
 theorem holding_keeps {g s : SourceSite} {x : InnerSite} (h : x ∈ g.inner) : x ∈ (g.holding prm src s).inner := by
   unfold SourceSite.holding
@@ -119,9 +123,9 @@ theorem Good.more {granted : List SourceSite} {s₀ : SourceSite} (h : Good prm 
     (name : s₀.fn = f.name) (placed : Placed s₀)
     (inside : ∀ g ∈ granted, ∀ m ∈ g.solo, m.region <+: s₀.first → (s₀.form = .run → m.region ≠ s₀.first) →
       g.outer ++ [m] <+: s₀.outer)
-    (fresh : ∀ g ∈ granted, ∀ m ∈ s₀.solo, ¬ m.region <+: g.first) :
+    (fresh : ∀ g ∈ granted, ∀ m ∈ s₀.solo, ¬ m.region <+: g.first) (apart : ∀ g ∈ granted, Distinct s₀ g) :
     Good prm src f (grant prm src granted s₀) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro x hx
     rcases mem_grant hx with eq | ⟨g, hg, eq⟩ <;> rw [eq]
     · exact name
@@ -166,6 +170,19 @@ theorem Good.more {granted : List SourceSite} {s₀ : SourceSite} (h : Good prm 
         refine ⟨(bare_around (bare_holding prm src g s₀) (bare_holding prm src s s₀)).trans around, ?_⟩
         rw [bare_asInner (bare_holding prm src s s₀)]
         exact holding_keeps record
+  · have solo : ∀ g : SourceSite, (g.holding prm src s₀).solo = g.solo := fun g =>
+      (bare_fields (bare_holding prm src g s₀)).2.2.2.2.2
+    unfold grant
+    refine List.pairwise_append.mpr ⟨List.pairwise_map.mpr (h.distinct.imp fun {a b} far => ?_),
+      List.pairwise_singleton _ _, ?_⟩
+    · intro m mem m' mem'
+      rw [solo] at mem mem'
+      exact far m mem m' mem'
+    · intro x hx y hy m mem m' mem'
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+      obtain rfl := List.mem_singleton.mp hy
+      rw [solo] at mem
+      exact (apart g hg m' mem' m mem).symm
 
 /-! ## The order of the derivation -/
 
@@ -227,7 +244,7 @@ theorem Scanned.more {outer : List SoloMember} {b : SPos} {i k : Nat} {granted :
     have here : b ++ [i + n] <+: q := ⟨[], by rw [List.append_nil, eq]⟩
     have := same_step here (j := j) ⟨[], by rw [List.append_nil, eq']⟩
     omega
-  refine ⟨h.good.more name ⟨b, i, first, even⟩ ?_ ?_, ?_, ?_, ?_⟩
+  refine ⟨h.good.more name ⟨b, i, first, even⟩ ?_ ?_ ?_, ?_, ?_, ?_⟩
   · intro g hg m mem pre proper
     have proper := proper form
     rw [first] at pre proper
@@ -240,6 +257,17 @@ theorem Scanned.more {outer : List SoloMember} {b : SPos} {i k : Nat} {granted :
       rw [at_] at pre
       have := same_step pre (List.prefix_refl _)
       omega
+    · exact no form
+  · intro g hg m mem m' mem' eq
+    obtain ⟨c, j, at_, evenc⟩ := h.good.placed g hg
+    rcases region_of first mem with ⟨_, _, here, n, place⟩ | ⟨no, _⟩
+    · rcases region_of at_ mem' with ⟨_, _, there, n', place'⟩ | ⟨_, _, place'⟩
+      · have block : b = c := (List.append_inj' (place.symm.trans (eq.trans place')) rfl).1
+        exact apart g hg (by rw [at_, block]; exact List.prefix_append _ _) _ here (eq ▸ there)
+      · have block : b = c ++ [j] := (List.append_inj' (place.symm.trans (eq.trans place')) rfl).1
+        have length := congrArg List.length block
+        simp only [List.length_append, List.length_cons, List.length_nil] at length
+        omega
     · exact no form
   · intro x hx m mem pre
     rcases mem_grant hx with eq | ⟨g, hg, eq⟩
@@ -431,7 +459,7 @@ theorem Walked.enter {outer around : List SoloMember} {b : SPos} {i : Nat} {gran
       · exact (form run).elim
       · exact ⟨by rw [eq, first], region⟩
     show Inner prm src f granted (around ++ [.iteration (b ++ [i])]) b i 0 (Kernel.grant prm src granted s₀)
-    refine ⟨w.good.more name ⟨b, i, first, even⟩ ?_ ?_, ?_, ?_, ?_⟩
+    refine ⟨w.good.more name ⟨b, i, first, even⟩ ?_ ?_ ?_, ?_, ?_, ?_⟩
     · intro g hg m mem pre _
       rw [first] at pre
       rw [out]
@@ -439,6 +467,21 @@ theorem Walked.enter {outer around : List SoloMember} {b : SPos} {i : Nat} {gran
     · intro g hg m mem pre
       rw [(body m mem).2] at pre
       exact clear g hg 0 pre
+    · intro g hg m mem m' mem' eq
+      have place := (body m mem).2
+      obtain ⟨c, j, at_, evenc⟩ := w.good.placed g hg
+      rcases region_of at_ mem' with ⟨_, _, _, n', place'⟩ | ⟨loop, _, place'⟩
+      · have block : b ++ [i] = c := (List.append_inj' (place.symm.trans (eq.trans place')) rfl).1
+        have length := congrArg List.length block
+        simp only [List.length_append, List.length_cons, List.length_nil] at length
+        omega
+      · have block : b ++ [i] = c ++ [j] := (List.append_inj' (place.symm.trans (eq.trans place')) rfl).1
+        have same : g.first = b ++ [i] := at_.trans block.symm
+        rcases w.below g hg (by rw [same]; exact List.prefix_append _ _) with ⟨run, _⟩ | ⟨l, lt, there⟩
+        · exact loop run
+        · rw [same] at there
+          have := same_step there (List.prefix_refl _)
+          omega
     · intro k' x hx m mem pre
       rcases mem_grant hx with eq | ⟨g, hg, eq⟩
       · rw [eq] at mem ⊢
@@ -612,7 +655,7 @@ def sitesFor (prm : RowParams) (src : Source) (f : SourceFn) : List SourceSite :
   sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
 
 theorem sitesFor_good (prm : RowParams) (src : Source) (f : SourceFn) : Good prm src f (sitesFor prm src f) :=
-  (sitesIn_good _ [] [] [] ⟨by simp, by simp, by simp⟩ (by simp [Encloses]) rfl (by simp)).1
+  (sitesIn_good _ [] [] [] ⟨by simp, by simp, by simp, .nil⟩ (by simp [Encloses]) rfl (by simp)).1
 
 theorem mem_sitesOf {s : SourceSite} (h : s ∈ sitesOf prm src) :
     ∃ a : SourceFn, src.fn? a.name = some a ∧ s.fn = a.name ∧ s ∈ sitesFor prm src a := by
@@ -648,6 +691,43 @@ theorem sitesOf_inner {prm : RowParams} {src : Source} {g s : SourceSite} (hg : 
   cases found
   exact (sitesFor_good prm src _).nested g hg s hs m mem pre proper
 
+private theorem alike {R : SourceSite → SourceSite → Prop} (back : ∀ {a b}, R a b → R b a) :
+    ∀ {l : List SourceSite}, l.Pairwise (fun a b => ¬ R a b) → ∀ {a b}, a ∈ l → b ∈ l → R a b → a = b
+  | [], _, _, _, ha, _, _ => by cases ha
+  | x :: l, far, a, b, ha, hb, rel => by
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp far
+    rcases List.mem_cons.mp ha with one | ha
+    · rcases List.mem_cons.mp hb with two | hb
+      · exact one.trans two.symm
+      · exact (head b hb (one ▸ rel)).elim
+    · rcases List.mem_cons.mp hb with two | hb
+      · exact (head a ha (two ▸ back rel)).elim
+      · exact alike back tail ha hb rel
+
+/-- A region is that of one member of one derived site of a function. -/
+theorem sitesOf_region {prm : RowParams} {src : Source} {g s : SourceSite} (hg : g ∈ sitesOf prm src)
+    (hs : s ∈ sitesOf prm src) (same : g.fn = s.fn) {m m' : SoloMember} (mem : m ∈ g.solo) (mem' : m' ∈ s.solo)
+    (region : m.region = m'.region) : g = s ∧ m = m' := by
+  have one : g = s := by
+    obtain ⟨a, found, name, hg⟩ := mem_sitesOf hg
+    obtain ⟨a', found', name', hs⟩ := mem_sitesOf hs
+    have one : a.name = a'.name := name.symm.trans (same.trans name')
+    rw [one, found'] at found
+    cases found
+    refine alike (R := fun g h => ∃ m ∈ g.solo, ∃ m' ∈ h.solo, m.region = m'.region)
+      (fun ⟨m, hm, m', hm', eq⟩ => ⟨m', hm', m, hm, eq.symm⟩) ?_ hg hs ⟨m, mem, m', mem', region⟩
+    exact (sitesFor_good prm src _).distinct.imp fun far ⟨m, hm, m', hm', eq⟩ => far m hm m' hm' eq
+  subst one
+  refine ⟨rfl, ?_⟩
+  obtain ⟨c, j, at_, _⟩ := sitesOf_first hg
+  rcases region_of at_ mem with ⟨run, is, _⟩ | ⟨loop, is, _⟩ <;>
+    rcases region_of at_ mem' with ⟨run', is', _⟩ | ⟨loop', is', _⟩
+  · rw [is, is', region]
+  · exact (loop' run).elim
+  · exact (loop run').elim
+  · rw [is, is']
+
 #print axioms sitesOf_inner
+#print axioms sitesOf_region
 
 end Kernel

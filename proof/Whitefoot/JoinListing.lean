@@ -86,6 +86,15 @@ theorem MemberCtx.joinAccesses_cell {prm : RowParams} {src : Source} {x : Member
     rw [how] at op
     cases op
 
+/-- The first statement of a site in a member's region is one of the member's. -/
+private theorem joined_stands {prm : RowParams} {src : Source} {g s : SourceSite} {m : SoloMember} {f : SourceFn}
+    {t : Tree} (stands : stmtAt f.body s.first = some t) (pre : m.region <+: s.first) :
+    s.first ∈ m.positions f ∧ (g.ctx prm src f m).stmt? s.first = some t.stmt := by
+  refine ⟨List.mem_filter.mpr ⟨mem_bodyPositions stands, List.isPrefixOf_iff_prefix.mpr pre⟩, ?_⟩
+  show (stmtAt f.body s.first).map (·.stmt) = some t.stmt
+  rw [stands]
+  rfl
+
 /-- The access told where a derived site is launched in a member of another, of a
 cell its join combines. -/
 theorem joined_listed {base : SourceCodeK} {g s : SourceSite} (hg : g ∈ sitesOf base.params base.source)
@@ -103,17 +112,29 @@ theorem joined_listed {base : SourceCodeK} {g s : SourceSite} (hg : g ∈ sitesO
     rcases (sitesOf_derived hs).2 with ⟨_, two, _⟩ | ⟨no, _⟩
     · omega
     · exact (no run).elim
-  have at_ : s.first ∈ m.positions f :=
-    List.mem_filter.mpr ⟨mem_bodyPositions stands, List.isPrefixOf_iff_prefix.mpr pre⟩
-  have stmt : (g.ctx base.params base.source f m).stmt? s.first = some t.stmt := by
-    show (stmtAt f.body s.first).map (·.stmt) = some t.stmt
-    rw [stands]
-    rfl
+  obtain ⟨at_, stmt⟩ := joined_stands stands pre (g := g) (prm := base.params) (src := base.source)
   obtain ⟨a, told, writes, place, own⟩ := (g.ctx base.params base.source f m).joinAccesses_cell
     (prm := base.params) (src := base.source) record cell
   exact ⟨a, SiteCode.tells_join here at_ (SourceSite.first_region (sitesOf_first hs) count) stmt told,
     writes, place, own⟩
 
+/-- The member's view lists that access too, wherever it is read. -/
+theorem joined_viewed {base : SourceCodeK} {g s : SourceSite} (hg : g ∈ sitesOf base.params base.source)
+    (hs : s ∈ sitesOf base.params base.source) (same : g.fn = s.fn) {m : SoloMember} (mem : m ∈ g.solo)
+    (pre : m.region <+: s.first) (proper : s.form = .run → m.region ≠ s.first) {f : SourceFn} {t : Tree}
+    (stands : stmtAt f.body s.first = some t) {d : SiteCell} (cell : d ∈ s.cells base.params base.source) :
+    ∃ a ∈ (g.ctx base.params base.source f m).view.accesses,
+      a.place = some ((g.ctx base.params base.source f m).joinPlace s d.root) := by
+  obtain ⟨_, record⟩ := sitesOf_inner hg hs same mem pre proper
+  obtain ⟨at_, stmt⟩ := joined_stands stands pre (g := g) (prm := base.params) (src := base.source)
+  obtain ⟨a, told, _, place, _⟩ := (g.ctx base.params base.source f m).joinAccesses_cell
+    (prm := base.params) (src := base.source) record cell
+  refine ⟨a, List.mem_append_left _ (List.mem_flatMap.mpr ⟨s.first, at_, ?_⟩), place⟩
+  unfold MemberCtx.statementAccesses
+  rw [stmt]
+  exact List.mem_append_right _ (List.mem_append_right _ told)
+
 #print axioms joined_listed
+#print axioms joined_viewed
 
 end Kernel
