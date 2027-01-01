@@ -312,7 +312,7 @@ theorem creationAt {base : NodeMap SourcePt Ty} (nodes : S.nodeOf = r.linkedNode
       simp [creation, creator, ObjKind.creatorName, params]
   unfold NodeMap.creationType
   rw [statement.absent, statement.marked]
-  simp [first, info]
+  simp [first, info, guard]
 
 theorem windowAt (library : R.library src = r.library formal)
     (prepared : R.codeFor src S.env.inputs = some S.code.code)

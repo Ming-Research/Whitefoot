@@ -188,9 +188,9 @@ def ObjectEntry (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPo
       (.create kind (releaseWalk tc param.type)) (.enter i) (.resume i) with selected := some sel } ∧
     points.supplied pt = some ⟨id, i, true, some (sel.fn.name, param.type)⟩
 
-private theorem objectArgument {reach : StrandReach} {a : ActId} {param : BoundaryParam Ty}
+theorem objectArgument {Q : Type} {reach : StrandReach} {a : ActId} {param : BoundaryParam Ty}
     {k kind : ObjKind} {w walk : Owned → List ObjId} {value : Owned} {dest : Place}
-    {next resume : CallPoint P} {store out : Store} {events : List RowEvent}
+    {next resume : Q} {store out : Store} {events : List RowEvent}
     (ran : execRow reach (takeArg tc a param (fun h =>
       (ObjectOp.create k w).apply h (resultPlace a) resume)) store [] =
       .ok out events (.create kind walk value dest next)) :
@@ -225,7 +225,7 @@ theorem ObjectEntry.argument {store : Store} {events : List RowEvent} {kind : Ob
     | some x => x.first f.act
     | none => .outside "unknown prelude entry") m.store [] = _ at ran
   rw [linked] at ran
-  obtain ⟨kindEq, eq, dst, end_, arg⟩ := objectArgument (tc := tc) (param := param)
+  obtain ⟨kindEq, eq, dst, end_, arg⟩ := objectArgument (Q := CallPoint P) (tc := tc) (param := param)
     (a := f.act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
   refine ⟨i, sel, param, pt, end_, ?_, params, ?_, eq, dst, arg⟩
   · simp [linked]
@@ -309,7 +309,7 @@ theorem ObjectEntry.flow {pt next : CallPoint P} {reach : StrandReach} {act : Ac
     rw [linked]
     rfl
   rw [first] at ran
-  obtain ⟨rfl, rfl, _, rfl, _⟩ := objectArgument (tc := tc) (param := param)
+  obtain ⟨rfl, rfl, _, rfl, _⟩ := objectArgument (Q := CallPoint P) (tc := tc) (param := param)
     (a := act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
   refine CreationFlow.of_rows (by intro eq; cases eq) first ?_
   intro a
