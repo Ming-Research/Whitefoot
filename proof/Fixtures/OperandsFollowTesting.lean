@@ -271,21 +271,32 @@ def firstAt (phase : Nat) : Option String := do
   | .outside why => some why
   | _ => none
 
-/-! A constant is in no scope that the table's walk reads, so the row of a call
-that borrows one stops there and gives no reference to compare. -/
+/-! The same source with and without the value of a named constant. -/
 
 def constantText : String :=
-  "const limit: u64 = 2_u64;\nfn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return b;\n}\n" ++
+  "const limit: u64 = 2_u64;\nfn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return a^;\n}\n" ++
   "fn f(b: u64) -> result: u64 pure {\n  return g(a: &limit, b: b);\n}\n"
 
-#eval expectEq "a borrow of a constant"
+#eval expectEq "a borrow with the constant value missing"
   (match judgeRecord .source (bytesOf constantText) with
     | .derived tree _ =>
-      match sourceRowOf prm (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
+      match sourceRowOf { prm with constants := fun _ => [] } (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
       | .outside why => some why
       | _ => none
     | _ => none)
   (some "the name limit is not in scope")
+
+-- Forming the reference needs no load of limit. The first read is b.
+#eval expectEq "borrow a declared constant before reading the next argument"
+  (match judgeRecord .source (bytesOf constantText) with
+    | .derived tree _ =>
+      let q := prm
+      match sourceRowOf q (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
+      | .read p _ => if p == Place.binding ([], 0) "b" then "reads b" else "other read"
+      | .outside why => why
+      | _ => "other row"
+    | _ => "source did not parse")
+  "reads b"
 
 #eval expectEq "the return's first row" (firstAt 0) (some "joins, then phase 16")
 #eval expectEq "the return's row after the join" (firstAt 16) (some "reads a")

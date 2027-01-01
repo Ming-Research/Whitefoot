@@ -12,21 +12,42 @@ public import Whitefoot.ReadProgram.ForwardReading
 namespace Kernel.ReadProgram.Laws
 local instance releasedDecEq : DecidableEq Ty := Ty.decEq
 
+private theorem installedNames {b : Built} {o : Outer} {prm : RowParams} {I : ChapterInput}
+    {inp : ReadBodies.Inputs Ty} (read : bodyInputs b o prm I = some inp) :
+    ((prm.constants b.source).map Prod.fst).Nodup := by
+  unfold bodyInputs at read
+  obtain ⟨_, valid, _⟩ := Option.bind_eq_some_iff.mp read
+  unfold guard at valid
+  split at valid
+  · rename_i same
+    have len := beq_iff_eq.mp same
+    unfold RowParams.installed at len
+    split at len
+    · rename_i good
+      exact good.1
+    · have empty : prm.constants b.source = [] := List.length_eq_zero_iff.mp len.symm
+      simp [empty]
+  · cases valid
+
 private theorem releasesAt {b : Built} {o : Outer} {sites : List SourceSite} {ps : Points}
     (read : readPointsChecked b o sites = .ok ps) :
-    ∃ tc, ps.code.base.params = ps.bodies.params tc (rowInputs b o (selectedOf b)) := by
+    b.constantNames.Nodup ∧ ∃ tc, ps.code.base.params = ps.bodies.params tc (rowInputs b o (selectedOf b)) := by
   unfold readPointsChecked at read
   dsimp only at read
   split at read
-  · rename_i inp _
+  · rename_i inp input
     generalize h : Except.mapError _ _ = result at read
     cases result <;> cases read
-    exact ⟨inp.tc,rfl⟩
+    refine ⟨?_,inp.tc,rfl⟩
+    have names := installedNames input
+    change ((b.constants.map fun c => (constantName c.id, c.value)).map Prod.fst).Nodup at names
+    simp only [List.map_map, Function.comp_def] at names
+    exact names
   · cases read
 
 private theorem callReleases {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
     (read : readCallsChecked b o sites = .ok calls) :
-    ∃ tc, calls.points.code.base.params =
+    b.constantNames.Nodup ∧ ∃ tc, calls.points.code.base.params =
       calls.points.bodies.params tc (rowInputs b o (selectedOf b)) := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with
@@ -41,7 +62,8 @@ variable {g : Given} {program : SourceProgram} {r : Parallel}
 local notation "prm" => r.code.base.params
 local notation "src" => r.built.source
 
-theorem releases (read : readParallel g program = .ok r) :
+theorem installation (read : readParallel g program = .ok r) :
+    r.built.constantNames.Nodup ∧
     ∃ tc, prm = r.calls.points.bodies.params tc (rowInputs r.built r.outer (selectedOf r.built)) := by
   unfold readParallel at read
   dsimp only at read
@@ -52,6 +74,10 @@ theorem releases (read : readParallel g program = .ok r) :
     rw [result] at read
     cases read
     exact callReleases result
+
+theorem releases (read : readParallel g program = .ok r) :
+    ∃ tc, prm = r.calls.points.bodies.params tc (rowInputs r.built r.outer (selectedOf r.built)) :=
+  (installation read).2
 
 theorem inventory (read : readParallel g program = .ok r) : L3.ProgramInventory r.input.inv := by
   change L3.ProgramInventory r.built.inv

@@ -469,14 +469,7 @@ theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {r : String}
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) (scope : List.lookup x.text names = some r) (fuel : Nat)
     (k : KeyedPlace → Row Q) : withPlace prm source act names (fuel + 1) p k =
       withSteps prm source act names fuel { place := Place.binding act r } steps k := by
-  rw [withPlace, kids]
-  show (match List.lookup x.text names with
-    | some r => withSteps prm source act names fuel { place := Place.binding act r } steps k
-    | none =>
-      if (prm.constantStore.values.lookup x.text).isSome then
-        withSteps prm source act names fuel { place := ⟨.constant x.text, []⟩ } steps k
-      else .outside s!"the name {x.text} is not in scope") = _
-  rw [scope]
+  simp only [withPlace, kids, scope]
 
 theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :
     withPlace prm source act names 0 p k = .outside "a place nested deeper than its tokens" := by

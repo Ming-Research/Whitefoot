@@ -82,7 +82,7 @@ theorem terminalOut (m : Nominal) (a : Around) {q : String} {p : Production}
       have colon := ReadRecords.Word.ne (x := .ident) (s := ":") ⟨shaped,sat⟩ (by decide +kernel)
       have other : q ≠ "type" := by simpa using info
       have what : (q == "pbase" || q == "epsuffix" || q == "erange") = true := by simpa [other,or_assoc] using change
-      obtain ⟨u,h,ok,e⟩ := changeIdent m a sat colon
+      obtain ⟨u,h,ok,e⟩ := changeIdent m a (q == "pbase") sat colon
       exact ⟨u,by simpa [leafChange,other,ne,sat,what] using h,ok,by simp [key,form,e]⟩
     | typeid =>
       by_cases ty : q = "type"

@@ -227,11 +227,31 @@ def rowInputsWith (b : Built) (o : Outer) (sel : Selected) (graph : Option Bound
       subscript := fun _ s => (at_ s).bind (·.subscript)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
-      constantStore := ConstantStore.checked (b.constants.map fun c => (constantName c.id, c.value))
-      constant := fun _ x => (constantNamed b.constants x).map (·.value) }
+      constants := fun _ => b.constants.map fun c => (constantName c.id, c.value) }
     tc (o.apps.map (·.1)) (o.apps.map (·.2.fn)) (o.names b)
 
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   rowInputsWith b o sel (BoundaryGraph.read b o)
+
+/-- The executable lookup agrees with the declaration lookup when the
+table meets the two requirements on the initial roots. -/
+theorem rowInputs_constant (b : Built) (o : Outer) (sel : Selected) (src : Source) (x : String)
+    (names : (b.constants.map fun c => constantName c.id).Nodup)
+    (static : b.constants.all (fun c => !c.value.releaseWork) = true) :
+    (rowInputs b o sel).constant src x = (constantNamed b.constants x).map (·.value) := by
+  have installed : (rowInputs b o sel).installed src =
+      b.constants.map (fun c => (constantName c.id, c.value)) := by
+    unfold RowParams.installed
+    split
+    · rfl
+    rename_i bad
+    exfalso
+    apply bad
+    change (((b.constants.map fun c => (constantName c.id, c.value)).map (·.1)).Nodup ∧
+      (b.constants.map fun c => (constantName c.id, c.value)).all (fun y => !y.2.releaseWork) = true)
+    simp only [List.map_map, List.all_map, Function.comp_def]
+    exact ⟨names, static⟩
+  rw [RowParams.constant, installed, List.find?_map, Option.map_map]
+  rfl
 
 end Kernel.ReadProgram

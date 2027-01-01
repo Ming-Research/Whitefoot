@@ -98,7 +98,7 @@ theorem walk (m : Nominal) (i : Nat) (a : Around) {q : String} {ks : List Tree}
     · rename_i names
       split
       · exact fun _ => sameRaw good.shapes
-      exact own hq good go .ident (constantOut m.e b) (fun u => by
+      exact own hq good go .ident (constantOut m.e b (q == "pbase")) (fun u => by
         simp only [writeOwn,leafChange,names,Bool.true_and,
           Bool.eq_false_iff.mpr t,Bool.eq_false_iff.mpr c,Bool.false_and,Bool.false_eq_true,↓reduceIte])
     rename_i names

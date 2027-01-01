@@ -581,7 +581,10 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
             | true => exact (more step).mono fun _ _ => .inl
             | false =>
               exact hq.mono fun _ _ o => o.imp id fun e => ⟨e.1, x, ss, kids, step, by rw [e.2]; exact look⟩
-        · exact .outside _
+        · split
+          · refine steps R (fun _ _ h => h) _ _ _ ?_ fun q hq _ => hk q (hq.mono fun _ _ => .inl)
+            exact ref_only (fun _ _ h => nomatch h) (fun _ no => nomatch no)
+          · exact .outside _
       · exact .outside _
     · intro M sub p ss k hp hk
       cases ss with

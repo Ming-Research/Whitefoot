@@ -110,7 +110,7 @@ theorem Here.joined_slots (h : Here R src m prior s f strand fn s0 st0 inputs) (
       (show (16 : Nat) ≠ runLeavePhase by decide) (show (16 : Nat) ≠ loopLaunchPhase by decide) ?_)
   obtain ⟨fuel, tree, e, as, _, _, _, _, row⟩ := joined.row rfl found h.stands act
   rw [row]
-  refine FirstReads.transfer_begins ?_
+  refine FirstReads.transfer_begins ⟨?_, fun _ h => nomatch h⟩
   intro x r look eq
   have same : r = hiddenName "result" f.point.pos := (Root.binding.inj eq).2
   have outer : ∀ {y : String}, List.lookup y (scopeAt fn f.point.pos) = some r → False := by

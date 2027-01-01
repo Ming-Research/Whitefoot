@@ -211,12 +211,11 @@ structure Around where
 def clauseProductions : List String :=
   ["contract_block", "type_invariant", "header_invariant", "invariant_stmt", "apart_clause", "effects"]
 
-/-- Keep a local binding in scope ahead of a named constant. -/
-def constantOut (e : Setting) (a : Around) (t : Tok) : Out :=
+/-- Keep the resolved name for a constant used as a place or label. -/
+def constantOut (e : Setting) (a : Around) (_read : Bool) (t : Tok) : Out :=
   if a.bound.contains t.text then { toks := [t] } else
     match constantAt e t with
-    | some c =>
-      inPlace [t] [(.lower, constantName c)]
+    | some c => inPlace [t] [(.lower, constantName c)]
     | none => { toks := [t] }
 
 /-- The name an atom reads whole. -/
@@ -261,9 +260,8 @@ def afterArguments : List Tree → List Tree
   | ks => ks
 
 /-- A node of a declaration with its names resolved. An integer constant that a
-body reads whole is its literal: the read copies the value [CONST-2], and a
-projected read keeps its storage root. A factor of a relation keeps the name, which
-the table of constants holds. -/
+body reads whole is its literal [CONST-2]. A borrow, a projection and a
+factor of a relation keep the name in the table of constants. -/
 def rewrite (e : Setting) : Nat → Around → Tree → Out
   | _, _, .leaf t => leafOut e t
   | 0, _, n => e.report .unbuiltDeclaration n
@@ -302,7 +300,7 @@ def rewrite (e : Setting) : Nat → Around → Tree → Out
     else if p == "pbase" || p == "arm" || p == "epsuffix" || p == "erange" then
       -- a field's name follows a `.`, and an index is in brackets
       if p == "epsuffix" && ReadRecords.writes n "." then { toks := n.tokens }
-      else own .ident (constantOut e a)
+      else own .ident (constantOut e a (p == "pbase"))
     else if p == "range_clause" || p == "ensures_clause" then
       let inner := { a with bound := a.bound ++ ReadRecords.clauseBinders n }
       Out.join (kids.map (rewrite e fuel inner))

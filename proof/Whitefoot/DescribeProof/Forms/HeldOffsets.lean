@@ -406,7 +406,9 @@ theorem spends_place_offset (straight : r.redirect = []) (there : scope.lookup x
       rw [kids] at used
       split
       · exact (spends_offsets straight there prm src act fuel k rest).1 _ steps used
-      · exact (stops_outside _).spends _
+      · split
+        · exact (spends_offsets straight there prm src act fuel k rest).1 _ steps used
+        · exact (stops_outside _).spends _
     · exact (stops_outside _).spends _
 
 theorem spends_run_offset (straight : r.redirect = []) (there : scope.lookup x = some y)

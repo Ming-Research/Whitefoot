@@ -390,8 +390,9 @@ def place : Nat → Tree → Walk T Unit
       match List.lookup y.text scope with
       | some _ => steps fuel ss
       | none =>
-        if (prm.constantStore.values.lookup y.text).isSome then steps fuel ss
-        else outside s!"the name {y.text} is not in scope"
+        match prm.constant src y.text with
+        | some _ => steps fuel ss
+        | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
 /-- A place's steps (`withSteps`). The atom of a byte subscript accounts

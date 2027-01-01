@@ -85,8 +85,8 @@ theorem lowerConstant {t : Tok} (lo : t.shape = .lower) (head : t.text.toList.he
 theorem key_ident {t : Tok} (sat : satisfies t .ident = true) (ne : t.text ≠ ":") :
     sym t = ⟨.lower,"x",0,0⟩ := by simp [sym,sat,ne]
 
-theorem changeIdent (m : Nominal) (a : Around) {t : Tok} (sat : satisfies t .ident = true)
-    (ne : t.text ≠ ":") : ∃ u, (constantOut m.e a t).toks.map canon = [u] ∧
+theorem changeIdent (m : Nominal) (a : Around) (read : Bool) {t : Tok} (sat : satisfies t .ident = true)
+    (ne : t.text ≠ ":") : ∃ u, (constantOut m.e a read t).toks.map canon = [u] ∧
       satisfies u .ident = true ∧ sym t = sym u := by
   have good : ∀ u : Tok, u.shape = .lower → u.text.toList.head? = some '@' →
       satisfies (canon u) .ident = true ∧ sym t = sym (canon u) := by
