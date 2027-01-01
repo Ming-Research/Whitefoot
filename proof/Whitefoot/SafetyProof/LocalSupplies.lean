@@ -112,7 +112,7 @@ theorem test_read {hs : List ObjId} {test : Test} {s : Store} {acc reads : List 
     cases get : s.get? p with
     | none =>
       simp only [evalTest, get] at ran
-      split at ran <;> first | cases ran | (rename_i no; cases no)
+      split at ran <;> first | contradiction | cases ran
     | some h =>
       simp only [evalTest, get] at ran
       split at ran
@@ -198,7 +198,8 @@ theorem kept_of_realizes (reach : Reaches R.code R.env (Machine.start R.code) u)
   have count := CountSteps.trailed plain trail (SeqRun.ReachedOver.arrived reached.bare) past
     (fun w _ _ _ _ _ => h.keepsHandleTypes types w) live
   have rows := ((relation_parts real).2.1 u (.inr ⟨trivial, rfl⟩)).1 limit
-  refine ⟨⟨sizes, reached⟩, ExitHistory.recordedAt reached,
+  have logged := ExitHistory.recordedAt reached
+  refine ⟨⟨sizes, reached⟩, logged,
     ⟨fun k o v root => count.registry.state k o v root, fun o w mem => count.registry.registered o w mem,
       fun r v root => count.registry.plain r v root, fun o w mem => count.registry.bare o w mem⟩,
     ⟨fun e mem o has => ?_, fun o ob look alive => (counted o ob look alive).trans (held_view u o)⟩, ?_, ?_⟩
@@ -386,7 +387,7 @@ theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
       EntryKeeps R.code u st.id r := by
     intro u v st f r reach step k rows mem top near names x h arg is p at_ o root
     have state : Ordinary.State u u := Ordinary.stateAlong
-      (Ordinary.advancesLocal (siteCode_startArgsAreValues R.code.code) rows (running_of_stepAt step)) ⟨reach, .refl _⟩
+      (Ordinary.advancesLocal (c := R.code) (siteCode_startArgsAreValues R.code.code) rows (running_of_stepAt step)) ⟨reach, .refl _⟩
     obtain ⟨sizes, run⟩ := k.run
     exact paths.entryKeeps reach run body k.resources.stored (same_of_near state mem top near is) names x h arg is p
       at_ o root
