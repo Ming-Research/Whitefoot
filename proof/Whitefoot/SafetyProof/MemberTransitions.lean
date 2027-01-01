@@ -411,7 +411,7 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
       root.at_.store.root? (.binding (y,0) n.root) = (ms (j+1)).store.root? (.binding (y,0) n.root) := by
   obtain ⟨fn, pi, lo, hi, refs, inside, fnAt, pos, caller, installed, low, high, zero, limit⟩ :=
     birth.iteration site found loop
-  obtain rfl := Option.some.inj (fnAt.symm.trans function)
+  rw [Option.some.inj (fnAt.symm.trans function)] at pos
   rw [← binder pi pos] at installed
   have ends := range lo hi refs inside caller
   obtain ⟨v, _, cover, entries⟩ :=
@@ -420,7 +420,7 @@ theorem counted_ground {R : Reader} {w : Witness R} {program : SourceProgram} {s
   let root : Entered (R.source program) := ⟨{ fn := f.name, pos := site.first, tag := "header" }, head,
     launchedAt b y n.root (lo + k.index), FromLaunch (siteActs s acts) b out, value,
     fun pt => (SoloMember.iteration site.first).holds f.name pt = true⟩
-  refine ⟨v, cover, root, .counted loop member caller before look into edge ends fresh,
+  refine ⟨v, cover, root, .counted (k := k.index) loop member caller before look into edge ends fresh,
     ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩,
     keeps, nodes, rfl, ?_⟩
   · intro other eq
