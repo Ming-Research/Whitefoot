@@ -296,12 +296,10 @@ private theorem alternativeStep_differ (base : FactsDiffer s t) (ts : List RefTa
   dsimp only
   rw [base.rootVer, base.isVer, base.alternativeReads, base.alternativeVal,
     h.facts.unused (worded_observation ref) []]
-  cases atEntry
-  all_goals
-    dsimp only
-    split
-    · exact ⟨h, rfl⟩
-    · exact ⟨h.addNode _ _ _, rfl⟩
+  generalize (if atEntry = true then entryVers else s.rootVer) = version
+  split
+  · exact ⟨h, rfl⟩
+  · exact ⟨h.addNode _ _ _, rfl⟩
 
 private theorem alternativeLength_differ (x ref : String) (ts : List RefTarget) (isRange : Bool)
     {a b : State σ × ReadMap} (h : Maps N a b) :
@@ -328,8 +326,8 @@ theorem mapAlternatives (h : Differ N s t) (m : ReadMap) (x ref : String) (entry
   · exact ⟨h, rfl⟩
   · split
     · exact ⟨h, rfl⟩
-    · exact alternativeLength_differ x ref _ _ (alternativeStep_differ h.facts _ x ref _ entryVers
-        (alternativeStep_differ h.facts _ x ref _ entryVers ⟨h, rfl⟩ false) true)
+    · exact alternativeLength_differ x ref _ _ (Maps.foldl
+        (fun _ _ atEntry same => alternativeStep_differ h.facts _ x ref _ entryVers same atEntry) [false, true] ⟨h, rfl⟩)
 
 theorem addMapped (h : Differ N s t) (id : String) (f : Stated) (m : ReadMap) (src : FactSource)
     (route : Option (String × String) := none) :

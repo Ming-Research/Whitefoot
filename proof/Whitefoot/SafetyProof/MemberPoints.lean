@@ -70,6 +70,7 @@ theorem point_formed {c : SrcCode (siteStateSetting src)} (named : NamedCode c)
       siteActs_beside (.refl t) ((edges x mem).2 t at_) fun act there => shaped x mem act there) arms
     simp only [Into.formedIn, Bool.and_eq_true] at formed
     have joined := formed.2
+    have ordinary : ins.mapM (fun x => (look x.1).map fun st => st.applyAll x.2) = some ss := ordinary
     rw [atFork, ordinary] at joined
     simp only [Bool.and_eq_true] at joined
     refine ⟨joined_differ same makes.2 joined.1.1, fun s among t among' => ?_⟩
@@ -184,7 +185,7 @@ theorem member_points {B : SPt → Prop} (ok : m.owesNothing prm src f (soloCode
     refine point_formed (solo_named prm src f ms) (formed_of_owes ok mine inside) (fun x mem => ?_)
       fun p before info after into s at_ => ?_
     · cases from_ : m.holds f.name x.1 with
-      | true => exact ⟨.inr from_, fun s at_ => (judged_edge ok from_ mine inside (List.mem_append_left _ mem) at_).edge⟩
+      | true => exact ⟨.inr rfl, fun s at_ => (judged_edge ok from_ mine inside (List.mem_append_left _ mem) at_).edge⟩
       | false =>
         obtain ⟨b, edge⟩ := launch.enters q inside mine x mem from_
         exact ⟨.inl b, edge⟩
