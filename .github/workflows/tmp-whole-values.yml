@@ -60,15 +60,15 @@ jobs:
           run('full-bytes-one-not', two(BYTES, 'Bytes', ['r.a >= 255_u8', 'p.b == r.b'], whole), 1)
           WIDE = 'struct Wide {\n' + ''.join(f'  g{i}: u64;\n' for i in range(40)) + '}\n\n'
           def over(reqs, ens, body):
-              return fn('same(a: &Array<Wide, 2>, b: &Array<Wide, 2>) -> made: u64 pure',
+              return fn('same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure',
                         ['requires ' + r for r in reqs] + ['ensures ' + e for e in ens], body + ['return 0_u64;'], WIDE)
-          fields = [f'forall same{i}(k in 0_u64..2_u64): a^[k].g{i} == b^[k].g{i}' for i in range(40)]
-          rows = ['forall whole(k in 0_u64..2_u64): a^[k] == b^[k]']
-          both = ['forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].g0 <= 3_u64']
+          fields = [f'forall same{i}(k in 0_u64..2_u64): a[k].g{i} == b[k].g{i}' for i in range(40)]
+          rows = ['forall whole(k in 0_u64..2_u64): a[k] == b[k]']
+          both = ['forall both(k in 0_u64..2_u64): a[k] == b[k], a[k].g0 <= 3_u64']
           run('wide', over(fields, rows, []))
           run('wide-unknown', over(fields[:39], rows, []), 1)
-          run('wide-beside', over(both, [], ['invariant low: a^[0_u64].g0 <= 3_u64;']))
-          run('wide-beside-low', over(both, [], ['invariant low: a^[0_u64].g0 <= 2_u64;']), 1)
+          run('wide-beside', over(both, [], ['invariant low: a[0_u64].g0 <= 3_u64;']))
+          run('wide-beside-low', over(both, [], ['invariant low: a[0_u64].g0 <= 2_u64;']), 1)
           def branch(yes, no, after):
               return two(ONE, 'Marked', [], ['if p == r {'] + ['  ' + b for b in yes] + ['} else {'] + ['  ' + b for b in no] + ['}'] + after)
           run('arms', branch(whole, apart, []))
@@ -100,16 +100,16 @@ jobs:
               return fn(f'same(a: {ref}Array<Wide, 2>, b: {ref}Array<Wide, 2>) -> made: u64 pure',
                         [f'requires forall same{i}(k in 0_u64..2_u64): a{at}[k].g{i} == b{at}[k].g{i}' for i in range(count)]
                         + [f'ensures forall whole(k in 0_u64..2_u64): a{at}[k] == b{at}[k]'], ['return 0_u64;'], decls)
-          def refs(clauses, body):
-              return fn('same(p: &Marked, r: &Marked) -> made: u64 reads(p), reads(r)', clauses, body + ['return 0_u64;'], ONE)
+          def refs(clauses, body, row='pure'):
+              return fn('same(p: &Marked, r: &Marked) -> made: u64 ' + row, clauses, body + ['return 0_u64;'], ONE)
           run('p-owned-2', rows_of(NARROW, '', '', 2))
           run('p-owned-40', rows_of(WIDE, '', '', 40))
           run('p-ref-2', rows_of(NARROW, '&', '^', 2))
           run('p-ref-1-of-2', rows_of(NARROW, '&', '^', 1), 1)
           run('p-ref-invariant', refs(['requires p^.x == r^.x'], ['invariant whole: p^ == r^;']))
           run('p-ref-ensures', refs(['requires p^.x == r^.x', 'ensures p^ == r^'], []))
-          run('p-ref-copies', refs(['requires p^.x == r^.x'], ['let a = p^;', 'let b = r^;', 'invariant whole: a == b;']))
-          run('p-ref-copy', refs([], ['let a = p^;', 'invariant whole: a == p^;']))
+          run('p-ref-copies', refs(['requires p^.x == r^.x'], ['let a = p^;', 'let b = r^;', 'invariant whole: a == b;'], 'reads(p), reads(r)'))
+          run('p-ref-copy', refs([], ['let a = p^;', 'invariant whole: a == p^;'], 'reads(p)'))
           print('differs from the expected verdict:', wrong)
           PY
           python3 "$RUNNER_TEMP/verdicts.py"

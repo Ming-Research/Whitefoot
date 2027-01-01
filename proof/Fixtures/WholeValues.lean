@@ -59,17 +59,17 @@ conclusion reads 80 integers of its own. -/
 
 def wide : String := "struct Wide {\n" ++ String.join ((List.range 40).map (s!"  g{·}: u64;\n")) ++ "}\n\n"
 def overWide (pres posts body : List String) : String :=
-  fnProgram "same(a: &Array<Wide, 2>, b: &Array<Wide, 2>) -> made: u64 pure"
+  fnProgram "same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure"
     (pres.map ("requires " ++ ·) ++ posts.map ("ensures " ++ ·)) (body ++ ["return 0_u64;"]) wide
 def fields (count : Nat) : List String :=
-  (List.range count).map fun i => s!"forall same{i}(k in 0_u64..2_u64): a^[k].g{i} == b^[k].g{i}"
-def rows : List String := ["forall whole(k in 0_u64..2_u64): a^[k] == b^[k]"]
-def both : List String := ["forall both(k in 0_u64..2_u64): a^[k] == b^[k], a^[k].g0 <= 3_u64"]
+  (List.range count).map fun i => s!"forall same{i}(k in 0_u64..2_u64): a[k].g{i} == b[k].g{i}"
+def rows : List String := ["forall whole(k in 0_u64..2_u64): a[k] == b[k]"]
+def both : List String := ["forall both(k in 0_u64..2_u64): a[k] == b[k], a[k].g0 <= 3_u64"]
 
 #eval check "wide rows" (overWide (fields 40) rows [])
 #eval check "wide rows, one field unknown" (overWide (fields 39) rows []) { exit := 1 }
-#eval check "beside a wide equality" (overWide both [] ["invariant low: a^[0_u64].g0 <= 3_u64;"])
-#eval check "beside a wide equality, too low" (overWide both [] ["invariant low: a^[0_u64].g0 <= 2_u64;"]) { invariant := 1 }
+#eval check "beside a wide equality" (overWide both [] ["invariant low: a[0_u64].g0 <= 3_u64;"])
+#eval check "beside a wide equality, too low" (overWide both [] ["invariant low: a[0_u64].g0 <= 2_u64;"]) { invariant := 1 }
 
 /-! A branch on a comparison of two values. -/
 
