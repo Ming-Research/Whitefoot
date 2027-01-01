@@ -361,8 +361,7 @@ def SliceProjectionGap {σ : StateSetting} (S : State σ) (init : List (Act σ))
   ∀ result len parent mode lo hi resultTy e, act = .slice result len parent mode lo hi resultTy e →
     ∃ pre source path partTy, init = pre ++ [Act.refPart parent source path partTy] ∧
       FirstRead S pre source ∧
-      ¬ (HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
-        SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy))
+      ¬ SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.

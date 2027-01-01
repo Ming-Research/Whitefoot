@@ -299,7 +299,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
     ∀ result len parent mode lower upper ty extent,
       act = .slice result len parent mode lower upper ty extent →
       (FirstRead S init parent ∨ ∃ pre source path partTy,
-        init = pre ++ [.refPart parent source path partTy] ∧ FirstRead S pre source) ∧
+        init = pre ++ [.refPart parent source path partTy] ∧ path ≠ [] ∧ FirstRead S pre source) ∧
       SliceRuns (S.applyAll init) a inputs parent := by
   intro result len parent mode lower upper ty extent isSlice
   subst act
@@ -333,7 +333,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
       | known root path place =>
         have bad := (align (bs ++ ls ++ us) _ tail eq rfl).2
         cases bad
-      | below par baseTy _ parentEq _ _ =>
+      | below par baseTy _ parentEq nonempty _ =>
         have regroup : ∀ (ys : List (Act (R.setting src))) u v,
             ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
         rw [regroup (bs ++ ls ++ us)] at eq
@@ -344,7 +344,7 @@ theorem GivenCut.slice_operands (given : OperandPremises env start received m pr
           first_range_read plain borrowed parts.base (parent_through parts.source parentEq)
         obtain ⟨_, _, listed⟩ := given.reads
         have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed binding).1
-        refine ⟨.inr ⟨_, _, _, _, rfl, _, tail' ++ ls ++ us, own, ?_⟩, ?_⟩
+        refine ⟨.inr ⟨_, _, _, _, rfl, nonempty, _, tail' ++ ls ++ us, own, ?_⟩, ?_⟩
         · rw [read] <;> rfl
         rw [State.applyAll_append]
         obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1

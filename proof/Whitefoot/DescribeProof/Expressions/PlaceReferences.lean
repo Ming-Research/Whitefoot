@@ -291,7 +291,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     subst result
     obtain ⟨route, runs⟩ :=
       cut.slice_operands given runTargets found main since placed prefixTaken ref len parent mode lo hi tr e rfl
-    rcases route with available | ⟨pre, source, path, partTy, rfl, available⟩
+    rcases route with available | ⟨pre, source, path, partTy, rfl, nonempty, available⟩
     · rw [List.append_assoc] at full
       refine RunOrigins.at_selected one ?_ one
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
@@ -310,15 +310,13 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         exact given.divided_paths (act := .slice ref len parent mode lo hi tr e)
           full prefixTaken evals available List.mem_cons_self prem.laws wf ready.plain valid
           places current admitted before value parentType parentRef selected
-    · by_cases projection : HeldReferences.PartOrdinary (st0.applyAll pre) source path ∧
-          SelectedAt ((st0.applyAll (pre ++ [.refPart parent source path partTy])).perform
+    · by_cases fits : SelectedAt ((st0.applyAll (pre ++ [.refPart parent source path partTy])).perform
             (.slice ref len parent mode lo hi tr e)) v source (PartSourceFits (st0.applyAll pre) source path partTy)
       case neg =>
         apply fallback
         intro result len' parent' mode' lo' hi' resultTy extent same
         cases same
-        exact ⟨pre, source, path, partTy, rfl, available, projection⟩
-      obtain ⟨partOrdinary, fits⟩ := projection
+        exact ⟨pre, source, path, partTy, rfl, available, fits⟩
       refine RunOrigins.at_selected one ?_ one
       refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
       intro u admitted before back _ target selected
@@ -331,7 +329,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
       obtain ⟨_, _, _, _, _, took, _⟩ := id produced
       have sameArrival := HeldReferences.quiet_same rfl took
       subst d
-      rw [RootTypes.applyAll_append] at before selected back fits ⊢
+      rw [RootTypes.applyAll_append] at before selected back fits formed wf ⊢
       have checks := partOk
       simp only [Act.formedIn, Bool.and_eq_true] at checks
       have hasSource := has_of_isVal checks.1.1.1.1.2
@@ -355,7 +353,16 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           have same : partTy = _ := Option.some.inj parentType
           rw [same]
           exact parentRef
-        refine RunOrigins.projected_part prem.laws well partOk partOrdinary atPart
+        let T := (st0.applyAll pre).perform (.refPart parent source path partTy)
+        change (T.targetsOf T.nodes.length parent).filter (RefTarget.selected u (evalAll (R.setting src) u T)) =
+          [target] at selected
+        have member := (List.mem_filter.mp (show target ∈ (T.targetsOf T.nodes.length parent).filter
+          (RefTarget.selected u (evalAll (R.setting src) u T)) by rw [selected]; exact List.mem_cons_self)).1
+        have single := member
+        rw [produced_targets (T := T) wf node.node] at single
+        have notCount := RunOrigins.slice_not_count prem.laws formed member
+          ((KnownReferents.FixedSource.part partOk).2 target single) typed
+        refine RunOrigins.projected_part prem.laws well partOk nonempty notCount atPart
           produced before value refersPart selected ?_
         intro z input cover valid places parentTarget _ current g rt baseTy sourceValue sourceTy refer picked
         obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
