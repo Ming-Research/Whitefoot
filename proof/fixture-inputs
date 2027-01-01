@@ -1,6 +1,7 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/process/module.wfm ProgramCalls
+lib/std/process/module.wfm HostProbe ProgramCalls
+lib/std/text/module.wfm HostProbe
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined-undeclared.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined.wf DeclaredHeaderWrites
