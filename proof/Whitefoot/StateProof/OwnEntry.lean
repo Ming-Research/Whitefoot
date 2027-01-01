@@ -203,22 +203,27 @@ theorem region_mem {d : FormalReads} {row : RowRegion} (mem : row ∈ d.writes) 
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨row, ?_, rfl⟩))
   exact List.mem_append_right _ mem
 
-/-- A write under a path that stands from what the parameter holds is attributed to
-the function's row, where the path begins with a compared written entry. -/
-theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ} {root ver : String}
+/-- A place under a path that stands from what the parameter holds lies under a place of
+the row that is counted for the compared written entry the path begins with. The row
+goes the whole way of that entry. -/
+theorem written_row {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ} {root ver : String}
     {d : FormalReads} {ty : σ.Ty} {t : T} {h : Held} (listed : ParameterListed σ tc self o d ty t)
     (read : CoversRead self o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val)
     {c : CodePath} {ts : List (StepR T)} {k : Nat} (entry : (true, c) ∈ comparedCovers self)
     {us : List (StepR T)} (res : o.resolve c = some (.path ⟨.refParam d.parameter, us⟩))
-    (sh : SameShapes (ts.take k) us) (vals : SamePositions val val (ts.take k) us) (hd : S.formal? root = some d)
-    (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
+    (sh : SameShapes (ts.take k) us) (vals : SamePositions val val (ts.take k) us)
     (hmode : heldRange h = d.mode.isSome)
     (typed : ∀ y ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
     {x X : Sel} (sel : h.sel? = some x) (stands : StandsFrom tc val a.store x ts X)
     (vs : VariantsHeld tc val a.store x ts) (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
     (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
     (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
-    attributedWrite S a root z true = true := by
+    ∃ row ∈ d.writes, row.measured = false ∧
+      Goes σ tc d (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty t
+        (row.region (frozenIndex S a.entry (a.inputs d) d)) us ∧
+      Whole val (row.region (frozenIndex S a.entry (a.inputs d) d)) us ∧
+      ∃ ps, row.places σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty h
+        (captureContents a.store h) = some ps ∧ ∃ q ∈ ps, q.covers z = true := by
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   have plain : row.measured = false := by
     cases hm : row.measured with
@@ -245,6 +250,26 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
   obtain ⟨tags, shaped⟩ := projected_fits sh vals (variants_take k vs) (fits_take k fits)
   obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel shaped (.inl named)
     tags hc' (ov_covers_trans cov hc) above parts
+  exact ⟨row, mem, plain, goes, whole plain, ps, places, under⟩
+
+/-- A write under a path that stands from what the parameter holds is attributed to
+the function's row, where the path begins with a compared written entry. -/
+theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ} {root ver : String}
+    {d : FormalReads} {ty : σ.Ty} {t : T} {h : Held} (listed : ParameterListed σ tc self o d ty t)
+    (read : CoversRead self o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val)
+    {c : CodePath} {ts : List (StepR T)} {k : Nat} (entry : (true, c) ∈ comparedCovers self)
+    {us : List (StepR T)} (res : o.resolve c = some (.path ⟨.refParam d.parameter, us⟩))
+    (sh : SameShapes (ts.take k) us) (vals : SamePositions val val (ts.take k) us) (hd : S.formal? root = some d)
+    (capture : a.capture d = some h) (rootVer : S.rootVer root = some ver) (hty : S.tyOf ver = some ty)
+    (hmode : heldRange h = d.mode.isSome)
+    (typed : ∀ y ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h), y.typed = true)
+    {x X : Sel} (sel : h.sel? = some x) (stands : StandsFrom tc val a.store x ts X)
+    (vs : VariantsHeld tc val a.store x ts) (fits : FitsAlong tc val a.store (Shaped tc) x ts) (nd : .deref ∉ ts)
+    (nm : ∀ m, StepR.measure m ∉ ts) {e z : Place} (he : e ∈ X.places) (hc : e.covers z = true)
+    (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt a.store c).isSome = true) :
+    attributedWrite S a root z true = true := by
+  obtain ⟨row, mem, plain, _, _, ps, places, under⟩ :=
+    written_row listed read entry res sh vals hmode typed sel stands vs fits nd nm he hc above
   exact attributed_of hd capture (by rw [rootVer]; exact hty) mem plain places under
 
 end OwnEntry
