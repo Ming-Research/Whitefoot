@@ -2677,6 +2677,7 @@ public import Whitefoot.DescribeProof.Forms.Returning.SecondSet
 public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
 public import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
 public import Whitefoot.DescribeProof.Forms.Returning.CallRows
+public import Whitefoot.DescribeProof.Forms.Returning.Transfer
 public import Whitefoot.DescribeProof.Forms.Returning.Steps
 public import Whitefoot.DescribeProof.Forms.Scopes
 public import Whitefoot.DescribeProof.Forms.Coded
