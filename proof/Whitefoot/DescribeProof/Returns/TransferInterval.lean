@@ -499,21 +499,60 @@ private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : V
       obtain ⟨n, h, c⟩ := triple
       exact .inr ⟨_, n, h, c, rfl, desc⟩
 
-/-- The first failed check is at a place above the write, or at a
-nonfinal range of captured elements. An index into captured elements
-already had to be in bounds for the walk to produce a selection. -/
+/-- The resolved steps of a written entry can only slice at the end.
+This is a property of the entry signature, independent of the bounds. -/
+def RangeEnds {T : Type} (ts : List (StepR T)) : Prop :=
+  ∀ pre t lo hi post, ts = pre ++ StepR.range t lo hi :: post → post = []
+
+private theorem rangeEnds_path {T : Type} {tc : TypeCells T} {t : T} {ts : List (StepR T)}
+    (typed : RegionReads.PathTyped tc t ts) : RangeEnds ts := by
+  induction typed with
+  | nil => intro pre t lo hi post eq; simp at eq
+  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih =>
+    intro pre t lo hi post eq
+    cases pre with
+    | nil => cases eq
+    | cons a pre => exact ih pre t lo hi post (List.cons.inj eq).2
+  | many | measure =>
+    intro pre t lo hi post eq
+    have len := congrArg List.length eq
+    simp only [List.length_cons, List.length_nil, List.length_append] at len
+    exact List.length_eq_zero_iff.mp (by omega)
+
+private theorem rangeEnds_run {T : Type} {tc : TypeCells T} {t : T} {ts : List (StepR T)}
+    (typed : RegionReads.RunTyped tc t ts) : RangeEnds ts := by
+  cases typed with
+  | nil => intro pre t lo hi post eq; simp at eq
+  | index path =>
+    intro pre t lo hi post eq
+    cases pre with
+    | nil => cases eq
+    | cons a pre => exact rangeEnds_path path pre t lo hi post (List.cons.inj eq).2
+  | range | measure =>
+    intro pre t lo hi post eq
+    have len := congrArg List.length eq
+    simp only [List.length_cons, List.length_nil, List.length_append] at len
+    exact List.length_eq_zero_iff.mp (by omega)
+
+def EntryRangesEnd {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (prog : Prog T K) (r : Realization T SourcePt) (fn : String) (i : Nat) : Prop :=
+  ∀ f, prog.fn? fn = some f → ∀ en ∈ f.boundary.row, en.cat = .writes →
+    ∀ ts, (r.states fn i).resolve ⟨.refParam en.root, en.steps⟩ =
+      some (.path ⟨.refParam en.root, ts⟩) → RangeEnds (stepsDuringCall ts)
+
+/-- The first failed check is at a single place above the write.
+A captured index has to exist for the walk to succeed, and a
+terminal slice of a capture already gives a clipped selection. -/
 def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st : Store)
     (x : Sel) (ss : List (StepR T)) (d : Place) : Prop :=
-  ∃ pre step post z, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
-    StandsFrom tc v st x pre z ∧ Over d z ∧
-    (¬ tagHeld st z step ∨ z.stepBound tc v st step = false ∨ z.stepShaped tc v st step = false) ∧
-    (∀ q, z = .one q → FailedBase st q d step) ∧
-    (∀ b es, z = .elems b es → ∃ t lo hi, step = .range t lo hi ∧ post ≠ [] ∧ b.keyed = false ∧
-      v lo < es.length ∧ es.length < v hi ∧ ∃ p ∈ (es.drop (v lo)).take (v hi - v lo), p.covers d = true)
+  ∃ pre step post q, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
+    StandsFrom tc v st x pre (.one q) ∧ q.covers d = true ∧
+    (¬ tagHeld st (.one q) step ∨ Sel.stepBound tc v st (.one q) step = false ∨
+      Sel.stepShaped tc v st (.one q) step = false) ∧ FailedBase st q d step
 
 theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
     {x y : Sel} {ss : List (StepR T)} {d : Place}
-    (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
+    (ends : RangeEnds ss) (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
     (walk : walkFrom tc v st (some x) ss = some y) (hit : ∃ p ∈ y.places, p.covers d = true)
     (cut : VariantsHeld tc v st x ss → StateProof.PlacesSeen.SelectsNow tc v st x ss y → False) :
     FailedCut tc v st x ss d := by
@@ -536,34 +575,23 @@ theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Val
       exact ⟨u, rfl, over_start rest tail ⟨p, Sel.places_reach mem, cov⟩⟩
     | none => rw [eq, walk_sees.foldl_none] at tail; contradiction
   obtain ⟨u, atStep, after⟩ := next
-  refine ⟨pre, step, post, z, rfl, tags, stood, above, failed, ?_, ?_⟩
-  · rintro q rfl
-    exact failed_base atStep after failed
-  rintro b es rfl
-  cases step with
-  | range t lo hi =>
-    have more : post ≠ [] := by
-      rintro rfl
-      exact cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)
-    cases key : b.keyed with
-    | true => simp [selStep, key] at atStep
-    | false =>
-      simp only [selStep, key, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at atStep
-      subst u
-      simp only [Over, Sel.reach, RunBase.advance_keyed, key, Bool.false_eq_true, ↓reduceIte] at after
-      obtain ⟨a, member, over⟩ := after
-      have len := List.length_pos_of_mem member
-      rw [List.length_take, List.length_drop] at len
-      simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped] at failed
-      exact ⟨t, lo, hi, rfl, more, rfl, by omega, by omega, a, member, over⟩
-  | index t i =>
-    change es[v i]?.map Sel.one = some u at atStep
-    obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
-    have lt := (List.getElem?_eq_some_iff.mp found).1
-    simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, lt] at failed
-  | deref | field | payload | key | keys | measure =>
-    simp [tagHeld, Sel.stepBound, Sel.stepShaped] at failed
-  | segment | segAll | page | part => simp [selStep] at atStep
+  cases z with
+  | one q =>
+    simp only [Over, Sel.reach, List.mem_singleton, exists_eq_left] at above
+    exact ⟨pre, step, post, q, rfl, tags, stood, above, failed, failed_base atStep after failed⟩
+  | elems b es =>
+    cases step with
+    | range t lo hi =>
+      obtain rfl := ends pre t lo hi post rfl
+      exact (cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)).elim
+    | index t i =>
+      change es[v i]?.map Sel.one = some u at atStep
+      obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
+      have lt := (List.getElem?_eq_some_iff.mp found).1
+      simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, lt] at failed
+    | deref | field | payload | key | keys | measure =>
+      simp [tagHeld, Sel.stepBound, Sel.stepShaped] at failed
+    | segment | segAll | page | part => simp [selStep] at atStep
 
 /-- Even cutting a final range at the current length does not give a
 standing cover for this entry. -/
@@ -631,6 +659,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         stepBy (R.started src start received) env n W.call.strand = some next) ∨
       (under.frames = f :: W.below ∧
        letI := R.bodyTypes src
+       EntryRangesEnd (R.functions src) (w.realization src) (w.views.name W.call.fn) (w.views.node W.call.fn 0) ∧
        ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
          (∀ name, x.place.root ≠ .constant name) → Standing x.place.root v.store →
          FirstRowWrite (turn last history) prior.length later.length evs i x.place →
@@ -655,7 +684,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
       exact F.keeps_outside (f := f) (st := under) (ctl := ctl) (evs := evs)
         (by rw [atN]; exact run) (by rw [atN, atNext]; exact step)
         (by rw [atN]; exact ran)
-    · obtain ⟨stack, placed⟩ := placed
+    · obtain ⟨stack, ends, placed⟩ := placed
       have runN : RunningFrame (R.started src start received) env (turn last history later.length)
           W.call.strand under f := by rw [atN]; exact run
       obtain ⟨_, _, top, _⟩ := (F.progress _ F.after (Nat.le_refl _)).1
@@ -721,7 +750,8 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
                 exact row
             obtain ⟨en, mem, wr, ts, k₀, E, base, startAt, y, walk, hit⟩ := entry
             refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, ?_⟩
-            · refine FailedStep.locate ?_ (deref_during E.plain) walk hit ?_
+            · refine FailedStep.locate (ends entryFn initial.fn en mem wr ts E.whole) ?_
+                (deref_during E.plain) walk hit ?_
               · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
                 rintro ⟨tags, held⟩
                 exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
@@ -798,7 +828,8 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
     letI := R.bodyTypes src
     ListedAt (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
-      (st.applyAll before) info a1 val := by
+      (st.applyAll before) info a1 val ∧
+      EntryRangesEnd (R.functions src) (w.realization src) (w.views.name W.call.fn) (w.views.node W.call.fn 0) := by
   letI := R.bodyTypes src
   have sub : (n :: later) <:+ (last :: history) := within.trans (List.suffix_cons _ _)
   have F := replacement_turns h free ex none_ within P segment
@@ -843,6 +874,29 @@ theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
     P.checked.bind (by rw [atA]; exact copies) (at_entry (info := info) (passed := args) g.act).2
     (passed_capture gives signature hv cov) (by rw [atA]; exact reads)
   rw [atA] at result
-  exact result
+  refine ⟨result, ?_⟩
+  intro other atFn en memE wr ts res
+  obtain rfl := Option.some.inj (atFn.symm.trans node.fn)
+  obtain ⟨_, _, entries⟩ := reads _ _ _ _ _ _ _ P.first rfl node
+  obtain ⟨known, _⟩ := written_formal agree formed given entered.formed entered.same memE wr
+  obtain ⟨_, _, _, _, _, _, _, E⟩ := entries _ _ known
+  obtain ⟨row, written, spelled, _⟩ := entry_write agree formed memE wr
+  have hr : row ∈ (formalReads (R.setting src) sig en.root).writes := by
+    refine List.mem_filterMap.mpr ⟨(en.root, row), by rw [name, ← callee]; exact written, ?_⟩
+    simp
+  have inRows : row ∈ (formalReads (R.setting src) sig en.root).rows := List.mem_append_right _ hr
+  obtain ⟨en', _, _, _, spelled', ts', res', goes, _⟩ := E.listed.rows _ _ E.read row inRows
+  have steps : en'.steps = en.steps := written_steps (of_decide_eq_true spelled') (of_decide_eq_true spelled)
+  have path : ts' = ts := by
+    rw [steps] at res'
+    have eq := Option.some.inj (res'.symm.trans res)
+    injection eq with eq
+    injection eq
+  subst path
+  have typed := (StateProof.UnderRow.goes_from (StateProof.goes_during goes) E.sel E.mode E.elem E.keyed).2
+  unfold RegionReads.FromTyped at typed
+  split at typed
+  · exact rangeEnds_path typed
+  · exact rangeEnds_run typed
 
 end Kernel.DescribeProof.Returns

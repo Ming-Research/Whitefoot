@@ -89,7 +89,7 @@ theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src en
   rw [point] at gives'
   have reads := passed_readings rowsPass covered formed typed others rows ways references pr free soA handed
     gives' P.first point distinct P.received arrives first sigEntry
-  have listed := replacement_listed pr free so.execution so.inOrder inner P t.segment current handed.mem
+  obtain ⟨listed, ends⟩ := replacement_listed pr free so.execution so.inOrder inner P t.segment current handed.mem
     point handed.callee sigEntry handed.given gives handed.wellFormed ok hv cov (params v hv cov) (one v hv cov) reads
   have edits : KeptOutside W.Old
       (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
@@ -114,7 +114,7 @@ theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src en
       have placed := final eq step fn body current out evs L.ran
       rw [history] at placed
       exact replacement_edits pr free so.execution so.inOrder inner P t.segment L.run
-        (.inr ⟨L.stack, placed⟩) L.ran
+        (.inr ⟨L.stack, ends, placed⟩) L.ran
   rw [← stores, ended] at edits
   rw [ended] at taken
   have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>

@@ -198,8 +198,8 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
     gives' P.first point distinct P.received arrives first entrySig
   have edits := replacement_edits pr free so.execution so.inOrder inner P full run (.inl ⟨next, within, step⟩) ran
   rw [← stores] at edits
-  have listed := fun v hv cov => replacement_listed (val := v) pr free so.execution so.inOrder inner P full current mem
-    point callee entrySig declared gives well formed hv cov (params v hv cov) (one v hv cov) reads
+  have listed := fun v hv cov => (replacement_listed (val := v) pr free so.execution so.inOrder inner P full current mem
+    point callee entrySig declared gives well formed hv cov (params v hv cov) (one v hv cov) reads).1
   obtain ⟨a2, same, recorded, kept, keptAt, away, replayed, taken⟩ := tail_replay (args := values) history
     (fun _ hd => hd.2.1) (fun _ hd => hd.2.2) edits separate parents listed
   have taken' : ∀ v, values v → CoversUnder (R.setting src) (σ.applyAll before) a1 v →
