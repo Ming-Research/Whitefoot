@@ -185,25 +185,36 @@ def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : 
         J.separateWith rels p q = .proved) →
     x.clashes y = false
 
-/-- No write a member's view lists touches a word another member's reads
-depend on. The first part speaks of two places of distinct members that the
-derivation proves apart, as `SeparationSound` does, where the second is one
-its member's view writes; what a certificate's relations separate, they
-separate in both orders. The second speaks of one place: what a reading of it
-finds overlaps none of the words it was found through, which is what two uses
-of one accumulated cell that is one place need, whose places are not
-separated [PAR-4]; for a cell that takes elements the site says it
-(`Cell.NamedBy`). `word_of_pair`
-(`ConcurrencyProof/Judgments.lean`) joins them over the pairs the judgment
-permits. -/
-def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
+/-- Compare a positioning word against a different member's listed write
+in either certificate order, and against what the same walk found. The latter
+comparison supports two uses of one accumulating cell [PAR-4]. -/
+def PositionReadsRespect (clear : Place → Place → Prop) {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
   (∀ o n k k' p q w y, k ≠ k' → (den o n).words k p w → den o n k' q y →
     (∃ v ∈ ((V o n).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true) →
     (J.separate p q = .proved ∨
       ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved ∧ J.separateWith rels q p = .proved) →
-    w.overlaps y = false) ∧
-  ∀ o n k p x w, (den o n).found k p x w → x.overlaps w = false
+    clear w y) ∧
+  ∀ o n k p x w, (den o n).found k p x w → clear x w
+
+/-- These comparisons allow overlap only inside frozen storage. At a
+physical write the writer has an ordinary root. A scalar accumulation
+cell is a binding, and element cells supply strict separation directly. -/
+def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
+  PositionReadsRespect (fun x y => x.clashes y = false) J V den
+
+theorem PositionReadsApart.of_strict {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (strict : PositionReadsRespect (fun x y => x.overlaps y = false) J V den) :
+    PositionReadsApart J V den := by
+  constructor
+  · intro o n i j p q w y ne words stands writes sep
+    change (w.overlaps y && !w.root.isFrozen) = false
+    have h : w.overlaps y = false := strict.1 o n i j p q w y ne words stands writes sep
+    rw [h, Bool.false_and]
+  · intro o n i p x w found
+    change (x.overlaps w && !x.root.isFrozen) = false
+    have h : x.overlaps w = false := strict.2 o n i p x w found
+    rw [h, Bool.false_and]
 
 /-- Storage member `y` owns: a binding of an activation that an origin under
 `y` began, or the root of an object that such an origin created. A member's
@@ -472,30 +483,42 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
 [PAR-4]: `q` stands only for places the cell takes, and no word that a reading
 of it found one through lies in a place the cell takes. Two members'
 uses of one cell are not separated, so nothing else keeps a word that one of
-them reads apart from what the other writes. For a cell that is one place the
-second part is part of `PositionReadsApart` (`Cell.namedBy_one`). -/
+them reads apart from what the other writes. For a cell that is one binding the
+second part follows from `PositionReadsApart` (`Cell.namedBy_one`). -/
 structure Cell.NamedBy {Q : Type} (cl : Cell) (R : PlaceReading Q) (k : Nat) (q : Q) : Prop where
   parts : ∀ x, R k q x → ∃ sub, cl.places.Part x sub
   words : ∀ t w, R k q t → R.found k q t w → ∀ x sub, cl.places.Part x sub → x.overlaps w = false
 
-/-- A cell that is one place asks what it did: each place the use names is the
-cell's. -/
-theorem Cell.namedBy_one {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-    (positions : PositionReadsApart J V den) {cl : Cell} (one : cl.places.elements = none) {o : StrandId}
-    {n k : Nat} {q : Q} : cl.NamedBy (den o n) k q ↔ ∀ x, den o n k q x → x = cl.cell := by
-  have only : ∀ x sub, cl.places.Part x sub → x = cl.cell := by
-    intro x sub part
-    unfold CellPlaces.Part at part
-    rw [one] at part
-    exact part.1
-  refine ⟨fun h x hx => ?_, fun h => ⟨fun x hx => ⟨[], ?_⟩, fun t w ht hw x sub part => ?_⟩⟩
-  · obtain ⟨sub, part⟩ := h.parts x hx
-    exact only x sub part
+theorem Cell.NamedBy.single {Q : Type} {cl : Cell} {R : PlaceReading Q} {k : Nat} {q : Q}
+    (h : cl.NamedBy R k q) (one : cl.places.elements = none) (x : Place) (hx : R k q x) : x = cl.cell := by
+  obtain ⟨_, part⟩ := h.parts x hx
+  unfold CellPlaces.Part at part
+  rw [one] at part
+  exact part.1
+
+theorem Cell.namedBy_one_of_strict {Q : Type} {R : PlaceReading Q} {cl : Cell}
+    (one : cl.places.elements = none) {k : Nat} {q : Q}
+    (strict : ∀ t w, R k q t → R.found k q t w → t.overlaps w = false) :
+    cl.NamedBy R k q ↔ ∀ x, R k q x → x = cl.cell := by
+  refine ⟨fun h => h.single one, fun h => ⟨fun x hx => ⟨[], ?_⟩, fun t w ht hw x sub part => ?_⟩⟩
   · unfold CellPlaces.Part
     rw [one]
     exact ⟨h x hx, rfl⟩
-  · rw [(only x sub part).trans (h t ht).symm]
-    exact positions.2 o n k q t w hw
+  · unfold CellPlaces.Part at part
+    rw [one] at part
+    rw [show x = cl.cell from part.1, ← h t ht]
+    exact strict t w ht hw
+
+/-- A single binding restores strict separation from the word used to find it. -/
+theorem Cell.namedBy_one {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (positions : PositionReadsApart J V den) {cl : Cell} (one : cl.places.elements = none)
+    (ordinary : cl.cell.root.isFrozen = false) {o : StrandId} {n k : Nat} {q : Q} :
+    cl.NamedBy (den o n) k q ↔ ∀ x, den o n k q x → x = cl.cell := by
+  refine ⟨fun h => h.single one, fun same => (Cell.namedBy_one_of_strict one ?_).mpr same⟩
+  intro t w ht hw
+  have h : t.clashes w = false := positions.2 o n k q t w hw
+  have nf : t.root.isFrozen = false := by rw [same t ht, ordinary]
+  simpa only [Place.clashes, nf, Bool.not_false, Bool.and_true] using h
 
 /-- What part L2 gives of each launch, from the construct table that gives the
 site's view, at every site that the execution reaching `m` passes, whatever

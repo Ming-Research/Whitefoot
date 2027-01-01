@@ -110,6 +110,19 @@ theorem apart_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : 
     · have h := sound o n k' k q p y x ne.symm hy hx (.inr ⟨gt, l, b, rels, view, steps, back⟩)
       exact ov_clear_flip h
 
+/-- Both comparisons give strict separation when either root is ordinary.
+Physical writes supply this evidence after redirection and coverage. -/
+theorem PositionReadsApart.ordinary {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (h : PositionReadsApart J V den) :
+    PositionReadsRespect (fun x y => x.root.isFrozen = false ∨ y.root.isFrozen = false →
+      x.overlaps y = false) J V den := by
+  have strict {x y : Place} (ok : x.clashes y = false)
+      (ordinary : x.root.isFrozen = false ∨ y.root.isFrozen = false) : x.overlaps y = false :=
+    ordinary.elim (fun nf => ov_unfrozen nf ok) (fun nf => ov_unfrozen_right nf ok)
+  exact ⟨fun o n i j p q w y ne words stands writes sep =>
+    strict (h.1 o n i j p q w y ne words stands writes sep),
+    fun o n i p x w found => strict (h.2 o n i p x w found)⟩
+
 /-- What `PositionReadsApart` gives of a word the first member's place is found
 through and a place the second member writes, where the pair is proved apart
 in both orders. -/
@@ -119,12 +132,12 @@ theorem word_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : P
       judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
     {p q : Q} {w y : Place} (ne : k ≠ k') (hw : (den o n).words k p w) (hy : den o n k' q y)
     (writes : ∃ v ∈ ((V o n).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true)
-    (forth : sep p q = .proved) (back : sep q p = .proved) : w.overlaps y = false := by
+    (forth : sep p q = .proved) (back : sep q p = .proved) : w.clashes y = false := by
   rcases valid with rfl | ⟨l, b, rels, view, steps, rfl⟩
   · exact sound.1 o n k k' p q w y ne hw hy writes (.inl forth)
   · exact sound.1 o n k k' p q w y ne hw hy writes (.inr ⟨l, b, rels, view, steps, forth, back⟩)
 
-/-- The word a member reads to find a place it reads or writes overlaps no
+/-- The word a member reads to find a place it reads or writes overlaps no ordinary
 place another member's view writes, wherever the judgment permits the pair:
 where the two places are proved apart, and where the two are uses of one
 accumulated cell, whose places `cell` keeps off the word. -/
@@ -137,11 +150,12 @@ theorem word_of_pair {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : Pos
     (pu : u.place = some p) (pv : v.place = some q) (writes : v.use.writes = true)
     (hw : (den o n).words k p w) (hy : den o n k' q y)
     (cell : accumulatingPair acc u.use v.use = true → y.overlaps w = false)
-    (forth : pairOk sep acc u v = true) (back : pairOk sep acc v u = true) : w.overlaps y = false := by
+    (forth : pairOk sep acc u v = true) (back : pairOk sep acc v u = true) : w.clashes y = false := by
   have either : (u.use.writes || v.use.writes) = true := by rw [writes, Bool.or_true]
   cases both : accumulatingPair acc u.use v.use with
   | true =>
     have h := cell both
+    refine ov_outside_of fun _ => ?_
     simpa only [Place.overlaps, Bool.or_comm] using h
   | false =>
     have proved : sep p q = .proved := by

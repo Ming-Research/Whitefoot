@@ -394,11 +394,21 @@ theorem found : (launchDenotes reading loopStore paramFrame).found 1 path object
     ⟨.one object, rfl⟩, .path headPath, ?_, .one word, rfl, word, List.mem_singleton.mpr rfl, rfl⟩ <;>
     decide +kernel
 
-theorem strict_fails : ¬PositionReadsApart paramJudges (fun _ _ => twoMembers [] path)
-    (fun _ _ => launchDenotes reading loopStore paramFrame) := by
+theorem strict_fails : ¬(∀ k p x w, (launchDenotes reading loopStore paramFrame).found k p x w →
+    x.overlaps w = false) := by
   intro h
-  exact Bool.eq_false_iff.mp (h.2 [] 0 1 path object word found) (by decide +kernel)
+  exact Bool.eq_false_iff.mp (h 1 path object word found) (by decide +kernel)
 
+theorem positions : PositionReadsApart paramJudges (fun _ _ => twoMembers [] path)
+    (fun _ _ => launchDenotes reading loopStore paramFrame) := by
+  constructor
+  · rintro _ _ _ _ _ _ _ _ _ _ stands ⟨u, mem, _, _, writes⟩ _
+    exact absurd writes (Bool.eq_false_iff.mp (noWriter stands.1 u mem))
+  · exact fun _ _ _ _ _ _ joint => launch_found_clear joint
+
+example : object.clashes word = false := positions.2 [] 0 1 path object word found
+
+#guard object.overlaps word
 #guard !object.clashes word
 #guard (placesB reading (machine ([], 2)) paramFrame (paramVal 0) (.path path)).all
   (fun x => !x.overlaps word)

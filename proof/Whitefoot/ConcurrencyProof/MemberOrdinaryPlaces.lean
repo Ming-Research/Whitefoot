@@ -289,7 +289,10 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
       obtain ⟨x, there, found⟩ := stands.resolve_left use
       obtain ⟨_, part⟩ := chosenD.parts t ht
       exact chosenA.words x _ there found _ _ part) pair back
-    have h := ov_apart_of_covers h ca cd
+    have nf : d.place.root.isFrozen = false := by
+      rw [root]
+      cases e : a.place.root <;> first | rfl | simp [e, Root.immutableB] at writable
+    have h := ov_unfrozen_right nf (ov_clear_covers h ca cd)
     simpa only [Place.overlaps, Bool.or_comm] using h
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = true
   · unfold accumulatingPair at both

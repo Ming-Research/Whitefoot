@@ -65,8 +65,8 @@ theorem listed_apart (run : RunTo c env ms p)
       valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd)
   · obtain ⟨_, hx, ix⟩ := hx
     obtain ⟨_, ht, it⟩ := ht
-    exact ov_apart_of_covers (ix.apart it (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
+    exact ov_unfrozen_right nf (ov_clear_covers (ix.clear it (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
       valid ne hx ht ⟨v, hv, vn, vb, hw⟩ pair
-      (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd
+      (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd)
 
 end Kernel.CallProof

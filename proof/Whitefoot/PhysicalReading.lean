@@ -140,9 +140,9 @@ theorem words (h : PositionReadsApart J V (denotesAt c env D m)) :
   · intro o n k l a b w y ne left right write sep
     obtain ⟨hw, p, pw, iw⟩ := left
     obtain ⟨hy, q, qy, iy⟩ := right
-    exact iw.apart iy (h.1 o n k l a b p q ne ⟨hw, pw⟩ ⟨hy, qy⟩ write sep)
+    exact iw.clear iy (h.1 o n k l a b p q ne ⟨hw, pw⟩ ⟨hy, qy⟩ write sep)
   · intro o n k a x w found
     obtain ⟨hf, p, q, joint, ix, iw⟩ := found
-    exact ix.apart iw (h.2 o n k a p q ⟨hf, joint⟩)
+    exact ix.clear iw (h.2 o n k a p q ⟨hf, joint⟩)
 
 end Kernel.Physical

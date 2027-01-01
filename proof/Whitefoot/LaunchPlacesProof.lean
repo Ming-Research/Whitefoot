@@ -17,7 +17,7 @@ proof is OWN-7's judgment in that machine's store under one valuation
 (`ViewsProof.locationsApart_duringCall`).
 
 `launchWordsApart` proves for the same reading that no place one member's
-view writes overlaps a word another member reads to find a place
+view writes overlaps an ordinary word another member reads to find a place
 (`PositionReadsApart`).
 -/
 
@@ -212,6 +212,17 @@ theorem LaunchGroundsAt.separation {r : LaunchReading P Q T} {m₀ : Machine P} 
   simp only [Place.clashes, r.frozen, Bool.and_eq_true] at over ⊢
   exact ⟨r.keeps _ _ _ _ over.1, over.2⟩
 
+/-- The selection and its positioning word come from the same walk.
+Following a handle can lead back to a frozen descriptor on that walk. -/
+theorem launch_found_clear {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    {k : Nat} {p : Q} {x w : Place} (hf : (launchDenotes r m₀ f).found k p x w) :
+    x.clashes w = false := by
+  obtain ⟨_, l, v, _, _, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
+  have word := ViewsProof.wordOf sl.held sl.target ex reads esel mem
+  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp (word.beside x px) ?_
+  simp only [Place.clashes, r.frozen, Bool.and_eq_true] at over ⊢
+  exact ⟨r.keeps _ _ _ _ over.1, over.2⟩
+
 theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
     (F : LaunchGroundsAt J r m₀ f) (spared : WritesSpareWordsAt r m₀ f) :
     PositionReadsApart J (fun _ _ => r.views f.point) (fun _ _ => launchDenotes r m₀ f) := by
@@ -242,16 +253,9 @@ theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {
         exact Bool.eq_false_iff.mp (ov_unfrozen_right nfy (apart.1 a (List.mem_singleton.mpr rfl) y qy))
           (Bool.or_eq_true_iff.mpr (.inr above))
       | elems b es => exact Bool.eq_false_iff.mp (ov_unfrozen nfy (apart.2.2 y qy b rfl)) above
-    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
+    refine ov_outside_of fun _ => Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
     exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) spares clear
-  · obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
-    have word := ViewsProof.wordOf sl.held sl.target ex reads esel mem
-    have nfw : w.root.isFrozen = false := by
-      obtain ⟨o, d, rfl, owner⟩ := word.storage
-      exact (ov_frozen_covers (ViewsProof.owner_covers sl.held sl.target ex (spared.2 _ _ _ _ _ lp el hv sl ex)
-        owner)).symm.trans (spared.2 _ _ _ _ _ lp el hv sl ex)
-    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact ov_unfrozen_right nfw (word.beside x px)
+  · exact launch_found_clear hf
 
 /-- For any code, at any of its launches: a run of statements, a counted loop
 or one with a certificate. The places of both members are selected in the one
@@ -275,13 +279,9 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
     have at_ := launching_of L
     (facts _ _ at_).grounds (widened _ _ at_) (own7 _ _ at_)
 
-/-- No place a member's view writes overlaps a word another member's reads
-find their places through, at any launch, whether or not the site accumulates
-a cell. A write over a word covers the storage the word is of, and so what the
-other place selects there, or the base of its range where it selects nothing:
-the judgment does not separate the two. A certificate's relations separate the
-pair in both orders, so the member whose place comes first in one is the lower
-iteration. This too asks only of the launches that led to `m`. -/
+/-- At launches leading to `m`, a positioning word can overlap a
+listed writer or the selection it finds only in frozen storage. The two
+certificate orders let either member supply the lower iteration. -/
 theorem launchWordsApartAt {c : C} {r : LaunchReading P Q T} {m : Machine P}
     (grounds : ∀ {o n u f}, Launched c env m o n u f → LaunchGroundsAt J r u f)
     (spared : ∀ {o n u f}, Launched c env m o n u f → WritesSpareWordsAt r u f) :

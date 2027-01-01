@@ -486,7 +486,7 @@ theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J 
     · obtain ⟨q, place, same⟩ :=
         denoted m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
       refine ⟨q, place, ?_⟩
-      exact (Cell.namedBy_one positions one).mpr same
+      exact (Cell.namedBy_one positions one (by rw [← eq]; rfl)).mpr same
 
 /-- `siteCode_launchesFitAt` after each step from a trace without a race. -/
 theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
