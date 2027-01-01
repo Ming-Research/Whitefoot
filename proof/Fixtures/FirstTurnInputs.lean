@@ -168,7 +168,8 @@ example (P : ∀ row, FirstCut w src start received env m b y k row → MemberCt
       let holds := fun (st : SiteState ctx.src) (z : SValuation) (args : List String) (ws : List Owned) =>
         ∀ u x, (u, x) ∈ args.zip ws → OperandHolds _ st z u (.owned x)
       let measured := fun (st : SiteState ctx.src) (z : SValuation) =>
-        Published st.facts ∧ ∃ (a : ArrivalAt (siteStateSetting ctx.src)) prior, a.store = c.t ∧ Measured st a prior z
+        Published st.facts ∧ ∃ a : ArrivalAt (siteStateSetting ctx.src),
+          ∃ prior, a.store = c.t ∧ Measured st a prior z
       StateLaws (siteStateSetting ctx.src) ∧
       (∀ name targs ws, c.operationAt ctx name targs ws →
         ∃ d : OperationInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
