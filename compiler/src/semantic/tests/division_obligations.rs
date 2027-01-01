@@ -812,20 +812,35 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
         );
-        if proves {
-            assert_accepts(program.as_bytes());
-        } else {
-            with_semantics(program.as_bytes(), |outcome| {
-                let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                    panic!("expected an unproved requirement for {bound}, got {outcome:?}");
-                };
-                assert_eq!(issue.rule(), SemanticRule::Rel6);
-                assert!(
-                    matches!(issue.kind(), SemanticIssueKind::UndischargedRelation {
-                    place: crate::RelationPlace::Requirement, instance, ..
-                } if instance == "x <= 4_u64")
-                );
-            });
+        let check = |program: &str, proves: bool| {
+            if proves {
+                assert_accepts(program.as_bytes());
+            } else {
+                with_semantics(program.as_bytes(), |outcome| {
+                    let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+                        panic!("expected an unproved requirement for {bound}, got {outcome:?}");
+                    };
+                    assert_eq!(issue.rule(), SemanticRule::Rel6);
+                    assert!(
+                        matches!(issue.kind(), SemanticIssueKind::UndischargedRelation {
+                            place: crate::RelationPlace::Requirement, instance, ..
+                        } if instance == "x <= 4_u64")
+                    );
+                });
+            }
+        };
+        check(&program, proves);
+        // Both guard polarities require a produced Bool. At zero only the
+        // negated guard fires. An interval containing both fixes neither.
+        for (guard, active) in [
+            ("5_u64 %defined v^[k]", proves),
+            ("bnot(5_u64 %defined v^[k])", bound == "== 0_u64"),
+        ] {
+            let guarded = program.replace(
+                ": bor(bnot(5_u64 %defined v^[k]), x <= 4_u64);",
+                &format!(" when {guard}: x <= 4_u64;"),
+            );
+            check(&guarded, active);
         }
     }
 }

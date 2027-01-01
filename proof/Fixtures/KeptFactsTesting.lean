@@ -15,6 +15,7 @@ the translation does not give, as in `DerivedObligationsTesting.lean`.
 namespace KeptFactsTesting
 
 open Kernel RelProbe StateProbe
+open DerivedObligationsTesting (formedRefusal)
 open DerivedObligations (le lt ge at_)
 open DerivedObligationsTesting (eq lo hi all small ite derived limit)
 
@@ -91,7 +92,7 @@ def variants (reqs : List Stated) : St := ite ((stateAtEntry stSetting
   [.read "ra" "a" [], .declare "r" "r" "ra" "r1"] [.read "rb" "b" [], .declare "r" "r" "rb" "r2"]
 def branches (x : String) : Stated := .rel (.isV (deref x) false "Branch")
 #guard derived (variants [branches "a", branches "b"]) (branches "r")
-#guard !derived (variants [branches "a"]) (branches "r")
+#guard formedRefusal (variants [branches "a"]) (branches "r")
 #guard !defined (variants [branches "a"]) (.payload (deref "r") "Branch" "c")
 
 /-- `let r = if m < 10 { a } else { b };`, two reference parameters. -/
@@ -108,8 +109,8 @@ def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 -- Clauses that read `a^.lo` and `b^.lo` alone give that part of `r^`, and no other.
 #guard derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (lo (deref "r")) (lit 5)))
-#guard !derived (params .pair [eq (lo (deref "a")) (lit 6)]) (.rel (eq (lo (deref "r")) (lit 6)))
-#guard !derived (params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 7)])
+#guard formedRefusal (params .pair [eq (lo (deref "a")) (lit 6)]) (.rel (eq (lo (deref "r")) (lit 6)))
+#guard formedRefusal (params .pair [eq (lo (deref "a")) (lit 6), eq (lo (deref "b")) (lit 7)])
   (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
@@ -518,7 +519,7 @@ def nestedRows (tc : TypeCells T := cells) (apart : Bool := true) : State (withi
 #guard derived nestedRows (.rel (eq (row "j" 3) (lit 5)))
 #guard derived nestedRows (.rel (eq (len (at_ "rows" "i")) (lit 9)))
 #guard !derived nestedRows (.rel (eq (row "i" 3) (lit 5)))
-#guard !derived (nestedRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
+#guard formedRefusal (nestedRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 /-- `rows` is a container whose offsets are not its slots, as a ring's are not.
 The borrow selected the row at the offset `i` there, and another offset of the
 same ring has another slot, so the other row stays. -/
@@ -527,9 +528,9 @@ def ringRows : TypeCells T := { cells with
     | .arr (.arr _) => none
     | t => cells.rangeKind t }
 #guard derived (nestedRows ringRows) (.rel (eq (row "j" 3) (lit 5)))
-#guard !derived (nestedRows ringRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
+#guard formedRefusal (nestedRows ringRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 #guard derived (nestedRows ringRows) (.rel (eq (row "i" 1) (lit 5)))
-#guard !derived (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
+#guard formedRefusal (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
 
 /-- `let s = &xs.page(1);`, the segment 1 or the whole of `xs`, whose pages have
 four elements, and `set s^[0] = 9;`. -/

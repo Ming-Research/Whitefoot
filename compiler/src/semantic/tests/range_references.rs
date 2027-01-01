@@ -170,23 +170,6 @@ fn main() -> status: std::process::ExitStatus pure {{
     )
 }
 
-/// [REF-4, OP-4] Each subscript is relative to the run immediately above it.
-#[test]
-fn ranges_separated_by_an_element() {
-    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64];");
-    assert_accepts(source.as_bytes());
-}
-
-#[test]
-fn named_ranges_separated_by_an_element() {
-    let source = row_selection(
-        "let first = &rows^[1_u64..2_u64];
-  let second = &first^[0_u64].cells[1_u64..3_u64];
-  return second^[0_u64];",
-    );
-    assert_accepts(source.as_bytes());
-}
-
 /// [OP-4] The first relative subscript already fails, before the second
 /// borrow. Both indices fit the original storage.
 #[test]
@@ -308,6 +291,11 @@ const FIELD_SELECTIONS: [&str; 3] = [
 #[test]
 fn a_direct_range_selects_the_named_cell() {
     for body in FIELD_SELECTIONS {
+        let wrong = row_selection(body).replace("result: u64 reads", "result: u8 reads");
+        assert_rule_kind(wrong.as_bytes(), SemanticRule::Type5, |kind| {
+            matches!(kind, SemanticIssueKind::TypeMismatch { expected, found, .. }
+                if expected == "u8" && found == "u64")
+        });
         let known = |cell: &str| {
             row_selection(body).replace(
                 "reads(rows) {",

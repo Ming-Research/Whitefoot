@@ -17,6 +17,7 @@ is false at some arrival.
 namespace KeptFactsCornersTesting
 
 open Kernel RelProbe StateProbe
+open DerivedObligationsTesting (formedRefusal)
 open DerivedObligations (le lt ge at_)
 open DerivedObligationsTesting (eq lo hi all small ite derived)
 open KeptFactsTesting (defined call)
@@ -347,10 +348,10 @@ element `a` selects, and what a path leads to is then asked of the versions'
 places alone. -/
 def rowSet : St := before.applyAll [.write "rows" [.index "vd"] (.value "vw") "rows1"]
 #guard derived rowSet (is (cell "a" "c") 6)
-#guard !derived (set rowSet) (is (cell "a" "c") 6)
-#guard !derived (set rowSet) (is (len (n "rows")) 8)
-#guard !derived (set rowSet) (is (len (at_ "rows" "a")) 9)
-#guard !derived (set rowSet) (is (cell "a" "b") 5)
+#guard formedRefusal (set rowSet) (is (cell "a" "c") 6)
+#guard formedRefusal (set rowSet) (is (len (n "rows")) 8)
+#guard formedRefusal (set rowSet) (is (len (at_ "rows" "a")) 9)
+#guard formedRefusal (set rowSet) (is (cell "a" "b") 5)
 
 /-- The same of arrays whose slots are their offsets, as in each type a range is
 formed of: the path leads to one place whatever the rows hold. -/
@@ -1387,6 +1388,16 @@ def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (ac
 #guard derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
 #guard derived (thru 1 (eitherI 5)) (viaR 5)
 
+#guard derived (beside 2 (base [shifted])) shifted
+#guard derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
+#guard derived (hiOnce (beside 2 (base [bound]))) (except h 5)
+#guard derived (beside 2 (base [inside, inverse])) inverse
+#guard derived (beside 2 (base [inside, inverse])) back
+#guard derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (mixed "t" "t")
+#guard derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+#guard derived (thru 2 (eitherI 5)) (viaRi 5)
+#guard formedRefusal (beside 2 (base [inside])) back
+#guard formedRefusal (copyOf "ws" "t" (beside 2 (base [inside]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
 end Ranges
 
 end KeptFactsCornersTesting

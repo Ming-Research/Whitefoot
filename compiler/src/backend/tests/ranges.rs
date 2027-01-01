@@ -1404,7 +1404,7 @@ fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {
 }
 
 fn put(rows: &Array<Row, 2>, value: u64) -> result: unit writes(rows) {
-  set rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][1_u64] = value;
+  set rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64] = value;
   return unit;
 }
 
@@ -1438,13 +1438,13 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 1_u8);
   }
   put(rows: &rows, value: 11_u64);
-  if rows[1_u64].cells[2_u64] != 11_u64 {
+  if rows[1_u64].cells[1_u64] != 11_u64 {
     return std::process::exit_status(code: 2_u8);
   }
-  if rows[1_u64].cells[1_u64] != 7_u64 {
+  if rows[1_u64].cells[2_u64] != 2_u64 {
     return std::process::exit_status(code: 3_u8);
   }
-  if rows[0_u64].cells[2_u64] != 2_u64 {
+  if rows[0_u64].cells[1_u64] != 2_u64 {
     return std::process::exit_status(code: 4_u8);
   }
   let heap = box_array_filled::<u64>(count: 4_u64, value: 5_u64);
@@ -1456,17 +1456,31 @@ fn main() -> status: std::process::ExitStatus pure {
   if last != 43_u64 {
     return std::process::exit_status(code: 6_u8);
   }
-  let named = read_through(cell: &rows[1_u64..2_u64][0_u64].cells[1_u64..3_u64][1_u64]);
+  let first = &rows[1_u64..2_u64];
+  let second = &first^[0_u64].cells[1_u64..3_u64];
+  let named = read_through(cell: &second^[0_u64]);
   if named != 11_u64 {
     return std::process::exit_status(code: 7_u8);
+  }
+  set second^[0_u64] = 17_u64;
+  let again = pick(rows: &rows);
+  if again != 17_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  if rows[1_u64].cells[0_u64] != 2_u64 {
+    return std::process::exit_status(code: 9_u8);
+  }
+  if rows[1_u64].cells[2_u64] != 2_u64 {
+    return std::process::exit_status(code: 10_u8);
+  }
+  if rows[0_u64].cells[1_u64] != 2_u64 {
+    return std::process::exit_status(code: 11_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
-        let output = compile_and_run(&super::emit_lowered(source, overlap));
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-    }
+    let output = compile_and_run(&emit_with_overlap(source));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 /// A range-reference parameter carries the reference facts on the element

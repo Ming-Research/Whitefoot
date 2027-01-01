@@ -230,7 +230,25 @@ private def nestedReading (fn place : String) (alter : List (String × Option Wh
 
 #guard nestedReading "pick" picked == some (true, true, true)
 #guard nestedReading "pick" picked [("&" ++ innerBase, none)] == some (true, false, false)
-#guard (nestedReading "pick" picked [("&" ++ innerBase, refTy (.int .u64))]).any fun r => !r.2.1
+
+-- Require the actual intermediate action, with its prefix formed.
+private def fieldFormed (wrong : Bool) : Option Bool := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith picked)
+  let sp := DeclaredPlaces.declaredParams tree none
+  let sp := { sp with exprTy := fun f pos e =>
+    if wrong && read e == ("&" ++ innerBase) then refTy (.int .u64) else sp.exprTy f pos e }
+  let c := Kernel.srcCode DeclaredPlaces.params sp (readSource tree)
+  let (_, state, acts) ← (c.transfers srcDerives).find? fun (site, _, _) =>
+    site.fn == "pick" && site.pos == [0]
+  let st ← state
+  for (before, a) in st.walkActs acts do
+    match a with
+    | .refPart _ _ [.index _, .field "cells"] _ => return a.formedIn before
+    | _ => guard (a.formedIn before)
+  none
+
+#guard fieldFormed false == some true
+#guard fieldFormed true == some false
 #guard (nestedReading "pick" picked [(picked, some .bool), ("x", some .bool)]).any fun r => !r.1
 #guard nestedReading "adjacent" adjacent == some (true, false, false)
 
