@@ -1,6 +1,12 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/process/module.wfm ProgramCalls
+lib/std/fs/module.wfm TimeBodies
+lib/std/io/module.wfm TimeBodies
+lib/std/modules.wfg TimeBodies
+lib/std/net/module.wfm TimeBodies
+lib/std/process/module.wfm ProgramCalls TimeBodies
+lib/std/text/module.wfm TimeBodies
+lib/std/time/module.wfm TimeBodies
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined-undeclared.wf DeclaredHeaderWrites
 proof/Fixtures/DeclaredHeaderWrites/joined.wf DeclaredHeaderWrites
@@ -51,10 +57,12 @@ tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf Program
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
+tests/conformance/cases/run-sysout-redirect-same-sink-order.wf TimeBodies
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
 tests/conformance/cases/state5-pos-front-loop-keeps-capacity.wf DeclaredHeaderWrites
+tests/conformance/cases/systime-run-deadline-ends-accept.wf TimeBodies
 tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
 tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
 tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners

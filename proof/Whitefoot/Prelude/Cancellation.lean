@@ -129,6 +129,13 @@ def instantLines : List String := [
   "  return instant.ticks >= deadline.ticks;",
   "}"]
 
+/-- The implementation record beside time/module.wfm in the standard
+library. Include it in the build input before resolving any calls, so the
+module reader sees the calls inside the bodies too [PRE-2, MOD-2]. -/
+def timeImplementation (stdRoot : Modules.DirId) : Modules.FileId × String :=
+  ((stdRoot ++ ["time"], "time.wf"),
+    String.intercalate "\n" (instantLines ++ [""] ++ cancellationLines) ++ "\n")
+
 def cancellationPath (name : String) : String := "std::time::" ++ name
 
 def cancelTy (name : String) : Ty := .named (.host (cancellationPath name)) [] [] []
