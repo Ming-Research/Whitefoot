@@ -169,11 +169,6 @@ def formedTargets (L : Ledger) (st : Store) (act : ActId) (q : ResolvedPlace) : 
     (({ toTargetPlace := q.toTargetPlace } : SitePlace).loc.select siteCells v st act
       fun t => headerTarget L st act t.2).map Sel.places
 
-/-- A statement run starts at its first statement. A counted loop launches
-after reading its bounds, at the node for `loopLaunchPhase`. -/
-def SourceSite.launchNode (s : SourceSite) : FlowNode :=
-  (s.first, if s.form == .run then 0 else 3)
-
 /-- Resolve an outer reference by its binding name, already known from the
 scope at launch. Its targets come from the same table as in `placesAt`. -/
 def MemberCtx.outerPlaces (ctx : MemberCtx) (n : FlowNode) (r : String) : List (Option ResolvedPlace) :=

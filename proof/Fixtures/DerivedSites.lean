@@ -1,4 +1,4 @@
-import Whitefoot.SourceSites
+import Whitefoot.SiteSelection
 
 /-! # The sites derived from whole programs
 

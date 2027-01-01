@@ -19,6 +19,11 @@ suffice, and the selection of a source's groups asks them (`SiteSelection.lean`)
 
 namespace Kernel
 
+/-- A statement run starts at its first statement. A counted loop launches
+after reading its bounds, at the node for `loopLaunchPhase`. -/
+def SourceSite.launchNode (s : SourceSite) : FlowNode :=
+  (s.first, if s.form == .run then 0 else 3)
+
 namespace FnReads
 
 /-- A declaration inside a member ends there. A declaration that is itself
