@@ -498,7 +498,7 @@ theorem joinReference (reach : run.Reached m) (look : m.strand? s = some y)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans pos))
       obtain rfl := Option.some.inj (body.symm.trans prog)
       rw [decl] at own
-      contradiction
+      cases (Prod.mk.inj (Option.some.inj own)).2
   · intro i hi x same
     have act := (Root.binding.inj same).1
     rw [act] at home
@@ -589,11 +589,16 @@ theorem headerCompatible (run : SeqRun C P T) :
       (.header j name root [.range] 1), fun _ _ _ _ edge => edge, fun _ _ _ hit => hit⟩
   · have empty : ∀ m f n, ¬ headerNeeds run m f i n := by
       intro m f n hit
-      unfold headerNeeds at hit
-      split at hit
-      · rename_i j name root e eq
-        exact h ⟨j, name, root, e, eq⟩
-      · exact hit
+      cases i with
+      | «at» => exact hit
+      | header j name root path e =>
+        cases path with
+        | nil => exact hit
+        | cons tag tail =>
+          cases tail with
+          | cons => exact hit
+          | nil =>
+            cases tag <;> first | exact hit | exact h ⟨j, name, root, e, rfl⟩
     refine ⟨headerEdges run, fun _ _ _ _ => False, ?_, fun _ _ _ _ edge => edge, empty⟩
     exact necessary (fun _ _ _ => 0) (fun _ _ _ _ bad => bad.elim) (fun _ _ _ _ _ _ => rfl)
 
