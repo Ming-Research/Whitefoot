@@ -346,10 +346,15 @@ source's statements keeps it. Such a run is followed here step by step: each
 step of the machine at a row of the source is taken by the interpreter from the
 machine in the statements' names with the references left added to its store. It
 has to reach the next machine in those names with the same references left, but
-for those bound again, and to end the scopes of the same bindings. -/
+for those bound again, and to end the scopes of the same bindings.
 
-/-- The bindings finished iterations left: the references, and those of them
-whose scope has ended. -/
+Such a run has its own lists, and its steps need nothing but them. It is taken
+on from step to step beside the other, and after each step holds the same in
+another order: a step binds at the front of the store's list, so a reference
+stays before the bindings older than the loop. -/
+
+/-- The bindings finished iterations left: the references, and the names of
+those whose scope has ended. -/
 structure Left where
   roots : List (Root × Held) := []
   ended : List Root := []
@@ -366,6 +371,26 @@ def Left.after (l : Left) (now : Store) : Left :=
   let stays := fun (r : Root) => (now.root? r).isNone && now.rootExists r
   ⟨l.roots.filter fun x => stays x.1, l.ended.filter stays⟩
 
+/-- The run's own lists, `own`, where the machine has taken a step the source
+has no row for: what is there stays in its place, and what is new comes before
+it. -/
+def Left.place (l : Left) (c : SiteCode) (v : Machine SourcePt) (own : Left) : Left :=
+  let m := l.add c v
+  ⟨(m.store.roots.filter fun x => !own.roots.any (·.1 == x.1)) ++
+      own.roots.filterMap fun x => m.store.roots.find? (·.1 == x.1),
+    (m.endedBindings.filter fun r => !own.ended.contains r) ++ own.ended.filter m.endedBindings.contains⟩
+
+/-- What the run's own lists have and the machine with what is left has not, or
+the other way round, in any order. -/
+def Left.apart (l : Left) (c : SiteCode) (v : Machine SourcePt) (own : Left) : List String :=
+  let m := l.add c v
+  let public_ := fun (xs : List (Root × Held)) => xs.filter fun x => !launchPrivate x.1
+  let ended := fun (rs : List Root) => (rs.filter fun r => !launchPrivate r).eraseDups
+  (if (public_ own.roots).isPerm (public_ m.store.roots) then []
+    else "the run's own store holds otherwise" :: differ { roots := own.roots } { roots := m.store.roots }) ++
+    if (ended own.ended).isPerm (ended m.endedBindings) then []
+    else [s!"the run's own ended names {reprStr (ended own.ended)} / {reprStr (ended m.endedBindings)}"]
+
 def scopesEnded (g : Root → Root) (es : List EvKind) : List (List Root) :=
   es.filterMap fun | .scopeEnd rs => some (rs.map g) | _ => none
 
@@ -375,13 +400,18 @@ structure Keeping where
   keep : Bool := true
   /-- Whether the end of their scopes is known. -/
   ends : Bool := true
+  /-- Whether the ends of the scopes of the owners are known. -/
+  owners : Bool := true
 
 /-- How many steps were compared, how many of them ended an activation with a
-reference left in it, how many bound one again, and what was wrong. -/
+reference left in it, how many bound one again, whether the first iteration that
+left a reference left the run's own store as the list with the references last,
+and what was wrong. -/
 structure Kept where
   steps : Nat := 0
   activations : Nat := 0
   again : Nat := 0
+  first : Option Bool := none
   faults : List String := []
 
 def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Except String Kept := do
@@ -392,8 +422,11 @@ def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Excep
   unless (ms.getLast?.bind (·.ended)).isSome do throw "the run does not end"
   let mut out : Kept := {}
   let mut left : Left := {}
+  let mut own : Left := match ms.head? with
+    | some m => ⟨(viewed c m).store.roots, m.endedBindings.map (viewNames m.running)⟩
+    | none => {}
   for (u, v) in ms.zip (ms.drop 1) do
-    let some f := (u.strand? []).bind (·.frames.head?) | continue
+    let some f := (u.strand? []).bind (·.frames.head?) | own := left.place c v own
     let vu := viewed c u
     let vv := viewed c v
     let at_ := s!"{f.point.fn} {f.point.pos}/{f.point.phase}"
@@ -403,14 +436,24 @@ def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Excep
       let some w := f.point.inside | throw "an end outside a member"
       let gone := vu.store.roots.filter fun x => x.2.targets.isSome && !launchPrivate x.1 &&
         (vv.store.root? x.1).isNone && (match x.1 with | .binding a _ => a == w.base | _ => false)
-      let over := (u.endedBindings.map (viewNames u.running)).filter fun r => gone.any (·.1 == r)
+      let here := v.endedBindings.map (viewNames v.running)
+      let all := (u.endedBindings.map (viewNames u.running)).filter fun r =>
+        !here.contains r && (vv.store.root? r).isNone && (match r with | .binding a _ => a == w.base | _ => false)
+      let over := all.filter fun r => gone.any (·.1 == r)
+      let over := if how.owners then all else over
       left := left.after vv.store
       left := ⟨(if how.keep then gone else []) ++ left.roots, (if how.ends then over else []) ++ left.ended⟩
-      if gone.length != over.length then
+      -- The run of the statements goes on with its store as it is.
+      out := { out with faults := out.faults ++ (left.apart c v own).map (s!"{at_}: {·}") }
+      if out.first.isNone && !left.roots.isEmpty then
+        out := { out with first := some (own.roots == (left.add c v).store.roots) }
+      if gone.any fun x => !over.contains x.1 then
         out := { out with faults := out.faults ++ [s!"{at_}: a reference leaves before its scope ends"] }
-    else if !launches then
+    else if launches then own := left.place c v own
+    else
       let some w := stepBy c {} (left.add c u) [] |
         out := { out with faults := out.faults ++ [s!"{at_}: no step"] }
+      let left₀ := left
       let next := left.after vv.store
       let apart := differ w.store { vv.store with roots := vv.store.roots ++ next.roots }
       let said := scopesEnded (viewNames u.running) ((v.trace.toList.drop u.trace.size).map (·.kind))
@@ -425,10 +468,22 @@ def keeps (txt : String) (sites : List SourceSite) (how : Keeping := {}) : Excep
           if a.kind == .write && a.place.path.isEmpty then some (viewNames u.running a.place.root) else none
         | _ => none
       let back := next.roots.filter fun x => bound.contains x.1
-      out := { steps := out.steps + 1, activations := out.activations + over.toNat, again := out.again + again.toNat
+      out := { out with
+               steps := out.steps + 1, activations := out.activations + over.toNat, again := out.again + again.toNat
                faults := out.faults ++ wrong.map (s!"{at_}: {·}") ++
                  back.map fun x => s!"{at_}: {reprStr x.1} is bound and left" }
       left := next
+      -- The run's own machine takes the same step from its own lists.
+      let before := left₀.add c u
+      let before := { before with store := { before.store with roots := own.roots }, endedBindings := own.ended }
+      match stepBy c {} before [] with
+      | none => out := { out with faults := out.faults ++ [s!"{at_}: no step of the run's own"] }
+      | some o =>
+        let ends := scopesEnded id ((o.trace.toList.drop u.trace.size).map (·.kind))
+        own := ⟨o.store.roots, o.endedBindings⟩
+        let same := ends.length == said.length && (ends.zip said).all fun (a, b) => a.isPerm b
+        out := { out with faults := out.faults ++ (left.apart c v own ++
+          if same then [] else ["the run ends other scopes"]).map (s!"{at_}: {·}") }
     -- Nothing left is the target of a reference the machine holds.
     for x in vv.store.roots do
       for t in (x.2.targets).getD [] do
@@ -466,6 +521,13 @@ def keptFaults (how : Keeping := {}) : List String :=
 #eval expectNone "the references finished iterations leave" keptFaults
 -- The control: an activation that ends would end a scope a second time.
 #eval expectEq "the ends of the scopes forgotten" (keptFaults { ends := false }).isEmpty false
+-- The names of the owners whose scope ended stay in the run as well.
+#eval expectEq "the ends of the owners' scopes forgotten" (keptFaults { owners := false }).isEmpty false
+-- The run's own store is not the list with the references put last: after the
+-- first iteration that leaves one the two differ in order alone.
+#eval expectEq "whether the run's own store is the list with the references last"
+  (keptLoops.map fun (_, txt, sites) => match keeps txt sites with | .ok k => k.first | .error _ => none)
+  (keptLoops.map fun _ => some false)
 
 /-! ## Controls -/
 
