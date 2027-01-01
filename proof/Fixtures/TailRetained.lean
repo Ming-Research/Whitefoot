@@ -31,7 +31,7 @@ open OwnFixture.EntryStartTesting (frozenCells)
 def main : Body T :=
   { params := [("r", "u64", .ref)], row := [rowWrites "r"],
     nodes := [
-      nd [.call 1 [.own (lit (bool true)), .ref (via "r")] [] [] false] [1],
+      nd [.call 1 [.own (lit (bool true)), .ref (via "r")] [via "r"] [] false] [1],
       nd [.scopeExit [["r"]]] [2],
       nd [retStatus 0] []] }
 
@@ -42,8 +42,9 @@ def callee : Body T :=
     nodes := [
       nd [.branch (B "more")] [1, 4],
       nd [.init "kept" (.leaf (lit (boxed (u 2))))] [2],
-      nd [.assign (via "r") (.leaf (lit (u 7)))] [3],
-      nd [.call 1 [.own (lit (bool false)), .ref (via "r")] [] [] true, .scopeExit [["kept"], ["more", "r"]]] [],
+      nd [.assign (via "r") (.leaf (lit (u 7))), .scopeExit []] [3],
+      nd [.call 1 [.own (lit (bool false)), .ref (via "r")] [via "r"] [] true,
+        .scopeExit [["kept"], ["more", "r"]]] [],
       nd [.scopeExit [["more", "r"]]] [5],
       nd [retUnit] []] }
 

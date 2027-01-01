@@ -145,8 +145,9 @@ private theorem typing : TypingFacts source listedParams reading firstTypeAt
   noOther := by decide +kernel
   single := by decide +kernel
 
+local instance : DecidableEq Ty := Ty.decEq
+
 private theorem types : TypesRead source listedParams reading := by
-  letI : DecidableEq Ty := Ty.decEq
   refine TypesRead.of_facts typing (fun _ => rfl) firstRows_typed (fun _ _ h o => firstCaseStateOf_handles h o)
     (fun _ h => litTy_unit h) ?_ ?_
   · intro ty h
