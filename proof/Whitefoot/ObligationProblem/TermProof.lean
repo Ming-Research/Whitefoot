@@ -190,7 +190,8 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
     (∀ a, E.exAt x = .ok a → I.val a = 1) ∧ ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
     ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
   alike : ∀ {x}, C.bound.lookup x = none → C.bound.lookup (E.alike x) = none →
-    evalVal σ.toRelSetting f (.name (E.alike x)) = evalVal σ.toRelSetting f (.name x)
+    E.alike x = x ∨ σ.constant (E.alike x) = none ∧ σ.constant x = none ∧
+      (f.lookup (E.alike x)).map (fun e => (e.held, e.ty)) = (f.lookup x).map fun e => (e.held, e.ty)
   shared : ∀ {v p y o n}, E.lengthOf v p = some y → E.nameVer (.node y) = .ok o →
     labelAt E.labels (.measure "len") = some n →
       I.mem o.1 (o.2.map (Der.Step.val I.val) ++ [.sel n]) = I.mem v (p.map (Der.Step.val I.val) ++ [.sel n])
@@ -913,14 +914,121 @@ theorem Reading.plain (R : Reading E C f I) : Reading E { C with cond := [] } f 
     exact R.ex hb h
   const := fun hb hn => R.const hb (nameAt_cond_none hn)
 
+/-- Two reads so far are at one value, at a root's content whatever the root. -/
+def ReadAlike (r' r : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  r' = r ∨ ∃ a b h ty e, r' = some (.held a h, ty, e) ∧ r = some (.held b h, ty, e)
+
+theorem ReadAlike.bind {α : Type} {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r)
+    (g : ReadSoFar σ.toRelSetting → Option α) (hg : ∀ a b h ty e, g (.held a h, ty, e) = g (.held b h, ty, e)) :
+    r'.bind g = r.bind g := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · exact hg a b h ty e
+
+theorem ReadAlike.value {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r) :
+    relValueOf r' = relValueOf r := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · cases h <;> rfl
+
+theorem ReadAlike.measure {r' r : Option (ReadSoFar σ.toRelSetting)} (h : ReadAlike r' r) (m : String) :
+    relMeasureOf σ.toRelSetting m r' = relMeasureOf σ.toRelSetting m r := by
+  rcases h with rfl | ⟨a, b, h, ty, e, rfl, rfl⟩
+  · rfl
+  · cases h <;> rfl
+
+theorem oneName_same (R : Reading E C f I) (x : String) :
+    ReadAlike (readAt σ.toRelSetting f false (.name (E.oneName C x))) (readAt σ.toRelSetting f false (.name x)) ∧
+      Agree f (.name (E.oneName C x)) (.name x) := by
+  unfold Env.oneName
+  split
+  · next free =>
+    rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at free
+    rcases R.alike free.1 free.2 with eq | ⟨c', c, same⟩
+    · rw [eq]
+      exact ⟨.inl rfl, rfl, rfl⟩
+    have b : List.lookup x f.bound = none := by rw [R.bound, free.1]; rfl
+    have b' : List.lookup (E.alike x) f.bound = none := by rw [R.bound, free.2]; rfl
+    cases l : f.lookup x with
+    | none =>
+      cases l' : f.lookup (E.alike x) with
+      | none =>
+        refine ⟨.inl ?_, ?_, ?_⟩
+        · simp only [readAt, b, b', l, l', constRead, c, c']
+        · simp only [evalVal, b, b', l, l', constRead, c, c']
+        · simp only [typeOf, RelFrame.tyOf, b, b', l, l', c, c']
+      | some e' => rw [l, l'] at same; cases same
+    | some e =>
+      cases l' : f.lookup (E.alike x) with
+      | none => rw [l, l'] at same; cases same
+      | some e' =>
+        rw [l, l'] at same
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at same
+        refine ⟨.inr ⟨e'.root, e.root, e.held, e.ty, false, ?_, ?_⟩, ?_, ?_⟩
+        · simp only [readAt, b', l', same.1, same.2]
+        · simp only [readAt, b, l]
+        · simp only [evalVal, b, b', l, l', same.1]
+        · simp only [typeOf, RelFrame.tyOf, b, b', l, l', same.2]
+  · exact ⟨.inl rfl, rfl, rfl⟩
+
+/-- A read by the one names of its reads is that read. -/
+theorem renamed_same (R : Reading E C f I) : ∀ t : Term,
+    ReadAlike (readAt σ.toRelSetting f false (E.renamed C t)) (readAt σ.toRelSetting f false t) ∧
+      Agree f (E.renamed C t) t
+  | .name x => by
+    simp only [Env.renamed]
+    exact oneName_same R x
+  | .field t fl => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have read : readAt σ.toRelSetting f false (.field (E.renamed C t) fl) =
+        readAt σ.toRelSetting f false (.field t fl) := by
+      rw [rel_readAt_field, rel_readAt_field]
+      exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_field, rel_evalVal_field, read], by simp only [typeOf, ih.2.2]⟩
+  | .payload t vn fl => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have read : readAt σ.toRelSetting f false (.payload (E.renamed C t) vn fl) =
+        readAt σ.toRelSetting f false (.payload t vn fl) := by
+      rw [rel_readAt_payload, rel_readAt_payload]
+      exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_payload, rel_evalVal_payload, read], by simp only [typeOf, ih.2.2]⟩
+  | .index t i => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    have at' := (renamed_same R i).2.1
+    have read : readAt σ.toRelSetting f false (.index (E.renamed C t) (E.renamed C i)) =
+        readAt σ.toRelSetting f false (.index t i) := by
+      cases hz : (evalVal σ.toRelSetting f i).bind Val.asInt with
+      | none => rw [rel_readAt_index_none _ _ hz, rel_readAt_index_none _ _ (by rw [at', hz])]
+      | some z =>
+        rw [rel_readAt_index_some _ _ hz, rel_readAt_index_some _ _ (z := z) (by rw [at', hz])]
+        exact ih.1.bind _ fun a b h ty e => by cases h <;> rfl
+    exact ⟨.inl read, by rw [rel_evalVal_index, rel_evalVal_index, read], by simp only [typeOf, ih.2.2]⟩
+  | .measure t m => by
+    simp only [Env.renamed]
+    have ih := renamed_same R t
+    exact ⟨.inl (by rw [rel_readAt_measure, rel_readAt_measure]),
+      by rw [rel_evalVal_measure, rel_evalVal_measure, ih.1.measure], by simp only [typeOf, ih.2.2]⟩
+  | .lit .. | .flt .. | .entry _ | .deref _ | .row .. | .add .. | .sub .. | .mul .. => by
+    simp only [Env.renamed]
+    exact ⟨.inl rfl, rfl, rfl⟩
+
+/-- An operand known by its spelling has its value. -/
+theorem spelling_den (R : Reading E C f I) (t : Term) : OperandDen C f I (E.spelling C t) t ∧
+    ∀ b s e, (E.spelling C t).1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  have same : Agree f ((E.spelling C t).1.fill I.val) t := by
+    simp only [Env.spelling, Spelled.fill]
+    exact (renamed_same R t).2
+  exact ⟨⟨fun _ => same, fun _ _ _ _ => same⟩, fun _ _ _ h => by cases h⟩
+
 /-- What an operand that is a read says, from what its translation does. -/
 theorem readOperand_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
     (D : ∀ r e, tr = .ok r → r.num E C = .ok e → NumDen C f I r e t) {x : Operand}
     (h : readOperand E C t tr = .ok x) :
     OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
-  have plain : OperandDen C f I (.term t, some []) t ∧ ∀ b s e, (Spelled.term t) = .int b s e →
-      ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z :=
-    ⟨⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩, fun _ _ _ h => by cases h⟩
+  have plain := spelling_den R t
   unfold readOperand at h
   split at h
   · next w hw =>
@@ -954,27 +1062,19 @@ theorem readOperand_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {
 theorem sharedRead_both (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
     (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
     OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
-  have plain : ∀ t, OperandDen C f I (.term t, some []) t ∧ ∀ b s e, (Spelled.term t) = .int b s e →
-      ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z :=
-    fun _ => ⟨⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩, fun _ _ _ h => by cases h⟩
   unfold sharedRead at h
   split at h
   · next y =>
-    split at h
-    · next free =>
-      rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at free
-      refine readOperand_den laws R (fun r e hr he => ?_) h
-      have N : NumDen { C with cond := [] } f I r e (.name (E.alike y)) := (name_den R.plain hr).num R.plain he
-      have same := R.alike free.1 free.2
-      exact ⟨fun v hv => N.val v (same.trans hv), fun hn hi ds hds hh => by
-        obtain ⟨z, hz⟩ := N.need hn hi ds hds hh
-        exact ⟨z, same.symm.trans hz⟩⟩
-    · cases h
-      exact plain _
+    refine readOperand_den laws R (fun r e hr he => ?_) h
+    have N : NumDen { C with cond := [] } f I r e (.name (E.oneName C y)) := (name_den R.plain hr).num R.plain he
+    have same := (oneName_same R y).2.1
+    exact ⟨fun v hv => N.val v (same.trans hv), fun hn hi ds hds hh => by
+      obtain ⟨z, hz⟩ := N.need hn hi ds hds hh
+      exact ⟨z, same.symm.trans hz⟩⟩
   · split at h
     · exact readOperand_den laws R (fun r e hr he => (D r hr).num R he) h
     · cases h
-      exact plain _
+      exact spelling_den R _
 
 /-- An operand read as an expression is an integer where it has a value. -/
 theorem sharedRead_int (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}

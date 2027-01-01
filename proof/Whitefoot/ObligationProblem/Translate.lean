@@ -504,6 +504,22 @@ def Env.alike (E : Env σ) (x : String) : String :=
     else x
   | _ => x
 
+/-- The one name of a read, where neither name is a bound variable. -/
+def Env.oneName (E : Env σ) (C : Ctx) (x : String) : String :=
+  if (C.bound.lookup x).isNone && (C.bound.lookup (E.alike x)).isNone then E.alike x else x
+
+/-- A read with each name it reads the one name of its read. -/
+def Env.renamed (E : Env σ) (C : Ctx) : Term → Term
+  | .name x => .name (E.oneName C x)
+  | .field t f => .field (E.renamed C t) f
+  | .payload t v f => .payload (E.renamed C t) v f
+  | .index t i => .index (E.renamed C t) (E.renamed C i)
+  | .measure t m => .measure (E.renamed C t) m
+  | t => t
+
+/-- An operand known by its spelling. -/
+def Env.spelling (E : Env σ) (C : Ctx) (t : Term) : Operand := (.term (E.renamed C t), some [])
+
 /-- The translation of a name. -/
 def nameTr (E : Env σ) (C : Ctx) (x : String) : Tr σ (Res σ) :=
   match C.bound.lookup x with
@@ -525,10 +541,10 @@ def readOperand (E : Env σ) (C : Ctx) (t : Term) (tr : Tr σ (Res σ)) : Tr σ 
   match (typeOf σ.toRelSetting (E.typeName C) t).bind (intForm σ) with
   | some w =>
     match tr with
-    | .ok r => if r.sure then (r.num E C).map fun e => (.int w.1 w.2 e, r.need) else .ok (.term t, some [])
-    | .error .none => .ok (.term t, some [])
+    | .ok r => if r.sure then (r.num E C).map fun e => (.int w.1 w.2 e, r.need) else .ok (E.spelling C t)
+    | .error .none => .ok (E.spelling C t)
     | .error m => .error m
-  | none => .ok (.term t, some [])
+  | none => .ok (E.spelling C t)
 
 /-- An operand that is no row and no arithmetic, `tr` its translation. A name is
 read as one that has its value under every condition, by the one name of its
@@ -536,10 +552,8 @@ read. -/
 def sharedRead (E : Env σ) (C : Ctx) (t : Term) (tr : Tr σ (Res σ)) : Tr σ Operand :=
   match t with
   | .name x =>
-    if (C.bound.lookup x).isNone && (C.bound.lookup (E.alike x)).isNone then
-      readOperand E C (.name x) (nameTr E { C with cond := [] } (E.alike x))
-    else .ok (.term (.name x), some [])
-  | t => if (evaluated t).all E.settled then readOperand E C t tr else .ok (.term t, some [])
+    readOperand E C (.name x) (nameTr E { C with cond := [] } (E.oneName C x))
+  | t => if (evaluated t).all E.settled then readOperand E C t tr else .ok (E.spelling C t)
 
 /-- A term no part of which has another translation, as one atom; a term
 under a bound variable has none. -/

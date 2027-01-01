@@ -540,6 +540,7 @@ theorem tagBounds_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSet
         unfold termTr at hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
         cases pure_ok hy
         cases hs
       | _ => rfl

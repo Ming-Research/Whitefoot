@@ -468,6 +468,7 @@ theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bo
         unfold termTr at hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
         cases pure_ok hy
         cases hs
       | _ => rfl

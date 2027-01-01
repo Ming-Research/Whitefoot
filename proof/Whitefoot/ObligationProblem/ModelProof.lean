@@ -718,26 +718,18 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       rw [← B.origin_mem U.toBelow _ _ o ho q]
       exact B.mem_named hv ht q
   alike := by
-    intro x bx bn
+    intro x _ _
     rcases alike_cases (E := E) x with eq | ⟨sv, ty, ty', mem, mem', like, reads⟩
-    · rw [eq]
+    · exact .inl eq
     have eq : ty' = ty := B.laws.same_ty _ _ like
     subst eq
-    have hx : List.lookup x g.bound = none := by rw [U.bound, bx]; rfl
-    have hy : List.lookup (E.alike x) g.bound = none := by rw [U.bound, bn]; rfl
     have lx := (lookup_bound U.frame x).trans (B.frame_node mem rfl)
     have ly := (lookup_bound U.frame (E.alike x)).trans (B.frame_node mem' rfl)
-    have cx := B.no_const mem
-    have cy := B.no_const mem'
-    dsimp only at lx ly cx cy
+    dsimp only at lx ly
     rw [B.read_alike mem mem' reads] at ly
-    cases held : frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty'⟩ with
-    | none =>
-      rw [held] at lx ly
-      simp only [evalVal, hx, hy, lx, ly, Option.map_none, constRead, cx, cy]
-    | some h =>
-      rw [held] at lx ly
-      simp only [evalVal, hx, hy, lx, ly, Option.map_some]
+    refine .inr ⟨B.no_const mem', B.no_const mem, ?_⟩
+    rw [lx, ly]
+    cases frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty'⟩ <;> rfl
   shared := by
     intro v' p y o n found ho hn
     obtain ⟨c, hc, found⟩ := List.exists_of_findSome?_eq_some found
