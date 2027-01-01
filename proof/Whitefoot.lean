@@ -799,6 +799,7 @@ public import Whitefoot.SitePoints
 public import Whitefoot.SiteRuns
 public import Whitefoot.SiteLaunch
 public import Whitefoot.QuotientRows
+public import Whitefoot.QuotientForms
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes
 public import Whitefoot.SiteTypesProof
@@ -2935,6 +2936,7 @@ public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
 public import Whitefoot.SafetyProof.SiteReferents
 public import Whitefoot.SafetyProof.QuotientViews
+public import Whitefoot.SafetyProof.QuotientStates
 public import Whitefoot.SafetyProof.SiteSource
 public import Whitefoot.SafetyProof.SiteTaken
 public import Whitefoot.SafetyProof.SiteTyping

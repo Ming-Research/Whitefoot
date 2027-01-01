@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.LedCuts
-public import Whitefoot.SafetyProof.QuotientViews
+public import Whitefoot.SafetyProof.QuotientStates
 public import Whitefoot.SafetyProof.SiteReferents
 public import Whitefoot.SafetyProof.SiteTaken
 
@@ -22,9 +22,8 @@ covered there too (`judged_beside`), since it takes the site's steps as well
 taken the site's steps with its own operands and results (`site_performs`).
 
 What these take as given is named where it is used: that each operation has the
-type its row gives (`ResultsTyped`), that the families at a state on the way are
-as their rows publish them (`Published`), and that the variant a payload step
-selects is derived.
+type its row gives (`ResultsTyped`), and that the variant a payload step selects
+is derived.
 -/
 
 @[expose] public section
@@ -114,6 +113,10 @@ theorem free (h : SiteEdge prm src f ms D p st acts) : Free st := by
 
 end SiteEdge
 
+theorem EdgeFormed.first (h : EdgeFormed st (pre ++ post)) : EdgeFormed st pre :=
+  ⟨fun before act after eq => h.formed before act (after ++ post) (by rw [eq]; simp),
+    fun before name r args ty after eq => h.kept before name r args ty (after ++ post) (by rw [eq]; simp)⟩
+
 section Typing
 
 variable {bound : List (String × Owned)} (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src))
@@ -152,6 +155,27 @@ theorem SiteEdge.runs (h : SiteEdge prm src f ms D p st acts) (split_ : acts = p
     exact edge_runs reads laws hf starts F inside edge judged look (edge_differ formed named (.refl _)).1 split_
   | after q inside into judged look _ _ => exact after_runs reads laws hf starts F inside into judged look split_
 
+/-- The families of each state of the site along it are as their rows publish them. -/
+theorem SiteEdge.published (h : SiteEdge prm src f ms D p st (pre ++ post)) :
+    Published (siteActs st pre).facts := by
+  have named := solo_named prm src f ms
+  have batch := h.batch
+  have well : WF (st.applyAll []) := (h.typed reads laws hf starts F (pre := []) (List.nil_append _).symm).1
+  have begun : Published st.facts := by
+    cases h with
+    | plain _ _ _ judged look _ _ => exact states_published laws named F (siteTable_some.2 ⟨judged, look⟩)
+    | @after q s before _ info inside into judged look _ _ =>
+      have formed := F.each q inside judged
+      obtain ⟨shaped, makes⟩ := named.into q
+      rw [into] at formed shaped makes
+      obtain ⟨edge, asked, _⟩ := formed.2 s look
+      have there : siteTable (soloCode prm src f ms) (siteJudge prm src f ms) D p = some s :=
+        siteTable_some.2 ⟨formed.1, look⟩
+      exact (call_published laws edge (fun act mem => shaped act (List.mem_append_left _ mem)) asked makes
+        (siteTable_wf laws named F there) (states_free named look) (states_published laws named F there)).2.2
+  exact edge_published laws (EdgeFormed.first h.steps) (fun act mem => batch act (List.mem_append_left _ mem))
+    well h.free begun
+
 end Typing
 
 /-! ## The arrivals -/
@@ -172,10 +196,6 @@ def siteSource (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMe
 variable {B : SiteState src → ArrivalAt (siteStateSetting src) → (SValuation → Prop) → Prop}
   {row : List RowEvent → List (Act (siteStateSetting src)) → SiteState src → ArrivalAt (siteStateSetting src) →
     (SValuation → Prop) → Prop}
-
-theorem EdgeFormed.first (h : EdgeFormed st (pre ++ post)) : EdgeFormed st pre :=
-  ⟨fun before act after eq => h.formed before act (after ++ post) (by rw [eq]; simp),
-    fun before name r args ty after eq => h.kept before name r args ty (after ++ post) (by rw [eq]; simp)⟩
 
 theorem ResultsTyped.first (h : ResultsTyped st (pre ++ post)) : ResultsTyped st pre :=
   fun before name r args ty after occ row rt eq =>
@@ -262,7 +282,7 @@ theorem site_typing
   formals := by
     intro st a inputs begins
     obtain ⟨⟨acts, h⟩, _⟩ := begins
-    exact ⟨(h.typed reads laws (List.mem_of_find?_eq_some found) starts F (pre := []) (post := acts) rfl).1.wellFormed,
+    exact ⟨(h.typed reads laws (List.mem_of_find?_eq_some found) starts F (pre := []) (List.nil_append _).symm).1.wellFormed,
       h.referents reads laws (List.mem_of_find?_eq_some found) starts F⟩
   typed := fun {_ _ _ _} (h : SiteEdge _ _ _ _ _ _ _ _) split_ =>
     h.typed reads laws (List.mem_of_find?_eq_some found) starts F split_
@@ -272,12 +292,13 @@ theorem site_typing
 /-- **They have what an evaluation reads of edges.** The bound of a subscript is what the site
 derives at its own state (`SoloMember.indexFaultsAt`), by a derivation that is sound there. -/
 theorem site_facts
-    (typing : EdgeTyping (siteReader R parts) program fr fn
-      (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row))
+    (reads : SiteReads (R.source program) (R.params program) (Code.consts (P := SourcePt) (R.code program)))
+    (laws : StateLaws (siteStateSetting (R.source program))) (found : (R.source program).fn? fr.point.fn = some fn)
+    (starts : ∀ sig, (siteStateParams (R.source program) (R.params program)).entry fn = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode (R.params program) (R.source program) fn ms)
+      (siteJudge (R.params program) (R.source program) fn ms) D)
     (results : ∀ {st acts}, SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st acts →
       ResultsTyped st acts)
-    (published : ∀ {st pre post}, SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st
-      (pre ++ post) → Published (siteActs st pre).facts)
     (payloads : ∀ {st : SiteState (R.source program)} {pre post : List (Act (siteStateSetting (R.source program)))}
       {act : Act (siteStateSetting (R.source program))} {base : PathBase} {variant g : String} {front tail : SPath},
       SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st (pre ++ act :: post) →
@@ -289,7 +310,7 @@ theorem site_facts
           askRel derives view (.isV enum false variant) = []) :
     EdgeFacts (siteReader R parts) program fr fn
       (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row) where
-  toEdgeTyping := typing
+  toEdgeTyping := site_typing reads laws found starts F
   folds := by
     intro st a inputs begins
     obtain ⟨_, folds, _⟩ := begins
@@ -305,11 +326,12 @@ theorem site_facts
       rw [← List.append_assoc, ← split_]
       exact h
     obtain ⟨r, length, asked⟩ := SoloMember.indexFaultsAt h.faultless place
-    have views := (published first_).rows ((RowsFrom.lengthAt length).trans
+    have hf := List.mem_of_find?_eq_some found
+    have views := (first_.published reads laws hf starts F).rows ((RowsFrom.lengthAt length).trans
       (RowsFrom.bindOperand r.1 "the offset" "the offset's version" i))
-    obtain ⟨d, sound, asked⟩ := asked_soundly typing.laws views asked
-    have well : WF (st.applyAll []) := (typing.typed (pre := []) h rfl).1
-    exact ⟨_, d, judged_beside typing.laws first_ well.wellFormed (results first_), sound, r, length, asked⟩
+    obtain ⟨d, sound, asked⟩ := asked_soundly laws views asked
+    have well : WF (st.applyAll []) := (h.typed reads laws hf starts F (pre := []) (List.nil_append _).symm).1
+    exact ⟨_, d, judged_beside laws first_ well.wellFormed (results first_), sound, r, length, asked⟩
   payloads := fun h place => payloads h place
 
 /-- **Wherever an evaluation is on an edge of the site, the run has taken the site's steps so
