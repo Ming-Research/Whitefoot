@@ -160,7 +160,7 @@ theorem slot_absent (premises : DescribePremises w permits src env start receive
   have named := (RootTypes.roots_named R src premises.accepts premises.reads premises.laws here.mem).1
     f.point here.named here.caller st0 here.state r.1 ver found
   rw [same] at named
-  rcases named with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq⟩
+  rcases named with bind | ⟨y, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨k, eq⟩
   · rcases RootTypes.binding_root premises.reads here.mem bind with param | ⟨_, _, eq, _⟩
     · refine RootTypes.param_char premises.reads here.mem param (c := '#') (by decide) ?_
       rw [chars]
@@ -171,6 +171,9 @@ theorem slot_absent (premises : DescribePremises w permits src env start receive
     exact List.mem_append_right _ (by decide +kernel)
   · exact apart _ _ eq
   · exact apart _ _ eq
+  · have head := RootTypes.constant_head k
+    rw [← eq, chars] at head
+    cases head
 
 /-- At the start of the row, no state root occupies any result slot. -/
 theorem slot_unplaced (premises : DescribePremises w permits src env start received)

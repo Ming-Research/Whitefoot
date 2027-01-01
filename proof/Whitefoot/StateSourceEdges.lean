@@ -314,9 +314,27 @@ def heldAtTransfer {σ : StateSetting} (f : SourceFn) (pos : SPos) : List (Act �
   let held := ((stmtAt f.body pos).bind fun s => partMove? (scopeAt f pos) s.stmt).toList
   (held.flatMap fun m => m.names pos).map fun (_, r) => .leave r
 
+/-- The roots the statements of a function introduce, each by its key: its
+parameters, and at each position what the statement binds after it, inside
+each of its blocks, and a counted loop's two captures. -/
+def bindingRoots (f : SourceFn) : List String :=
+  f.params ++ (fnPositions f).flatMap fun pos =>
+    match stmtAt f.body pos with
+    | some s =>
+      (bindsAfter s).map (binderName · pos) ++
+        ((List.range (blocksOf s).length).flatMap fun k => (bindsIn s k).map (binderName · (pos ++ [k]))) ++
+        (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
+    | none => []
+
+/-- An installed root must be distinct from all lexical roots and cannot
+be a reference parameter's referent. -/
+def constantRootFree (f : SourceFn) (k : String) : Bool :=
+  let r := State.constRootName k
+  decide (r ∉ bindingRoots f) && (referentBinding r).isNone
+
 /-- Resolved declarations used in a body, in installation order. Keep only
 names known both to the machine and to the symbolic setting. -/
-def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (trees : List Tree) : List String :=
+def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (trees : List Tree) : List String :=
   -- Clause and certificate names are resolved by the relation reader.
   -- Only an executable place needs a version for the operand walk.
   let used := trees.flatMap fun t =>
@@ -324,13 +342,13 @@ def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (tree
       | .node "pbase" [.leaf x] => some x.text
       | _ => none
   (prm.installed src).filterMap fun (x, _) =>
-    if used.contains x && (σ.constant x).isSome then some x else none
+    if used.contains x && (σ.constant x).isSome && constantRootFree f x then some x else none
 
 /-- A constant place in an initializer uses the version installed at body
 entry. Local bindings still win, and the write scope stays unchanged. -/
 def ActReads.withConstants {σ : StateSetting} (rd : ActReads σ) (prm : RowParams) (src : Source)
-    (e : Tree) : ActReads σ :=
-  { rd with names := rd.names ++ (usedConstantNames σ prm src [e]).map fun x => (x, State.constRootName x) }
+    (f : SourceFn) (e : Tree) : ActReads σ :=
+  { rd with names := rd.names ++ (usedConstantNames σ prm src f [e]).map fun x => (x, State.constRootName x) }
 
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
@@ -609,7 +627,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
       | none, none, none =>
-        match exprActs prm sp src (rd.withConstants prm src e) σ.truth fuel (nm "value") e with
+        match exprActs prm sp src (rd.withConstants prm src f e) σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ bind v) none []
         | none => []
     | _, _ => []

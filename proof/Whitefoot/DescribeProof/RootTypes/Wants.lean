@@ -190,8 +190,9 @@ def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos
   if e.dst.phase == 16 then [] else goneAt prm src f pos phase
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
-and the machine's own. -/
-def Kinds (f : SourceFn) (r : String) : Prop := r ∈ bindingRoots f ∨ (∃ b ∈ bindingRoots f, r = referentName b) ∨ Machine r
+the machine's own and declaration roots. -/
+def Kinds (f : SourceFn) (r : String) : Prop := r ∈ bindingRoots f ∨ (∃ b ∈ bindingRoots f, r = referentName b) ∨ Machine r ∨
+    ∃ k, r = State.constRootName k
 
 theorem slots_held {phase : Nat} {m : PartMove} (h : m ∈ slotsAt prm src f pos phase) :
     m ∈ heldMoves prm src f pos phase := by
@@ -284,10 +285,38 @@ theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
   cases same
   exact ⟨t, fixed, h⟩
 
+theorem constant_head (k : String) : (State.constRootName k).toList.head? = some 'c' := by
+  rw [State.constRootName, String.toList_append]
+  rfl
+
+theorem constant_no_hidden (k key : String) (pos : SPos) : State.constRootName k ≠ hiddenName key pos := by
+  intro eq
+  have head := constant_head k
+  rw [eq, hiddenName, binder_chars, String.toList_append] at head
+  cases head
+
+theorem constant_no_machine (k : String) : ¬Machine (State.constRootName k) := by
+  rintro ⟨w, hw, q, eq⟩
+  have head := constant_head k
+  rw [eq, binder_chars, List.head?_append, machine_first _ hw] at head
+  cases head
+
+theorem want_constant (k : String) (free : constantRootFree f k = true) (ty : σ.Ty) :
+    Clean prm sp src f (State.constRootName k) ty := by
+  simp only [constantRootFree, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at free
+  refine ⟨fun hb => absurd hb free.1, fun b _ e => ?_, .inr (.inr (.inr ⟨k, rfl⟩)), ?_⟩
+  · have h := free.2
+    rw [e, referentBinding_referentName] at h
+    cases h
+  · rintro ⟨n, q, eq⟩
+    have head := constant_head k
+    rw [eq, binder_chars, held_chars] at head
+    cases head
+
 /-- The machine's own roots may have any type. -/
 theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (m : Machine r) (ty : σ.Ty) :
     Clean prm sp src f r ty :=
-  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun _ _ e => absurd e (machine_no_referent m), .inr (.inr m),
+  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun _ _ e => absurd e (machine_no_referent m), .inr (.inr (.inl m)),
     machine_no_slot m⟩
 
 /-- The roots a function's state begins with have the types its entry states. -/

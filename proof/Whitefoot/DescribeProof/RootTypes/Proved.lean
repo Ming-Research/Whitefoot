@@ -105,7 +105,8 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       ∀ m ∈ heldMoves prm src f e.dst.pos e.dst.phase, MovesParts σ prm src f e.dst.pos m := fun e he leaves => by
     obtain ⟨mem, none_⟩ := live_edge he
     exact ((symEdges_land prm sp src e (edge_at prm sp src f mem).1 none_).second leaves).2
-  refine { cleanEntry := fun r ty h => h.want _ _
+  refine { constants := want_constant
+           cleanEntry := fun r ty h => h.want _ _
            cleanHead := fun e _ q _ r ty h => h.want _ _
            wantWay := fun _ _ _ _ h => h
            stable := fun _ _ => reached_stable
@@ -269,7 +270,7 @@ theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       · exact free
       · exact (show ∀ w ∈ captureWords, w.toList.head? ≠ some '$' by decide +kernel) w capture
   have free : r.toList.head? ≠ some '$' := by
-    rcases kind with ⟨n, q, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩
+    rcases kind with ⟨n, q, rfl⟩ | mem | ⟨y, mem, rfl⟩ | ⟨w, hw, q, rfl⟩ | ⟨k, rfl⟩
     · exact keyed _ _ (by rw [held_chars]; exact (by decide : some '#' ≠ some '$'))
     · exact binding r mem
     · have first := binding y mem
@@ -278,6 +279,7 @@ theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       | nil => decide +kernel
       | cons c cs => rw [eq] at first; exact first
     · exact keyed _ _ (by rw [machine_first _ hw]; decide)
+    · rw [constant_head]; decide
   intro eq
   apply free
   rw [eq]
@@ -302,10 +304,10 @@ theorem transfer_off_entry (R : Reader) (src : SourceProgram) (accepts : R.Accep
   exact .inr ((typed r.1 ty (rootTyOf_some (st := st.applyAll pre) (r := r.1) hv ht)).kind slot)
 
 /-- A root of a state at a point: a binding, a reference's referent, a root the
-machine makes for itself, or the slot of a value a part move holds there. -/
+machine makes for itself, a declaration, or the slot of a value a part move holds there. -/
 def Named (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) (r : String) : Prop :=
   r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ (∃ w ∈ machineWords, ∃ q, r = binderName w q) ∨
-    ∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos
+    (∃ m ∈ heldMoves prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos) ∨ ∃ k, r = State.constRootName k
 
 theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed : Typed (Want prm sp src f pos phase) st) :
     ∀ r ver, st.rootVer r = some ver → Named prm src f pos phase r := by
@@ -314,16 +316,17 @@ theorem want_named {pos : SPos} {phase : Nat} {st : State σ} (w : WF st) (typed
   have want := typed r ty (rootTyOf_some hv ht)
   by_cases slot : Slot r
   · obtain ⟨m, hm, x, hx, e, _⟩ := want.slot slot
-    exact .inr (.inr (.inr ⟨m, slots_held hm, x, hx, e⟩))
-  · rcases want.kind slot with h | h | h
+    exact .inr (.inr (.inr (.inl ⟨m, slots_held hm, x, hx, e⟩)))
+  · rcases want.kind slot with h | h | h | h
     · exact .inl h
     · obtain ⟨b, _, eq⟩ := h
       exact .inr (.inl ⟨b, eq⟩)
     · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (.inr h)))
 
 /-- Each root of the state before a row of an accepted program, and of each
-state on the way through a list of acts, has one of these names. No row makes a
-constant's root. -/
+state on the way through a list of acts, has one of these names. The entry edge supplies the
+constant roots used by executable places. -/
 theorem roots_named (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
     (∀ pt : SourcePt, pt.fn = f.name → pt.caller = none → ∀ st,

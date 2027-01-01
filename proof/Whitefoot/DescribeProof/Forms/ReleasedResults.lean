@@ -41,7 +41,7 @@ theorem result_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : 
     (known : Slot r ∨ Kinds f r) (i : Nat) (pos : SPos) : r ≠ hiddenName s!"result{i}" pos := by
   have word : ∀ {x : String} {q : SPos}, x ≠ "#" ++ s!"result{i}" → binderName x q ≠ hiddenName s!"result{i}" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩ | ⟨k, rfl⟩
   · refine word fun e => ?_
     have e := congrArg String.toList e
     rw [held_chars, result_chars] at e
@@ -57,6 +57,7 @@ theorem result_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : 
     have head := machine_heads w hw
     rw [e, result_chars] at head
     exact absurd head (by simp)
+  · exact constant_no_hidden _ _ _
 
 theorem result_reserved (i : Nat) (pos : SPos) : ¬ OpenName (hiddenName s!"result{i}" pos) := by
   refine hidden_reserved (w := "#result") (by decide +kernel) ?_ pos

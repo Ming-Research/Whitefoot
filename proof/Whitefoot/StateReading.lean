@@ -42,18 +42,6 @@ def writtenContract (decl : Tree) : Option Contract := do
   | some n => return (← RelRead.contractBlock n).contract f.params result
   | none => return { params := f.params, result, requires := [], ensures := [] }
 
-/-- The roots the statements of a function introduce, each by its key: its
-parameters, and at each position what the statement binds after it, inside
-each of its blocks, and a counted loop's two captures. -/
-def bindingRoots (f : SourceFn) : List String :=
-  f.params ++ (fnPositions f).flatMap fun pos =>
-    match stmtAt f.body pos with
-    | some s =>
-      (bindsAfter s).map (binderName · pos) ++
-        ((List.range (blocksOf s).length).flatMap fun k => (bindsIn s k).map (binderName · (pos ++ [k]))) ++
-        (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
-    | none => []
-
 /-- The type of a name a clause reads: one of `names`, or a named constant or
 const generic [REL-5]. -/
 def namesTy (σ : RelSetting) (names : List (String × σ.Ty)) (x : String) : Option σ.Ty :=

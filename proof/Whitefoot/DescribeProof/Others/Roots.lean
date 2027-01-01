@@ -251,7 +251,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   have loops : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q →
       entryLoop f.body e.dst.pos e.dst.phase = some q := fun e he q headed =>
     (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
-  refine { cleanEntry := fun r ty h => h.mono fun a is around => ?_
+  refine { constants := fun k free _ root => root (Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp free).2)
+           cleanEntry := fun r ty h => h.mono fun a is around => ?_
            cleanHead := fun e he q headed r ty h => h.mono fun a is around =>
              (header_open (loops e he q headed) is.atomic).2 around
            wantWay := fun _ _ _ _ h => h.mono fun _ _ => .inl

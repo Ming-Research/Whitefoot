@@ -288,6 +288,7 @@ entry, at no position, keeps of the types of the roots.
   nothing at the first point, past a header, and where two edges meet. -/
 structure WalkOk (want way : SPos → Nat → String → σ.Ty → Prop) (clean : SPos → String → σ.Ty → Prop)
     (Res : SPos → Nat → State σ → Prop) (gone : SymEdge σ → List String) : Prop where
+  constants : ∀ k, constantRootFree f k = true → ∀ ty, clean [] (State.constRootName k) ty
   cleanEntry : ∀ r ty, clean [] r ty → want (entryOf f).pos (entryOf f).phase r ty
   cleanHead : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q → ∀ r ty, clean q r ty →
     want e.dst.pos e.dst.phase r ty
@@ -331,6 +332,31 @@ structure Placed : Prop where
   only : ∀ p ∈ SymCode.order c, p.fn = f.name → ∃ i, (p, i) ∈ (buildFn prm sp src f settled).table
 
 variable {prm sp src f settled sig c derives}
+
+theorem bodyConstants_wanted {W : String → σ.Ty → Prop}
+    (accept : ∀ k, constantRootFree f k = true → ∀ ty, W (State.constRootName k) ty)
+    (s : State σ) : AllWanted W s (bodyConstants σ prm src f) := by
+  suffices aux : ∀ (ks : List String), (∀ k ∈ ks, constantRootFree f k = true) → ∀ t : State σ,
+      AllWanted W t (ks.map fun x => .constant ("body constant " ++ x) x) by
+    refine aux _ ?_ s
+    intro k mem
+    unfold usedConstantNames at mem
+    obtain ⟨⟨x, _⟩, _, h⟩ := List.mem_filterMap.mp mem
+    dsimp only at h
+    split at h
+    · rename_i test
+      cases h
+      exact (Bool.and_eq_true_iff.mp test).2
+    · cases h
+  intro ks
+  induction ks with
+  | nil => exact fun _ _ => trivial
+  | cons k ks ih =>
+    intro all t
+    refine ⟨fun r ty given => ?_, ih (fun x hx => all x (List.mem_cons_of_mem _ hx)) _⟩
+    change r = State.constRootName k at given
+    rw [given]
+    exact accept k (all k List.mem_cons_self) ty
 
 theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into σ SPt}
     (hx : x ∈ (buildFn prm sp src f settled).table) {st : State σ} (h : stateAt c derives x.1 = some st) :
@@ -833,14 +859,18 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
         ({ fn := f.name, pos := [], tag := "entry" }, []) 0 [] ⟨_, rfl, tagClass_entry⟩
       have base' : Base f c derives want clean Res { fn := f.name, pos := [], tag := t } := eq ▸ base
       have ready := (still_ready hl P entryIn ((base' rfl).2.1 tag)).2 s hs
-      obtain ⟨w, _, typed⟩ := ready.done hl stable_true hf
+      have w := applyAll_wf hl ready.wf hf
+      have both := hf
+      rw [FormsProof.actsFormed_append, Bool.and_eq_true] at both
+      have typed := Typed.applyAll hl ready.wf hf
+        (AllWanted.append.mpr ⟨ready.parts.wanted both.1, bodyConstants_wanted (prm := prm) (src := src) O.constants _⟩) ready.typed
       rw [← of_tagged e0caller]
       refine base_edge (.inl tagClass_empty) fun s' hs' => ?_
       rw [of_tagged e0caller] at hs'
       have eq := same hst hs'
       subst eq
       rw [SPt.of_plain e0caller]
-      exact ⟨P.wf _ _ hst, typed_measured hl m w fun r ty hr => O.cleanEntry r ty (typed r ty hr).1, O.resFirst _⟩
+      exact ⟨P.wf _ _ hst, typed_measured hl m w fun r ty hr => O.cleanEntry r ty (typed r ty hr), O.resFirst _⟩
   · -- The points of the chains.
     rcases assigned_stage entry hi with ⟨e, he, raw, _, _, _, eq⟩ | ⟨a, ha, point, stage, hs, made, row⟩
     · obtain ⟨_, efn, caller⟩ := live_at prm sp src f he
@@ -1209,7 +1239,20 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
             exact (R.1 _ ht p now inv site eq).fine hl fn fun r ty h => by rw [pos, phase]; exact L.walks _ r ty h
       · cases List.mem_singleton.1 ht
         cases List.mem_singleton.1 hx
-        exact R.2.fine hl last.1 fun r ty h => by rw [last.2.1, last.2.2]; exact L.walks _ r ty h
+        refine ⟨last.1, fun st hs formed pre post eq => ?_⟩
+        dsimp only at hs formed eq
+        have K := R.2 st hs
+        have both := formed
+        rw [FormsProof.actsFormed_append, Bool.and_eq_true] at both
+        have typed := typed_along hl K.wf K.typed
+          (AllWanted.append.mpr ⟨K.parts.wanted both.1, bodyConstants_wanted (prm := prm) (src := src) O.constants _⟩) eq formed
+        rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+        refine ⟨applyAll_wf hl K.wf formed.1, fun r ty h => ?_⟩
+        change want (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1.pos
+          (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1.phase r ty
+        unfold entryChain
+        rw [last.2.1, last.2.2]
+        exact L.walks _ r ty (typed r ty h)
     · -- The points of the chains.
       rcases assigned_stage entry ht with ⟨e, he, raw, _, _, _, cont⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · obtain ⟨_, efn, caller⟩ := live_at prm sp src f he

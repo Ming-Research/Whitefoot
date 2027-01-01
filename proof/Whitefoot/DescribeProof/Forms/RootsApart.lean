@@ -36,7 +36,7 @@ theorem root_apart_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
     r ≠ displacedName ∧ ∀ pos, r ≠ hiddenName key pos := by
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ key → binderName x q ≠ hiddenName key pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩ | ⟨k, rfl⟩
   · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
     have e := congrArg String.toList e
     rw [held_chars] at e
@@ -61,6 +61,10 @@ theorem root_apart_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
   · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
     subst e
     rcases slot with rfl | rfl <;> exact absurd hw (by decide +kernel)
+  · refine ⟨fun e => ?_, constant_no_hidden k key⟩
+    have head := constant_head k
+    rw [e] at head
+    exact absurd head (by decide +kernel)
 
 theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String}
@@ -109,7 +113,7 @@ theorem declared_entry_apart {σ : StateSetting} {src : Source} {prm : RowParams
     off (c := '@') (by decide) (by decide +kernel) (by
       rw [e, binder_chars]
       exact List.mem_append_right _ List.mem_cons_self)
-  rcases known with ⟨n, q, eq⟩ | bind | ⟨z, _, eq⟩ | ⟨w, _, q, eq⟩
+  rcases known with ⟨n, q, eq⟩ | bind | ⟨z, _, eq⟩ | ⟨w, _, q, eq⟩ | ⟨k, eq⟩
   · exact keyed _ _ eq
   · rcases binding_root reads hf bind with own | ⟨x, q, eq, _⟩
     · intro e
@@ -121,6 +125,11 @@ theorem declared_entry_apart {σ : StateSetting} {src : Source} {prm : RowParams
     rw [eq, referentName, String.toList_append]
     exact List.mem_append_right _ (by decide +kernel)
   · exact keyed _ _ eq
+
+  · intro e
+    have head := constant_head k
+    rw [← eq, e, parts] at head
+    cases head
 
 /-- No root of a point's state is a parameter's entry copy. -/
 theorem declared_entries_apart {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)

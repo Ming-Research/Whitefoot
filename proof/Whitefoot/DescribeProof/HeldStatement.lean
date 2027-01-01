@@ -39,7 +39,7 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
   have off : ∀ y : String, y.toList[1]? ≠ some 'r' → y ≠ "#" ++ w := fun y ne e => ne (by
     rw [e, chars]
     rfl)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩ | ⟨k, rfl⟩
   · refine word (off _ ?_)
     rw [held_chars]
     simp
@@ -61,6 +61,8 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
       rfl
     simp only [machineWords, List.mem_cons, List.not_mem_nil, or_false] at hv
     rcases hv with rfl | rfl | rfl <;> exact absurd head (by decide +kernel)
+
+  · exact constant_no_hidden _ _ _
 
 /-- Each slot in which a call leaves its results for a later row has one. -/
 theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree} {l : CallLanding.Landing}
