@@ -91,6 +91,10 @@ A guard calls only functions that declare `repeatable` after their effect row, a
 - rejected: an agent proposed that functions which do not wait promise it by default and others declare `unrepeatable`; the owner rejected it, because ordinary functions and generic interfaces that scan or ask the host would change their declarations with no guard using them.
 - replaced: judging a guard's call by its row and the types it reaches was on main; the owner changed it, because a map scan or a host query passed though a second evaluation may answer otherwise with no write to wake the guard, or leaves a trace of its own.
 
+### decision repeatable-functions-keep-permitted-overlap
+A repeatable function executes no starting call, but its statements and iterations may overlap wherever the ordinary permission judgment allows.
+- rejected: an agent proposed running every repeatable function in order; the owner rejected it, because that would lose permitted parallelism even outside guards and would require a separate restriction on the permission judgment.
+
 ### decision repeatable-functions-make-and-end-no-storage
 A `repeatable` function makes, moves out of and releases no counted heap storage and makes or ends no shared handle; locals, stack computation and reads of existing heap data stay.
 - rejected: an agent proposed leaving a guard attempt's private allocations out of the heap readings; the owner rejected it, because the readings would understate the storage in use, and the runtime and proof would have to tell a private attempt's storage apart.

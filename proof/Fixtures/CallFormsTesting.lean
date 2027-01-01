@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.Calls
 import Fixtures.CallForms
 
 /-!
@@ -535,6 +536,32 @@ private def elems : List Place := [bytes.below [1], bytes.below [2]]
 
 private def rules (text : String) (picks : List Pick := []) : Option (List String) :=
   (link text picks).map fun l => (sourceRejections l.prm l.src viewTyping).map (·.rule)
+
+/-- The starting call has a waiting callee and a legal position [WAIT-3].
+Its enclosing function must wait [WAIT-1], which REP-1 excludes. -/
+private def startsIn (kind : String) : Option (Bool × List String) := do
+  let l ← link ("fn pause() -> result: u8 pure waits {
+  return 1_u8;
+}
+fn caller() -> result: u8 pure " ++ kind ++ " {
+  let n = spawn pause();
+  return n;
+}
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+")
+  let [start] := startingCallsOf l.prm l.src viewTyping | none
+  guard (startingCall start).isNone
+  let caller ← l.src.fn? "caller"
+  let pause ← l.src.fn? "pause"
+  let boundary := fun (f : SourceFn) =>
+    (⟨[], f.resultTypes, [], f.waits, [], [], false, f.repeatable⟩ : Boundary String Unit)
+  let refusal := wait1Check (boundary caller) (boundary pause) { callee := pause.name, args := [] }
+  return (refusal.isSome, (sourceRejections l.prm l.src viewTyping).map (·.rule))
+
+#guard startsIn "waits" == some (false, [])
+#guard startsIn "repeatable" == some (true, ["REP-1"])
 
 private def exitWith (line : String) : String := "fn main() -> status: std::process::ExitStatus pure waits {
   let e = 0_u8;

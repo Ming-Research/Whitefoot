@@ -4,6 +4,27 @@ namespace SiteCornersTesting
 open Kernel DerivedSites MemberProbe
 open SiteCertificates (fill guarded)
 
+/-- The only site is inside a repeatable callee [REP-1, PAR-1]. Both
+members must deliver their values before the return reads them. -/
+private def repeatablePair : Program where
+  name := "independent bindings in a repeatable function"
+  source := programOf [
+    "alias exit_status = std::process::exit_status;",
+    "fn pair(x: u64) -> result: u64 pure repeatable {",
+    "  let a = x +wrap 1_u64;",
+    "  let b = x +wrap 2_u64;",
+    "  return a +wrap b;",
+    "}",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let value = pair(x: 3_u64);",
+    "  return exit_status(code: 0_u8);",
+    "}"]
+  watch := [("value", [0], u64V 9)]
+  among := [([0], 2, .run)]
+
+#guard (repeatablePair.source.fn? "pair").any (·.repeatable)
+#guard sitesOf params repeatablePair.source == [{ fn := "pair", first := [0], count := 2 }]
+
 def runs : List Program := [
   { name := "two calls whose loops are sites",
     source := programOf (["alias exit_status = std::process::exit_status;",
@@ -74,7 +95,7 @@ def referring : List Program := [
     ((runs.zip sitesOfRuns).filter fun (p, q, form) => !hasSite p.source q form).map (fun (p, _) =>
       s!"{p.name}: {reprStr (derived p.source)}") ++
     (if runs.length == sitesOfRuns.length then [] else ["a run without its site"]) ++
-    runs.flatMap wrong ++ referring.flatMap wrong
+    wrong repeatablePair ++ runs.flatMap wrong ++ referring.flatMap wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCornersTesting
