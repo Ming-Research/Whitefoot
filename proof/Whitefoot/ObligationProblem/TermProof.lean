@@ -189,6 +189,8 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
     readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
     (∀ a, E.exAt x = .ok a → I.val a = 1) ∧ ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
     ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
+  alike : ∀ {x}, C.bound.lookup x = none → C.bound.lookup (E.alike x) = none →
+    evalVal σ.toRelSetting f (.name (E.alike x)) = evalVal σ.toRelSetting f (.name x)
   shared : ∀ {v p y o n}, E.lengthOf v p = some y → E.nameVer (.node y) = .ok o →
     labelAt E.labels (.measure "len") = some n →
       I.mem o.1 (o.2.map (Der.Step.val I.val) ++ [.sel n]) = I.mem v (p.map (Der.Step.val I.val) ++ [.sel n])
@@ -198,7 +200,8 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
     ∀ z, evalInt σ.toRelSetting f (s.fill I.val) = some z → I.val a = z
   made : ∀ {s a}, E.key (.made s) = .ok a → ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false →
     (I.val a = 1 ↔ (evalInt σ.toRelSetting f (s.fill I.val)).isSome = true)
-  name : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
+  name : ∀ {c x k ty typed}, c = C.cond ∨ c = [] → C.bound.lookup x = none →
+    E.nameAt { C with cond := c } x = some (k, ty, typed) →
     σ.constant x = none ∧ ∀ e, f.lookup x = some e → e.ty = ty ∧ ∀ w, e.held = .owned w →
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
         ∀ v, E.nameVer k = .ok v → Sub σ E.labels I v.1 (v.2.map (Der.Step.val I.val)) w ty
@@ -740,67 +743,6 @@ structure OperandsDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x :
   val : (∃ vs, evalVals σ.toRelSetting f ts = some vs) → AgreeEach f (x.1.fill I.val) ts
   need : C.needs = true → ∀ ds, x.2 = some ds → (∀ d ∈ ds, d.holds I) → AgreeEach f (x.1.fill I.val) ts
 
-theorem intForm_eq (laws : StateLaws σ) {ty : σ.Ty} {w : Nat × Bool} (h : intForm σ ty = some w) :
-    σ.int w.1 w.2 = ty := laws.same_ty _ _ (List.find?_some h)
-
-/-- An operand read as an expression is an integer where it has a value. -/
-theorem sharedRead_int (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
-    (D : ∀ r, tr = .ok r → Den E C f I r t) {b : Nat} {s : Bool} {e : Affine} {need : Option (List Lit)}
-    (h : sharedRead E C t tr = .ok (.int b s e, need)) {v : Val} (hv : evalVal σ.toRelSetting f t = some v) :
-    ∃ z, v = .int z := by
-  have _ := laws
-  unfold sharedRead at h
-  split at h
-  · split at h
-    · split at h
-      · next r =>
-        split at h
-        · next sure =>
-          obtain ⟨e', he, _⟩ := map_ok h
-          exact (((D r rfl).num R he).val v hv).1 sure
-        · cases h
-      · cases h
-      · cases h
-    · cases h
-  · cases h
-
-theorem sharedRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
-    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
-    OperandDen C f I x t := by
-  have plain : OperandDen C f I (.term t, some []) t := ⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩
-  unfold sharedRead at h
-  split at h
-  · split at h
-    · next w hw =>
-      split at h
-      · next r =>
-        split at h
-        · next sure =>
-          obtain ⟨e, he, rfl⟩ := map_ok h
-          have N := (D r rfl).num R he
-          obtain ⟨ty, hty, form⟩ := Option.bind_eq_some_iff.1 hw
-          have val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (.lit w.1 w.2 (e.eval I.val)) t := by
-            rintro ⟨v, hv⟩
-            obtain ⟨h1, h2⟩ := N.val v hv
-            obtain ⟨z, rfl⟩ := h1 sure
-            refine ⟨?_, ?_⟩
-            · rw [hv, h2 z rfl]
-              simp only [evalVal]
-            · rw [val_ty R.agree t ty _ hty hv, ← intForm_eq laws form]
-              simp only [typeOf]
-          refine ⟨val, fun hn ds hds hh => val ?_⟩
-          obtain ⟨z, hz⟩ := N.need hn (Res.ints_of_sure sure) ds hds hh
-          exact ⟨_, hz⟩
-        · cases h
-          exact plain
-      · cases h
-        exact plain
-      · cases h
-    · cases h
-      exact plain
-  · cases h
-    exact plain
-
 /-- Two operands of a sum, a difference or a product. -/
 theorem pair_den {a b : Term} {x y : Operand} (X : OperandDen C f I x a) (Y : OperandDen C f I y b)
     (op : Spelled → Spelled → Spelled) (top : Term → Term → Term) (g : Int → Int → Int)
@@ -827,8 +769,8 @@ theorem pair_den {a b : Term} {x y : Operand} (X : OperandDen C f I x a) (Y : Op
       (Y.need hn q hq fun d hd => hh d (List.mem_append_right _ hd))
 
 theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
-    (h : termTr E C (.name x) = .ok r) : Den E C f I r (.name x) := by
-  unfold termTr at h
+    (h : nameTr E C x = .ok r) : Den E C f I r (.name x) := by
+  unfold nameTr at h
   cases hb : C.bound.lookup x with
   | some a =>
     rw [hb] at h
@@ -863,7 +805,7 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
       obtain ⟨v, hv, h⟩ := bind_ok h
       obtain ⟨need, hneed, h⟩ := bind_ok h
       cases pure_ok h
-      obtain ⟨hcon, hname⟩ := R.name hb hn
+      obtain ⟨hcon, hname⟩ := R.name (.inl rfl) hb hn
       have hcr : constRead σ.toRelSetting f false x = none := by simp only [constRead, hcon]
       have hrd : readAt σ.toRelSetting f false (.name x) =
           (f.lookup x).map fun e => (.held e.root e.held, e.ty, false) := by
@@ -916,6 +858,133 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
         obtain ⟨e, w, h1, h2⟩ := hex
         obtain ⟨h3, h4⟩ := hname e h1
         exact ⟨.held e.root e.held, false, w, by rw [hrd, h1, ← h3]; rfl, by rw [h2]; rfl, (h4 w h2).1⟩
+
+theorem intForm_eq (laws : StateLaws σ) {ty : σ.Ty} {w : Nat × Bool} (h : intForm σ ty = some w) :
+    σ.int w.1 w.2 = ty :=
+  laws.same_ty _ _ (List.find?_some (p := fun w : Nat × Bool => σ.sameTy (σ.int w.1 w.2) ty) h)
+
+/-- A condition says at which version a name is read, and nothing else of it. -/
+theorem nameAt_cond {C : Ctx} {c : Cond} {x : String} {k : VerKey} {ty : σ.Ty} {typed : Bool}
+    (h : E.nameAt { C with cond := c } x = some (k, ty, typed)) : ∃ k', E.nameAt C x = some (k', ty, typed) := by
+  unfold Env.nameAt at h ⊢
+  split at h
+  · cases h
+    exact ⟨_, rfl⟩
+  · cases h
+
+theorem nameAt_cond_none {C : Ctx} {c : Cond} {x : String} (h : E.nameAt { C with cond := c } x = none) :
+    E.nameAt C x = none := by
+  unfold Env.nameAt at h ⊢
+  split at h
+  · cases h
+  · rfl
+
+theorem typeName_cond (C : Ctx) (c : Cond) (x : String) :
+    E.typeName { C with cond := c } x = E.typeName C x := by
+  unfold Env.typeName
+  dsimp only
+  cases C.bound.lookup x with
+  | some _ => rfl
+  | none =>
+    dsimp only
+    cases h : E.nameAt { C with cond := c } x with
+    | none => rw [nameAt_cond_none h]
+    | some q =>
+      obtain ⟨k, ty, typed⟩ := q
+      obtain ⟨k', h'⟩ := nameAt_cond h
+      rw [h']
+
+/-- A reading under every condition. -/
+theorem Reading.plain (R : Reading E C f I) : Reading E { C with cond := [] } f I where
+  read := fun h => R.read h
+  selected := R.selected
+  alike := R.alike
+  shared := R.shared
+  bound := R.bound
+  agree := fun x a b h k => R.agree x a b h (by rw [typeName_cond] at k; exact k)
+  term := fun h hb => R.term h hb
+  made := fun h hb => R.made h hb
+  name := fun hc hb hn => R.name (.inr (hc.elim id id)) hb hn
+  here := fun hb hn => by
+    obtain ⟨_, h⟩ := nameAt_cond hn
+    exact R.here hb h
+  ex := fun hb hn => by
+    obtain ⟨_, h⟩ := nameAt_cond hn
+    exact R.ex hb h
+  const := fun hb hn => R.const hb (nameAt_cond_none hn)
+
+/-- What an operand that is a read says, from what its translation does. -/
+theorem readOperand_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r e, tr = .ok r → r.num E C = .ok e → NumDen C f I r e t) {x : Operand}
+    (h : readOperand E C t tr = .ok x) :
+    OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  have plain : OperandDen C f I (.term t, some []) t ∧ ∀ b s e, (Spelled.term t) = .int b s e →
+      ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z :=
+    ⟨⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩, fun _ _ _ h => by cases h⟩
+  unfold readOperand at h
+  split at h
+  · next w hw =>
+    split at h
+    · next r =>
+      split at h
+      · next sure =>
+        obtain ⟨e, he, rfl⟩ := map_ok h
+        have N := D r e rfl he
+        obtain ⟨ty, hty, form⟩ := Option.bind_eq_some_iff.1 hw
+        have val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (.lit w.1 w.2 (e.eval I.val)) t := by
+          rintro ⟨v, hv⟩
+          obtain ⟨h1, h2⟩ := N.val v hv
+          obtain ⟨z, rfl⟩ := h1 sure
+          refine ⟨?_, ?_⟩
+          · rw [hv, h2 z rfl]
+            simp only [evalVal]
+          · rw [val_ty R.agree t ty _ hty hv, ← intForm_eq laws form]
+            simp only [typeOf]
+        refine ⟨⟨val, fun hn ds hds hh => val ?_⟩, fun _ _ _ _ v hv => (N.val v hv).1 sure⟩
+        obtain ⟨z, hz⟩ := N.need hn (Res.ints_of_sure sure) ds hds hh
+        exact ⟨_, hz⟩
+      · cases h
+        exact plain
+    · cases h
+      exact plain
+    · cases h
+  · cases h
+    exact plain
+
+theorem sharedRead_both (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
+    OperandDen C f I x t ∧ ∀ b s e, x.1 = .int b s e → ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z := by
+  have plain : ∀ t, OperandDen C f I (.term t, some []) t ∧ ∀ b s e, (Spelled.term t) = .int b s e →
+      ∀ v, evalVal σ.toRelSetting f t = some v → ∃ z, v = .int z :=
+    fun _ => ⟨⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩, fun _ _ _ h => by cases h⟩
+  unfold sharedRead at h
+  split at h
+  · next y =>
+    split at h
+    · next free =>
+      rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at free
+      refine readOperand_den laws R (fun r e hr he => ?_) h
+      have N : NumDen { C with cond := [] } f I r e (.name (E.alike y)) := (name_den R.plain hr).num R.plain he
+      have same := R.alike free.1 free.2
+      exact ⟨fun v hv => N.val v (same.trans hv), fun hn hi ds hds hh => by
+        obtain ⟨z, hz⟩ := N.need hn hi ds hds hh
+        exact ⟨z, same.symm.trans hz⟩⟩
+    · cases h
+      exact plain _
+  · split at h
+    · exact readOperand_den laws R (fun r e hr he => (D r hr).num R he) h
+    · cases h
+      exact plain _
+
+/-- An operand read as an expression is an integer where it has a value. -/
+theorem sharedRead_int (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {b : Nat} {s : Bool} {e : Affine} {need : Option (List Lit)}
+    (h : sharedRead E C t tr = .ok (.int b s e, need)) {v : Val} (hv : evalVal σ.toRelSetting f t = some v) :
+    ∃ z, v = .int z := (sharedRead_both laws R D h).2 b s e rfl v hv
+
+theorem sharedRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
+    OperandDen C f I x t := (sharedRead_both laws R D h).1
 
 /-- The slot a subscript inside a value's length selects. -/
 theorem slot_conds (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {e : Affine}
@@ -1056,7 +1125,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     cases h
     exact ⟨fun _ => ⟨_, rfl⟩, fun z hz => by cases hz; exact Der.Affine.eval_ofConst _ _⟩
   | .flt .., _, h => by unfold termTr at h; cases h
-  | .name x, r, h => name_den R h
+  | .name x, r, h => name_den R (by unfold termTr at h; exact h)
   | .field t fl, r', h => by
     unfold termTr at h
     obtain ⟨r, hr, h⟩ := bind_ok h
@@ -1357,12 +1426,13 @@ end
 theorem Reading.needed (R : Reading E C f I) : Reading E { C with needs := true } f I where
   read := fun h => R.read h
   selected := R.selected
+  alike := R.alike
   shared := R.shared
   bound := R.bound
   agree := R.agree
   term := fun h hb => R.term h hb
   made := fun h hb => R.made h hb
-  name := fun hb hn => R.name hb hn
+  name := fun hc hb hn => R.name hc hb hn
   here := fun hb hn => R.here hb hn
   ex := fun hb hn => R.ex hb hn
   const := fun hb hn => R.const hb hn
@@ -1555,7 +1625,7 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
             cases hd : defaultHeld σ ty with
             | none => rfl
             | some _ => exact absurd (by simp [hd]) hc
-          obtain ⟨hcon, _⟩ := R.name hb hn
+          obtain ⟨hcon, _⟩ := R.name (.inl rfl) hb hn
           have hf : f.bound.lookup x = none := by rw [R.bound, hb]; rfl
           simp only [evalVal, hf] at hv
           cases hl' : f.lookup x with

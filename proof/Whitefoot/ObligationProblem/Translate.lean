@@ -321,15 +321,26 @@ def Env.copyOf (E : Env σ) (n : SNode σ) : Option (String × SPath) :=
     | .val (.guarded [] (some x)) | .ver (.value x) => some (x, [])
     | _ => none).filter fun c => E.reaches c.1 c.2 n.ty
 
+/-- A symbolic path, each subscript read where `g` says its value is. -/
+def originPath (E : Env σ) (g : String → Tr σ (Nat × List Der.Step)) (p : SPath) : Tr σ (List Der.Step) :=
+  p.mapM fun s => match s with
+    | .index x => do
+      let o ← g x
+      let a ← E.key (.read o.1 o.2)
+      return .sub (Affine.var a)
+    | .field f => return .sel (← E.label (.field f))
+    | .payload v f => return .sel (← E.label (.payload v f))
+
 /-- The version a node's parts are read at, and the path there: that of what it
-is a copy of, so that two reads of one place name one version. -/
+is a copy of, so that two reads of one place name one version. A subscript on
+the way is read where its own value is, as a term's subscript is. -/
 def Env.origin (E : Env σ) : Nat → String → Tr σ (Nat × List Der.Step)
   | 0, x => (E.ver (.node x)).map (·, [])
   | n + 1, x =>
     match (E.st.node? x).bind E.copyOf with
     | some c => do
       let o ← E.origin n c.1
-      let p ← pathTr E c.2
+      let p ← originPath E (E.origin n) c.2
       return (o.1, o.2 ++ p)
     | none => (E.ver (.node x)).map (·, [])
 
@@ -475,18 +486,60 @@ def Env.settled (E : Env σ) (x : String) : Bool :=
 its reads have their values. -/
 abbrev Operand := Spelled × Option (List Lit)
 
-/-- An operand that is no row and no arithmetic: the expression `tr` translates
-it to, where that is an integer wherever it has a value. -/
+/-- Whether a value is a read of a place, which every node that states it has
+alike. -/
+def readsPlace : SVal → Bool
+  | .read .. | .slot .. | .projection .. => true
+  | _ => false
+
+/-- The one name of a read: a state may have a node for each time a place is
+read, and the first of the same read and type stands for them all. -/
+def Env.alike (E : Env σ) (x : String) : String :=
+  match E.st.node? x with
+  | some ⟨_, .val sv, ty⟩ =>
+    if readsPlace sv then
+      match E.st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy n.ty ty with
+      | some n => n.name
+      | none => x
+    else x
+  | _ => x
+
+/-- The translation of a name. -/
+def nameTr (E : Env σ) (C : Ctx) (x : String) : Tr σ (Res σ) :=
+  match C.bound.lookup x with
+  | some a => .ok { shape := .num (Affine.var a), sure := true }
+  | none =>
+    match E.nameAt C x with
+    | some (k, ty, typed) => do
+      let v ← E.nameVer k
+      let need ← nameNeed E C x ty typed
+      return { shape := .at v.1 v.2 ty, sure := (σ.range ty).isSome, typed, need := some need }
+    | none =>
+      match σ.constant x with
+      | some (_, some z) => .ok { shape := .num (Affine.ofConst z), sure := true }
+      | _ => .error .none
+
+/-- An operand that `tr` translates: its expression, where that is an integer
+wherever the operand has a value. -/
+def readOperand (E : Env σ) (C : Ctx) (t : Term) (tr : Tr σ (Res σ)) : Tr σ Operand :=
+  match (typeOf σ.toRelSetting (E.typeName C) t).bind (intForm σ) with
+  | some w =>
+    match tr with
+    | .ok r => if r.sure then (r.num E C).map fun e => (.int w.1 w.2 e, r.need) else .ok (.term t, some [])
+    | .error .none => .ok (.term t, some [])
+    | .error m => .error m
+  | none => .ok (.term t, some [])
+
+/-- An operand that is no row and no arithmetic, `tr` its translation. A name is
+read as one that has its value under every condition, by the one name of its
+read. -/
 def sharedRead (E : Env σ) (C : Ctx) (t : Term) (tr : Tr σ (Res σ)) : Tr σ Operand :=
-  if (evaluated t).all E.settled then
-    match (typeOf σ.toRelSetting (E.typeName C) t).bind (intForm σ) with
-    | some w =>
-      match tr with
-      | .ok r => if r.sure then (r.num E C).map fun e => (.int w.1 w.2 e, r.need) else .ok (.term t, some [])
-      | .error .none => .ok (.term t, some [])
-      | .error m => .error m
-    | none => .ok (.term t, some [])
-  else .ok (.term t, some [])
+  match t with
+  | .name x =>
+    if (C.bound.lookup x).isNone && (C.bound.lookup (E.alike x)).isNone then
+      readOperand E C (.name x) (nameTr E { C with cond := [] } (E.alike x))
+    else .ok (.term (.name x), some [])
+  | t => if (evaluated t).all E.settled then readOperand E C t tr else .ok (.term t, some [])
 
 /-- A term no part of which has another translation, as one atom; a term
 under a bound variable has none. -/
@@ -566,19 +619,7 @@ mutual
 /-- The translation of a term over the state's values. -/
 def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
   | .lit _ _ z => .ok { shape := .num (Affine.ofConst z), sure := true }
-  | .name x =>
-    match C.bound.lookup x with
-    | some a => .ok { shape := .num (Affine.var a), sure := true }
-    | none =>
-      match E.nameAt C x with
-      | some (k, ty, typed) => do
-        let v ← E.nameVer k
-        let need ← nameNeed E C x ty typed
-        return { shape := .at v.1 v.2 ty, sure := (σ.range ty).isSome, typed, need := some need }
-      | none =>
-        match σ.constant x with
-        | some (_, some z) => .ok { shape := .num (Affine.ofConst z), sure := true }
-        | _ => .error .none
+  | .name x => nameTr E C x
   | .field t f => do
     let r ← termTr E C t
     match r.shape with
@@ -651,37 +692,37 @@ def spellTr (E : Env σ) (C : Ctx) : Term → Option (Tr σ Operand)
     let x ← spellArgs E C args
     return (.row r tys x.1, x.2)
   | .add a b => some do
-    let x ← match spellTr E C a with
+    let x ← (match spellTr E C a with
       | some x => x
-      | none => sharedRead E C a (termTr E C a)
-    let y ← match spellTr E C b with
-      | some y => y
-      | none => sharedRead E C b (termTr E C b)
+      | none => sharedRead E C a (termTr E C a))
+    let y ← (match spellTr E C b with
+      | some x => x
+      | none => sharedRead E C b (termTr E C b))
     return (.add x.1 y.1, both x.2 y.2)
   | .sub a b => some do
-    let x ← match spellTr E C a with
+    let x ← (match spellTr E C a with
       | some x => x
-      | none => sharedRead E C a (termTr E C a)
-    let y ← match spellTr E C b with
-      | some y => y
-      | none => sharedRead E C b (termTr E C b)
+      | none => sharedRead E C a (termTr E C a))
+    let y ← (match spellTr E C b with
+      | some x => x
+      | none => sharedRead E C b (termTr E C b))
     return (.sub x.1 y.1, both x.2 y.2)
   | .mul a b => some do
-    let x ← match spellTr E C a with
+    let x ← (match spellTr E C a with
       | some x => x
-      | none => sharedRead E C a (termTr E C a)
-    let y ← match spellTr E C b with
-      | some y => y
-      | none => sharedRead E C b (termTr E C b)
+      | none => sharedRead E C a (termTr E C a))
+    let y ← (match spellTr E C b with
+      | some x => x
+      | none => sharedRead E C b (termTr E C b))
     return (.mul x.1 y.1, both x.2 y.2)
   | _ => none
 
 def spellArgs (E : Env σ) (C : Ctx) : Terms → Tr σ (SpelledArgs × Option (List Lit))
   | .nil => .ok (.nil, some [])
   | .cons t r => do
-    let x ← match spellTr E C t with
+    let x ← (match spellTr E C t with
       | some x => x
-      | none => sharedRead E C t (termTr E C t)
+      | none => sharedRead E C t (termTr E C t))
     let y ← spellArgs E C r
     return (.cons x.1 y.1, both x.2 y.2)
 end

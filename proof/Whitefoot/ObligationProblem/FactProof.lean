@@ -139,7 +139,7 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
       obtain ⟨m, sv, hm, hmn, _, hty, _⟩ := nameAt_ok hn
       have htx : E.st.tyOf x = some ty := by rw [← hmn, tyOf_of_mem hnames hm, hty]
       obtain ⟨e, w, he, hw⟩ := R.here hl hn (Or.inr (Or.inl (hd ty htx)))
-      obtain ⟨h2, h3⟩ := (R.name hl hn).2 e he
+      obtain ⟨h2, h3⟩ := (R.name (.inl rfl) hl hn).2 e he
       have h4 := (h3 w hw).1
       obtain ⟨vs, hvs, hin⟩ := rel_bind_some hi
       unfold inTypeRange at h4
