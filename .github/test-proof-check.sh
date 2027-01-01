@@ -242,7 +242,7 @@ proof = Path('.github/workflows/proof.yml').read_text()
 if not limits(script, fast, proof):
     raise SystemExit('proof-sources.pl: %limits differs from what fast.yml or proof.yml gives')
 for changed in ((script.replace('seconds => 600', 'seconds => 601'), fast, proof), (script, fast.replace('-lt 600 ]', '-lt 601 ]'), proof),
-                (script, fast.replace(' 300 300 8 6 3;', ' 300 300 8 5 3;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
+                (script, fast.replace(' 300 300 16 8 6 3;', ' 300 300 16 8 5 3;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
     if limits(*changed):
         raise SystemExit('a number changed alone was not told from the others')
 # .github/proof-room.sh reads that a run was given its parts by this step's name.
@@ -1843,12 +1843,15 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     cp "$work/wide-times" proof/whitefoot-times
     GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 8 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
     read -r _ made < "$work/wide-base"
+    GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 16 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
+    read -r _ wide < "$work/wide-base"
     rm proof/whitefoot-times
-    for check in fast formal; do
+    for one in "fast 16 $wide" "formal 8 $made"; do
+        read -r check most used <<< "$one"
         request "$check" "$work/request.json" --arg path "$work/wide-times" '.timings.path = $path'
         estimated
-        expect_answer "a wide $check check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == 8
-            and .division.by_machines[0].seconds < .one_machine_seconds and .division.by_machines[0].used == '"$made"
+        expect_answer "a wide $check check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == '"$most"'
+            and .division.by_machines[0].seconds < .one_machine_seconds and .division.by_machines[0].used == '"$used"
     done
     expect_answer 'the machines of a formal check' '[.division.by_machines[].machines] == [8]'
 }
@@ -2668,24 +2671,24 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 300 8 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 300 16 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-# More modules than eight machines compile at once.
-for extra in {10..50}; do
+# More modules than sixteen machines compile at once.
+for extra in {10..90}; do
     echo 'def x := 1' > "proof/Extra$extra.lean"
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
 FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 8 '' '' '[]' ''
 FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
-    fast_room 'only the five named leaves' 0 8 '' room=true '[0,1]' 300
+    fast_room 'only the five named leaves' 0 16 '' room=true '[0,1]' 300
 [ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
-FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
-fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build with room for sixteen' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
-fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build without room' 1 16 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
 fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
@@ -2792,7 +2795,9 @@ expect_machines 'one job too many for three' "$fourteen 94:several 95:alone" 18 
 expect_machines 'older runs that are not divided' '90:several 91:several 92:several 93:several 94:several' 15 3
 expect_machines 'a full workflow' '90:six 91:six 92:six 93:six 94:six' 18 1
 [ ! -e "$FAKE_ROOM/asked" ] || ! grep -q '/runs/93/jobs' "$FAKE_ROOM/asked" || fail 'listed jobs after no size fitted'
-# fast.yml tries eight first.
+# fast.yml tries sixteen first, and then eight.
+room_sizes='16 8 6 3' expect_machines 'room for exactly sixteen' '90:three 91:tests' 4 16
+room_sizes='16 8 6 3' expect_machines 'one job too many for sixteen' '90:three 91:tests 92:alone' 5 8
 room_sizes='8 6 3' expect_machines 'room for exactly eight' '90:six 91:six' 12 8
 room_sizes='8 6 3' expect_machines 'one job too many for eight' '90:six 91:six 92:alone' 13 6
 room_sizes='8 6 3' expect_machines 'three where eight was asked' "$fourteen 94:alone" 15 3

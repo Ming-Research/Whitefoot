@@ -417,7 +417,8 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean build estimated at 600 s or more that waited under 300 s tries eight machines, six, then three, up to 300 fast jobs, else one.
+A fast Lean build estimated at 600 s or more that waited under 300 s tries sixteen machines, eight, six, then three, up to 300 fast jobs, else one.
+- replaced: Trying eight machines first was on main; the overseer changed it for the owner, because one rebuild of 3,159 modules compiled for 1,152 s on eight and 718 s on sixteen, and the whole check took 29 and 22 minutes (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
 - rejected: an agent proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
 - replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s.

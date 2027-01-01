@@ -246,3 +246,30 @@ With 0.5 s a module it ended 4% to 5% earlier on the machines of the two runs an
 2% later on eight equal ones and on six 7763 with two 9V74, so the division does not
 count it. Doing that work once for all machines would remove about two fifths of
 the processor time of a divided build.
+
+## Deleting what was taken, and sixteen machines
+
+Measured on January 1, 2027. In run 53190107279 (eight machines, 47,489 s of
+work) the machines were estimated at about 1,740 s and took 1,801 to 2,459 s.
+Each gave a piece about every 20 s for three quarters of the build. In the last
+quarter five of the eight left 137 to 202 s between pieces on average, 382 s at
+most, as `pause` kept room for the 155 minutes a part may take.
+
+Since then a machine deletes each piece some minutes after the others could
+take it (three in the runs below, five and a half in what merged, so that a machine
+that missed one has been given up by then), and gives the next after 5 s, or 10 s on sixteen machines. One commit
+that changes a definition every module sees was built three ways at the same
+time, one run each. Its plan rebuilds 3,159 modules:
+
+| exchange, machines | run | longest part | whole check | pieces | median gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| before, 8 | [53204834847](https://github.com/Ming-Research/Whitefoot/actions/runs/53204834847) | 1,152 s | 29.1 min | 668 | 10.4 s |
+| deleting, 8 | [53204838031](https://github.com/Ming-Research/Whitefoot/actions/runs/53204838031) | 1,074 s | 31.7 min | 1,175 | 5.3 s |
+| deleting, 16 | [53204840523](https://github.com/Ming-Research/Whitefoot/actions/runs/53204840523) | 718 s | 22.5 min | 775 | 10.3 s |
+
+In the second run one machine ran out of memory in `Fixtures.PendingLaunches`,
+and the job `proof` built that module again, which took about four minutes more.
+This build was short enough that the old exchange had not yet slowed down much:
+its last quarter had gaps of 8 s on average. So the table shows what sixteen
+machines gain, and not what deleting gains on a build as long as the first.
+No upload, deletion or look at the other machines failed.

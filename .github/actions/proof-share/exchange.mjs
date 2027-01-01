@@ -29,10 +29,11 @@
 //
 // The package lists at most 1000 artifacts of a run, and modules of other machines
 // wait for each piece. So a machine deletes what it gave KEEP ago, once it has
-// heard of every other machine: all have taken it by then, as they look every two
-// seconds, and one that cannot look for so long compiles everything itself. What
-// is there then stays far below the 1000 with a piece of each machine every few
-// seconds (`pieceEvery`). Where nothing can be deleted, a machine that has used
+// heard of every other machine. They look every two seconds, so all have taken it
+// by then. One that could not look for so long takes nothing more and compiles
+// everything itself, and one that could not fetch a piece before it was deleted
+// compiles that machine's modules. What is there stays below the 1000 with a
+// piece of each machine every few seconds (`pieceEvery`). Where nothing can be deleted, a machine that has used
 // most of its equal share of the 1000 gives a piece every 200 s (`pause`). An
 // artifact past the 1000 may not be listed: its machine is then given up, as
 // below. A later attempt of the run compiles what was deleted again.
@@ -50,15 +51,15 @@ const PAUSE = 2000;
 const SIGN_EVERY = 120000;
 const AFTER = 200000;
 const GIVE_UP = 300000;
-const KEEP = 180000;
+const KEEP = 330000;
 const DECIDE = 60000;
 const CALL = 30000;
 const PLAN_DAYS = 30;
 // What the package lists, what the other jobs of the run upload at most, and how
-// much of its room a machine keeps for pieces every 200 s: 100 minutes of them.
+// much of its room a machine keeps for pieces every 200 s: 66 minutes of them.
 const LISTED = 1000;
 const OTHERS = 50;
-const KEPT = 30;
+const KEPT = 20;
 
 function sleep(milliseconds) { return new Promise((done) => setTimeout(done, milliseconds)); }
 
@@ -299,11 +300,26 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
   const taking = async () => {
     const heard = new Map([...machines].map((one) => [one, Date.now()]));
     const taken = new Set();
+    // The pieces that could not be fetched, each with its machine, and the
+    // machines that deleted one of them.
+    const failing = new Map();
+    const lost = new Set();
     let answered = Date.now();
     while (!fs.existsSync(at('end'))) {
       try {
         const listed = (await client.listArtifacts()).artifacts;
+        if (Date.now() - answered >= keepFor) {
+          say(`no look at the others' products for ${keepFor / 1000} s: what they deleted is missing, and all is compiled here`);
+          return;
+        }
         answered = Date.now();
+        for (const [piece, from] of failing) {
+          if (listed.some((one) => one.name === piece)) continue;
+          failing.delete(piece);
+          lost.add(from);
+          say(`${piece} was deleted before it could be fetched`);
+          fs.writeFileSync(at(`gone/${from}`), 'deleted a piece that could not be fetched');
+        }
         const fresh = listed.filter((one) => !taken.has(one.name))
           .map((one) => ({ one, ...name.read(one.name) }))
           .filter(({ from }) => machines.has(from));
@@ -325,6 +341,7 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
           }
           fs.rmSync(into, { recursive: true });
           taken.add(one.name);
+          failing.delete(one.name);
           say(`took ${one.name} of machine ${from}: ${modules.length} modules, ${one.size} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
         };
         // The list may name an artifact before it can be fetched. The next look
@@ -336,6 +353,7 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
         while (pieces.length) {
           await Promise.all(pieces.splice(0, 16).map((piece) => take(piece).catch((error) => {
             missing.add(piece.from);
+            failing.set(piece.one.name, piece.from);
             say(`${piece.one.name} is not here yet: ${error.message}`);
           })));
         }
@@ -345,7 +363,7 @@ export async function exchange(directory, client, { pieceEvery, decideAfter = DE
           if (made === attempt && met.size < machines.size && met.add(from).size === machines.size) metAll = Date.now();
           // A machine that ended an earlier attempt may be at it again.
           heard.set(from, Date.now());
-          if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
+          if (kind !== 'end' && !lost.has(from)) fs.rmSync(at(`gone/${from}`), { force: true });
         }
         // Everything a machine that ended gave was listed with its end.
         for (const { from } of fresh.filter(({ kind, from }) => kind === 'end' && !missing.has(from))) {

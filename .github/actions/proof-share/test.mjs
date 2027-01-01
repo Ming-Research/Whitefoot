@@ -229,7 +229,7 @@ assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uplo
 // Two machines that make a module every 100 ms for each other. What one gave is
 // deleted once the other has had time to take it, and not before the other was
 // heard of; where nothing can be deleted, the machines stop giving so often.
-async function trade(what, { deletes = true, late = 0 } = {}) {
+async function trade(what, { deletes = true, late = 0, unread = false, deaf = 0 } = {}) {
   const root = at(what.replaceAll(' ', '-'));
   const count = 60;
   const lines = [...Array(2 * count).keys()].map((id) => `${String(id).padStart(5, '0')} ${id % 2} shared M${id}.lean`);
@@ -238,6 +238,10 @@ async function trade(what, { deletes = true, late = 0 } = {}) {
   const files = [];
   let most = 0;
   let early = 0;
+  let pieces = 0;
+  let given;
+  let stopped;
+  let third;
   const division = path.join(root, 'plan.json');
   fs.mkdirSync(root);
   fs.writeFileSync(division, JSON.stringify({ speeds: ['1', '1'], plan: `${lines.join('\n')}\n`, targets: ['', ''], estimates: ['1', '1'] }));
@@ -252,11 +256,21 @@ async function trade(what, { deletes = true, late = 0 } = {}) {
     fs.writeFileSync(path.join(own, 'machine'), String(one));
     if (one) await new Promise((done) => setTimeout(done, late));
     const ending = exchange(own, {
-      listArtifacts: async () => ({ artifacts: [...listed] }),
-      downloadArtifact: async (id, { path: into }) => { fs.copyFileSync(files[id], path.join(into, path.basename(files[id]).replace(/^\d+-\d+-/, ''))); return {}; },
+      listArtifacts: async () => {
+        // Machine 1 hears nothing for a while.
+        if (one && Date.now() - began > 1500 && Date.now() - began < 1500 + deaf) throw new Error('no answer');
+        return { artifacts: [...listed] };
+      },
+      downloadArtifact: async (id, { path: into }) => {
+        // The third piece of machine 0 can never be fetched.
+        if (unread && one && files[id] === third) throw new Error('cannot be fetched');
+        fs.copyFileSync(files[id], path.join(into, path.basename(files[id]).replace(/^\d+-\d+-/, '')));
+        return {};
+      },
       uploadArtifact: async (name, [from]) => {
         const file = path.join(root, `${one}-${files.length}-${path.basename(from)}`);
         fs.copyFileSync(from, file);
+        if (!one && name.includes('piece') && ++pieces === 3) third = file;
         add(name, file);
         return { size: 1 };
       },
@@ -273,20 +287,30 @@ async function trade(what, { deletes = true, late = 0 } = {}) {
       fs.writeFileSync(path.join(made, 'status'), '0');
       fs.renameSync(made, path.join(own, 'out', String(id).padStart(5, '0')));
       await new Promise((done) => setTimeout(done, 100));
+      // What machine 1 knows while both still build.
+      if (id === 2 * 50 + 1) {
+        given = fs.existsSync(path.join(own, 'gone/0')) && fs.readFileSync(path.join(own, 'gone/0'), 'utf8');
+        stopped = Date.now() - fs.statSync(path.join(own, 'alive')).mtimeMs > 1000;
+      }
     }
     const until = Date.now() + 5000;
-    while (deletes && fs.readdirSync(path.join(own, 'in')).length < count && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+    const whole = deletes && !(one && (unread || deaf));
+    while (whole && fs.readdirSync(path.join(own, 'in')).length < count && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
     fs.writeFileSync(path.join(own, 'end'), '');
     await ending;
-    if (deletes) assert.equal(fs.readdirSync(path.join(own, 'in')).length, count, `${what}: machine ${one} did not get every module`);
+    if (whole) assert.equal(fs.readdirSync(path.join(own, 'in')).length, count, `${what}: machine ${one} did not get every module`);
   }));
-  return { most, early };
+  return { most, early, given, stopped };
 }
-const [kept, held] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 })]);
+const [kept, held, missed, cut] = await Promise.all([trade('both are there'), trade('one comes late', { late: 1500 }),
+  trade('a piece cannot be fetched', { unread: true }), trade('one hears nothing for a while', { deaf: 800 })]);
 assert.ok(kept.most < 16, `${kept.most} artifacts were there at once`);
+assert.ok(!kept.given && !kept.stopped, 'a machine was given up though nothing failed');
 assert.equal(held.early, 0, 'a piece was deleted before the other machine was there');
+assert.equal(missed.given, 'deleted a piece that could not be fetched');
+assert.ok(cut.stopped, 'a machine that missed what was deleted goes on as if it had all');
 assert.equal(pause(5, 118, 5000), 5000);
-assert.equal(pause(88, 118, 5000), 200000, 'a machine that can delete nothing uses up its room');
+assert.equal(pause(98, 118, 5000), 200000, 'a machine that can delete nothing uses up its room');
 
 // The bundle that the workflows run leaves a process behind. It has no service to
 // reach here, so no division comes to it.
