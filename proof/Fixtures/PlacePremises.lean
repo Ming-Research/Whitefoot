@@ -796,6 +796,38 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   { fn := "main", pos := [7], count := 2 }]))
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
+/-- Keep the indirect base of `below`. The two projections are either
+siblings in the same expression or one computes the other's endpoint. -/
+private def twoParts (expr : String) : String :=
+  below.replace "let c = &x^.cells[1_u64..3_u64];" ("let c = " ++ expr ++ ";") |>.replace
+    "let e = c^[0_u64];" "let e = c;"
+
+private def siblings := twoParts "x^.cells[0_u64..1_u64].len == x^.cells[1_u64..3_u64].len"
+private def endpoint := twoParts "x^.cells[0_u64..x^.cells[1_u64..3_u64].len].len"
+
+private def bothSites : List RangeVisit :=
+  [{ fn := "main", pos := [3] }, { fn := "main", pos := [5], count := 4 }]
+
+private def projectionNames (text : String) : Except String (List (String × String)) := do
+  let ⟨_, cuts, stops⟩ ← cutsAtVisits text (some bothSites)
+  unless stops.isEmpty do throw s!"untaken projections: {stops}"
+  return cuts.filterMap fun c => match c.act with
+    | .slice name _ ref .. => some (name, ref)
+    | _ => none
+
+private def separateBases : List (String × String) → Bool
+  | [(a, x), (b, y)] => x != y && x == "%" ++ a ++ " base" && y == "%" ++ b ++ " base"
+  | _ => false
+
+#eval expectRun "two projected lengths in one row"
+  (· == ["path 0 size 2", "projected size 1", "length 1", "projected size 2", "length 2"])
+  (trial siblings (some bothSites))
+#eval expectRun "a projected length as the upper endpoint"
+  (· == ["path 0 size 2", "projected size 2", "length 2", "projected size 2", "length 2"])
+  (trial endpoint (some bothSites))
+#eval expectRun "separate reserved bases in one row" separateBases (projectionNames siblings)
+#eval expectRun "separate reserved bases in a nested expression" separateBases (projectionNames endpoint)
+
 -- The last held value is the part the call takes, after the place is complete.
 #eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
