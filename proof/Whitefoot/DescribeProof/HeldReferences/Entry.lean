@@ -199,7 +199,7 @@ theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entry
   obtain rfl := Option.some.inj (refers.symm.trans ref)
   have placed := entry_placed laws beside ha cover hp at_ held ref (given _ _ _ at_ held ref)
   refine ⟨paramTarget σ sig x, ?_, entry_targetAt laws ha cover hp ref at_ held place captured _,
-    fun u mem => (placed u mem).1, fun u mem word => ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
+    fun u mem => (placed u mem).1, fun u mem word => .inl ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
     fun ne => (ne rfl).elim, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
   · rw [entry_ref_targets ha.1 hp ref]
     rfl
