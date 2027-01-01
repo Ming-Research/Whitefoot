@@ -507,6 +507,14 @@ private theorem own_call {g : Tree} {ck : List Tree} (kids : g.kids = [.node "ca
     rw [eq]
     simp [ownNodes, Tree.prod]
 
+/-- Every call in a silent guard passed the resolved write check. -/
+theorem guardCallWrite_nil {prm : RowParams} {src : Source} {caller : String} {s g c : Tree}
+    (h : guardWritesOf prm src caller s = []) (guard : atomicGuard? s = some g)
+    (mem : c ∈ g.own.filter (·.prod == "call")) : guardCallWrite prm src caller c = none := by
+  unfold guardWritesOf at h
+  rw [guard] at h
+  exact List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp h).1 c mem
+
 /-- A guard that writes nothing has no operand that consumes and is no call of
 the exchange. -/
 theorem guardWritesOf_nil {prm : RowParams} {src : Source} {caller : String} {s g : Tree}
@@ -530,6 +538,7 @@ theorem guardWritesOf_nil {prm : RowParams} {src : Source} {caller : String} {s 
         rw [found]
         exact exchange
       · cases exchange
+    unfold guardCallWrite at silent
     rw [callee] at silent
     cases silent
 

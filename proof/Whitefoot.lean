@@ -389,6 +389,7 @@ public import Whitefoot.BodyPositions
 public import Whitefoot.StatementNodes
 public import Whitefoot.SourceNames
 public import Whitefoot.OperandMoves
+public import Whitefoot.EffectEntries
 public import Whitefoot.SourceViews
 public import Whitefoot.SourceStarts
 public import Whitefoot.SourceGuards
@@ -3339,6 +3340,7 @@ public import Whitefoot.ReadRecords.Exprs
 public import Whitefoot.ReadRecords.Clauses
 public import Whitefoot.ReadRecords.Headers
 public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.ReadRecords.Selections
 public import Whitefoot.ReadRecords.Items
 public import Whitefoot.ReadRecords.Graphs
 public import Whitefoot.ReadRecords.Program
