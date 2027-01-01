@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.ExchangePaths
+public import Whitefoot.DescribeProof.Expressions.ExchangeEntryPart
 public import Whitefoot.DescribeProof.Expressions.ExchangeOther
 public import Whitefoot.StateProof.Beside
 
@@ -35,7 +35,7 @@ theorem exchange_lands {memo : List (String × Option Held)}
   exact congrArg (List.cons i) (List.append_cancel_left (congrArg Place.path same))
 
 private theorem exchange_room (edit : A.setAt path (some y) = some B)
-    (safe : path <+: k → path = k) (part : A.partAt k = true)
+    (safe : path <+: k → path = k)
     (space : (A.setAt k none).isSome = true) : (B.setAt k none).isSome = true := by
   obtain ⟨V,h⟩ := Option.isSome_iff_exists.1 space
   obtain ⟨r,i,rfl⟩ := snoc_of_ne (setAt_ne_nil h)
@@ -47,13 +47,18 @@ private theorem exchange_room (edit : A.setAt path (some y) = some B)
     rw [eq,List.length_append,List.length_singleton] at le
     omega
   obtain ⟨c,hc,hset⟩ := (setAt_isSome ..).1 space
+  by_cases keyed : ∃ m, c = .keyed m
+  · obtain ⟨m,rfl⟩ := keyed
+    rw [List.dropLast_concat] at off
+    obtain ⟨n,now,_⟩ := exchange_keyed edit off hc
+    exact (setAt_isSome ..).2 ⟨.keyed n,now,by simp [Owned.setAt,Sparse.set?,Sparse.pack]⟩
   have roomA : room A (r ++ [i]) = true := by
-    unfold Owned.partAt at part
-    rw [List.dropLast_concat,hc] at part
     unfold room
     simp only [List.dropLast_concat,hc,Option.any_some,List.getLast?_concat,Option.getD_some,decide_eq_true_eq]
-    cases c <;> try cases (Bool.and_eq_true_iff.1 part).1
-    simpa [Owned.setAt, Owned.partCount, set?_isSome] using hset
+    cases c with
+    | keyed => exact (keyed ⟨_,rfl⟩).elim
+    | agg => simpa [Owned.setAt, Owned.partCount, set?_isSome] using hset
+    | _ => simp [Owned.setAt] at hset
   have now := room_put edit off roomA
   unfold room at now
   rw [List.dropLast_concat,List.getLast?_concat] at now
@@ -125,12 +130,11 @@ theorem exchange_address_edit (laws : StateLaws σ) {idx : String → Option Int
     {src : RangeSource} {start : Option Place} {parent capture : Option Held} {ty : Option σ.Ty} {steps : SPath}
     (edit : A.setAt path (some y) = some B ∨ k = []) (safe : path <+: k → path = k)
     (types : ExchangeChildTypes σ A path k idx steps ty src start parent capture)
-    (part : A.partAt k = true)
     (old : src.address σ idx start parent capture ty (some A) steps = some (q,k)) :
     src.address σ idx start parent capture ty (some B) steps = some (q,k) := by
   have room : (A.setAt k none).isSome = true → (B.setAt k none).isSome = true := by
     rcases edit with edit | nil
-    · exact exchange_room edit safe part
+    · exact exchange_room edit safe
     intro space
     obtain ⟨_,h⟩ := Option.isSome_iff_exists.1 space
     exact (setAt_ne_nil h nil).elim
@@ -224,27 +228,40 @@ theorem exchange_range_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt 
   simp only [State.rangeSource,canon_of_has wf has_,write.rootVer,Option.bind_some,now] at addr part ⊢
   rw [parent,write.same.content _ has_,write.same.types _ has_,
     address_congr _ _ _ _ _ _ steps fun x mem => write.same.index (indices x mem)]
+  have sameEntry := FormsProof.entryPart_congr (σ := σ) (idx := contentIndex (evalAll σ w T))
+    (idx' := contentIndex (evalAll σ w S)) ⟨root,ref,S.projectionOf root,[]⟩ (w.place root)
+    ((S.projectionOf root).bind (contentIn (evalAll σ w S))) (contentIn (evalAll σ w S) ref)
+    (S.tyOf ref) steps fun x mem => write.same.index (indices x mem)
+  simp only [sameEntry]
   obtain ⟨A,oldV,part⟩ := (Option.any_eq_true _ _).1 part
   rw [oldV] at addr
-  obtain ⟨B,value,edit,partB⟩ : ∃ B, contentValue (evalAll σ w T) new = some B ∧
-      (A.setAt path (some y) = some B ∨ k = []) ∧ B.partAt k = true := by
-    rcases written with ⟨nil,value⟩ | ⟨V,B,ne,before,value,edit⟩
+  obtain ⟨B,value,edit⟩ : ∃ B, contentValue (evalAll σ w T) new = some B ∧
+      (A.setAt path (some y) = some B ∨ path = [] ∧ k = [] ∧ B = y) := by
+    rcases written with ⟨nil,value⟩ | ⟨V,B,_,before,value,edit⟩
     · have eq := (off (by rw [nil]; exact List.nil_prefix)).symm.trans nil
-      exact ⟨y,by rw [contentValue_eq,value]; rfl,.inr eq,by rw [eq]; exact whole nil⟩
+      exact ⟨y,by rw [contentValue_eq,value]; rfl,.inr ⟨nil,eq,rfl⟩⟩
     rw [contentValue_eq,before] at oldV
     change some V = some A at oldV
     cases oldV
-    refine ⟨B,by rw [contentValue_eq,value]; rfl,.inl edit,?_⟩
-    by_cases empty : k = []
-    · subst k
-      have shape := shape_put (u := []) edit (fun pre => ne (List.prefix_nil.1 pre))
-      rw [CallWrites.shapeAt_some,CallWrites.shapeAt_some,at_nil,at_nil] at shape
-      cases A <;> try cases (Bool.and_eq_true_iff.1 part).1
-      cases B <;> first | rfl | cases shape
-    exact exchange_part edit off empty part
-  have kept := exchange_address_edit laws edit off (types A oldV) part addr
+    exact ⟨B,by rw [contentValue_eq,value]; rfl,.inl edit⟩
+  have kept := exchange_address_edit laws (edit.imp_right fun h => h.2.1) off (types A oldV) addr
   simp only [State.rangeSource,canon_of_has wf has_] at kept
   rw [value,kept]
-  simp [partB]
+  simp only [Option.bind_some,Option.any_some]
+  apply if_pos
+  rcases edit with edit | ⟨nil,rfl,rfl⟩
+  · rcases Bool.or_eq_true_iff.1 part with plain | entry
+    · apply Bool.or_eq_true_iff.2
+      left
+      by_cases empty : k = []
+      · subst k
+        have shape := shape_put (u := []) edit (fun pre => setAt_ne_nil edit (List.prefix_nil.1 pre))
+        rw [CallWrites.shapeAt_some,CallWrites.shapeAt_some,at_nil,at_nil] at shape
+        cases A <;> try cases (Bool.and_eq_true_iff.1 plain).1
+        cases B <;> first | rfl | cases shape
+      exact exchange_part edit off empty plain
+    obtain ⟨different,ok⟩ := Bool.and_eq_true_iff.1 entry
+    exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨different,exchange_entry_part edit off ok⟩))
+  exact Bool.or_eq_true_iff.2 (.inl (whole nil))
 
 end Kernel.DescribeProof
