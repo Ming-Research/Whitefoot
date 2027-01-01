@@ -102,6 +102,7 @@ structure Cut (d : TypeDecls) where
   v : SValuation
   /-- The valuation with the names the act makes. -/
   next : SValuation
+  readingAct : Option ActId := none
   seen : Option Observed := none
   countWord : Option Held := none
   occurrence : Option (ActId × Nat × SourcePt × Nat) := none
@@ -176,7 +177,7 @@ def pairRow (f : Frame SourcePt) (visit : Nat) (cuts : List (Cut d)) (events : L
     if formsRun c.act then
       let some (.formed seen store) := events[index]? | none
       guard (formationPrefix result c && store.roots == c.a.store.roots && store.acts == c.a.store.acts)
-      result := result ++ [{ c with seen := some seen, occurrence := site }]
+      result := result ++ [{ c with seen := some seen, occurrence := site, readingAct := some f.readAct }]
       index := index + 1
     else if let .lengthOf .. := c.act then
       let some (.length word store) := events[index]? | none
@@ -818,12 +819,37 @@ private def endpoint := twoParts "x^.cells[0_u64..x^.cells[1_u64..3_u64].len].le
 private def bothSites : List RangeVisit :=
   [{ fn := "main", pos := [3] }, { fn := "main", pos := [5], count := 4 }]
 
+/-- Hold the valuation and placement fixed. A missing placement would
+also give an empty lookup, so compare the binding itself first. -/
+private def projectionLookup (c : Cut d) (ref : String) : Bool := Id.run do
+  let some act := c.readingAct | return false
+  let p := Place.binding act ref
+  if c.a.place ref != some p then return false
+  let x := c.st.canon ref
+  let some (.ref ..) := contentIn (evalAll (tracedOf d) c.v c.st) x | return false
+  if !(c.st.holdersOf ref).isEmpty || !c.st.temporaryReference x then return false
+  let word : Held := .owned (.int 64 false 17)
+  let some changed := c.a.store.put p (some word) | return false
+  let other := Place.binding act (ref ++ " other")
+  let some elsewhere := c.a.store.put other (some word) | return false
+  let lookup := fun (a : ArrivalAt (tracedOf d)) => (a.place ref).bind a.store.get?
+  let comparesLookup := fun (store : Store) =>
+    let copy := { c.a with store }
+    (lookup c.a).isNone && !(lookup copy).isNone && sameHeld (lookup copy) (some word)
+  let copy := { c.a with store := changed }
+  return comparesLookup changed && !comparesLookup c.a.store && !comparesLookup elsewhere &&
+    !heldReferenceValid c.st c.a c.v ref && !heldReferenceValid c.st copy c.v ref &&
+    referenceValid c.st c.a c.v ref && !referenceValid c.st copy c.v ref
+
 private def projectionNames (text : String) : Except String (List (String × String)) := do
   let ⟨_, cuts, stops⟩ ← cutsAtVisits text (some bothSites)
   unless stops.isEmpty do throw s!"untaken projections: {stops}"
-  return cuts.filterMap fun c => match c.act with
-    | .slice name _ ref .. => some (name, ref)
-    | _ => none
+  let mut names := []
+  for c in cuts do
+    if let .slice name _ ref .. := c.act then
+      unless projectionLookup c ref do throw s!"wrong projected binding at {ref}"
+      names := names ++ [(name, ref)]
+  return names
 
 private def separateBases : List (String × String) → Bool
   | [(a, x), (b, y)] => x != y && x == "%" ++ a ++ " base" && y == "%" ++ b ++ " base"

@@ -417,6 +417,17 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
   obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
   exact ⟨RunOrigins.held prem.laws wf ready.plain valid empty places content type refer picked current, .inl empty⟩
 
+/-- The actual lookup distinguishes an unoccupied binding from an
+unplaced name, independently of the validity test. -/
+theorem projected_lookup (roots : RootsPlaced R src m prior s f a)
+    (own : referentBinding ref = none)
+    (absent : a.store.root? (.binding f.readAct ref) = none) :
+    a.place ref = some (Place.binding f.readAct ref) ∧ (a.place ref).bind a.store.get? = none := by
+  have placed := ((roots ref).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
+  refine ⟨placed, ?_⟩
+  rw [placed]
+  exact absent
+
 /-- The fresh projection uses the binding of this activation, not an
 opened state. Its temporary status and the actual store lookup together
 give the validity check performed by the following slice. -/
@@ -428,11 +439,8 @@ theorem projected_valid {parent : String} {path : SPath} {tr : (R.setting src).T
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
     referenceValid T a w ref = true := by
   intro T value
-  have placed := ((roots ref).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
   have empty : ((a.place ref).bind a.store.get?).isNone = true := by
-    rw [placed]
-    change (a.store.root? (.binding f.readAct ref)).isNone = true
-    rw [absent]
+    rw [(projected_lookup roots own absent).2]
     rfl
   unfold referenceValid
   rw [Bool.or_eq_true]

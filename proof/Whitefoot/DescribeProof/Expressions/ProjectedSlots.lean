@@ -3,10 +3,6 @@ module
 public import Whitefoot.DescribeProof.Expressions.Operands
 public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Expressions.LengthCounts
-public import Whitefoot.DescribeProof.Others
-public import Whitefoot.OwnProofs.ReleaseOwners
-public import Whitefoot.OwnProofs.ReturnStep
-public import Whitefoot.OwnProofs.RowAgrees
 
 /-! # Empty bindings of projected slices (#2272)
 
@@ -83,23 +79,8 @@ theorem operands_keep_empty {acts : List (Act σ)} {inputs out : SValuation → 
       (operand_empty (ops act List.mem_cons_self) step empty)
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {past : List (Machine SourcePt)}
+  {m : Machine SourcePt} {past : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
-
-theorem projected_at_machine (runs : RunsAt w permits src env start received m)
-    (active : EvaluatingFrame m s f) (name : String) :
-    m.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
-  have present : m.ended = none ∧ ∃ strand, m.strand? s = some strand ∧ f ∈ strand.frames := by
-    rcases active with ready | ⟨live, strand, callers, _, _, _, _, found, _, _, frames⟩
-    · obtain ⟨live, strand, found, _, _, _, callers, frames⟩ := ready
-      exact ⟨live, strand, found, by rw [frames]; exact List.mem_cons_self⟩
-    · exact ⟨live, strand, found, by rw [frames]; exact List.mem_cons_self⟩
-  obtain ⟨live, strand, found, frame⟩ := present
-  rw [Others.read_own runs.toLandsAt found frame]
-  exact noPercentHeld (R := (w.realized src env start received).run)
-    (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
-    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
-    runs.source live (List.mem_of_find?_eq_some found) frame (projected_binding name).1
 
 theorem edge_keep_empty {initial : State (R.setting src)} {entry : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} (reads : R.Reads src)
@@ -110,12 +91,15 @@ theorem edge_keep_empty {initial : State (R.setting src)} {entry : ArrivalAt (R.
   | called _ _ _ _ _ _ _ _ _ _ _ into _ _ taken _ _ _ =>
     obtain ⟨_, fromCall⟩ := admitted
     obtain ⟨v, held, covers, _⟩ := fromCall.1
-    exact operands_keep_empty taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩ empty
+    have kept := operands_keep_empty (a := R.reading src m past s f) (r := r) taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩ empty
+    exact kept
 
 /-- A projection reached after operands only, starting either at the
 point or at its continuation. No condition on later uses is needed. -/
-theorem projected_after_operands (runs : RunsAt w permits src env start received m)
-    (active : EvaluatingFrame m s f) (name : String)
+theorem OperandPremises.projected_after_operands {Q : Type} {E : Prop}
+    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)}
+    {q : SPos} {written : Tree → Tree}
+    (given : OperandPremises env start received m past s f K fn rd q written) (name : String)
     {initial : State (R.setting src)} {entry cut : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop} {before : List (Act (R.setting src))}
     (origin : EdgeFrom R src m past s f initial entry inputs)
@@ -124,7 +108,8 @@ theorem projected_after_operands (runs : RunsAt w permits src env start received
     (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (initial.applyAll before) cut v) :
     cut.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
   obtain ⟨u, held, _⟩ := (acts_back taken admitted).1
+  obtain ⟨_, _, prem⟩ := given.premises
   exact operands_keep_empty taken ops admitted
-    (edge_keep_empty runs.reads origin ⟨u, held⟩ (projected_at_machine runs active name))
+    (edge_keep_empty prem.reads origin ⟨u, held⟩ (given.projectedEmpty name))
 
 end Kernel.DescribeProof

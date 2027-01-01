@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ProjectedEntry
 public import Whitefoot.DescribeProof.Expressions.RunOperands
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
@@ -243,25 +244,6 @@ theorem interval_parent_made {S : State σ} {rd : ActReads σ} {p : Tree} {at_ :
             ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
         rw [regroup (bs ++ ls ++ us)] at eq
         cases (align _ _ tail eq rfl).2
-
-/-- A projected base is reserved in the machine, and its last character
-excludes the alternative placement for an opened state. -/
-theorem projected_binding (name : String) :
-    ("%" ++ name ++ " base").startsWith "%" = true ∧ referentBinding ("%" ++ name ++ " base") = none := by
-  constructor
-  · rw [String.startsWith_string_iff, String.append_assoc, String.toList_append]
-    exact ⟨_, rfl⟩
-  · unfold referentBinding
-    rw [String.toList_append, List.reverse_append,
-      show " base".toList.reverse = ['e', 's', 'a', 'b', ' '] by decide] <;> rfl
-
-/-- Distinct operand names, including those of a nested endpoint and
-its enclosing slice, cannot acquire the same projection name. -/
-theorem projected_binding_inj {x y : String} (eq : "%" ++ x ++ " base" = "%" ++ y ++ " base") :
-    x = y := by
-  have same := congrArg String.toList eq
-  rw [String.toList_append, String.toList_append (s := "%" ++ y)] at same
-  exact (String.append_right_inj "%").mp (String.toList_injective (List.append_cancel_right same))
 
 /-- A freshly projected value cannot already be held. The projection
 does not bind a root, and every value mentioned by an old version was

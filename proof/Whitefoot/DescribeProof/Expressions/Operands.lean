@@ -66,6 +66,8 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
   storeCounts : StoreCounts m.store
+  /-- Only the entry lookup. Intervening actions are checked separately. -/
+  projectedEmpty : ∀ name : String, m.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none
   covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped
