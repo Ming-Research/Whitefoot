@@ -144,7 +144,7 @@ theorem transfer_from (laws : StateLaws (siteStateSetting src)) {look S : SPt �
     obtain ⟨p, w⟩ := old q List.mem_cons_self s here
     obtain ⟨edge, nexts, asked⟩ := formed.2 s at_
     obtain ⟨ok, apart⟩ := edge_apart laws edge acts w
-    exact ⟨nexts, s, _, h, here, p, ok, apart, rfl, asked, (DescribeProof.RootTypes.Measured.refl _).more⟩
+    exact ⟨nexts, s, _, h, here, p, ok, apart, .refl _, asked, (DescribeProof.RootTypes.Measured.refl _).more⟩
   | invariant q as inv site =>
     obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
     obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived

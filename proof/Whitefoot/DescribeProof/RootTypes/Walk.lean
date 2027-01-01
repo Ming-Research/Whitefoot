@@ -775,7 +775,7 @@ theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derive
         have ready := (edge_ready hl P O he (chainIn e he) source).2 s hs
         have w := apart.wf (ready.done hl (O.stable _ _) hf).1
         have typed := apart.typed ((edge_arrives hl O he ready hf).2 q headed)
-        have clean' := header_clean (derives := derives) hl O he own headed opened source hs hf apart w typed count hh
+        have clean' := header_clean (derives := derives) hl O he own headed opened source hs hf apart w typed count.counted hh
         refine base_header (b := { fn := f.name, pos := q, tag := "header" }) (t := "header") tagClass_header
           fun s' hs' => ?_
         have eq := same hst hs'

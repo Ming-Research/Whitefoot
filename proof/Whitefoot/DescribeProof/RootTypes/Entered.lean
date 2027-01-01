@@ -116,7 +116,7 @@ the function's own. -/
 inductive Entered (T : List (SPt × Into σ SPt)) (fn : String) : SPt × Into σ SPt → Prop
   | same {t} : t ∈ T → Entered T fn t
   | header {p e : SPt} {acts : List (Act σ)} {h h' : HeaderInfo} : (p, Into.header e acts h) ∈ T →
-      h'.counted = h.counted → Entered T fn (p, .header e acts h')
+      Lighter h' h → Entered T fn (p, .header e acts h')
   | redirect (here first : SPos) : Entered T fn ({ fn, pos := here }, .step { fn, pos := first } [])
 
 /-- A code each entry of which is such an entry, at the points of the function's
@@ -163,13 +163,15 @@ theorem EnteredCode.code (h : EnteredCode T N A fn c) (m : SoloMember) : Entered
       | header e acts info =>
         dsimp only
         split
-        · exact .header mem rfl
+        · exact .header mem ⟨rfl, fun _ h => absurd h List.not_mem_nil,
+          fun _ h => absurd h List.not_mem_nil⟩
         · exact .same mem
       | _ => exact .same mem
     | header mem count =>
       dsimp only
       split
-      · exact .header mem count
+      · exact .header mem ⟨count.counted, fun _ h => absurd h List.not_mem_nil,
+          fun _ h => absurd h List.not_mem_nil⟩
       · exact .header mem count
     | redirect here first => exact .redirect here first
 
@@ -182,9 +184,9 @@ theorem EnteredCode.without (h : EnteredCode T N A fn c) (dropped : List (SPt ×
     cases old with
     | same mem =>
       cases i with
-      | header e acts info => exact .header mem rfl
+      | header e acts info => exact .header mem ⟨rfl, fun _ h => h, fun _ h => h⟩
       | _ => exact .same mem
-    | header mem count => exact .header mem count
+    | header mem count => exact .header mem ⟨count.counted, count.writes, count.summaries⟩
     | redirect here first => exact .redirect here first
 
 private theorem into_some {p : SPt} {x : SPt × Into σ SPt} (found : c.table.find? (·.1 == p) = some x) :

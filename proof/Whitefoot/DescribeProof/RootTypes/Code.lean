@@ -134,6 +134,18 @@ theorem FactsApart.rootTyOf {s t : State σ} (h : FactsApart s t) (r : String) :
 theorem FactsApart.typed {s t : State σ} (h : FactsApart s t) {want : String → σ.Ty → Prop} (typed : Typed want s) :
     Typed want t := fun r ty hr => typed r ty ((h.rootTyOf r).symm.trans hr)
 
+/-- A header that asks of a loop no more than another: it counts the same, and
+writes no root and summarizes no reference the other does not. -/
+structure Lighter (h' h : HeaderInfo) : Prop where
+  counted : h'.counted = h.counted
+  writes : ∀ w ∈ h'.writes, w ∈ h.writes
+  summaries : ∀ x ∈ h'.summaries, x ∈ h.summaries
+
+theorem Lighter.refl (h : HeaderInfo) : Lighter h h := ⟨rfl, fun _ mem => mem, fun _ mem => mem⟩
+
+theorem Lighter.trans {a b c : HeaderInfo} (h : Lighter a b) (h' : Lighter b c) : Lighter a c :=
+  ⟨h.counted.trans h'.counted, fun w mem => h'.writes w (h.writes w mem), fun x mem => h'.summaries x (h.summaries x mem)⟩
+
 /-- How a point's state arises from the states a table has at the points its
 entry takes, of each of which `P` holds: as in `From`, but for the facts
 beside the acts of an edge and for what a header asks. -/
@@ -146,7 +158,7 @@ def TableFrom (S : SPt → Option (State σ)) (derives : State σ → Obligation
       (∀ s ∈ sts, ∃ x ∈ ins, ∃ t, S x.1 = some t ∧ P x.1 t ∧ t.actsFormed x.2 = true ∧
         FactsApart (t.applyAll x.2) s) ∧ Measured (Kernel.join σ j fs sts) st
   | .header q acts h => ∃ nexts s u h', S q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
-      FactsApart (s.applyAll acts) u ∧ HeaderInfo.counted h' = h.counted ∧ h'.formedIn u nexts = true ∧
+      FactsApart (s.applyAll acts) u ∧ Lighter h' h ∧ h'.formedIn u nexts = true ∧
       Measured (Kernel.header σ derives u h') st
   | .continuation q before info after => ∃ s u t, S q = some s ∧ P q s ∧ s.actsFormed before = true ∧
       FactsApart (s.applyAll before) u ∧ info.formedIn u = true ∧
@@ -170,7 +182,7 @@ theorem From.comes {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     exact ⟨x, hx, t, a, b, d, by rw [eq]; exact .refl _⟩
   | header q acts hd =>
     obtain ⟨n, s, h1, h2, h3, h4, h5⟩ := h
-    exact ⟨n, s, _, hd, h1, h2, h3, .refl _, rfl, h4, h5⟩
+    exact ⟨n, s, _, hd, h1, h2, h3, .refl _, .refl _, h4, h5⟩
   | continuation q before info after =>
     obtain ⟨s, h1, h2, h3, h4, h5, h6⟩ := h
     exact ⟨s, _, _, h1, h2, h3, .refl _, h4, h5, .refl _, h6⟩
