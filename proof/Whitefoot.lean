@@ -3812,6 +3812,7 @@ public import Whitefoot.ReadProgram.InvariantStruct
 public import Whitefoot.ReadProgram.InvariantSums
 public import Whitefoot.ReadProgram.InvariantTransport
 public import Whitefoot.ReadProgram.InvariantWalk
+public import Whitefoot.ReadProgram.NodeTables
 public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.ParameterNames
 public import Whitefoot.ReadProgram.ReaderLinks

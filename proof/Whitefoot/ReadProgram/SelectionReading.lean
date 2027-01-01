@@ -11,7 +11,8 @@ namespace Kernel.ReadProgram.Laws
 
 open ReadBodies (BodyTypes)
 
-private theorem apart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.types fn = some bt)
+/-- A measure of a type is no field of it. -/
+theorem measure_apart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.types fn = some bt)
     (t : Ty) (x : String) (how : MeasureRead) (hm : bt.measure t x = some how) : bt.field t x = none := by
   obtain ⟨i, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨m,f,d⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
@@ -39,7 +40,7 @@ private theorem stepApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.t
   unfold stepRead at hm ⊢
   split at hm <;> try contradiction
   · rename_i _ x eq
-    exact apart h t x.text how hm
+    exact measure_apart h t x.text how hm
   · split at hm <;> first | contradiction | split at hm <;> contradiction
 
 private theorem placeApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.types fn = some bt)
