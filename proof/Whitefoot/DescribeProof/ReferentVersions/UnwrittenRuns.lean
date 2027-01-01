@@ -23,6 +23,43 @@ namespace Kernel.ReferentVersions
 
 open StateProof FormsProof DescribeProof DescribeProof.FormalsApart
 
+/-- At a covered cut, a written parameter has its current value. For
+any other parameter, the capture identifies the version with its entry
+snapshot even if the parameter binding has since been reassigned. -/
+theorem version_of_contents {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (values : AtFormals st v (ValueAt σ row alive a.store))
+    (saved : AtFormals st v (EntryContent σ row a.entry))
+    (formal : st.formal? r = some d) : SliceVersion st v r d := by
+  by_cases tracked : Tracked row alive r d
+  · exact .tracked laws cover values formal tracked
+  obtain ⟨ver, _, c, root, _, cap, holds⟩ := saved r d formal
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨c', _, parts⟩ := Iterations.formalParts_of laws agree
+  have eq := Option.some.inj (parts.capture.symm.trans cap)
+  subst eq
+  exact .of_entry laws cover formal root
+    ((holds fun e mem cat param => tracked (tracked_row mem cat param)).trans parts.snapshot.symm)
+
+/-- A clause can read an old alias of a rebound parameter. The version's
+type suffices for the measurement even when the binding is no longer live. -/
+theorem single_bases_of_contents {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {row : List RowEntry} {alive : String → Prop}
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (values : AtFormals st v (ValueAt σ row alive a.store))
+    (saved : AtFormals st v (EntryContent σ row a.entry)) : PointValues.SingleBases st v := by
+  intro r d ver ty formal single root type
+  obtain ⟨_, _, _, found, typed, value, fits⟩ := (version_of_contents laws cover values saved formal).content
+  obtain rfl := Option.some.inj (found.symm.trans root)
+  obtain rfl := Option.some.inj (typed.symm.trans type)
+  rw [Iterations.projection_mode formal, single] at fits
+  rw [value]
+  exact fits
+
 /-- What is known of one arrival of a run: its entry store is `saved`, and there
 the parameters the row does not write have their contents. -/
 structure KeptEntry (R : Reader) (src : SourceProgram) (row : List RowEntry) (saved : Store)
@@ -271,21 +308,9 @@ theorem slice_version {p : SPt} {st : State (R.setting src)} {a b : ArrivalAt (R
   have cases_ : OriginCases R src m prior s act p.fn body.row (knownOf R src g) (UsedIn R src g.name) := by
     rw [name]
     exact cases_for_row h covered free so filled hg row cuts
-  rcases slice_version_cases cases_ know h.accepts origin listed taken given cover formal with
-    done | ⟨untracked, x, root, differs⟩
-  · exact done
-  obtain ⟨ver, _, c, found, _, cap, holds⟩ :=
-    unwritten_cut h covered free so filled row hg cuts origin name listed taken given cover r d formal
-  have same := Option.some.inj (found.symm.trans root)
-  subst same
-  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (StateProof.mem_of_lookup _ root)
-  dsimp only at agree
-  unfold RootAgreement at agree
-  rw [formal] at agree
-  obtain ⟨c', _, parts⟩ := Iterations.formalParts_of know.laws agree
-  have eq := Option.some.inj (parts.capture.symm.trans cap)
-  subst eq
-  exact absurd ((holds fun e mem cat param => untracked (tracked_row mem cat param)).trans parts.snapshot.symm) differs
+  have values := cases_.values know h.accepts origin listed taken (cases_.lasts listed b) v given cover
+  exact version_of_contents know.laws cover values
+    (unwritten_cut h covered free so filled row hg cuts origin name listed taken given cover) formal
 
 end Runs
 

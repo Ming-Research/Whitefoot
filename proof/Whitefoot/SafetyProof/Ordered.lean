@@ -255,6 +255,28 @@ theorem MemberTurn.answers {i : Input R} {d : Reading R} {ms n} (h : i.MemberTur
 def Plain (m : Event) (xs : Path) : Prop :=
   ∀ u ∈ m :: xs, u.CallsOnly (R.code i.src)
 
+/-- On a history of calls the source view leaves every suffix unchanged.
+Only support needs the common choice of activation rows. The three other
+facts can be supplied separately at each machine. -/
+theorem Plain.edges {i : Input R} {m : Event} {xs : Path} (plain : i.Plain m xs)
+    {track : ActId → StateProof.FormalTracking}
+    (support : ∀ u ys, u :: ys <:+ m :: xs → StateProof.EdgeSupport R i.src track u ys)
+    (reads : ∀ u ys, u :: ys <:+ m :: xs → InvariantReads R i.src u ys)
+    (joins : ∀ u ys, u :: ys <:+ m :: xs → JoinsEnter R i.src u ys)
+    (iterates : ∀ u ys, u :: ys <:+ m :: xs → IterationKeeps R i.src u ys) :
+    i.Edges m xs := by
+  refine ⟨track, ?_⟩
+  intro u ys sub
+  have calls : ∀ n ∈ u :: ys, n.CallsOrLaunch (R.code i.src) :=
+    fun n mem => (plain n (sub.subset mem)).orLaunch
+  unfold StateProof.ViewedEdges
+  rw [Machine.asStatements_callsOrLaunch (calls u List.mem_cons_self),
+    DescribeProof.asStatements_callsOrLaunch (ms := ys) (fun n mem => calls n (List.mem_cons_of_mem _ mem))]
+  exact { toEdgeSupport := support u ys sub
+          reads := reads u ys sub
+          joins := joins u ys sub
+          iterates := iterates u ys sub }
+
 /-- Each local producer describes only this arrival. For a member, the
 source and the actual history have the same suffix, with renamed roots. -/
 structure MemberArrival (m : Event) (xs : Path) : Prop where
@@ -505,7 +527,7 @@ structure Local (read : Event → Store) : Prop where
   simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m xs
   /-- `EdgeFacts` of each viewed machine of this one history, whose strict
   predecessors are described. #2327, which proves every input of the assembly,
-  is to derive it. Where no group is launched, `EdgesSupported` (#2263) states
+  is to derive it. Where no group is launched, `EdgesSupported` (#2259) states
   only its `EdgeSupport`; `reads`, `joins` and `iterates` are `InvariantReads`,
   `JoinsEnter` and `IterationKeeps`. Where one is launched, `MemberEdgesGiven`
   (#2253) states all four. Neither statement fills this field as written: both

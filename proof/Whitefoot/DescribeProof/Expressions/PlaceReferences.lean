@@ -34,6 +34,55 @@ section Carrying
 
 variable {σ : StateSetting}
 
+/-- A starting spot survives an operand prefix unless it came from a
+binding that disappeared or ceased to be valid. Even in that case retain
+the original holder, selected target and typed place for finding another
+path. The ordinary root may have a new version of the same type. -/
+theorem spot_or_ended {S T : State σ} {a b : ArrivalAt σ} {v w : SValuation} {act : ActId}
+    (after : AfterTaken act S T a.store b.store v w)
+    (before : CoversUnder σ S a v) (now : CoversUnder σ T b w)
+    {root ver : String} {base : σ.Ty} (version : S.rootVer root = some ver) (type : S.tyOf ver = some base)
+    {u : Place × σ.Ty} (spot : u ∈ rootSpots σ S v a root) :
+    u ∈ rootSpots σ T w b root ∨
+      ∃ r k h ty t, (r, k) ∈ S.roots ∧ contentIn (evalAll σ v S) k = some h ∧
+        (S.tyOf k).bind σ.referent = some ty ∧
+        (S.targetsOf S.nodes.length k).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧
+        t.root = root ∧ S.placesKnown k = true ∧ u ∈ h.typedPlaces ty ∧
+        (a.place r).any (fun p => σ.refValid a.history p.root) = true ∧
+        ¬ ((r, k) ∈ T.roots ∧ (b.place r).any (fun p => σ.refValid b.history p.root) = true) := by
+  have carried := after.carried
+  have places : b.place = a.place := now.2.1.symm.trans (carried.place.trans before.2.1)
+  unfold rootSpots at spot ⊢
+  dsimp only at spot ⊢
+  rcases List.mem_append.mp spot with ordinary | held
+  · obtain ⟨k, current, typed⟩ := after.typed root ver base version type
+    have formal : T.formal? root = S.formal? root := by
+      rw [Iterations.formal?_known carried.after, Iterations.formal?_known carried.before, carried.known]
+    left
+    apply List.mem_append_left
+    rw [formal, places, current, Option.bind_some, typed]
+    rw [version, Option.bind_some, type] at ordinary
+    exact ordinary
+  obtain ⟨⟨r, k⟩, mem, at_⟩ := List.mem_flatMap.mp held
+  dsimp only at at_
+  split at at_ <;> try contradiction
+  next h ty t content typed one =>
+    split at at_ <;> try contradiction
+    next guard =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at guard
+      obtain ⟨⟨valid, known⟩, same⟩ := guard
+      by_cases stays : (r, k) ∈ T.roots ∧ (b.place r).any (fun p => σ.refValid b.history p.root) = true
+      · left
+        apply List.mem_append_right
+        refine List.mem_flatMap.mpr ⟨(r, k), stays.1, ?_⟩
+        have has_ := has_of_isVer (wf_rootVer carried.before (r, k) mem)
+        have canon : S.has (S.canon k) = true := by rw [canon_of_has carried.before has_]; exact has_
+        dsimp only
+        rw [carried.content has_, carried.type has_, filter_carried carried (.inl has_) canon,
+          HeldReferences.known_in carried.before carried.after carried.adds.nodes has_, content, typed, one]
+        simp [stays.2, known, same, at_]
+      · exact .inr ⟨r, k, h, ty, t, mem, content, typed, one, same, known, at_, valid, stays⟩
+
 /-- What a place selected after some acts of operands was selected as before them. -/
 theorem selected_back {act : ActId} {S T : State σ} {a b : Store} {v w : SValuation} (A : AfterTaken act S T a b v w)
     {front : SPath} (known : ∀ y ∈ SPath.subscripts front, ∃ ty, S.tyOf (S.canon y) = some ty) {ty : σ.Ty} {h : Held}
