@@ -268,8 +268,9 @@ theorem RecordBody.statement_site {r : RecordBody} {pos : SPos} {i : Nat} {stmt 
   obtain ⟨_, eq, selected⟩ := Option.bind_eq_some_iff.mp selected
   cases eq
   obtain ⟨site, found, selected⟩ := Option.bind_eq_some_iff.mp selected
-  have same : stmt.site = site := beq_iff_eq.mp (List.find?_some selected)
-  exact ⟨indexed_iff.mp (List.mem_of_find?_eq_some selected), same.symm ▸ found⟩
+  have test := List.find?_some selected
+  have same : stmt.site = site := beq_iff_eq.mp test
+  exact ⟨indexed_iff.mp (List.mem_of_find?_eq_some selected), by rw [same]; exact found⟩
 
 /-- The production reader supplies the ownership analysis, occurrence and
 boundary. The caller need only identify a call in the returned view. -/
@@ -300,5 +301,54 @@ theorem production_origin {b : Built} {o : Outer} {sites : List SourceSite} {cal
     obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
     cases record
     rfl
+
+/-- Tie the event ordinal to the written call and, for a return, the
+original result ordinal. Each count is made on the corresponding prefix. -/
+theorem RecordBody.return_origin {r : RecordBody} {i : Nat} {stmt : Modules.StmtW}
+    {calls : List Modules.CallW} {c : Modules.CallW} {n : Nat} {es : List Modules.ExprW}
+    (selected : r.boundaryCalls i stmt = some calls) (hit : calls[n]? = some c)
+    (ret : stmt.kind = .ret es) :
+    ∃ item k : Nat, ∃ kinds, es[item]? = some (.call c) ∧
+      k = ((es.take item).flatMap itemCalls).length ∧ stmt.calls[k]? = some c ∧
+      stmt.calls.mapM (r.callKind i) = some kinds ∧ r.callKind i c = some .boundary ∧
+      n = (((stmt.calls.zip kinds).take k).filterMap fun (call, kind) =>
+        if kind == .boundary then some call else none).length := by
+  obtain ⟨k, kinds, mapped, written, classified, ordinal⟩ := boundary_origin selected hit
+  obtain ⟨item, atItem, counted⟩ := return_call_position ret written
+  exact ⟨item, k, kinds, atItem, counted, written, mapped, classified, ordinal⟩
+
+/-- The row resolver projects the selected function's installed name and
+ordered parameter modes. In particular the specialization index, not the
+spelling of the prelude function, identifies the boundary. -/
+theorem row_target_origin {b : Built} {o : Outer} {sel : Selected} {caller : String}
+    {offset : Nat} {target : CallTarget}
+    (hit : (rowInputs b o sel).target caller offset = some target) :
+    ∃ fn : Fn Ty RelClause, target.name = fn.name ∧
+      target.params = fn.boundary.params.map (fun p => (p.name, p.mode)) ∧
+      ((∃ i : Nat, ∃ app spec, (o.names b).lookup (caller, offset) = some (.supplied i) ∧
+          o.apps[i]? = some (app, spec) ∧ app.id = fn.name ∧ spec.fn = fn ∧
+          target = Prelude.suppliedTarget b.relationInput.cells app i fn) ∨
+        ∃ ends, (o.names b).lookup (caller, offset) = some (.host fn ends) ∧
+          target = Prelude.hostTarget b.relationInput.cells fn ends) := by
+  unfold rowInputs Prelude.linkedParams at hit
+  dsimp only at hit
+  split at hit
+  · rename_i i named
+    obtain ⟨app, fn, ha, hf, eq, rfl⟩ := Prelude.targetAtIndex_origin hit
+    rw [List.getElem?_map] at ha hf
+    obtain ⟨⟨a, spec⟩, atIndex, same⟩ := Option.map_eq_some_iff.mp ha
+    rw [atIndex] at hf
+    change a = app at same
+    subst app
+    exact ⟨fn, rfl, rfl, .inl ⟨i, a, spec, named, atIndex, eq, Option.some.inj hf, rfl⟩⟩
+  · rename_i fn ends named
+    cases hit
+    exact ⟨fn, rfl, rfl, .inr ⟨ends, named, rfl⟩⟩
+  · rename_i app ends named
+    have mem := ReadRecords.mem_of_lookup named
+    unfold Outer.names at mem
+    obtain ⟨c, _, key⟩ := List.mem_filterMap.mp mem
+    split at key <;> obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp key <;> cases eq
+  · cases hit
 
 end Kernel.ReadProgram
