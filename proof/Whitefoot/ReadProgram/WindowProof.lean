@@ -180,9 +180,9 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
-private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
-  have mem := List.mem_of_find?_eq_some found
+/-- Deduplication keeps the application and its declaration together. -/
+theorem application_member {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s := by
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -194,6 +194,28 @@ private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : 
     rw [e] at named
     cases named
     exact inUnit hu e
+
+private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s :=
+  application_member (List.mem_of_find?_eq_some found)
+
+theorem application_ids (b : Built) :
+    ((outerOf b).apps.map (fun x => x.1.id)).Nodup := by
+  suffices ∀ xs : List (Prelude.Application × Prelude.Specialization),
+      ((xs.foldr (init := []) (fun a as => if as.any (·.1.id == a.1.id) then as else a :: as)).map
+        (fun x => x.1.id)).Nodup from this _
+  intro xs
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons x xs ih =>
+    rw [List.foldr_cons]
+    split
+    · exact ih
+    · rename_i absent
+      refine List.nodup_cons.mpr ⟨?_, ih⟩
+      intro mem
+      obtain ⟨y, hy, eq⟩ := List.mem_map.mp mem
+      exact absent (List.any_eq_true.mpr ⟨y, hy, by simp [eq]⟩)
 
 private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
     (pre : i.fn = .prel n) :

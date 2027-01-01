@@ -36,7 +36,7 @@ variable (r : Parallel)
 /-- The target indices in rowInputs refer to this order, including
 when several tokens select the same application. -/
 def library (indirect : SourcePt → Bool) : SourceLibrary :=
-  ⟨r.built.inv, r.outer.apps.map Prod.fst, indirect⟩
+  ⟨r.built.parts.inv, r.outer.apps.map Prod.fst, indirect⟩
 
 def code := r.calls.points.code
 def input := chapterInput r.built r.outer r.code.base.params

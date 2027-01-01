@@ -30,12 +30,12 @@ theorem SuppliedAction.binding {P : Type} {a : ActId} {ctl : Control P}
 /-- The supplied part of ControlsNameOwnAt. Even without a source node
 the result holds for every list of opened bindings. A member can only
 redirect the destination to a copy. -/
-theorem LinkedSites.control_places {c : LinkedSites} {inv : Inventory} {env : Env}
+theorem LinkedSites.control_places {C : Type} [Code C SourcePt] {code : C} {c : LinkedSites} {inv : Inventory} {env : Env}
     {apps : List Application} (link : sourceDefinitions inv env.inputs apps = some c.definitions)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     {base : PointLayout SourcePt} {name : String}
     (mark : (c.layout base).supplied f.point = some name)
-    (running : RunningFrame c env m s st f)
+    (running : RunningFrame code env m s st f)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl)
     {q : Place} (mem : q ∈ ctl.ownPlaces) :
