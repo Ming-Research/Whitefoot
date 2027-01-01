@@ -460,7 +460,9 @@ theorem arrival_edges (covered : RunsCovered) {w : Witness R} {permits : HostPer
   subst st
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
-    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ := runs_after left.2.1 running row step once
+    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, cleans⟩ :=
+      runs_after (reached_bare (newest_reached (execution_suffix (m :: prior) made earlier ex
+        (left.1.trans (List.suffix_cons m prior))))) left.2.1 running row step once
     obtain ⟨z, foundZ, _, framesZ, holds, _, kept⟩ :=
       store_since (R := w.realized src env start received) found1 mode1 frames1 cleans prior m ex h.landed sub1 live
         fun n rest sub size there => quiet n rest sub size g1 act1 there

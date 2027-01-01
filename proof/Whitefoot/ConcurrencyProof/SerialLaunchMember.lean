@@ -379,7 +379,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       .next (launched (rowMachine n x.id above evs) { x with steps := x.steps + 1 } f fs es next)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) :=
     (stepStrand_row run.unended h.look h.live (room faithful run.pair.outside.reaches) empty mode).trans
-      ((SerialLower.rowStep_of (st := { x with steps := x.steps + 1 }) frames row).trans
+      ((SerialLower.rowStep_launch (st := { x with steps := x.steps + 1 }) frames row).trans
         (FrameSites.inOrder_shape (inner _ (Nat.le_refl _) _)))
   obtain ⟨rfl, rfl⟩ := StrandStep.next.inj (rawN.symm.trans raw)
   obtain ⟨v, alone, below, evs', ctl', ⟨lookV, _⟩, rowV, _, rowM, sameKind, beside, sites, claims, twins⟩ :=
@@ -401,7 +401,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
           fun _ => Effect.shared) :=
     (stepStrand_row (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
       (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl) (modeY.trans mode)).trans
-      ((SerialLower.rowStep_of (st := { y with steps := y.steps + 1 }) framesM rowM).trans
+      ((SerialLower.rowStep_launch (st := { y with steps := y.steps + 1 }) framesM rowM).trans
         (FrameSites.inOrder_shape (inner _ (Nat.le_succ _) _)))
   obtain ⟨_, same⟩ := memberEffect C P Q c env J T L m n _ x.id _ faithful run.pair member early rawN
   rw [SerialMemberClose.under_running faithful run] at same
@@ -409,6 +409,8 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   -- The two runs alone take the same step, so the entries are as many.
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlA
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlV
+  have doneV : v₁ = commit (launched (rowMachine o.varied v.id alone evs') { v with steps := v.steps + 1 } f fs es'
+    next') ev := doneV
   have originsV : o.varied.counts f.origin = o.actual.counts f.origin := by
     unfold Machine.counts
     rw [h.twin.origins]
@@ -455,10 +457,16 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     cases owes
   -- The stores are beside each other.
   have invM : FrameStep.Inv (rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))) :=
-    (FrameStep.Rel.row (s := y.id)
-      (FrameStep.Rel.refl (FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c))) rowM).now
+    by
+      have inv := FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)
+      have rel := FrameStep.Rel.row (stamp := ⟨none, [], none⟩) (y := y.id) (FrameStep.Rel.refl (s := y.id) inv) rowM
+      rw [WindowStamp.kinds_none] at rel
+      exact rel.now
   have invR : FrameStep.Inv (rowMachine o.varied v.id alone evs') :=
-    (FrameStep.Rel.row (s := v.id) (FrameStep.Rel.refl invV) rowV).now
+    by
+      have rel := FrameStep.Rel.row (stamp := ⟨none, [], none⟩) (y := v.id) (FrameStep.Rel.refl (s := v.id) invV) rowV
+      rw [WindowStamp.kinds_none] at rel
+      exact rel.now
   have placed := beside_order (site := ((rowMachine o.varied v.id alone evs').counts f.origin).sites) under es' 0
     (atSite (rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))) f.origin)
     (atSite (rowMachine o.varied v.id alone evs') f.origin) (· ∈ x.activations)
@@ -512,7 +520,17 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [pushed, countsM]
     simp only [List.append_assoc, List.cons_append]
   refine SerialMemberClose.member_lowers faithful run early step rawN held sub rawM shared members selfN h.live
-    (fun w how => ?_) (fun r owes => absurd owes (frees r)) selfM (bare_of stacked pendingY)
+    (fun w how => ?_) (fun r owes => absurd owes (frees r)) selfM ⟨bare_of stacked pendingY, fun current prior => by
+      refine ⟨prior.1, ?_⟩
+      intro entry mem localKey
+      have wait := prior.2 entry mem localKey
+      rw [frames] at wait
+      have resumed : ReplayPlaces.WaitingWindow entry.1 ({ f with point := next } :: fs) := by
+        cases wait with
+        | here same key => exact .here same key
+        | under tail => exact .under tail
+      exact resumed.prepend (Launch.column (Launch.childFrame f.origin)
+        ((rowMachine n x.id above evs).counts f.origin).started es)⟩
     fun s ne => (launched_other (by rw [← idY] at ne; exact ne)).trans
       (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands m y.id below _) s)
   rcases how with ⟨⟨_, _, _, look, owes, _⟩, _⟩ | ⟨_, goes⟩

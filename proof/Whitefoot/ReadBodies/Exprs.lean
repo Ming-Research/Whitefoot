@@ -61,9 +61,6 @@ structure Inputs (Ty : Type) where
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
-  /-- Whether a function is an instance of a generic one. How its body spells a
-  consumption was judged once, at the parameters' bounds [FN-2, OWN-16]. -/
-  concrete : String → Bool := fun _ => false
   info : PosLookup := posInfo
 
 /-- The number of a function in the program. -/
@@ -182,27 +179,6 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   if p.tokens.head?.any (·.text.startsWith "#") then return .own
   else do return (← at_.placeTy p 0).2
 
-/-- A written `move` of the place `p`, read as `q`. At an instance whose
-argument has copy it denotes a copy [FN-2], so it is read as one. Anywhere
-else it is a consumption, whose spelling [OWN-16] judges. -/
-def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
-  if !at_.inp.concrete at_.f.name then return .move
-  let m ← get
-  let hidden : Option Ty := match q with
-    | ⟨.binding x, []⟩ => (m.locals.find? (·.1 == x)).map (·.2.1)
-    | _ => none
-  let t ← match hidden with
-    | some t => pure t
-    | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
-  return if at_.inp.tc.copy t then .bare else .move
-
-/-- The type supplies a fixed capacity's value. Its ownership path still
-uses the capacity step, also through a reference [TYPE-12, OWN-17]. -/
-def At.ownershipMeasure (at_ : At Ty) (t : Ty) (name : String) : Option MeasureRead :=
-  match at_.types.measure t name with
-  | some (.constant n) => if name == "cap" then some (.word [Layout.cap]) else some (.constant n)
-  | other => other
-
 mutual
 /-- The operand an atom gives (`withAtom`). -/
 def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
@@ -215,7 +191,9 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       | .error why => throw (.form why)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
-      return .val (.use q (← at_.moveOf p q))
+      -- The instance already spells copies as reads [FN-2]. Like `withAtom`,
+      -- consume the whole temporary when a part move takes its operand back.
+      return .val (.use q .move)
     | [.node "borrow_expr" [_, p]] => return .ref (← placeOf at_ fuel p)
     | [p] => do
       let q ← placeOf at_ fuel p
@@ -254,13 +232,11 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       go .deref
     | [.leaf _, .leaf x] => do
       let (t, _) ← at_.placeTy whole n
-      match at_.types.field t x.text, at_.ownershipMeasure t x.text with
+      match at_.types.field t x.text, at_.types.measure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
       | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
-      -- `measureOf` gives a constant for a capacity alone, which the step above reads as a word.
-      | none, some (.constant _) => throw (.form "a constant measure that is no capacity")
       | none, some (.word _) => throw (.form "a measure below a word")
       | none, none =>
         if x.text == "all" && at_.inp.tc.segmented t then

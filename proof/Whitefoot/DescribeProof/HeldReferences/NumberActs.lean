@@ -152,11 +152,11 @@ theorem numbers_borrow (laws : StateLaws σ) (wf : S.WellFormed = true)
     (after : CoversUnder σ (S.perform (.refPart name ref [.field "len"] ty)) b w)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ u S) (S.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ u S) (S.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : u.place tg.root = some m) (base : (S.rootVer tg.root).bind S.tyOf =
       (S.tyOf (S.canon ref)).bind σ.referent)
     {c : String} (proj : S.projectionOf tg.root = some c)
-    (parent : contentIn (evalAll σ u S) c = some (.range ⟨m, true⟩ es ks))
+    (parent : contentIn (evalAll σ u S) c = some (.range ⟨m, none⟩ es ks))
     (path : tg.path = []) (separate : ∀ y ∈ es, y.overlaps (m.below [Layout.lengths, es.length]) = false)
     (beside : Wordlike σ b.store A (m.below [Layout.lengths])) :
     let T := S.perform (.refPart name ref [.field "len"] ty)

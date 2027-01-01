@@ -252,7 +252,7 @@ private theorem plain_run (cl : WalkClosed G) {sub? : Option Subscript} {base lo
     simp only [withRun]
     repeat' first
       | exact cl.outside _
-      | exact hk _ (slots_plain hb _ _ _ _)
+      | exact hk _ (slots_plain hb _ _ _ _ _)
       | (refine cl.read (Place.open_of_root (p := q) rfl hq) ?_; intro _ _)
       | split
 
@@ -272,8 +272,8 @@ private theorem plain_entries (cl : WalkClosed G) {k : Place → List Place → 
   | range b es ks =>
     obtain ⟨m, keyed⟩ := b
     cases keyed with
-    | false => exact cl.outside _
-    | true =>
+    | some _ => exact cl.outside _
+    | none =>
       exact hk _ _ (Place.open_of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl)))))
         fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 
@@ -1507,28 +1507,14 @@ private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
 private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
-/-- Resolve each outer name in the scope at the start of the group,
-even when only a later statement mentions it. -/
-theorem usedRefs_scope {f : SourceFn} {ps : List SPos} {n : String}
-    (listed : n ∈ usedRefs f ps) :
-    ∃ p rest spelling, ps = p :: rest ∧ List.lookup spelling (scopeAt f p) = some n ∧
-      isReference f ((fnPositions f).length + 1) n = true := by
-  cases ps with
-  | nil => cases listed
-  | cons p rest =>
-    simp only [usedRefs] at listed
-    obtain ⟨names, ref⟩ := List.mem_filter.mp listed
-    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp names)
-    try dsimp only at e
-    split at e
-    · exact ⟨p, rest, _, rfl, e, ref⟩
-    · cases e
-
 /-- The reference variables a site reads before it launches have open names. -/
 theorem usedRefs_open {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesOf OpenName (usedRefs f ps) := by
   intro n hn
-  obtain ⟨p, _, _, _, found, _⟩ := usedRefs_scope hn
-  exact (SourceNames.scopeAt hf p).lookup found
+  cases ps with
+  | nil => cases hn
+  | cons p ps =>
+    obtain ⟨e, mem, rfl⟩ := usedRefs_in_scope hn
+    exact SourceNames.scopeAt hf p e mem
 
 theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) :=
   (usedRefs_open hf ps).plain
@@ -1735,6 +1721,16 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
     (fun _ => plainRow_plain names pt act) finishRet (fun w => w.handBack_plain act) (fun _ _ _ _ => memberCallRow_plain names pt _)
     fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
       ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
+
+/-- The delivery facts precede the use of copy names in locality. -/
+theorem siteCode_copies_of_deliveries {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
+    (delivery : CopiesUnnamed.Deliveries c env m) : CopiesUnnamedIn c env m := by
+  intro n y taken
+  obtain ⟨before, u, next, after⟩ := taken
+  exact copyNamesApart_of_deliveries (c := c) caller
+    (fun pt act => SiteCode.rowAt_plain (c := c.code) names pt act) delivery
+    ⟨before, .step _ _ _ (.strand y) next after⟩ y
 
 /-- Locality on the paths through this endpoint suffices for copy names. -/
 theorem siteCode_copiesUnnamedIn {c : Started SiteCode} {env : Env} {m : Machine SourcePt}

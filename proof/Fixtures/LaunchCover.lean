@@ -479,7 +479,7 @@ def segmentFormed : Lowered :=
     patch := [((0, 2), fun _ =>
       let run := (Place.binding ([], 0) "run").below [0]
       .read (Place.binding ([], 0) "i") fun h => .read (run.below [Layout.bounds]) fun _ =>
-        .write (Place.binding ([], 0) "s") (.range run.run [run.below [Layout.slots, OwnFixture.natOf h]] [])
+        .write (Place.binding ([], 0) "s") (.range (run.run.advance (OwnFixture.natOf h)) [run.below [Layout.slots, OwnFixture.natOf h]] [])
           (.finish (.goto (0, 3))))] }
 
 #eval expectEq "a segment, found by the run's boundaries"

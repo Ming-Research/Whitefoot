@@ -323,10 +323,11 @@ theorem Stands.fields (laws : StateLaws σ) (trace : ReadsTrace σ hist) (plain 
       have unbinding : Unbinding e := fun _ _ _ is => by
         rw [kind] at is
         cases is
-      have event : invEvOf (fun _ => none) e = some (.write (Place.binding act (root x))) := by simp [invEvOf, kind]
+      have event : ∀ binding, invEvOf (fun _ => none) e binding = some (.write (Place.binding act (root x))) :=
+        fun _ => by simp [invEvOf, kind]
       obtain ⟨took2, S2⟩ := S1.declare (t' := t.push e) laws trace second (own x) value
         (fun r mem loc h there refers =>
-          valid_after_change (S1.last r mem _ loc h there refers).2 event unbinding rfl)
+          valid_after_change (S1.last r mem _ loc h there refers).2 (event _) unbinding rfl)
         (fun _ _ _ _ _ _ _ _ _ _ at_ => (last_unbinding unbinding).trans at_)
       have typed2 : (T.applyAll (fieldActs tmp val new root (r, x))).rootTyOf tmp = some ty := by
         have parts := second

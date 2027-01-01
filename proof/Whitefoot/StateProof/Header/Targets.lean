@@ -56,7 +56,7 @@ theorem sameSelection (A : Arrived E I h nexts a0 a v0 v w₀)
   apply List.filter_congr
   intro t ht
   obtain ⟨l, hl, rfl⟩ := List.mem_map.1 ht
-  have hx : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have hx : h.choiceName r l.root l.numbered ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
   rw [Arrived.target_selected, Arrived.target_selected, A.choice_content hr hl hty,
     own_content A.wfS w ((summariesShape A.ok).choices r ls hr _ hx ty hty),
     from_.2 r ls hr _ hx, withSummaries_choice A.ok.apart hr hl]
@@ -105,7 +105,7 @@ theorem selected (read : Reading tc own b pr j heads E I h input)
       incomingTargets I v g.name = [t] ∧ d.describes t = true ∧ d.root = t.root ∧
       loc ∈ g.targets ∧ Matches tc own S j g.name d loc ∧
       a.store.get? (Place.binding act g.name) = some x ∧
-      contentIn (evalAll σ w S) (h.choiceName g.name d.root) = some x ∧
+      contentIn (evalAll σ w S) (h.choiceName g.name d.root d.numbered) = some x ∧
       (let u := h.target (headerBases E h) g.name d
        (S.targetsOf S.nodes.length (h.summaryName g.name)).filter (RefTarget.selected w (evalAll σ w S)) = [u] ∧
        targetAt σ S w a.store u x ty = true ∧ Recorded I S v w₀ t u) := by
@@ -129,16 +129,16 @@ theorem selected (read : Reading tc own b pr j heads E I h input)
   have hm : t ∈ (I.targetsOf I.nodes.length ver).filter (RefTarget.selected v (evalAll σ v I)) :=
     sel.symm ▸ List.mem_singleton_self _
   have one := incoming_one hv sel
-  obtain ⟨d, hd, desc, _⟩ := described t (List.mem_filter.1 hm).1
+  obtain ⟨d, hd, desc, _, number⟩ := described t (List.mem_filter.1 hm).1
   have root := (described_path (i := fun _ => none) (j := fun _ => none) desc
     (nameBase h g.name d.root) fun _ _ _ => rfl).1
   obtain ⟨loc, hl, matched⟩ := read.paths g mem req ls hr ver hv t (List.mem_filter.1 hm).1 d hd desc
-  have picked := (sameSelection A from_ hr).trans (A.one_chosen hr hd hty hv hp valid hx range one root).2
+  have picked := (sameSelection A from_ hr).trans (A.one_chosen hr hd hty hv hp valid hx range one root number).2
   obtain ⟨y, u, ty', hy, _, leads, pick, ⟨key, keyEq, content⟩, _⟩ :=
     Identities.selected_target from_.1 hr hp valid
   obtain rfl := Option.some.inj (stored.symm.trans hy)
   obtain rfl := List.cons.inj (picked.symm.trans pick) |>.1
-  have eq : h.choiceName g.name d.root = key := Option.some.inj keyEq
+  have eq : h.choiceName g.name d.root d.numbered = key := Option.some.inj keyEq
   subst key
   exact ⟨ls, d, t, x, ty', loc, hr, hd, one, desc, root, hl, matched, stored, content, picked, leads,
     fun _ _ pair => A.subscript_values hr hd one root (source.counted t hm hat) pair⟩

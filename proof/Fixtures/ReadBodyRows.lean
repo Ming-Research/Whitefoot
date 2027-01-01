@@ -1,5 +1,6 @@
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.Attempts
 
 /-!
 # The rows of small programs against the bodies read from their sources
@@ -64,6 +65,14 @@ def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : 
     if seen.contains { fn := name, pos, phase } then none else some s!"not run: {name} {pos} {phase}"
   bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
 
+/-- The premises `staticPremises` joins, each by its name. -/
+def staticParts {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T) : List (String × Bool) := [
+  ("programNodesFormed", programNodesFormed tc inRange prog), ("scopesClosed", scopesClosed tc inRange prog),
+  ("resultsLandDead", resultsLandDead tc inRange prog), ("programArgsApart", programArgsApart tc inRange prog),
+  ("callsTyped", callsTyped tc prog), ("tailArgsFromParams", tailArgsFromParams tc inRange prog),
+  ("rowsCover", rowsCover tc inRange prog), ("writesFromRows", writesFromRows prog),
+  ("refArgsApart", refArgsApart tc inRange prog), ("namesFormed", namesFormed prog)]
+
 /-- Reads the bodies of some inputs, judges them and runs them. -/
 def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change : RowParams → RowParams := id) :
     List String :=
@@ -71,8 +80,11 @@ def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change :
     | .error us => [showUnread us]
     | .ok r =>
       (if staticPremises inp.tc inRange r.prog then [] else
-        ["the static premises: " ++ toString (unformed inp.tc r.prog ++
+        ["the static premises: " ++ toString ((staticParts inp.tc r.prog).filterMap (fun (what, ok) =>
+            if ok then none else some what) ++ unformed inp.tc r.prog ++
           (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
+      -- A destination-free ordinary call may return only primitives [STOR-3].
+      (if resultsReceived inp.tc r.prog then [] else ["a dropped result has no place"]) ++
       runDifferences plain inp r change
 
 /-- Reads a whole program and runs it. -/
@@ -121,6 +133,10 @@ def programs : List (String × String) := [
   ("a call in a result list", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn pair(n: u64) -> (x: u64, y: u64) pure { return same(x: n), n; }")
     "let (a, b) = pair(n: 3_u64);"),
+  ("owners and a call in a result list", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
+      "fn f(h: Shared<u64>, k: Shared<u64>) -> (x: Shared<u64>, y: Shared<u64>) pure { return same(h: move h), move k; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let (c, d) = f(h: move a, k: move b);")),
   ("a call assigned and delivered", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn f(a: u64) -> result: u64 pure { let b = 2_u64; set b = same(x: a); " ++
       "let c = if b < 1_u64 { give same(x: b); } else { give b; } return c; }")
@@ -130,6 +146,10 @@ def programs : List (String × String) := [
     "let x = f(n: 0_u64); let y = f(n: 1_u64);"),
   ("a discarded source result", withMain
     "fn make() -> made: Shared<u8> pure { let h = shared_new::<u8>(value: 7_u8); return move h; }" "make();"),
+  ("several discarded results", withMain
+    ("fn make(n: u64) -> (a: Shared<u8>, b: u64, c: Shared<u8>) pure { let h = shared_new::<u8>(value: 7_u8); " ++
+      "let k = shared_new::<u8>(value: 8_u8); return move h, n, move k; }") "make(n: 3_u64);"),
+  ("discarded numbers", withMain "fn pair(n: u64) -> (x: u64, y: u64) pure { return n, 2_u64; }" "pair(n: 3_u64);"),
   ("a discarded handle", withMain "" "shared_new::<u64>(value: 1_u64);"),
   ("an owner updated in place", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
       "fn f(h: Shared<u64>) -> result: Shared<u64> pure { set h = same(h: move h); return move h; }")
@@ -213,6 +233,16 @@ def programs : List (String × String) := [
       "fn f(ys: Array<Array<u8, 2>, 1>) -> result: u64 pure { let n = ys[0_u64].len; return n; }"
     ("let xs = array_filled::<u8, 2>(value: 1_u8); let ys = array_filled::<Array<u8, 2>, 1>(value: xs); " ++
       "let x = f(ys: ys);")),
+  -- The constant capacity of a window is its stored word [TYPE-12, OWN-17].
+  ("the capacity of an owned window", withMain
+      "fn f(s: Slots<u64, 3>) -> result: u64 pure { let n = s.cap; return n; }"
+    "let s = slots_new::<u64, 3>(); let x = f(s: move s);"),
+  ("the capacity of a window behind a reference", withMain
+      "fn f(p: &Slots<u64, 3>) -> result: u64 reads(p) { let n = p^.cap; return n; }"
+    "let s = slots_new::<u64, 3>(); let x = f(p: &s);"),
+  ("the capacity of a ring", withMain
+      "fn f(r: Ring<u64, 3>) -> result: u64 pure { let n = r.cap; return n; }"
+    "let r = ring_new::<u64, 3>(); let x = f(r: move r);"),
   ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
       "let b = a -wrap 1_u64; return musttail f(a: b); }")
     "let x = f(a: 2_u64);"),
@@ -252,6 +282,50 @@ def endless : String := withMain "fn f(a: u64) -> result: u64 pure { loop { } }"
 
 #eval expectEq "the rows of a loop that does not end"
   ((compared endless).filter fun d => !d.startsWith "not run: main") ["the run does not end"]
+
+/-! ## Instances
+
+A `move` in the body of an instance denotes a copy where the type has copy
+there, and the source of the instance writes that copy [FN-2]. -/
+
+/-- A generic function that moves its parameter and a local, called at a type. -/
+def instanceText (ty before argument : String) : String := withMain
+  "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }"
+  s!"{before} let y = f::<{ty}>(value: {argument});"
+
+def comparedInstance (text : String) (actual : Modules.TyRef) (written : Bool := false) : List String :=
+  match inputsWith (headText ++ text) "" [("f", [actual])] written with
+  | none => ["no program"]
+  | some inp => comparedAt (.int 64 false) inp
+
+private def atCopy := instanceText "u64" "let x = 3_u64;" "x"
+
+#eval expectNone "an instance at a type with copy" (comparedInstance atCopy (Modules.Fixtures.prim "u64"))
+#eval expectNone "an instance at an owning type"
+  (comparedInstance (instanceText "Shared<u64>" "let x = shared_new::<u64>(value: 3_u64);" "move x")
+    [.head "Shared" 1, .head "u64" 0])
+-- the written spelling consumes what the instance copies
+#guard (comparedInstance atCopy (Modules.Fixtures.prim "u64") (written := true)).any (·.contains "OWN-16")
+
+/-- A part move holds both a copied field and a handle until the next row. -/
+private def mixedHeld (signature body call : String) : String := withMain
+  ("struct Pair { n: u64; h: Shared<u64>; } fn f" ++ signature ++ " pure { " ++ body ++ " }")
+  ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+   "let p = Pair(n: 3_u64, h: move a); let q = Pair(n: 4_u64, h: move b); " ++ call)
+
+#eval expectNone "a held copy beside a moved field" (compared (mixedHeld
+  "(p: Pair, q: Pair) -> result: Pair" "return Pair(n: q.n, h: move p.h);"
+  "let r = f(p: move p, q: move q);"))
+
+-- The first row still judges the source operand that fills the temporary.
+#guard (compared (mixedHeld
+  "(p: Pair, q: Pair) -> result: Pair" "return Pair(n: move q.n, h: move p.h);"
+  "let r = f(p: move p, q: move q);")).any (·.contains "OWN-16")
+
+#eval expectNone "a held copy and a moved field in an instance" (comparedInstance (mixedHeld
+  "<T: drop>(p: Pair, q: Pair, v: T) -> (n: u64, h: Shared<u64>, x: T)"
+  "return q.n, move p.h, move v;"
+  "let (n, h, x) = f::<u64>(p: move p, q: move q, v: 5_u64);") (Modules.Fixtures.prim "u64"))
 
 /-! ## Joins before a later statement
 
@@ -328,8 +402,55 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
   | .init x (.leaf (.use p s)) =>
     [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
   | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
+-- a capacity taken from the type
+#eval expectEq "a capacity read on one side" (differences "the capacity of an owned window" fun
+  | .init x (.leaf (.use p s)) =>
+    [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
+  | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
+-- Remove only the destinations of the source call. A nested constructor
+-- of a handle must not account for a failure of resultsReceived [STOR-3].
+private def withoutDestinations (label callee : String) : Option Bool := do
+  let t ← programs.lookup label
+  let inp ← inputsFrom (headText ++ t)
+  let r ← (readBodies inp).toOption
+  let i ← inp.index callee
+  guard (resultsReceived inp.tc r.prog)
+  guard (r.prog.any fun b => b.nodes.any fun n => n.evs.any fun
+    | .call f _ _ ds false => f == i && !ds.isEmpty
+    | _ => false)
+  return resultsReceived inp.tc (r.prog.map fun b =>
+    { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map fun
+      | .call f args ws ds t => .call f args ws (if f == i then [] else ds) t
+      | e => e } })
+
+#guard withoutDestinations "a discarded source result" "make" == some false
+-- Primitive results own nothing. The row comparison still checks their releases.
+#guard withoutDestinations "discarded numbers" "pair" == some true
+#guard withoutDestinations "several discarded results" "make" == some false
+-- The reader supplies destinations even for the two numbers. Leave the
+-- execution intact and omit one receipt or one release from ownership.
+#guard (differences "discarded numbers" fun
+  | .call f args ws [x, _] false => [.call f args ws [x] false]
+  | e => [e]).contains "main [0] 0: [controlMatches]"
+#guard (differences "discarded numbers" fun
+  | .scopeExit [x, _] => [.scopeExit [x]]
+  | e => [e]).contains "main [0] 3: [controlMatches]"
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
+
+/-- Check the first access independently of the comparison with the body. -/
+private def capRow (kind : String) : String :=
+  let ty : Ty := .named (.prelude kind) [int 64] [.lit 3] []
+  let how := measureOf (cellsOf (Modules.Fixtures.Forms.programOf "")) ty "cap"
+  let prm := { params with measure := fun _ _ => how }
+  let a := Tree.node "atom" [.node "place" [.node "pbase" [wordLeaf "s"], .node "pstep" [wordLeaf ".", wordLeaf "cap"]]]
+  let row : Row Unit := withAtom prm default ([], 0) [("s", "s")] 20 a fun h => .write (.binding ([], 0) "n") h (.finish (.goto ()))
+  match row with
+  | .read p _ => if p == (Place.binding ([], 0) "s").below [Layout.cap] then "read cap" else "another read"
+  | .write _ (.owned (.int 64 false 3)) _ => "constant 3 without a read"
+  | _ => "another row"
+
+#eval OwnFixture.expectEq "fixed Slots and Ring capacity rows" (["Slots", "Ring"].map capRow) ["read cap", "read cap"]
 
 end Kernel.ReadBodies.Fixtures

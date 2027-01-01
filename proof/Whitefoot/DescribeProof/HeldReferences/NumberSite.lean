@@ -63,7 +63,7 @@ theorem number_site {u : σ.Ty}
 
 theorem projected_lookup (laws : StateLaws σ) {m : Place} {es ks xs zs : List Place} {u : σ.Ty}
     (slots : ∀ y ∈ xs, ∃ k, y = m.below [Layout.slots, k])
-    (hit : src.number σ (some m) (some (.range ⟨m, true⟩ xs zs)) (some (.range ⟨m, true⟩ es ks)) t
+    (hit : src.number σ (some m) (some (.range ⟨m, none⟩ xs zs)) (some (.range ⟨m, none⟩ es ks)) t
       (some u) version [.field "len"] [] = some ⟨m, es.length, ks⟩) :
     (some u = t.bind σ.referent) ∧ xs = es ∧ zs = ks := by
   rcases number_site hit with ⟨_, h⟩ | ⟨q, _, _, _, addr⟩

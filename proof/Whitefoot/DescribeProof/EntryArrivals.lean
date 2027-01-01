@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.EntryReceived
 public import Whitefoot.DescribeProof.EntryGiven
 public import Whitefoot.DescribeProof.EntryRows
 public import Whitefoot.DescribeProof.EntryWay
@@ -10,8 +11,8 @@ public import Whitefoot.SyntaxProof.ReferentOperand
 # What a caller's row gives its callee's first arrival (part L8, #1992)
 
 An activation that arrives for the first time reads the machine it arrives in,
-its own store at its entry (`first_places`). Its caller's row bound the
-arguments there (`EntryRows.Bound`), so each parameter's place holds its
+its own store at its entry (`first_places`). The arguments bound at creation
+are still there at readiness (`Received`), so each parameter's place holds its
 argument, and the root of a reference parameter's referent is where the
 reference leads (`passed_arrived`). The caller's state derived the entry's
 clauses of those arguments, so they hold at the arrival (`passed_meets`).
@@ -30,25 +31,17 @@ namespace Kernel.DescribeProof.EntryRows
 open _root_.Kernel.DescribeProof.Formed
 
 open ReadyArrivalsProof Others in
-/-- A newly allocated activation has no earlier record. Its first
-ready frame is an arrival even when the caller resumes at the same point. -/
-theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+/-- The first ready frame of an activation with no earlier record is an
+arrival even when the caller resumes at the same point. -/
+theorem unrecorded_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (next :: made :: earlier))
-    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    (ready : Ready next s f) (missing : recordOf R src (made :: earlier) s f.readAct = none) :
     Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
   obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := read_ready (h.lands free ex) ready
-  have missing : recordOf R src (made :: earlier) s f.readAct = none := by
-    cases found : recordOf R src (made :: earlier) s f.readAct with
-    | none => rfl
-    | some r =>
-      have old := EntryRecords.recorded_numbered (h.lands free older) older found
-      rw [read] at old
-      exact (fresh old).elim
   have changed : next.strand? s ≠ made.strand? s := by
     intro same
     have old := ready_of_same (running_of_stepAt step) ready same
@@ -72,6 +65,48 @@ theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src 
   · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
     rw [missing]
     rfl
+
+open ReadyArrivalsProof Others in
+/-- A newly allocated activation has no earlier record. -/
+theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
+  have older := (execution_tail ex).2
+  refine unrecorded_arrival h free ex ready ?_
+  cases found : recordOf R src (made :: earlier) s f.readAct with
+  | none => rfl
+  | some r =>
+    have old := EntryRecords.recorded_numbered (h.lands free older) older found
+    rw [read_ready (h.lands free ex) ready] at old
+    exact (fresh old).elim
+
+open ReadyArrivalsProof Others in
+/-- An activation no earlier machine had ready has no earlier record. After a
+transfer the releases it owes come between its allocation and its first row. -/
+theorem unready_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (ready : Ready next s f)
+    (unready : ∀ n later, (n :: later) <:+ (made :: earlier) → ∀ g, Ready n s g → g.act ≠ f.act) :
+    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
+  have older := (execution_tail ex).2
+  refine unrecorded_arrival h free ex ready ?_
+  cases found : recordOf R src (made :: earlier) s f.readAct with
+  | none => rfl
+  | some r =>
+    have found' : (recordsAt (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
+      (made :: earlier)).bind (·.get (s, f.readAct)) = some r := found
+    obtain ⟨n, later, g, ⟨sub, there, same, _⟩, _, _⟩ := left_from earlier made older s f.readAct r found'
+    rw [read_ready (h.lands free ex) ready, read_ready ((h.lands free older).suffix older sub) there] at same
+    exact (unready n later sub g there same).elim
 
 /-! ## Places at an entry -/
 
@@ -134,6 +169,34 @@ section Source
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
   {received : entryStart.Formed}
+
+/-- Locate the argument row in the execution before the first arrival.
+A call or start is adjacent. A transfer can have intervening cleanup
+and steps by other strands. -/
+theorem entered {w : Witness R} {permits : HostPermits} {m last : Machine SourcePt}
+    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (last :: prior))
+    (calls : ∀ made earlier, (made :: earlier) <:+ (last :: prior) → CallsTake R src env entryStart made earlier)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (source : R.InSource src f.point) (first : R.lastPoint src (last :: prior) s f = none) :
+    ∃ made earlier caller g st0 store events c fn args st before info inputs a1 values,
+      (made :: earlier) <:+ (last :: prior) ∧ f.point = entryOf fn ∧ Received m store f.act args ∧
+        Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
+  rcases first_origin h so.execution ready first with began | ⟨y, _, path⟩
+  · have runs := h.earlier so.execution (List.suffix_refl _)
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, bound, passed⟩ :=
+      began_with h covered so (calls _ _ (List.suffix_refl _)) (fun row _ =>
+        SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran) began
+    obtain ⟨_, point, passed⟩ := passed.source h.declarations source
+    exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, List.suffix_refl _, point, bound.received, passed⟩
+  obtain ⟨made, earlier, _, _, _, _, _, _, _, rel, _, sub, row, _, _, _, bound⟩ :=
+    clearing_received path h so.execution ready.1
+  have runs := h.earlier so.execution sub
+  obtain ⟨_, _, _, _, _, _, passed⟩ := row_passes runs covered (so.before _ sub)
+    (calls made earlier sub) row (.inr (.inr ⟨rel, rfl⟩))
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran)
+  obtain ⟨_, point, passed⟩ := passed.source h.declarations source
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sub, point, bound, passed⟩
 
 /-- The first arrival of an activation reads its store at its entry, with each
 root where the activation's entry puts it. -/
@@ -282,22 +345,22 @@ theorem PassedTo.arguments
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
   have given := passed.taken.2.2.2.2.2
-  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
+  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
-theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
-    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) (bound : Bound m store f.act args)
+theorem passed_arrived {prior : List (Machine SourcePt)} (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) (bound : Received m store f.act args)
     (passed : PassedTo R src made earlier caller g st0 store events c entry args st before info inputs a1 values)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store entry args a1 values)
-    (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
-    (first : R.lastPoint src (made :: earlier) s f = none) (signed : Signed R src entry info sig)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (first : R.lastPoint src prior s f = none) (signed : Signed R src entry info sig)
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (given : ReturnArgs (R.setting src) (st.applyAll before) info v params)
     (mem : ∀ e ∈ params, (e.name, e.held) ∈ args) :
-    EntryFrame.Arrived params sig (R.reading src m (made :: earlier) s f) ∧
+    EntryFrame.Arrived params sig (R.reading src m prior s f) ∧
       ∀ e ∈ params, ∀ q ∈ heldPlaces e.held,
-        a1.store.get? q = (R.reading src m (made :: earlier) s f).store.get? q := by
+        a1.store.get? q = (R.reading src m prior s f).store.get? q := by
   have read : f.readAct = f.act := Others.read_ready h ready
   obtain ⟨atEntry, place⟩ := first_places ex arrives first
   have formed := owed_formed h.accepts passed.owed passed.state
@@ -307,8 +370,7 @@ theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
     obtain ⟨r, listed⟩ := entered.listed given he
     exact signed.plain _ listed
   have held : ∀ e ∈ params, m.store.get? (Place.binding f.act e.name) = some e.held := fun e he => by
-    rw [bound.stored]
-    exact bindArgs_lookup store f.act args bound.distinct (mem e he)
+    exact bound.bindings.placed e.name e.held (mem e he)
   -- What the row's premise says of a passed reference.
   have reference : ∀ e ∈ params, ∀ rty, (R.setting src).referent e.ty = some rty → ∃ q,
       captureTyped (R.setting src) rty (sig.ranges.lookup e.name) store q e.held = true ∧
@@ -321,11 +383,12 @@ theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
     · obtain ⟨-, typed, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
       obtain ⟨q, captured⟩ := typed sig signed.signature
       exact ⟨q, captured, kept⟩
-  have after : ∀ {e : RootEntry (R.setting src).toRelSetting} {rty mode q},
-      captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
-        store.get? p = m.store.get? p := fun captured p hp => by
+  have after : ∀ (e : RootEntry (R.setting src).toRelSetting) {rty mode q},
+      e ∈ params → captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
+        store.get? p = m.store.get? p := by
+    intro e _ _ _ he captured p hp
     obtain ⟨_, there⟩ := EntryFrame.captured_present captured p hp
-    exact bound.kept there
+    exact bound.kept e.name e.held (mem e he) p hp _ there
   refine ⟨⟨atEntry, fun e he => ?_, fun e he rty referent => ?_⟩, fun e he p hp => ?_⟩
   · refine ⟨Place.binding f.act e.name, ?_, held e he, fun refers => ?_⟩
     · rw [place, read]
@@ -341,7 +404,7 @@ theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
       exact ((h.validity m.trace _).1).trans (bound.valid e.name e.held ts (mem e he) targets)
   · obtain ⟨q, captured, -⟩ := reference e he rty referent
     have now : captureTyped (R.setting src) rty (sig.ranges.lookup e.name) m.store q e.held = true :=
-      EntryFrame.captured_agree (after captured) captured
+      EntryFrame.captured_agree (after e he captured) captured
     refine ⟨q, ?_, now⟩
     rw [place, read, referent_place (named e he).2]
     exact captured_referred (held e he) now
@@ -351,7 +414,7 @@ theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
       cases hp
     · obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
       obtain ⟨q, captured, kept⟩ := reference e he rty referent
-      exact (kept p hp).trans (after captured p hp)
+      exact (kept p hp).trans (after e he captured p hp)
 
 /-- The capture of an argument has the source the caller selects. This
 uses only the calling row, so it applies to both entry and return clauses. -/
@@ -405,25 +468,26 @@ theorem passed_selection {entry : SourcePt} (h : StaticPremises w permits src en
 
 /-- The first arrival of the activation a row began meets what its function's
 entry asks, but for the comparison of its arguments. -/
-theorem passed_meets (h : LandsAt w permits src env entryStart received m)
-    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier))
+theorem passed_meets {prior : List (Machine SourcePt)} (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
+    (sub : (made :: earlier) <:+ prior)
     (selects : SelectsReferences R src env entryStart made earlier)
-    (bound : Bound m store f.act args)
+    (bound : Received m store f.act args)
     (passed : PassedTo R src made earlier caller g st0 store events c entry args st before info inputs a1 values)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store entry args a1 values)
-    (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
-    (first : R.lastPoint src (made :: earlier) s f = none) (signed : Signed R src entry info sig) :
-    ClauseReads.ParametersGiven (R.setting src) sig (R.reading src m (made :: earlier) s f) ∧
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (first : R.lastPoint src prior s f = none) (signed : Signed R src entry info sig) :
+    ClauseReads.ParametersGiven (R.setting src) sig (R.reading src m prior s f) ∧
       (∀ t ∈ sig.contract.requires, Holds (R.setting src).toRelSetting
-        (entryFrame (R.setting src) sig (R.reading src m (made :: earlier) s f)) t) ∧
-      InvariantsAtEntry (R.setting src) sig (R.reading src m (made :: earlier) s f) := by
+        (entryFrame (R.setting src) sig (R.reading src m prior s f)) t) ∧
+      InvariantsAtEntry (R.setting src) sig (R.reading src m prior s f) := by
   obtain ⟨v, hv, cov⟩ := passed.covers
   obtain ⟨params, given, mem⟩ := passed.arguments hv cov
   obtain ⟨arrived, kept⟩ := passed_arrived h ex bound passed gives ready arrives first signed hv cov given mem
   have formed := owed_formed h.accepts passed.owed passed.state
   have entered := signed.entered
   have reach := h.reaches
-  have before' := newest_reached (execution_tail ex).2
+  have before' := (h.earlier ex sub).reaches
   -- The named constants are the program's in the store of the arguments too.
   have constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
       ∃ w, a1.store.get? ⟨.constant x, []⟩ = some (.owned w) ∧ m.store.get? ⟨.constant x, []⟩ = some (.owned w) := by

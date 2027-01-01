@@ -122,7 +122,7 @@ theorem led_of_resolves (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I
   have wfS := (headerExtends σ (fun _ _ => false) laws E h nexts wf formed).2.1
   have knownS := (Extend.headerSummaries_made laws (Extend.wellFormed_iff.1 wf)
     (Extend.headerOk_of formed)).rooted.known
-  obtain ⟨p, t, hp, valid, one, root⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
+  obtain ⟨p, t, hp, valid, one, root, number⟩ := selected_input (I := I) (a := a) (v := v) laws wf formed hr hl sel
   obtain ⟨rt, hrt⟩ := (ok.typed r ls hr).1
   obtain ⟨ev, first, typed⟩ := version_of_type hrt
   obtain ⟨x, hx, ht⟩ := roots r ev rt first typed
@@ -140,9 +140,10 @@ theorem led_of_resolves (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I
     exact List.mem_singleton_self _
   have inside := (List.mem_filter.1 selected).1
   obtain ⟨l', hl', hd⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.1.2 t inside)
-  have hd := (Bool.and_eq_true_iff.1 hd).1
+  obtain ⟨hd, allowed⟩ := Bool.and_eq_true_iff.1 hd
+  have same := beq_iff_eq.1 (Bool.and_eq_true_iff.1 allowed).2
   have eq := (described_path (i := fun _ => none) (j := fun _ => none) hd "" fun _ _ _ => rfl).1
-  obtain rfl : l = l' := one_location ok hr hl hl' (root.symm.trans eq.symm)
+  obtain rfl : l = l' := one_location ok hr hl hl' (root.symm.trans eq.symm) (number.symm.trans same.symm)
   have cap := (described_path (i := fun _ => none) (j := fun _ => none) hd "" fun _ _ _ => rfl)
   obtain ⟨_, _, _, _, _, pc, _⟩ := cap
   have fi : (I.formal? t.root).isSome = true := by

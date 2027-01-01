@@ -120,6 +120,7 @@ theorem create_event (reach : Reaches c env (Machine.start c) m) {s : StrandId} 
   obtain ⟨rfl, rfl⟩ := List.cons.inj (ran.frames.symm.trans frames)
   obtain ⟨rfl, rfl, rfl⟩ := RowResult.ok.inj (ran.row.symm.trans row)
   dsimp only at raw
+  simp only [rowStamp_create, windowBoundary, WindowStamp.kinds_none] at raw
   have lists := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
   have rec' : ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
       (RowEvent.accesses evs)).record = true := by

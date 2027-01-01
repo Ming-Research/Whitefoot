@@ -40,13 +40,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P}
   {z : StrandId} {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 
-/-- A handle a frame selects is held by some place of the store. -/
-theorem selectsStored {s : Store} {t : Strand P} {f : Frame P} {source : Place → Prop} {o : ObjId}
-    (h : SelectsHandle s t f source o) : ∃ p hd, s.get? p = some hd ∧ o ∈ hd.handleList := by
-  cases h with
-  | selected _ _ get has _ => exact ⟨_, _, get, has⟩
-  | frozen _ _ _ get has => exact ⟨_, _, get, has⟩
-
 /-- The clauses of `MemberReplayStorage` at one return, given that no
 ordinary write of the child's execution after its launch reaches the frozen
 value or the word of an object older than the replay. -/
@@ -109,8 +102,7 @@ theorem storageOf (frk : FrozenRootKept)
     refine ⟨fun _ => ?_, fun i e a le seen kind ordinary writes cov =>
       (mine (older i e a o le seen kind ordinary writes (.inl ((rootOf a cov).trans hr)))).elim⟩
     simp only [MemberStorage, hr] at need
-    obtain ⟨f, _, sel⟩ := need
-    obtain ⟨held, h, get, has⟩ := selectsStored sel
+    obtain ⟨held, h, get, has⟩ := need
     obtain ⟨w, mem, has'⟩ := Store.handleAtRoot get has
     obtain ⟨_, birth, toOut, _⟩ := ReplaySides.starterPath g path
     have facts := ReplaySides.soloFacts g.facts birth g.ready.live toOut

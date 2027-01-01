@@ -16,9 +16,9 @@ namespace Kernel.HeapCase
 
 set_option maxHeartbeats 4000000
 
-def linked : Linked := (link thirdCaseSource (normal 12).inputs).get (by decide +kernel)
+def readingProgram : Linked := (link thirdCaseSource (normal 12).inputs).get (by decide +kernel)
 
-theorem link_eq : link thirdCaseSource (normal 12).inputs = some linked :=
+theorem link_eq : link thirdCaseSource (normal 12).inputs = some readingProgram :=
   (Option.some_get _).symm
 
 /-- Recognize the two measured relations. Neither invariant type needs
@@ -46,26 +46,26 @@ private theorem filled_eq {i : Option LocalInvariant} (h : filled i = true) :
 
 private def headerOK (f : SourceFn) (x : SPos × Tree) : Bool :=
   ((x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant).any fun hs =>
-    let actual := (stateParams linked).headerInvariants f x.1
+    let actual := (stateParams readingProgram).headerInvariants f x.1
     let expected := hs.map (HeaderInvariant.measures setting.toRelSetting
-      (scopeNameTy linked.src linked.prm (stateParams linked) f (headerScope f x.1 x.2)))
+      (scopeNameTy readingProgram.src readingProgram.prm (stateParams readingProgram) f (headerScope f x.1 x.2)))
     (actual.isEmpty && expected.isEmpty) || (grown actual && grown expected)
 
 private def localOK (f : SourceFn) (x : SPos × Tree) : Bool :=
-  let actual := (stateParams linked).localInvariant f x.1
+  let actual := (stateParams readingProgram).localInvariant f x.1
   if x.2.stmt.prod = "invariant_stmt" then
     (RelRead.localInvariant x.2.stmt).any fun i =>
       filled actual && filled (some (i.measures setting.toRelSetting
-        (scopeNameTy linked.src linked.prm (stateParams linked) f (scopeAt f x.1))))
+        (scopeNameTy readingProgram.src readingProgram.prm (stateParams readingProgram) f (scopeAt f x.1))))
   else actual.isNone
 
 private theorem statements :
-    linked.src.fns.all (fun f => (statementsOf f).all fun x =>
+    readingProgram.src.fns.all (fun f => (statementsOf f).all fun x =>
       (headerOK f x && localOK f x) &&
       (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true := by
   decide +kernel
 
-private theorem headers : HeadersRead linked.src linked.prm (stateParams linked) := by
+private theorem headers : HeadersRead readingProgram.src readingProgram.prm (stateParams readingProgram) := by
   intro f hf x hx
   have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
   have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
@@ -78,7 +78,7 @@ private theorem headers : HeadersRead linked.src linked.prm (stateParams linked)
   · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp measured
     exact (grown_eq a).trans (grown_eq b).symm
 
-private theorem locals : LocalsRead linked.src linked.prm (stateParams linked) := by
+private theorem locals : LocalsRead readingProgram.src readingProgram.prm (stateParams readingProgram) := by
   intro f hf x hx
   have ok := List.all_eq_true.mp (List.all_eq_true.mp statements f hf) x hx
   have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
@@ -95,19 +95,19 @@ private theorem locals : LocalsRead linked.src linked.prm (stateParams linked) :
     exact Option.isNone_iff_eq_none.mp h
 
 theorem reading : ThirdCaseReading :=
-  ⟨linked, link_eq, headers, locals, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨readingProgram, link_eq, headers, locals, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- No source construct here consumes a concurrency typing answer. -/
 theorem contextInputs :
-    startingCallsOf linked.prm linked.src firstCaseTyping = [] ∧
-    atomicStmtsOf linked.prm linked.src firstCaseTyping = [] ∧
-    shareCasesOf linked.prm linked.src firstCaseTyping = [] ∧
-    repeatableBodiesOf linked.prm linked.src firstCaseTyping = [] :=
+    startingCallsOf readingProgram.prm readingProgram.src firstCaseTyping = [] ∧
+    atomicStmtsOf readingProgram.prm readingProgram.src firstCaseTyping = [] ∧
+    shareCasesOf readingProgram.prm readingProgram.src firstCaseTyping = [] ∧
+    repeatableBodiesOf readingProgram.prm readingProgram.src firstCaseTyping = [] :=
   by
     refine ⟨?_, ?_, ?_, ?_⟩ <;> apply List.isEmpty_iff.mp <;> decide +kernel
 
 theorem contexts : ThirdCaseContexts := by
-  refine ⟨linked, link_eq, ?_, ?_, ?_⟩
+  refine ⟨readingProgram, link_eq, ?_, ?_, ?_⟩
   · obtain ⟨starts, atoms, shares, reps⟩ := contextInputs
     simp [sourceRejections, starts, atoms, shares, reps]
   · intro f hf x hx
@@ -121,14 +121,14 @@ theorem contexts : ThirdCaseContexts := by
 /-- The linked source names the same two specializations, local helper
 and process function as the calls of main. -/
 theorem linkedCalls :
-    (sym linked).owedCalls.map (fun (_, _, i) => i.callee) =
+    (sym readingProgram).owedCalls.map (fun (_, _, i) => i.callee) =
       ["box_slots_new#0", "place_back#1", "total", exitFn.name] := by
   decide +kernel
 
 /-- Match the linked call sites, including the nested loop body, to the
 ownership events in source order. The same view map checks their rows. -/
 theorem callSites :
-    (sym linked).owedCalls.map (fun (p, _, i) => (p.fn, p.pos, i.callee)) =
+    (sym readingProgram).owedCalls.map (fun (p, _, i) => (p.fn, p.pos, i.callee)) =
       ([([0] : SPos), [1, 0, 0], [3], [4]].zip
         ((mainBody false).nodes.flatMap fun n => n.evs.filterMap fun e =>
           e.callee?.map viewMap.name)).map (fun pair => ("main", pair)) ∧

@@ -28,13 +28,13 @@ variable {R : Reader} {src : SourceProgram} {m made atEnd : Machine SourcePt}
 
 /-- The written places have two descriptions. The row gives one list
 per selected target, and the comparison uses their union. -/
-theorem taken_after (kept : StoreKept R src prior s made earlier g store events c st info a1 args a2 params
-    result atEnd) {v : SValuation} (hv : args v) (cover : CoversUnder (R.setting src) st a1 v)
-    (returned : CallReturned (R.setting src) st info v a1 a2 params result) :
+theorem taken_after {view : (R.setting src).History} (kept : StoreKept R src prior s made earlier g store events c st info a1 args a2 params
+    result atEnd view) {v : SValuation} (hv : args v) (cover : CoversUnder (R.setting src) st a1 v)
+    (returned : CallReturned (R.setting src) st info v a1 { a2 with history := view } params result) :
     TakenAfter R src prior s made earlier g store events c (callPlaces (R.setting src) st info v a1.store)
       a1 a2 params atEnd := by
   obtain ⟨_, _, outside, writes, _⟩ := returned
-  refine ⟨kept.same, kept.ended, ?_, ?_, kept.written v hv cover⟩
+  refine ⟨⟨kept.same, ?_, ?_, kept.written v hv cover⟩, kept.ended⟩
   · intro p off
     apply outside
     intro e he t ht selected qs found q hq
@@ -57,15 +57,17 @@ theorem write_back_apart {env : Env} {entry : EntryStart}
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
+    {view : (R.setting src).History}
     (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
-      result atEnd)
-    (given : ResultGiven R src info a1 a2 params result)
+      result atEnd view)
+    (contract : ClauseReads.ContractAt R src (m :: prior) s made earlier g atEnd c view)
+    (given : ResultGiven R src info a1 { a2 with history := view } params result)
     {act : Act (R.setting src)} {rest : List (Act (R.setting src))} (first : after = act :: rest)
     {u : SValuation} (from_ : FromCall (st.applyAll before) info a1 a2 result.held args u)
     (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
     WriteBackApart (callContinuation (R.setting src) (st.applyAll before) info) u a2 act := by
   obtain ⟨v, hv, cov, _⟩ := from_.1
-  have returned := (return_arguments reads row at_ (fun _ => argued) kept given).2.2 v hv cov
+  have returned := (return_arguments reads row at_ (fun _ => argued) kept contract given).2.2 v hv cov
   have taken := taken_after kept hv cov returned.1
   have checks := (apart s f ready arrives made earlier g strand store events c row start before info after st
     inputs a1 args at_ v hv cov).2 a2 params atEnd taken

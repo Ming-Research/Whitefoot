@@ -281,15 +281,17 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
 /-- Some of the elements of a run are settled as the run is. -/
 theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
     {es es' ks0 : List Place} (ks : List Place) {ty : σ.Ty} {mode : RangeMode} {lo hi ref : String}
+    {child : RunBase} {offset : Nat} (baseEq : child = b.advance offset)
     (was : Settled σ st v s A tg (.range b es' ks0) ty) (some_ : es.Sublist es') (apart : placesApart es = true)
     (root : tg'.root = tg.root) (path : tg'.path = tg.path) (cap : tg'.capture = .interval mode lo hi (some ref))
     (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
-    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
+    Settled σ st v s (Reached σ s A) tg' (.range child es ks) ty := by
+  subst child
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
   have hb' : parentIn (evalAll σ v st) (st.projectionOf tg'.root) p = some parent := by rw [root]; exact hb
-  have mem_ : ∀ x ∈ (Held.range b es ks).typedPlaces ty, x ∈ (Held.range b es' ks0).typedPlaces ty := by
+  have mem_ : ∀ x ∈ (Held.range (b.advance offset) es ks).typedPlaces ty, x ∈ (Held.range b es' ks0).typedPlaces ty := by
     intro x mem
     obtain ⟨el, one, mem⟩ := List.mem_flatMap.1 mem
     obtain ⟨e, among, eq⟩ := List.mem_map.1 mem

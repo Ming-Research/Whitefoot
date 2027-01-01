@@ -44,22 +44,22 @@ private theorem readFromTrees (src : SourceProgram) (trees : List (FileId × Tre
   subst trees
   rfl
 
-def projected : Program :=
+def projectedProgram : Program :=
   let p := projectHeapRecords bundle [(file, thirdCaseTree)]
   { p with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
            records := p.records ++ [(process, processRecord)] }
 
-theorem projected_eq : program = projected := by
+theorem projected_eq : program = projectedProgram := by
   unfold program
   rewrite [readFromTrees bundle _ sourceTrees]
   rfl
 
-def typedProgram := projected.typed moduleParams types
+def typedProgram := projectedProgram.typed moduleParams types
 
 /-- There is no generic declaration in either record requiring an
 additional instance visit. The polymorphic operations belong to the prelude. -/
 theorem recordDeclarations :
-    projected.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
+    projectedProgram.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
       [[("total", false), ("main", false)], [("ExitStatus", false), ("exit_status", false)]] := by
   decide +kernel
 

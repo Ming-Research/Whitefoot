@@ -163,6 +163,17 @@ fn wait_work(ready: Shared<Bool>, stop: Shared<Bool>) -> result: unit pure waits
 }
 ```
 
+被拒：把第二个普通对象换成只读句柄，仍有两个普通对象。
+
+```whitefoot reject SHARE-2
+fn wait_work(ready: Shared<Bool>, stop: SharedRead<Bool>) -> result: unit pure waits {
+  atomic work = &ready, state = &stop when bor(work^, state^) {
+    set work^ = False();
+  }
+  return unit;
+}
+```
+
 ## 按宿主路径开文件，要的是 `HostPaths`，不是它的 `Option`
 
 `Inputs` 的 `host_paths` 是 `Option<HostPaths>`：有文件系统的宿主给 `Some`，别的宿主给 `None`。`open_host_*` 要的是拿出来的那个 `HostPaths`，先 `match` 再传。
@@ -180,6 +191,83 @@ fn open_it(factory: &std::io::HandleFactory, paths: &std::fs::HostPaths, base: &
 ```whitefoot reject TYPE-5
 fn open_it(factory: &std::io::HandleFactory, paths: &Option<std::fs::HostPaths>, base: &std::fs::DirectoryRead, path: &std::text::HostString) -> result: Result<std::fs::ReadFile, std::io::IoError> reads(paths), reads(base), reads(path), writes(factory) waits {
   return std::fs::open_host_read(factory: factory, paths: paths, base: base, path: path);
+}
+```
+
+## 触发取消只读取消源这个参数
+
+`cancel_fire` 改变的是共享状态。两个只读源参数可以传同一个源。
+
+能过：
+
+```whitefoot
+fn stop_all(source: &std::time::CancelSource) -> result: unit reads(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+被拒：把源本身写进了写效果。
+
+```whitefoot reject EFF-2
+fn stop_all(source: &std::time::CancelSource) -> result: unit writes(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+## 取消状态只能读出字段，点名的状态必须用到
+
+读出 `Bool` 可以带出块。第二个普通对象即使只给读权限也不能加进来。
+
+能过：
+
+```whitefoot
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set done = state^.fired;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：把整个状态复制出来。
+
+```whitefoot reject OWN-16
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    let c = state^;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：没有使用第二个绑定。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：直接改了取消标记。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set state^.fired = True();
+    set work^ = False();
+  }
+  return done;
 }
 ```
 

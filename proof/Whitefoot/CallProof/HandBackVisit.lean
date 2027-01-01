@@ -102,7 +102,7 @@ private theorem visitFrom (point : P)
     · cases run
 
 /-- Equality of the executable rows determines the owner on the listed
-names only. Compare their continuations on a value with no places so
+names only. Compare their continuations on a reference to an object so
 that the write is visible even for a name skipped in the actual run. -/
 theorem handBack_owner_eq {other : String → ActId} {keys : List String}
     (same : Row.handBackEach (P := P) x owner names = Row.handBackEach x other keys)
@@ -117,9 +117,10 @@ theorem handBack_owner_eq {other : String → ActId} {keys : List String}
       obtain ⟨place, cont⟩ := Row.read.inj same
       have keyEq : hd = k := (Root.binding.inj (congrArg Place.root place)).2
       subst k
-      have puts := congrFun cont (.owned (.int 64 false 0))
-      change Row.write (Place.binding (owner hd) hd) (.owned (.int 64 false 0)) (Row.handBackEach x owner tl) =
-        Row.write (Place.binding (other hd) hd) (.owned (.int 64 false 0)) (Row.handBackEach (P := P) x other ks) at puts
+      have puts := congrFun cont (.ref ⟨.state ([], 0), []⟩)
+      change Row.write (Place.binding (owner hd) hd) (.ref ⟨.state ([], 0), []⟩) (Row.handBackEach x owner tl) =
+        Row.write (Place.binding (other hd) hd) (.ref ⟨.state ([], 0), []⟩)
+          (Row.handBackEach (P := P) x other ks) at puts
       obtain ⟨dest, _, rest⟩ := Row.write.inj puts
       rcases List.mem_cons.mp mem with rfl | tail
       · exact ⟨List.mem_cons_self, (Root.binding.inj (congrArg Place.root dest)).1⟩

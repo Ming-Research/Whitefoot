@@ -1268,13 +1268,9 @@ pub enum IrOperation {
     /// A Paged window instead produces a Run's directory, zero origin and
     /// initialized length; slicing changes its origin and count without
     /// assuming that its elements occupy one contiguous allocation.
-    ///
-    /// `measured` says whether the descriptor states the window's length. A
-    /// subrange takes its length from its own endpoints, so the descriptor it
-    /// is cut from is formed without reading the window's, and states zero.
     SliceFromRun {
         run: IrValueId,
-        measured: bool,
+        length: IrRunLength,
     },
     /// A statically proved relative subrange of an existing descriptor.
     SliceRange {
@@ -1311,9 +1307,13 @@ pub enum IrOperation {
     },
     /// Rebuild the borrowed argument's fixed ancestor slots around private
     /// blocks. No ownership or cleanup authority passes to the callee.
+    /// A rebuilt ancestor holds the words `kept` names, below the referent of
+    /// `original`, and nothing else. In a sequential clone the blocks are the
+    /// original storage, and the result is `original` itself.
     IndexedReference {
         original: IrValueId,
         roots: Vec<IrIndexedRootReference>,
+        kept: IrKept,
     },
     SliceMeasure {
         slice: IrValueId,
@@ -1960,6 +1960,27 @@ pub struct IrIndexedRoot {
     pub block_type: IrType,
     /// Fixed fields from the owning block to this Array or Slots root.
     pub fields: Vec<u32>,
+    /// What a leaf's copy of the block takes from the original, below the
+    /// block: the same list for every family in it.
+    pub kept: IrKept,
+}
+
+/// The words of a block, or of an ancestor of one, that a leaf's copy takes
+/// from the original storage.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct IrKept(pub(crate) Vec<crate::semantic::KeptPath>);
+
+/// What the descriptor [`IrOperation::SliceFromRun`] forms states of its
+/// run's length.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IrRunLength {
+    /// Nothing, and the length is not read: a subrange takes its own from
+    /// its endpoints.
+    Unstated,
+    /// The run's, for the private storage of a split and its division. A
+    /// sequential clone divides nothing, so it neither reads nor states it:
+    /// the read is the split's own, and another thread may write the length.
+    ReadForSplit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2412,6 +2433,10 @@ pub struct IrFunction {
     /// Counted extents retained only for the scheduler's work estimate.
     pub(crate) counted_ranges: Vec<IrCountedRange>,
     pub(crate) overlaps: Vec<IrOverlap>,
+    /// The results of the calls that enter their callee's sequential clone
+    /// though this function may run in the overlapped world: a split in the
+    /// callee would first read what a concurrent iteration may write.
+    pub(crate) sequential_calls: Vec<IrValueId>,
     pub(crate) synthesis: Option<IrSynthesis>,
     /// [WAIT-1] whether the function waits: its declaration writes `waits`,
     /// or it is the wrapper a context start runs. The backend lowers such a

@@ -683,6 +683,7 @@ mod tests {
             values: types.clone(),
             counted_ranges: Vec::new(),
             overlaps: Vec::new(),
+            sequential_calls: Vec::new(),
             synthesis: None,
             waits: false,
             blocks: vec![
@@ -866,6 +867,7 @@ mod tests {
             values: types.to_vec(),
             counted_ranges: Vec::new(),
             overlaps: Vec::new(),
+            sequential_calls: Vec::new(),
             synthesis: None,
             waits: false,
             blocks,

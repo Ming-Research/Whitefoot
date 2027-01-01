@@ -361,7 +361,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       { f.point with phase := afterListed es.length i }) (prm := R.params program) (src := R.source program)
       (act := f.readAct) (fuel := fuel)
     obtain ⟨pre, v, more, rfl, silent⟩ := quiet _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (premises.runsAt free reach).owned.1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (premises.runsAt free reach).owned.1) rfl rfl rfl rfl silent
 
 /-- Delivery to the original item's slot, before any subsequent row. -/
 theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree}

@@ -24,7 +24,7 @@ mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
-unset WHITEFOOT_PROOF_BUILD_ONLY
+unset WHITEFOOT_PROOF_BUILD_ONLY WHITEFOOT_PROOF_FILES
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -159,7 +159,7 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
                           ('proof-part', 'Pack what this machine made', 'fast-pack.sh'),
                           ('proof-part', 'Put the log with the products', 'fast-log.sh'),
-                          ('proof', 'Find main builds after a join cache miss', 'fast-main.sh'),
+                          ('proof', 'Choose again where no chosen build is left', 'fast-again.sh'),
                           ('proof', 'Name the kept build directory', 'fast-base.sh'),
                           ('proof', 'Name the build to keep', 'fast-keep.sh'),
                           ('proof', 'Report what the parts found', 'fast-report.sh'),
@@ -1400,29 +1400,24 @@ expect_answer() {
     jq -e "$2" "$work/answer.json" > /dev/null || fail "$1: not $2: $(cat "$work/answer.json" "$work/answer.txt")"
 }
 
-# A formal entry on the main ref may still belong to an unmerged commit.
-expect_main_keys() {
+# Where no chosen build is left, the same choice is made again.
+expect_again() {
     local got
-    : > "$work/main-keys"
-    GITHUB_OUTPUT=$work/main-keys GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
-        RUNNER_TEMP=$work CONFIG=Linux-cfg SELECTED=absent bash -e "$work/fast-main.sh" > "$work/main.txt" || fail 'main fallback lookup failed'
-    grep -Fq 'Join cache miss for absent' "$work/main.txt" || fail 'the missed key was not reported'
-    got=$(sed -f "$work/names" "$work/main-keys" | grep '^formal:' | paste -sd' ' -) || true
-    [ "$got" = "$1" ] || fail "main fallback gave '$got', expected '$1'"
+    : > "$work/again"
+    GITHUB_OUTPUT=$work/again GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
+        RUNNER_TEMP=$work CONFIG=Linux-cfg SELECTED=absent bash -e "$work/fast-again.sh" > "$work/again.txt" || fail 'choosing again failed'
+    grep -Fq 'no longer holds absent' "$work/again.txt" || fail 'the missed key was not reported'
+    got=$(sed -f "$work/names" "$work/again" | grep -E '^(formal|fast):' | paste -sd' ' -) || true
+    [ "$got" = "$1" ] || fail "choosing again gave '$got', expected '$1'"
 }
 cp "$sources" "$work/proof-start.pl"
-# The primary key and its alternatives share the action's ten-key limit.
-entries formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:root formal:main1 formal:main2
-start_case expect_main_keys 'formal:main2 formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4 formal:old3'
-entries formal:other formal:main1 fast:main2 try:formal:root formal:main2 formal:root:30
-start_case expect_main_keys 'formal:main2 formal:main1'
-entries formal:main1 fast:main2 formal:main2
-jq '.[2].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
-mv "$work/other-config" "$work/entries"
-start_case expect_main_keys 'formal:main1'
-FAKE_GH_STATUS=1 start_case expect_main_keys ''
-entries formal:other try:formal:root fast:main1
-start_case expect_main_keys ''
+start_times 50000
+entries fast:work1 formal:main1 formal:root
+start_case expect_again 'fast:work1 formal:main1 formal:root'
+entries formal:main1
+start_case expect_again 'formal:main1'
+entries fast:other
+start_case expect_again ''
 # A fallback action can restore a later candidate or find nothing at all.
 for matched in original main1 ''; do
     : > "$work/base-env"
@@ -1436,7 +1431,7 @@ for matched in original main1 ''; do
         grep -Fxq "Restored $matched" "$work/base-log" && grep -Fxq WHITEFOOT_PROOF_CACHE=restored "$work/base-env" \
             || fail "restore of $matched was not reported"
     else
-        [ ! -s "$work/base-env" ] && grep -Fq 'No main build restored' "$work/base-log" || fail 'silent main miss'
+        [ ! -s "$work/base-env" ] && grep -Fq 'No kept build restored' "$work/base-log" || fail 'silent miss'
     fi
 done
 start_times 20000
@@ -1829,6 +1824,10 @@ start_case expect_keep "beside one of these sources, finished more" fast partial
 start_case expect_keep "beside one of these sources, finished as much" fast partial-9 formal:main1 124 wide 9 - 2
 start_case expect_keep "beside one of these sources, finished less" fast partial-9 fast:main1-partial-30 124 wide 12 - 2
 start_case expect_keep 'a restored one of these sources that was not listed' fast none fast:head-partial-9 124 wide 12 - 2
+start_case expect_keep 'a large build of named files' fast none formal:main1 0 files 9 fast:head-partial-9 2
+start_case expect_keep 'a small build of named files' fast none formal:main1 0 files-narrow 9 - 2
+start_case expect_keep 'a small failed build of named files' fast none fast:main1-partial-9 1 files-narrow 9 - 2
+start_case expect_keep 'a stopped small build of named files' fast none formal:main1 124 files-narrow 9 fast:head-partial-9 2
 start_case expect_keep 'a stopped narrow fast build' fast none formal:main1 124 narrow 9 fast:head-partial-9 1
 start_case expect_keep 'a failed cold fast build' fast none - 1 cold 9 fast:head-partial-9 1
 start_case expect_keep 'a stopped build that finished nothing' fast none formal:main1 124 narrow 9 - 0
@@ -2056,6 +2055,60 @@ divided_times() {
 split_cases() {
 cd "$work/divided"
 divided_times
+# An existing source no target imports, a missing file, a path alias and
+# the lakefile name no tests. A fixture in the glob needs no root import.
+(
+    mkdir proof/Fixtures
+    touch proof/Fixtures/Only.lean proof/lakefile.lean
+    TESTS=$'rust::test\n proof/Sub/Left.lean \r\nproof/Checks.lean\nproof/Sub/Left.lean\nproof/Absent.lean\nproof/../proof/Mid.lean\nproof/lakefile.lean\nproof/Fixtures/Only.lean' \
+        GITHUB_OUTPUT="$work/names" perl "$sources" files > "$work/rejected"
+    grep -qx 'Sub/Left.lean Fixtures/Only.lean' "$work/names" && grep -qx false "$work/names" || fail "wrong Lean names: $(cat "$work/names")"
+    [ "$(grep -c '^No test is named ' "$work/rejected")" = 4 ] || fail "wrong unknown files: $(cat "$work/rejected")"
+    rm -r proof/Fixtures proof/lakefile.lean
+
+    # A cold build of Left only. Its sibling imports Mid too. Even a stale
+    # trace of that sibling must stay out of the saved record.
+    ln -s "$(dirname "$script")" .github
+    mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+    touch -t 200001010000 proof/.lake/build/lib/lean/Sub/Right.trace
+    # Left and what it imports are estimated at 125 s, at a millisecond more, and
+    # without times. Only the first is small; none counts as the whole check.
+    while read -r left class kept; do
+        divided_times
+        sed -i.bak "s|^20000 Sub/Left|$left Sub/Left|" proof/whitefoot-times && rm proof/whitefoot-times.bak
+        [ "$left" != - ] || rm proof/whitefoot-times
+        mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+        WHITEFOOT_PROOF_FILES=Sub/Left.lean FAKE_LAKE_FINISHED='Base Mid Sub/Left' FAKE_LAKE_FAILS= \
+            bash "$script" "$work/class-logs" > "$work/class.log" 2>&1 || fail "a named build, Left $left: $(cat "$work/class.log")"
+        grep -qx "$class" "$work/class-logs/build-class" || fail "a named build, Left $left, is $(cat "$work/class-logs/build-class")"
+        rm -f "$work/class-key"
+        GITHUB_OUTPUT="$work/class-key" perl "$sources" keep "$work/class-logs" Linux-cfg fast none "fast-proof-v3-Linux-cfg-$base_tree-partial-9" > "$work/class.txt"
+        got=$(sed -n '/^key<</{n;p;}' "$work/class-key")
+        [ "${got:+yes}" = "${kept#no}" ] && grep -qx false "$work/class-key" || fail "a named build, Left $left: kept as '$got': $(cat "$work/class.txt" "$work/class.log")"
+        rm -rf "$work/class-logs" proof/.lake
+    done <<'NAMED'
+105000 files-narrow no
+105001 files yes
+- files yes
+NAMED
+    divided_times
+    sed -i.bak 's|^20000 Sub/Left|105001 Sub/Left|' proof/whitefoot-times && rm proof/whitefoot-times.bak
+    mkdir -p proof/.lake/build/{ir,lib/lean}/Sub
+    touch -t 200001010000 proof/.lake/build/lib/lean/Sub/Right.trace
+    : > "$FAKE_LAKE_LOG"
+    WHITEFOOT_PROOF_FILES=Sub/Left.lean FAKE_LAKE_FINISHED='Base Mid Sub/Left' FAKE_LAKE_FAILS= \
+        bash "$script" "$work/named-logs" > "$work/named.log" 2>&1 || fail "named build: $(cat "$work/named.log")"
+    [ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail +Sub.Left' ] || fail "named stages: $(cat "$FAKE_LAKE_LOG")"
+    [ "$(cut -d' ' -f2 proof/.lake/whitefoot-sources | paste -sd' ' -)" = 'Base.lean Mid.lean Sub/Left.lean' ] || fail 'wrong named record'
+    GITHUB_OUTPUT="$work/named-key" perl "$sources" keep "$work/named-logs" Linux-cfg fast none '' > /dev/null
+    key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
+    [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
+    divided_times
+    [ "$(perl "$sources" classify "$work/next" Sub/Left.lean Sub/Right.lean)" = '30.000 +Sub.Left +Sub.Right' ] || fail 'the next check counted a kept module'
+    GITHUB_OUTPUT="$work/named-out" perl "$sources" share "$key" 8 31 "$work/named-base" Sub/Right.lean > "$work/named-share"
+    grep -q 'estimated at 30 s, under 31 s' "$work/named-share" || fail "the named estimate: $(cat "$work/named-share")"
+    rm -rf proof/.lake .github
+)
 # expect_split CASE KEY MACHINES SECONDS PARTS TARGETS ESTIMATES
 expect_split() {
     local seed got
@@ -2489,6 +2542,12 @@ for extra in {10..50}; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
+FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 8 '' '' '[]' ''
+FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
+    fast_room 'only the five named leaves' 0 8 '' room=true '[0,1]' 300
+[ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
 fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
 fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
@@ -2753,6 +2812,14 @@ STANDIN
             created_at: "2027-01-15T08:05:00Z"}]}]' > "$FAKE_JOIN/artifacts"
     }
 
+    new_join named
+    restored_far
+    part_made 0 success Mid
+    part_made 1 success Sub/Left
+    listed 0 1
+    WHITEFOOT_PROOF_FILES=Sub/Left.lean MATRIX_FAILED=false expect_join 'named parts' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2
+    grep -qx files "$FAKE_JOIN/last/proof-logs/build-class" || fail 'named join lost its partial status'
+
     new_join all
     restored_far
     part_made 0 success Mid Sub/Right
@@ -2885,10 +2952,10 @@ STANDIN
         shift 6
         [ "$(cat "$FAKE_JOIN/last/parts-left")" = "$(printf '%s\n' "$@")" ] || fail "$name: lists $(cat "$FAKE_JOIN/last/parts-left")"
     }
-    # expect_kept CASE KEY [KEPT MATCHED FALLBACK]: the key after the fast keep step.
+    # expect_kept CASE KEY [KEPT MATCHED CHOSEN]: the key after the fast keep step.
     expect_kept() {
         rm -f "$work/kept-output"
-        GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-} FALLBACK=${5:-skipped} \
+        GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-} CHOSEN=${5:-} \
             bash -e "$work/fast-keep.sh" > "$work/kept.txt" \
             || fail "$1: naming the build failed: $(cat "$work/kept.txt")"
         got=$(sed -n '/^key<<END_OF_KEYS$/{n;p;}' "$work/kept-output" | sed "s/$(git rev-parse HEAD:proof)/TREE/")
@@ -3114,7 +3181,7 @@ PY_RESULT
         FALLBACK=1 FAKE_START=other FAKE_ANSWER=$answer expect_failed 'mixed fallback' classify \
             'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' "$origin" "${broken[@]}"
         # The original listing said full, but its entry disappeared before the join.
-        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots" full "proof-lake-v2-Linux-cfg-$far_tree" success
+        expect_kept 'mixed fallback' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots" full "proof-lake-v2-Linux-cfg-$far_tree" gone
         tar --format=posix -cf "$work/saved.tar" -C proof .lake
         rm -rf proof/.lake
         tar -xf "$work/saved.tar" -C proof

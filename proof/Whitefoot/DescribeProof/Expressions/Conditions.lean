@@ -43,12 +43,12 @@ place, the slots its subscript cell gives by the words of the store; of a run, a
 its elements. The key sets are the base's. -/
 def RunMade (sub? : Option Subscript) (s : Store) (z u : Int) : Held → Held → Prop
   | .range b es keys, run =>
-    u.toNat ≤ es.length ∧ run = .range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys
+    u.toNat ≤ es.length ∧ run = .range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys
   | .ref q keys, run => ∃ sub, ∃ h c : Int, sub? = some sub ∧
       (sub.reads = true → s.get? ⟨q.root, q.path ++ [Layout.head]⟩ = some (.owned (.int 64 false h)) ∧
         s.get? ⟨q.root, q.path ++ [Layout.cap]⟩ = some (.owned (.int 64 false c))) ∧
       (sub.reads = false → h = 0 ∧ c = 0) ∧
-      run = .range (Place.run q) (slotPlaces sub q h.toNat c.toNat (offsets z.toNat u.toNat)) keys
+      run = .range (q.run.advance z.toNat) (slotPlaces sub q h.toNat c.toNat (offsets z.toNat u.toNat)) keys
   | .owned _, _ => False
 
 end Generic

@@ -217,7 +217,8 @@ private theorem emit (m : Machine P) (ks : List EvKind) :
     rcases he with he | ⟨k, _, rfl⟩
     · exact h.seen e he
     · exact ⟨f, l⟩
-  · exact storeChange m m.store _
+  · exact ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
+      h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
 
 /-- A last return ends at most its replaced activation. -/
 private theorem lastAdvance (m : Machine P) (act : ActId) : Advances s m (m.lastReturn s act) := by
@@ -350,12 +351,12 @@ private theorem claims (m : Machine P) (as : List Access) :
       · exact ih _
     · exact ih _
 
-private theorem afterRow (m : Machine P) (store : Store) (es : List RowEvent) :
-    let v := (({ m with store } : Machine P).emit s (es.map RowEvent.toEvKind)).noteClaims
+private theorem afterRow (m : Machine P) (store : Store) (es : List RowEvent) (ks : List EvKind) :
+    let v := (({ m with store } : Machine P).emit s ks).noteClaims
       (RowEvent.accesses es)
     Advances s m v ∧ v.origins = m.origins := by
   intro v
-  have c := claims (s := s) (({ m with store } : Machine P).emit s (es.map RowEvent.toEvKind))
+  have c := claims (s := s) (({ m with store } : Machine P).emit s ks)
     (RowEvent.accesses es)
   refine ⟨((storeChange _ _ _).trans (emit _ _)).trans c.1, c.2.trans ?_⟩
   unfold Machine.emit
@@ -1124,8 +1125,9 @@ private theorem rowInv {st : Strand P} {eff : List Effect} (h : Inv d m)
     split at step <;> try contradiction
     next store evs ctl row =>
       have save := allow.2 st f rest store evs ctl found run empty stack row
-      obtain ⟨a, _⟩ := afterRow (s := st.id) m store evs
-      exact controlInv (st := { st with steps := st.steps + 1 })
+      let stamp := rowStamp c m store st f rest ctl
+      obtain ⟨a, _⟩ := afterRow (s := st.id) m store evs (stamp.kinds evs)
+      exact controlInv (st := windowStrand { st with steps := st.steps + 1 } rest ctl stamp.localBoundary)
         (a.keep h b allow.1) (a.bound b) allow.1
         (fun k hk tk => h.flags st ht k (a.keys b k hk) tk) empty stack fs save step
 
@@ -2256,18 +2258,6 @@ private theorem claimsPart (m : Machine P) (as : List Access) :
       · exact ih _
     · exact ih _
 
-private theorem accessMember {es : List RowEvent} {a : Access} :
-    EvKind.access a ∈ es.map RowEvent.toEvKind ↔ a ∈ RowEvent.accesses es := by
-  constructor
-  · intro h
-    obtain ⟨e, he, eq⟩ := List.mem_map.mp h
-    cases e <;> cases eq
-    exact List.mem_filterMap.mpr ⟨_, he, rfl⟩
-  · intro h
-    obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp h
-    cases e <;> cases eq
-    exact List.mem_map.mpr ⟨_, he, rfl⟩
-
 private theorem operandPlace {es : List RowEvent} {a : Access}
     (h : a ∈ RowEvent.accesses es) : a.place ∈ RowEvent.places es := by
   obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp h
@@ -2280,8 +2270,8 @@ def RowRun (c : C) (env : Env) (m n : Machine P) (t : Strand P) : Prop :=
     RowSources env m t f evs ctl ∧ Operands t.reach evs ∧
     (∀ x, n.strand? t.id = some x → x.mode = .run) ∧
     (f.act.1 = f.origin → OutsideActs f.origin m.store n.store) ∧
-    n.trace.toList = m.trace.toList ++ stamped t.id t.origin (evs.map RowEvent.toEvKind ++ ks) ∧
-    Clean (evs.map RowEvent.toEvKind ++ ks) ∧
+    n.trace.toList = m.trace.toList ++ stamped t.id t.origin ((rowStamp c m store t f fs ctl).kinds evs ++ ks) ∧
+    Clean ((rowStamp c m store t f fs ctl).kinds evs ++ ks) ∧
     ∀ a, EvKind.access a ∈ ks →
       ControlAccess t f ctl (f.origin, (m.counts f.origin).creations) ks a
 
@@ -2299,14 +2289,15 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
       obtain ⟨now, src, _, atomic⟩ := solo t f fs store evs ctl found run empty stack row
       obtain ⟨acts, operands⟩ := rowOperands (r := t.reach) (es := [])
         (by simp [Operands, RowEvent.accesses]) row
-      let ks := evs.map RowEvent.toEvKind
+      let stamp := rowStamp c m store t f fs ctl
+      let ks := stamp.kinds evs
       let v := ({ m with store } : Machine P).emit t.id ks
       let u := v.noteClaims (RowEvent.accesses evs)
       have a : Part t.id m { m with store } [] := unchanged acts rfl rfl rfl
       have b : Part t.id m u ks := by
         simpa only [List.nil_append, List.append_nil] using
           ((a.trans (emitting _ _ ks)).trans (claimsPart v (RowEvent.accesses evs)))
-      have co : u.origins = m.origins := (afterRow (s := t.id) m store evs).2
+      have co : u.origins = m.origins := (afterRow (s := t.id) m store evs ks).2
       have lookup : u.strand? t.id = some t := by
         unfold Machine.strand?
         rw [b.strands]
@@ -2317,7 +2308,7 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
         cases hx
         exact run
       obtain ⟨mode, changed, tail, trace, clean, source⟩ :=
-        controlOutput (st := { t with steps := t.steps + 1 }) (f := f) (fs := fs)
+        controlOutput (st := windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) (f := f) (fs := fs)
           (env := env) (m := u) running run member now atomic step
       refine ⟨f, fs, store, evs, ctl, tail, stack, row, src, operands, mode, ?_, ?_, ?_, ?_⟩
       · intro eq i out
@@ -2328,11 +2319,14 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
         have total : n.trace.toList = u.trace.toList ++ stamped t.id (u.originOf t.id) tail :=
           trace (b.record.trans recd)
         rw [total, b.trace recd, org, org']
-        simp [stamped, ks, List.append_assoc]
+        simp [stamped, ks, stamp, List.append_assoc]
       · intro o h
         rcases List.mem_append.mp h with prev | last
-        · obtain ⟨e, _, eq⟩ := List.mem_map.mp prev
-          cases e <;> contradiction
+        · rcases List.mem_append.mp prev with h | h
+          · obtain ⟨e, _, eq⟩ := List.mem_map.mp h
+            cases e <;> cases eq
+          · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
+            cases eq
         · exact clean o last
       · have counts : m.counts f.origin = u.counts f.origin := by
           simp only [Machine.counts, co]
@@ -2597,7 +2591,7 @@ theorem soloStepEvents {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Ma
         rowRun (n := w) (eff := eff) inv.record found run hp member (rows n path)
           (by simpa only [hp] using move)
       have org : n.originOf t.id = t.origin := by simp [Machine.originOf, found]
-      exact ⟨evs.map RowEvent.toEvKind ++ ks, by rw [org]; exact trace⟩
+      exact ⟨(rowStamp c n store t f fs ctl).kinds evs ++ ks, by rw [org]; exact trace⟩
     | cons p rest =>
       cases p with
       | release p walk =>
@@ -2678,7 +2672,8 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
       LocalTo [m.store] f.act t.reach.redirect p :=
     moveLocal bind ctl.1 stack (src.2.2.2.2 _ (List.mem_append_left _ mem))
   have events := cleanEvents trace
-  have inTrace (k : EvKind) (hk : k ∈ evs.map RowEvent.toEvKind ++ ks) :
+  let stamp := rowStamp c n store t f fs control
+  have inTrace (k : EvKind) (hk : k ∈ stamp.kinds evs ++ ks) :
       ∃ e ∈ stepEvents n next, e.kind = k := by
     rw [events]
     exact ⟨_, List.mem_map.mpr ⟨k, hk, rfl⟩, rfl⟩
@@ -2688,16 +2683,16 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
   change k = .access a at kind
   subst k
   rcases List.mem_append.mp hk with operand | tail
-  · have mem := accessMember.mp operand
-    obtain ⟨p, hp⟩ := ops a mem
+  · obtain ⟨raw, mem, rfl⟩ := stamp.mem.mp operand
+    obtain ⟨p, hp⟩ := ops raw mem
     obtain ⟨prior, rest, split⟩ := List.append_of_mem mem
     refine Or.inl ⟨f, fs, store, evs, control, stack, empty, exec, Or.inl
-      ⟨p, prior, rest, hp, loc _ (List.mem_append_left _ (operandPlace mem)), split,
-        src.2.2.1.1 prior a rest split, ?_⟩⟩
+      ⟨p, prior, rest, hp, loc raw.place (List.mem_append_left _ (operandPlace mem)), raw, split, rfl,
+        src.2.2.1.1 prior raw rest split, ?_⟩⟩
     intro r hr
     apply inTrace
     apply List.mem_append_left
-    apply accessMember.mpr
+    refine stamp.mem.mpr ⟨r, ?_, rfl⟩
     rw [split]
     exact List.mem_append_left _ hr
   · rcases fromCtl _ tail with ⟨p, mem, hp, hwrite⟩ |
@@ -2844,7 +2839,7 @@ theorem stepCovers {start next : Machine P} {y : StrandId} {k : MemberKey} {st :
   refine ⟨acts, fun e he a kind => ?_⟩
   obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
   have more := snoc pos.alone step
-  exact ⟨(soloInv init more).members, (sound next more).2.2.2 i e a hi origin kind program, source⟩
+  exact ⟨(soloInv init more).members, (sound next more).2.2.2.1 i e a hi origin kind program, source⟩
 
 private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)

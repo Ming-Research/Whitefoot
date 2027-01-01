@@ -77,10 +77,10 @@ private theorem own (facts : ActualRowHandleFacts c env last) (reach : Reaches c
       rename_i store evs ctl row
       have taken : StepTaken c env last m x.id := ⟨reach, n, by rw [hid]; exact step, rest⟩
       have bare := (facts m x f fs store evs ctl taken (List.mem_of_find?_eq_some look) hm hp frames row).2
-      obtain ⟨M, accs, eff, strands, counts, raw⟩ : ∃ (M : Machine P) (accs : List Access) (eff : List Effect),
+      obtain ⟨M, accs, eff, pendingWindows, strands, counts, raw⟩ : ∃ (M : Machine P) (accs : List Access) (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)),
           M.strands = m.strands ∧ (∀ o, M.counts o = m.counts o) ∧
-          applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next v es :=
-        ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+          applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f fs ctl accs eff = .next v es :=
+        ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
           fun _ => by (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl, raw⟩
       have stay : ∀ {L : List (Strand P)}, L = M.strands → Strands.strandAt L s = some X → False := by
         intro L eq found

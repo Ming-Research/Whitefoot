@@ -85,6 +85,8 @@ theorem one_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod 
     ∃ info, stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
       returningEdges prm src fn ⟨name, pos, 0, caller⟩ s (some { value := s!"{pos}.0 {"value"}", info }) acts := by
   have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
+  have tail := no_tail gives fn
+  have transfer : declaredTail? prm sp src fn e = none := by simp [declaredTail?, tail]
   refine ⟨{ mayHold := match e.kids with
     | [.node "call" ck] =>
       match resolveCall prm src (.node "call" ck) with
@@ -96,25 +98,35 @@ theorem one_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod 
   have four : (4 == 4) = true := rfl
   unfold returningEdges
   by_cases atomic : (atomicAround fn.body pos).isSome = true
-  · simp only [stmtEdges, early0, test, kind, one, declared, object, gives, leavesVia, routeReturn, atomic, twelve, Option.getD_none,
+  · simp only [stmtEdges, early0, test, kind, one, transfer, declared, object, gives, leavesVia, routeReturn, atomic, twelve, Option.getD_none,
       Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
   · by_cases joins : startsWhole fn.body = true
-    · simp only [stmtEdges, early0, test, kind, one, declared, object, gives, leavesVia, routeReturn, atomic, joins, fourteen,
+    · simp only [stmtEdges, early0, test, kind, one, transfer, declared, object, gives, leavesVia, routeReturn, atomic, joins, fourteen,
         Option.getD_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons,
         List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
       all_goals rfl
     · by_cases owes : (prm.release ⟨name, pos, 0, caller⟩ ([], 0) (returnScope posInfo fn s pos 0
           (takenAt prm src fn.name fn.body s pos 0))).isEmpty = true
-      · simp only [stmtEdges, early0, test, kind, one, declared, object, gives, leavesVia, routeReturn, atomic, joins, owes,
+      · simp only [stmtEdges, early0, test, kind, one, tail, transfer, declared, object, gives, leavesVia, routeReturn, atomic, joins, owes,
           Option.getD_none, Option.toList_none, List.map_nil, List.isEmpty_nil, Option.isSome_none, Bool.or_false,
           beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl
-      · simp only [stmtEdges, early0, test, kind, one, declared, object, gives, leavesVia, routeReturn, atomic, joins, owes, four,
+      · simp only [stmtEdges, early0, test, kind, one, transfer, declared, object, gives, leavesVia, routeReturn, atomic, joins, owes, four,
           Option.getD_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons,
           List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
         all_goals rfl
+
+/-- Without acts for its expression such a return has no edge. -/
+theorem one_none (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
+    (tail : tailArgs prm src fn e = none)
+    (declared : declaredCall? prm sp src fn.name e = none) (object : objectOf prm src e = none)
+    (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = none) :
+    stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel = [] := by
+  have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
+  have transfer : declaredTail? prm sp src fn e = none := by simp [declaredTail?, tail]
+  simp only [stmtEdges, early0, test, kind, one, transfer, declared, object, gives, Option.getD_none, ↓reduceIte]
 
 theorem one_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt")
     (one : pi.stmt.kids.filter (·.prod == "expr") = [e]) (tail : tailArgs prm src fn e = none)
@@ -342,12 +354,14 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) a.store acc :=
   h.does_beside row low edges namesExit rootless along stood.path (.refl _) stood.valid stood.entries value
 
-/-- **A return of one expression that enters no function.** -/
+/-- **A return of one expression that enters no function.** A self-tail call is
+a transfer, which `transfer_step` takes. -/
 theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (inside : (f.point.pos, written e) ∈ typedExprs fn)
-    (origin : RowOrigin R src f fn rd f.point.pos written e) (call : callOf (R.params src) (R.source src) e = none)
+    (origin : RowOrigin R src f fn rd f.point.pos written e)
+    (tail : tailArgs (R.params src) (R.source src) fn e = none) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none) (value : borrowedOutright e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
@@ -359,10 +373,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
       acc := by
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"value"}" e with
-  | none =>
-    have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-    refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, kind, one, declared, object, gives, Option.getD_none, ↓reduceIte]
+  | none => exact absurd (one_none kind one tail declared object gives) row.some_
   | some found =>
     obtain ⟨acts, x⟩ := found
     obtain ⟨info, edges⟩ := one_edges (fn := fn) (name := name) (caller := none) kind one declared object gives
@@ -376,7 +387,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
       (fun borrow => absurd value borrow) ?_
     intro w b out acc along _ stood says
     refine h.does row (.inl rfl) edges (by
-      simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, declared, object]
+      simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, declared, object, tail]
       rfl) rootless along stood fun y is v holds covers => ?_
     obtain rfl := Option.some.inj is
     have said := (says v holds covers).1

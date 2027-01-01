@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.HostLands
 public import Whitefoot.OwnProofs.Stops
 public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # No strand is stuck where a value of the host's goes (part L4)
@@ -178,6 +179,7 @@ theorem SeqRun.hostStopsExcluded : SeqRun.HostStopsExcluded := by
           unfold rowStep at step
           rw [reach_] at step
           simp only [frames, ran] at step
+          replace step := reach.plain running frames step
           exact control_excluded headers readOnly reach running open_ frames ran step owner hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite

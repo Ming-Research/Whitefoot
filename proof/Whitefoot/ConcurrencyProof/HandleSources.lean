@@ -850,11 +850,11 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
       exact h
 
 /-- A control of a row leaves `Standing` as it was. -/
-theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈ u.strands)
+theorem Standing.control (windows : List (ActId × List WindowExtent)) (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈ u.strands)
     (frames : x.frames = f :: callers) (mode : x.mode = .run) (base : Only K M.store)
     (strands : M.strands = u.strands) (counts : ∀ o, M.counts o = u.counts o) (sup : Supplied K env M f ctl)
     (counted : ∀ o, Counted M o → K o) (born : ∀ o, Alive n o → K o)
-    (ok : applyControl env M { x with steps := x.steps + 1 } f callers ctl accs eff = .next n e) :
+    (ok : applyControl env M { x with steps := x.steps + 1, windows } f callers ctl accs eff = .next n e) :
     Standing K n := by
   have store := base.control sup counted born ok
   have plain : ∀ {X : Strand P}, n.strands = setL M.strands X → Carries K u x X → Standing K n :=
@@ -982,6 +982,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       · cases ok
         refine h.set (X := { x with
             steps := x.steps + 1
+            windows := windows
             frames := { f with point := next } :: callers
             mode := .host (M.counts f.origin).hostCalls dest writes next none })
           store mem ?_ strands (.of rfl rfl rfl fun i w => .inl ?_)
@@ -1170,18 +1171,25 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
             have pos : 0 < (storeHandles store ++ ctl.handles).count o :=
               List.count_pos_iff.mpr (List.mem_append.mpr has)
             omega
-          have counts := ReplaySteps.rowMachine_counts u x.id store evs
-          have objs : ∀ o, ((ReplaySteps.rowMachine u x.id store evs).obj? o).map Obj.handles =
+          let stamp := rowStamp c u store x f fs ctl
+          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
+          have raw : applyControl env (u.afterStampedRow x.id store evs stamp) running f fs ctl
+              (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+              .next n e := by
+            rw [Machine.afterStampedRow_eq]
+            exact raw
+          have counts := ReplaySteps.stamped_counts u x.id store evs stamp
+          have objs : ∀ o, ((u.afterStampedRow x.id store evs stamp).obj? o).map Obj.handles =
               (u.obj? o).map Obj.handles := fun o => by
-            unfold ReplaySteps.rowMachine
+            rw [Machine.afterStampedRow_eq]
             rw [HeldLive.handles_noteClaims, HeldLive.obj?_emit]
             rfl
           have unique : Unique store := (Reachability.Clean.row _ (Reachability.reached reach).1 row).1
-          refine Standing.control (M := ReplaySteps.rowMachine u x.id store evs) h
+          refine Standing.control (M := u.afterStampedRow x.id store evs stamp) running.windows h
             (FrameStep.inv_reaches reach (FrameStep.inv_start c)) mem frames hm ?_
-            (ReplaySteps.rowMachine_strands u x.id store evs) counts ⟨fun o has => kept o (.inr has), ?_, clean, ?_⟩
+            (ReplaySteps.stamped_strands u x.id store evs stamp) counts ⟨fun o has => kept o (.inr has), ?_, clean, ?_⟩
             (fun o some_ => counted o (HeldLive.counted_of_handles (objs o) some_)) born raw
-          · rw [ReplaySteps.rowMachine_store]
+          · rw [ReplaySteps.stamped_store]
             exact ⟨unique, fun o has => kept o (.inl has)⟩
           · exact delivers_counts (counts f.origin).symm delivers
           · rw [counts]

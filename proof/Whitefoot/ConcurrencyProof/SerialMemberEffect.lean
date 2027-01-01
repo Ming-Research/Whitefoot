@@ -115,13 +115,8 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by
     rw [framesY, frames]
     rfl
-  have below' : stepStrand c (env.below L) m o.site.starter.id =
-      applyControl (env.below L) (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id)))
-        { y with steps := y.steps + 1 } f
-        (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) ctl'
-        (RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id)))
-        (ofRow (evs'.map (RowEvent.onStack o.site x.id))) :=
-    MemberRows.rowThen live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
+  have below' := MemberRows.rowThen (env := env.below L) (c := c) live run.starter liveY
+      (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
       (modeY.trans mode) framesM rowM
   obtain ⟨m', e', next⟩ := control_defined fun why stuck =>
     (faithful (env.below L) m (env.below_within L) run.pair.inside.reaches).2 _ why (below'.trans stuck)
@@ -129,6 +124,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     obtain ⟨gs, eq⟩ := h.site.launch.2.2.2.2.1
     exact ⟨{ o.site.frame with point := o.site.next }, gs, by simp only [Strand.goto, eq]⟩
   have down := effects_added next stays' keeps goes (by rw [starts]; simp)
+  change e' = ofRow (evs'.map (RowEvent.onStack o.site x.id)) ++ added ctl' at down
   rw [ofRow_below h run.listed evs' fun a ha => (known a ha).1, effects, ← up] at down
   exact ⟨m', by rw [below', next, down]⟩
 
