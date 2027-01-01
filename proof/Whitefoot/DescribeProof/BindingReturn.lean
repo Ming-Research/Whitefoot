@@ -137,8 +137,9 @@ actual.** The arrival before the call is one of the formal's entry, which the
 state at the call covers; the actual returned to the arrival after it
 (`CallReturned`) with what its own declaration gives. Then the postconditions
 of the formal hold in the frame of the formal's return, and so do its type
-invariants. `formals` is that frame's parameters, and the last two premises say
-of the references among them what `CalleeEnds.derived` asks at any exit. -/
+invariants. `formals` is that frame's parameters, each reference at the root
+`own` names, and `there` and `counts` say of them what `CalleeEnds.derived` asks
+at any exit. -/
 theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesCountedSound σ derives)
     {b : BoundActual σ} (read : b.unread = none)
     (after : ExitDerived b.formal derives (exitState b.formal b.left (b.left.canon b.call.result)) b.owedAfter)
@@ -154,21 +155,16 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
     (fold : StoresFold a')
     (stand : ∀ x, (σ.constant x).isSome = true →
       (a'.entry.get? ⟨.constant x, []⟩).isSome = true ∧ (a'.store.get? ⟨.constant x, []⟩).isSome = true)
-    {formals : List (RootEntry σ.toRelSetting)} {act : ActId}
+    {formals : List (RootEntry σ.toRelSetting)} {own : String → Root}
     (named : formals.map (fun e => (e.name, e.ty)) = b.formal.params.map fun p => (p.1, p.2.1))
     (held : ∀ e ∈ formals, ∃ p, a'.place e.name = some p ∧ a'.entry.get? p = some e.held)
-    (typed : ∀ e ∈ formals, typedHeld σ e.held e.ty = true) (atEntry : ParametersAtEntry act formals)
+    (typed : ∀ e ∈ formals, typedHeld σ e.held e.ty = true)
+    (rooted : ∀ e ∈ formals, (∀ w, e.held ≠ .owned w) → e.root = own e.name)
     (values : ∀ e ∈ formals, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ e ∈ formals, b.returned.readsThrough e.name → (σ.referent e.ty).isSome = true →
       ∀ early, PassedThere σ a'.entry a'.store a'.history early e)
     (counts : ReturnCounts σ b.returned (returnFrame σ formals
-      { result with name := b.formal.contract.result, ty := b.given.resultTy } a'.entry a'.store a'.history))
-    (valid : ∀ o ∈ b.owedAfter,
-      ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ b.formal.params.map (·.1) →
-      (∀ i rt, exitRoute b.formal.contract o = some (i, rt) → ∀ k ∈ rt.binds, k.bound ≠ x) →
-      b.returned.readsThrough x → ∀ p h, a'.place x = some p → a'.entry.get? p = some h → (∀ w, h ≠ .owned w) →
-        σ.refValid a'.history (.binding act (entryName x)) = true ∧
-          ∀ q ks, h = .ref q ks → ((if early then a'.entry else a'.store).get? q).isSome = true) :
+      { result with name := b.formal.contract.result, ty := b.given.resultTy } a'.entry a'.store a'.history)) :
     let final : RootEntry σ.toRelSetting :=
       { result with name := b.formal.contract.result, ty := b.given.resultTy }
     PostconditionsAtReturn σ b.returned (returnFrame σ formals final a'.entry a'.store a'.history) ∧
@@ -189,8 +185,8 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
   rw [same] at after
   obtain ⟨_, _, owned, heldEq, fits⟩ := entry
   refine derived (ex := { mayHold := none }) (number := b.number) laws sound formed shape rfl ctx apart plain record ?_
-    covers (left_kept laws read covers) fold stand ?_ atEntry rfl ⟨owned, heldEq⟩ values there counts (fun _ => rfl)
-    (fun _ h => nomatch h) after valid
+    covers (left_kept laws read covers) fold stand ?_ rooted rfl ⟨owned, heldEq⟩ values there counts (fun _ => rfl)
+    (fun _ h => nomatch h) after ?_
   · unfold State.readsVal
     rw [same]
     exact value
@@ -202,5 +198,30 @@ theorem gives (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
     · show typedHeld σ result.held b.given.resultTy = true
       rw [heldEq, ← sameResult]
       exact Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws fits, fits⟩
+  · intro _ _ _ _ x early _ param _ through p h place at_ reference
+    have names : formals.map (·.name) = b.formal.params.map (·.1) := by
+      have one := congrArg (List.map Prod.fst) named
+      rw [List.map_map, List.map_map] at one
+      exact one
+    rw [← names] at param
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 param
+    obtain ⟨p', place', at'⟩ := held e he
+    obtain rfl := Option.some.inj (place.symm.trans place')
+    obtain rfl : h = e.held := Option.some.inj (at_.symm.trans at')
+    have refers : (σ.referent e.ty).isSome = true := by
+      cases referent : σ.referent e.ty with
+      | some _ => rfl
+      | none =>
+        obtain ⟨w, is⟩ := values e he referent
+        exact absurd is (reference w)
+    obtain ⟨valid, _, _, here⟩ := there e he through refers early
+    refine ⟨rooted e he reference ▸ valid, fun q ks is => ?_⟩
+    rcases here with ⟨_, _, _, is', there_, _⟩ | ⟨_, _, _, is', _⟩
+    · rw [is] at is'
+      cases is'
+      rw [ownedAt_get there_]
+      rfl
+    · rw [is] at is'
+      cases is'
 
 end Kernel.BoundActual

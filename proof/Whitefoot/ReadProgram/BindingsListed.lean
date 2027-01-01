@@ -1,0 +1,108 @@
+module
+
+public import Whitefoot.DescribeProof.BindingChain
+public import Whitefoot.ReadProgram.Applications
+public import Whitefoot.ReadProgram.Bindings
+
+/-!
+# The bindings a chain of links stands for (FN-3, FN-4, #2267)
+
+`formals_chained` gives a chain of names from the formal of a call to the
+function it runs. Each link is a listed binding, so in a program whose bindings
+are all accepted it is one that was read and judged (`link_listed`), and the
+chain is one of `BoundActual.Leads` (`formals_lead`).
+-/
+
+@[expose] public section
+
+
+namespace Kernel.ReadProgram
+
+theorem callable_named {b : Built} {name : String} {c : Callable} (found : b.callable? name = some c) :
+    c.name = name := by
+  unfold Built.callable? at found
+  exact beq_iff_eq.1 (List.find?_some (p := fun c : Callable => c.name == name) found)
+
+/-- A binding that is read is of the names its link has. -/
+theorem actual_named {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → Option σ.Ty} {site : String} {x : BoundAt}
+    {y : BoundActual σ} (read : x.actual b o σ toTy site = some y) {f : FormalAt} {a : ActualAt}
+    (pair : x.pair = some (f, a)) {g : String} (named : a.name b.parts = some g) :
+    y.formal.fn = f.name ∧ y.actual = g := by
+  have whole : ∀ {name : String} {c : Callable},
+      ((b.callable? name).filter fun c => (c.unread ++ c.unreadContract).isEmpty) = some c → c.name = name :=
+    fun h => callable_named (Option.filter_eq_some_iff.1 h).1
+  unfold BoundAt.actual at read
+  obtain ⟨⟨f', a'⟩, pair', read⟩ := Option.bind_eq_some_iff.1 read
+  rw [pair] at pair'
+  cases pair'
+  obtain ⟨c, found, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨sig, signature, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨⟨actual, declared⟩, target, read⟩ := Option.bind_eq_some_iff.1 read
+  cases read
+  constructor
+  · unfold signatureOf at signature
+    obtain ⟨_, _, signature⟩ := Option.bind_eq_some_iff.1 signature
+    cases signature
+    exact whole found
+  · show actual = g
+    cases a with
+    | formal z =>
+      obtain ⟨c, found, target⟩ := Option.bind_eq_some_iff.1 target
+      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+      cases same
+      have named : some z.name = some g := named
+      cases named
+      exact whole found
+    | declared i =>
+      obtain ⟨c, found, target⟩ := Option.bind_eq_some_iff.1 target
+      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+      cases same
+      have named : some (b.parts.name i) = some g := named
+      cases named
+      exact whole found
+    | supplied n args =>
+      obtain ⟨⟨app, s⟩, found, target⟩ := Option.bind_eq_some_iff.1 target
+      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+      cases same
+      have named : (suppliedAt b.parts n args).map (·.1.id) = some g := named
+      have found : suppliedAt b.parts n args = some (app, s) := found
+      rw [found] at named
+      have named : some app.id = some g := named
+      cases named
+      rfl
+
+/-- In a program whose bindings have no rejection, each link stands for a binding
+that was read. -/
+theorem link_listed {b : Built} {o : Outer} {prm : RowParams}
+    {derives : State (chapterInput b o prm).chapterSetting → Obligation → Bool}
+    (accepted : bindingRejections derives (bindingsOf b o prm) = []) {f g : String}
+    (link : (f, g) ∈ bindingLinks b.parts (bindingsWritten b)) :
+    ∃ y, (∃ site, (site, some y) ∈ bindingsOf b o prm) ∧ y.formal.fn = f ∧ y.actual = g := by
+  obtain ⟨x, mem, formal, actual, pair, rfl, named⟩ := bindingLinks_mem link
+  have listed : (siteName x.site, x.actual b o (chapterInput b o prm).chapterSetting
+      (some : MT → Option (chapterInput b o prm).chapterSetting.Ty) (siteName x.site)) ∈ bindingsOf b o prm :=
+    List.mem_map.2 ⟨x, mem, rfl⟩
+  obtain ⟨y, read, _⟩ := bindingRejections_nil accepted listed
+  refine ⟨y, ⟨siteName x.site, ?_⟩, actual_named read pair named⟩
+  rw [← read]
+  exact listed
+
+/-- At each call through a formal of a program with nothing unread and no
+rejected binding, listed bindings lead from the formal it is judged by to the
+function it runs. `same` says that the program reads the functions of a name once. -/
+theorem formals_lead {b : Built} {prm : RowParams}
+    {derives : State (chapterInput b (outerOf b) prm).chapterSetting → Obligation → Bool}
+    (read : (outerOf b).unread = []) (accepted : bindingRejections derives (bindingsOf b (outerOf b) prm) = [])
+    {sign : String → EntrySig (chapterInput b (outerOf b) prm).chapterSetting}
+    {decl : String → DeclaredFn (chapterInput b (outerOf b) prm).chapterSetting}
+    (same : ∀ y, (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) →
+      BoundActual.Signed y ∧ BoundActual.ReadAs sign decl y)
+    {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
+    ∃ ys, BoundActual.Leads (fun y => (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) ∧ BoundActual.Signed y)
+      ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) := by
+  refine BoundActual.Leads.of_chain (fun f g link => ?_) (fun y h => (same y h.1).2) (formals_chained read mem).2.2
+  obtain ⟨y, listed, formal, actual⟩ := link_listed accepted link
+  exact ⟨y, ⟨listed, (same y listed).1⟩, formal, actual⟩
+
+end Kernel.ReadProgram

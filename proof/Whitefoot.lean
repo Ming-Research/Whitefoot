@@ -27,6 +27,7 @@ public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.ChapterSettingProof.Occupied
 public import Whitefoot.ChapterSettingProof.Equality
 public import Whitefoot.ChapterSettingProof.Presence
+public import Whitefoot.DescribeProof.BindingChain
 public import Whitefoot.DescribeProof.BindingEntry
 public import Whitefoot.DescribeProof.BindingLink
 public import Whitefoot.DescribeProof.BindingReturn
@@ -3553,6 +3554,7 @@ public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadProgram.BindingNames
 public import Whitefoot.ReadProgram.Bindings
+public import Whitefoot.ReadProgram.BindingsListed
 public import Whitefoot.ReadProgram.CallableLaws
 public import Whitefoot.ReadProgram.Carried
 public import Whitefoot.ReadProgram.CarrierLaws

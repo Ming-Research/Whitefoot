@@ -138,7 +138,8 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
       (fun y hy => (later y hy).trans (now e he through y hy))
     rw [valid, history e he ref, atEntry e he ((parameter_held formed args he).2 ref)]
   refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree counts ?_
-  refine derived laws sound entered.formed shape contract entered.params.symm apart
+  refine derived (own := fun x => .binding h.act (entryName x)) laws sound entered.formed shape contract
+    entered.params.symm apart
     (fun y t k hk => (reads.constants y t k hk).1) record read cover saved fold ?_ frame' atEntry named.2
     ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available counts
     (ex := x.info) (number := fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant))

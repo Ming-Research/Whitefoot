@@ -240,35 +240,32 @@ structure Follows (b : BoundActual σ) (a a' : ArrivalAt σ) : Prop where
 def heldOf (a : ArrivalAt σ) (x : String) : Held :=
   ((a.place x).bind a.store.get?).getD (.ref ⟨.constant "", []⟩ [])
 
-/-- **What an accepted binding gives at the entry of its actual.** Where an
-arrival enters the formal, one that follows it enters the actual with each
-parameter as its declaration says, its requirements met and its parameters'
-type invariants held. `names` and `ranges` say that the two declarations are
-read from one signature, parameter by parameter. -/
-theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : State σ → Obligation → Bool}
-    (sound : DerivesSound σ derives) {b : BoundActual σ} (unread : b.unread = none)
-    (before : callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none)
-    (names : b.declared.params = b.declared.contract.params) {next : EntrySig σ}
-    (entered : EntryFrame.Entered next b.call)
-    (ranges : ∀ p y i, ((p, y), i) ∈ b.pairs → next.ranges.lookup y = b.formal.ranges.lookup p.1)
-    {a a' : ArrivalAt σ} (arrival : EntryArrival σ b.formal a) (follows : Follows b a a') (folds : StoresFold a)
-    (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
-    (counted : ∀ p h, a.store.get? p = some h → h.counted) :
-    ParametersGiven σ next a' ∧
-      (∀ s ∈ next.contract.requires, Holds σ.toRelSetting (entryFrame σ next a') s) ∧
-      InvariantsAtEntry σ next a' := by
+theorem declared_once {b : BoundActual σ} (unread : b.unread = none)
+    (names : b.declared.params = b.declared.contract.params) : b.declared.params.Nodup := by
+  obtain ⟨_, _, _, call, _⟩ := read_formed unread
+  unfold CallInfo.formedIn at call
+  have parts := (Bool.and_eq_true_iff.1 call).1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at parts
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, once⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := parts
+  rw [names]
+  exact of_decide_eq_true once
+
+/-- The state at the call covers an arrival of the formal's entry, and what the
+call passes is what the store holds of the formal's parameters, each of its
+type. -/
+theorem arguments (laws : StateLaws σ) {b : BoundActual σ} (unread : b.unread = none)
+    (names : b.declared.params = b.declared.contract.params) {a : ArrivalAt σ} (arrival : EntryArrival σ b.formal a) :
+    ∃ v params, CoversUnder σ b.called a v ∧ QuietWF (entryRoots σ b.formal) b.called ∧
+      ReturnArgs σ b.called b.call v params ∧
+      ∀ e ∈ params, ∃ p i q, ((p, e.name), i) ∈ b.pairs ∧ a.place p.1 = some q ∧
+        a.store.get? q = some e.held ∧ e.ty = p.2.1 := by
   obtain ⟨_, formed, acts, call, _⟩ := read_formed unread
   obtain ⟨v, covers, quiet, stands⟩ := called_covers laws acts arrival
   have wf := quiet.2.wellFormed
   have args : b.call.argumentsFormed b.called = true := by
     unfold CallInfo.formedIn at call
     exact (Bool.and_eq_true_iff.1 call).1
-  have once : b.declared.params.Nodup := by
-    have parts := args
-    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at parts
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, once⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := parts
-    rw [names]
-    exact of_decide_eq_true once
+  have once := declared_once unread names
   have passes : ∀ p y i, ((p, y), i) ∈ b.pairs → ∃ q h, a.place p.1 = some q ∧ a.store.get? q = some h ∧
       heldOf a p.1 = h ∧ h.targets.isSome = p.2.2 := by
     rintro ⟨x, ty, isRef⟩ y i mem
@@ -358,6 +355,32 @@ theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : Sta
       (tyOf_cases (entryRoots_wellFormed laws formed) wf quiet.1.adds.nodes (.inl (StateProof.has_of_mem node))).trans
         (entry_tyOf laws formed node)
     exact Option.some.inj (type.symm.trans typed)
+  exact ⟨v, params, covers, quiet, returns, each⟩
+
+/-- **What an accepted binding gives at the entry of its actual.** Where an
+arrival enters the formal, one that follows it enters the actual with each
+parameter as its declaration says, its requirements met and its parameters'
+type invariants held. `names` and `ranges` say that the two declarations are
+read from one signature, parameter by parameter. -/
+theorem entered (laws : StateLaws σ) (read : EntryFrame.Read σ) {derives : State σ → Obligation → Bool}
+    (sound : DerivesSound σ derives) {b : BoundActual σ} (unread : b.unread = none)
+    (before : callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none)
+    (names : b.declared.params = b.declared.contract.params) {next : EntrySig σ}
+    (entered : EntryFrame.Entered next b.call)
+    (ranges : ∀ p y i, ((p, y), i) ∈ b.pairs → next.ranges.lookup y = b.formal.ranges.lookup p.1)
+    {a a' : ArrivalAt σ} (arrival : EntryArrival σ b.formal a) (follows : Follows b a a') (folds : StoresFold a)
+    (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
+    (counted : ∀ p h, a.store.get? p = some h → h.counted) :
+    ParametersGiven σ next a' ∧
+      (∀ s ∈ next.contract.requires, Holds σ.toRelSetting (entryFrame σ next a') s) ∧
+      InvariantsAtEntry σ next a' := by
+  obtain ⟨_, formed, acts, call, _⟩ := read_formed unread
+  obtain ⟨v, params, covers, quiet, returns, each⟩ := arguments laws unread names arrival
+  have wf := quiet.2.wellFormed
+  have args : b.call.argumentsFormed b.called = true := by
+    unfold CallInfo.formedIn at call
+    exact (Bool.and_eq_true_iff.1 call).1
+  have once := declared_once unread names
   have arrived : EntryFrame.Arrived params next a' := by
     refine ⟨follows.same, fun e he => ?_, fun e he rty referent => ?_⟩
     · obtain ⟨⟨x, ty, isRef⟩, i, q, listed, place, held, type⟩ := each e he
