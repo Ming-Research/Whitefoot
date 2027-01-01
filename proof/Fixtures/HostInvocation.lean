@@ -26,6 +26,7 @@ def processEntry (inv : Invocation) (drivers pid : Nat) : Except String (List (S
   let v := pack [h, .int 64 false drivers, pack [h, h], h, h, h, h, h, h, h, h,
     pack [h] 1, pack [.int 64 false pid] 1, h]
   let some decl := inv.built.callable? inv.built.source.entryPt.fn | throw "missing entry"
+  if decl.params.isEmpty then return []
   let [(name, .owned ty)] := decl.params | throw "expected one owned argument"
   let tc := executionCells inv.built.inv {}
   let fields ← requiredLeaves tc ty v

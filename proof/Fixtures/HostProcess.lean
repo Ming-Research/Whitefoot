@@ -9,44 +9,128 @@ private def hex (xs : List UInt8) : String :=
 
 private def text (s : String) := s.toUTF8.data.toList
 
-private def command (inv : Invocation) (ids : Identities) (r : Request SourcePt) : IO String := do
+private def referent (r : Request SourcePt) (name : String) : IO Owned := do
+  let some a := r.args.find? (·.name == name) | throw (IO.userError s!"no parameter {name}")
+  let [(_, some (.owned v))] := a.contents | throw (IO.userError s!"not a scalar reference {name}")
+  return v
+
+private def resource (ids : Identities) (v : Owned) (ty : String) : IO Identity := do
+  let some id := label? v | throw (IO.userError s!"missing identity for {ty}")
+  let some item := ids.find? (·.id == id) | throw (IO.userError s!"unknown identity {id}")
+  unless item.leaf.typeName == "std::" ++ ty do throw (IO.userError s!"wrong type for {ty}")
+  return item
+
+private def deadline : Owned → IO String
+  | .agg false 0 .nil => pure "0 0"
+  | .agg false 1 (.full (.agg false 0 (.full (.int 64 false ticks) .nil)) .nil) => pure s!"1 {ticks}"
+  | _ => throw (IO.userError "bad deadline")
+
+private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Request SourcePt) : IO String := do
   let some decl := inv.built.callable? r.fn | throw (IO.userError "no host declaration")
   let .decl m name := decl.inst.fn | throw (IO.userError "not a module declaration")
   unless m.pkg == inv.built.parts.raw.stdRoot do throw (IO.userError "wrong package")
   let fn := String.intercalate "." (m.path ++ [name])
   let owned := r.args.filterMap fun a => match a.value with | .owned v => some v | _ => none
-  for a in r.args do
-    for (_, value) in a.contents do
-      let some (.owned v) := value | throw (IO.userError "missing reference contents")
-      let some id := label? v | throw (IO.userError "missing capability")
-      let some obj := ids.find? (·.id == id) | throw (IO.userError "unknown capability")
-      unless obj.leaf.typeName == (match a.name with
-        | "args" => "std::text::Args"
-        | "factory" => "std::io::HandleFactory"
-        | "clock" => "std::time::Clock"
-        | _ => "") do throw (IO.userError s!"wrong {fn} capability {a.name}")
+  let refId : String → String → IO Nat := fun arg ty => do
+    let item ← resource ids (← referent r arg) ty
+    pure item.id
+  if r.args.any (·.name == "factory") then
+    let _ ← refId "factory" "io::HandleFactory"
   match fn, owned with
-  | "text.args_count", [] | "time.now", [] => return fn
-  | "text.arg_get", [.int 64 false i] | "process.exit_status", [.int 8 false i] =>
-    return s!"{fn} {i}"
+  | "text.args_count", [] | "text.arg_get", [.int 64 false _] =>
+    let _ ← refId "args" "text::Args"
+    if let [.int _ _ i] := owned then return s!"{fn} {serial} {i}"
+    return fn
+  | "time.now", [] =>
+    let _ ← refId "clock" "time::Clock"
+    return fn
+  | "process.exit_status", [.int 8 false i] => return s!"{fn} {i}"
   | "fs.close_directory_write", [v] | "fs.close_directory", [v] =>
-    let expected := if name == "close_directory" then "std::fs::DirectoryRead" else "std::fs::DirectoryWrite"
-    unless ids.any (fun i => label? v == some i.id && i.leaf.typeName == expected) do
-      throw (IO.userError "wrong directory half")
+    let _ ← resource ids v (if name == "close_directory" then "fs::DirectoryRead" else "fs::DirectoryWrite")
     return fn
   | "time.instant_after", [.agg false 0 (.full (.int 64 false ticks) .nil), .int 64 false ns] =>
     return s!"{fn} {ticks} {ns}"
+  | "net.socket_address_v4", [.int 8 false a, .int 8 false b, .int 8 false c, .int 8 false d, .int 16 false port] =>
+    return s!"{fn} {serial} {a} {b} {c} {d} {port}"
+  | "net.tcp_listen", [] =>
+    let address ← refId "address" "net::SocketAddress"
+    return s!"{fn} {serial} {address}"
+  | "net.tcp_accept", [limit] =>
+    let listener ← refId "listener" "net::TcpListener"
+    return s!"{fn} {listener} {← deadline limit}"
+  | "net.close_listener", [v] | "fs.close_read", [v] =>
+    let item ← resource ids v (if name == "close_read" then "fs::ReadFile" else "net::TcpListener")
+    return s!"{fn} {item.id}"
+  | "fs.relative_path", [v] =>
+    let item ← resource ids v "text::HostString"
+    return s!"{fn} {serial} {item.id}"
+  | "fs.open_read", [] =>
+    let _ ← refId "root" "fs::DirectoryRead"
+    let path ← refId "path" "fs::RelativePath"
+    return s!"{fn} {serial} {path}"
+  | "io.write_once", [.int _ _ lo, .int _ _ hi, limit] =>
+    let obj ← resource ids (← referent r "output") "io::OutputStream"
+    let stream ← match obj.leaf.path with
+      | [3] => pure 0
+      | [4] => pure 1
+      | _ => throw (IO.userError "unknown output stream")
+    let some a := r.args.find? (·.name == "source") | throw (IO.userError "no source")
+    let data ← a.contents.mapM fun (_, h) => do
+      let some (.owned (.int 8 false byte)) := h | throw (IO.userError "missing source byte")
+      pure byte.toNat.toUInt8
+    return s!"{fn} {stream} {hex data} {lo} {hi} {← deadline limit}"
+  | "fs.read_at", [.int _ _ off, .int _ _ lo, .int _ _ hi] =>
+    let file ← refId "file" "fs::ReadFile"
+    return s!"{fn} {file} {off} {lo} {hi}"
+  | "io.read_next", [.int _ _ lo, .int _ _ hi, limit] =>
+    let _ ← refId "input" "io::InputStream"
+    return s!"{fn} {lo} {hi} {← deadline limit}"
   | _, _ => throw (IO.userError s!"unsupported host call {fn} at {reprStr r.point}")
 
 private def readNat (s : String) : IO Nat := do
   let some n := s.toNat? | throw (IO.userError s!"invalid host number {s}")
   return n
 
-private def answer (r : Request SourcePt) (serial : Nat) (words : List String) : IO Answer := do
+private def readAnswer (ids : Identities) (r : Request SourcePt) (endpoint : Nat)
+    (data : List UInt8) : IO Answer := do
+  let some dest := r.args.find? (·.name == "destination") | throw (IO.userError "no destination")
+  let some start := r.args.find? (·.name == "start") | throw (IO.userError "no start")
+  let .owned (.int 64 false lo) := start.value | throw (IO.userError "bad start")
+  unless endpoint == lo.toNat + data.length && endpoint ≤ dest.contents.length do
+    throw (IO.userError "bad read endpoint")
+  let mut writes : Array InputValue := #[]
+  for (p, i) in r.targets.zipIdx do
+    let some (_, h) := (r.args.flatMap (·.contents)).find? (·.1 == p)
+      | throw (IO.userError "unknown write target")
+    let some (.owned old) := h | throw (IO.userError "missing write target")
+    if let some j := dest.contents.findIdx? (·.1 == p) then
+      if j >= endpoint then break
+      let v ← if j < lo.toNat then pure old else do
+        let some byte := data[j - lo.toNat]? | throw (IO.userError "short read data")
+        pure (Owned.int 8 false byte.toNat)
+      writes := writes.push ⟨v, []⟩
+    else
+      let some id := label? old | throw (IO.userError "missing owner")
+      let some prior := ids.find? (·.id == id) | throw (IO.userError "unknown owner")
+      let same := Identity.mk (.write r.origin r.call i) ⟨[], prior.leaf.typeName⟩ id none
+      writes := writes.push ⟨eraseValue old, [same]⟩
+  return ⟨r.origin, r.call, ⟨pack [.int 64 false endpoint] okTag, []⟩, writes.toList⟩
+
+private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (words : List String) : IO Answer := do
   let make := fun (v : Owned) (ids : Identities) => Answer.mk r.origin r.call ⟨v, ids⟩ []
   let item := fun path ty content =>
     Identity.mk (.result r.origin r.call) ⟨path, ty⟩ serial (some content)
   match words with
+  | ["read", n, encoded] =>
+    let 'x' :: chars := encoded.toList | throw (IO.userError "missing read bytes")
+    readAnswer ids r (← readNat n) (← IO.ofExcept (Conformance.Arrangement.pairs chars))
+  | ["address"] => return make (pack []) [item [] "std::net::SocketAddress" (.resource serial)]
+  | ["path"] => return make (pack [pack []] okTag) [item [0] "std::fs::RelativePath" (.resource serial)]
+  | ["opened"] =>
+    let ty := if r.args.any (·.name == "address") then "std::net::TcpListener" else "std::fs::ReadFile"
+    return make (pack [pack []] okTag) [item [0] ty (.resource serial)]
+  | ["progress", n] => return make (pack [.int 64 false (← readNat n)] okTag) []
+  | ["eof"] => return make (pack [pack []] errTag) []
   | ["number", n] => return make (.int 64 false (← readNat n)) []
   | ["instant", n] => return make (pack [.int 64 false (← readNat n)]) []
   | ["unit"] => return make (pack [.unit] okTag) []
@@ -63,7 +147,9 @@ private def answer (r : Request SourcePt) (serial : Nat) (words : List String) :
     let t ← readNat tag
     let fields ← if t == 12 || t == 13 then pure [] else
       pure [Owned.int 32 false (← readNat code), Owned.int 8 false (← readNat origin)]
-    return make (pack [pack fields t] errTag) []
+    let e := pack fields t
+    let problem := if r.args.any (·.name == "destination") then pack [e] 1 else e
+    return make (pack [problem] errTag) []
   | _ => throw (IO.userError s!"bad host reply {words}")
 
 private def beginInvocation (inv : Invocation) (cwd executable : String)
@@ -99,12 +185,14 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen :=
         pure (line.trimAscii.toString.splitOn " ")
       let entry ← beginInvocation inv cwd.toString executable exchange
       let ids := entry.flatMap (·.2.identities)
+      let objects ← IO.mkRef ids
       let serial ← IO.mkRef ids.length
       let responses ← IO.mkRef ([] : List Answer)
       let provider : Provider := {
         submit := fun r => do
-          let reply ← exchange (← command inv ids r)
-          let a ← answer r (← serial.get) reply
+          let reply ← exchange (← command inv (← objects.get) (← serial.get) r)
+          let a ← answer (← objects.get) r (← serial.get) reply
+          objects.modify (a.result.identities ++ ·)
           serial.modify (· + 1)
           responses.modify (a :: ·)
         receive := fun r _ => do

@@ -1190,3 +1190,7 @@ In the Lean model a site's permission counts the accesses that the join of each 
 The Lean run comparison follows fieldless host values from their first delivery with a second execution of the same steps, checking their projection and rebuilding their identities on replay.
 - rejected: an agent proposed recording how each kind of step transfers identities in a single execution; the architect rejected it for the owner, because the events omit some references and intermediate values, and every transfer rule would need its own tracking logic.
 - rejected: an agent proposed representing host identity in the model's values; the architect rejected it for the owner, because changing the shared representation, type judgment and proofs would delay the comparison and affect other proofs in progress.
+
+### decision lean-runs-external-operations-in-a-process-per-case
+For each case with external operations Lean sends the calls it reaches to a separate process running the native runtime, and replays the saved replies without issuing the calls again.
+- rejected: an agent proposed calling the runtime in the Lean process and restoring its environment between cases; the architect rejected it for the owner, because the working directory, streams and runtime state would be shared, and one native failure could stop the batch.

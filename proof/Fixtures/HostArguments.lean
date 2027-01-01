@@ -7,7 +7,7 @@ open HostReplay Prelude
 private def program := HostRunSource.fromCase
   (include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf")
 
-def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
+def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
   let b := builtOf given program
   let o := outerOf b
   let sel := selectedOf b
@@ -16,7 +16,9 @@ def invocation (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
     let some c := LinkedSites.ofSource b.inv inputs (rowInputs b o sel) b.source
         (o.apps.map Prod.fst) (o.names b) | throw "not linked"
     return c
-  ⟨"run-sysarg-count-and-get", b, prepare, arrange⟩
+  ⟨id, b, prepare, arrange⟩
+
+def invocation := invocationOf "run-sysarg-count-and-get" program
 
 /-- Controlled successful closes and argument data for the transport test. -/
 private def provider (inv : HostReplay.Invocation) : HostReplay.Provider where

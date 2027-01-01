@@ -210,6 +210,53 @@ static void dispatch_native(const char *fn) {
         listener->kind = CLOSED;
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
+    } else if (!strcmp(fn, "fs.relative_path")) {
+        uint64_t id = number();
+        wf_value_result r;
+        wf__body_relative_path(&r, &lookup(STRING)->value);
+        if (r.tag) fputs("invalid", answers);
+        else {
+            retain(id, PATH, r.ok.value);
+            fputs("path", answers);
+        }
+    } else if (!strcmp(fn, "fs.open_read")) {
+        uint64_t id = number();
+        wf_open_result r;
+        wf__body_open_read(&r, &inputs.handles, &inputs.cwd_read, &lookup(PATH)->value);
+        opened(id, FILE_READ, r);
+    } else if (!strcmp(fn, "fs.close_read")) {
+        struct resource *file = lookup(FILE_READ);
+        wf_close_result r;
+        wf__body_close_read(&r, &inputs.handles, &file->value);
+        file->kind = CLOSED;
+        if (r.tag) io_error(r.err.error);
+        else fputs("unit", answers);
+    } else if (!strcmp(fn, "fs.read_at") || !strcmp(fn, "io.read_next")) {
+        const int stream = !strcmp(fn, "io.read_next");
+        wf_value *file = stream ? &inputs.in : &lookup(FILE_READ)->value;
+        uint64_t offset = stream ? 0 : number();
+        uint64_t start = number();
+        uint64_t end = number();
+        if (start > end || end == SIZE_MAX) fail("read window");
+        unsigned char *data = calloc(end + 1, 1);
+        if (!data) fail("read allocation");
+        wf_view destination = {data, end};
+        wf_read_result r;
+        if (stream) {
+            wf_deadline deadline = bound();
+            wf_cancel_handle watch = {wf__cancel_never()};
+            wf__body_read_next(&r, &inputs.handles, file, &destination, start, end, &deadline, &watch);
+            if (wf__shared_release(watch.state)) wf__shared_free(watch.state);
+        } else {
+            wf__body_read_at(&r, &inputs.handles, file, &destination, offset, start, end);
+        }
+        if (!r.tag) {
+            if (r.ok.value < start || r.ok.value > end) fail("read endpoint");
+            fprintf(answers, "read %" PRIu64 " ", r.ok.value);
+            send_bytes(data + start, r.ok.value - start);
+        } else if (r.err.error.tag) io_error(r.err.error.error);
+        else fputs("eof", answers);
+        free(data);
     } else if (!strcmp(fn, "io.write_once")) {
         uint64_t stream = number();
         if (stream > 1) fail("output stream");
@@ -236,11 +283,13 @@ static void dispatch(const char *fn) {
         fprintf(answers, "number %" PRIu64, wf__body_args_count(&inputs.args));
     } else if (!strcmp(fn, "text.arg_get")) {
         wf_value_result r;
+        uint64_t id = number();
         wf__body_arg_get(&r, &inputs.args, number());
         if (r.tag) {
             fputs("invalid", answers);
             return;
         }
+        retain(id, STRING, r.ok.value);
         uint64_t n = wf__body_host_bytes_len(&r.ok.value);
         unsigned char *buf = calloc(n + 1, 1);
         if (!buf) fail("argument bytes");
