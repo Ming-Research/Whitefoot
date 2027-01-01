@@ -73,7 +73,7 @@ private theorem selected_kept {p z : Place} {base : RunBase} {es ks : List Place
     have no := List.all_eq_true.mp h z mem
     obtain ⟨root, pre⟩ := ov_covers_iff.mp over
     rcases Nat.lt_or_ge p.path.length z.path.length with shorter | longer
-    · simp [machineRel, root, shorter, pre, List.isPrefixOf_iff_prefix] at no
+    · simp [machineRel, root, shorter, List.isPrefixOf_iff_prefix.mpr pre] at no
     · exact covers_antisymm over (ov_covers_iff.mpr ⟨root.symm, by
         rw [pre.eq_of_length (Nat.le_antisymm pre.length_le longer)]
         exact List.prefix_refl _⟩)
