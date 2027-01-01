@@ -48,8 +48,8 @@ theorem list_intermediate {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : 
     split <;> omega
   unfold listEdges
   extract_lets nm value
-  have each : ∀ reads e leaves, Intermediate (value reads e leaves) := by
-    intro reads e leaves
+  have each : ∀ reads e, Intermediate (value reads e) := by
+    intro reads e
     simp only [value]
     split
     · split
@@ -68,9 +68,9 @@ theorem list_intermediate {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : 
   · exact intermediate_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact each _ _ _
+    · exact each _ _
     · split
-      · exact each _ _ _
+      · exact each _ _
       · split
         · exact intermediate_mk here (by unfold Finishing; omega)
         · exact intermediate_nil

@@ -833,15 +833,15 @@ then the value over the values that edge held [WIN-3]. -/
 def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) : List (SymEdge σ) :=
   let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
-  let value := fun (rd : ActReads σ) (e : Tree) (leaves : List (Act σ)) =>
+  let value := fun (rd : ActReads σ) (e : Tree) =>
     let edge := fun (acts : List (Act σ)) (owns : List (String × String)) =>
-      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns
+      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns
     match declaredCall? prm sp src f.name e, objectOf prm src e with
     | some dc, _ =>
       match callInfoOf rd fuel dc nm (nm "result") (nm "call") with
       | some (acts, info) =>
         mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts
-          (some { info, after := leaves, applies := dc.applies }) []
+          (some { info, after := [], applies := dc.applies }) []
       | none => []
     | none, some (_, [a]) =>
       match atomActs rd (nm "argument") fuel a, rd.exprTy e with
@@ -858,12 +858,12 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   | some e =>
     let item := listedItem rd.names i e
     match item.move? with
-    | none => value rd e []
+    | none => value rd e
     | some m =>
       let held := item.names pt.pos m
       if second then
         value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-          (item.evaluated m) []
+          (item.evaluated m)
       else
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos (item.saving m) nm with
         | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, item.resume), [])) acts none []

@@ -39,9 +39,9 @@ theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt i rd e
       ∀ c, x.call = some c → ∃ nm result site, callInfoOf rd' fuel dc nm result site = some (x.acts, c.info) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ leaves, ∀ x ∈ value rd' e leaves, SiteEdges.Closed x.acts ∧
+  have hValue : ∀ x ∈ value rd' e, SiteEdges.Closed x.acts ∧
       ∀ c, x.call = some c → ∃ nm result site, callInfoOf rd' fuel dc nm result site = some (x.acts, c.info) := by
-    intro leaves x mem
+    intro x mem
     simp only [value, declared] at mem
     split at mem
     · rename_i given
@@ -57,10 +57,10 @@ theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt i rd e
   rcases branch with ⟨whole, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩
   · dsimp only [listedItem]
     rw [whole]
-    exact hValue _
+    exact hValue
   · dsimp only [listedItem]
     rw [moved]
-    exact hValue _
+    exact hValue
 
 /-- The value branch of listEdges uses the expression selected by the same
 singleton rewrite as listRow. No evaluation of a following item is needed. -/
@@ -72,9 +72,9 @@ theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt i rd 
   unfold listEdges
   extract_lets nm value
   intro mem
-  have hValue : ∀ leaves, x ∈ value rd' e leaves →
+  have hValue : x ∈ value rd' e →
       ∃ tag acts v, exprActs prm sp src rd' σ.truth fuel tag e = some (acts, v) := by
-    intro leaves hx
+    intro hx
     simp only [value, plain, object] at hx
     split at hx
     · rename_i given
@@ -85,10 +85,10 @@ theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt i rd 
   rcases branch with ⟨whole, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩
   · dsimp only [listedItem] at mem
     rw [whole] at mem
-    exact hValue _ mem
+    exact hValue mem
   · dsimp only [listedItem] at mem
     rw [moved] at mem
-    exact hValue _ mem
+    exact hValue mem
 
 end Edges
 

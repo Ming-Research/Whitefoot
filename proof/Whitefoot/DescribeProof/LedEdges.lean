@@ -90,16 +90,15 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
   have plain := scope_sources reads hf (pt := pt) hs
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ {rd e leaves}, EvaluationSources f rd → PathSources f leaves →
-      EdgesSources f (value rd e leaves) := by
-    intro rd e leaves source done
+  have hValue : ∀ {rd e}, EvaluationSources f rd → EdgesSources f (value rd e) := by
+    intro rd e source
     have quiet : ∀ {acts owns}, PathSources f acts → EdgesSources f
-        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns) :=
-      fun w => edge_sources (w.append done)
+        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
+      fun w => edge_sources w
     simp only [value]
     split
     · split
-      · next made => exact call_edge_sources (call_sources source made) done
+      · next made => exact call_edge_sources (call_sources source made) .nil
       · exact .nil
     · split
       · next made _ =>
@@ -117,7 +116,7 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
     rw [he, Option.bind_some] at held
     dsimp only [listedItem, ListedItem.evaluated]
     split
-    · exact hValue plain .nil
+    · exact hValue plain
     · next m moves =>
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
@@ -125,7 +124,7 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
       have inputs := held_sources reads hf (pt := pt) hs slot
       rw [RootTypes.save_index hs stage] at inputs
       split
-      · exact hValue inputs .nil
+      · exact hValue inputs
       · split
         · next made => exact edge_sources (move_sources plain made)
         · exact .nil

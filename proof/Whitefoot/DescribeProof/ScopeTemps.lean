@@ -706,18 +706,18 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
     AllTidy pt.pos (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Tidy pt.pos leaves → AllTidy pt.pos (value rd e leaves) := by
-    intro rd e leaves tidy
+  have hValue : ∀ rd e, AllTidy pt.pos (value rd e) := by
+    intro rd e
     have made : ∀ acts owns, Tidy pt.pos acts → AllTidy pt.pos
-        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns) :=
-      fun acts owns h => edges_made (tidy_append h tidy) fun _ e => by cases e
+        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
+      fun acts owns h => edges_made h fun _ e => by cases e
     simp only [value]
     split
     · split
       · next called =>
         refine edges_made (Free.tidy (free_rootless (Opening.call_rootless called))) fun _ eq => ?_
         cases eq
-        exact tidy
+        exact tidy_nil
       · exact edges_nil
     · split
       · next atom _ =>
@@ -733,10 +733,10 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   · next e at_ =>
     dsimp only [listedItem]
     split
-    · exact hValue _ _ _ tidy_nil
+    · exact hValue _ _
     · next m moves =>
       split
-      · exact hValue _ _ _ tidy_nil
+      · exact hValue _ _
       · split
         · next made =>
           exact edges_made (Free.tidy (part_free (some i) (m := m) made (numbered e m at_ moves))) fun _ e => by cases e

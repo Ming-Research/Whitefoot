@@ -508,28 +508,28 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     Edges (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Batch leaves → Edges (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, Edges (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
-      · exact mkEdge_batch (of_evaluation (call_evaluated (by assumption))) h
+      · exact mkEdge_batch (of_evaluation (call_evaluated (by assumption))) batch_nil
       · exact edges_nil
     · split
-      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (batch_append (batch_append
-          (of_evaluation (atom_evaluated (by assumption))) (batch_cons rfl batch_nil)) h) trivial)
+      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (batch_append
+          (of_evaluation (atom_evaluated (by assumption))) (batch_cons rfl batch_nil)) trivial)
       · exact edges_nil
     · exact edges_nil
     · split
-      · exact mkEdge_batch (batch_append (of_evaluation (expr_evaluated (by assumption))) h) trivial
+      · exact mkEdge_batch (of_evaluation (expr_evaluated (by assumption))) trivial
       · exact edges_nil
   split
   · exact edges_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ batch_nil
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ batch_nil
+      · exact hValue _ _
       · split
         · exact mkEdge_batch (partMove_batch (by assumption)) trivial
         · exact edges_nil

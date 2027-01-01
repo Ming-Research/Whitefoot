@@ -200,8 +200,8 @@ theorem listEdges_read (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
     CallsRead (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, CallsRead (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, CallsRead (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -218,9 +218,9 @@ theorem listEdges_read (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
   · exact reads_nil
   · dsimp only [listedItem]
     split
-    · exact hValue _ _ _
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact made_reads fun _ h => by cases h
         · exact reads_nil

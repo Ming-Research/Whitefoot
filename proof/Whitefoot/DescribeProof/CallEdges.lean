@@ -816,11 +816,11 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
       ∀ e name, listedExpr rd.names es i second = some e → Names prm src f.name false e name → ed.call ≠ none := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ (rd : ActReads σ), rd.measure = measured? prm src → ∀ e leaves, ∀ ed ∈ value rd e leaves, ed.start = none ∧
+  have hValue : ∀ (rd : ActReads σ), rd.measure = measured? prm src → ∀ e, ∀ ed ∈ value rd e, ed.start = none ∧
       (∀ c, ed.call = some c → ∃ dc, declaredCall? prm sp src f.name e = some dc ∧
         GivenBy prm src rd.names rd.place sp dc ed.acts c.info) ∧
       ∀ name, Names prm src f.name false e name → ed.call ≠ none := by
-    intro rd measure e leaves ed mem
+    intro rd measure e ed mem
     simp only [value] at mem
     split at mem
     · rename_i called
@@ -861,7 +861,7 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
       have scope : stageNames rd.names pt.pos es i = rd.names := by
         simp only [stageNames, there, whole]
       intro ed mem
-      obtain ⟨start, call, has⟩ := hValue _ measure _ _ ed mem
+      obtain ⟨start, call, has⟩ := hValue _ measure _ ed mem
       refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
       · obtain ⟨dc, called, given⟩ := call c is
         exact ⟨e, dc, listed, called, by rw [scope]; exact given⟩
@@ -875,7 +875,7 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
         have scope : stageNames rd.names pt.pos es i = (listedItem rd.names i e).names pt.pos m ++ rd.names := by
           simp only [stageNames, there, whole]
         intro ed mem
-        obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ _ ed mem
+        obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ ed mem
         refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
         · obtain ⟨dc, called, given⟩ := call c is
           exact ⟨_, dc, listed, called, by rw [scope]; exact given⟩

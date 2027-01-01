@@ -38,8 +38,8 @@ theorem list_target {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     exact ⟨rfl, .inl rfl⟩
   unfold listEdges
   extract_lets nm value
-  have values : ∀ rd e leaves, To (ListTarget pt es.length i) (value rd e leaves) := by
-    intro rd e leaves
+  have values : ∀ rd e, To (ListTarget pt es.length i) (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -56,9 +56,9 @@ theorem list_target {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
   · exact to_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact values _ _ _
+    · exact values _ _
     · split
-      · exact values _ _ _
+      · exact values _ _
       · split
         · apply to_mk
           intro a eq

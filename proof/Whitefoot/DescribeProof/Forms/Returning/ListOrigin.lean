@@ -374,12 +374,12 @@ private theorem supplies_result {ty : Option σ.Ty} {pt : SourcePt} {fuel : Nat}
   unfold listEdges
   extract_lets nm value
   intro member
-  have supplied : ∀ r t leaves, (declaredCall? prm sp src fn.name t).isSome = true →
+  have supplied : ∀ r t, (declaredCall? prm sp src fn.name t).isSome = true →
       (t = e ∨ ∃ move, partMove? rd.names (.node "return_stmt" [e]) = some move ∧
         t = (rowExprs move.stmt).headD e) →
-      edge ∈ value r t leaves → edge.passed = [] ∧ ∃ c, edge.call = some c ∧
+      edge ∈ value r t → edge.passed = [] ∧ ∃ c, edge.call = some c ∧
         c.info.result = stageName pt "result" ∧ ∀ u, ty = some u → c.info.resultTy = u := by
-    intro r t leaves declared chosen mem
+    intro r t declared chosen mem
     obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp declared
     simp only [value, decl] at mem
     split at mem
@@ -393,10 +393,10 @@ private theorem supplies_result {ty : Option σ.Ty} {pt : SourcePt} {fuel : Nat}
   cases moves : partMove? rd.names (.node "return_stmt" [e]) with
   | none =>
     simp only [item, listedItem, moves] at member
-    exact supplied _ _ _ original (.inl rfl) member
+    exact supplied _ _ original (.inl rfl) member
   | some move =>
     simp only [item, listedItem, moves, finish move moves, ↓reduceIte] at member
-    exact supplied _ _ _ (held move moves) (.inr ⟨move, moves, rfl⟩) member
+    exact supplied _ _ (held move moves) (.inr ⟨move, moves, rfl⟩) member
 
 theorem call_origin {pt : SourcePt} {x : String} {bound : List (String × Owned)}
     (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : fn ∈ src.fns)

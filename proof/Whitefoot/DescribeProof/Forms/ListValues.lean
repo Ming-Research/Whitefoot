@@ -189,7 +189,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       · next gives =>
         rw [edgeAt] at mem
         obtain rfl := List.mem_singleton.1 mem
-        exact ⟨_, _, gives, rfl, rfl, rfl, rfl⟩
+        exact ⟨_, _, gives, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
     | held move moves later =>
       simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object] at mem
@@ -197,8 +197,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       · next gives =>
         rw [edgeAt] at mem
         obtain rfl := List.mem_singleton.1 mem
-        refine ⟨_, _, gives, ?_, rfl, rfl, rfl⟩
-        rfl
+        exact ⟨_, _, gives, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
   obtain ⟨acts, x, gives, eq, dst, noCall, noExit⟩ := made
   obtain rfl := expr_named gives

@@ -583,8 +583,8 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
             · exact absurd e (by decide)
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, To (Arrives prm src f pt σ) (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, To (Arrives prm src f pt σ) (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -604,10 +604,10 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
   · next e he =>
     dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _
+    · exact hValue _ _
     · next m moves =>
       split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · next acts made =>
           refine to_mk fun a h => ?_

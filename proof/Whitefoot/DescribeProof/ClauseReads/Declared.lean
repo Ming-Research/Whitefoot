@@ -239,8 +239,8 @@ private theorem listEdges_declared (f : SourceFn) (pt : SourcePt) (rd : ActReads
     (i : Nat) (second : Bool) : Declares sp (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Declares sp (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, Declares sp (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -260,9 +260,9 @@ private theorem listEdges_declared (f : SourceFn) (pt : SourcePt) (rd : ActReads
   · exact declares_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact declares_mk no_call
         · exact declares_nil

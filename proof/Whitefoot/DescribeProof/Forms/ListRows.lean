@@ -62,8 +62,7 @@ theorem ValueRow.reads
     apply List.mem_map.2
     exact ⟨move, by rw [SPt.of_plain caller, held]; exact List.mem_cons_self, rfl⟩
 
-/-- A call returns to the next stage. Held names leave when it returns,
-after the argument acts. The declaration fixes the result type. -/
+/-- A call returns to the next stage. Held names stay in scope there. The declaration fixes the result type. -/
 theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {edge : SymEdge σ}
     (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e i second stmt rd written value gone)
     (stands : stmtAt fn.body pt.pos = some s0) (caller : pt.caller = none)

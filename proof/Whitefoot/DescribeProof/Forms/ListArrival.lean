@@ -67,8 +67,8 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
       · exact small (by decide) (by decide)
   unfold listEdges
   extract_lets nm value
-  have endValue : ∀ r t leaves, To (Landing prm src fn) (value r t leaves) := by
-    intro r t leaves
+  have endValue : ∀ r t, To (Landing prm src fn) (value r t) := by
+    intro r t
     simp only [value]
     split
     · split
@@ -88,10 +88,10 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
   · next a item =>
     dsimp only [listedItem, ListedItem.resume]
     split
-    · exact endValue _ _ _
+    · exact endValue _ _
     · next move moves =>
       split
-      · exact endValue _ _ _
+      · exact endValue _ _
       · split
         · refine to_mk fun target eq => ?_
           cases eq

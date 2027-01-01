@@ -334,8 +334,8 @@ theorem item_destination {es : List Tree} {i : Nat} {second : Bool} {fuel : Nat}
     cases call <;> exact ⟨rfl, rfl, hp⟩
   unfold listEdges
   extract_lets nm value
-  have delivers : ∀ r x ends, ∀ e ∈ value r x ends, P e := by
-    intro r x ends
+  have delivers : ∀ r x, ∀ e ∈ value r x, P e := by
+    intro r x
     simp only [value]
     split
     · split
@@ -354,9 +354,9 @@ theorem item_destination {es : List Tree} {i : Nat} {second : Bool} {fuel : Nat}
   · exact fun _ h => by cases h
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact delivers _ _ _
+    · exact delivers _ _
     · split
-      · exact delivers _ _ _
+      · exact delivers _ _
       · split
         · exact made _ (.inr rfl) _ _ _
         · exact fun _ h => by cases h

@@ -1013,34 +1013,34 @@ theorem listEdges_kept (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads 
     split <;> omega
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Off z leaves → Kept (deferredTuple prm sp src f) f z (value rd e leaves) := by
-    intro rd e leaves off
+  have hValue : ∀ rd e, Kept (deferredTuple prm sp src f) f z (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
       · next made =>
         refine kept_mk (on _ later) (off_rootless (Opening.call_rootless made)) (fun c eq => ?_) False.elim
         cases eq
-        exact off
+        exact off_nil
       · exact kept_nil
     · split
       · next made _ =>
         exact kept_map (fun _ => ⟨rfl, rfl, rfl, rfl⟩) (kept_mk (on _ later)
-          (off_append (off_append (off_rootless (atom_rootless made)) (off_one nofun)) off)
+          (off_append (off_rootless (atom_rootless made)) (off_one nofun))
           (fun _ h => by cases h) False.elim)
       · exact kept_nil
     · exact kept_nil
     · split
       · next made =>
-        exact kept_mk (on _ later) (off_append (off_rootless (expr_rootless made)) off) (fun _ h => by cases h) False.elim
+        exact kept_mk (on _ later) (off_rootless (expr_rootless made)) (fun _ h => by cases h) False.elim
       · exact kept_nil
   split
   · exact kept_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ off_nil
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ off_nil
+      · exact hValue _ _
       · split
         · next made =>
           exact kept_mk (on _ (by omega)) (off_within (_root_.Kernel.FormsProof.partMoveActs_within made))

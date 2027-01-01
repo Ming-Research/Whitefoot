@@ -43,36 +43,6 @@ private theorem production_log {R : Reader} {w : Witness R} {permits : HostPermi
   rw [afterRow_events] at first eq
   exact ⟨fun y => (quiet y).trans (first y).symm, new, eq⟩
 
-/-- The host adds no binding for the caller. Transport the exclusion
-of spent operands from the end of the row through the actual production. -/
-theorem host_operand_left {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior))
-    {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
-    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
-    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
-    {params : List (RootEntry (R.setting src).toRelSetting)} {v : Held} {values : List Held}
-    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
-    (host : HostGives R src made g strand store fn args writes params v values)
-    (wrote : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next v values atEnd)
-    {S : State (R.setting src)} {b : ArrivalAt (R.setting src)} {x : String}
-    (placed : b.place x = some (.binding act x))
-    (history : b.history = R.history src atEnd.trace)
-    (refs : RefsLast S act atEnd.trace b)
-    (spent : ∀ r i ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (i, ts, base) →
-      refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
-      ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding act x) :
-    historyLeft S b b x = true := by
-  obtain ⟨quiet, new, eq⟩ := production_log h free ex row host wrote
-  refine held_history_after_call (made := made) (s := s) (events := events) (new := new)
-    h.validity placed history refs quiet spent ?_
-  rw [← FrameStep.trace_toList_append] at eq
-  have roundtrip (a : Array Event) : a.toList.toArray = a := by simp
-  simpa only [roundtrip] using congrArg List.toArray eq.symm
-
 /-- The caller can release a spent operand after delivery. A wait
 and the result write cannot rebind a reference to that operand. -/
 theorem host_unselected {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -168,7 +138,6 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     ReceivesDelivery R src m prior s f ed c st a1 args a2 result := by
   unfold ReceivesDelivery
   intro S vs follow
-  have refs := host_refs h covered free so row granted wrote at_ land.arguments places replay
   have before := soFar_before so row.before
   have reach := newest_reached before.execution
   have straight := here.plain
@@ -239,18 +208,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
     exact ready_own (h.runsAt free current).toLandsAt ready
   obtain ⟨none_, roots, out, took, versions⟩ :=
-    listed_leaves (a2 := a2) (value := result.held) h known stage at_ here land
-      (fun x move name found moves held _ => by
-        have sourceRow := row.row
-        rw [here.source_of_non_goto row.row (fun _ eq => by cases eq)] at sourceRow
-        have off := listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage
-          found moves (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source)
-          direct sourceRow trivial name held
-        rw [← here.own, row.own] at off
-        refine host_operand_left (x := name.2) h free so.execution row granted wrote ?_ history refs off
-        obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-        rw [places, at_.place, ← row.own]
-        exact reading_place (binder_own _ _)) follow
+    listed_leaves (a2 := a2) (value := result.held) h known stage at_ here land follow
   rw [none_]
   refine ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, ?_⟩
   refine Arrivals.taken_result h.validity ?_ (ExitHistory.recordedAt (h.runsAt free current).source)

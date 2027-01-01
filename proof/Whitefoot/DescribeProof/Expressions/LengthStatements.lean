@@ -406,28 +406,28 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     Edges (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Free leaves → Edges (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, Edges (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
-      · exact mkEdge_batch (LengthEdges.call (by assumption)) (Free.located h)
+      · exact mkEdge_batch (LengthEdges.call (by assumption)) (Free.located batch_nil)
       · exact edges_nil
     · split
-      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (Located.ending (Located.ending
-          (LengthEdges.atom (by assumption)).1 (batch_cons rfl batch_nil)) h) trivial)
+      · exact edges_map (fun _ => ⟨rfl,rfl⟩) (mkEdge_batch (Located.ending
+          (LengthEdges.atom (by assumption)).1 (batch_cons rfl batch_nil)) trivial)
       · exact edges_nil
     · exact edges_nil
     · split
-      · exact mkEdge_batch (Located.ending (LengthEdges.expr (by assumption)).1 h) trivial
+      · exact mkEdge_batch (LengthEdges.expr (by assumption)).1 trivial
       · exact edges_nil
   split
   · exact edges_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ batch_nil
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ batch_nil
+      · exact hValue _ _
       · split
         · exact mkEdge_batch (LengthEdges.moved (by assumption)) trivial
         · exact edges_nil

@@ -478,28 +478,28 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     Shut (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Closed leaves → Shut (value rd e leaves) := by
-    intro rd e leaves h
+  have hValue : ∀ rd e, Shut (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
       · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
       · exact shut_nil
     · split
-      · exact shut_map (fun _ => rfl) (mkEdge_closed (closed_append (closed_append
-          (closed_rootless (atom_rootless (by assumption))) (closed_cons rfl closed_nil)) h))
+      · exact shut_map (fun _ => rfl) (mkEdge_closed (closed_append
+          (closed_rootless (atom_rootless (by assumption))) (closed_cons rfl closed_nil)))
       · exact shut_nil
     · exact shut_nil
     · split
-      · exact mkEdge_closed (closed_append (closed_rootless (expr_rootless (by assumption))) h)
+      · exact mkEdge_closed (closed_rootless (expr_rootless (by assumption)))
       · exact shut_nil
   split
   · exact shut_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ closed_nil
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _ closed_nil
+      · exact hValue _ _
       · split
         · exact mkEdge_closed (partMove_closed (by assumption))
         · exact shut_nil

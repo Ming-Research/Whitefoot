@@ -326,7 +326,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         rw [edgeAt] at mem
         simp only [List.map_cons, List.map_nil, List.mem_singleton] at mem
         subst edge
-        exact ⟨_, _, _, gives, ty, rfl, rfl, rfl, rfl⟩
+        exact ⟨_, _, _, gives, ty, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
     | held move moves later =>
       simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, undeclared, object] at mem
@@ -335,8 +335,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         rw [edgeAt] at mem
         simp only [List.map_cons, List.map_nil, List.mem_singleton] at mem
         subst edge
-        refine ⟨_, _, _, gives, ty, ?_, rfl, rfl, rfl⟩
-        rfl
+        exact ⟨_, _, _, gives, ty, (List.append_nil _).symm, rfl, rfl, rfl⟩
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
   rw [← original, typeEq]

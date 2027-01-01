@@ -258,10 +258,10 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
     CallTakes ⟨prm, src, act, names, p, ends⟩ f.name e := by
   unfold listEdges at mem
   extract_lets nm value at mem
-  have hValue : ∀ (rd' : ActReads σ) e leaves, rd'.measure = measured? prm src → rd'.key = prm.key src →
-      (∀ x, List.lookup x rd'.names = some r → p = Place.binding act r) → ed ∈ value rd' e leaves →
+  have hValue : ∀ (rd' : ActReads σ) e, rd'.measure = measured? prm src → rd'.key = prm.key src →
+      (∀ x, List.lookup x rd'.names = some r → p = Place.binding act r) → ed ∈ value rd' e →
       CallTakes ⟨prm, src, act, rd'.names, p, ends⟩ f.name e := by
-    intro rd' e leaves measures keys at_ mem
+    intro rd' e measures keys at_ mem
     simp only [value] at mem
     split at mem
     · rename_i declared
@@ -285,10 +285,10 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   simp only [there, listedItem, ListedItem.evaluated] at mem
   rcases how with ⟨whole, rfl, rfl⟩ | ⟨m, whole, second_, rfl, rfl⟩
   · simp only [whole] at mem
-    exact hValue _ _ _ measures keys (at_ _ (.inl rfl)) mem
+    exact hValue _ _ measures keys (at_ _ (.inl rfl)) mem
   · simp only [whole, second_, ↓reduceIte] at mem
     let item := listedItem rd.names i e0
-    exact hValue { rd with names := item.names pt.pos m ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _ _
+    exact hValue { rd with names := item.names pt.pos m ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _
       measures keys (at_ _ (.inr (.inr ⟨item, m, rfl⟩))) mem
 
 /-- The call the row at a point makes takes the place whose root the acts of an

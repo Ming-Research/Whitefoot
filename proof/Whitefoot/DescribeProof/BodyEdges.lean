@@ -397,35 +397,14 @@ theorem ListLanding.inside {xs : List Tree} {i : Nat} {second : Bool}
   rw [land.destination]
   simp [leavingRootsBy, start, finish, posInfo, stands, valueForm?, kind, nz, twelve, one, notTwelve]
 
-/-- No block ends on this edge. Only the names holding moved operands
-leave, and all of those leaves are taken at the continuation itself. -/
+/-- No block ends on this edge, and the names holding moved operands stay
+until the return itself. -/
 theorem ListLanding.after {xs : List Tree} {i : Nat} {second : Bool}
     (stands : stmtAt f.body pt.pos = some t) (derived : RootTypes.Derived t.stmt)
     (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
-    (land : ListLanding f pt xs i ed c) :
-    (walkLeaves ed c.after).1 = [] ∧ (walkLeaves ed c.after).2 = c.after ∧
-      ∀ a ∈ c.after, ∃ x m name, xs[i]? = some x ∧
-        partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m ∧
-        name ∈ m.savedNames pt.pos (some i) ∧ a = .leave name.2 := by
-  obtain ⟨held, parts, after⟩ := land.leaves
-  rw [land.inside stands derived stage, List.map_nil, List.append_nil] at after
-  let test : Act σ → Bool := fun
-    | .leave _ => !ed.passed.isEmpty
-    | _ => false
-  have no : test = fun _ => false := by
-    funext a
-    cases a <;> simp [test, land.passed]
-  refine ⟨?_, ?_, ?_⟩
-  · change (c.after.partition test).1 = []
-    simp [no, List.partition_eq_filter_filter]
-  · change (c.after.partition test).2 = c.after
-    simp [no, List.partition_eq_filter_filter]
-  · intro a mem
-    rw [after] at mem
-    obtain ⟨name, here, rfl⟩ := List.mem_map.mp mem
-    rcases parts with rfl | ⟨x, m, at_, moved, rfl⟩
-    · cases here
-    · exact ⟨x, m, name, at_, moved, here, rfl⟩
+    (land : ListLanding f pt xs i ed c) : c.after = [] := by
+  have after := land.leaves
+  rwa [land.inside stands derived stage, List.map_nil] at after
 
 theorem Delivered.properties (h : Delivered prm sp src f pt t act dests ctl resume ed c) :
     ArgumentActs ed.acts ∧ ed.exit = none ∧ (t.stmt.prod = "atomic_stmt" → pt.phase = 0 → False) := by

@@ -261,17 +261,17 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
     split <;> omega)
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Named f pt [] leaves → AllBring f pt (value rd e leaves) := by
-    intro rd e leaves named
+  have hValue : ∀ rd e, AllBring f pt (value rd e) := by
+    intro rd e
     have made : ∀ acts owns, Named f pt [] acts → AllBring f pt
-        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns) :=
-      fun acts owns h => mk_brings reads hf stands dest no_est (named_append h named) fun _ e => by cases e
+        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
+      fun acts owns h => mk_brings reads hf stands dest no_est h fun _ e => by cases e
     simp only [value]
     split
     · split
       · next called =>
         exact mk_brings reads hf stands dest no_est (named_rootless (Opening.call_rootless called))
-          fun _ eq => by cases eq; exact named
+          fun _ eq => by cases eq; exact named_nil
       · exact bring_nil
     · split
       · next atom _ =>
@@ -287,10 +287,10 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
   · next e at_ =>
     dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _ named_nil
+    · exact hValue _ _
     · next m moves =>
       split
-      · exact hValue _ _ _ named_nil
+      · exact hValue _ _
       · split
         · next made =>
           exact mk_brings reads hf stands (aims_own quiet _ (by omega)) no_est

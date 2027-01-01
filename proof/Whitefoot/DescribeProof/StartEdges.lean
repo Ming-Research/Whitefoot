@@ -232,8 +232,8 @@ theorem listEdges_startless (prm : RowParams) (sp : SourceStateParams σ) (src :
     Startless (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Startless (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, Startless (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -250,9 +250,9 @@ theorem listEdges_startless (prm : RowParams) (sp : SourceStateParams σ) (src :
   · exact startless_nil
   · dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ _
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact startless_mk
         · exact startless_nil

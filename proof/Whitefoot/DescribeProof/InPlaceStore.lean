@@ -424,40 +424,6 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
     ite_eq_right ordinary, sc, moved]
   <;> rfl
 
-/-- At a rewritten list stage the names come from the original item's
-part move. Only the owned slot write follows the operand events. -/
-private theorem listed_spent (h : DescribePremises w permits src env start received)
-    (here : Here R src made earlier s g strand fn s0 initial inputs)
-    {xs : List Tree} {i : Nat} {second : Bool}
-    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
-    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
-    (called : CalledInPlace R src made s g callee targs u own v)
-    (recorded : made.record = true) (trace : m.trace = (made.afterRow s store events).trace)
-    (last : events = own ++ [.access { kind := .write, place := listSlot g.readAct i } none])
-    {x : Tree} {move : PartMove} {name : String × String}
-    (found : xs[i]? = some x)
-    (moved : partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move)
-    (member : name ∈ move.savedNames g.point.pos (some i)) :
-    Unselected m.trace (.binding g.readAct name.2) := by
-  obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧ pi.stmt = s0.stmt ∧
-      pi.scope = scopeAt fn g.point.pos := by
-    unfold posInfo
-    rw [here.stands]
-    exact ⟨_, rfl, rfl, rfl⟩
-  obtain ⟨returns, exprs, _⟩ := EntryCalls.stage_facts stage
-  have inRow : x ∈ rowExprs s0.stmt := by
-    rw [SourceStarts.return_rows returns, ← exprs]
-    exact List.mem_of_getElem? found
-  have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
-  have kids : RowKids x (.node "return_stmt" [x]) := .returns _ (by simp [W.prod])
-  rw [trace, afterRow_events, last]
-  refine operation_held_unselected (some i) here called moved kids W ⟨pi.fuel, ?_⟩ member recorded ?_
-  · simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, stage, found,
-      sc, listedItem, moved] <;> rfl
-  · intro ev mem
-    obtain rfl := List.mem_singleton.1 mem
-    exact id
-
 /-- Compare a held operand at the point of its leave. The reference
 records and the exclusion of the temporary must use the same trace. -/
 theorem spent_history_left {σ : StateSetting} {first current : State σ}
@@ -510,10 +476,9 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
     here.fn_ read item shape here.plain called sc
   have same : SameOn (· ≠ (listSlot f.readAct i).root) b.store m.store := sameOn_put put
   have land := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).1
-  obtain ⟨_, pre, formed, _⟩ := continuation_formed h.accepts h.reads known at_
+  obtain ⟨_, pre, _, _⟩ := continuation_formed h.accepts h.reads known at_
   have cov := acts_covered h.laws at_.taken here.wellFormed pre here.admits
   have refs := eaten_references at_.taken land.arguments.operands cov.2
-  have before := caller_roots h.laws land.arguments.rootless cov.1 formed
   have reach := newest_reached ex
   have logged := ExitHistory.recordedAt (h.runsAt free reach).source
   have plain := BoundRoots.reached_plain h free reach
@@ -535,18 +500,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
     rw [place] at loc
     rw [← row.own]
     exact others.placed s g here.ready initial here.state y mem p loc (.inr ⟨v, old, ref⟩)
-  have bound : RefsLast initial f.readAct m.trace b := placed_refs logged same apart whole
-  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := b) h known stage at_ here land
-    (fun x move name found moved member _ => by
-      have off : Unselected m.trace (.binding f.readAct name.2) := by
-        rw [← row.own]
-        exact listed_spent h here stage called recorded trace (by rw [row.own]; exact last) found moved member
-      obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
-      have loc : b.place (binderName (listedKey i z) g.point.pos) =
-          some (Place.binding f.readAct (binderName (listedKey i z) g.point.pos)) := by
-        rw [place, ← row.own]
-        exact reading_place (binder_own _ _)
-      exact spent_history_left before bound valid loc off) follow
+  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := b) h known stage at_ here land follow
   refine ⟨b, out, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, ?_,
     fun _ _ _ _ mem => absurd mem List.not_mem_nil⟩
   rw [none]

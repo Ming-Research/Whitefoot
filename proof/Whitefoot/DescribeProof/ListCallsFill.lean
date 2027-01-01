@@ -72,9 +72,9 @@ private theorem list_call {σ : StateSetting} {prm : RowParams} {sp : SourceStat
   unfold listEdges
   extract_lets nm value
   intro mem
-  have deliver : ∀ r leaves, ed ∈ value r e leaves →
+  have deliver : ∀ r, ed ∈ value r e →
       ∃ c, ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy := by
-    intro r leaves edge
+    intro r edge
     simp only [value, decl] at edge
     split at edge
     · rename_i given
@@ -92,14 +92,14 @@ private theorem list_call {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     · rename_i whole
       simp only [whole, Option.some.injEq] at listed
       subst e
-      exact deliver _ _ mem
+      exact deliver _ mem
     · rename_i move held
       simp only [held] at listed
       split at mem
       · rename_i yes
         simp only [yes, ↓reduceIte, Option.some.injEq] at listed
         subst e
-        exact deliver _ _ mem
+        exact deliver _ mem
       · rename_i no
         simp [no] at listed
 

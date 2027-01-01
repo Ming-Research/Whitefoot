@@ -97,7 +97,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         [{ src := f.point, k := 0, dst := { f.point with phase := afterListed es.length 0 }, passed := [], acts }] := by
       rw [stages]
       unfold listEdges
-      simp only [at_, names, listedItem, whole, ordinary, object, gives, List.append_nil]
+      simp only [at_, names, listedItem, whole, ordinary, object, gives]
       exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
         (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ after []
     have holds : Code.rowAt (R.code src) f.point f.act =

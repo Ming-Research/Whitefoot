@@ -32,10 +32,7 @@ structure ListLanding (f : SourceFn) (pt : SourcePt) (xs : List Tree) (i : Nat)
   continues : ed.exit = none
   destination : ed.dst = { pt with phase := afterListed xs.length i }
   passed : ed.passed = []
-  leaves : ∃ held, (held = [] ∨ ∃ e m, xs[i]? = some e ∧
-      partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m ∧ held = m.savedNames pt.pos (some i)) ∧
-    c.after = held.map (fun x => Act.leave x.2) ++
-      (leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase []).map Act.leave
+  leaves : c.after = (leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase []).map Act.leave
 
 private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc : DeclaredCall σ}
     (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some t)
@@ -47,11 +44,8 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
   unfold listEdges
   extract_lets nm value
   intro edge
-  have finish : ∀ (reads : ActReads σ) (held : List (String × String)),
-      (held = [] ∨ ∃ x m, xs[i]? = some x ∧ partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m ∧
-        held = m.savedNames pt.pos (some i)) →
-      ed ∈ value reads e (held.map fun x => Act.leave x.2) → ListLanding f pt xs i ed c := by
-    intro reads held parts mem
+  have finish : ∀ reads : ActReads σ, ed ∈ value reads e → ListLanding f pt xs i ed c := by
+    intro reads mem
     simp only [value, decl] at mem
     split at mem
     · rename_i given
@@ -66,7 +60,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
           toString pt.pos ++ "." ++ toString pt.phase ++ " result"
         rw [String.append_assoc, show " " ++ "result" = " result" by decide]
       refine ⟨(info_result given).trans resultName, RootTypes.info_each (P := fun a => argumentAct a = true)
-        (argument_walks reads fuel).atom given, rfl, ?_, rfl, held, parts, rfl⟩
+        (argument_walks reads fuel).atom given, rfl, ?_, rfl, rfl⟩
       simp only [caller]
     · cases mem
   obtain ⟨x, there, listed⟩ := Option.bind_eq_some_iff.mp listed
@@ -78,7 +72,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
     simp only [whole, Option.some.injEq] at listed
     subst e
     simp only [whole] at edge
-    exact finish rd [] (.inl rfl) edge
+    exact finish rd edge
   | some m =>
     cases second with
     | false => simp [whole] at listed
@@ -86,8 +80,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       simp only [whole, ↓reduceIte, Option.some.injEq] at listed
       subst e
       simp only [whole, ↓reduceIte] at edge
-      exact finish { rd with names := m.savedNames pt.pos (some i) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-        [] (.inl rfl) edge
+      exact finish { rd with names := m.savedNames pt.pos (some i) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } edge
 
 /-- The phase used by listedValues is the one that evaluates the call.
 An odd phase has a preceding move, and the first element starts at zero. -/

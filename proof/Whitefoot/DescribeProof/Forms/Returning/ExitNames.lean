@@ -26,8 +26,8 @@ private theorem list_exits (prm : RowParams) (sp : SourceStateParams σ) (src : 
     ExitsAs x (listEdges prm sp src fn pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, ExitsAs x (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e, ExitsAs x (value rd e) := by
+    intro rd e
     simp only [value]
     split
     · split
@@ -44,9 +44,9 @@ private theorem list_exits (prm : RowParams) (sp : SourceStateParams σ) (src : 
   · exact continues_nil
   · dsimp only
     split
-    · exact hValue _ _ _
+    · exact hValue _ _
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _
       · split
         · exact continues_mk
         · exact continues_nil

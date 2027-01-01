@@ -334,20 +334,18 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
   have slots := stage_slots hs stage
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e gone leaves, leaves = gone.map Act.leave → ∀ x ∈ value rd e leaves,
-      RowGood (Want prm sp src f pt.pos pt.phase) gone st x := by
-    intro rd e gone leaves same
-    subst same
+  have hValue : ∀ rd e, ∀ x ∈ value rd e, RowGood (Want prm sp src f pt.pos pt.phase) [] st x := by
+    intro rd e
     have quiet : ∀ acts owns, Rootless acts → ∀ x ∈ mkEdge f pt [] 0
-        (some ((pt.pos, afterListed es.length i), [])) (acts ++ gone.map Act.leave) none owns,
-        RowGood (Want prm sp src f pt.pos pt.phase) gone st x := fun acts owns h =>
-      made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leaving (fun _ _ h => h) gone) no_passes
+        (some ((pt.pos, afterListed es.length i), [])) acts none owns,
+        RowGood (Want prm sp src f pt.pos pt.phase) [] st x := fun acts owns h =>
+      made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leavingNone fun _ _ h => h) no_passes
     simp only [value]
     split
     · split
       · next made =>
         exact called_row (info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) made)
-          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leaving (fun _ _ h => h) gone)
+          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leavingNone fun _ _ h => h)
           no_passes
       · intro x hx
         cases hx
@@ -373,13 +371,13 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     rw [he, Option.bind_some] at held
     dsimp only [listedItem, ListedItem.resume]
     split
-    · exact hValue _ _ [] _ rfl
+    · exact hValue _ _
     · next m moves =>
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have held : heldMoves prm src f pt.pos pt.phase = [m] := held
       split
-      · exact hValue _ _ [] _ rfl
+      · exact hValue _ _
       · split
         · next acts _ made =>
           refine made_row ⟨acts, [], ?_, fun h => h.elim, fun hf' => ?_, fun _ h => (by cases h)⟩ no_passes
