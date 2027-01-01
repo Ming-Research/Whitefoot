@@ -13,6 +13,8 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.StateCallLengths
+public import Whitefoot.ViewsProof.Arguments
 
 /-! # Conditional construction of the safety statements
 
@@ -76,6 +78,17 @@ def EndsAreCodeEnds : Prop :=
   ∀ m s st f name, RunningFrame i.code i.env m s st f →
     d.memberEnd f.point = some name → i.code.code.memberEnd f.point = some name
 
+/-- The selected function and its first ownership body, read at the
+same node. The reading uses the ordinary invocation of that function. -/
+def ProcessReading : Prop :=
+  ∃ b inputs f view, (R.bodies i.src)[0]? = some b ∧
+    EntryBindings.processParams inputs b.params ∧
+    (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
+    AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
+      (d.views.name 0) (BodyView.entry view) f view ∧
+    d.entry = CallProof.processCall (d.views.name 0) f.boundary
+      ((i.calls d).states (d.views.name 0) view.entry).tc
+
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
           ViewPremises (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
@@ -91,8 +104,7 @@ structure Static : Prop where
   lawful : ∀ fn j, LawfulCells (R.nodeStates i.src fn j).tc
   written : letI := R.bodyTypes i.src;
             ∀ f ∈ R.functions i.src, f.boundary.NamesNoSummary
-  made : letI := R.bodyTypes i.src;
-         EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry
+  process : i.ProcessReading d
   opens : letI := R.bodyTypes i.src;
           OpensOnlyWhereWaiting (R.functions i.src) (i.calls d)
   unkeyed : letI := R.bodyTypes i.src;
@@ -113,6 +125,43 @@ structure Static : Prop where
   grounds : Grounds i.code i.env (R.judges i.src) (i.view d)
 
 variable {i d}
+
+theorem Static.made (s : i.Static d) :
+    letI := R.bodyTypes i.src
+    EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
+  letI := R.bodyTypes i.src
+  obtain ⟨b, inputs, f, view, first, shape, modes, node, call⟩ := s.process
+  have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
+    first node.fn
+  try dsimp only at sig
+  have params : b.params = f.boundary.bodyParams :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
+  have owned : ∀ p ∈ f.boundary.params, p.mode = .owned := by
+    intro p member
+    have listed : (p.name, p.type, if p.mode == .owned then BindMode.own else .ref) ∈ b.params := by
+      rw [params]
+      exact List.mem_map.mpr ⟨p, member, rfl⟩
+    by_contra bad
+    rcases shape with empty | ⟨x, one⟩
+    · simp [empty] at listed
+    · simp [one, bad] at listed
+  have checked := (ViewsProof.accepted_function i.accepts.calls
+    (ViewsProof.fn_name node.fn).1 node.body).2.1
+  have row : f.boundary.row = [] := by
+    cases eq : f.boundary.row with
+    | nil => rfl
+    | cons e es =>
+      have mem : e ∈ f.boundary.row := by simp [eq]
+      obtain ⟨p, hp, _⟩ := List.mem_map.mp (eff1Check_entry checked mem).1
+      obtain ⟨inside, ref⟩ := List.mem_filter.mp hp
+      simp [owned p inside] at ref
+  obtain ⟨decl, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _⟩ := i.base.entry.2.typed
+  rw [first] at typed
+  rw [call]
+  apply CallProof.process_made node owned row
+  intro x h mem
+  exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src

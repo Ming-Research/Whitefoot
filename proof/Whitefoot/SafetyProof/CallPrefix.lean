@@ -137,7 +137,7 @@ theorem process_made {name : String} {f : Fn T K} {b : BodyView T}
     intro i _
     rcases processActual owned i with miss | ⟨x, hit⟩
     · rw [miss]
-    · rw [hit]
+    · simp [hit]
   refine {
     judged := ?_
     answers := fun _ yes => by cases (show false = true from yes)
