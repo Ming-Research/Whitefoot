@@ -1,0 +1,76 @@
+00	sum
+01	sum-other
+02	sum-named
+03	sum-reads
+04	chosen
+05	chosen-no-k
+06	chosen-no-i
+07	later
+08	later-no-k
+09	later-no-i
+10	a value placed and taken
+11	a window by a reference variable
+12	the last of two filled slots
+13	both of two filled slots
+14	a slot filled again above another
+15	an empty window
+16	a second take
+17	a full window by a variable
+18	a value placed and taken once, claiming x == 7_u8
+19	a value placed and taken once, claiming x == 9_u8
+20	a window by a reference variable, claiming x == 7_u8
+21	a window by a reference variable, claiming x == 9_u8
+22	a value placed and taken, claiming y == 9_u8
+23	a value placed and taken, claiming y == 7_u8
+24	the last of two filled slots, claiming x == 9_u8
+25	the last of two filled slots, claiming x == 7_u8
+26	both of two filled slots, claiming y == 7_u8
+27	both of two filled slots, claiming y == 9_u8
+28	a slot filled again above another, claiming z == 3_u8
+29	a slot filled again above another, claiming y == 7_u8
+30	a slot filled again above another, claiming y == 3_u8
+31	take(x: v[s.lo..s.hi][s.k], token: move s.token)
+32	spawn take(x: v[s.lo..s.hi][s.k], token: move s.token)
+33	take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)
+34	spawn take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)
+35	look(at: &v[s.k], token: move s.token)
+36	look(at: &v[s.lo..s.hi][1_u64], token: move s.token)
+37	look(at: &v[0_u64..3_u64][s.k], token: move s.token)
+38	look(at: &v[s.lo..s.hi][s.k], token: move s.token)
+39	peek(run: &v[s.lo..s.hi], token: move s.token)
+40	peek(run: &v[s.lo..s.hi][1_u64..2_u64], token: move s.token)
+41	peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)
+42	peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)
+43	offsets equal: s.k
+44	offsets equal: s.token.number
+45	a value placed at the front and taken at the back, claiming x == 7_u8
+46	a value placed at the front and taken at the back, claiming x == 9_u8
+47	a value placed at the front before another, claiming x == 7_u8
+48	a value placed at the front before another, claiming y == 9_u8
+49	a value placed at the front before another, claiming x == 9_u8
+50	a value placed at the front before another, claiming y == 7_u8
+51	a value placed at the back after one at the front, claiming x == 9_u8
+52	a value placed at the back after one at the front, claiming y == 7_u8
+53	a value placed at the back after one at the front, claiming x == 7_u8
+54	a value placed at the back after one at the front, claiming y == 9_u8
+55	two values placed at the front, claiming x == 7_u8
+56	two values placed at the front, claiming y == 9_u8
+57	two values placed at the front, claiming y == 7_u8
+58	an element taken in front of another, claiming x == 7_u8
+59	an element taken in front of another, claiming x == 9_u8
+60	an element written over before it is taken, claiming x == 9_u8
+61	an element written over before it is taken, claiming x == 7_u8
+62	an element written over below another, claiming x == 5_u8
+63	an element written over below another, claiming y == 9_u8
+64	an element written over below another, claiming x == 9_u8
+65	an element written over below another, claiming y == 7_u8
+66	an element placed at the front and written over, claiming x == 7_u8
+67	an element placed at the front and written over, claiming y == 9_u8
+68	an element placed at the front and written over, claiming y == 5_u8
+69	held run: look(at: &r^[s.lo..s.hi][s.k], token: move s.token)
+70	held run: peek(run: &r^[s.lo..s.hi][s.k..s.top], token: move s.token)
+71	held run: peek(run: &r^[s.lo..s.lo][s.lo..s.lo], token: move s.token)
+72	array parameter: look(at: &v^[s.lo..s.hi][s.k], token: move s.token)
+73	array parameter: peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)
+74	run parameter: look(at: &v^[s.lo..s.hi][s.k], token: move s.token)
+75	run parameter: peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)
