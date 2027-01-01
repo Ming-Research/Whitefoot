@@ -265,6 +265,28 @@ theorem Machine.asStatements_store {c : SiteCode} {m : Machine SourcePt}
   · show m.asSource.store = m.store
     rw [Machine.asSource_plain plain]
 
+/-- A frame as the source's statements have it reads its own activation, unless
+it is that of a member that is a call. -/
+theorem Frame.asStatement_reads (names : Root → Root) (f : Frame SourcePt) :
+    (f.asStatement names).readAct = (f.asStatement names).act ∨ ∃ a, f.point.caller = some (.call a) := by
+  cases role : f.point.caller with
+  | none =>
+    left
+    simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+      SourcePt.inside, role, Option.map_none, Option.getD_none]
+  | some k =>
+    cases k with
+    | call a => exact .inr ⟨a, rfl⟩
+    | member w =>
+      left
+      simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+        SourcePt.inside, MemberAt.whole, role, Option.map_some, Option.getD_some, Option.getD_none]
+    | launch range refs inside =>
+      left
+      cases inside <;>
+        simp only [Frame.readAct, PointReading.act, Frame.asStatement, SourcePt.asStatement, SourcePt.callAct?,
+          SourcePt.inside, MemberAt.whole, role, Option.map_some, Option.map_none, Option.getD_some, Option.getD_none]
+
 /-- The original state pieces are used where every frame is plain or a call
 member, outside intermediate points. Even a run of calls may pass through a
 `.launch` frame after reading its reference arguments. -/
