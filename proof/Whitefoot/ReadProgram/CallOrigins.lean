@@ -196,14 +196,14 @@ theorem readFunction_origin {ps : Points} {b : Built} {o : Outer} {I : ChapterIn
     {inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs}
     {prog : Prog Ty RelClause} {f : SourceFn} {body : FunctionReading}
     {j : Nat} {node : NodeView Ty} {site : CallSite}
-    (read : (readFunction ps b o I inputs prog f).map Subtype.val = some body)
+    (reading : (readFunction ps b o I inputs prog f).map Subtype.val = some body)
     (hit : body.view.nodes[j]? = some node) (call : node.callSite? = some site) :
     ∃ r self part fn pos, recordBody b f = some r ∧ b.boundary? r.caller = some self ∧
       (ps.bodies.parts.lookup f.name).join = some part ∧
       ps.bodies.parts.findIdx? (·.1 == f.name) = some fn ∧
       (inputs r part self fn).flow.analysis = body.analysis ∧ body.analysis.converged = true ∧
       FunctionReader.Origin ⟨ps, b, o, I, prog, f, r, part, inputs r part self fn⟩ pos j node := by
-  obtain ⟨result, read, rfl⟩ := Option.map_eq_some_iff.mp read
+  obtain ⟨result, read, rfl⟩ := Option.map_eq_some_iff.mp reading
   unfold readFunction at read
   obtain ⟨r, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨self, _, read⟩ := Option.bind_eq_some_iff.mp read
@@ -219,7 +219,7 @@ theorem readFunction_origin {ps : Points} {b : Built} {o : Outer} {I : ChapterIn
       some (ctrl.val.1, ctrl.val.2) := Option.map_eq_some_iff.mpr ⟨ctrl, control, rfl⟩
   rw [Points.control_nodes projected] at hit
   rcases FunctionReader.statements_origin statements hit call with initial | ⟨pos, _, origin⟩
-  · change (List.replicate part.body.nodes.length (NodeView.other : NodeView Ty))[j]? = some node at initial
+  · change (List.replicate part.val.body.nodes.length (NodeView.other : NodeView Ty))[j]? = some node at initial
     rw [List.getElem?_replicate] at initial
     split at initial <;> cases initial
     cases call
