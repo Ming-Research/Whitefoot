@@ -196,6 +196,65 @@ theorem RowReach.run {r : StrandReach} (straight : r.redirect = []) {start : Sto
     obtain ⟨rfl, rfl, rfl⟩ := ran
     exact ⟨control, quiet, fun _ he => he, fun _ he => .inl he⟩
 
+/-- A test of `T` reads at places of `T` alone. -/
+theorem TestReach.run {start : Store} {final : List Access} {holding : List ObjId}
+    (values : ∀ p h, T p → p.path = [] → ReadIn final p → start.root? p.root = some h → Within T h) {t : Test}
+    (reach : TestReach T t) : ∀ {acc : List Access} {yes : Bool},
+      evalTest holding t start acc = .ok (yes, final) → (∀ a ∈ acc, a ∈ final) ∧
+        ∀ a ∈ final, a ∈ acc ∨ T a.place := by
+  have grown : ∀ {t : Test} {acc : List Access} {yes : Bool}, evalTest holding t start acc = .ok (yes, final) →
+      ∀ a ∈ acc, a ∈ final := by
+    intro t
+    induction t with
+    | read p k ih =>
+      intro acc yes ran a ha
+      simp only [evalTest] at ran
+      split at ran
+      · cases ran
+      · exact ih _ ran a (List.mem_append_left _ ha)
+      · cases ran
+    | result b =>
+      intro acc yes ran a ha
+      simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at ran
+      rw [← ran.2]
+      exact ha
+    | outside why =>
+      intro acc yes ran
+      cases ran
+  induction reach with
+  | @read p k at_ _ ih =>
+    intro acc yes ran
+    refine ⟨grown ran, ?_⟩
+    simp only [evalTest] at ran
+    split at ran
+    · cases ran
+    · rename_i h _ get _
+      have mem : ReadIn final p := grown ran _ (List.mem_append_right _ List.mem_cons_self)
+      have within : Within T h := by
+        by_cases ne : h.places = []
+        · intro q hq
+          rw [ne] at hq
+          cases hq
+        · obtain ⟨path, root⟩ := read_root get ne
+          exact values p h at_ path mem root
+      intro a ha
+      rcases (ih h within ran).2 a ha with old | new
+      · rcases List.mem_append.mp old with old | one
+        · exact .inl old
+        · obtain rfl := List.mem_singleton.mp one
+          exact .inr at_
+      · exact .inr new
+    · cases ran
+  | result b =>
+    intro acc yes ran
+    refine ⟨grown ran, fun a ha => .inl ?_⟩
+    simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at ran
+    rw [ran.2]
+    exact ha
+  | outside why =>
+    intro acc yes ran
+    cases ran
+
 /-! ## The rows of a member -/
 
 section Member
@@ -207,6 +266,14 @@ theorem held_within {S : Place → Prop} (moves : ∀ p, T p → S (w.place own 
   intro p hp
   obtain ⟨q, hq, rfl⟩ := MemberAt.held_places w own hp
   exact moves q (within q hq)
+
+/-- A guard's test moved into a member. -/
+theorem TestReach.member {S : Place → Prop} (moves : ∀ p, T p → S (w.place own p))
+    (values : ∀ h : Held, Within S h → Within T h) {t : Test} (h : TestReach T t) : TestReach S (w.test own t) := by
+  induction h with
+  | read at_ _ ih => exact .read (moves _ at_) fun h hh => ih h (values h hh)
+  | result b => exact .result b
+  | outside why => exact .outside why
 
 /-- A member's row is at places of `S` where the source's row it runs is at
 places of `T` and moving a name takes `T` into `S`. What the member reads is
@@ -230,18 +297,20 @@ theorem RowReach.member {S : Place → Prop} (moves : ∀ p, T p → S (w.place 
       exact held_within w own moves (control.passes u hu)
     have words := control.words
     have picks := control.picks
+    have tests := control.tests
     cases c
     case tail => exact .outside _
     case atomicBegin o h next =>
-      refine .finish ⟨places, passes, ?_, picks⟩
+      refine .finish ⟨places, passes, ?_, picks, fun vs => (tests vs).member w own moves values⟩
       show h.words.map (w.place own) = []
       rw [show h.words = [] from words]
       rfl
-    all_goals exact .finish ⟨places, passes, rfl, picks⟩
+    all_goals exact .finish ⟨places, passes, rfl, picks, tests⟩
 
 end Member
 
 #print axioms RowReach.run
+#print axioms TestReach.run
 #print axioms RowReach.member
 
 end Kernel.RowReaches
