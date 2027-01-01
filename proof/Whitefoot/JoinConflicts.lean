@@ -95,7 +95,8 @@ theorem join_place (i : CalleeRows.Inputs c ty) (names : ReaderNames c.code.base
         obtain ⟨w, num, _, eq⟩ := (copy_origins reach z (List.mem_of_find?_eq_some look)).roots _
           (List.mem_of_find?_eq_some hit)
         have eq : dest = copyPlace (w, 0) num := eq
-        have root : a.place.root = dest.root := congrArg (fun q : Place => q.root) whole
+        have root := congrArg Place.root whole
+        have root : a.place.root = dest.root := root
         exact (copy ⟨(w, 0), num, by rw [root, eq]; rfl⟩).elim
       | none =>
         rw [hit] at whole
