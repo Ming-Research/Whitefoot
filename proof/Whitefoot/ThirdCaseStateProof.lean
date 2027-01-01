@@ -20,7 +20,7 @@ reads use its own entry requirement. -/
 namespace Kernel
 namespace HeapCase
 
-set_option maxHeartbeats 4000000
+set_option Elab.async false
 
 private def linked := link thirdCaseSource (normal 12).inputs
 
