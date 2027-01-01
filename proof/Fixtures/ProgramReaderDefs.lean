@@ -21,7 +21,7 @@ def checksPass (a : Reader) (p : SourceProgram) : Bool :=
   let c := a.symbolic p
   let st := statesOf c (a.derives p)
   a.readable p && (a.invariantFailures p).isEmpty && p.binds && p.records.all record &&
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)) &&
+    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry) &&
     accepted (a.cells p) (a.answers p) (a.bodies p) &&
     ((a.functions p).all fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone) &&
     (incompleteFlow (a.params p) (a.source p) c st).isEmpty &&
@@ -306,6 +306,6 @@ open Kernel.SafetyControls (isAccept)
 def frontChecks (p : SourceProgram) :=
   let a := programReader p (some (.decl ⟨[], []⟩ "first")) 64
   (p.binds,p.records.map record,
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)))
+    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry))
 
 end ProgramReader

@@ -83,9 +83,10 @@ private theorem first_callable (ok : (reader g std).Accepts p) {c : Callable}
   exact ⟨_,rfl⟩
 
 /-- The source lookup follows from the entry signature in TrustedBase. -/
-theorem entry_index (ok : (reader g std).Accepts p)
+theorem entry_callable (ok : (reader g std).Accepts p)
     (source : (((reader g std).source p).fn? "main").isSome = true) :
-    (project g p).mapping.name 0 = "main" := by
+    ∃ c cs bd, (project g p).built.callables = c :: cs ∧ c.name = "main" ∧
+      c.bodied = true ∧ (project g p).built.boundary? c = some bd := by
   have present : ((project g p).built.source.fn? "main").isSome = true := by
     rw [(parallelSource (projected ok).1).1,← source_read ok]
     exact source
@@ -97,11 +98,17 @@ theorem entry_index (ok : (reader g std).Accepts p)
   have bodied := (callable_source ok mem).2.2.1.trans defined
   obtain ⟨d,boundary⟩ := Option.isSome_iff_exists.mp bd
   obtain ⟨cs,head⟩ := first_callable ok mem (name.trans fn)
+  exact ⟨c, cs, d, head, name.trans fn, bodied, boundary⟩
+
+theorem entry_index (ok : (reader g std).Accepts p)
+    (source : (((reader g std).source p).fn? "main").isSome = true) :
+    (project g p).mapping.name 0 = "main" := by
+  obtain ⟨_, _, _, head, name, bodied, boundary⟩ := entry_callable ok source
   have keys := (point_keys (functions_read (calls_read ok)).2.1).1
   have first := congrArg (fun xs : List String => xs[0]?) keys
   simp only [functionsOf, head, List.filterMap_cons, bodied, ite_true, boundary,
     Option.map_some, List.cons_append, List.map_cons, List.getElem?_cons_zero,
-    List.getElem?_map, name, fn] at first
+    List.getElem?_map, name] at first
   unfold Parallel.mapping
   dsimp only
   rw [first]

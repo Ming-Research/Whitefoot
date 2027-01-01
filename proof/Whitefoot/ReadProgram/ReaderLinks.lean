@@ -12,6 +12,9 @@ public import Whitefoot.TypeProof.InputInventory
 public import Whitefoot.TypeProof.Instances
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.SignatureLaws
+public import Whitefoot.ReadProgram.ParameterExits
+public import Whitefoot.ReadProgram.AcceptedSignatures
+public import Whitefoot.ReadProgram.Composition
 
 @[expose] public section
 
@@ -673,3 +676,54 @@ theorem selected_body {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef
 #print axioms selected_body
 
 end Kernel.ReadProgram.Declarations
+
+namespace Kernel.ReadProgram
+attribute [local irreducible] project
+variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
+
+/-- Signature closure judges the declaration selected by this build. -/
+theorem acceptedSelection (ok : (reader g std).Accepts p) :
+    ∃ r m f d, entryOf g (typedProgram g p) = some r ∧
+      Modules.entryDeclaration (typedProgram g p) r = some (m, f, d) ∧
+      Modules.processSignature g.modules (typedProgram g p) m f d = true := by
+  obtain ⟨r, selected⟩ := Option.isSome_iff_exists.mp (selected_entry ok)
+  have checked : Modules.check g.modules g.fuel selectReport (chapter6Judgments g.modules g.types)
+      (checks g) (suppliedByBuild std) (typedProgram g p) g.entry = .accept := ok.modules
+  obtain ⟨m, f, d, found, fit⟩ := Declarations.selected_process selects checked selected
+  exact ⟨r, m, f, d, selected, found, fit⟩
+
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- The selected definition, call boundary and ownership body are from
+one reading. The entry signature supplies the source lookup only. -/
+theorem acceptedProcessBody (ok : (reader g std).Accepts p)
+    {sig : EntrySig ((reader g std).setting p)} (named : (reader g std).entrySig p = some sig) :
+    let raw := ReadRecords.readProgram p
+    ∃ r c cs b, entryOf g (typedProgram g p) = some r ∧
+      (builtOf g p).callables = c :: cs ∧ c.inst = ⟨r, [], []⟩ ∧ c.name = "main" ∧
+      (project g p).mapping.name 0 = "main" ∧ ((reader g std).bodies p)[0]? = some b ∧
+      EntryBindings.processParams (Declarations.processType raw "Inputs") b.params ∧
+      b.results = [Declarations.processType raw "ExitStatus"] ∧
+      EntryBindings.sameModes sig.params b.params := by
+  unfold Reader.entrySig at named
+  obtain ⟨f, found, entry⟩ := Option.bind_eq_some_iff.mp named
+  have main : f.name = "main" := by simpa using List.find?_some found
+  have index := entry_index ok (by simp [found])
+  obtain ⟨c, cs, bd, head, name, defined, boundary⟩ := entry_callable ok (by simp [found])
+  have read := calls_read ok
+  dsimp only at read
+  rw [(parallelSource (projected ok).1).1] at read head boundary
+  obtain ⟨r, _, _, _, selected, _, _⟩ := acceptedSelection ok
+  obtain ⟨_, pass, _⟩ := composition ok
+  have checked : Modules.check g.modules g.fuel selectReport (chapter6Judgments g.modules g.types)
+      (checks g) (suppliedByBuild std) (typedProgram g p) g.entry = .accept := ok.modules
+  obtain ⟨inst, _, b, _, _, first, shape, result⟩ :=
+    Declarations.selected_body (vm := (project g p).mapping) pass checked selected head name
+      defined boundary read index (functions_agree ok) (signatures_agree ok)
+  exact ⟨r, c, cs, b, selected, head, inst, name, index, first, shape, result,
+    (source_modes ok entry first (index.trans main.symm)).symm⟩
+
+#print axioms acceptedSelection
+#print axioms acceptedProcessBody
+
+end Kernel.ReadProgram

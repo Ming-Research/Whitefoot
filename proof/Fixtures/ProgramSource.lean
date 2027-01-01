@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Reader
 import Fixtures.ReadPrograms
 import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Source
@@ -533,3 +534,31 @@ open ReadProgram ReadProgram.Fixtures
 def guarded := bundle "fn main(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  if i < s^.len {\n    let r = &s^[i];\n  }\n  return unit;\n}\n"
 
 end Kernel.Review2427
+
+namespace Kernel.ReadProgram.Fixtures
+
+def privateGraph := entryGraph "std::process::ExitStatus"
+  "\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+
+def moduleVerdict (a : Reader) (src : SourceProgram) : Modules.Verdict :=
+  Modules.check a.moduleParams (a.fuel src) a.select a.judgments a.instances a.suppliedDecl
+    (a.modules src) a.selectedEntry
+
+def readerVerdict (src : SourceProgram) (name : String) : Modules.Verdict :=
+  moduleVerdict (reader (selecting name) src.stdRoot) src
+
+-- Omitting just the build selection loses the private signature failure.
+#guard moduleVerdict { reader (selecting "main") privateGraph.stdRoot with selectedEntry := none }
+  privateGraph == .accept
+#guard readerVerdict privateInputs "main" == .accept
+#guard readerVerdict privateGraph "first" == .accept
+#guard readerVerdict privateGraph "third" == .accept
+#guard match readerVerdict privateGraph "main" with
+  | .reject r => r.rule == "PROG-3" && r.site.file == Kernel.Modules.Fixtures.Forms.mainFile &&
+      r.site.stop == r.site.start + 4
+  | _ => false
+#guard match readerVerdict (entryGraph "unit") "first" with
+  | .reject r => r.rule == "PROG-3" && r.site.file == ([], "module.wfm")
+  | _ => false
+
+end Kernel.ReadProgram.Fixtures

@@ -228,6 +228,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   params p := (project g p).code.base.params
   sites p := (project g p).code.sites
   modules := typedProgram g
+  selectedEntry := g.entry
   moduleParams := g.modules
   fuel _ := g.fuel
   select := selectReport

@@ -5,7 +5,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 
 def verdict (p : SourceProgram) :=
   let a := R p
-  match Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) with
+  match Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry with
   | .accept => "ok"
   | .reject r => r.rule ++ " " ++ String.intercalate " " r.payload
   | _ => "unfinished"
