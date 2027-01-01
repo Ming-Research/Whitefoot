@@ -27,12 +27,12 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (known : S.placesKnown ref = true) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
-    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) :
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (writes : t.writable = true) :
     targetAt σ S v a.store t h ty = true ∧
       ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root) := by
   obtain ⟨tr, ht, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has := has_of_tyOf ht
-  refine ⟨?_, reference_spots laws wf cover al has valid resolves known one content ht refers⟩
+  refine ⟨?_, reference_spots laws wf cover al has valid resolves known one content ht refers writes⟩
   by_cases empty : S.holdersOf ref = []
   · obtain ⟨tg, selected, at_, _⟩ := resolves empty h tr ty content ht refers
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans selected)).1
@@ -83,10 +83,10 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
-    (noLength : t.entriesLength = false) :
+    (writes : t.writable = true) :
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
-  exact ordinary_from_target laws cover al target spots ordinary noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed writes
+  exact ordinary_from_target laws cover al target spots ordinary (writable_ordinary writes)
 
 /-- A captured range has an element type even when it names no places. -/
 theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h)
@@ -324,7 +324,7 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
     {d : FormalReads} (formal : S.formal? t.root = some d)
     (rooted : S.formalsRooted = true)
-    (writes : d.writes ≠ []) (ne : t.path ≠ []) :
+    (writes : d.writes ≠ []) (free : t.writable = true) (ne : t.path ≠ []) :
     ∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2 := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
   obtain ⟨roots, types⟩ := parent_places laws cover rooted formal hp hr ht hb
@@ -333,7 +333,7 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   have reached : Reached σ a.store A x.1 x.2 := by
     rcases settled.places x hx with place | word
     · exact reached_mem place
-    obtain ⟨other, found, empty⟩ := settled.word x hx word.beside
+    obtain ⟨other, found, empty⟩ := (settled.word x hx word.beside).readOnly free
     obtain rfl := Option.some.inj (formal.symm.trans found)
     exact False.elim (writes empty)
   have both : ∃ y ∈ parent.typedPlaces base, (∃ z ∈ anchors h, y.1.covers z = true) ∧
@@ -459,33 +459,26 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
     (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
-    (noLength : t.entriesLength = false) :
+    (free : t.writable = true) :
     (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
     ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base cap := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
-  exact formal_from_target laws wf cover al params was target spots formal writes live kept noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed free
+  exact formal_from_target laws wf cover al params was target spots formal writes live kept (writable_ordinary free)
 
 /-- A write through a reference goes to no length of selected entries. -/
 theorem through_ordinary {S : State σ} {v : SValuation} {ref ver : String} {path : SPath} {what : WriteKind}
     (formed : (Act.through ref path what ver : Act σ).formedIn S = true) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
-    t.entriesLength = false := by
-  have mem : t ∈ S.targetsOf S.nodes.length ref :=
-    (List.mem_filter.1 (show t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
-      rw [one]; exact List.mem_cons_self)).1
-  simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩ := formed
-  have both := List.all_eq_true.1 each t mem
-  simp only [Bool.and_eq_true] at both
-  exact writable_ordinary both.2.2
+    t.entriesLength = false :=
+  writable_ordinary (through_writable formed one)
 
 /-- The path clause of WritesLed for an ordinary target, from either
 edge origin. Only the prefix before the write has to have run. -/
 theorem Ordinary.ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -507,11 +500,11 @@ theorem Ordinary.ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : 
   obtain ⟨made, kept, _⟩ := Ordinary.transfer_kept know accepts plain listed
   obtain ⟨ok, tail⟩ := actsKept_append (xs := pre) kept
   have formed : (Act.through ref path what ver).formedIn (T.applyAll pre) = true := tail.1
-  have noLength := through_ordinary formed one
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨A, al⟩ := Ordinary.transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
     listed wf taken (fun u hu cv => (initial u hu cv).2.1) given cover
   exact ordinary_write_paths know.laws (kept_wf know.laws wf ok) cover al valid resolves formed.2 one
-    content typed ordinary noLength
+    content typed ordinary writes
 
 end Kernel.DescribeProof.HeldReferences

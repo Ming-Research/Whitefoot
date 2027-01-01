@@ -155,6 +155,7 @@ structure Spares (w : Ongoing R) (e : Event) : Prop where
   binds : ∀ r ts base, e.kind = .refBind r ts base → ¬ w.Kept r
   ends : ∀ rs, e.kind = .scopeEnd rs → ∀ r ∈ rs, ¬ w.Kept r
   completes : ∀ o, e.kind = .atomicEnd o → ¬ w.Kept (.state o)
+  windows : ∀ b, e.kind = .window b → ∀ r ∈ b.holders, ¬ w.Kept r
   changes : ∀ a, e.kind = .access a → a.kind ≠ .read → w.Old a.place.root →
     ∃ c, w.chosen c ∧ c.covers a.place = true ∧
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length)
@@ -163,7 +164,8 @@ omit [Code C P] [DecidableEq Ty] in
 theorem Spares.of_apart {e : Event} (h : EvApart w.Kept e) : w.Spares e where
   binds r ts base kind := h.1 r ts base kind
   ends rs kind := h.2.2.1 rs kind
-  completes o kind := h.2.2.2 o kind
+  completes o kind := h.2.2.2.1 o kind
+  windows := h.2.2.2.2
   changes a kind ne old := (h.2.1 a kind ne (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
@@ -173,6 +175,7 @@ theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .access a)
   binds r ts base eq := by rw [kind] at eq; cases eq
   ends rs eq := by rw [kind] at eq; cases eq
   completes o eq := by rw [kind] at eq; cases eq
+  windows _ eq := by rw [kind] at eq; cases eq
   changes b eq := by
     rw [kind] at eq
     cases eq
@@ -205,8 +208,8 @@ structure Leaves (w : Ongoing R) (m m' : Machine P) (e : Event) : Prop where
     (∃ st f callers store evs ctl ev, R.Calm m ∧ m.strand? w.call.strand = some st ∧ st.pending = [] ∧ st.mode = .run ∧
       st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl ∧ ev ∈ evs ∧ e.kind = ev.toEvKind) ∨
     (∃ st k above g d, m.strand? w.call.strand = some st ∧ st.frames = k :: above ++ g :: w.below ∧ d ∈ k.dests ∧
-      e.kind = .access ⟨.write, d, false, false⟩) ∨
-    ∃ q, w.HostNames m q ∧ e.kind = .access ⟨.write, q, false, false⟩
+      e.kind = .access ⟨.write, d, false, false, []⟩) ∨
+    ∃ q, w.HostNames m q ∧ e.kind = .access ⟨.write, q, false, false, []⟩
   takes : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = true → w.Old a.place.root →
     (∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧
       w.call.depth + 1 < X.frames.length ∧ a.place ∈ k.dests) ∨
@@ -525,6 +528,7 @@ theorem Ongoing.At.row (at' : w.At m) (reach : R.Reached m) (history : R.AgreedR
         exact kept
       ends := fun rs eq => by rw [kind] at eq; cases eq
       completes := fun o eq => by rw [kind] at eq; cases eq
+      windows := fun _ eq => by rw [kind] at eq; cases eq
       changes := fun x eq => by rw [kind] at eq; cases eq }
 
 /-! ## The stack a step of the strand leaves -/
@@ -955,7 +959,7 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
         · exact .inl (by rw [kind]; trivial)
         · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
       · rw [List.mem_singleton.mp he]
-        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e), fun _ e => (by cases e)⟩
         have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
         cases e
         exact top f callers stack x (source_name source)
@@ -1387,11 +1391,12 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
       obtain ⟨new, grows, apart⟩ :=
         (OtherStrands.step_quiet h pending same there (by rw [frames]; simp)).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
-      obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1
+      obtain ⟨binds, changes, ends, completes, windows⟩ := (apart e he).1
       exact ⟨fun r ts b kind kept => binds r ts b kind (kept_readable at' h.1 live there kept),
         fun a kind ne kept => changes a kind ne (kept_readable at' h.1 live there kept),
         fun rs kind r hr kept => ends rs kind r hr (kept_readable at' h.1 live there kept),
-        fun o kind kept => completes o kind (kept_readable at' h.1 live there kept)⟩
+        fun o kind kept => completes o kind (kept_readable at' h.1 live there kept),
+        fun b kind r hr kept => windows b kind r hr (kept_readable at' h.1 live there kept)⟩
 
 /-- The host's production of an outcome keeps the call under way, and spares
 what was there before it. -/
@@ -1445,11 +1450,12 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
         ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq, .inl rfl⟩⟩⟩
     · obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach recording step same there).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
-      obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1
+      obtain ⟨binds, changes, ends, completes, windows⟩ := (apart e he).1
       exact ⟨fun r ts b kind kept => binds r ts b kind (kept_readable at' reach live there kept),
         fun a kind ne kept => changes a kind ne (kept_readable at' reach live there kept),
         fun rs kind r hr kept => ends rs kind r hr (kept_readable at' reach live there kept),
-        fun o kind kept => completes o kind (kept_readable at' reach live there kept)⟩
+        fun o kind kept => completes o kind (kept_readable at' reach live there kept),
+        fun b kind r hr kept => windows b kind r hr (kept_readable at' reach live there kept)⟩
 
 /-- A shift only begins or ends private bindings above the activation
 of a live call, or on a different strand. -/
@@ -1601,7 +1607,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
 /-! ## The references a call keeps -/
 
 theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : RefSupport} (h : PreservesRef r ts base e) :
-    ∀ ev : InvEv Place Root, invEvOf (fun _ => none) e = some ev →
+    ∀ ev : InvEv Place Root, invEvOf (fun _ => none) e (some (r, ts, base)) = some ev →
       ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
   intro ev hev
@@ -1615,13 +1621,16 @@ theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : Re
       exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support, rfl⟩
     · rename_i takes
       obtain ⟨targets, support⟩ := h.written a kind (by rw [takes]; decide)
-      split at hev
-      · cases hev
+      have taken : some (if (a.updateTarget || a.deferred.contains r) = true then InvEv.write a.place
+          else InvEv.consume a.place) = some ev := hev
+      by_cases mark : (a.updateTarget || a.deferred.contains r) = true
+      · rw [ite_eq_left mark] at taken
+        cases taken
         exact ⟨StrandLocal.any_eq_false_of targets, StrandLocal.any_eq_false_of support, rfl⟩
-      · rename_i mark
-        cases hev
-        exact ⟨StrandLocal.any_eq_false_of (h.taken a kind takes (by simpa using mark)),
-          StrandLocal.any_eq_false_of support, rfl⟩
+      · rw [ite_eq_right mark] at taken
+        cases taken
+        exact ⟨StrandLocal.any_eq_false_of (h.taken a kind takes
+            (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr mark)).1), StrandLocal.any_eq_false_of support, rfl⟩
     · cases hev
   · rename_i rs kind
     cases hev
@@ -1636,6 +1645,11 @@ theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : Re
       cases has : rs.contains r with
       | false => rfl
       | true => exact ((h.ends rs kind r (List.contains_iff_mem.mp has)).1 rfl).elim
+  · rename_i b kind
+    have ended : (if b.holders.contains r = true then some (InvEv.other fun _ => b.ends r ts base) else none) =
+        some ev := hev
+    rw [h.windows b kind] at ended
+    cases ended
   · simp at hev
 
 /-- A valid reference stays in its root and valid over events that end no
@@ -1685,6 +1699,7 @@ theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root}
   completes o kind q hq same := spares.completes o kind (.inl (by
     rw [← same]
     exact (List.mem_append.mp hq).elim (roots q) (places q)))
+  windows b kind := Bool.eq_false_iff.mpr fun hit => spares.windows b kind r (List.contains_iff_mem.mp hit) kept
   written a kind ne := by
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · cases over : machineRel.properPrefix a.place q with

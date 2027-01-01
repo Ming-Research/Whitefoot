@@ -9,7 +9,7 @@ public import Whitefoot.StatementProgress
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}
-  {R : WalkState T → Row SourcePt → Prop} {s : WalkState T} {after : Unit → WalkState T → Prop}
+  {R : WalkState T → List Held → Row SourcePt → Prop} {Q : List Held → Prop} {s : WalkState T} {after : Unit → WalkState T → Prop}
   {scope : List (String × String)} {fuel : Nat} {act : ActId}
 
 theorem select {arms : List Tree} {v : Owned} {why : String}
@@ -41,15 +41,15 @@ theorem growsTake (prm : RowParams) (f : SourceFn) (is : List Nat) :
 variable (final : Bounded after)
 
 include final in
-theorem takeList (r : Ends tc R) {f : SourceFn} {is : List Nat} {k : List Held → Row SourcePt}
+theorem takeList (r : Ends tc act R) {f : SourceFn} {is : List Nat} {k : List Held → Row SourcePt}
     {ps : List (Place × Option Bool)} (eq : ps.map Prod.snd = is.map (prm.copyResult f))
     (h : Check (Walk.takeHeld prm f is) s after)
-    (cont : ∀ t, after () t → ∀ vs, vs.length = is.length → R t (k vs)) :
-    R s (takeHeld ps k) := by
-  induction is generalizing s ps k with
+    (cont : ∀ t, after () t → ∀ vs, vs.length = is.length → Holds R Any t (k vs)) :
+    Holds R Q s (takeHeld ps k) := by
+  induction is generalizing s ps k Q with
   | nil =>
     cases ps <;> try cases eq
-    exact cont _ h [] rfl
+    exact (cont _ h [] rfl).any
   | cons i is ih =>
     cases ps with
     | nil => cases eq
@@ -112,85 +112,89 @@ theorem spread {a : Kind T} {v : Held} {n}
 
 variable [DecidableEq T]
 
-theorem exprs (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
-    (act : ActId) (scope : List (String × String)) (fuel : Nat) (es : List Tree) :
-    Gives (UnitRows R) (Many tc) (Walk.exprs x tc prm src scope fuel es) (withExprs prm src act scope fuel es) := by
-  induction es with
+theorem exprs (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+    {before : Sofar Unit} (here : Knows act before () Q) (scope : List (String × String)) (fuel : Nat) (es : List Tree) :
+    Gives (UnitRows R) Q (Many tc) (Walk.exprs x tc prm src scope before fuel es)
+      (fun _ k => withExprs prm src act scope fuel es k) := by
+  induction es generalizing before Q with
   | nil => simp only [Walk.exprs]; exact Gives.pure .nil
   | cons a es ih =>
     simp only [Walk.exprs]
-    exact (expr r.toRules sound law act scope fuel a).bind fun _ _ fit =>
-      ih.bind fun _ _ tail => Gives.pure (.cons fit tail)
+    exact (expr r.toRules sound law here scope fuel a).bind fun _ _ fit =>
+      (ih (by exact Knows.drop (here.and fun _ ran => ran))).bind fun _ _ tail => Gives.pure (.cons fit tail)
 
 include final in
-theorem held (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
-    {ps : List (String × Tree)} {pos n}
-    (ok : Check (Walk.args x tc prm src scope fuel ps) s (fun _ t => after () t))
-    (cont : ∀ t, after () t → R t n) :
-    R s (holdAll prm src act scope fuel pos ps n) := by
+theorem held (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+    {ps : List (String × Tree)} {pos n} {before : Sofar Unit} (here : Knows act before () Q)
+    (ok : Check (Walk.args x tc prm src scope before fuel ps) s (fun _ t => after () t))
+    (cont : ∀ t, after () t → Holds R Any t n) :
+    Holds R Q s (holdAll prm src act scope fuel pos ps n) := by
   unfold Walk.args at ok
-  induction ps generalizing s with
-  | nil => exact cont s ok
+  induction ps generalizing s before Q with
+  | nil => exact (cont s ok).any
   | cons p ps ih =>
     obtain ⟨name,a⟩ := p
     simp only [List.map_cons,Walk.atoms,bind,pureCheck] at ok
     rw [holdAll]
-    exact ((operands r.toRules sound law act scope fuel).1 a).use (bound := bounded (post := fun _ => after ()) (fun _ => final ()) (fun _ => growAtoms _ _ _ _ _ _ _)) ok fun _ _ good _ _ => r.put (ih good)
+    refine Gives.use (bound := bounded (post := fun _ => after ()) (fun _ => final ()) (fun _ => growAtoms _ _ _ _ _ _ _ _))
+      ((operands r.toRules sound law scope fuel).1 _ _ here a) ok ?_
+    intro _ _ good _ _
+    refine r.put (ih ?_ good)
+    exact Knows.drop (here.and fun _ ran => ran)
 
-
-theorem takeArgs (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
-    (act : ActId) (scope : List (String × String)) (fuel : Nat) (ps : List (String × Tree)) :
-    Gives (UnitRows R) (fun as (args : List (String × Held)) => Many tc as (args.map Prod.snd))
-      (Walk.args x tc prm src scope fuel ps) (withArgs prm src act scope fuel ps) := by
+theorem takeArgs (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+    {before : Sofar Unit} (here : Knows act before () Q) (scope : List (String × String)) (fuel : Nat)
+    (ps : List (String × Tree)) :
+    Gives (UnitRows R) Q (fun as (args : List (String × Held)) => Many tc as (args.map Prod.snd))
+      (Walk.args x tc prm src scope before fuel ps) (fun _ k => withArgs prm src act scope fuel ps k) := by
   unfold Walk.args withArgs
-  induction ps with
+  induction ps generalizing before Q with
   | nil => simp only [List.map_nil,Walk.atoms]; exact Gives.pure .nil
   | cons p ps ih =>
     obtain ⟨name,a⟩ := p
-    intro s post bound ok k cont
-    simp only [List.map_cons,Walk.atoms,bind,pureCheck] at ok
-    simp only [List.map_cons,withAtoms,List.zip_cons_cons]
-    refine (operands r.toRules sound law act scope fuel).1 a (nested (fun b a => bound (b :: a)) (fun _ => growAtoms _ _ _ _ _ _ _)) ok
-      (fun v i => withAtoms prm src act scope fuel (ps.map Prod.snd)
-        fun vs => k ((name,v) :: (ps.map Prod.fst).zip vs) i) ?_
-    intro b t good v fit
-    exact ih (fun a => bound (b :: a)) good (fun args => k ((name,v) :: args)) fun bs u g args rest =>
-      cont _ _ g _ (.cons fit rest)
+    simp only [List.map_cons,Walk.atoms]
+    refine Gives.bind (j := fun v _ k => withAtoms prm src act scope fuel (ps.map Prod.snd)
+      fun vs => k ((name,v) :: (ps.map Prod.fst).zip vs)) ((operands r.toRules sound law scope fuel).1 _ _ here a) ?_
+    intro κ v fit
+    refine Gives.bind (j := fun args _ k => k ((name,v) :: args)) (ih ?_) ?_
+    · exact Knows.drop (here.and fun _ ran => ran)
+    · intro _ _ rest
+      exact Gives.pure (.cons fit rest)
 
 include final in
-theorem hold (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem hold (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     {pi m mk pt second}
     (ok : Check (Walk.hold x tc prm src pi m) s after) :
-    R s (holdRow mk prm src pt act pi m second) := by
+    Holds R Fresh s (holdRow mk prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact r.out (by decide +kernel)
-  · change Check (Walk.args x tc prm src pi.scope pi.fuel m.held >>= fun _ => pure ()) s after at ok
+  · change Check (Walk.args x tc prm src pi.scope .start pi.fuel m.held >>= fun _ => pure ()) s after at ok
     simp only [bind,pureCheck] at ok
-    exact held final r sound law (after := after) ok fun _ _ => r.finish _ _
+    exact held final r sound law (after := after) Knows.start ok fun _ _ => r.finish _ _
 
 include final in
-theorem call (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem call (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     {ps mk g dest resume}
-    (ok : Check (discard (Walk.args x tc prm src scope fuel ps)) s after) :
-    R s (callRow mk prm src act scope fuel g ps dest resume) := by
-  change Check (Walk.args x tc prm src scope fuel ps >>= fun _ => pure ()) s after at ok
+    (ok : Check (discard (Walk.args x tc prm src scope .start fuel ps)) s after) :
+    Holds R Fresh s (callRow mk prm src act scope fuel g ps dest resume) := by
+  change Check (Walk.args x tc prm src scope .start fuel ps >>= fun _ => pure ()) s after at ok
   rw [bind] at ok
   unfold callRow
-  apply (takeArgs r sound law act scope fuel ps).use ok
+  apply (takeArgs r sound law Knows.start scope fuel ps).use ok
   intro _ _ _ _ _
   split
   · exact r.finish _ _
   · exact r.out (by decide +kernel)
 
 include final in
-theorem tail (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem tail (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     {ps mk pt f}
-    (ok : Check (do let as ← Walk.atoms x tc prm src scope fuel ps; Walk.pass f.modes as) s after) :
-    R s (tailRow mk prm src posInfo pt act scope fuel f ps) := by
+    (ok : Check (do let as ← Walk.atoms x tc prm src scope .start fuel ps; Walk.pass f.modes as) s after) :
+    Holds R Fresh s (tailRow mk prm src posInfo pt act scope fuel f ps) := by
   rw [bind] at ok
   unfold tailRow
-  apply (atoms r.toRules sound law act scope fuel ps).use ok
+  apply (atoms r.toRules sound law Knows.start scope fuel ps).use ok
   intro _ _ good _ fit
   obtain ⟨_,⟨_,eq,_⟩,_⟩ := pass fit good
   simp only [withPassed,eq]

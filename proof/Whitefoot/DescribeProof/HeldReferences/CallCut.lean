@@ -22,7 +22,7 @@ theorem call_target_row {σ : StateSetting} {S : State σ} {info : CallInfo σ}
     (formed : info.formedIn S = true) (mem : (y, region) ∈ σ.rowWrites info.callee)
     (passed : info.refs.lookup y = some ref) (canon : S.canon (S.canon ref) = S.canon ref)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
-    t.entriesLength = false ∧ ∃ row, (S.canon ref, row) ∈ callWrites σ info S.canon := by
+    t.writable = true ∧ ∃ row, (S.canon ref, row) ∈ callWrites σ info S.canon := by
   have args := (Bool.and_eq_true_iff.mp formed).1
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at args
   obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := args
@@ -31,7 +31,7 @@ theorem call_target_row {σ : StateSetting} {S : State σ} {info : CallInfo σ}
   obtain rfl := Option.some.inj (lookup.symm.trans passed)
   have listed : x ∈ callWrites σ info S.canon := List.mem_filterMap.mpr ⟨_, mem, actual⟩
   refine ⟨?_, x.2, ?_⟩
-  · apply Returns.written_ordinary (v := v) formed listed
+  · apply Returns.written_writable (v := v) formed listed
     unfold StateProof.CallWrites.chosenTargets
     rw [eq, targetsOf_canon _ canon]
     exact one
@@ -202,12 +202,12 @@ the live reference need not still have a holder at this cut. -/
 theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (at_ : ArgumentsAt R src m prior s f q pre info post S inputs a args)
@@ -234,24 +234,25 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
   have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps)
-    (arguments_held h covered formed free so.execution) plain types
+    (arguments_held h covered formed free so.execution) types
     (returning_validity h covered formed free so.execution)
   have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, at_.traced, .inl rfl⟩
-  have points := WithNumbers.standing_points h covered free so know waits plain types returns stands
+  have points := WithNumbers.standing_points h covered free so know waits types returns stands
   obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have wf := know.states _ _ at_.state
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact transfer
-  obtain ⟨made, ok, init, here⟩ := WithNumbers.prefix_with_names know h.accepts plain types (pre := pre) (post := [])
+  obtain ⟨made, ok, init, here⟩ := WithNumbers.prefix_with_names know h.accepts types (pre := pre) (post := [])
     listed wf at_.taken (points S at_.state)
   obtain ⟨A, al, tracked⟩ := WithNumbers.live_tracked h.laws wf ok init at_.taken given cover live
   have entry := transfer_entry know h.accepts (pre := pre) (post := []) listed
   have known := EntryRows.references_known (Bool.and_eq_true_iff.mp called).1 passed
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have canon := canon_of_has entry.1 (has_of_tyOf type)
-  obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
+  obtain ⟨unmarked, row, actual⟩ := call_target_row called mem passed canon one
+  have ordinary := writable_ordinary unmarked
   obtain ⟨tg, only, settled⟩ := tracked_name canon (tracked.ordinary fun tg eq => by
     rw [targetsOf_canon _ canon, one] at eq
     cases eq
@@ -270,14 +271,14 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
   have authority : ∀ d, (S.applyAll pre).formal? t.root = some d → d.writes ≠ [] := fun _ formal =>
     Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
-  have projected := projected_at_cut h.laws cover al settled rooted entry was authority
+  have projected := projected_at_cut h.laws cover al settled unmarked rooted entry was authority
   refine ⟨entry, was, ordinary, projected, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
   · intro x hx
     rcases settled.places x hx with place | word
     · exact .inl (reached_mem place)
-    · exact .inr ⟨word.beside, settled.word x hx word.beside⟩
+    · exact .inr ⟨word.beside, (settled.word x hx word.beside).readOnly unmarked⟩
   · intro d formal nonempty
     have writes := authority d formal
     rcases casesAt d formal nonempty with retained | whole | holder
@@ -299,7 +300,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
           rw [split] at cut value ⊢
           obtain ⟨mid, _, first, rest⟩ := FormsProof.taken_split before taken
           obtain ⟨nextArrival, _, origin, tail⟩ := FormsProof.taken_cons rest
-          obtain ⟨initial, allKept, unknown, begin_⟩ := number_transfer know h.accepts plain listedEarly
+          obtain ⟨initial, allKept, unknown, begin_⟩ := number_transfer know h.accepts listedEarly
           obtain ⟨left, formedAct, coded, kept, right⟩ := actsKept_append (xs := before) allKept
           have well := kept_wf h.laws wf left
           have after := (perform_addsWF h.laws (wellFormed_iff.1 well) act formedAct).2.wellFormed
@@ -352,10 +353,10 @@ prefix, before any callee step or result write. -/
 theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}

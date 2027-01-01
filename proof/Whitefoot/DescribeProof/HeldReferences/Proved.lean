@@ -12,7 +12,7 @@ public import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
 One induction over a run gives what holds at a point (`WithNumbers.standing_points`), and the
 acts of an edge keep it up to any of them (`WithNumbers.prefix_points`). `ReferencesSelectSources`
 takes it without the types of the values. `ReferentsTyped` takes it with them. Each is
-proved for transfers without entry selection, given the table comparison at waits.
+proved given the table comparison at waits.
 -/
 
 @[expose] public section
@@ -27,7 +27,7 @@ variable {R : Reader} {src : SourceProgram} {P : Prop}
 /-- What holds at the start of a transfer holds after some of its acts. The references
 made since are those of a list the code of the transfer gives. -/
 theorem Ordinary.prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -63,20 +63,20 @@ end DescribeProof.HeldReferences
 open DescribeProof DescribeProof.HeldReferences
 
 /-- A live reference whose places the state knows selects one target, which resolves to
-the place it holds: `ReferencesSelectSources` of a program whose transfers do not form an entry selection. -/
-theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
-    EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → SelectsSources R src env start m prior := by
-  intro R w permits src env start received h free m prior so waits entries
+the place it holds: `ReferencesSelectSources`, given the comparisons of the fixed tables at active calls. -/
+theorem selectsSources_of (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
+    EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → SelectsSources R src env start m prior := by
+  intro R w permits src env start received h free m prior so waits
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have none_ : False → WithNumbers.TypesStep R src := fun no => no.elim
   have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps)
-    (arguments_held h covered formed free so.execution) entries none_ (returning_validity h covered formed free so.execution)
+    (arguments_held h covered formed free so.execution) none_ (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := WithNumbers.standing_points h covered free so know waits entries none_ returns stands
+  have points := WithNumbers.standing_points h covered free so know waits none_ returns stands
   have wf := know.states p st state
-  obtain ⟨made, kept, init, here⟩ := WithNumbers.prefix_points know h.accepts entries none_ transfer wf taken (points st state)
+  obtain ⟨made, kept, init, here⟩ := WithNumbers.prefix_points know h.accepts none_ transfer wf taken (points st state)
   obtain ⟨⟨A, al⟩, _⟩ := here v hv cover
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro ref g t ty content typed refers known live
@@ -91,31 +91,31 @@ theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
   · intro root ver t mem typed refers known
     exact Option.isSome_iff_exists.1 (al.filled root ver mem t typed refers known)
 
-/-- `ReferencesSelect` of such a program. -/
-theorem selectsReferences_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+/-- `ReferencesSelect`, given the same comparisons. -/
+theorem selectsReferences_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior =>
-      ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → SelectsReferences R src env start m prior := by
-  intro R w permits src env start received h free m prior so waits entries
+      ActiveCallTables R src (m :: prior) → SelectsReferences R src env start m prior := by
+  intro R w permits src env start received h free m prior so waits
   exact selects_of_halves (selectedTargetsKept covered formed R w permits src env start received h free m prior so)
-    (selectsSources_of covered formed ways R w permits src env start received h free m prior so waits entries)
+    (selectsSources_of covered formed ways R w permits src env start received h free m prior so waits)
 
 /-- Where a root's valid reference refers to, the store has values of the referent's type:
-`ReferentsTyped` of such a program.
+`ReferentsTyped`, given the same comparisons.
 The run that gives the targets gives the types, so it takes neither `ReferencesSelect`
 nor `SourceRootsTyped`. -/
-theorem typesReferents_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
-    EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → TypesReferents R src env start m prior := by
-  intro R w permits src env start received h free m prior so waits entries
+theorem typesReferents_of (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
+    EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → TypesReferents R src env start m prior := by
+  intro R w permits src env start received h free m prior so waits
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
   have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps)
-    (arguments_held h covered formed free so.execution) entries types (returning_validity h covered formed free so.execution)
+    (arguments_held h covered formed free so.execution) types (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := WithNumbers.standing_points h covered free so know waits entries types returns stands
-  obtain ⟨_, _, _, here⟩ := WithNumbers.prefix_points know h.accepts entries types transfer (know.states p st state) taken (points st state)
+  have points := WithNumbers.standing_points h covered free so know waits types returns stands
+  obtain ⟨_, _, _, here⟩ := WithNumbers.prefix_points know h.accepts types transfer (know.states p st state) taken (points st state)
   exact (here v hv cover).2 trivial
 
 end Kernel

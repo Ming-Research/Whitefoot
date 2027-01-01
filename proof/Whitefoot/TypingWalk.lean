@@ -204,14 +204,32 @@ inductive TypeWalkEnd where
   | stops
   deriving DecidableEq, Repr
 
-/-- A byte subscript in the order its operand finishes. Both offsets count
-source reads, one per key. The operand is evaluated with the very scope,
-parameters and fuel of the source step, including for a direct range. -/
+/-- A byte subscript in the order its operand finishes. The offset counts
+source reads, one per key, from the start of the row. The evaluation runs all
+that the row runs before it hands on the operand's value, so its answers are
+those the row has read, and a row that stops earlier reaches no key, even one
+of an empty range. -/
 structure KeySite where
   operand : Tree
-  start : Nat
   stop : Nat
   evaluate : ActId → Row Held
+
+/-- What a row runs before a point of it, which hands the point a value. -/
+abbrev Sofar (α : Type) := ActId → (α → Row Held) → Row Held
+
+/-- Nothing runs before a row's first operand. -/
+def Sofar.start : Sofar Unit := fun _ k => k ()
+
+/-- What the row runs next, from the value at hand. -/
+def Sofar.and {α β : Type} (before : Sofar α) (next : α → Sofar β) : Sofar β :=
+  fun act k => before act fun a => next a act k
+
+/-- What follows does not look at the value. -/
+def Sofar.drop {α : Type} (before : Sofar α) : Sofar Unit := fun act k => before act fun _ => k ()
+
+/-- The row first takes a value back out of the binding that holds it. A replay
+does not ask which place a read is of. -/
+def Sofar.taken : Sofar Unit := fun act k => .read (Place.binding act "") fun _ => k ()
 
 /-- Keep the sites already visited even when a later walk stops. -/
 structure WalkState (T : Type) where
@@ -220,6 +238,31 @@ structure WalkState (T : Type) where
   sites : List KeySite := []
 
 abbrev Walk (T α : Type) := ExceptT TypeWalkEnd (StateM (WalkState T)) α
+
+/-- An evaluation whose value `f` changes as it is handed on. -/
+def Row.handing (f : Held → Held) : Row Held → Row Held
+  | .read p k => .read p fun h => handing f (k h)
+  | .consume p k mark => .consume p (fun h => handing f (k h)) mark
+  | .write p v n => .write p v (handing f n)
+  | .finish (.goto h) => .finish (.goto (f h))
+  | row => row
+
+/-- A key of a row that `caller` evaluates, at a point another activation is
+at: the call row of a member (`memberCallRow`). -/
+def KeySite.runBy (caller : ActId) (site : KeySite) : KeySite :=
+  { site with evaluate := fun _ => site.evaluate caller }
+
+/-- A key of a statement member's row. The row reads each of its bytes in the
+activation that byte's name belongs to (`MemberAt.row`). -/
+def KeySite.inMember (w : MemberAt) (site : KeySite) : KeySite :=
+  { site with evaluate := fun act => (site.evaluate act).handing (w.held act) }
+
+def WalkState.moved {T : Type} (f : KeySite → KeySite) (s : WalkState T) : WalkState T :=
+  { s with sites := s.sites.map f }
+
+/-- The walk of a whole row, each of whose keys `f` moves. -/
+def Walk.moved {T α : Type} (f : KeySite → KeySite) (w : Walk T α) : Walk T α :=
+  ExceptT.mk fun s => (((ExceptT.run w).run s).1, ((ExceptT.run w).run s).2.moved f)
 
 /-- The ordinary typing projection, independent of all runtime widths. -/
 def Walk.run {T α : Type} (w : Walk T α) (tape : Tape T) : Except TypeWalkEnd (α × Tape T) :=
@@ -258,11 +301,11 @@ def skip : Walk T Unit := do
   | [] => untyped
 
 /-- Only the subscript that evaluated the range may take its block. -/
-def keyBlock (operand : Tree) (start : Nat) (evaluate : ActId → Row Held) : Walk T Unit := do
+def keyBlock (operand : Tree) (evaluate : ActId → Row Held) : Walk T Unit := do
   let st ← get
   match st.rest with
   | some .keyByte :: rest =>
-    set ({ rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, start, st.offset, evaluate⟩] } : WalkState T)
+    set ({ rest, offset := st.offset + 1, sites := st.sites ++ [⟨operand, st.offset, evaluate⟩] } : WalkState T)
   | _ => untyped
 
 /-- The next read gives a word, or the row ends with the text. -/
@@ -328,164 +371,189 @@ def descriptor (tc : TypeCells T) (d : DescriptorBorrow) : Walk T (Kind T) := do
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 mutual
-/-- The kind of an atom's value (`withAtom`). -/
-def atom : Nat → Tree → Walk T (Kind T)
-  | 0, _ => outside "an atom nested deeper than its tokens"
-  | fuel + 1, n =>
+/-- The kind of an atom's value (`withAtom`), where the row has run `before`. -/
+def atom : Sofar Unit → Nat → Tree → Walk T (Kind T)
+  | _, 0, _ => outside "an atom nested deeper than its tokens"
+  | before, fuel + 1, n =>
     match n.kids with
     | [.leaf t] =>
       match literalValue t with
       | .ok v => literal x tc v
       | .error why => outside why
-    | [.leaf _, p] => do place fuel p; next
+    | [.leaf _, p] => do place before fuel p; next
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
-      | some r => runOf fuel r
+      | some r => runOf before fuel r
       | none =>
         match entriesBorrow? (prm.key src) p with
-        | some (m, set) => do place fuel m; place fuel set; keySet tc; pure (.run true)
+        | some (m, set) => do
+          place before fuel m
+          place (before.and fun _ act => withPlace prm src act scope fuel m).drop fuel set
+          keySet tc
+          pure (.run true)
         | none =>
           match measured? prm src p with
           | some (b, .entries) =>
             match referentHolder? b with
-            | some holder => do place fuel holder; selected; pure .ref
+            | some holder => do place before fuel holder; selected; pure .ref
             | none => outside "a length of a place that selects no entries"
           | _ =>
             match descriptorBorrow? (prm.storage src) p with
             | some d => do
-              place fuel d.base
+              place before fuel d.base
               if let some a := d.index then
-                if (← atom fuel a) != .value tc.word then outside "a subscript offset that is no u64"
+                if (← atom (before.and fun _ act => withPlace prm src act scope fuel d.base).drop fuel a) != .value tc.word then
+                  outside "a subscript offset that is no u64"
               descriptor tc d
-            | none => do place fuel p; pure .ref
+            | none => do place before fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
-      | some (b, .constant n) => do place fuel b; wordOf tc n
-      | some (b, .word _) => do place fuel b; next
+      | some (b, .constant n) => do place before fuel b; wordOf tc n
+      | some (b, .word _) => do place before fuel b; next
       | some (b, .elements) =>
         match runBorrow? b with
-        | some r => do let κ ← runOf fuel r; count tc κ
+        | some r => do let κ ← runOf before fuel r; count tc κ
         | none =>
           match referentHolder? b with
-          | some holder => do place fuel holder; let κ ← next; count tc κ
+          | some holder => do place before fuel holder; let κ ← next; count tc κ
           | none => outside "a length of a place that is no run"
       | some (b, .entries) =>
         match referentHolder? b with
-        | some holder => do place fuel holder; selected; next
+        | some holder => do place before fuel holder; selected; next
         | none => outside "a length of a place that selects no entries"
-      | none => do place fuel p; next
+      | none => do place before fuel p; next
     | _ => outside "an atom of no form"
 
 /-- The run a borrow or a length's base names (`withRunOf`). -/
-def runOf : Nat → RunBorrow → Walk T (Kind T)
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | fuel + 1, r => do
-    place fuel (r.holder.getD r.base)
+def runOf : Sofar Unit → Nat → RunBorrow → Walk T (Kind T)
+  | _, 0, _ => outside "a place nested deeper than its tokens"
+  | before, fuel + 1, r => do
+    let based : Sofar Held :=
+      (before.and fun _ act => withPlace prm src act scope fuel (r.holder.getD r.base)).and
+        fun q _ => withRunBase r.holder.isSome q
+    place before fuel (r.holder.getD r.base)
     let base ← if r.holder.isSome then next else pure .ref
-    let lo ← atom fuel r.lo
-    let hi ← atom fuel r.hi
+    let lo ← atom based.drop fuel r.lo
+    let hi ← atom (based.and fun _ act => withAtom prm src act scope fuel r.lo).drop fuel r.hi
     between tc (prm.subscript src r.step) base lo hi
 
 /-- A place (`withPlace`). -/
-def place : Nat → Tree → Walk T Unit
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | fuel + 1, n =>
+def place : Sofar Unit → Nat → Tree → Walk T Unit
+  | _, 0, _ => outside "a place nested deeper than its tokens"
+  | before, fuel + 1, n =>
     match n.kids with
     | .node "pbase" [.leaf y] :: ss =>
       match List.lookup y.text scope with
-      | some _ => steps fuel ss
+      | some binding => steps (before.and fun _ act k => k { place := Place.binding act binding }) fuel ss
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). The atom of a byte subscript accounts
-for the holder or for the base and endpoints of a direct range. -/
-def steps : Nat → List Tree → Walk T Unit
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | _ + 1, [] => pure ()
-  | fuel + 1, s :: rest =>
+/-- A place's steps (`withSteps`), from the place the row has selected. -/
+def steps : Sofar KeyedPlace → Nat → List Tree → Walk T Unit
+  | _, 0, _ => outside "a place nested deeper than its tokens"
+  | _, _ + 1, [] => pure ()
+  | before, fuel + 1, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf _] =>
       match prm.step src s with
-      | some _ => steps fuel rest
+      | some i => steps (before.and fun p _ k => k (p.below [i])) fuel rest
       | none => outside "a field place waits for part L4"
     | [.leaf _, .leaf _, .leaf _, .leaf _] =>
       match prm.step src s with
-      | some _ => steps fuel rest
+      | some i => steps (before.and fun p _ k => k (p.below [i])) fuel rest
       | none => outside "a payload field place waits for part L4"
     | [.leaf _] => do
       match ← next, rest with
-      | .ref, _ => steps fuel rest
+      | .ref, _ =>
+        steps (before.and fun p _ k => .read p.place fun h =>
+          match derefStep h .whole with
+          | some (.inl q) => k { place := q, keys := h.selectors }
+          | _ => .outside "a referent step of a value that is no reference") fuel rest
       | .run entries, s' :: more =>
-        if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
+        let run : Sofar Held := before.and fun p _ => Row.read p.place
+        if hasNode s'.kids "range_tail" then rangeStep run fuel (.run entries) s' more
+        else element run fuel (s' :: more)
       | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
       | .keyByte, _ => untyped
     | .leaf _ :: a :: more =>
-      if hasNode more "range_tail" then rangeStep fuel .ref s rest
+      if hasNode more "range_tail" then rangeStep (before.and fun p _ k => k p.borrowed) fuel .ref s rest
       else
         match prm.key src s with
         | none => do
-          if (← atom fuel a) = .value tc.word then
+          if (← atom before.drop fuel a) = .value tc.word then
             match prm.subscript src s with
-            | some sub => do slot tc sub; steps fuel rest
+            | some sub => do
+              slot tc sub
+              steps (before.and fun p act k => withAtom prm src act scope fuel a fun
+                | .owned (.int 64 false i) => withSlot sub p.place i.toNat fun q => k { place := q, keys := p.keys }
+                | _ => .outside "a subscript offset that is no u64") fuel rest
             | none => outside "a subscript waits for part L4"
           else outside "a subscript offset that is no u64"
         | some .bytes => do
-          let start := (← get).offset
-          match ← atom fuel a with
+          match ← atom before.drop fuel a with
           | .run false =>
-            keyBlock a start fun act =>
-              withAtom prm src act scope fuel a fun h => .finish (.goto h)
-            steps fuel rest
+            keyBlock a fun act => before act fun _ => withAtom prm src act scope fuel a fun h => .finish (.goto h)
+            steps (before.and fun p act k => withAtom prm src act scope fuel a fun
+              | .range _ ps _ => Row.readKeyBytes ps fun key => k { p with place := p.place.entry key }
+              | _ => .outside "a map subscript needs a map and a byte range") fuel rest
           | _ => untyped
         | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
 /-- The steps after a range step over a base (`withRangeStep`). -/
-def rangeStep : Nat → Kind T → Tree → List Tree → Walk T Unit
-  | 0, _, _, _ => outside "a place nested deeper than its tokens"
-  | fuel + 1, base, s, rest =>
+def rangeStep : Sofar Held → Nat → Kind T → Tree → List Tree → Walk T Unit
+  | _, 0, _, _, _ => outside "a place nested deeper than its tokens"
+  | before, fuel + 1, base, s, rest =>
     match rangeEnds? s with
     | some (a, b) => do
-      let lo ← atom fuel a
-      let hi ← atom fuel b
+      let lo ← atom before.drop fuel a
+      let hi ← atom (before.and fun _ act => withAtom prm src act scope fuel a).drop fuel b
       let _ ← between tc (prm.subscript src s) base lo hi
-      element fuel rest
+      element (before.and fun base act k => withAtom prm src act scope fuel a fun lo =>
+        withAtom prm src act scope fuel b fun hi => withRun (prm.subscript src s) base lo hi k) fuel rest
     | none => outside "a place step of no form"
 
 /-- The steps after a run of elements (`withElement`). -/
-def element : Nat → List Tree → Walk T Unit
-  | 0, _ => outside "a place nested deeper than its tokens"
-  | _ + 1, [] => outside "a run of elements outside a borrow"
-  | fuel + 1, s :: rest =>
+def element : Sofar Held → Nat → List Tree → Walk T Unit
+  | _, 0, _ => outside "a place nested deeper than its tokens"
+  | _, _ + 1, [] => outside "a run of elements outside a borrow"
+  | before, fuel + 1, s :: rest =>
     match s.kids with
     | .leaf _ :: a :: tail =>
       if a.prod != "atom" then outside "a range reference's referent read by a step other than a subscript"
       else if hasNode tail "range_tail" then outside "a run of elements outside a borrow"
       else do
-        if (← atom fuel a) = .value tc.word then steps fuel rest
+        if (← atom before.drop fuel a) = .value tc.word then
+          steps (before.and fun run act k => withAtom prm src act scope fuel a fun
+            | .owned (.int 64 false n) =>
+              match derefStep run (.index n.toNat) with
+              | some (.inl q) => k { place := q, keys := run.selectors }
+              | _ => .outside "a subscript past the elements of a range reference"
+            | _ => .outside "a subscript offset that is no u64") fuel rest
         else outside "a subscript offset that is no u64"
     | _ => outside "a range reference's referent read by a step other than a subscript"
 end
 
 /-- The kinds of atoms' values, in order (`withAtoms`). -/
-def atoms (fuel : Nat) : List Tree → Walk T (List (Kind T))
+def atoms (before : Sofar Unit) (fuel : Nat) : List Tree → Walk T (List (Kind T))
   | [] => pure []
   | a :: as => do
-    let κ ← atom x tc prm src scope fuel a
-    let κs ← atoms fuel as
+    let κ ← atom x tc prm src scope before fuel a
+    let κs ← atoms (before.and fun _ act => withAtom prm src act scope fuel a).drop fuel as
     pure (κ :: κs)
 
 /-- The reads of an atomic statement's handles, each a value of a handle's
 type, in order (`withHandles`). -/
-def handles (fuel : Nat) : List Tree → Walk T Unit
+def handles (before : Sofar Unit) (fuel : Nat) : List Tree → Walk T Unit
   | [] => pure ()
   | p :: ps => do
-    place x tc prm src scope fuel p
+    place x tc prm src scope before fuel p
     let κ ← next
     match κ with
     | .value t =>
-      if tc.handle t then handles fuel ps
+      if tc.handle t then
+        handles ((before.and fun _ act => withPlace prm src act scope fuel p).and fun q _ => Row.read q.place).drop fuel ps
       else outside "an atomic statement's handle place that holds no handle"
     | _ => outside "an atomic statement's handle place that holds no handle"
 
@@ -507,23 +575,23 @@ def operate (row : String) (targs : List String) (κs : List (Kind T)) : Walk T 
 
 /-- The kind of the value of an expression that enters no function of the
 source (`withExpr`). -/
-def expr (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
+def expr (before : Sofar Unit) (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
   match e.kids with
   | [a, .node "infix_tail" [op, b]] => do
-    let κs ← atoms x tc prm src scope fuel [a, b]
+    let κs ← atoms x tc prm src scope before fuel [a, b]
     operate x (String.join (op.tokens.map (·.text))) [] κs
-  | [.node "atom" ak] => atom x tc prm src scope fuel (.node "atom" ak)
+  | [.node "atom" ak] => atom x tc prm src scope before fuel (.node "atom" ak)
   | [.node "truth_apply" (row :: rest)] => do
-    let κs ← atoms x tc prm src scope fuel (rest.filter (·.prod == "atom"))
+    let κs ← atoms x tc prm src scope before fuel (rest.filter (·.prod == "atom"))
     operate x (String.join (row.tokens.map (·.text))) [] κs
   | [.node "call" ck] =>
     let args := callArgs ck
     match resolveCall prm src (.node "call" ck) with
     | .operation row => do
-      let κs ← atoms x tc prm src scope fuel (args.map (·.2))
+      let κs ← atoms x tc prm src scope before fuel (args.map (·.2))
       operate x row (callTargs ck) κs
     | .construction tag fields => do
-      let κs ← atoms x tc prm src scope fuel (args.map (·.2))
+      let κs ← atoms x tc prm src scope before fuel (args.map (·.2))
       let named := (args.map (·.1)).zip κs
       let parts := fields.map fun f => (named.find? (·.1 == some f)).map (·.2)
       if parts.any (·.isNone) then outside "a construction that does not write each declared field"
@@ -535,7 +603,7 @@ def expr (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
           | none => untyped
         | none => outside "a construction holding a reference waits for part L4"
     | .exchange => do
-      match ← atoms x tc prm src scope fuel (args.map (·.2)) with
+      match ← atoms x tc prm src scope before fuel (args.map (·.2)) with
       | [.ref, .ref] => skip; skip; literal x tc .unit
       | _ => outside "the exchange takes two references"
     | .function _ => outside "a function call outside a call position"
@@ -545,17 +613,17 @@ def expr (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
   | _ => outside "an expression of no form"
 
 /-- The kinds of the values of expressions, in order (`withExprs`). -/
-def exprs (fuel : Nat) : List Tree → Walk T (List (Kind T))
+def exprs (before : Sofar Unit) (fuel : Nat) : List Tree → Walk T (List (Kind T))
   | [] => pure []
   | e :: rest => do
-    let κ ← expr x tc prm src scope fuel e
-    let κs ← exprs fuel rest
+    let κ ← expr x tc prm src scope before fuel e
+    let κs ← exprs (before.and fun _ act => withExpr prm src act scope fuel e).drop fuel rest
     pure (κ :: κs)
 
 /-- The evaluation of named arguments, after which a call's row enters its
 callee (`callRow`). -/
-def args (fuel : Nat) (as : List (String × Tree)) : Walk T (List (Kind T)) :=
-  atoms x tc prm src scope fuel (as.map (·.2))
+def args (before : Sofar Unit) (fuel : Nat) (as : List (String × Tree)) : Walk T (List (Kind T)) :=
+  atoms x tc prm src scope before fuel (as.map (·.2))
 
 /-- The passing of arguments to parameters, each in its mode (`passArgs`). -/
 def pass : List (String × PassMode) → List (Kind T) → Walk T Unit
@@ -581,12 +649,12 @@ def enter (t : CallTarget) (κs : List (Kind T)) : Walk T Unit := do
 
 /-- A call of a function with no source body (`targetRow`). -/
 def target (fuel : Nat) (t : CallTarget) (as : List Tree) : Walk T Unit := do
-  let κs ← atoms x tc prm src scope fuel as
+  let κs ← atoms x tc prm src scope .start fuel as
   enter t κs
 
 /-- A starting call of a supplied function (`startTargetRow`). -/
 def startTarget (fuel : Nat) (t : CallTarget) (as : List Tree) : Walk T Unit := do
-  let κs ← atoms x tc prm src scope fuel as
+  let κs ← atoms x tc prm src scope .start fuel as
   pass t.params κs
   if (valueTypes κs).isNone then outside "a starting call's argument that is a reference"
   else
@@ -609,23 +677,23 @@ def apply (op : ObjectOp) (κ : Kind T) : Walk T Unit :=
 def object (fuel : Nat) (op : ObjectOp) (as : List Tree) : Walk T Unit :=
   match as with
   | [a] => do
-    let κ ← atom x tc prm src scope fuel a
+    let κ ← atom x tc prm src scope .start fuel a
     apply tc op κ
   | _ => outside "an object's creation or share with other than one argument"
 
 /-- The evaluation of an expression in the function `caller` that may enter a
 function or make an object: then the row ends there, and otherwise it goes on
 from the value. -/
-def evalThen (caller : String) (fuel : Nat) (e : Tree) (k : Kind T → Walk T Unit) : Walk T Unit :=
+def evalThen (caller : String) (fuel : Nat) (e : Tree) (k : Sofar Unit → Kind T → Walk T Unit) : Walk T Unit :=
   match callOf prm src e, objectOf prm src e with
-  | some (_, as), _ => discard (args x tc prm src scope fuel as)
+  | some (_, as), _ => discard (args x tc prm src scope .start fuel as)
   | none, some (op, as) => object x tc prm src scope fuel op as
   | none, none =>
     match instanceOf? prm src caller none e with
     | some (t, as) => target x tc prm src scope fuel t as
     | none => do
-      let κ ← expr x tc prm src scope fuel e
-      k κ
+      let κ ← expr x tc prm src scope .start fuel e
+      k (Sofar.start.and fun _ act => withExpr prm src act scope fuel e).drop κ
 
 /-- A value taken back out of the binding that holds it (`takeOne`). -/
 def takeOne : Option Bool → Walk T (Kind T)
@@ -634,9 +702,9 @@ def takeOne : Option Bool → Walk T (Kind T)
 
 /-- The result of a function a statement of the function `caller` called, or
 the object it made, taken back from its binding (`resumed` of `stmtRow`). -/
-def resumed (caller : String) (s : Tree) (k : Kind T → Walk T Unit) : Walk T Unit := do
+def resumed (caller : String) (s : Tree) (k : Sofar Unit → Kind T → Walk T Unit) : Walk T Unit := do
   let κ ← takeOne (resultCopy prm src caller s)
-  k κ
+  k .taken κ
 
 /-- The parts of a result list a function with no source body returned as one
 value, one for each of `n` binders: the fields of its struct type. -/
@@ -668,6 +736,11 @@ def assign (pt : SourcePt) (act : ActId) : Walk T Unit :=
   | some .vacant => pure ()
   | some (.held _) => skip
 
+/-- What an in-place update has run before its other arguments: the read of the
+target its first one gives. -/
+def updated (fuel : Nat) (target : Tree) : Sofar Unit :=
+  ((Sofar.start.and fun _ act => withPlace prm src act scope fuel target).and fun q _ => Row.read q.place).drop
+
 /-- A condition's two branches. -/
 def branch (κ : Kind T) : Walk T Unit :=
   if κ = .value x.truth then pure () else outside "a condition that is no Bool"
@@ -683,17 +756,17 @@ def matchOn (caller : String) (fuel : Nat) (e : Tree) : Walk T Unit :=
   match scrutineeThrough? e with
   | some p =>
     if (measured? prm src p).isSome then do
-      let κ ← expr x tc prm src scope fuel (dispatchedExpr e)
+      let κ ← expr x tc prm src scope .start fuel (dispatchedExpr e)
       dispatch κ
     else do
-      place x tc prm src scope fuel p
+      place x tc prm src scope .start fuel p
       let κ ← next
       dispatch κ
-  | none => evalThen x tc prm src scope caller fuel e dispatch
+  | none => evalThen x tc prm src scope caller fuel e fun _ => dispatch
 
 /-- A starting call's arguments [WAIT-3]. -/
 def start (fuel : Nat) (as : List (String × Tree)) : Walk T Unit := do
-  let κs ← args x tc prm src scope fuel as
+  let κs ← args x tc prm src scope .start fuel as
   if (valueTypes κs).isNone then outside "a starting call's argument that is a reference"
 
 /-- The row of a statement (`stmtRow`). An edge, a write and a return ask
@@ -706,9 +779,9 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
   let evalThen := evalThen x tc prm src scope pt.fn fuel
   let matchOn := matchOn x tc prm src scope pt.fn fuel
-  let done : Kind T → Walk T Unit := fun _ => pure ()
+  let done : Sofar Unit → Kind T → Walk T Unit := fun _ _ => pure ()
   let resumed := resumed prm src pt.fn s
-  let returnsOne : Kind T → Walk T Unit := fun _ => returns f 1
+  let returnsOne : Sofar Unit → Kind T → Walk T Unit := fun _ _ => returns f 1
   let takeKept := takeHeld prm f (List.range f.results.length)
   if leavePhase 0 ≤ pt.phase then pure ()
   else match s.prod, pt.phase with
@@ -729,13 +802,13 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
           match callOf prm src (.node "expr" [c]) with
           | some (g, as) =>
             if (bindsAfter s).length != g.results.length then outside "a result list of another length"
-            else discard (args x tc prm src scope fuel as)
+            else discard (args x tc prm src scope .start fuel as)
           | none =>
             match target? with
             | some (t, as) => target x tc prm src scope fuel t as
             | none => outside "a result list bound from no function"
         | none => outside "a result list bound from no call"
-      else if target?.isSome then resumed (spread tc (bindsAfter s).length)
+      else if target?.isSome then resumed fun _ => spread tc (bindsAfter s).length
       else pure ()
     | some (_, "destructure"), _ =>
       let ty : List String := match s.kids with
@@ -745,16 +818,16 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
       match s.kids.find? (·.prod == "place") with
       | none => outside "a destructuring of no place"
       | some p => do
-        place x tc prm src scope fuel p
+        place x tc prm src scope .start fuel p
         match ← next, prm.callee src ty with
         | .value _, .construction _ _ => pure ()
         | _, _ => outside "a destructuring whose type resolves to no struct"
     | _, some v =>
       if ph == 0 then
         match expr? v with
-        | some c => if v.prod == "value_if" then evalThen c (branch x) else matchOn c
+        | some c => if v.prod == "value_if" then evalThen c fun _ => branch x else matchOn c
         | none => outside "a value form with no condition"
-      else resumed (if v.prod == "value_if" then branch x else dispatch)
+      else resumed fun _ => if v.prod == "value_if" then branch x else dispatch
     | _, none =>
       match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids.find? (·.prod == "propagate_let_rhs") with
       | some rhs, _ =>
@@ -780,28 +853,28 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   | "value_if", ph | "if_stmt", ph =>
     if ph == 0 then
       match expr? s with
-      | some c => evalThen c (branch x)
+      | some c => evalThen c fun _ => branch x
       | none => outside "a conditional with no condition"
-    else resumed (branch x)
+    else resumed fun _ => branch x
   | "set_stmt", ph =>
-    let store : Kind T → Walk T Unit := fun _ =>
+    let store : Sofar Unit → Kind T → Walk T Unit := fun before _ =>
       match s.kids.find? (·.prod == "place") with
-      | some p => do place x tc prm src scope fuel p; assign prm src pt act
+      | some p => do place x tc prm src scope before fuel p; assign prm src pt act
       | none => outside "an assignment with no target"
     match updateOf prm src s with
     | some u =>
       if ph == 0 then do
-        place x tc prm src scope fuel u.place
+        place x tc prm src scope .start fuel u.place
         skip
-        discard (args x tc prm src scope fuel u.rest)
+        discard (args x tc prm src scope (updated prm src scope fuel u.place) fuel u.rest)
       else pure ()
     | none =>
       match targetUpdateOf? prm src pt.fn s with
       | some u =>
         if ph == 0 then do
-          place x tc prm src scope fuel u.place
+          place x tc prm src scope .start fuel u.place
           let κ ← next
-          let κs ← atoms x tc prm src scope fuel u.rest
+          let κs ← atoms x tc prm src scope (updated prm src scope fuel u.place) fuel u.rest
           enter u.target (κ :: κs)
         else pure ()
       | none =>
@@ -849,11 +922,11 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
           if (atomicAround f.body pt.pos).isSome then outside whyTailInAtomic
           else if ph == 0 && startsWhole f.body then pure ()
           else do
-            let κs ← atoms x tc prm src scope fuel as
+            let κs ← atoms x tc prm src scope .start fuel as
             pass f.modes κs
         | none => evalThen e returnsOne
       | _ => do
-        let κs ← exprs x tc prm src scope fuel es
+        let κs ← exprs x tc prm src scope .start fuel es
         returns f κs.length
     else if ph == 17 then do
       takeHeld prm f (List.range es.length)
@@ -869,7 +942,7 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
       match expr? s with
       | some c => matchOn c
       | none => outside "a match with no scrutinee"
-    else resumed dispatch
+    else resumed fun _ => dispatch
   | "loop_stmt", _ | "invariant_stmt", _ => pure ()
   | "for_stmt", ph =>
     if ph == 0 then
@@ -877,9 +950,9 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
       | some b =>
         match b.kids.filter (·.prod == "atom") with
         | [lo, hi] => do
-          if (← atom x tc prm src scope fuel lo) = .value tc.word then pure ()
+          if (← atom x tc prm src scope .start fuel lo) = .value tc.word then pure ()
           else outside "a counted loop endpoint that is no u64"
-          if (← atom x tc prm src scope fuel hi) = .value tc.word then pure ()
+          if (← atom x tc prm src scope (Sofar.start.and fun _ act => withAtom prm src act scope fuel lo).drop fuel hi) = .value tc.word then pure ()
           else outside "a counted loop endpoint that is no u64"
           skip
         | _ => outside "a counted loop without two endpoints"
@@ -895,13 +968,13 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
     let targets := atomicTargets s
     match atomicChoice prm src pt targets.length with
     | .error why => outside why
-    | .ok _ => handles x tc prm src scope fuel (targets.map (·.2))
+    | .ok _ => handles x tc prm src scope .start fuel (targets.map (·.2))
   | _, _ => outside "no row at this point"
 
 /-- The first row of a statement that moves a part (`holdRow`), which the
 atoms it holds decide. -/
 def hold (pi : PosInfo) (m : PartMove) : Walk T Unit :=
-  discard (args x tc prm src pi.scope pi.fuel m.held)
+  discard (args x tc prm src pi.scope .start pi.fuel m.held)
 
 /-- One expression of a result list that holds a call or makes a handle
 (`listRow`). -/
@@ -911,10 +984,10 @@ def listed (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : B
   | some e =>
     let value : List (String × String) → Tree → Walk T Unit := fun scope e =>
       match callOf prm src e, instanceOf? prm src pt.fn none e, objectOf prm src e with
-      | some (_, as), _, _ => discard (args x tc prm src scope pi.fuel as)
+      | some (_, as), _, _ => discard (args x tc prm src scope .start pi.fuel as)
       | none, some (t, as), _ => target x tc prm src scope pi.fuel t as
       | none, none, some (op, as) => object x tc prm src scope pi.fuel op as
-      | none, none, none => discard (expr x tc prm src scope pi.fuel e)
+      | none, none, none => discard (expr x tc prm src scope .start pi.fuel e)
     match partMove? pi.scope (.node "return_stmt" [e]) with
     | none => value pi.scope e
     | some m =>
@@ -965,7 +1038,7 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
       | some _ => .outside "a member that moves a part of a binding"
       | none =>
         match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-        | some (_, as) => discard (Walk.args x tc prm src pi.scope pi.fuel as)
+        | some (_, as) => discard (Walk.args x tc prm src pi.scope .start pi.fuel as)
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
@@ -1007,27 +1080,28 @@ def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
     else sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
-member runs the statement in another activation (`MemberAt.row`). Its marks
+member runs the statement in another activation (`MemberAt.row`), and a
+member that is a call evaluates its arguments in its caller's. Its marks
 displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
   | some s, _ => siteWalk code.base.source s pt
   | none, none => plainWalk x tc code pt act
-  | none, some (.call _) =>
+  | none, some (.call caller) =>
     if code.inRun pt.fn pt.pos then
       if pt.returnsMember then pure ()
-      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
+      else if pt.phase == 0 then (memberWalk x tc code.base.params code.base.source pt).moved (.runBy caller)
       else sourceWalk x tc code.base.params code.base.source pt act
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.member w) =>
     if code.hasMember w then
-      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code.marking { pt with caller := none } act
+      if pt.phase == memberReturnPhase then pure ()
+      else (plainWalk x tc code.marking { pt with caller := none } act).moved (.inMember w)
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
-/-- The walk of the guard of the atomic statement at a point
-(`atomicHeader`). -/
-def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
+/-- The walk of the guard the source has at a point (`atomicHeader`). -/
+def guardWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   let prm := code.base.params
   let src := code.base.source
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
@@ -1036,9 +1110,16 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
     match atomicGuard? pi.stmt with
     | some g => do
       let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
-      let κ ← Walk.expr x tc prm src (bound ++ pi.scope) pi.fuel g
+      let κ ← Walk.expr x tc prm src (bound ++ pi.scope) .start pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
     | none => pure ()
+
+/-- The walk of the guard of the atomic statement at a point of a source's
+code (`SiteCode.headerAt`). -/
+def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
+  match pt.caller with
+  | some (.member w) => (guardWalk x tc code pt).moved (.inMember w)
+  | _ => guardWalk x tc code pt
 
 end
 
@@ -1092,9 +1173,9 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
         | some p =>
-          if (measured? prm src p).isSome then Walk.expr x tc prm src pi.scope pi.fuel (dispatchedExpr e)
-          else do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
-        | none => Walk.expr x tc prm src pi.scope pi.fuel e
+          if (measured? prm src p).isSome then Walk.expr x tc prm src pi.scope .start pi.fuel (dispatchedExpr e)
+          else do Walk.place x tc prm src pi.scope .start pi.fuel p; Walk.next
+        | none => Walk.expr x tc prm src pi.scope .start pi.fuel e
       else Walk.takeOne (resultCopy prm src pt'.fn pi.stmt)
 
 end Kernel

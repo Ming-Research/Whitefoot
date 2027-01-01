@@ -36,7 +36,7 @@ def walk (prm : RowParams) (a : Tree) (tape : Tape MT) : Option (Kind MT) :=
   let types : SourceTypes MT :=
     { literal := fun _ => some word, truth := word, row := fun _ _ _ => none,
       construction := fun _ => none, runs := fun _ _ => none }
-  match Walk.run (Walk.atom types cells prm default names 32 a) tape with
+  match Walk.run (Walk.atom types cells prm default names .start 32 a) tape with
   | .ok (k, []) => some k
   | _ => none
 
@@ -74,14 +74,16 @@ def storage (seg : Bool) (p : Tree) : Option SelectorCells :=
     some (table.selectorCells (if seg then segTy else PageSelectors.paged))
   else none
 
-def check (ty expr : String) (i : Nat) (want : List Nat) (sel : Capture)
+/-- A run keeps the offset `start` of its first slot, and an empty run the
+offset it was formed at. -/
+def check (ty expr : String) (i start : Nat) (want : List Nat) (sel : Capture)
     (reads : List Nat) (tape : Tape MT) : Bool := Id.run do
   let some a := parsed ty expr | return false
   let seg := ty == "Segments"
   let prm := { params with storage := fun _ => storage seg }
   let st := store (if seg then segs else paged) i
   let p := binding "owner"
-  let h := Held.range p.run (want.map fun j => p.below (Layout.slotPath j)) []
+  let h := Held.range (p.run.advance start) (want.map fun j => p.below (Layout.slotPath j)) []
   let index := if expr == "&s^.all" then [] else [binding "i"]
   let places := [binding "s"] ++ index ++ reads.map fun j => p.below [j]
   unless evaluate prm st a == some (h, places) do return false
@@ -101,10 +103,12 @@ def check (ty expr : String) (i : Nat) (want : List Nat) (sel : Capture)
     derefStep h (.index n) == some (.inl (p.below (Layout.slotPath j)))
 
 def w : Option (Kind MT) := some (.value word)
-#guard check "Segments" "&s^[i]" 2 [2,3,4] (.segment "r offset 0") [Layout.bounds] [w,none]
-#guard check "Segments" "&s^[i]" 1 [] (.segment "r offset 0") [Layout.bounds] [w,none]
-#guard check "Segments" "&s^.all" 0 [0,1,2,3,4] .all [Layout.cap] [w]
-#guard check "Paged" "&s^.pages[i]" 1 [4,5] (.page "r offset 1") [Layout.len,Layout.head,Layout.cap] [w,w,w,w]
+#guard check "Segments" "&s^[i]" 2 2 [2,3,4] (.segment "r offset 0") [Layout.bounds] [w,none]
+#guard check "Segments" "&s^[i]" 1 2 [] (.segment "r offset 0") [Layout.bounds] [w,none]
+#guard check "Segments" "&s^.all" 0 0 [0,1,2,3,4] .all [Layout.cap] [w]
+#guard check "Paged" "&s^.pages[i]" 1 4 [4,5] (.page "r offset 1") [Layout.len,Layout.head,Layout.cap] [w,w,w,w]
+-- The base of an empty run names where it starts too.
+#guard !(check "Segments" "&s^[i]" 1 0 [] (.segment "r offset 0") [Layout.bounds] [w,none])
 
 /-- Reading the first element of the bound run after replacing the
 original offset must use the captured position. -/
@@ -146,7 +150,7 @@ def ordinary (ty expr : String) (params : RowParams) (want : Held) : Bool :=
 #guard ordinary "Paged" "&s^[i]" { params with storage := fun _ => storage false }
   (.ref ((binding "owner").below (Layout.slotPath 1)))
 #guard ordinary "Paged" "&s^[1_u64..3_u64]" { params with storage := fun _ => storage false }
-  (.range (binding "owner").run ([1,2].map fun i => (binding "owner").below (Layout.slotPath i)) [])
+  (.range ((binding "owner").run.advance 1) ([1,2].map fun i => (binding "owner").below (Layout.slotPath i)) [])
 #guard ordinary "Record" "&s^.all" { params with step := fun _ _ => some 1 }
   (.ref ((binding "owner").below [1]))
 #guard ordinary "Record" "&s^.pages[i]" { params with step := fun _ _ => some 1 }
@@ -189,7 +193,7 @@ def interval (mode : RangeMode) : Option Held :=
     (fun x => some (.owned (u64V (if x == "l" then 1 else 3)))) (.interval mode "l" "h" none)
 
 #guard interval .contiguous == none
-#guard interval .run == some (.range (binding "owner").run
+#guard interval .run == some (.range ((binding "owner").run.advance 1)
   ([1,2].map fun i => (binding "owner").below (Layout.slotPath i)) [])
 #guard (RunSelector.page 4).extent 2 (.owned (u64V 8)) == none
 #guard RunSelector.segment.extent 0 (.owned (.agg false 0 (.full (u64V 0) (.vacant .nil)))) == none
@@ -213,7 +217,7 @@ def indirect (path : SPath) : PlaceAt :=
 
 -- Check the exact source evidence demanded by the final formation act.
 -- In particular equal lengths alone do not justify permuting the slots.
-def evidence (v : Owned) (ty : MT) (sel : RunSelector) (index : Nat) (slots : List Nat)
+def evidence (v : Owned) (ty : MT) (sel : RunSelector) (index start : Nat) (slots : List Nat)
     (extent : Nat) (wrongType := false) : Bool :=
   let tc := if wrongType then { table with elem := fun _ => some (.owned (.int 8 false)) } else table
   let σ : StateSetting := { setting with rangeCells := some tc }
@@ -226,7 +230,7 @@ def evidence (v : Owned) (ty : MT) (sel : RunSelector) (index : Nat) (slots : Li
   let a : ArrivalAt σ :=
     { store := store v index, entry := store v index,
       place, took := fun _ => none, history := ([] : ValidityDigest)}
-  let run := Held.range p.run (slots.map fun j => p.below (Layout.slotPath j)) []
+  let run := Held.range (p.run.advance start) (slots.map fun j => p.below (Layout.slotPath j)) []
   let val : SValuation :=
     { base := fun _ => some v, place, took := a.took,
       own := fun x => ([("r",run),("i",.owned (u64V index)),("r extent",.owned (u64V extent))] :
@@ -234,15 +238,17 @@ def evidence (v : Owned) (ty : MT) (sel : RunSelector) (index : Nat) (slots : Li
   let cut := st.applyAll (acts.take 1)
   st.actsFormed acts && rangeAt σ cut val a "r" "owner" [] pageRef (sel.capture "i") (.name "r extent")
 
-#guard evidence segs segTy .segment 1 [] 0
-#guard !(evidence segs segTy .segment 1 [] 0 true)
-#guard evidence segs segTy .segment 2 [2,3,4] 3
-#guard !(evidence segs segTy .segment 2 [4,3,2] 3)
-#guard !(evidence segs segTy .segment 2 [2,3,4] 2)
-#guard !(evidence segs segTy .segment 3 [] 0)
-#guard evidence segs segTy .all 0 [0,1,2,3,4] 5
-#guard evidence paged PageSelectors.paged (.page 4) 1 [4,5] 2
-#guard !(evidence paged PageSelectors.paged (.page 4) 1 [0,1] 2)
-#guard !(evidence paged PageSelectors.paged (.page 4) 2 [] 0)
+#guard evidence segs segTy .segment 1 2 [] 0
+#guard !(evidence segs segTy .segment 1 2 [] 0 true)
+#guard !(evidence segs segTy .segment 1 0 [] 0)
+#guard evidence segs segTy .segment 2 2 [2,3,4] 3
+#guard !(evidence segs segTy .segment 2 0 [2,3,4] 3)
+#guard !(evidence segs segTy .segment 2 2 [4,3,2] 3)
+#guard !(evidence segs segTy .segment 2 2 [2,3,4] 2)
+#guard !(evidence segs segTy .segment 3 5 [] 0)
+#guard evidence segs segTy .all 0 0 [0,1,2,3,4] 5
+#guard evidence paged PageSelectors.paged (.page 4) 1 4 [4,5] 2
+#guard !(evidence paged PageSelectors.paged (.page 4) 1 4 [0,1] 2)
+#guard !(evidence paged PageSelectors.paged (.page 4) 2 8 [] 0)
 
 end Kernel.DescriptorTests

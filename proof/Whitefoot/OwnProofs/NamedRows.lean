@@ -121,8 +121,9 @@ inductive Operand (c : Ctx T) (v : Valuation) (entry now : Store) (types : Root 
                     l.stored c.tc v (formationStore entry now act l.known.root) act a.place = true)
   | key (r : KeyRead) (b : RunBase) (ps : List Place)
     (operand : sa.place = none) (subject : sa.subject = some (.key r))
-    (picked : RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
-      (boundSoFar (locate r.var) es) (keyPlace r.var) = some (.elems b ps))
+    (p : RPlace T) (origin : r.operand? c.body = some p)
+    (picked : RowEdit.fresh c v entry now (types ∘ g) (rootAct locate base p.root)
+      (boundSoFar (rootAct locate base p.root) es) p = some (.elems b ps))
     (size : r.byte = none → ps.length = (Sparse.bytes (v r.sym)).length)
     (read : ∀ n, r.byte = some n → ∃ byte, (Sparse.bytes (v r.sym))[n]? = some byte ∧
       ps[n]? = some a.place ∧ ∀ h, now.get? a.place = some h →
@@ -171,8 +172,8 @@ theorem atAttempt {g ok D C R entry r u} (pair : NamedRows g ok D C R entry d.en
     | whole p sub => simp [accessHeld, p, sub]
     | written p z op picked mem ty read =>
       exact MemberSelections.written pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ p z op picked mem ty read
-    | key k b ps op sub picked size read =>
-      exact MemberSelections.key pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ k b ps op sub picked size read
+    | key k b ps op sub p origin picked size read =>
+      exact MemberSelections.key pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ k b ps op sub p origin picked size read
     | cell p q o flag op sub picked handle target ty =>
       exact MemberSelections.cell pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ p q o flag op sub picked handle target ty
 

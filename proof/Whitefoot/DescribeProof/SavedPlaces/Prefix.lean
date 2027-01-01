@@ -30,19 +30,19 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
     (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (writes : t.writable = true) :
     heldWithin σ S v t (t.capture.source (S.canon ref)) = true := by
   have value : NamedValue S v a (S.canon ref) := by
     rcases available with ⟨valid, held⟩ | mem
     · obtain ⟨_, al, _⟩ := lasts
       exact named.1.held laws wf al valid held
     · exact named.2 _ mem
-  have both := (value known refer t one g content).ordinary ordinary
+  have both := (value known refer t one g content).ordinary writes
   have has : S.has (S.canon ref) = true := by
     obtain ⟨_, hr⟩ := Option.isSome_iff_exists.1 refer
     obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.1 hr
     exact has_of_tyOf ty
-  exact both.2.heldWithin laws wf has both.1 content ordinary
+  exact both.2.heldWithin laws wf has both.1 content (writable_ordinary writes)
 
 /-- Both kinds of edge supply the names at the end of the actual
 prefix. The argument acts precede a call. Only the listed continuation
@@ -52,7 +52,7 @@ not follow from the coverage inside an edge. -/
 theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt
@@ -82,7 +82,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
       refine ⟨quiet.2.wellFormed, ?_⟩
       intro u hu cov
       rw [← List.append_nil before] at edge
-      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts plain types edge wf
+      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts types edge wf
         (fun xs op ys eq => step S xs op ys (by rw [List.append_nil, eq] at edge; exact edge))
         first (point _ stands S state)
       obtain ⟨v, hv, cv, keeps⟩ := hu.1
@@ -107,7 +107,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
           cases known
       exact old root x mem known ref p pos (valid_before_in_place trace same place root x p
         (quiet.1.roots ▸ mem) ownRoot pos still)
-  refine named_with_prefix know accepts plain types listed init.1 ?_ taken init.2 w given cover
+  refine named_with_prefix know accepts types listed init.1 ?_ taken init.2 w given cover
   intro xs op ys eq
   rw [eq, List.append_assoc] at listed
   exact step T xs op (ys ++ post) listed
@@ -118,7 +118,7 @@ the acts of the prefix formed. -/
 theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt
@@ -140,14 +140,14 @@ theorem source_within_prefix {m : Machine SourcePt} {prior : List (Machine Sourc
         ((T.applyAll pre).targetsOf (T.applyAll pre).nodes.length ((T.applyAll pre).canon ref)).filter
           (RefTarget.selected w (evalAll (R.setting src) w (T.applyAll pre))) = [t] →
         contentIn (evalAll (R.setting src) w (T.applyAll pre)) ((T.applyAll pre).canon ref) = some g →
-        t.entriesLength = false →
+        t.writable = true →
         heldWithin (R.setting src) (T.applyAll pre) w t (t.capture.source ((T.applyAll pre).canon ref)) = true := by
   have wf : T.WellFormed = true := by
     cases origin with
     | point _ _ state => exact know.states _ _ state
     | called _ _ _ _ _ _ _ _ _ _ _ into state => exact (call_continues know accepts into state).2.2.2.1
   obtain ⟨made, kept, lasts, saved⟩ :=
-    named_edge_prefix know accepts plain types trace point step listed origin taken given cover
+    named_edge_prefix know accepts types trace point step listed origin taken given cover
   exact ⟨made, kept, saved.named.source_within know.laws (HeldReferences.kept_wf know.laws wf (actsKept_append kept).1) lasts⟩
 
 end Kernel.DescribeProof.SavedPlaces

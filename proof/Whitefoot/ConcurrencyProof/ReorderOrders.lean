@@ -26,7 +26,7 @@ machinery over part L1's machine.
 namespace Kernel
 namespace ReorderOrders
 
-open StepCounts StepOrders ReorderItems ReorderPairs
+open StepCounts StepOrders ReorderItems ReorderPairs ReorderEvents
 
 /-- The inputs' order of an effect. -/
 def order (I : Inputs) : Effect → List StrandId
@@ -374,7 +374,7 @@ theorem lateEvents (h : LateReaches c env.unordered l u v) :
 /-! ## The orders of exchanged items -/
 
 /-- The ordered effects of a list of items. -/
-abbrev effects (x : Effect) (w : List Item) : List Event := w.flatMap fun i => i.label.events.filter (ordered x)
+abbrev effects (x : Effect) (w : List Item) : List Event := w.flatMap fun i => orderedIn x i.label.events
 
 theorem originsSwap (swaps : Swaps (fun i j : Item => Exchangeable m i.origin j.origin) w w')
     (fits : ∀ i ∈ w, Fit i) (hx : x ≠ .inner) :
@@ -384,9 +384,10 @@ theorem originsSwap (swaps : Swaps (fun i j : Item => Exchangeable m i.origin j.
   rintro i j ⟨apart, fitI, fitJ⟩ a ha b hb
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp ha
   obtain ⟨e', he', rfl⟩ := List.mem_map.mp hb
-  obtain ⟨he, is⟩ := List.mem_filter.mp he
-  obtain ⟨he', is'⟩ := List.mem_filter.mp he'
-  rw [fitI.origin e he x hx is, fitJ.origin e' he' x hx is']
+  obtain ⟨e, old, is, rfl⟩ := mem_orderedIn he
+  obtain ⟨e', old', is', rfl⟩ := mem_orderedIn he'
+  show Exchangeable m e.origin e'.origin
+  rw [fitI.origin e old x hx is, fitJ.origin e' old' x hx is']
   exact apart
 
 /-- Exchanged items make their host events in an order the exchanges allow. -/
@@ -397,6 +398,7 @@ theorem hostsSwap
       (effects .host w) (effects .host w') := by
   refine (swaps.among fits).flatMap _ ?_
   rintro i j ⟨⟨pass, apart⟩, fitI, fitJ⟩ a ha b hb
+  rw [orderedIn_host] at ha hb
   obtain ⟨ha, is⟩ := List.mem_filter.mp ha
   obtain ⟨hb, is'⟩ := List.mem_filter.mp hb
   refine ⟨?_, ?_⟩

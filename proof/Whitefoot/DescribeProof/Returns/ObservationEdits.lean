@@ -81,9 +81,9 @@ theorem standard_step {σ : StateSetting} {α : Type} {body : Body α} {act : Ac
 
 /-- Keep agreement on read entries too, for the parameters tracked
 by a write. Store the shapes above ordinary cuts separately. -/
-def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (r : String) (d : FormalReads)
+def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (_ : String) (d : FormalReads)
     (h : Held) (x : Option Owned) : Prop :=
-  Tracked row (fun _ => False) r d → ∀ e, cuts h e → e.path.param = d.parameter →
+  WrittenByRow row d → ∀ e, cuts h e → e.path.param = d.parameter →
     AgreesAt s e h x ∧ ∀ base ks, h = .ref base ks →
       ∀ y : Path, y <+: e.path.below → y ≠ e.path.below → shapeAt x y = shapeAt (ownedAt s base) y
 
@@ -94,7 +94,7 @@ This does not claim that the effect row contains a whole read. -/
 theorem ObservationAgreement.sole {row : List RowEntry} {r : String} {d : FormalReads}
     {base : Place} {ks : List Place}
     (agree : ObservationAgreement row s r d (.ref base ks) x)
-    (tracked : Tracked row (fun _ => False) r d)
+    (tracked : WrittenByRow row d)
     (sole : ∀ f ∈ row, f.cat = .writes → f.path.param = d.parameter) :
     x = ownedAt s base := by
   let e : RowEntry := ⟨.reads, ⟨d.parameter, []⟩⟩

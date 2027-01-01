@@ -168,21 +168,33 @@ def Body.keyVar? (b : Body Ty) (i : Sym) : Option String :=
   (b.syms.find? (·.1 == i)).map (·.2)
 
 /-- Check a written step's operands in evaluation order. A map's byte key
-reads its reference, while integer operands may themselves name places. -/
+reads its reference, or the range written there, which like an integer
+operand may itself name places. -/
 def stepOperandRejection (c : Ctx Ty) (st : AState Ty) (offset : Sym → Option OwnRejection) :
     StepR Ty → Option OwnRejection
-  | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
+  | .key i => ((c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)).orElse fun _ => offset i
   | .index _ i | .segment _ i | .page _ i => offset i
   | .range _ lo hi => (offset lo).orElse fun _ => offset hi
   | _ => none
 
+/-- A key passes where its reference is usable and the range written there
+passes. -/
+theorem key_operand_clean {c : Ctx Ty} {st : AState Ty} {offset : Sym → Option OwnRejection} {i : Sym}
+    (ok : stepOperandRejection c st offset (.key i) = none) :
+    (c.body.keyVar? i).bind (fun k => placeRejection c st (keyPlace k)) = none ∧ offset i = none := by
+  simp only [stepOperandRejection] at ok
+  cases saved : (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k) with
+  | some r => simp [saved] at ok
+  | none => exact ⟨rfl, by simpa [saved] using ok⟩
+
 /-- A selector is evaluated in the state left by earlier operands. Integer
-offsets are copies. A generic instance has already resolved its spelling. -/
+offsets are copies. A generic instance has already resolved its spelling. The
+range written as a key is formed and not used by value, so it has none. -/
 def offsetRejection (c : Ctx Ty) (st : AState Ty) : Sym → Option OwnRejection :=
-  c.body.foldOffset (fun _ => none) fun p sp child =>
+  c.body.foldOffset (fun _ => none) fun _ p sp child =>
     (placeRejection c st p).orElse fun _ =>
       ((writtenSteps c p).2.findSome? (stepOperandRejection c st child)).orElse fun _ =>
-        spellingRejection c p sp
+        if p.formsRange then none else spellingRejection c p sp
 
 /-- Check only newly written selectors. Steps in a holder's saved target
 were checked at formation. -/
@@ -1684,14 +1696,21 @@ def StepR.offsets : StepR Ty → List Sym
   | .key _ | .keys _ => []
   | s => s.syms
 
+/-- The captures whose operands a step evaluates: its offsets and endpoints,
+and a map's key [OP-4]. Only the formation of the reference reads the key set
+that selects entries. -/
+def StepR.operands : StepR Ty → List Sym
+  | .keys _ => []
+  | s => s.syms
+
 /-- Written operands, including the operands of their own selectors.
-A key holder supplies bytes directly and has no integer operand. -/
+A saved key supplies bytes through its reference and names no place here. -/
 def Body.offsetPlaces (b : Body Ty) : Sym → List (RPlace Ty) :=
-  b.foldOffset (fun _ => []) fun p _ child =>
-    p :: (p.steps.flatMap StepR.offsets).flatMap child
+  b.foldOffset (fun _ => []) fun _ p _ child =>
+    p :: (p.steps.flatMap StepR.operands).flatMap child
 
 def RPlace.innerPlaces (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
-  (p.steps.flatMap StepR.offsets).flatMap b.offsetPlaces
+  (p.steps.flatMap StepR.operands).flatMap b.offsetPlaces
 
 /-- Whether a written place is the length of the run of elements a reference
 variable names, `r^.len`: the count the reference captured when it was formed,

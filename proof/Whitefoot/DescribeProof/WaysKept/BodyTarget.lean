@@ -189,7 +189,7 @@ structure ArgumentPlace (R : Reader) (src : SourceProgram) (rt : Root → Option
     (placeTy tp = some U ∧ RowEdit.addressTy (R.cells src) store rt y = some U)
 
 /-- **A place a call to a function with a body writes lies below one its argument names**,
-in the set `written` puts the places of the written arguments in. -/
+in the set `written` puts the places the argument holds above it in. -/
 theorem argument_place (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -212,10 +212,10 @@ theorem argument_place (h : DescribePremises w permits src env start received)
     {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
     {A : Place → (R.setting src).Ty → Prop}
+    {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store)
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
-      ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
-      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
-    {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) :
+      WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t x.2 →
+      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → p.covers x.2 = true → A p tp) :
     ∃ y tp U c d, y.covers x.2 = true ∧ ArgumentPlace R src
       ((w.realized src env start received).run.rootTy strand.frames store) placeTy store atEnd.store a1.store a2.store
       passed A y tp U c d := by
@@ -248,7 +248,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
   obtain ⟨c, valC, shapeC⟩ := ClauseReads.fits_value fitCall
   obtain ⟨d, valD, shapeD⟩ := ClauseReads.fits_value fitEnd
   refine ⟨y, el, U, c, d, over, {
-    inA := written e.held e.ty rty referent x writing y el listed
+    inA := written e.held e.ty rty referent writing y el listed over
     own := ownU
     passed := ⟨e.name, e.held, passedAt e he, targets', hy⟩
     before := by
@@ -324,7 +324,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
-  refine heads.target_with_tables h.laws present ?_ tables hit
+  refine heads.target_with_tables present ?_ tables hit
   intro base a b tp₀ tp path r origin nonempty anchor here there along walk
   have aboves := heads.above along here there
   refine slots_standing h.laws law places.windows aboves (fun old => ?_) ?_
@@ -366,7 +366,8 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   obtain ⟨⟨name, x⟩, hx, hit⟩ := wrote
   change x.overlaps (p.below word) = true at hit
   obtain ⟨y, el, U, c₀, d₀, over, at_⟩ :=
-    argument_place h know free ex direct row ends actual kept into state admits covers places written hx
+    argument_place h know free ex direct row ends actual kept into state admits covers places hx
+      fun arg t rty refers writes p tp listed _ => written arg t rty refers _ writes p tp listed
   have atY : Reached (R.setting src) a1.store A y el := ⟨y, el, at_.inA, ledFrom_self _ _ _⟩
   have ownC := at_.before
   have ownD := at_.after

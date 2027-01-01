@@ -109,7 +109,7 @@ theorem byte_place (mem : sa ∈ directAccesses kw c a p) (byte : KeyByte sa) {v
         · exact (word _ _ _ (List.mem_singleton.mp inside)).elim
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>
@@ -124,8 +124,8 @@ theorem byte_place (mem : sa ∈ directAccesses kw c a p) (byte : KeyByte sa) {v
               (by simp [Body.keyVar?, found]) held
             refine ⟨_, _, _, ref, locs, fresh, mem, fun v get => ?_⟩
             simp only [accessHeld, Option.all_some] at held
-            unfold keyHeld at held
-            dsimp only at held
+            unfold keyHeld KeyRead.selection at held
+            dsimp only [KeyRead.operand?, Option.bind_some] at held
             simp only [fresh] at held
             obtain ⟨w, _, held⟩ := any_witness held
             have value := (Bool.and_eq_true_iff.mp held).2
@@ -265,7 +265,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
   have U := usable u hu
   have valid : ∀ y, holderOf d.context u = some y → FirstEvent.Valid (d.after pre).holders y :=
     fun y hy => U.valid y (.inl hy)
-  have apart : sa.place ≠ none → ∀ t ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) u,
+  have apart : sa.place ≠ none ∨ DirectByte sa → ∀ t ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) u,
       overlapsLoc d.context.tc d.context.proves t r = false := by
     intro place
     rcases selected rfl place with eq | src
@@ -273,10 +273,11 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
       exact target_apart I.judged take (by rw [hx]; simp) hq
     · exact inner_apart I.judged take (by rw [hx]; simp) hq src
   obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched (by
-    rcases direct with ⟨res⟩ | ⟨_, _, _, rfl⟩
+    rcases direct with ⟨res⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · exact OffWord.resolve sa (OffsetReads.direct res)
+    · rfl
     · rfl)
-  rcases direct with ⟨res⟩ | ⟨kind, mark, nw, rfl⟩
+  rcases direct with ⟨res⟩ | ⟨slot, range, rfl⟩ | ⟨kind, mark, nw, rfl⟩
   · by_cases byte : KeyByte sa
     · obtain ⟨k, _, _, ref, locs, fresh, within, holds⟩ := byte_place res byte T.held
       have validk : ∀ y, holderOf d.context (keyPlace k) = some y → FirstEvent.Valid (d.after pre).holders y := by
@@ -304,12 +305,15 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
       · rw [← through, FirstEvent.holder_extend _ _ _ (by simp)]
         exact hz
       · rw [cut_whole index]
-        exact apart (by simp [wordRead])
+        exact apart (.inl (by simp [wordRead]))
+  · obtain ⟨_, _, fresh, within, _⟩ := direct_fresh (c := d.context) slot T.held
+    exact E.place_beside reach hT validp U.named.root valid (apart (.inr ⟨_, _, rfl⟩)) fresh within
+      (E.off (U.located hm (direct_plain slot T.held)) (I.under mem m hm) conc)
   · have held := T.held
     simp only [accessHeld] at held
     split at held
     · rename_i sel fresh
-      exact E.place_beside reach hT validp U.named.root valid (apart (by simp)) fresh
+      exact E.place_beside reach hT validp U.named.root valid (apart (.inl (by simp))) fresh
         (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
         (E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc)
     · cases held

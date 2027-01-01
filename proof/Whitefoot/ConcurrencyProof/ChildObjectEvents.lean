@@ -81,7 +81,7 @@ theorem cleanup_life {m n : Machine P} {p : Place} {o : ObjId} (rel : OtherStep.
 
 theorem objectReleaseAt_of {m : Machine P} {i : Nat} {s : StrandId} {p : Place}
     {origin : StrandId} {o : ObjId}
-    (hev : m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩)
+    (hev : m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩)
     (hc : m.cleanupObject? p = some o)
     (hf : (m.trace.toList.take i).reverse.find? (fun e => e.strand == s) =
       some ⟨s, EvKind.endOfLife o false, origin, false⟩) :
@@ -92,7 +92,7 @@ theorem objectReleaseAt_of {m : Machine P} {i : Nat} {s : StrandId} {p : Place}
 
 theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i = true) :
     ∃ s p origin o,
-      m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩ ∧
+      m.trace[i]? = some ⟨s, EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩ ∧
       m.cleanupObject? p = some o ∧
       (m.trace.toList.take i).reverse.find? (fun e => e.strand == s) =
         some ⟨s, EvKind.endOfLife o false, origin, false⟩ := by
@@ -104,10 +104,11 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
     obtain ⟨s, kind, origin, host⟩ := ev
     cases kind <;> try (simp at h; done)
     rename_i a
-    obtain ⟨ak, place, claim, upd⟩ := a
+    obtain ⟨ak, place, claim, upd, deferred⟩ := a
     cases ak <;> try (simp at h; done)
     cases claim <;> try (simp at h; done)
     cases upd <;> try (simp at h; done)
+    cases deferred <;> try (simp at h; done)
     cases host <;> try (simp at h; done)
     try dsimp only at h
     cases hc : m.cleanupObject? place with
@@ -127,7 +128,7 @@ theorem flag_step {env' : Env} {x x' : Machine P} {src : StepSource} {i : Nat}
   have lt : i < x.trace.size := (Array.getElem?_eq_some_iff.mp hev).1
   have le : i ≤ x.trace.toList.length := by simpa using Nat.le_of_lt lt
   have hev' : x'.trace[i]? =
-      some ⟨s', EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩ := by
+      some ⟨s', EvKind.access ⟨.consume, p, false, false, []⟩, origin, false⟩ := by
     rw [← Array.getElem?_toList, ← tr, List.getElem?_append_left (by simpa using lt),
       Array.getElem?_toList]
     exact hev
@@ -155,9 +156,10 @@ theorem appended_at {l r : List Event} {n : Nat} (hn : l.length = n) {ev : Event
     have h2 : es[j]? = some e := by simpa using seen
     exact ⟨by omega, List.mem_of_getElem? h2⟩
 
-theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    Adds (fun k => k ∈ evs.map RowEvent.toEvKind) x (x.afterRow s store evs) := by
-  unfold Machine.afterRow
+theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (stamp : WindowStamp) :
+    Adds (fun k => k ∈ stamp.kinds evs) x (x.afterStampedRow s store evs stamp) := by
+  rw [Machine.afterStampedRow_eq]
   refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
   intro k hk
   exact hk
@@ -194,13 +196,13 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · try dsimp only at tr
       have len : x.trace.toList.length = x.trace.size := by simp
       have seen' : m'.trace[i]? = some e := seen
-      have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
+      have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false, []⟩,
           x.originOf t.id, false⟩ :: es))[i]? = some e := by
         rw [← tr, Array.getElem?_toList]
         exact seen'
       rcases appended_at len rfl le at_i with ⟨hi, he⟩ | ⟨_, hmem⟩
       · subst he
-        have ha : a = ⟨.consume, q, false, false⟩ := (EvKind.access.inj kind).symm
+        have ha : a = ⟨.consume, q, false, false, []⟩ := (EvKind.access.inj kind).symm
         subst ha
         have hroot' : q.root = Root.frozen o ∨ q.root = Root.word o := hroot
         have hord : ¬ OrdinaryRoot q.root := by
@@ -237,38 +239,35 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · obtain ⟨es, tr, each⟩ := adds
       exact Or.inl (finish tr fun e he => Fine.of_nonAcc (each e he))
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
+    generalize rowStamp c _ _ _ _ _ _ = stamp at control
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at control
     obtain ⟨calm, src, words, notEnd⟩ :=
       rows t f fs store evs ctl found (mode t found) hp frames row
     have hz : t.id <+: f.origin :=
       ((valid.strands t tmem).2 f (by rw [frames]; exact List.mem_cons_self)).2
-    have first := afterRow_events x t.id store evs
+    have first := afterRow_events x t.id store evs stamp
     have second := controlFine (z := t.id) hz calm notEnd control
-    have both : Adds (fun k => k ∈ evs.map RowEvent.toEvKind ∨ Fine t.id k) x u :=
+    have both : Adds (fun k => k ∈ stamp.kinds evs ∨ Fine t.id k) x u :=
       (first.mono (fun k hk => .inl hk)).trans (second.mono (fun k hk => .inr hk))
     obtain ⟨es, tr, each⟩ := both
     rcases traceAt tr seen with ⟨lt, _⟩ | ⟨ge, mem⟩
     · omega
     · rcases each e mem with hrow | hfine
-      · have mem' : a ∈ RowEvent.accesses evs := by
-          obtain ⟨re, hre, hk⟩ := List.mem_map.mp hrow
-          cases re with
-          | access a' v =>
-            have eqa : a' = a := EvKind.access.inj (hk.trans kind)
-            subst eqa
-            exact List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-          | refBind r ts b =>
-            have := hk.trans kind
-            cases this
+      · rw [kind] at hrow
+        obtain ⟨raw', mem', eqa⟩ := stamp.mem.mp hrow
+        clear kind
+        subst eqa
+        change raw'.place.root = Root.frozen o ∨ raw'.place.root = Root.word o at hroot
         have tame := execRow_tame (r := t.reach) (Code.rowAt c f.point f.act) row
-          (acc := []) (fun a h => by simp [RowEvent.accesses] at h) a mem' o
+          (acc := []) (fun a h => by simp [RowEvent.accesses] at h) raw' mem' o
         rcases hroot with rf | rw'
         · refine Or.inr (Or.inl ⟨tame.1 rf, rf, ?_⟩)
           exact handleLive src.2.2.1 mem' rf
-        · have hsh : a.shared = true := by
+        · have hsh : raw'.shared = true := by
             unfold Access.shared
             rw [rw']
             rcases tame.2 rw' with h | h <;> simp [h]
-          have priv := words a mem' hsh
+          have priv := words raw' mem' hsh
           obtain ⟨o', hr, hp'⟩ := privateWord_prefix priv
           rw [rw'] at hr
           cases hr

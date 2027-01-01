@@ -58,10 +58,17 @@ theorem number_no_slice {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {
 theorem number_slice (laws : StateLaws σ) {ref name lo hi : String} {mode : RangeMode}
     {t : σ.Ty} {e : Term} (sliced : sliceAt σ S u a name ref mode lo hi t e = true)
     (track : TracksEither S u a.store A (S.canon ref)) : Tracked σ S u a.store A (S.canon ref) := by
-  rcases track with ⟨ordinary, _⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, _⟩ | number
   · exact ordinary
-  intro h tr ty _ typed refers known
-  obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number tr ty typed refers known
+  intro h tr ty content typed refers known
+  obtain ⟨q, ks, tg, value, mark, other, hit⟩ : ∃ q ks tg, contentIn (evalAll σ u S) (S.canon ref) = some (.ref q ks) ∧
+      tg.entriesLength = true ∧ tg.capture ≠ .plain ∧ targetAt σ S u a.store tg (.ref q ks) ty = true := by
+    rcases number with ⟨q, ks, value, number⟩ | here
+    · obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number tr ty typed refers known
+      exact ⟨q, ks, tg, value, mark, other, hit⟩
+    · obtain ⟨tg, _, was⟩ := here h tr ty content typed refers known
+      obtain ⟨q, ks, rfl⟩ := was.ref
+      exact ⟨q, ks, tg, content, was.mark, was.other, was.hit⟩
   obtain ⟨_, z, eq, _, table⟩ := length_word laws mark other hit
   unfold sliceAt at sliced
   dsimp only at sliced
@@ -70,6 +77,25 @@ theorem number_slice (laws : StateLaws σ) {ref name lo hi : String} {mode : Ran
       obtain ⟨tc, _, run⟩ := Option.bind_eq_some_iff.mp run
       exact (number_no_slice run (value.trans (congrArg some eq.symm)) table).elim
   · cases sliced
+
+/-- A reference to a map is to no length. -/
+theorem number_map (laws : StateLaws σ) {tr ty0 el : σ.Ty} (typed : S.tyOf x = some tr) (refers : σ.referent tr = some ty0)
+    (entry : σ.entry ty0 = some el) (track : TracksEither S u a.store A x) : Tracked σ S u a.store A x := by
+  rcases track with ⟨ordinary, _⟩ | number
+  · exact ordinary
+  intro h t ty content typed' refers' known
+  obtain ⟨q, ks, tg, mark, other, hit⟩ : ∃ q ks tg, tg.entriesLength = true ∧ tg.capture ≠ .plain ∧
+      targetAt σ S u a.store tg (.ref q ks) ty = true := by
+    rcases number with ⟨q, ks, _, number⟩ | here
+    · obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number t ty typed' refers' known
+      exact ⟨q, ks, tg, mark, other, hit⟩
+    · obtain ⟨tg, _, was⟩ := here h t ty content typed' refers' known
+      obtain ⟨q, ks, rfl⟩ := was.ref
+      exact ⟨q, ks, tg, was.mark, was.other, was.hit⟩
+  obtain rfl := Option.some.inj (typed.symm.trans typed')
+  obtain rfl := Option.some.inj (refers.symm.trans refers')
+  rw [(length_word laws mark other hit).1, laws.int_no_entry] at entry
+  cases entry
 
 theorem number_quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : act.formedIn S = true) (quiet : act.quiet = true)
@@ -147,6 +173,17 @@ theorem number_slice_act (laws : StateLaws σ) {name len ref lo hi : String} {mo
     (named_slice laws wf formed cover taken output after (number_slice laws taken.2.2.1 old))
     (slice_runs laws wf formed cover taken output after old)
 
+theorem number_entries (laws : StateLaws σ) {name len map set : String} {t : σ.Ty} {e : Term} :
+    NumberAct S (.entries name len map set t e) := by
+  intro made wf formed coded kept u w a b A cover al tracked there taken output after
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, valid, _⟩ := mapEntriesAt_parts taken.2.2
+  obtain ⟨_, _, _, _, _, _, _, _, _, typed, refers, _, entry, _⟩ := entries_parts laws formed taken
+  have old := number_map laws typed refers entry (numbers_divided laws wf kept cover al tracked (ref := map)
+    List.mem_cons_self (fun held => referenceValid_held valid held))
+  exact number_made laws wf formed rfl cover al taken output after (name := name) rfl
+    (named_entries laws wf formed cover taken output after old)
+    (entries_runs laws wf formed cover al.aligned taken output after old)
+
 theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPath} {t : σ.Ty}
     {sel : Capture} {e : Term} : NumberAct S (.formRange name len root path t sel e) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
@@ -176,13 +213,23 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     have has : S.readsVal ref = true := List.all_eq_true.1 formed.1.1.2 ref (List.mem_append_right _ List.mem_cons_self)
     exact canon_of_has wf (has_of_isVal has)
-  rcases numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
-    (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩
-  · exact ordinary
-  obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _⟩ := rangeAt_parts taken.2.2.1
-  obtain ⟨_, _, _, _, _, _, _, _, content, _⟩ :=
+  have parts := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at parts
+  obtain ⟨_, _, ⟨⟨_, known⟩, sameTy⟩, _⟩ := parts
+  have known' : S.placesKnown (S.canon ref) = true := by
+    unfold State.placesKnown
+    rw [known_canon S _ same]
+    exact known
+  obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _, _, _, refers, _⟩ := rangeAt_parts taken.2.2.1
+  obtain ⟨_, _, _, _, _, _, _, _, _, content, _⟩ :=
     selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
-  cases Option.some.inj (value.symm.trans content)
+  rcases numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
+    (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩ | here
+  · exact ordinary
+  · cases Option.some.inj (value.symm.trans content)
+  · obtain ⟨_, _, was⟩ := here _ _ _ content (sameTy_some laws sameTy) refers known'
+    obtain ⟨_, _, bad⟩ := was.ref
+    cases bad
 
 theorem number_atomic (laws : StateLaws σ) {root ver site : String} {ty : σ.Ty} :
     NumberAct S (.atomic root ver ty site) := by
@@ -193,9 +240,14 @@ theorem number_atomic (laws : StateLaws σ) {root ver site : String} {ty : σ.Ty
 theorem leave_numbers : LeaveMove (σ := σ) TracksEither := by
   intro S T u w s A B x wf well sub formals keeps took places has roots smaller changeSet old
   have now : TracksEither S u s B x := by
-    rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
-    · exact .inl ⟨changeSet ordinary, runs.change fun _ _ _ _ _ _ _ _ _ safe => safe.sub smaller⟩
-    refine .inr ⟨q, ks, value, fun t ty ht hr hk => ?_⟩
+    rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
+    · refine .inl ⟨fun h t ty content typed ref known => ?_, runs.change fun _ _ _ _ _ _ _ _ _ safe => safe.sub smaller⟩
+      obtain ⟨tg, one, settled⟩ := ordinary h t ty content typed ref known
+      exact ⟨tg, one, changeSet tg h ty content settled⟩
+    rotate_left
+    · exact .inr (.inr (here.map fun tg h ty content was => was.within smaller fun l =>
+        changeSet (underLengths tg l) h ty content))
+    refine .inr (.inl ⟨q, ks, value, fun t ty ht hr hk => ?_⟩)
     obtain ⟨sel, info⟩ := number t ty ht hr hk
     refine ⟨sel, fun tg mem => ⟨(info tg mem).1, fun z eq => ?_⟩⟩
     rintro y ty ⟨p, tp, here, way⟩

@@ -121,7 +121,7 @@ actual callee node selected by that row. No source node at the returning
 point or symbolic argument transfer is needed for the ownership proof. -/
 theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {wit : Witness reader} {permits : HostPermits}
-    (h : DescribePremises wit permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises wit permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (reader.started src start received) env)
     {now made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := reader) src env start received now prior)

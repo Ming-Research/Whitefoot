@@ -279,6 +279,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   int_no_element := ChapterInput.int_no_element
   int_no_field := ChapterInput.int_no_field
   int_no_payload := ChapterInput.int_no_payload
+  int_no_entry := ChapterInput.int_no_entry
   referent_plain := ChapterInput.referent_plain
   referent_no_part := ChapterInput.referent_no_part
   element_len := ChapterInput.element_len
@@ -288,6 +289,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   part_inside := ChapterInput.part_inside
   slots_typed := chapterSlotsTyped I L
   entries_typed := chapterEntriesTyped I L
+  entries_viewed := ChapterInput.entries_viewed
   slot_inside := chapterSlotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

@@ -165,6 +165,7 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
     (validMap : referenceValid st a v map = true) (validSet : referenceValid st a v set = true)
     (heldMap : contentIn (evalAll σ v st) (st.canon map) = some (.ref p ms))
     (heldSet : contentIn (evalAll σ v st) (st.canon set) = some (.ref q ss))
+    (stored : (ownedAt a.store p).isSome = true)
     (there : (ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)
     (typed : captureTyped σ target (some .run) a.store p ((Sel.entries p keys).capture (ms ++ ss ++ [q])) = true)
     (extent : contentIn (evalAll σ v st) (st.canon count) =
@@ -199,7 +200,7 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
     dsimp only
     rw [refers, heldMap, heldSet]
     dsimp only
-    rw [there, Option.any_some, validMap, validSet, typed, own, measured]
+    rw [stored, there, Option.any_some, validMap, validSet, typed, own, measured]
     have self : ∀ h : Held, sameHeld (some h) (some h) = true := fun h => by
       cases h <;> simp [sameHeld, Held.same]
     rw [self]
@@ -210,7 +211,7 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (r := p.keyedBase) (es := keys.keys.map p.entry)
     (ks := ms ++ ss ++ [q]) (e := st.canonTerm (.name count))
     (ts := (st.targetsOf st.nodes.length map).filterMap (st.entriesTarget (st.canon map) (st.canon set)))
-    (t := { t with ver, capture := .entries (st.canon map) (st.canon set), projection := none })
+    (t := { t with ver, capture := .entries (st.canon map) (st.canon set), projection := st.projectionOf t.root })
     rfl formed fresh freshLen (bne_iff_ne.1 apart) refers (found_part (fun x y made => by
       unfold State.entriesTarget at made
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
@@ -223,7 +224,8 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
 own the act is taken with. -/
 theorem entries_named (laws : StateLaws σ) (well : st.WellFormed = true) {prior : SValuation → Prop}
     (formed : (Act.entries name len map set ty (.name count) : Act σ).formedIn st = true)
-    (refers : σ.referent ty = some target) (there : (ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)
+    (refers : σ.referent ty = some target) (stored : (ownedAt a.store p).isSome = true)
+    (there : (ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)
     (typed : captureTyped σ target (some .run) a.store p ((Sel.entries p keys).capture (ms ++ ss ++ [q])) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat keys.keys.length)) (σ.int 64 false) = true)
     (each : ∀ v, prior v → CoversUnder σ st a v →
@@ -255,7 +257,7 @@ theorem entries_named (laws : StateLaws σ) (well : st.WellFormed = true) {prior
       (valid_later later (known_of_content heldMap) (has_ heldMap) validMap)
       (valid_later later (known_of_content heldSet) (has_ heldSet) validSet)
       (by rw [evalAll_supply v st batch fresh]; exact heldMap) (by rw [evalAll_supply v st batch fresh]; exact heldSet)
-      there typed (by rw [evalAll_supply v st batch fresh]; exact extent) counted own
+      stored there typed (by rw [evalAll_supply v st batch fresh]; exact extent) counted own
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, selected⟩ := taken
@@ -274,6 +276,7 @@ the map's place `p` and `set` to the set's place `q`, which holds `u` with the k
 
 - `validMap`, `validSet`, `one`: the references are valid, and the map's selects one
   target.
+- `stored`: the store has a value at the map's place, also where the set has no key.
 - `entries`: the store has a value of the entry type at each key.
 - `runs`, `counts`, `measure`: what a read of the set's length through its reference
   takes (`place_measured`), and that the length is the number of keys. -/
@@ -282,6 +285,7 @@ structure SelectionFacts (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ma
   validMap : referenceValid st a v map = true
   validSet : referenceValid st a v set = true
   one : ∃ t, (st.targetsOf st.nodes.length map).filter (RefTarget.selected v (evalAll σ v st)) = [t]
+  stored : (ownedAt a.store p).isSome = true
   entries : ∀ target, σ.referent ty = some target → ∃ el, σ.element target = some el ∧
     ∀ key ∈ keys.keys, ∃ w, ownedAt a.store (p.entry key) = some w ∧ typedHeld σ (.owned w) el = true
   runs : RunsListed σ st
@@ -344,7 +348,7 @@ theorem selection_named (laws : StateLaws σ)
       unfold ownedAt
       rw [got]
       exact read
-    obtain ⟨last, acts, says⟩ := entries_named laws well' (prior := mid) second refers there
+    obtain ⟨last, acts, says⟩ := entries_named laws well' (prior := mid) second refers facts.stored there
       (selected_typed (p := p) (ms ++ ss ++ [q]) valid view element holds)
       (counted _ (by
         have held : (0 : Int) ≤ (keys.keys.length : Int) ∧ (keys.keys.length : Int) < (2 : Int) ^ 64 := by omega

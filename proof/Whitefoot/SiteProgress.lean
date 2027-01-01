@@ -10,23 +10,23 @@ public import Whitefoot.CertProofs
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}
-  {R : WalkState T → Row SourcePt → Prop} {s : WalkState T} {after : Unit → WalkState T → Prop}
-  {scope : List (String × String)} {fuel : Nat} {act : ActId}
+  {R : WalkState T → List Held → Row SourcePt → Prop} {Q : List Held → Prop} {s : WalkState T} {after : Unit → WalkState T → Prop}
+  {act : ActId}
 
 variable {pt : SourcePt} {c : SiteCode}
 
-theorem refs (r : Ends tc R) {home names read k} (ok : Check (refsWalk names) s after)
-    (cont : ∀ t, after () t → ∀ vs, R t (k vs)) :
-    R s (readRefs home names read k) := by
-  induction names generalizing s read with
-  | nil => exact cont s ok read
+theorem refs (r : Ends tc act R) {home names read k} (ok : Check (refsWalk names) s after)
+    (cont : ∀ t, after () t → ∀ vs, Holds R Any t (k vs)) :
+    Holds R Q s (readRefs home names read k) := by
+  induction names generalizing s read Q with
+  | nil => exact (cont s ok read).any
   | cons n names ih =>
     rw [refsWalk,bind] at ok
     rw [readRefs]
     exact r.skipped ok fun _ h _ => ih h
 
-theorem site (r : Ends tc R) {s₀ : SourceSite}
-    (ok : Check (siteWalk src s₀ pt) s after) : R s (siteRow prm src s₀ pt act) := by
+theorem site (r : Ends tc act R) {s₀ : SourceSite}
+    (ok : Check (siteWalk src s₀ pt) s after) : Holds R Q s (siteRow prm src s₀ pt act) := by
   unfold siteRow
   split
   · exact r.out (by decide +kernel)
@@ -46,10 +46,10 @@ theorem site (r : Ends tc R) {s₀ : SourceSite}
 
 variable [DecidableEq T]
 
-theorem listed (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem listed (final : Bounded after) (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     {pi es i second mk}
     (ok : Check (Walk.listed x tc prm src pt pi es i second) s after) :
-    R s (listRow mk prm src pt act pi es i second) := by
+    Holds R Fresh s (listRow mk prm src pt act pi es i second) := by
   simp only [Walk.listed] at ok
   simp only [listRow]
   split <;> simp only [*] at ok
@@ -66,7 +66,7 @@ theorem listed (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm s
     · exact targetCall final r sound law ok
     split <;> simp only [*] at ok
     · simp only [Walk.object,bind] at ok
-      apply ((operands r.toRules sound law act _ _).1 _).use ok
+      apply ((operands r.toRules sound law _ _).1 _ _ Knows.start _).use ok
       intro _ _ h _ fit
       exact objectApply final r law h fit
     · unfold Walk.object at ok
@@ -74,15 +74,15 @@ theorem listed (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm s
       · rename_i e no pre args a eq; exact (no e.1 a (by rw [← eq])).elim
       · exact r.stop ok
     · have h := ok
-      change Check (Walk.expr x tc prm src _ _ _ >>= fun _ => pure ()) s after at h
+      change Check (Walk.expr x tc prm src _ _ _ _ >>= fun _ => pure ()) s after at h
       rw [bind] at h
-      apply (expr r.toRules sound law act _ _ _).use h
+      apply (expr r.toRules sound law Knows.start _ _ _).use h
       intro _ _ _ _ _
       exact r.put (r.finish _ _)
 
-theorem source (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem source (final : Bounded after) (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     (ok : Check (sourceWalk x tc prm src pt act) s after) :
-    R s (sourceRowOf prm src posInfo pt act) := by
+    Holds R Fresh s (sourceRowOf prm src posInfo pt act) := by
   simp only [sourceWalk,rowStmt] at ok
   simp only [sourceRowOf,sourceRowWith]
   repeat' first
@@ -93,9 +93,9 @@ theorem source (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm s
     | (split <;> simp only [*,↓reduceIte] at ok)
   all_goals simp only [*]; exact statement final r sound law ok
 
-theorem memberCall (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
+theorem memberCall (final : Bounded after) (r : Ends tc act R) (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     (ok : Check (memberWalk x tc prm src pt) s after) :
-    R s (memberCallRow prm src pt act) := by
+    Holds R Fresh s (memberCallRow prm src pt act) := by
   unfold memberWalk at ok
   unfold memberCallRow
   repeat' first
@@ -103,9 +103,9 @@ theorem memberCall (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc p
     | exact call final r sound law ok
     | (split <;> simp only [*,↓reduceIte] at ok)
 
-theorem plain (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc c.base.params c.base.source)
+theorem plain (final : Bounded after) (r : Ends tc act R) (sound : x.Sound tc c.base.params c.base.source)
     (law : RowTypeTables x tc c.base.params c.base.source)
-    (ok : Check (plainWalk x tc c pt act) s after) : R s (c.plainRow pt act) := by
+    (ok : Check (plainWalk x tc c pt act) s after) : Holds R Fresh s (c.plainRow pt act) := by
   unfold plainWalk at ok
   unfold SiteCode.plainRow
   split <;> simp only [*] at ok

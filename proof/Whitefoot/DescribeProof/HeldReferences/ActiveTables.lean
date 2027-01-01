@@ -47,7 +47,7 @@ def ActiveCallTables (R : Reader) (src : SourceProgram) (ms : List (Machine Sour
   ∀ m prior, m :: prior <:+ ms → ∀ s act e sig first, SymCode.into (R.symbolic src) e = .entry sig →
     EntryArrival (R.setting src) sig first → R.BeginsAt src s act (m :: prior) e first →
     ∀ p a inputs, R.Traced src s act (m :: prior) p a inputs → a.entry = first.store →
-    ∀ param (w : EntriesWord) xs, first.store.get? (.binding act param) = some (.range ⟨w.map, true⟩ xs w.keys) →
+    ∀ param (w : EntriesWord) xs, first.store.get? (.binding act param) = some (.range ⟨w.map, none⟩ xs w.keys) →
     w.count = xs.length → w.count < 2 ^ 64 →
     ∀ r, a.store.get? (.binding act r) = some w.held → m.store.get? (.binding act r) = some w.held →
     (R.setting src).refValid a.history (.binding act r) = true →
@@ -64,7 +64,7 @@ theorem active_tables (know : FormalsApart.RunsKnown R src) (tables : ActiveCall
     (r ver : String) (q : Place) (mem : (r, ver) ∈ S.roots) (place : a.place r = some q)
     (still : (R.setting src).refValid b.history q.root = true) :
     NumberTables S u a.store b.store ver := by
-  intro t ty typed refers known addr keys content sel tg one proj
+  intro t ty typed refers known addr keys content sel tg one c par hc captured nil outside
   obtain ⟨m, prior, f, rfl, rfl, _, suffix, trace⟩ := read
   obtain ⟨e, sig, first, into, arrival, begins, entry⟩ := trace_begins trace ⟨u, hu⟩
   have binding : ∀ z, referentBinding z = none → a.place z = some (Place.binding f.readAct z) := by
@@ -90,10 +90,10 @@ theorem active_tables (know : FormalsApart.RunsKnown R src) (tables : ActiveCall
   obtain rfl := List.singleton_inj.mp (one.symm.trans only)
   obtain ⟨rfl, word, eq, bound, _⟩ := length_word know.laws mark other hit
   rw [← eq] at hit content ⊢
-  obtain ⟨some_, nil⟩ := Bool.and_eq_true_iff.mp proj
-  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp some_
   obtain ⟨k, _, _, _, root, _, _, cap, view, _⟩ :=
-    projected_view (w := word) hc (List.isEmpty_iff.mp nil) mark other hit
+    projected_view (w := word) hc nil mark other (fun g now => by
+      obtain rfl := Option.some.inj (now.symm.trans captured)
+      exact outside word eq) hit
   obtain ⟨d, formal, _, rfl⟩ := projection_formal hc
   obtain ⟨xs, rfl, count, _⟩ := view_count view
   have passed := (capture_held before (rooted_at know.formed state) (mem_of_lookup _ root) formal).symm.trans cap

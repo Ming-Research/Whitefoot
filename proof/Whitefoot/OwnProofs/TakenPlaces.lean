@@ -199,8 +199,8 @@ theorem refs (x : String) (ref : d.b.isRef x = true) :
 /-- What is not under the place taken is as the boundary left it. -/
 theorem carries : Carries d I.s₁ d.store gone [T] where
   refs := E.refs
-  sound q off good := by
-    have good₂ : Sound d.R.tc E.before (d.R.rootTy d.st.frames E.before) [] q := by
+  sounds H q off good := by
+    have good₂ : Sound d.R.tc E.before (d.R.rootTy d.st.frames E.before) H q := by
       refine Sound.congr ?_ (E.same _) (by rw [E.types₁]) good
       cases q.root <;> simp only [Store.rootExists, E.acts₁]
     have after := good₂.after E.put E.typed (.inr E.occupied)

@@ -247,7 +247,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -289,7 +289,7 @@ theorem returned_edits_at {m made : Machine SourcePt} {prior earlier : List (Mac
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))

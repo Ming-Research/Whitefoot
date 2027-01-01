@@ -276,19 +276,20 @@ theorem moved_dead {mid : List (Ev Ty)} {e₀ : Ev Ty} (nodup : (d.after pre).li
   exact rest
 
 /-- An access that a place makes itself, not through an offset of its own, is
-in no owner that is not live before the event. -/
+in no owner that is not live before the event. It is one that resolves the
+place, or is at the locations of the place. -/
 theorem Usable.off_dead_direct {I : Inside d pre post e} {b : AState Ty} {gone left : List String} {K : List Place}
     {p : RPlace Ty} (U : Usable I b gone left K p) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) {sa : SAccess Ty}
     (at_ : sa ∈ directAccesses d.widths d.context (d.after pre) p ∨
-      ∃ kind mark, sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
+      sa.isWord = false ∧ sa.locs = resolve (d.after pre) p ∧ (holderOf d.context p = none → .deref ∉ p.steps))
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
     acc.place.root ≠ .binding d.f.act y := by
   intro root
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
-    rcases at_ with res | ⟨_, _, rfl⟩
+    rcases at_ with res | ⟨off, _⟩
     · exact OffWord.resolve sa (OffsetReads.direct res)
-    · rfl)
+    · exact off)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have gone' : ∀ z ∈ [y], z ∉ b.live := by
     intro z hz live
@@ -308,14 +309,14 @@ theorem Usable.off_dead_direct {I : Inside d pre post e} {b : AState Ty} {gone l
       rw [name] at ref
       simp [Body.isRef, decl] at ref
   have placed : Placed d.context [y] l := by
-    rcases at_ with res | ⟨kind, mark, rfl⟩
+    rcases at_ with res | ⟨_, locs, plain⟩
     · by_cases byte : KeyByte sa
       · obtain ⟨k, _, _, ref, locs, _⟩ := byte_place res byte T.held
         have through := ref.holder
         exact U.operands.placed (p := keyPlace k) (q := keyPlace k) I.good gone' (key_ready through (U.keys k ref))
           (fun z => by simp [keyPlace]) (fun none_ => by rw [through] at none_; cases none_) rfl rfl (locs ▸ hl)
       · exact U.operands.reads_placed I.good gone' U.ready U.no_state U.named.direct captured res byte hl
-    · exact U.operands.placed I.good gone' U.ready U.no_state (Usable.plain T.held) rfl rfl hl
+    · exact U.operands.placed I.good gone' U.ready U.no_state plain rfl rfl (locs ▸ hl)
   exact placed.1 y known own (List.mem_singleton_self y)
 
 /-- An access of a place, or of an operand inside one of its offsets, is in no
@@ -334,10 +335,12 @@ theorem Usable.off_dead {I : Inside d pre post e} {b : AState Ty} {gone left : L
       · exact U
       · exact inner q h
     refine V.off_dead_direct own dead ?_ inside T
-    rcases direct with ⟨res⟩ | ⟨kind, mark, _, same⟩
+    rcases direct with ⟨res⟩ | ⟨slot, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · exact .inl res
-    · exact .inr ⟨kind, mark, same⟩
-  · exact U.off_dead_direct own dead (.inr itself) inside T
+    · exact .inr ⟨rfl, rfl, direct_plain slot T.held⟩
+    · exact .inr ⟨rfl, rfl, Usable.plain T.held⟩
+  · obtain ⟨_, _, rfl⟩ := itself
+    exact U.off_dead_direct own dead (.inr ⟨rfl, rfl, Usable.plain T.held⟩) inside T
 
 /-- The parts of an event where `Handles` speaks. -/
 theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
@@ -360,9 +363,10 @@ theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body
   resolves := fun _ ready parts named reads mem =>
     have U := bare_usable I eq count reads ready parts named
     U.off_dead (U.nested (bare_inner U.operands named)) own dead (.inl mem) (by rw [eq]; simp) T
-  takes := fun _ kind mark _ ready parts named reads same =>
-    (bare_usable I eq count reads ready parts named).off_dead_direct own dead (.inr ⟨kind, mark, same⟩)
-      (by rw [eq]; simp) T
+  takes := by
+    rintro _ kind mark _ ready parts named reads rfl
+    exact (bare_usable I eq count reads ready parts named).off_dead_direct own dead
+      (.inr ⟨rfl, rfl, Usable.plain T.held⟩) (by rw [eq]; simp) T
 
 /-! ## Each kind of event -/
 

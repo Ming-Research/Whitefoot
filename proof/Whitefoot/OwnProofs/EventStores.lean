@@ -1156,6 +1156,7 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Di
     (holderOf d.context p = none → .deref ∉ p.steps) ∧ q.root = p.root ∧ holderOf d.context q = holderOf d.context p ∧
       (q = p ∨ ∃ i, q.steps.getLast? = some (.measure i)) ∧ sa.locs = resolve a q := by
   cases names with
+  | byte _ _ eq => simp [eq, keyByte] at place
   | itself kind mark _ eq =>
     subst eq
     obtain rfl := Option.some.inj place
@@ -1206,6 +1207,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
         Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
       intro subject
       cases names with
+      | byte _ _ eq => rcases subject with key | ⟨_, _, key⟩ <;> simp [eq, keyByte] at key
       | itself _ _ _ eq => rw [eq] at place; cases place
       | resolves mem =>
         rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩
@@ -1231,6 +1233,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
       cases k with
       | preparation x =>
         cases names with
+        | byte _ _ eq => simp [eq, keyByte] at key
         | itself _ _ _ eq => rw [eq] at place; cases place
         | resolves mem =>
           rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
@@ -1247,8 +1250,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           rw [place, key]
           have held := makes.2.2
           simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
-          cases fresh : RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
-              (boundSoFar d.f.act acc) (keyPlace x) with
+          cases fresh : KeyRead.selection d.context d.val d.entry u (d.types u) d.f.act acc ⟨x, i, some n⟩ with
           | none => simp [fresh] at held
           | some sel =>
             cases sel with

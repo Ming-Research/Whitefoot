@@ -850,7 +850,7 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
       by_cases cover : l.cover = true
       · exact Or.inl cover
       · rw [ite_eq_right cover] at last
-        exact Or.inr last
+        exact Or.inr (Bool.and_eq_true_iff.1 last).1
     have unmarked : t0.entriesLength = false → t.entriesLength = false := by
       intro num
       rcases cases_ with cover | exact_

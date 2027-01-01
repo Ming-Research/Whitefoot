@@ -132,7 +132,7 @@ structure HostVersionInputs (w : Witness R) (src : SourceProgram) (made : Machin
     RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
       (made :: earlier)
 
-theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyped)
+theorem host_version_inputs (covered : RunsCovered) (roots : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (entries : LoopsPassTheirEntry) (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts)
     (ended : EndedStayEnded) (written : WrittenReferentsThere)
@@ -142,13 +142,13 @@ theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyp
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
     HostVersionInputs w src made earlier s g where
   filled := written covered acceptedCodeFormed roots ways selects refs
-  cuts := run_cuts covered roots ways selects refs entries headers calls ended h free
+  cuts := run_cuts covered roots ways selects refs entries headers calls ended written h free
     (soFar_before so row.before) s g.readAct
 
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
 def HostNameStart {σ : StateSetting} (st : State σ) (pre : List (Act σ))
     (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  ∃ made, HeldReferences.NumberList st made pre ∧
+  ∃ made, HeldReferences.NumberList st made pre ∧ (∀ act ∈ pre, act.selectsEntries = false) ∧
     ∀ u, inputs u → CoversUnder σ st a u →
       HeldReferences.NumberLasts st u a made ∧ SavedPlaces.SavedWith st u a made
 
@@ -191,7 +191,7 @@ def HostWriteSources (st : State (R.setting src)) (pre : List (Act (R.setting sr
 the arguments. When the caller's cut need not cover the root, obtain
 attribution independently of callPlaces, which discards unresolved writes. -/
 theorem host_sources_of (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -226,8 +226,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach versions.filled
-    versions.cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach
+    (versions.filled R w permits src env start received h free) versions.cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
@@ -259,7 +259,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
 observations. The latter use the caller's trace and the same replayed
 writes as the type proof, with no callee frame. -/
 theorem written_kept (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (frames : FramesAgree) (reachRows : ParametersReachStorage) (led : EveryDescribed CallLed)
     (selects : EveryDescribed SelectsReferences)
     {m : Machine SourcePt} {f : Frame SourcePt}
@@ -338,10 +338,10 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
     have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
         SavedPlaces.NamedValue state v a1 (state.canon r) := by
-      rintro ⟨madeNames, ok, startNames⟩
+      rintro ⟨madeNames, ok, plain, startNames⟩
       have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
       have entry := HeldReferences.point_entry know _ _ at_.state
-      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
+      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 plain startNames at_.taken hv cov live
     have locations := fun nonempty => Returns.named_write (a := a1) h.laws well formed listed act ref
       typed refers value only (fromStart (named nonempty))
     have within : (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] →

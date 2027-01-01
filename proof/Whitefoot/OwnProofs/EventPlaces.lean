@@ -72,7 +72,7 @@ theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.exte
     · rw [List.mem_singleton.mp hs] at hi
       cases hi
   · exact (List.mem_append.mp hi).resolve_right (by simp)
-  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.offsets, StepR.syms] using named.inner
+  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.operands, StepR.syms] using named.inner
 
 theorem ready_word (ready : FirstEvent.Ready c a b) : FirstEvent.Ready c a (b.extend [.measure w]) :=
   ⟨fun x hx => ready.1 x ((FirstEvent.holder_extend c b [.measure w] (by simp)).symm.trans hx),
@@ -96,7 +96,7 @@ theorem named_last (named : Named c a b) (typed : stepsTyped c.tc c.body (b.exte
     · rw [List.mem_singleton.mp hs] at hi
       cases hi
   · exact (List.mem_append.mp hi).resolve_right (by simp)
-  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.offsets, StepR.syms] using named.inner
+  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.operands, StepR.syms] using named.inner
 
 end Words
 
@@ -296,11 +296,14 @@ omit [DecidableEq Ty] in
 /-- A place resolves alike in states whose variables name the same locations. -/
 theorem resolve_same {kw : ReadWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
     (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
+  have bytes (i : Sym) (q : RPlace Ty) : keyByte a' i q = keyByte a i q := by
+    funext n
+    simp only [keyByte, same]
   have eq : nestedReads c a' = nestedReads c a := by
     unfold nestedReads
     congr 1
-    funext q sp child w
-    simp only [resolveWith, keyAccesses, valueRead, same]
+    funext i q sp child w
+    simp only [resolveWith, keyAccesses, operandRead, bytes, valueRead, same]
   simp only [resolveAccesses, resolveWith, offsetReads, keyAccesses, same, eq]
 
 /-- An accepted assignment's target has its keys read through references that
@@ -396,13 +399,7 @@ theorem operand_named {p : RPlace Ty} (h : operandNamed c a b p = true)
   obtain ⟨root, _, steps, keys, syms⟩ := OffsetReads.facts h
   refine ⟨no_deref (c := c) steps, root, fun s hs i hi y hy => keep _ (syms s hs i hi y hy), ?_⟩
   intro i hi x var
-  unfold keysTyped at keys
-  have key := List.all_eq_true.mp keys _ hi
-  simp only [var, Option.bind_some] at key
-  split at key
-  · rename_i t decl
-    exact ⟨t, decl, key⟩
-  · cases key
+  exact keysTyped_saved keys hi var
 
 /-- What the judgment says of a place it judges in the state `b`, after
 operands evaluated from `a` that took the bindings `gone`. -/
@@ -1222,35 +1219,54 @@ inductive Names (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (
   | itself (kind : AccessKind) (mark : Bool) (nw : kind ≠ .write) (eq : sa = ⟨kind, resolve a p, mark, some p, none⟩) :
       Names kw c a p sa
 
+/-- A read of a byte of a map's key that is written as a range. -/
+def DirectByte (sa : SAccess Ty) : Prop := ∃ i n, sa.subject = some (.key ⟨none, i, some n⟩)
+
 /-- The place actually supplying the access, after descending past
-any selectors that evaluate it. -/
+any selectors that evaluate it: a read it is resolved by, a byte of the range
+it forms as a map's key, or an access of it that is no write. -/
 inductive DirectNames (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (sa : SAccess Ty) : Prop where
   | resolves (mem : sa ∈ directAccesses kw c a p) : DirectNames kw c a p sa
+  | byte {i : Sym} {sp : Spell} {n : Nat} (slot : c.body.offset? i = some (p, sp)) (range : p.formsRange = true)
+      (eq : sa = keyByte a i p n) : DirectNames kw c a p sa
   | itself (kind : AccessKind) (mark : Bool) (nw : kind ≠ .write) (eq : sa = ⟨kind, resolve a p, mark, some p, none⟩) :
       DirectNames kw c a p sa
 
 omit [DecidableEq Ty] in
+/-- A read of a place's resolution or of one of its uses is supplied by it. -/
+theorem direct_names {p : RPlace Ty} {us : List (SAccess Ty)} (use : OffsetReads.Uses kw c a p us)
+    (mem : sa ∈ directAccesses kw c a p ++ us) : DirectNames kw c a p sa := by
+  rcases List.mem_append.mp mem with direct | used
+  · exact .resolves direct
+  cases use with
+  | value => exact .itself .read false (by simp) (valueRead_mem used)
+  | bytes slot range =>
+    obtain ⟨n, _, eq⟩ := List.mem_map.mp used
+    exact .byte slot range eq.symm
+
+omit [DecidableEq Ty] in
 theorem Names.source {outer : RPlace Ty} (h : Names kw c a outer sa) :
     ∃ q ∈ outer :: outer.innerPlaces c.body, DirectNames kw c a q sa ∧
-      (kw.length = false → sa.place ≠ none → q = outer ∨ q ∈ updateSources c outer) := by
+      (kw.length = false → sa.place ≠ none ∨ DirectByte sa → q = outer ∨ q ∈ updateSources c outer) := by
   cases h with
   | itself k m nw eq => exact ⟨outer, .head _, .itself k m nw eq, fun _ _ => .inl rfl⟩
   | resolves mem =>
-    rcases (OffsetReads.resolution kw c a outer).mem mem with direct | ⟨q, hq, at_⟩
+    rcases (OffsetReads.resolution kw c a outer).mem mem with direct | ⟨q, hq, us, use, at_⟩
     · exact ⟨outer, .head _, .resolves direct, fun _ _ => .inl rfl⟩
-    refine ⟨q, .tail _ hq, ?_, ?_⟩
-    · rcases List.mem_append.mp at_ with direct | val
-      · exact .resolves direct
-      · exact .itself .read false (by simp) (valueRead_mem val)
-    · intro physical yes
-      right
-      refine List.mem_filter.mpr ⟨hq, (Bool.not_eq_true' _).mpr (Bool.eq_false_iff.mpr fun len => ?_)⟩
-      obtain ⟨r, only⟩ := (captured_resolve (kw := kw) (st := a) (c := c) len).2
+    refine ⟨q, .tail _ hq, direct_names use at_, fun physical yes => .inr ?_⟩
+    refine List.mem_filter.mpr ⟨hq, (Bool.not_eq_true' _).mpr (Bool.eq_false_iff.mpr fun len => ?_)⟩
+    obtain ⟨last, r, only⟩ := captured_resolve (kw := kw) (st := a) (c := c) len
+    cases use with
+    | bytes slot range => simp [RPlace.formsRange, last] at range
+    | value =>
       have empty : valueRead kw c a q = [] := by simp [valueRead, lengthOmitted, physical, len]
       rw [empty, List.append_nil] at at_
       have read := OffsetReads.direct at_
       rw [only] at read
-      exact yes (by rw [List.mem_singleton.mp read])
+      obtain rfl := List.mem_singleton.mp read
+      rcases yes with place | ⟨_, _, byte⟩
+      · exact place rfl
+      · cases byte
 
 /-- What an event did in the accesses `left` before one of the place `p`: it
 took operands in the bindings `gone`; or it took the place `q` first, a target
@@ -1267,7 +1283,7 @@ inductive Since (need : Prop) (c : Ctx Ty) (a : AState Ty) (gone : List String) 
 /-- The access `sa`, after the accesses `left` of an event, is of a place the
 event judges where it has done no more than `Since` says. -/
 def OfJudged (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (left : List (SAccess Ty)) (sa : SAccess Ty) : Prop :=
-  ∃ b gone p, Judges c a b gone p ∧ Since (kw.length = false ∧ sa.place ≠ none) c a gone p left ∧ DirectNames kw c a p sa
+  ∃ b gone p, Judges c a b gone p ∧ Since (kw.length = false ∧ (sa.place ≠ none ∨ DirectByte sa)) c a gone p left ∧ DirectNames kw c a p sa
 
 theorem judged_read {p : RPlace Ty} (U : Judges c a b gone p) (inner : InnerJudges c a b gone p)
     (struck : Struck gone left) (names : Names kw c a p sa) : OfJudged kw c a left sa := by

@@ -21,7 +21,7 @@ def ReadPoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ v, held v → CoversUnder (R.setting src) st a v →
       (∃ A, AliveNumbers st v a A) ∧ HeldReferences.TypedAt st v a
 
-theorem exchange_reads_of_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem exchange_reads_of_points (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect)
     (refs : ReferentsTyped) (known : ReferentsKnown) (entries : LoopsPassTheirEntry)
     (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts) (ended : EndedStayEnded)
@@ -46,14 +46,14 @@ def ExchangeBeforePoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
     ∀ v, u.mid v → CoversUnder (R.setting src) (u.st.applyAll u.as) u.b v →
       ∃ A, AliveNumbers (u.st.applyAll u.as) v u.b A
 
-theorem exchange_inputs_of_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem exchange_inputs_of_points (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (points : EveryDescribed ExchangeBeforePoints) : EveryDescribed ExchangeInputs := by
   intro R w permits src env start received h free m prior so u indirect consumed
   exact u.cuts covered formed h free so (points R w permits src env start received h free m prior so u indirect consumed)
 
 theorem exchanges_of_prefixes (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) (written : WrittenPlacesLed)
@@ -67,7 +67,7 @@ theorem exchanges_of_prefixes (places : PlacesStep)
 
 theorem values_of_prefixes (places : PlacesStep)
     (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) (written : WrittenPlacesLed)

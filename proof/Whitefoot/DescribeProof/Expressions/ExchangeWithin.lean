@@ -99,24 +99,24 @@ theorem ExchangePrefix.spare (c : ExchangePrefix u) (h : DescribePremises w perm
 
 /-- Before the first write, the locations of the second operand's reference name each place
 it holds, whether or not a binding holds it. -/
-theorem ExchangePrefix.named_points (c : ExchangePrefix u) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem ExchangePrefix.named_points (c : ExchangePrefix u) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     (live : AliveNumbers c.T c.v u.endWalk A)
     (spare : c.T.holdersOf c.ref = [] → ∀ g,
       contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g → PassedLive.Spared g u.endWalk u.bs) :
     (∃ made, SavedPlaces.SavedWith c.T c.v u.endWalk made) ∧
       SavedPlaces.NamedValue c.T c.v u.endWalk (c.T.canon c.ref) := by
-  obtain ⟨_, _, saved⟩ := SavedPlaces.edge_saved covered formed h free so tables waits plain c.edge c.before c.cv
+  obtain ⟨_, _, saved⟩ := SavedPlaces.edge_saved covered formed h free so ways waits plain c.edge c.before c.cv
   refine ⟨⟨_, saved⟩, ?_⟩
   obtain ⟨⟨_, _, place⟩, valid, _⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   by_cases empty : c.T.holdersOf c.ref = []
   · obtain ⟨g, _, _, content, _⟩ := HeldReferences.through_parts place
     obtain ⟨before, act, since, makes, rest, state, taken, edge, moves⟩ := c.formation
-    have result := SavedPlaces.edge_named covered formed h free so tables waits plain edge makes rest taken c.before
+    have result := SavedPlaces.edge_named covered formed h free so ways waits plain edge makes rest taken c.before
       (by rw [← state]; exact c.cv) (g := g) (by rw [← state]; exact content) (moves g (spare empty g content))
     rw [← state] at result
     exact result
@@ -126,11 +126,11 @@ theorem ExchangePrefix.named_points (c : ExchangePrefix u) (covered : StepStaysC
 
 /-- The second write names a location that its reference holds: the first write keeps each
 of them, and leaves a value there. -/
-theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     (live : AliveNumbers c.T c.v u.endWalk A)
     (tracked : TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref))
@@ -151,7 +151,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStays
       keeps, c.took, c.places⟩
   have agree := (filter_carried carry (known_of_content content) has_).trans only
   cases (List.cons.inj (one.symm.trans agree)).1
-  obtain ⟨⟨_, saved⟩, names⟩ := c.named_points covered formed h free so tables waits plain live spare
+  obtain ⟨⟨_, saved⟩, names⟩ := c.named_points covered formed h free so ways waits plain live spare
   have knows : c.T.placesKnown (c.T.canon c.ref) = true := by
     unfold State.placesKnown
     rw [known_canon c.T _ canon]
@@ -160,7 +160,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStays
     (by rw [targetsOf_canon _ canon]; exact only) g content).ordinary unmarked
   have next : OnEdge R src m prior u.s u.f [u.d, .lit u.name .unit u.ty] (c.T.perform u.c) c.b c.after :=
     onEdge_after (xs := [u.c]) (ys := [u.d, .lit u.name .unit u.ty]) c.edge c.taken
-  obtain ⟨_, _, later⟩ := SavedPlaces.edge_saved covered formed h free so tables waits plain next c.hz c.cz
+  obtain ⟨_, _, later⟩ := SavedPlaces.edge_saved covered formed h free so ways waits plain next c.hz c.cz
   have spared : Spares u.p (some (.owned u.y)) (some g) :=
     exchange_spares settled sel u.safe (fun b es ks eq _ _ => by
       subst eq
@@ -187,11 +187,10 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStays
 /-- The facts the second write needs of its prefix, from two about key sets: those the
 operand's reference depends on are the call's, and so are those of a binding that a path to
 the operand may start at, where the first write is at one. -/
-theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     (keys : ∀ g key, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
       key ∈ g.selectors → u.KeyOfEntry w key)
@@ -201,9 +200,9 @@ theorem ExchangePrefix.sources (c : ExchangePrefix u) (covered : StepStaysCovere
   have spare : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
       PassedLive.Spared g u.endWalk u.bs := fun g value =>
     c.spare h free so value fun key mem => u.entry_outside h free so (keys g key value mem)
-  obtain ⟨A, live, tracked⟩ := c.tracked_points covered formed ways h free so waits plain spare
+  obtain ⟨A, live, tracked⟩ := c.tracked_points covered formed ways h free so waits spare
   refine ⟨A, live, fun _ g key value mem _ => keys g key value mem, fun _ => tracked, ?_,
-    fun t one _ _ _ _ => c.within_points covered formed h free so tables waits plain live tracked
+    fun t one _ _ _ _ => c.within_points covered formed h free so ways waits plain live tracked
       (fun _ => spare) one⟩
   intro empty t one formal g tr ty content typed refer slot mem
   obtain ⟨t', only, _, _, led⟩ :=

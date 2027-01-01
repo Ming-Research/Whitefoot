@@ -260,8 +260,10 @@ structure Body (Ty : Type) where
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
   syms : List (Sym × String) := []
-  /-- Each composite offset names its operand at the capture's index. Simple
-  captures leave an empty slot and may name a binding in `syms`. -/
+  /-- Each composite operand names its place at the capture's index: an
+  integer offset's, or the byte range written as a map's key [OP-4]. Simple
+  captures, a saved key's among them, leave an empty slot and may name a
+  binding in `syms`. -/
   offsets : Array (Option (RPlace Ty × Spell)) := #[]
   nodes : List (Node Ty) := []
   results : List Ty := []
@@ -293,17 +295,24 @@ def Body.offsetsFormed {Ty : Type} (b : Body Ty) : Bool :=
         | .at m => m < n
         | .header .. => false
 
-/-- Interpret a written occurrence with the same interpretation available
-for each earlier child. The value for a malformed edge is immaterial to
+/-- Whether a written place forms a range reference [REF-4]: its last written
+step selects elements. -/
+def RPlace.formsRange {Ty : Type} (p : RPlace Ty) : Bool :=
+  match p.steps.getLast? with
+  | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
+  | _ => false
+
+/-- Interpret a written occurrence, named by its symbol, with the same
+interpretation available for each earlier child. The value for a malformed edge is immaterial to
 accepted bodies (`Body.offsetsFormed`). -/
 def Body.foldOffset {Ty α : Type} (b : Body Ty) (simple : Sym → α)
-    (operand : RPlace Ty → Spell → (Sym → α) → α) (i : Sym) : α :=
+    (operand : Sym → RPlace Ty → Spell → (Sym → α) → α) (i : Sym) : α :=
   match i with
   | .header .. => simple i
   | .at n =>
     match b.offset? (.at n) with
     | none => simple (.at n)
-    | some (p, sp) => operand p sp fun
+    | some (p, sp) => operand (.at n) p sp fun
       | .at m => if _h : m < n then b.foldOffset simple operand (.at m) else simple (.at m)
       | j => simple j
 termination_by match i with | .at n => n | _ => 0

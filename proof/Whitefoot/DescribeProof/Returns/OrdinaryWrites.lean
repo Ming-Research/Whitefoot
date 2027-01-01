@@ -519,9 +519,9 @@ theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option Range
       all_goals exact parts
   | _ => exact parts
 
-/-- A call writes through no reference to the length of selected entries. -/
-theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWrites σ info st.canon)
-    {t : RefTarget} (only : chosenTargets st v x = [t]) : t.entriesLength = false := by
+/-- A call writes through no reference that is or may be to the length of selected entries. -/
+theorem written_writable (formed : info.formedIn st = true) (mem : x ∈ callWrites σ info st.canon)
+    {t : RefTarget} (only : chosenTargets st v x = [t]) : t.writable = true := by
   obtain ⟨w, hw, act⟩ := List.mem_filterMap.mp mem
   have target : t ∈ st.targetsOf st.nodes.length x.1 :=
     (List.mem_filter.mp (show t ∈ chosenTargets st v x by rw [only]; exact List.mem_cons_self)).1
@@ -534,7 +534,12 @@ theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWri
   have h := List.all_eq_true.1 writes w hw
   rw [act, Option.any_some] at h
   obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h).2
-  have writable := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 each).2 t target)).1
+  exact (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 each).2 t target)).1
+
+theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWrites σ info st.canon)
+    {t : RefTarget} (only : chosenTargets st v x = [t]) : t.entriesLength = false := by
+  have writable := written_writable formed mem only
+  unfold RefTarget.writable at writable
   simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 writable).1
 
 theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}

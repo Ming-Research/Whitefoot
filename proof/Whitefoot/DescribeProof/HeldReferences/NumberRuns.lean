@@ -33,7 +33,7 @@ theorem selection_unkeyed {tc : TypeCells σ.Ty} {s : Store} {p : Place} {ty : �
         rfl
       · split at sel
         · cases sel
-        next no => cases Option.some.inj sel; exact Bool.eq_false_iff.mpr no
+        next no => cases Option.some.inj sel; exact (RunBase.advance_keyed _ _).trans (Bool.eq_false_iff.mpr no)
     · obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
       obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
       obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.mp sel
@@ -61,8 +61,8 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     (ok : ∀ x ∈ ts, TargetOk S x)
     (follows : Follows σ (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name))
     (source : ∀ tg ∈ ts, tg.selected u (evalAll σ u S) = true → tg.capture.isRun = true →
-      ∀ m es ks ty, tg.given σ u (evalAll σ u S) S.tyOf name = some (.range ⟨m, true⟩ es ks) →
-      σ.referent t = some ty → KeyedRoot S u tg m ∧ MapSafe σ a.store A m) :
+      ∀ m es ks ty, tg.given σ u (evalAll σ u S) S.tyOf name = some (.range ⟨m, none⟩ es ks) →
+      σ.referent t = some ty → RunRoot σ S u tg m ∧ MapSafe σ a.store A m) :
     TracksRun (S.perform act) w a.store (Reached σ a.store A) ((S.perform act).canon name) := by
   obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed quiet
   have wt := well.wellFormed
@@ -84,24 +84,64 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
     rw [active]; exact List.mem_cons_self)
   have isVal := isVal_iff.mpr ⟨_, _, node?_of_mem (wf_parts wt).1 node, rfl⟩
   have given := given_of_node wf wt q.adds.nodes node (output.2 name isVal).symm ok active value
-  obtain ⟨⟨nil, addr, c, xs, zs, proj, parent, slots⟩, safe⟩ :=
-    source tg listed chosen (run_place settled.at_) m es ks ty given ref
-  have has : S.has c = true := by
-    cases e : S.has c with
-    | true => rfl
-    | false => rw [contentIn_of_not_has e] at parent; cases parent
-  refine ⟨⟨nil, (congrFun place _).trans addr, c, xs, zs, ?_,
-    (content_kept wf wt q.adds.nodes output.1 has).trans parent, slots⟩, safe.reached laws⟩
-  unfold State.projectionOf
-  rw [q.formal?]
-  exact proj
+  obtain ⟨root, safe⟩ := source tg listed chosen (run_place settled.at_) m es ks ty given ref
+  have back := target_alike (w := u) wf wt wf q.adds.nodes (fun _ h => h) q.formal? (fun _ => rfl)
+    (fun n hn => (output.1 n hn).symm) (ok tg listed) (fun _ => by rw [place]) (fun k b hk ht => by
+      have old := (q.rootVer tg.root).symm.trans hk
+      exact ⟨k, old, (tyOf_cases wf wt q.adds.nodes (.inl (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ old))))).symm.trans ht⟩)
+    settled.at_
+  exact ⟨root.move (alike_symm back), safe.reached laws⟩
+
+theorem entries_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len map set : String} {e : Term}
+    (formed : (Act.entries name len map set t e : Act σ).formedIn S = true)
+    (cover : CoversUnder σ S a u) (al : Aligned σ a.store A)
+    (taken : ActTaken σ S u a b (.entries name len map set t e))
+    (output : ActOutput S (.entries name len map set t e) u w)
+    (after : CoversUnder σ (S.perform (.entries name len map set t e)) b w)
+    (old : Tracked σ S u a.store A (S.canon map))
+    (follows : Follows σ (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name)) :
+    TracksRun (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name) := by
+  have parts := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at parts
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, known⟩, _⟩, _⟩ := parts
+  obtain ⟨_, ty0, _, _, p, ms, _, _, _, typed, refers, _, entry, _, layout, content, own, _⟩ :=
+    entries_parts laws formed taken
+  have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  refine made_runs laws wf formed rfl cover taken output after (node?_mem node).1
+    (entriesTarget_ok (wellFormed_iff.mp wf) isMap isSet) follows ?_
+  intro tg mem chosen run m es ks ty given _
+  obtain ⟨parent, listed, made⟩ := List.mem_filterMap.mp mem
+  unfold State.entriesTarget at made
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
+  have base := (Held.range.inj (given_run run own given)).1
+  have same := congrArg RunBase.toPlace base
+  change m = p at same
+  rw [same]
+  obtain ⟨other, _, one, settled⟩ := tracked_target wf isMap known old content typed refers
+  have active : parent ∈ (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) :=
+    List.mem_filter.mpr ⟨listed, chosen⟩
+  rw [one] at active
+  obtain rfl := List.mem_singleton.mp active
+  have here : A p ty0 := by
+    rcases settled.places (p, ty0) List.mem_cons_self with one | word
+    · exact one
+    · exact (word.type.whole none _ _ (.entry 0 _ entry)).elim
+  exact ⟨.inr (.ofMap laws cover settled entry rfl rfl rfl), mapSafe_of al here (map_steps laws entry layout)⟩
 
 theorem TracksEither.run {x : String} (old : TracksEither S u a.store A x) :
     TracksRun S u a.store A x := by
-  rcases old with ⟨_, runs⟩ | ⟨_, _, value, _⟩
+  rcases old with ⟨_, runs⟩ | ⟨_, _, value, _⟩ | here
   · exact runs
-  intro _ _ _ _ _ held
-  cases Option.some.inj (value.symm.trans held)
+  · intro _ _ _ _ _ held
+    cases Option.some.inj (value.symm.trans held)
+  · intro _ _ _ t ty held typed ref known
+    obtain ⟨_, _, was⟩ := here _ t ty held typed ref known
+    obtain ⟨_, _, eq⟩ := was.ref
+    cases eq
 
 theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo hi : String}
     {mode : RangeMode} {e : Term} (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
@@ -155,7 +195,14 @@ theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo 
       split at result
       case h_2 => cases result
       obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
-      cases Option.some.inj result
+      obtain ⟨same, rfl, rfl⟩ := Held.range.inj (Option.some.inj result)
+      obtain ⟨p, start⟩ := b
+      have unkeyed : start = none := by
+        cases start with
+        | none => rfl
+        | some n => exact absurd (congrArg RunBase.start same) (by simp [RunBase.advance])
+      subst unkeyed
+      obtain rfl : p = m := congrArg RunBase.toPlace same
       have canon := canon_of_has wf (has_of_isVal isRef)
       have known' : S.placesKnown (S.canon ref) = true := by
         unfold State.placesKnown
@@ -174,6 +221,7 @@ theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo 
           obtain ⟨tr, type, ref⟩ := Option.bind_eq_some_iff.mp type
           exact ⟨_, _, type, ref⟩
       obtain ⟨tr, el, type, ref⟩ := type
-      exact old.run (a := a) _ _ _ _ _ content type ref known' parent active
+      obtain ⟨root, safe⟩ := old.run (a := a) _ _ _ _ _ content type ref known' parent active
+      exact ⟨root.retarget rfl rfl (fun _ => rfl), safe⟩
 
 end Kernel.DescribeProof.HeldReferences

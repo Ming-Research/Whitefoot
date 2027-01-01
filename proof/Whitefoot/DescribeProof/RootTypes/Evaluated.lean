@@ -112,7 +112,7 @@ theorem run_offset {st : State σ} (w : WF st) {x : String} {ts : List RefTarget
     obtain ⟨b, hb⟩ := mapM_each _ hrs p List.mem_cons_self
     obtain ⟨origin, target⟩ := p
     dsimp only at hb run
-    unfold State.refReadAt at hb
+    unfold State.refReadAt State.refReadVersion at hb
     obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 hb
     split at e2
     · next plain =>

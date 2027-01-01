@@ -108,7 +108,6 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (waits : ActiveCallTables R src (m :: prior))
-    (plain : R.NoEntrySelections src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P) (s : StrandId) (act : ActId) :
     RunKeeps R src s act (m :: prior) (fun _ => AtActivation act P) := by
@@ -121,7 +120,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     have outside := (ih T at_ u hu cu).1
     have same := (step_entry step ⟨v, hv⟩).2
     exact ⟨by rw [same]; exact outside,
-      step_points know h.accepts plain types step (FormalsApart.traced_apart know trace outside)
+      step_points know h.accepts types step (FormalsApart.traced_apart know trace outside)
         (fun st hs x hx cx => (ih st hs x hx cx).2) S state v hv cv⟩
   · intro p q a b a1 a2 before args after trace back ended ih S state v hv cv
     obtain ⟨T, u, at_, hu, cu⟩ := know.covered p a before (traced_run trace)
@@ -136,23 +135,21 @@ theorem run_points {w : Witness R} {permits : HostPermits}
         S state v hv cv⟩
 
 theorem standing_points {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (waits : ActiveCallTables R src (m :: prior))
-    (plain : R.NoEntrySelections src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P)
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     (standing : R.Standing src m prior s act p a inputs) : HoldsInState R src (NumberPoint P) p a inputs := by
   have keeps := run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
-    know waits plain types returns s act
+    know waits types returns s act
   exact fun S state v hv cv => (standing_keeps_state keeps standing S state v hv cv).2
 
 /-- What holds at the start of a transfer holds after some of its acts, of the
 references those acts made too. -/
 theorem prefix_with_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -163,7 +160,7 @@ theorem prefix_with_names (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
       ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w →
         NumberLasts (S.applyAll pre) w b (madeAfter S made pre) ∧
         (P → TypedWith (S.applyAll pre) w b (madeAfter S made pre)) := by
-  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts plain mem
+  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts mem
   have kept := (actsKept_append kept).1
   have begin_ : ∀ v, prior v → CoversUnder (R.setting src) S a v →
       NumberLasts S v a made ∧ (P → TypedWith S v a made) := by
@@ -185,7 +182,6 @@ theorem prefix_with_names (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
     taken wf kept each begin_ w hw cw
 
 theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -194,7 +190,7 @@ theorem prefix_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     ∃ made, NumberList S made pre ∧
       (∀ v, prior v → CoversUnder (R.setting src) S a v → NumberLasts S v a made) ∧
       ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → NumberPoint P (S.applyAll pre) w b := by
-  obtain ⟨made, kept, init, here⟩ := prefix_with_names know accepts plain step mem wf taken start
+  obtain ⟨made, kept, init, here⟩ := prefix_with_names know accepts step mem wf taken start
   refine ⟨made, kept, init, fun w hw cw => ?_⟩
   obtain ⟨⟨A, al, _⟩, typed⟩ := here w hw cw
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩

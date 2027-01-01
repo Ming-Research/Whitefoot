@@ -2,7 +2,9 @@ module
 
 public import Whitefoot.HandBack
 public import Whitefoot.TypingStatements
+public import Whitefoot.ConcurrencyProof.OperandRows
 public import Whitefoot.StopStatements
+public import Whitefoot.SourceRowsProof
 
 /-!
 # No strand is stuck on a type or on its form (parts L2 and L3)
@@ -17,6 +19,90 @@ they exclude those reasons from every execution.
 
 
 namespace Kernel
+
+namespace KeyFormation
+
+/-- Returning from the operand fixes both the answer replayed by the site
+and the cut before the continuation's first read. -/
+def ReplayCut {P : Type} (k : Held → Row P) (atom : Row Held) (whole : Row P) : Prop :=
+  ∀ (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held),
+    execRow r atom s acc = .ok t mid (.goto h) →
+    KeySite.replay atom ((Row.keyInputs r atom s).map Prod.snd) = some h ∧
+    Row.keyInputs r whole s = Row.keyInputs r atom s ++ Row.keyInputs r (k h) t
+
+private theorem replayCut_relation {P : Type} (k : Held → Row P) :
+    OperandRelation (ReplayCut k) where
+  outside := by
+    intro why r s t acc mid h ran
+    simp [execRow] at ran
+  read := by
+    intro p a b ih r s t acc mid h ran
+    simp only [execRow] at ran
+    split at ran <;> try contradiction
+    rename_i defined got
+    obtain ⟨value, cut⟩ := ih _ r s t _ mid h ran
+    simp only [Row.keyInputs, defined, got, List.map_cons, KeySite.replay, List.cons_append]
+    exact ⟨value, congrArg (List.cons _) cut⟩
+  consume := by
+    intro p a b mark ih r s t acc mid h ran
+    simp only [execRow] at ran
+    split at ran <;> try contradiction
+    rename_i defined got put
+    obtain ⟨value, cut⟩ := ih _ r _ t _ mid h ran
+    simp only [Row.keyInputs, defined, got, put, List.map_cons, KeySite.replay, List.cons_append]
+    exact ⟨value, congrArg (List.cons _) cut⟩
+
+/-- The answers of the original atom suffice even when the continuation
+stops, or starts with another operand taking no inputs. -/
+theorem replay_atom {P : Type} (prm : RowParams) (src : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (a : Tree) (k : Held → Row P)
+    (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held)
+    (ran : execRow r (withAtom prm src act scope fuel a Operand.back) s acc = .ok t mid (.goto h)) :
+    let atom := withAtom prm src act scope fuel a Operand.back
+    KeySite.replay atom ((Row.keyInputs r atom s).map Prod.snd) = some h ∧
+    Row.keyInputs r (withAtom prm src act scope fuel a k) s =
+      Row.keyInputs r atom s ++ Row.keyInputs r (k h) t := by
+  have done_ : ∀ v, ReplayCut k (Operand.back v) (k v) := by
+    intro v reach before after prior events result ok
+    rw [Operand.back, execRow] at ok
+    cases ok
+    exact ⟨rfl, rfl⟩
+  exact ((replayCut_relation k).operands prm src act scope fuel).1 a Operand.back k done_ r s t acc mid h ran
+
+/-- The operand evaluated alone has the same continuation
+as the byte branch in the source row. The continuation may include a guard
+result or any dispatch of the value handed on. -/
+theorem graft_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)
+    (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : KeyedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row P)
+    (l r : Tok) (args : List Tree)
+    (kids : s.kids = [.leaf l, .node "atom" args, .leaf r]) (bytes : prm.key src s = some .bytes) :
+    withSteps prm src act scope (fuel + 1) p (s :: rest) k =
+      Operand.graft (afterAtom pt ordinal (.node "atom" args) erase fun key =>
+        withSteps prm src act scope fuel { p with place := p.place.entry key } rest k)
+        (withAtom prm src act scope fuel (.node "atom" args) Operand.back) := by
+  rw [erase_steps pt ordinal prm src act scope fuel p s rest k l r args kids bytes]
+  exact Operand.withAtom_graft fuel _ _
+
+/-- Once the operand returns its range, execution resumes at precisely its
+first byte, or at the selected entry for an empty range. The intermediate
+store and events come from the same execution of the atom. -/
+theorem exec_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)
+    (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : KeyedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row P)
+    (l r : Tok) (args : List Tree)
+    (kids : s.kids = [.leaf l, .node "atom" args, .leaf r]) (bytes : prm.key src s = some .bytes)
+    (reach : StrandReach) (before now : Store) (prior events : List RowEvent)
+    (base : RunBase) (ps deps : List Place)
+    (atom : execRow reach (withAtom prm src act scope fuel (.node "atom" args) Operand.back) before prior =
+      .ok now events (.goto (.range base ps deps))) :
+    execRow reach (withSteps prm src act scope (fuel + 1) p (s :: rest) k) before prior =
+      execRow reach (Row.readKeyBytes ps fun key =>
+        withSteps prm src act scope fuel { p with place := p.place.entry key } rest k) now events := by
+  rw [graft_steps pt ordinal prm src act scope fuel p s rest k l r args kids bytes]
+  exact Operand.execRow_graft atom
+
+end KeyFormation
 
 /-- A test each of whose ends that is no verdict has a reason `out` admits is
 stuck for such a reason, or at a read that is not defined, whose reason is

@@ -27,7 +27,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- A child returning with no caller underneath is still in its
 initial activation. The executing strand cannot be the root. -/
 theorem child_activation (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     {n : Machine SourcePt} {later : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received n later)
     {t : StrandId} {x : Strand SourcePt} {k : Frame SourcePt}
@@ -94,20 +94,16 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
       next.store = bindArgs store f.act args ∧
       (made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
         refValid next.trace (.binding f.act x) = true) := by
-  obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  rw [ReplaySteps.commitOf step raw] at born live ⊢
-  obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl := Option.some.inj (row.found.symm.trans look)
   obtain ⟨_, _, found, _, owes, mode, _⟩ := row.ready
   obtain rfl := Option.some.inj (row.found.symm.trans found)
-  rw [stepStrand_row hend look active room owes mode] at raw
-  unfold rowStep at raw
-  have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [same] at raw
-  simp only [row.frames, row.ran] at raw
+  obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOfPlain step row.found owes mode row.frames row.ran rfl
+  rw [done] at born live ⊢
   obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
       applyControl env (made.afterRow st.id store events) { st with steps := st.steps + 1, frames := g :: callers }
-        g callers (.start entry args dest resume walk) accs eff = .next m₂ e := ⟨_, _, raw⟩
+        g callers (.start entry args dest resume walk) accs eff = .next m₂ e :=
+    ⟨RowEvent.accesses events, ((RowEvent.accesses events).filter Access.shared).map fun _ => Effect.shared, by
+      rw [← row.frames]
+      exact raw⟩
   obtain ⟨stored, hs⟩ := start_grown raw
   rw [Machine.afterRow_strands, Machine.afterRow_counts] at hs
   rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
@@ -121,7 +117,7 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
     rw [eq, absent] at exists_
     cases exists_
   rcases HostCalls.mem_setL mem with rfl | ⟨part, _⟩
-  · exact (old st (List.mem_of_find?_eq_some look) idY).elim
+  · exact (old st (List.mem_of_find?_eq_some row.found) idY).elim
   rcases List.mem_append.1 part with prev | new
   · exact (old y prev idY).elim
   obtain rfl := List.mem_singleton.1 new
@@ -144,7 +140,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
     {dest : Option Place} {walk : Option (Owned → List ObjId)} {rs : List Owned}
     (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : RanRow (R.started src start received) made s st g callers store events
       (.start entry args dest resume walk))

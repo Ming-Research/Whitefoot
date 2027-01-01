@@ -479,7 +479,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u) (know : FormalsApart.Run
 
 
 theorem ExchangePrefix.target (c : ExchangePrefix u)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (srcs : ExchangeSources w c A) :
@@ -499,7 +499,7 @@ theorem ExchangePrefix.target (c : ExchangePrefix u)
 /-- Request the lower facts only on a described execution, for the
 exchange and intermediate valuation actually under consideration. -/
 def ExchangeSourceFacts : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
     ReferencesSelect → ReferentsTyped → ReferentsKnown → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → WrittenPlacesLed →
     ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)

@@ -17,7 +17,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-- All shape tests are on the operand before the write. Its path
 may be nonempty and both destinations may share a root. -/
 theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

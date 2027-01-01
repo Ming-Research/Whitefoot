@@ -564,8 +564,8 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     rw [hp] at owed
     exact h.pending owed ok
   row := by
-    intro a r code t evs ctl y h _ _
-    exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
+    intro a r code t evs ctl y stamp h _ _
+    exact ((h.store t).emit y _ (quiet (StepWalk.quietStamped stamp evs))).claims _
   set := fun h _ _ owes _ _ _ _ _ => h.set owes
   emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
@@ -665,8 +665,8 @@ theorem Progress.access (here : Progress m m) (later : Progress m n)
   obtain ⟨y, k, origin, byHost⟩ := e
   change k = .access x at kind
   subst k
-  obtain ⟨use, p, claim, update⟩ := x
-  cases byHost <;> cases use <;> cases claim <;> cases update <;>
+  obtain ⟨use, p, claim, update, deferred⟩ := x
+  cases byHost <;> cases use <;> cases claim <;> cases update <;> cases deferred <;>
     simp only [Machine.objectReleaseAt, atIndex, still, before] at ordinary ⊢
   all_goals try rfl
   apply Bool.eq_false_iff.mpr

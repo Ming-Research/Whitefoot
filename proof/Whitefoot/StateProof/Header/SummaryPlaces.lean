@@ -20,12 +20,6 @@ open NamedPlaces HeaderSummary Locations
 
 variable {σ : StateSetting} {S E I : State σ} {x r : String} {l : HeaderLoc} {h : HeaderInfo}
 
-private theorem named_shape : ∀ (p : SPath) (k : String), (SavedPaths.namedFrom k p).shape = p.shape
-  | [], _ => rfl
-  | s :: p, k => by
-    cases s <;> simp only [SavedPaths.namedFrom, SPath.shape, List.map_cons] <;>
-      exact congrArg (List.cons _) (named_shape p _)
-
 private theorem plain_storage (plain : l.plain = true) : l.path = l.storage := by
   have all := (Bool.and_eq_true_iff.1 plain).2
   unfold HeaderLoc.path HeaderLoc.storage shapeStorage
@@ -58,7 +52,7 @@ theorem summary_location {B : State σ} (wf : S.WellFormed = true) (hx : S.has x
     obtain ⟨⟨cover, mode⟩, _⟩ := test
     refine ⟨_, loc, rfl, mode.symm, fun pj o ty => ?_⟩
     change wildParts σ pj o ty (shapeStorage ((h.indexPath r l.root l.path).shape ++ []) ++ ([] ++ lastOf none)) = _
-    rw [List.append_nil, SavedPaths.indexPath_named, named_shape, storage_shape, plain_storage plain]
+    rw [List.append_nil, SavedPaths.indexPath_shape, storage_shape, plain_storage plain]
     simpa [trail, cover, mode, lastOf] using wild_star (σ := σ) l.storage pj o ty
 
 theorem NamesHeld.summary {B : State σ} {nexts : List (State σ)} {ls : List HeaderLoc} {ver : String}

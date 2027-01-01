@@ -21,36 +21,41 @@ change both the version and the target, keeping the actual held value. -/
 def AtTarget (S : State σ) (v : SValuation) (s : Store) (P : Place → σ.Ty → Prop)
     (tg : RefTarget) (g : Held) (ty : σ.Ty) : Prop :=
   (Settled σ S v s P tg g ty ∧
-    ∀ m es ks, g = .range ⟨m, true⟩ es ks → KeyedRoot S v tg m ∧ MapSafe σ s P m) ∨
+    ∀ m es ks, g = .range ⟨m, none⟩ es ks → RunRoot σ S v tg m ∧ MapSafe σ s P m) ∨
   (∃ q ks, g = .ref q ks ∧ tg.entriesLength = true ∧ tg.capture ≠ .plain ∧
     targetAt σ S v s tg g ty = true ∧ NumberRoot S v tg q ∧
-    ∀ z : EntriesWord, z.held = .ref q ks → Wordlike σ s P (z.map.below [Layout.lengths]))
+    ∀ z : EntriesWord, z.held = .ref q ks → Wordlike σ s P (z.map.below [Layout.lengths])) ∨
+  LocalLength σ S v s P tg g ty
 
 theorem AtTarget.hit (here : AtTarget S v s P tg g ty) : targetAt σ S v s tg g ty = true := by
-  rcases here with ⟨old, _⟩ | ⟨_, _, _, _, _, hit, _⟩
+  rcases here with ⟨old, _⟩ | ⟨_, _, _, _, _, hit, _⟩ | own
   · exact old.at_
   · exact hit
+  · exact own.hit
 
 theorem AtTarget.move {T : State σ} {w : SValuation} (here : AtTarget S v s P tg g ty)
     (alike : TargetAlike S T v w tg) : AtTarget T w s P tg g ty := by
-  rcases here with ⟨old, runs⟩ | ⟨q, ks, eq, mark, other, hit, root, safe⟩
+  rcases here with ⟨old, runs⟩ | ⟨q, ks, eq, mark, other, hit, root, safe⟩ | own
   · refine .inl ⟨settled_move alike old, fun m es ks eq => ?_⟩
     obtain ⟨key, safe⟩ := runs m es ks eq
     exact ⟨key.move alike, safe⟩
-  exact .inr ⟨q, ks, eq, mark, other, (alike.at_ _ _ _).trans hit, root.move alike, safe⟩
+  · exact .inr (.inl ⟨q, ks, eq, mark, other, (alike.at_ _ _ _).trans hit, root.move alike, safe⟩)
+  · exact .inr (.inr (own.move alike))
 
 theorem TracksEither.atTarget (old : TracksEither S v s P x)
     (content : contentIn (evalAll σ v S) x = some g) (typed : S.tyOf x = some t)
     (ref : σ.referent t = some ty) (known : S.placesKnown x = true) :
     ∃ tg, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       AtTarget S v s P tg g ty := by
-  rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · obtain ⟨tg, one, settled⟩ := ordinary _ _ _ content typed ref known
     exact ⟨tg, one, .inl ⟨settled, fun _ _ _ eq => runs _ _ _ _ _ (content.trans (congrArg some eq))
       typed ref known tg (by rw [one]; exact List.mem_cons_self)⟩⟩
-  obtain rfl := Option.some.inj (content.symm.trans value)
-  obtain ⟨⟨tg, one, mark, other, hit⟩, info⟩ := number t ty typed ref known
-  exact ⟨tg, one, .inr ⟨q, ks, rfl, mark, other, hit, info tg (by rw [one]; exact List.mem_cons_self)⟩⟩
+  · obtain rfl := Option.some.inj (content.symm.trans value)
+    obtain ⟨⟨tg, one, mark, other, hit⟩, info⟩ := number t ty typed ref known
+    exact ⟨tg, one, .inr (.inl ⟨q, ks, rfl, mark, other, hit, info tg (by rw [one]; exact List.mem_cons_self)⟩)⟩
+  · obtain ⟨tg, one, was⟩ := here _ _ _ content typed ref known
+    exact ⟨tg, one, .inr (.inr was)⟩
 
 theorem tracks_of_target (all : ∀ g t ty, contentIn (evalAll σ v S) x = some g → S.tyOf x = some t →
     σ.referent t = some ty → S.placesKnown x = true →
@@ -60,7 +65,7 @@ theorem tracks_of_target (all : ∀ g t ty, contentIn (evalAll σ v S) x = some 
       σ.referent t = some ty ∧ S.placesKnown x = true
   · obtain ⟨g, t, ty, val, ht, hr, hk⟩ := live
     obtain ⟨tg, one, old⟩ := all g t ty val ht hr hk
-    rcases old with ⟨settled, runs⟩ | ⟨q, ks, rfl, mark, other, hit, root, safe⟩
+    rcases old with ⟨settled, runs⟩ | ⟨q, ks, rfl, mark, other, hit, root, safe⟩ | own
     · refine .inl ⟨fun h u el hc hu he _ => ?_, fun m es ks u el hc hu he _ y mem => ?_⟩
       · obtain rfl := Option.some.inj (hc.symm.trans val)
         obtain rfl := Option.some.inj (hu.symm.trans ht)
@@ -69,7 +74,13 @@ theorem tracks_of_target (all : ∀ g t ty, contentIn (evalAll σ v S) x = some 
       · rw [one, List.mem_singleton] at mem
         subst y
         exact runs m es ks (Option.some.inj (val.symm.trans hc))
-    refine .inr ⟨q, ks, val, fun u el hu he _ => ?_⟩
+    rotate_left
+    · refine .inr (.inr fun h u el hc hu he _ => ?_)
+      obtain rfl := Option.some.inj (hc.symm.trans val)
+      obtain rfl := Option.some.inj (hu.symm.trans ht)
+      obtain rfl := Option.some.inj (he.symm.trans hr)
+      exact ⟨tg, one, own⟩
+    refine .inr (.inl ⟨q, ks, val, fun u el hu he _ => ?_⟩)
     obtain rfl := Option.some.inj (hu.symm.trans ht)
     obtain rfl := Option.some.inj (he.symm.trans hr)
     refine ⟨⟨tg, one, mark, other, hit⟩, fun y mem => ?_⟩

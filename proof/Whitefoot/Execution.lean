@@ -40,6 +40,9 @@ outcome the host produces like any other. -/
 inductive EvKind where
   /-- An access the step made. -/
   | access (a : Access)
+  /-- A completed window application or its caller-visible effects.
+  This record makes no access or scheduling edge. -/
+  | window (boundary : WindowBoundary)
   /-- The creation of an object. -/
   | create (o : ObjId)
   /-- A share of a handle of an object. -/

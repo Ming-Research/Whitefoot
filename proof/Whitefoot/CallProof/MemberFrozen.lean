@@ -104,12 +104,12 @@ theorem MemberEndpoint.frozen_source (end_ : MemberEndpoint c env J view (ms p))
     exact ⟨reach, _, step, run.reaches lt (Nat.le_refl _)⟩
   have from_ := here.src
   rw [kind] at from_ uses
-  have quiet := end_.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
+  have quiet := end_.rows.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
   cases from_ with
   | idle h => rw [h o] at uses; cases uses
   | made | release | emptied => cases read
   | word _ mode _ _ | test _ mode _ _ _ _ => exact (quiet _ _ _ _ look mode).elim
-  | @row f _ _ _ _ acc _ _ ran split seen =>
+  | @row f _ _ _ _ acc _ _ _ ran split seen =>
     have sources := (rows.1 _ _ _ _ _ _ _ taken (List.mem_of_find?_eq_some look)
       ran.mode ran.owes ran.frames ran.row).2.2.1
     have both := sources.1 _ _ _ split
@@ -132,7 +132,7 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   by_cases mine : OwnRoot y a.place.root
   · exact .inl mine
-  have busy := (end_.actor_active R.run L jt lt ys made).2
+  have busy := (end_.rows.actor_active R.run L jt lt ys made).2
   obtain ⟨z, f, source, sel, prior, links, live⟩ := end_.frozen_source R.run I.rows L jt lt ys made root read
   refine .inr ⟨?_, by rw [root]; exact read⟩
   intro v l mem origin site own
@@ -194,7 +194,7 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps cut end_ (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs returns) other
+  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps cut end_.rows (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs returns) other
 
 /-- Check an indexed write or consumption at its common launch with
 a sibling. The sibling listing may be prospective. The writer's
@@ -262,9 +262,9 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   intro ms p run end_ facts before last cut
   have L := localFacts ms p run end_ before last cut
   have I : MemberInputs c env r J view ms p :=
-    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.joint⟩
+    ⟨values, facts.1, L.states, facts.2.1, D.rows, grounds, spared, L.joint⟩
   have joint := I.result launchFacts own7 L.mixed L.row cut end_ facts.2.2
-    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
+    (I.copy_step L.row end_.rows L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 

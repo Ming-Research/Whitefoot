@@ -715,7 +715,8 @@ theorem held_later (h : Later S T v w) {ref : String} (known : Known S ref) (has
   dsimp only
   rw [h.names ref known, h.content has_, holders_later h known has_]
 
-/-- No binding holds a temporary later, since the acts give no root a version. -/
+/-- No binding holds a temporary later: the acts give no root a version, and a
+snapshot they add holds a value that is no reference. -/
 theorem temporary_later (h : Later S T v w) {x : String} (has_ : S.has x = true)
     (temporary : S.temporaryReference x = true) : T.temporaryReference x = true := by
   unfold State.temporaryReference at temporary ⊢
@@ -724,9 +725,26 @@ theorem temporary_later (h : Later S T v w) {x : String} (has_ : S.has x = true)
   cases kind : n.kind with
   | val _ => rfl
   | ver k =>
-    have one := List.all_eq_true.1 temporary.2 n (h.quiet.versions n inside k kind)
-    rw [kind] at one
-    exact one
+    rcases h.quiet.versions n inside k kind with old | ⟨y, same, m, mem, named, plain⟩
+    · have one := List.all_eq_true.1 temporary.2 n old
+      rw [kind] at one
+      exact one
+    · subst same
+      have ne : y ≠ x := by
+        intro eq
+        have at_ := node?_of_mem (wf_parts h.after).1 mem
+        rw [named, eq, h.node has_] at at_
+        have shape := temporary.1
+        rw [at_] at shape
+        obtain ⟨name, form, ty⟩ := m
+        cases form with
+        | ver _ => exact Bool.false_ne_true shape
+        | val sv =>
+          cases sv <;> first
+            | exact plain _ rfl
+            | exact Bool.false_ne_true shape
+      show (y != x) = true
+      exact bne_iff_ne.2 ne
 
 /-- A valid reference is valid later. -/
 theorem valid_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
@@ -776,11 +794,11 @@ theorem kept_later (h : Later S T v w) {ref : String} (known : Known S ref) (has
   exact inputs_later h (kept t one)
 
 /-- A read adds no binding or version from which a temporary can be taken. -/
-theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (root : String) :
-    rootSpots σ T w a root = rootSpots σ S v a root := by
-  have type : (T.rootVer root).bind T.tyOf = (S.rootVer root).bind S.tyOf := by
+theorem rootSpots_later (h : Later S T v w) (a : ArrivalAt σ) (target : RefTarget) :
+    rootSpots σ T w a target = rootSpots σ S v a target := by
+  have type : (T.rootVer target.root).bind T.tyOf = (S.rootVer target.root).bind S.tyOf := by
     rw [h.quiet.rootVer]
-    cases at_ : S.rootVer root with
+    cases at_ : S.rootVer target.root with
     | none => rfl
     | some ver => exact h.type (h.version at_)
   unfold rootSpots

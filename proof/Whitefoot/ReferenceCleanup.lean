@@ -143,17 +143,17 @@ theorem Stored.finish (before : Stored c.code store)
     (kind : (∃ q, ctl = .goto q) ∨ (∃ ends rel q, ctl = .scopeExit ends rel q) ∨
       ∃ results, ctl = .ret results) : Stored c.code n.store := by
   obtain ⟨u, e, raw⟩ := stepBy_next step
-  obtain ⟨_, _, _, row, control⟩ := ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+  obtain ⟨_, _, _, _, _, row, control⟩ := ReplaySteps.rowRawWith raw run.lookup run.empty run.mode run.frames
   cases run.row.symm.trans row
   rw [ReplaySteps.commitOf step raw]
   change Stored c.code u.store
   rcases kind with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
-  · rw [ControlSame.goto_store control, ReplaySteps.rowMachine_store]
+  · rw [ControlSame.goto_store control, ReplaySteps.stamped_store]
     exact before
-  · rw [ControlSame.scopeExit_store control, ReplaySteps.rowMachine_store]
+  · rw [ControlSame.scopeExit_store control, ReplaySteps.stamped_store]
     exact before
   · have writes := (StackOrder.ret_filled control).plain
-    rw [ReplaySteps.rowMachine_store] at writes
+    rw [ReplaySteps.stamped_store] at writes
     exact before.plain writes
 
 theorem Stored.returned {v : MemberAt} (ok : ReferenceRun c.code)
@@ -246,21 +246,21 @@ theorem finish (before : LocalSteps m) (run : Launch.Running c env m x f fs stor
       ∃ results, ctl = .ret results) : LocalSteps n := by
   have old := before x (List.mem_of_find?_eq_some run.lookup)
   obtain ⟨u, e, raw⟩ := stepBy_next step
-  obtain ⟨_, _, _, row, control⟩ := ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+  obtain ⟨_, _, _, _, _, row, control⟩ := ReplaySteps.rowRawWith raw run.lookup run.empty run.mode run.frames
   cases run.row.symm.trans row
   rw [ReplaySteps.commitOf step raw]
   change LocalSteps u
   rcases kind with ⟨_, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
   · have same := goto_strands control
-    rw [ReplaySteps.rowMachine_strands] at same
+    rw [ReplaySteps.stamped_strands] at same
     exact replace before same ⟨old.queue, old.result, old.mode⟩
   · have same := ReplaySteps.scopeExit_exact control
-    rw [ReplaySteps.rowMachine_strands] at same
+    rw [ReplaySteps.stamped_strands] at same
     refine replace before same ⟨old.queue.append ?_, old.result, old.mode⟩
     intro _ _ mem
     simp at mem
   · have shape := ret_strands control
-    rw [ReplaySteps.rowMachine_strands] at shape
+    rw [ReplaySteps.stamped_strands] at shape
     rcases shape with same | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩
     · intro y mem
       rw [same] at mem

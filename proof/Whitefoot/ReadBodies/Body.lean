@@ -292,6 +292,14 @@ def readBodies (inp : Inputs Ty) (place : Placing Ty := fun _ ds => .ok ds) : Ex
           parts := rs.map fun (name, _, r) => (name, r.bind (·.toOption)) }
   else .error bad
 
+/-- The capture table for the function number used by `nodeAt`. Keep
+the source order even when two operands have identical text. A supplied
+signature without a source body has no source captures. -/
+def ReadBodies.capturesAt (r : ReadBodies Ty) (fn : Nat) : List (Sym × SPos × Nat × Tree) :=
+  match r.parts[fn]? with
+  | some (_, some b) => b.captures
+  | _ => []
+
 /-- The first node at a point of a function's body. -/
 def ReadBodies.nodeAt (r : ReadBodies Ty) (fn : String) (p : BodyPt) : Option (Nat × Nat) :=
   (r.parts.findIdx? (·.1 == fn)).bind fun i =>

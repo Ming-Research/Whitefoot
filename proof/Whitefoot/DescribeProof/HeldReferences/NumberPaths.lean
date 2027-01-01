@@ -35,7 +35,6 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt}
 
 theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -43,7 +42,7 @@ theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, AliveNumbers S v a A)
     {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
     ∃ A, AliveNumbers (S.applyAll pre) w b A := by
-  obtain ⟨A, al, _⟩ := number_transfer_tracked know accepts plain mem wf taken (fun _ act _ _ => number_act know.laws act) start holds cover
+  obtain ⟨A, al, _⟩ := number_transfer_tracked know accepts mem wf taken (fun _ act _ _ => number_act know.laws act) start holds cover
   exact ⟨A, al⟩
 
 theorem in_place_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
@@ -101,9 +100,9 @@ def TypedPrefixes (R : Reader) (src : SourceProgram) : Prop :=
     ∀ w, out w → CoversUnder (R.setting src) (S.applyAll pre) b w → TypedAt (S.applyAll pre) w b
 
 theorem typed_prefixes (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (step : TypesStep R src) : TypedPrefixes R src := by
+    (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
-  obtain ⟨_, _, _, here⟩ := prefix_points (P := True) know accepts plain (fun _ => step) mem wf taken
+  obtain ⟨_, _, _, here⟩ := prefix_points (P := True) know accepts (fun _ => step) mem wf taken
     (fun v hv cv => ⟨(start v hv cv).1, fun _ => (start v hv cv).2⟩)
   exact (here w hw cov).2 trivial
 
@@ -125,7 +124,6 @@ After a call the valuation is recovered from the argument evaluation.
 Typing is passed on when available and is not needed for selection. -/
 theorem edge_origin (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -161,7 +159,7 @@ theorem edge_origin (env : Env) (start : EntryStart)
         intro v hv cv
         have listed' := edge
         rw [← List.append_nil before] at listed'
-        exact ⟨transfer_alive know accepts plain (pre := before) (post := []) listed' wf first
+        exact ⟨transfer_alive know accepts (pre := before) (post := []) listed' wf first
           (point s f inputs stands S state) hv cv, fun types =>
           types _ _ _ _ _ stands S before before [] edge state (List.append_nil _).symm a1 args first v hv cv⟩)
     obtain ⟨⟨A, al, _⟩, typed⟩ := init
@@ -171,7 +169,6 @@ theorem edge_origin (env : Env) (start : EntryStart)
 the valuation and history come from the operation's continuation. -/
 theorem types_on_edge {env : Env} {start : EntryStart}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -181,7 +178,7 @@ theorem types_on_edge {env : Env} {start : EntryStart}
     TypesReferentsOnEdge R src env start m prior := by
   rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts trace point listed origin
   refine along _ _ pre _ listed wf _ _ _ _ taken ?_ w given cover
   intro u hu cov
   obtain ⟨_, al, typed⟩ := initial u hu cov
@@ -192,7 +189,6 @@ No suffix of the transfer has to have run. -/
 theorem selects_on_edge {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -202,12 +198,12 @@ theorem selects_on_edge {env : Env} {start : EntryStart} {received : start.Forme
   rintro s f acts _ b out ⟨T, a, pre, post, held, listed, rfl, origin, taken⟩ w given cover
     ref h t ty content typed refers known valid holders
   rw [List.append_assoc] at listed
-  obtain ⟨wf, S, inputs, state, stands, joins, initial⟩ := edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨wf, S, inputs, state, stands, joins, initial⟩ := edge_origin env start know accepts trace point listed origin
   have formed := transfers_formed R src accepts know.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨same, well⟩ := ReferencesSelect.acts_joins know.laws pre T wf formed.1
   constructor
-  · obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := acts ++ post) listed wf taken
+  · obtain ⟨A, al⟩ := transfer_alive know accepts (pre := pre) (post := acts ++ post) listed wf taken
       (fun u hu cv => (initial u hu cv).2.1) given cover
     have tracked := numbers_ref know.laws well cover al valid holders
     obtain ⟨tg, only, settled⟩ := selected_name know.laws (canon_of_has well (has_of_tyOf typed)) tracked content typed refers known
@@ -225,12 +221,12 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (known : S.placesKnown ref = true) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
-    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (noLength : t.entriesLength = false) :
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (writes : t.writable = true) :
     targetAt σ S v a.store t h ty = true ∧
       ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨ (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root) := by
   obtain ⟨tr, ht, refers⟩ := Option.bind_eq_some_iff.1 typed
   have has := has_of_tyOf ht
-  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers noLength⟩
+  refine ⟨?_, number_reference_spots laws wf cover al has valid resolves known one content ht refers writes⟩
   by_cases empty : S.holdersOf ref = []
   · obtain ⟨tg, selected, at_, _⟩ := resolves empty h tr ty content ht refers
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans selected)).1
@@ -248,10 +244,10 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
-    (noLength : t.entriesLength = false) :
+    (writes : t.writable = true) :
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
-  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed writes
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target (writable_ordinary writes)
   have stand := stand_of cover hp hr ht hb
   have place : a.place t.root = some p := by rw [← cover.2.1, hp]
   have spot := (al.root t.root ver p base (mem_of_lookup _ hr) ordinary place ht).2
@@ -286,12 +282,12 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
     {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
     (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
-    (noLength : t.entriesLength = false) :
+    (free : t.writable = true) :
     (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
     ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base cap := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed noLength
-  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed free
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target (writable_ordinary free)
   have stand := stand_of cover hp hr ht hb
   obtain ⟨cap, captured, there⟩ := typed_capture wf cover al params was hr formal ht live kept
   unfold State.passedKept at kept
@@ -332,7 +328,6 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -350,32 +345,31 @@ theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine S
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin
-  obtain ⟨made, kept, _⟩ := number_transfer know accepts plain listed
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts trace point listed origin
+  obtain ⟨made, kept, _⟩ := number_transfer know accepts listed
   obtain ⟨ok, tail⟩ := actsKept_append (xs := pre) kept
   have formed : (Act.through ref path what ver).formedIn (T.applyAll pre) = true := tail.1
-  have noLength := through_ordinary formed one
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
+  obtain ⟨A, al⟩ := transfer_alive know accepts (pre := pre) (post := [.through ref path what ver] ++ post)
     listed wf taken (fun u hu cv => (initial u hu cv).2.1) given cover
   exact ordinary_write_paths know.laws (kept_wf know.laws wf ok) cover al valid resolves formed.2 one
-    content typed ordinary noLength
+    content typed ordinary writes
 
 variable {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Selection uses the run without asking for the type of any written
 value. The continuation case recovers its origin from the same point. -/
 theorem edge_selection {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (waits : ActiveCallTables R src (m :: prior))
-    (plain : R.NoEntrySelections src)
     (returns : ReturnPoints R src (m :: prior) False) :
     SelectsReferencesOnEdge R src env start m prior := by
-  apply selects_on_edge so.execution know h.accepts plain h.validity
+  apply selects_on_edge so.execution know h.accepts h.validity
   intro s f inputs standing S state v hv cv
-  exact (standing_points h covered free so know waits plain (fun no => False.elim no)
+  exact (standing_points h covered free so know waits (fun no => False.elim no)
     returns standing S state v hv cv).1
 
 end Kernel.DescribeProof.HeldReferences.WithNumbers

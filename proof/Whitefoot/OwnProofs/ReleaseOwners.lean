@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Std.Data.String.ToNat
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.RowSteps
 
 /-!
@@ -3050,14 +3051,17 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
           have run : R.Running y s st f := ⟨⟨hy, hy.busy_row hex, hy.calm hexh⟩, hend, hs, hp, mode, callers, hfr⟩
           obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 run
           simp only [hfr, hex] at hss
+          replace hss := reached.plain run hfr hss
           obtain ⟨b, node, a, facts⟩ := row_facts row frames reached run hn mine.stack hex
           have stack := mine.stack
           rw [hfr] at stack
           have active := stack.row facts.bindings
           obtain ⟨hstore, _, hstr⟩ := after_row y st.id store evs
           have hf := own st mem f (by rw [hfr]; exact .head _)
-          have now : FrameStep.Inv (y.afterRow st.id store evs) :=
-            ((FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) hex).now
+          have now : FrameStep.Inv (y.afterRow st.id store evs) := by
+            have rel := (FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) (stamp := ⟨none, [], none⟩) hex
+            rw [WindowStamp.kinds_none] at rel
+            exact rel.now
           refine control_keeps (m := y.afterRow st.id store evs)
             (st := {st with steps := st.steps + 1, frames := f :: callers})
             now (by rw [hstr]; exact own) ?_ hf rfl form.redirect mine.to ?_ hn ?_

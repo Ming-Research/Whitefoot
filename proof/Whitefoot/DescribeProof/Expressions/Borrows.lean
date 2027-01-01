@@ -255,7 +255,7 @@ def EntriesForm : Prop :=
     ∀ v, out v → CoversUnder (R.setting src) (st.perform (.read ref r [])) b v →
     ∀ map es ks,
       contentIn (evalAll (R.setting src) v (st.perform (.read ref r [])))
-        ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, true⟩ es ks) →
+        ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, none⟩ es ks) →
       b.store.placeExists (map.below [Layout.lengths, es.length]) = true →
       EntriesFacts (st.perform (.read ref r [])) b v ref map es ks
 
@@ -263,11 +263,11 @@ def EntriesForm : Prop :=
 beside `ReferencesForm`, which gives the two references.
 
 - A reference can be formed of the map's place where the walk finds it
-  (`Store.borrowedThere`). The entries of an empty selection need no value there, so
-  the row does not read it, and what the ownership judgment says of a formed place is
-  said at the end of the row.
+  (`Store.borrowedThere`). The row does not read the map where the selection is empty,
+  and what the ownership judgment says of a formed place is said at the end of the row.
 - In the state in which both references are formed and before the set is read again:
-  `SelectionFacts`, where the store holds a key set at the set's place.
+  `SelectionFacts`, where the store holds a key set at the set's place. They say that
+  the store has the map too, which a borrow of a whole value asks.
 
 Nothing is said of the acts that select, or of what they make. -/
 def SelectionForm : Prop :=
@@ -962,7 +962,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   · exact .inr (.stops why (K.bind_stops
       (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk)
       fun operation => absurd operation owner)
-  by_cases is : ∃ map es ks, y = .range ⟨map, true⟩ es ks
+  by_cases is : ∃ map es ks, y = .range ⟨map, none⟩ es ks
   rotate_left
   · have stop : (fun k : Held → Row Q => withEntriesLength (fun word keys => k (.ref word keys)) y) =
         fun _ => .outside "a length of a value that is no reference to selected entries" := by
@@ -973,8 +973,8 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
       | range run es ks =>
         obtain ⟨map, keyed⟩ := run
         cases keyed with
-        | false => rfl
-        | true => exact absurd ⟨map, es, ks, rfl⟩ is
+        | some _ => rfl
+        | none => exact absurd ⟨map, es, ks, rfl⟩ is
     have ends : K.Ends (α := Held) b.store
         (fun k => withEntriesLength (fun word keys => k (.ref word keys)) y)
         (.stops "a length of a value that is no reference to selected entries") := by

@@ -95,7 +95,7 @@ end Select
 def SpotPaths (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (ref : String) (h : Held) (ty : σ.Ty) : Prop :=
   ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
+    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 theorem spot_present {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h) :
     ∀ x ∈ h.typedPlaces ty, (ownedAt s x.1).isSome = true := by

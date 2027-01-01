@@ -27,27 +27,26 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {inputs out : SValuation → Prop} {done uses : List (Act (R.setting src))} {v : SValuation}
   {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
 
-theorem folds_at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem folds_at_point (covered : RunsCovered)
     (pr : DescribePremises w permits src env start received)
     (stands : R.Standing src m prior s act p a inputs) (exists_ : ∃ u, inputs u) :
     StoresFold a := by
   refine storesFold_of_run (c := R.symbolic src) (derives := R.derives src) ?_ (standing_run stands) exists_
   intro q b args run _ _
   obtain ⟨state, u, at_, held, covers, _⟩ :=
-    covered (R.setting src) (R.symbolic src) (R.derives src) q b args pr.laws pr.sound
-      pr.accepts.headers (formed R src pr.accepts pr.reads) run
+    covered R src pr.accepts pr.reads pr.laws pr.sound q b args run
   exact ⟨state, u, at_, held, covers⟩
 
-theorem folds_at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem folds_at_edge (covered : RunsCovered)
     (pr : DescribePremises w permits src env start received)
     (edge : EdgeFrom R src m prior s frame st a inputs) (exists_ : ∃ u, inputs u) :
     StoresFold a := by
   cases edge with
-  | point _ _ _ stands => exact folds_at_point covered formed pr stands exists_
+  | point _ _ _ stands => exact folds_at_point covered pr stands exists_
   | called _ _ _ _ _ _ _ _ _ _ _ _ _ stands taken _ _ _ =>
     obtain ⟨_, ⟨u, hu, _⟩, _⟩ := exists_
     obtain ⟨prior_, entry, constants⟩ := acts_keepConstants taken hu
-    exact storesFold_kept (folds_at_point covered formed pr stands prior_) entry constants
+    exact storesFold_kept (folds_at_point covered pr stands prior_) entry constants
 
 /-- The actual starting valuation retains the original parameters
 also when the arithmetic after a call uses a fresh entry read. -/

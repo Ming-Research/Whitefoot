@@ -30,14 +30,10 @@ theorem ChapterInput.count_words (I : ChapterInput) : CountWords I.chapterSettin
       rw [ite_eq_right (by decide)] at within
       exact (of_decide_eq_true within).1
     | _ => exact absurd (show false = true from typed) (by decide)
-  whole := by
-    intro z h
-    have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
-      change Owned.isInt 64 false (.int 64 false z) = true
-      simp [Owned.isInt, h]
-    have prim : I.cells.primitive (.int 64 false) = true := rfl
-    change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
-    simp [fitsTy, fitsF, prim, scalar]
+  typed := by
+    intro v
+    change fitsTy I.cells (.int 64 false) v = v.isInt 64 false
+    cases v <;> rfl
   unmeasured := by
     intro b g z ty m typed
     cases ty with

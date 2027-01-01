@@ -142,17 +142,15 @@ theorem numbers_carry (laws : StateLaws σ) (P : State σ → SValuation → Arr
 variable {R : Reader} {src : SourceProgram}
 
 theorem number_transfer (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (noEntries : R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
     ∃ made, ActsKeptWith (fun _ _ _ => True) S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, AliveNumbers S v a A → NumberLasts S v a made := by
-  have entries := noEntries p S acts mem
   obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
   rcases start with ⟨_, kept⟩ | ⟨T, before, info, at_, ok, call, rfl, kept⟩
-  · exact ⟨[], actsKept_of formed kept entries, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
+  · exact ⟨[], actsKept_of formed kept, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
   · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
-    refine ⟨_, actsKept_of formed kept entries, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
+    refine ⟨_, actsKept_of formed kept, ?_, fun v a A al => ⟨A, al, ?_⟩⟩
     · intro x hx
       obtain rfl := List.mem_singleton.1 hx
       exact (result_unknown know.laws wf call).2

@@ -33,7 +33,7 @@ Only the expression rules are needed for the arguments at that continuation. -/
 theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
@@ -51,8 +51,7 @@ theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   have plain := Others.ready_plain (h.runsAt free (newest_reached prefixSo.execution)) row.ready
   obtain ⟨inputs, walked, follow, slots, started⟩ :=
     described.1 s g row.ready (SiteCode.has_of_ran h.contexts.sites plain row.row)
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ _ h.laws h.sound
-    h.accepts.headers (formed R src h.accepts h.reads) (traced_run walked.traced)
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ _ (traced_run walked.traced)
   refine ⟨st, inputs, state, follow, slots, ?_⟩
   intro q before info after into evaluates
   have walks := expressions R w permits src env start received h free made earlier prefixSo
@@ -386,7 +385,7 @@ The remaining walk writes that value to the original expression's slot. -/
 theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -446,7 +445,7 @@ needs the symbolic continuation to find the value produced in this row. -/
 theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    {prior : List (Machine SourcePt)} (covered : RunsCovered)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
@@ -502,7 +501,7 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
       (Q := fun x => x = .goto { g.point with phase := afterListed es.length i }) strand.reach
       (RowFinishes.of_withExpr fun v => .write _ v _ (.finish _ rfl)) ran
     subst c
-    obtain ⟨_, _, state, _, _, take⟩ := call_inputs h free covered formed expressions so row
+    obtain ⟨_, _, state, _, _, take⟩ := call_inputs h free covered expressions so row
     rw [scope] at listed
     rw [here.named] at atStmt
     obtain ⟨q, before, info, after, into, result⟩ :=
@@ -531,7 +530,7 @@ theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have own := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨_, _, found, mode, frames, _⟩ :=
-    exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
+    exit_step (ExitHistory.recording (h.runsAt free reach).source) (reached_bare reach) row.ready row.running row.row step
   obtain ⟨_, last, _, top, _⟩ :=
     runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex (h.lands free ex).landed sub ready.1
       fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)
@@ -591,7 +590,7 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
     split at impossible <;> omega
   | some value =>
     obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp called
-    obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered formed
+    obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered
       (expressions covered formed roots ways select typed referentsKnown led keys writes others)
       so ready arrives row noBody here pos plain scope stmt stage item decl listed actual
     exact ⟨earlierSlots, .owned v, stored, fit⟩

@@ -156,27 +156,27 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop} {v : SValuation}
 
 /-- What a run carries of its references holds at each point a frame stands at. -/
-theorem standing_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem standing_saved (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     {act : ActId} {p : SPt} {inputs : SValuation → Prop} (stands : R.Standing src m prior s act p a inputs) :
     HoldsInState R src SavedAt p a inputs := by
   have know := FormalsApart.runsKnown covered formed h.static
   obtain ⟨live, named⟩ :=
-    runs_saved covered formed R w permits src env start received h free m prior so tables waits plain
+    runs_saved covered formed ways R w permits src env start received h free m prior so waits plain
   intro st state v hv cv
   exact saved_at know state cv (standing_keeps (live s act) stands st state v hv cv).2
     (standing_keeps (named s act) stands st state v hv cv)
 
 /-- What the run carries after the acts of an edge up to any of them. -/
-theorem prefix_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem prefix_saved (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} {pre post : List (Act (R.setting src))}
     (listed : (SPt.of f.point, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -186,17 +186,17 @@ theorem prefix_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     ∃ made, NumberLasts (S.applyAll pre) v b (madeAfter S made pre) ∧
       SavedWith (S.applyAll pre) v b (madeAfter S made pre) := by
   have know := FormalsApart.runsKnown covered formed h.static
-  obtain ⟨made, _, lasts, saved⟩ := named_edge_prefix know h.accepts plain (WithNumbers.typed_steps know h.accepts)
-    h.validity (fun _ stands => standing_saved covered formed h free so tables waits plain stands)
-    (fun st xs act ys mem => names_step know h.accepts _ st xs act ys mem) listed origin taken given cover
+  obtain ⟨made, _, lasts, saved⟩ := named_edge_prefix know h.accepts (WithNumbers.typed_steps know h.accepts)
+    h.validity (fun _ stands => standing_saved covered formed h free so ways waits plain stands)
+    (fun st xs act ys mem => names_step know h.accepts plain _ st xs act ys mem) listed origin taken given cover
   exact ⟨made, lasts, saved⟩
 
 /-- The same where an edge is at its next acts. -/
-theorem edge_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_saved (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held)
     (given : held v) (cover : CoversUnder (R.setting src) S a v) :
@@ -204,16 +204,16 @@ theorem edge_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   obtain ⟨T, a0, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
   obtain ⟨_, lasts, saved⟩ :=
-    prefix_saved covered formed h free so tables waits plain listed origin taken given cover
+    prefix_saved covered formed h free so ways waits plain listed origin taken given cover
   exact ⟨_, lasts, saved⟩
 
 /-- A reference that one act made has its names after the evaluation that follows, where the
 arguments moved there end none of what it selects. No binding needs to hold it. -/
-theorem edge_named (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_named (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (tables : Kernel.WaysKept.CallTables R src (m :: prior))
+    (ways : EveryDescribed KeepsWays)
     (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
     {before since rest : List (Act (R.setting src))} {act : Act (R.setting src)} {name : String}
     (edge : OnEdge R src m prior s f ((before ++ act :: since) ++ rest) S a held)
@@ -247,16 +247,16 @@ theorem edge_named (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     cases origin with
     | point _ _ state => exact know.states _ _ state
     | called _ _ _ _ _ _ _ _ _ _ _ into state => exact (call_continues know h.accepts into state).2.2.2.1
-  obtain ⟨made, ok, _, init⟩ := number_transfer know h.accepts plain listed'
+  obtain ⟨made, ok, _, init⟩ := number_transfer know h.accepts listed'
   obtain ⟨okFront, okRest⟩ := actsKept_append (xs := pre ++ (before ++ [act])) ok
   have okSince := (actsKept_append (xs := since) okRest).1
   have wU := kept_wf know.laws wf okFront
   have lasts := WithNumbers.acts_alive know.laws front wf okFront fun u hu cu => by
-    obtain ⟨_, ⟨A, al, _⟩, _⟩ := prefix_saved (pre := []) covered formed h free so tables waits plain listed' origin
+    obtain ⟨_, ⟨A, al, _⟩, _⟩ := prefix_saved (pre := []) covered formed h free so ways waits plain listed' origin
       (.nil _ _ _) hu cu
     exact init u a0 A al
   have saved := fun u (hu : after u) cu =>
-    prefix_saved (v := u) covered formed h free so tables waits plain listed' origin front hu cu
+    prefix_saved (v := u) covered formed h free so ways waits plain listed' origin front hu cu
   have entries : ∀ xs ys, since = xs ++ ys → HasEntry ((T.applyAll (pre ++ (before ++ [act]))).applyAll xs) := by
     intro xs ys eq
     rw [← State.applyAll_append]

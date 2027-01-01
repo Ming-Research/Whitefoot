@@ -463,7 +463,8 @@ theorem valid_after_written {t : History} {p : Place} {v : Held} {c : Access} (w
     (last : Kernel.refValid t r = true → ∃ i, lastBind t r = some (i, held.targets.getD [], held.support)) :
     Kernel.refValid (Creation.appendEvents t s o ((RowEvent.ofWrite c p v).map RowEvent.toEvKind)) r =
       (Kernel.refValid t r && !held.endedBy (.write p)) := by
-  have kind : invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) = some (.write p) := by
+  have kind : invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event)
+      (some (r, held.targets.getD [], held.support)) = some (.write p) := by
     simp [invEvOf, write, place]
   have quiet : OtherSteps.Unbinding (⟨s, .access c, o, false⟩ : Event) := fun _ _ _ h => nomatch h
   unfold RowEvent.ofWrite

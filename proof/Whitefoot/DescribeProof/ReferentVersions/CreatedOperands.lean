@@ -270,20 +270,8 @@ theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {map set : Strin
       ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
     DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
   have ok : ∀ x ∈ (S.targetsOf S.nodes.length map).filterMap
-      (S.entriesTarget (S.canon map) (S.canon set)), TargetOk S x := by
-    intro x hu
-    obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
-    unfold State.entriesTarget at hm
-    obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
-    have ho := targetsOf_ok wf S.nodes.length map t ht
-    refine ⟨has_of_isVer (root_isVer wf hv), ho.path, fun y hy => ?_⟩
-    have hy' : y ∈ (([S.canon set] ++ [S.canon map]) ++ (none : Option String).toList) ++ choiceReads t.choice := hy
-    rcases List.mem_append.1 hy' with hy' | hy'
-    · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
-      rcases hy' with rfl | rfl
-      · exact has_of_isVal hset
-      · exact has_of_isVal hmap
-    · exact ho.operands y (List.mem_append_right _ hy')
+      (S.entriesTarget (S.canon map) (S.canon set)), TargetOk S x :=
+    entriesTarget_ok wf hmap hset
   have live : (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) ≠ [] := by
     intro empty
     have member := (node?_mem node).1
@@ -299,17 +287,17 @@ theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {map set : Strin
   obtain ⟨tg, mem, one, old⟩ := parent.source wf hmap content live
   obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
   have part : S.entriesTarget (S.canon map) (S.canon set) tg = some { tg with
-      ver, capture := .entries (S.canon map) (S.canon set), projection := none } := by
+      ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root } := by
     unfold State.entriesTarget
     rw [hr]
     rfl
   refine made laws wf formed rfl output took place (node?_mem node).1 ok
-    (tg := { tg with ver, capture := .entries (S.canon map) (S.canon set), projection := none }) ?_
+    (tg := { tg with ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root }) ?_
     fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
   · rw [filter_changed changed, one, List.filterMap_cons_some part]
     rfl
   intro d formal ordinary
-  refine ⟨rfl, ?_⟩
+  refine ⟨projection_none formal ordinary, ?_⟩
   intro base ty atBase type x cap
   cases Option.some.inj cap
   rw [content]
@@ -347,7 +335,7 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
   obtain ⟨b1, es1, ks1, l, h1, eqRun, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
   obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eqRun
   obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
-    rcases from_ with ⟨_, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
+    rcases from_ with ⟨_, _, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
   have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
       S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi) x = some y →
       y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by

@@ -36,13 +36,15 @@ structure Turn where
   post : Machine SourcePt
   who : StrandId
 
-def traceOf (c : Started SiteCode) (pick : Nat → Nat → Nat) :
+def traceWith (c : Started SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
     Nat → Machine SourcePt → Option (List Turn)
   | 0, _ => none
   | n + 1, m => do
-    let choices := strandSteps c taking.unordered m
+    let choices := strandSteps c env.unordered m
     let some (y, u) := choices[pick n choices.length]? | return []
-    return ⟨m, u, y⟩ :: (← traceOf c pick n u)
+    return ⟨m, u, y⟩ :: (← traceWith c env pick n u)
+
+def traceOf (c : Started SiteCode) := traceWith c taking
 
 def starts (steps : List Turn) (y : StrandId) (k : MemberKey) : Option (Turn × Frame SourcePt) := do
   let t ← steps.find? fun t => t.post.members.contains (y, k) && !t.pre.members.contains (y, k)
@@ -395,7 +397,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
   simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at probe
   have mutable := probe.1.1.2
-  have call := I.mutable_step R cut end_ tails (M.keeps cut end_ (M.run.launchFacts I.redirects.cells facts) own7) lt made named history mutable inputs returns
+  have call := I.mutable_step R cut end_ tails (M.keeps cut end_.rows (M.run.launchFacts I.redirects.cells facts) own7) lt made named history mutable inputs returns
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
     intro i z f entries cells pc v l M _ _ under _ _ _ _
     have listed := write_of_check R.run M (event_at R.run recorded M under ok).2
@@ -1150,7 +1152,7 @@ private def sequenceOK : Bool := Id.run do
   let child : ActId := ([0, 0], 0)
   let old := Held.ref (Place.binding outer "old")
   let dest := Place.binding outer "x"
-  let base : RunBase := ⟨Place.binding outer "array", false⟩
+  let base : RunBase := (Place.binding outer "array").run
   let empty := Held.range base []
   let entry := bindArgs (bindArgs (bindArgs {} outer [("t", old)]) parent
     [("r", old), ("s", old)]) child

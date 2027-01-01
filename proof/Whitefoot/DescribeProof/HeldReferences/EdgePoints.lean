@@ -26,11 +26,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Every live reference selects its target before the next act of an
 edge, and the store has values of its type. The act need not run. -/
-theorem edge_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_points (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held)
     (given : held v) (cover : CoversUnder (R.setting src) S a v) :
     (∃ A, AliveNumbers S v a A) ∧ TypedAt S v a := by
@@ -38,10 +38,10 @@ theorem edge_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, initial⟩ := version_start_point covered formed ways h free so waits plain listed
+  obtain ⟨wf, initial⟩ := version_start_point covered formed ways h free so waits listed
     (.inr ⟨s, f, rfl, origin⟩)
   obtain ⟨_, _, _, here⟩ :=
-    WithNumbers.prefix_points know h.accepts plain types (pre := pre) listed wf taken initial
+    WithNumbers.prefix_points know h.accepts types (pre := pre) listed wf taken initial
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨alive, was trivial⟩
 
@@ -103,11 +103,11 @@ theorem act_tracked {σ : StateSetting} (laws : StateLaws σ) {S : State σ} (wS
     exact ⟨A, al, follows, one.2⟩) v given cover content
 
 /-- The same of an act of an edge, whatever acts follow the evaluation. -/
-theorem edge_tracked (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_tracked (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     {before since rest : List (Act (R.setting src))} {act : Act (R.setting src)} {name : String}
     (edge : OnEdge R src m prior s f ((before ++ act :: since) ++ rest) S a held)
     (makes : act.makesReference? = some name) (evals : Formed.ArgumentActs since)
@@ -124,9 +124,9 @@ theorem edge_tracked (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   have formedActs := (RootTypes.formed_append (edge.formed h.accepts h.reads h.laws).2).1
   obtain ⟨T, a0, pre, post, inputs, listed, rfl, origin, first⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, initial⟩ := version_start_point covered formed ways h free so waits plain listed
+  obtain ⟨wf, initial⟩ := version_start_point covered formed ways h free so waits listed
     (.inr ⟨s, f, rfl, origin⟩)
-  obtain ⟨made, ok, _, init⟩ := number_transfer know h.accepts plain listed
+  obtain ⟨made, ok, _, init⟩ := number_transfer know h.accepts listed
   obtain ⟨okPre, okActs⟩ := actsKept_append (xs := pre) ok
   rw [List.append_assoc] at okActs
   exact act_tracked know.laws (kept_wf know.laws wf okPre) (actsKept_append okActs).1 formedActs makes evals

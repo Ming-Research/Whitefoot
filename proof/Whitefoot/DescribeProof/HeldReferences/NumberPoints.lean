@@ -80,14 +80,13 @@ variable {R : Reader} {src : SourceProgram}
 /-- A call continuation may supply a result name. Its target is unknown,
 so the typing clause for temporaries starts vacuously in that case. -/
 theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) S acts a b prior out)
     (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → NumberPoint P S v a) :
     ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → NumberPoint P (S.applyAll acts) w b := by
-  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts plain mem
+  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts mem
   have each : ∀ pre act post, acts = pre ++ act :: post →
       NumberStepAt (fun T u c xs => P → TypedWith T u c xs) (S.applyAll pre) act := by
     intro pre act post eq xs well formed coded ok c d v w cover lasts was from_ after hp
@@ -107,7 +106,6 @@ theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
 theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (step : P → TypesStep R src) {p q : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (into : Formed.TransfersInto (R.symbolic src) p acts q) (state : R.stateAt src p = some S)
     {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -119,7 +117,7 @@ theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     exact start S state
   change (p, R.stateAt src p, acts) ∈ _ at mem
   rw [state] at mem
-  exact transfer_points know accepts plain step mem (know.states p S state) taken (start S state)
+  exact transfer_points know accepts step mem (know.states p S state) taken (start S state)
 
 theorem entry_points {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
@@ -137,7 +135,6 @@ theorem entry_points {w : Witness R} {permits : HostPermits}
   exact ⟨⟨A, al⟩, fun _ => typed_entry_holds know into arrival S state v hv cover⟩
 
 theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src)
     (types : P → TypesStep R src)
     {p q : SPt} {a b : ArrivalAt (R.setting src)} {prior after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a prior q b after)
@@ -161,7 +158,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have more := readMeasures_more laws (wellFormed_iff.1 grown)
     have before := FormsProof.covers_down laws grown covers
     exact NumberPoint.quiet grown more.wf.wellFormed more.quiet (fun _ _ => rfl) before covers
-      (incoming_points know accepts plain types (q := q) (.step into) at_ taken start w from_ before)
+      (incoming_points know accepts types (q := q) (.step into) at_ taken start w from_ before)
   | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule] at made
@@ -190,7 +187,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
       rw [at_, Option.map_some, Option.some.injEq] at eq
       subst eq
       obtain ⟨u, hu, prev, rfl⟩ := from_
-      have old := incoming_points know accepts plain types (q := q) (.join j fork inputs i into input) at_ taken start u hu prev
+      have old := incoming_points know accepts types (q := q) (.join j fork inputs i into input) at_ taken start u hu prev
       have roots : ∀ r ver, (r, ver) ∈ (st.applyAll acts).roots →
           ∀ t ∈ liveInputs (R.setting src) sts, (t.2.rootVer r).isSome = true := by
         intro r ver mem t live
@@ -213,7 +210,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have sep := (FormalsApart.acts_apart laws taken (wf _ _ at_) ok some_).2 (apart st at_)
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) ok).2
     exact entering_header laws (R.derives src) grown formedH own (List.all_eq_true.1 describes _ List.mem_cons_self)
-      stay sep (incoming_points know accepts plain types (q := q) (.headerEnter info into) at_ taken start) from_ covers
+      stay sep (incoming_points know accepts types (q := q) (.headerEnter info into) at_ taken start) from_ covers
   | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
@@ -230,7 +227,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) good).2
     exact returning_header laws (R.derives src) origin grown formedH own mem (List.all_eq_true.1 kept _ mem)
       (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) stay
-      sep (incoming_points know accepts plain types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
+      sep (incoming_points know accepts types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -241,7 +238,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     obtain ⟨quiet, well⟩ := FormsProof.invariant_quiet laws (R.derives src) _ inv site grown
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     exact NumberPoint.quiet grown more.wf.wellFormed (quiet.trans more.quiet) kept prev covers
-      (incoming_points know accepts plain types (q := q) (.invariant inv site into) at_ taken start u hu prev)
+      (incoming_points know accepts types (q := q) (.invariant inv site into) at_ taken start u hu prev)
 
 def ReturnPoints (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (P : Prop) : Prop :=
   ∀ s act p q (a b a1 a2 : ArrivalAt (R.setting src)) before args after,
@@ -268,11 +265,11 @@ theorem survives_typed {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
 
 theorem return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (keep : NumberReturns R src (m :: prior)) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoEntrySelections src) (types : P → TypesStep R src)
+    (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior)) : ReturnPoints R src (m :: prior) P := by
   have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
@@ -296,15 +293,15 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     have before := FormsProof.covers_down laws well cw
     refine NumberPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
-      (transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
+      (transfer_points know accepts types (continuation_listed into at_) called rest ?_ w hw before)
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
+    have startAt := transfer_points know accepts types (call_transfer accepts know.reads into at_).1 wf taken
       (ih S at_) v hv cv
     have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
       fun _ own => call_binding h.reads ended into taken ⟨v, hv, cv⟩ own
     obtain ⟨callBack, given⟩ := returned v hv cv
-    obtain ⟨A, al, written⟩ := number_call_written know accepts plain into at_ taken (fun _ act _ _ => number_act laws act) (fun u hu cu => (ih S at_ u hu cu).1) hv cv
+    obtain ⟨A, al, written⟩ := number_call_written know accepts into at_ taken (fun _ act _ _ => number_act laws act) (fun u hu cu => (ih S at_ u hu cu).1) hv cv
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
     have kept := numbers_survive keep trace ended into at_ taken returned hv cv binding al written startAt.2
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv

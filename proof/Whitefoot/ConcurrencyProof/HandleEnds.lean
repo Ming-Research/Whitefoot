@@ -65,8 +65,9 @@ theorem controlEnds (quiet : ∀ y ∈ eff, y = Effect.shared)
 /-- A strand that owes nothing and runs rows runs one, then its control. -/
 theorem ranOf (look : m.strand? s = some x) (owes : x.pending = []) (mode : x.mode = .run)
     (raw : stepStrand c env m s = .next n es) :
-    ∃ f callers store evs ctl, Ran c m x f callers store evs ctl ∧ ∃ u,
-      applyControl env u { x with steps := x.steps + 1 } f callers ctl (RowEvent.accesses evs)
+    ∃ f callers store evs ctl, Ran c m x f callers store evs ctl ∧ ∃ u b,
+      applyControl env u (windowStrand { x with steps := x.steps + 1 } callers ctl b) f callers ctl
+        (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n es := by
   obtain ⟨going, ⟨y, look', active⟩, room⟩ := stepStrand_next_shape raw
   cases Option.some.inj (look.symm.trans look')
@@ -78,19 +79,19 @@ theorem ranOf (look : m.strand? s = some x) (owes : x.pending = []) (mode : x.mo
     split at raw
     · cases raw
     · rename_i store evs ctl row
-      exact ⟨f, callers, store, evs, ctl, ⟨owes, mode, frames, row⟩, _, raw⟩
+      exact ⟨f, callers, store, evs, ctl, ⟨owes, mode, frames, row⟩, _, _, raw⟩
 
 /-- The control of the row that a strand ran is the one its step applied. -/
 theorem ranControl (look : m.strand? s = some x) (ran : Ran c m x f callers store evs ctl)
     (raw : stepStrand c env m s = .next n es) (ends : .handleEnd o ∈ es) :
     (∃ h d next, ctl = .close h d next) ∨ ∃ next, ctl = .atomicEnd next ∧ o ∈ x.holding := by
-  obtain ⟨f', callers', store', evs', ctl', ran', u, ok⟩ := ranOf look ran.owes ran.mode raw
+  obtain ⟨f', callers', store', evs', ctl', ran', u, b, ok⟩ := ranOf look ran.owes ran.mode raw
   obtain ⟨hf, hfs⟩ := List.cons.inj (ran'.frames.symm.trans ran.frames)
   subst hf hfs
   have same := ran'.row.symm.trans ran.row
   injection same with h1 h2 h3
   subst h1 h2 h3
-  refine controlEnds (st := { x with steps := x.steps + 1 }) (fun y hy => ?_) ok ends
+  refine controlEnds (st := windowStrand { x with steps := x.steps + 1 } _ _ b) (fun y hy => ?_) ok ends
   obtain ⟨_, _, eq⟩ := List.mem_map.mp hy
   exact eq.symm
 

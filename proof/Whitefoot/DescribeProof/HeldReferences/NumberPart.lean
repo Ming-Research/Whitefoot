@@ -95,7 +95,7 @@ theorem ordinary_same (laws : StateLaws σ) (wf : S.WellFormed = true)
       obtain ⟨zs, rfl⟩ := given_same laws (by rfl) content given
       obtain rfl : ty = ty' := Option.some.inj pathTy'
       exact ⟨part_settled laws cover zs settled pathTy' sel source content ne (by rw [cap]; nofun)
-        rfl rfl rfl rfl (by rw [cap] at run; simp [run, settled.fixed.noLength]), there zs⟩
+        rfl rfl rfl rfl (by rw [cap] at run; simp [run, settled.fixed.noLength]) rfl, there zs⟩
   · rw [cap] at nil eq
     change below = [] at nil
     subst below
@@ -113,7 +113,7 @@ theorem ordinary_same (laws : StateLaws σ) (wf : S.WellFormed = true)
       obtain ⟨zs, rfl⟩ := given_same laws (by rfl) old given
       obtain rfl : base = ty' := Option.some.inj pathTy'
       exact ⟨extended_settled laws cover zs settled pathTy' sel rfl rfl (.inr ⟨par, [], cap, rfl, rfl⟩)
-        (by simp [CountedPath, SPath.subscripts]) settled.fixed.noLength, there zs⟩
+        (by simp [CountedPath, SPath.subscripts]) settled.fixed.noLength rfl, there zs⟩
 
 theorem number_source (wf : S.WellFormed = true) (read : S.readsVal ref = true)
     (mem : tg ∈ S.targetsOf S.nodes.length ref)
@@ -156,7 +156,8 @@ theorem part_origin (laws : StateLaws σ) (wf : S.WellFormed = true)
     (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.refPart name ref path t))
     (ordinary : Tracked σ S u a.store A (S.canon ref)) (runs : TracksRun S u a.store A (S.canon ref)) :
     let T := S.perform (.refPart name ref path t)
-    PartOrigin S u a ref path ∨ TracksNumber T u b.store A (T.canon name) := by
+    PartOrigin S u a ref path ∨ TracksNumber T u b.store A (T.canon name) ∨
+      ((∃ h, contentIn (evalAll σ u T) (T.canon name) = some h) ∧ TracksLocal σ T u b.store A (T.canon name)) := by
   have parts := formed
   simp only [Act.formedIn, Bool.and_eq_true] at parts
   obtain ⟨⟨⟨⟨⟨_, read⟩, _⟩, _⟩, known⟩, _⟩ := parts
@@ -221,7 +222,10 @@ theorem part_origin (laws : StateLaws σ) (wf : S.WellFormed = true)
       exact known
     obtain ⟨root, safe⟩ := runs _ _ _ _ _ content typed refers known' tg (by
       rw [targetsOf_canon _ canon, one]; exact List.mem_cons_self)
-    exact .inr (borrow_known laws wf formed taken one (run_place settled.at_) content settled.at_ root safe)
+    rcases root with keyed | own
+    · exact .inr (.inl (borrow_known laws wf formed taken one (run_place settled.at_) content settled.at_ keyed safe))
+    · exact .inr (.inr (borrow_local laws wf cover formed taken one content
+        (by rw [typed, Option.bind_some, refers]) settled own safe))
 
 theorem number_fallback (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
@@ -232,7 +236,8 @@ theorem number_fallback (laws : StateLaws σ) (wf : S.WellFormed = true)
     let T := S.perform (.refPart name ref path t)
     (Follows σ T w a.store (Reached σ a.store A) (T.canon name) ∧
       (TypedName S u a.store (S.canon ref) → TypedName T w a.store (T.canon name))) ∨
-    TracksNumber T u b.store A (T.canon name) := by
+    TracksNumber T u b.store A (T.canon name) ∨
+      ((∃ h, contentIn (evalAll σ u T) (T.canon name) = some h) ∧ TracksLocal σ T u b.store A (T.canon name)) := by
   rcases part_origin laws wf formed cover taken ordinary runs with ⟨tg, p, one, step⟩ | number
   · left
     rcases step with through | ⟨rfl, ne, empty, ks, tr, ty, content, typed, refers⟩

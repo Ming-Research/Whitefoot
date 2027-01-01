@@ -84,7 +84,7 @@ theorem exchange_sources (s : EvaluationSources f rd) {other : Tree}
     · exact (writing_source s two _ _ _ wd r path hit).extend fun _ m => List.mem_append_right _ m
     · cases hit
   intro x mem r path hit y param eq
-  have prior : (path ≠ [] → ∃ z, DescribeProof.KnownReferents.Points f z r) ∧
+  have prior : (path ≠ [] ∨ x.writes = false → ∃ z, DescribeProof.KnownReferents.Points f z r) ∧
       ∀ i ∈ path.subscripts, Supplied (left ++ right) i ∧ OffsetName i := by
     rcases List.mem_append.1 mem with old | new
     · exact first x old r path hit y param eq

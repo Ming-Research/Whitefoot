@@ -175,7 +175,7 @@ theorem parent_valid {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SV
     unfold mapEntriesAt at at_
     dsimp only at at_
     split at at_
-    · obtain ⟨keys, _, all⟩ := (Option.any_eq_true ..).1 at_
+    · obtain ⟨keys, _, all⟩ := (Option.any_eq_true ..).1 (Bool.and_eq_true_iff.1 at_).2
       simp only [Bool.and_eq_true] at all
       refine .inl (same.symm.trans ?_)
       rcases List.mem_cons.1 parent with is | is

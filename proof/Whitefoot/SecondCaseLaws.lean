@@ -909,7 +909,15 @@ theorem count_words : CountWords secondCaseStateSetting where
     have range := mtTyped_inRange typed
     change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true at range
     exact (of_decide_eq_true range).1
-  whole z range := mtTyped_word.2 ((inRange_iff IntTy.u64 z).1 range)
+  typed v := by
+    change mtTyped v (.owned (.int 64 false)) = v.isInt 64 false
+    rw [Bool.eq_iff_iff, Owned.isInt_iff]
+    constructor
+    · intro h
+      obtain ⟨z, rfl⟩ := mtTyped_int h
+      exact ⟨z, rfl, mtTyped_inRange h⟩
+    · rintro ⟨z, rfl, range⟩
+      exact mtTyped_word.2 ((inRange_iff IntTy.u64 z).1 range)
   unmeasured b g z ty m typed := by
     obtain rfl := int_type typed
     change (if m == "len" then (none : Option Nat).map Int.ofNat else none) = none
@@ -1030,6 +1038,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   part_inside := part_inside
   slots_typed := slots_typed
   entries_typed := fun _ _ _ _ _ _ h => nomatch h
+  entries_viewed := fun _ _ _ _ _ h => nomatch h
   slot_inside := slot_inside
   run_slots := fun _ _ h => nomatch h
   slots_aligned := fun ty a b i z p q _ _ _ hp hq => slots_aligned ty a b i z p q hp hq

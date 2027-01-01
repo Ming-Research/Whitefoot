@@ -1,5 +1,7 @@
 import Fixtures.ConstructionTables
 import Fixtures.DescriptorPrograms.Programs
+import Fixtures.KeySelections
+import Fixtures.TypingLimits
 import Whitefoot.CodeProgress
 
 namespace Review1926Again
@@ -83,7 +85,7 @@ def checkKeys (n : Nat) : Option (Bool × Nat × List Nat) := do
   let s := s.setRoot (Place.binding act m).root (some (.range mapP.run ([Place.binding act "other",mapP].take n)))
   let s := s.setRoot (Place.binding act k).root (some (.owned (.fullArray [.int 8 false 97,.int 8 false 97])))
   let tape : Tape Ty := [some (.run false),some .keyByte]
-  let walk := Walk.place Probe.TypeStops.types b.relationInput.cells prm b.source scope 60 p
+  let walk := Walk.place Probe.TypeStops.types b.relationInput.cells prm b.source scope .start 60 p
   let .ok (_,[]) := Walk.run walk tape | none
   let row : Row Place := withPlace prm b.source act scope 60 p fun q => .finish (.goto q.place)
   let selected ← match execRow {} row s [] with
@@ -94,7 +96,7 @@ def checkKeys (n : Nat) : Option (Bool × Nat × List Nat) := do
   let replay := KeySite.formations {fn := f.name, pos := [1]} act (inputs.map Prod.snd) (Walk.sites walk tape) []
   return (selected, inputs.length, replay.map (·.2.places.length))
 
-#guard checkKeys 1 == some (false,1,[2])
+#guard checkKeys 1 == some (false,1,[])
 #guard checkKeys 2 == some (true,3,[2])
 end Review1926Again
 
@@ -111,3 +113,12 @@ def badSlot : Bool := Id.run do
     (walk prm a [some .ref,some .ref,none] |>.isNone)
 #guard badSlot
 end Review1926Again
+
+namespace Probe.KeyPrefixes
+open Kernel hiding Cell
+open Probe.TypedRows
+
+example : TypedRowEnds types cells code pt a srcTape :=
+  typedRowsEnd _ _ _ _ _ _ _ ⟨word_fits,truth_fits,(sound code.base.source).operation,(sound code.base.source).outcome⟩ (Probe.TypingLimits.real_tables _)
+
+end Probe.KeyPrefixes

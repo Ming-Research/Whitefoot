@@ -147,12 +147,17 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
     (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone taken K q) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
       ∃ q ∈ p :: p.innerPlaces d.b, Through d.context q x ∨ SubscriptOf d.context q x := by
-  rcases (OffsetReads.resolution d.widths d.context (d.after pre) p).mem mem with direct | ⟨q, hq, src⟩
+  rcases (OffsetReads.resolution d.widths d.context (d.after pre) p).mem mem with direct | ⟨q, hq, _, use, src⟩
   · exact (U.direct_named R T direct).imp_right fun v => ⟨v.1, p, .head _, v.2⟩
   rcases List.mem_append.mp src with direct | val
   · exact ((inner q hq).direct_named R T direct).imp_right fun v => ⟨v.1, q, .tail _ hq, v.2⟩
-  obtain rfl := valueRead_mem val
-  exact .inl ((inner q hq).reads_owned R inside T beside)
+  cases use with
+  | value =>
+    obtain rfl := valueRead_mem val
+    exact .inl ((inner q hq).reads_owned R inside T beside)
+  | bytes slot range =>
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp val
+    exact .inl (direct_owned (c := d.context) slot T.held (by rw [R.at_]; exact R.holds))
 
 /-- No simple offset of either the place or a nested operand names a reference. -/
 theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)

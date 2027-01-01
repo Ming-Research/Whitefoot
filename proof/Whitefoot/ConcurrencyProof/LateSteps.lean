@@ -67,27 +67,28 @@ theorem Merge.moreLeft {α : Type} {l r out : List α} (h : Merge l r out) (b : 
 /-- Alike lists of events hold the same host events. -/
 theorem EventsAlike.hosts {l l' : List Event} (h : EventsAlike l l') :
     l.filter Event.host = l'.filter Event.host := by
-  have keys := h.1
-  clear h
-  induction l generalizing l' with
-  | nil =>
-    cases l' with
-    | nil => rfl
-    | cons _ _ => simp at keys
-  | cons e l ih =>
-    cases l' with
-    | nil => simp at keys
-    | cons e' l' =>
-      simp only [List.map_cons, List.cons.injEq] at keys
-      have same : e.host = e'.host := by rw [← e.host_key, keys.1, e'.host_key]
-      cases he : e.host with
-      | false =>
-        rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [← same, he])]
-        exact ih keys.2
-      | true =>
-        have he' : e'.host = true := same ▸ he
-        have eq : e = e' := by rw [← Event.key_of_host he, keys.1, Event.key_of_host he']
-        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih keys.2, eq]
+  have key : ∀ e e' : Event, e.clear.shape = e'.clear.shape → e.clear.key = e'.clear.key :=
+    fun _ _ h => congrArg Prod.fst h
+  have host : ∀ e : Event, e.clear.key.host = e.host := fun e => e.clear.host_key.trans e.host_clear
+  have out : ∀ e : Event, e.host = true → e.clear.key = e := fun e he => by
+    rw [Event.key_of_host (e.host_clear.trans he)]
+    obtain ⟨_, k, _, _⟩ := e
+    cases k <;> first | rfl | cases he
+  have window : ∀ e : Event, e.kind.records = true → e.host = false := fun e he => by
+    obtain ⟨_, k, _, _⟩ := e
+    cases k <;> first | rfl | cases he
+  induction h using EventsAlike.induct with
+  | empty => rfl
+  | left some_ ih => rw [List.filter_cons_of_neg (by simp [window _ some_]), ih]
+  | right some_ ih => rw [List.filter_cons_of_neg (by simp [window _ some_]), ih]
+  | @both e e' l l' _ _ _ shape _ ih =>
+    have same : e.host = e'.host := by rw [← host e, key e e' shape, host e']
+    cases he : e.host with
+    | false => rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [← same, he]), ih]
+    | true =>
+      have he' : e'.host = true := same ▸ he
+      have eq : e = e' := (out e he).symm.trans ((key e e' shape).trans (out e' he'))
+      rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih, eq]
 
 namespace LateSteps
 
@@ -565,20 +566,18 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         | true =>
           exact (neverWaits all reach x'.id
             ⟨going, x', f, fs, store, evs, ctl, look, mem, active, hm, hp, frames, row, waits⟩).elim
-      have first : ReplaySides.Adds (Writes u x' x'.id) u (u.afterRow x'.id store evs) := by
-        unfold Machine.afterRow
+      generalize rowStamp c _ _ _ _ _ _ = stamp at control
+      generalize windowBoundary c _ _ _ _ _ _ = boundary at control
+      have first : ReplaySides.Adds (Writes u x' x'.id) u (u.afterStampedRow x'.id store evs stamp) := by
+        rw [Machine.afterStampedRow_eq]
         refine ReplaySides.Adds.claims (ReplaySides.Adds.emit
           (ReplaySides.Adds.store (ReplaySides.Adds.refl u) store) ?_) _
         intro k hk
-        obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-        cases re with
-        | access a value =>
-          have inRow : a ∈ RowEvent.accesses evs := List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-          have ok := ChildWalk.rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a inRow
-          intro a' o e _ root
-          cases e
-          exact .inl (ok.2 o root)
-        | refBind r ts base => exact silent _ fun a ke => by cases ke
+        intro a' o e _ root
+        subst e
+        obtain ⟨a, inRow, rfl⟩ := stamp.mem.mp hk
+        have ok := ChildWalk.rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a inRow
+        exact .inl (ok.2 o root)
       have origin : u.originOf x'.id = f.origin := by
         rw [ChildWrites.found_origin look]
         simp [Strand.origin, frames]
@@ -587,7 +586,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         simp only [applyControl] at control
         split at control
         · rename_i n pend done
-          have done' : completeStatement (u.afterRow x'.id store evs) x'.id [] = .ok (n, pend) := by
+          have done' : completeStatement (u.afterStampedRow x'.id store evs stamp) x'.id [] = .ok (n, pend) := by
             rw [← empty]
             exact done
           simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at done'
@@ -615,10 +614,11 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
               have alone' : x'.member = false := alone
               rw [mem] at alone'
               cases alone'
-        · rcases ChildEvents.controlOwes (st := { x' with steps := x'.steps + 1 }) calm notEnd hp
+        · rcases ChildEvents.controlOwes
+              (st := windowStrand { x' with steps := x'.steps + 1 } fs ctl boundary) calm notEnd hp
               control y found with old | new
           · have old' : u.strand? x'.id = some y :=
-              (ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _) _).symm.trans old
+              (ChildWrites.strand?_of (ReplaySteps.stamped_strands _ _ _ _ _) _).symm.trans old
             obtain rfl := Option.some.inj (old'.symm.trans look)
             rw [hp] at hq
             cases hq

@@ -45,7 +45,7 @@ theorem entry_tables {sig : EntrySig σ} {v : SValuation} {a : ArrivalAt σ}
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at captured
     obtain ⟨⟨⟨⟨mode, rfl⟩, _⟩, _⟩, _⟩ := captured
     obtain ⟨u, led, shape, slots⟩ := ranges r tx q _ es ks el param at_ held refers
-    refine ⟨⟨rfl, initial.2.1 ▸ place, "&" ++ r, es, ks, ?_, ?_, shape⟩,
+    refine ⟨.inl ⟨rfl, initial.2.1 ▸ place, "&" ++ r, es, ks, ?_, ?_, shape⟩,
       u, slots, fun x t hx => ⟨?_, aligned_led laws T a.store _ _ _ _ hx.2 led⟩⟩
     · change (entryRoots σ sig).projectionOf (referentName r) = _
       unfold State.projectionOf

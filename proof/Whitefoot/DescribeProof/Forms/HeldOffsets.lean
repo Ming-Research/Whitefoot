@@ -641,7 +641,7 @@ theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : St
   have spent := spends_slots (prm := prm) (src := src) (act := act) (fuel := fuel) straight
     (held_lookup (scope := scope) pos mem) (slots z mem) rest
   obtain ⟨pre, v, more, rfl, quiet⟩ := spent _ _ _ _ _ ran
-  exact unselected_emit recording rfl rfl rfl quiet
+  exact unselected_emit recording rfl rfl rfl rfl quiet
 
 end Second
 

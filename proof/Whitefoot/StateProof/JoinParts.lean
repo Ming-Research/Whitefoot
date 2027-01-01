@@ -199,8 +199,8 @@ theorem mapAtoms_holds {f g : RelFrame τ} {ρ : Term → Term} {F : Lin} {c : I
   · have h2 := ht.2
     unfold linVal at h2 ⊢
     rw [hterms, sumL_map] at h2
-    rw [sumL_congr (r := intOf τ g) (r' := fun t => intOf τ f (ρ t)) F.terms fun p hp => by
-      unfold intOf
+    rw [sumL_congr (r := Bounds.intOf τ g) (r' := fun t => Bounds.intOf τ f (ρ t)) F.terms fun p hp => by
+      unfold Bounds.intOf
       rw [hi p hp]]
     exact h2
 

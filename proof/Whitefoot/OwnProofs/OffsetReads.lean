@@ -37,24 +37,42 @@ theorem dependency_lt {b : Body Ty} {n m : Nat} {p : RPlace Ty} {sp : Spell}
 including simple bindings with sparse occurrence numbers. -/
 theorem empty_resolution (empty : c.body.offsets = #[]) (p : RPlace Ty) :
     resolveAccesses kw c a p = directAccesses kw c a p := by
-  have same : offsetReads kw c a = symRead c.body := by
+  have none_ : (nestedReads c a · kw) = fun _ => [] := by
     funext i
-    unfold offsetReads nestedReads
+    unfold nestedReads
     cases i with
-    | header => rw [Body.foldOffset, List.append_nil]
+    | header => rw [Body.foldOffset]
     | «at» n =>
       rw [Body.foldOffset]
       simp [Body.offset?, empty]
+  have same : offsetReads kw c a = symRead c.body := by
+    funext i
+    have here : nestedReads c a i kw = [] := congrFun none_ i
+    rw [offsetReads, here, List.append_nil]
   unfold resolveAccesses directAccesses
-  rw [same]
+  rw [same, none_]
+
+/-- How a place is used once it is resolved: by value, or as the
+range of bytes of the key it is written for. -/
+inductive Uses (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : List (SAccess Ty) → Prop
+  | value : Uses kw c a p (valueRead kw c a p)
+  | bytes {i : Sym} {sp : Spell} (slot : c.body.offset? i = some (p, sp)) (range : p.formsRange = true) :
+    Uses kw c a p ((List.range (kw.key i)).map (keyByte a i p))
+
+theorem used {i : Sym} {p : RPlace Ty} {sp : Spell} (slot : c.body.offset? i = some (p, sp)) :
+    Uses kw c a p (operandRead kw c a i p) := by
+  unfold operandRead
+  split
+  · exact .bytes slot (by assumption)
+  · exact .value
 
 structure Projects (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (ps : List (RPlace Ty))
     (xs ys : List (SAccess Ty)) : Prop where
   empty : xs = [] → ys = []
   keep : ∀ {s}, s ∈ ys → s ∈ xs
-  mem : ∀ {s}, s ∈ xs → s ∈ ys ∨ ∃ p ∈ ps, s ∈ directAccesses kw c a p ++ valueRead kw c a p
+  mem : ∀ {s}, s ∈ xs → s ∈ ys ∨ ∃ p ∈ ps, ∃ us, Uses kw c a p us ∧ s ∈ directAccesses kw c a p ++ us
   first : ∀ {s}, xs.head? = some s → ys.head? = some s ∨
-    ∃ p ∈ ps, (directAccesses kw c a p ++ valueRead kw c a p).head? = some s
+    ∃ p ∈ ps, ∃ us, Uses kw c a p us ∧ (directAccesses kw c a p ++ us).head? = some s
 
 theorem Projects.same : Projects kw c a ps xs xs :=
   ⟨id, fun h => h, fun h => .inl h, fun h => .inl h⟩
@@ -96,8 +114,8 @@ theorem Projects.flat {f g : Nat → List (SAccess Ty)}
   | nil => exact .same
   | cons n ns ih => exact (h n).append ih
 
-theorem Projects.operand {p : RPlace Ty}
-    (h : Projects kw c a ps xs (directAccesses kw c a p ++ valueRead kw c a p)) :
+theorem Projects.operand {p : RPlace Ty} {us : List (SAccess Ty)} (use : Uses kw c a p us)
+    (h : Projects kw c a ps xs (directAccesses kw c a p ++ us)) :
     Projects kw c a (p :: ps) xs [] := by
   constructor
   · exact fun _ => rfl
@@ -105,18 +123,18 @@ theorem Projects.operand {p : RPlace Ty}
   · intro s m
     right
     rcases h.mem m with r | ⟨q, hq, r⟩
-    · exact ⟨p, .head _, r⟩
+    · exact ⟨p, .head _, us, use, r⟩
     · exact ⟨q, .tail _ hq, r⟩
   · intro s m
     right
     rcases h.first m with r | ⟨q, hq, r⟩
-    · exact ⟨p, .head _, r⟩
+    · exact ⟨p, .head _, us, use, r⟩
     · exact ⟨q, .tail _ hq, r⟩
 
 theorem walk {child : Sym → List (SAccess Ty)} {src : Sym → List (RPlace Ty)}
     (h : ∀ i, Projects kw c a (src i) (child i) []) (p : RPlace Ty) :
-    Projects kw c a ((p.steps.flatMap StepR.offsets).flatMap src)
-      (resolveWith (fun i => symRead c.body i ++ child i) kw c a p) (directAccesses kw c a p) := by
+    Projects kw c a ((p.steps.flatMap StepR.operands).flatMap src)
+      (resolveWith (fun i => symRead c.body i ++ child i) child kw c a p) (directAccesses kw c a p) := by
   unfold directAccesses resolveWith
   generalize hw : writtenSteps c p = w
   obtain ⟨d, written⟩ := w
@@ -128,19 +146,22 @@ theorem walk {child : Sym → List (SAccess Ty)} {src : Sym → List (RPlace Ty)
   | none => exact .same
   | some s =>
     have ms : s ∈ p.steps := PlaceReads.written_sub (c := c) (by rw [hw]; exact List.mem_of_getElem? hs)
-    have off (i : Sym) (hi : i ∈ s.offsets) :
-        Projects kw c a ((p.steps.flatMap StepR.offsets).flatMap src)
+    have inner (i : Sym) (hi : i ∈ s.operands) :
+        Projects kw c a ((p.steps.flatMap StepR.operands).flatMap src) (child i) [] :=
+      (h i).weaken fun q hq => List.mem_flatMap.mpr ⟨i, List.mem_flatMap.mpr ⟨s, ms, hi⟩, hq⟩
+    have off (i : Sym) (hi : i ∈ s.operands) :
+        Projects kw c a ((p.steps.flatMap StepR.operands).flatMap src)
           (symRead c.body i ++ child i) (symRead c.body i) := by
-      have sub := (h i).weaken (qs := (p.steps.flatMap StepR.offsets).flatMap src)
-        fun q hq => List.mem_flatMap.mpr ⟨i, List.mem_flatMap.mpr ⟨s, ms, hi⟩, hq⟩
+      have sub := inner i hi
       simpa only [List.append_nil] using
         (Projects.same (xs := symRead c.body i)).append sub
     cases s with
-    | index _ i | segment _ i => exact (off i (by simp [StepR.offsets, StepR.syms])).append .same
+    | index _ i | segment _ i => exact (off i (by simp [StepR.operands, StepR.syms])).append .same
     | range _ i j =>
-      exact ((off i (by simp [StepR.offsets, StepR.syms])).append
-        (off j (by simp [StepR.offsets, StepR.syms]))).append .same
-    | page _ i => exact ((off i (by simp [StepR.offsets, StepR.syms])).append .same).append .same
+      exact ((off i (by simp [StepR.operands, StepR.syms])).append
+        (off j (by simp [StepR.operands, StepR.syms]))).append .same
+    | key i => exact (inner i (by simp [StepR.operands, StepR.syms])).append .same
+    | page _ i => exact ((off i (by simp [StepR.operands, StepR.syms])).append .same).append .same
     | _ => exact .same
 
 theorem nested (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (i : Sym) :
@@ -153,13 +174,12 @@ theorem nested (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (i : Sym) :
     | ind n ih =>
       rw [Body.foldOffset, Body.foldOffset]
       -- Both folds consult the same slot, with different result types.
-      cases c.body.offset? (.at n) with
+      cases slot : c.body.offset? (.at n) with
       | none => exact .same
       | some pair =>
         obtain ⟨p, sp⟩ := pair
         dsimp only
-        apply Projects.operand
-        refine Projects.append ?_ .same
+        refine Projects.operand (used slot) (Projects.append ?_ .same)
         apply walk
         intro j
         cases j with
@@ -181,8 +201,8 @@ theorem direct {p : RPlace Ty} {s : SAccess Ty} (h : s ∈ directAccesses kw c a
 
 theorem source {p : RPlace Ty} {s : SAccess Ty}
     (m : s ∈ resolveAccesses kw c a p ++ valueRead kw c a p) :
-    ∃ q ∈ p :: p.innerPlaces c.body, s ∈ directAccesses kw c a q ++ valueRead kw c a q := by
-  have h := ((resolution kw c a p).append (.same (xs := valueRead kw c a p))).operand
+    ∃ q ∈ p :: p.innerPlaces c.body, ∃ us, Uses kw c a q us ∧ s ∈ directAccesses kw c a q ++ us := by
+  have h := ((resolution kw c a p).append (.same (xs := valueRead kw c a p))).operand .value
   exact (h.mem m).resolve_left List.not_mem_nil
 
 variable [DecidableEq Ty]
@@ -219,7 +239,7 @@ theorem range {b : RPlace Ty} {r : String} {lo hi : Sym} (t : Ty)
   intro q hq
   apply List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1 q
   simpa only [Ev.operandPlaces, Ev.places, Ev.endsOfRange, RPlace.innerPlaces, RPlace.extend,
-    List.flatMap_cons, List.flatMap_nil, List.flatMap_append, List.append_nil, StepR.offsets, StepR.syms] using hq
+    List.flatMap_cons, List.flatMap_nil, List.flatMap_append, List.append_nil, StepR.operands, StepR.syms] using hq
 
 open PlaceReads
 
@@ -240,9 +260,9 @@ theorem Checked.empty : Checked c a b kw [] [] none :=
 theorem checked_walk {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths → List (SAccess Ty)}
     {err : Sym → Option OwnRejection} (children : ∀ i, Checked c a b kw (ps i) (xs i kw) (err i))
     (p : RPlace Ty) (clean : (writtenSteps c p).2.findSome? (stepOperandRejection c b err) = none)
-    {q : RPlace Ty} (hq : q ∈ (p.steps.flatMap StepR.offsets).flatMap ps) :
+    {q : RPlace Ty} (hq : q ∈ (p.steps.flatMap StepR.operands).flatMap ps) :
     FirstEvent.Ready c b q ∧ (∀ x, KeyRef c q x → FirstEvent.Valid b.holders x) ∧
-    ∀ s ∈ directAccesses kw c a q, s ∈ resolveWith (fun i => symRead c.body i ++ xs i kw) kw c a p := by
+    ∀ s ∈ directAccesses kw c a q, s ∈ resolveWith (fun i => symRead c.body i ++ xs i kw) (xs · kw) kw c a p := by
   obtain ⟨i, hi, hq⟩ := List.mem_flatMap.mp hq
   obtain ⟨step, hs, hi⟩ := List.mem_flatMap.mp hi
   have mem : step ∈ (writtenSteps c p).2 := by
@@ -253,11 +273,14 @@ theorem checked_walk {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths �
       simp only [writtenSteps, through, steps]
       rw [steps] at hs
       rcases List.mem_cons.mp hs with rfl | h
-      · simp [StepR.offsets, StepR.syms] at hi
+      · simp [StepR.operands, StepR.syms] at hi
       · exact h
   have ok := List.findSome?_eq_none_iff.mp clean step mem
   have good : err i = none := by
-    cases step <;> simp [StepR.offsets, StepR.syms] at hi
+    cases step <;> simp [StepR.operands, StepR.syms] at hi
+    case key j =>
+      subst i
+      exact (key_operand_clean ok).2
     all_goals simp only [stepOperandRejection] at ok
     case range t lo upper =>
       cases low : err lo with
@@ -278,20 +301,19 @@ theorem checked_walk {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths �
     List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1, ?_⟩)
   dsimp only at at_ ⊢
   rw [at_]
-  cases step <;> simp [StepR.offsets, StepR.syms] at hi
+  cases step <;> simp [StepR.operands, StepR.syms] at hi
   case range => rcases hi with rfl | rfl <;> simp [read]
   all_goals subst i; simp [read]
 
 theorem checked_operand {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths → List (SAccess Ty)}
     {err : Sym → Option OwnRejection} (children : ∀ i, Checked c a b kw (ps i) (xs i kw) (err i))
-    (p : RPlace Ty) (sp : Spell) :
-    Checked c a b kw (p :: (p.steps.flatMap StepR.offsets).flatMap ps)
-      (resolveWith (fun i => symRead c.body i ++ xs i kw) kw c a p ++ valueRead kw c a p)
+    {i : Sym} {p : RPlace Ty} {sp : Spell} (slot : c.body.offset? i = some (p, sp)) (spelled : Option OwnRejection) :
+    Checked c a b kw (p :: (p.steps.flatMap StepR.operands).flatMap ps)
+      (resolveWith (fun i => symRead c.body i ++ xs i kw) (xs · kw) kw c a p ++ operandRead kw c a i p)
       ((placeRejection c b p).orElse fun _ =>
-        ((writtenSteps c p).2.findSome? (stepOperandRejection c b err)).orElse fun _ =>
-          spellingRejection c p sp) := by
+        ((writtenSteps c p).2.findSome? (stepOperandRejection c b err)).orElse fun _ => spelled) := by
   have proj := walk (child := fun i => xs i kw) (fun i => (children i).projection) p
-  refine ⟨(proj.append .same).operand, ?_⟩
+  refine ⟨(proj.append .same).operand (used slot), ?_⟩
   intro ok q hq
   cases place : placeRejection c b p with
   | some r => simp [place] at ok
@@ -301,9 +323,9 @@ theorem checked_operand {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths
     | none =>
       rcases List.mem_cons.mp hq with rfl | hq
       · refine ⟨FirstEvent.placed place, ?_, fun _ h => List.mem_append_left _ (proj.keep h)⟩
-        rintro x ⟨i, step, var, through⟩
-        have good : (c.body.keyVar? i).bind (fun k => placeRejection c b (keyPlace k)) = none :=
-          List.findSome?_eq_none_iff.mp keys (.key i) step
+        rintro x ⟨j, step, var, through⟩
+        have good := List.findSome?_eq_none_iff.mp keys (.key j) step
+        replace good := (key_operand_clean good).1
         rw [var] at good
         exact (FirstEvent.placed (c := c) (a := b) (p := keyPlace x) good).1 x through
       · obtain ⟨ready, valid, sub⟩ := checked_walk children p keys hq
@@ -318,12 +340,12 @@ theorem checked (i : Sym) :
     induction n using Nat.strongRecOn with
     | ind n ih =>
       rw [Body.foldOffset, Body.foldOffset, Body.foldOffset]
-      cases c.body.offset? (.at n) with
+      cases slot : c.body.offset? (.at n) with
       | none => exact .empty
       | some pair =>
         obtain ⟨p, sp⟩ := pair
         dsimp only
-        apply checked_operand
+        refine checked_operand ?_ slot _
         intro j
         cases j with
         | header => exact .empty

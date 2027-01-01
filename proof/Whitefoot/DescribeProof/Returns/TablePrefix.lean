@@ -143,6 +143,7 @@ private theorem new_operand (arg : Formed.argumentAct act = true)
 theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ S acts a b prior out) (entry : HasEntry S)
     (ok : NumberList S made acts) (evals : Formed.ArgumentActs acts)
+    (plain : ∀ act ∈ acts, act.selectsEntries = false)
     (saved : SValuation → String → Held → Prop)
     (here : ∀ u, prior u → CoversUnder σ S a u → OperandNames S u a made saved) :
     ∀ u, out u → CoversUnder σ (S.applyAll acts) b u →
@@ -156,9 +157,10 @@ theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
     have after : HasEntry (S.perform z) :=
       HasEntry.acts laws entry (acts := [z]) (Bool.and_eq_true_iff.mpr ⟨formed, rfl⟩)
     refine ih (saved := savedNext S saved z) rest after later
-      (fun h mem => evals h (List.mem_cons_of_mem _ mem)) fun u hu cu => ?_
+      (fun h mem => evals h (List.mem_cons_of_mem _ mem))
+      (fun h mem => plain h (List.mem_cons_of_mem _ mem)) fun u hu cu => ?_
     have advance := saved_step laws entry (WithNumbers.typed_step laws (fun cov => entry.params laws cov) z)
-      (SavedPlaces.act_names laws entry z)
+      (SavedPlaces.act_names laws entry z (plain z List.mem_cons_self))
     obtain ⟨v, batch, hv, cv, more⟩ := origin u hu
     have one : FromAct S z a c (fun y => y = v) u := ⟨v, batch, rfl, cv, more⟩
     obtain ⟨was, A, al, follows, extra⟩ := here v hv cv
@@ -198,6 +200,7 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     (gives : ArgumentsPassed R src st before info start inputs store entry passed finish out)
     (taken : ActsTaken (R.setting src) st before start finish inputs out)
     (ok : NumberList st made before) (evals : Formed.ArgumentActs before)
+    (plain : ∀ act ∈ before, act.selectsEntries = false)
     (here : ∀ u, inputs u → CoversUnder (R.setting src) st start u →
       NumberLasts st u start made ∧ SavedWith st u start made)
     (hv : out v) (cover : CoversUnder (R.setting src) (st.applyAll before) finish v)
@@ -212,7 +215,7 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     rw [name]
     exact lookup
   have value : NamedValue (st.applyAll before) v finish ((st.applyAll before).canon r) := by
-    obtain ⟨saved, A, live, follows, extra⟩ := operand_names laws taken entries ok evals
+    obtain ⟨saved, A, live, follows, extra⟩ := operand_names laws taken entries ok evals plain
       (fun _ _ _ => False) (fun u hu cu => by
         obtain ⟨⟨A, live, follows⟩, saved⟩ := here u hu cu
         exact ⟨saved, A, live, follows, fun _ _ no => no.elim⟩) v hv cover
@@ -235,7 +238,7 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
     rw [typed, Option.bind_some, refers]
     rfl
   obtain ⟨⟨ev, found, named⟩, _⟩ := (value known refer t only e.held read).resolve_right
-    fun ⟨_, _, _, word, same⟩ => noLength word (read.trans (congrArg some same))
+    fun ⟨_, _, _, word, same, _⟩ => noLength word (read.trans (congrArg some same))
   have same := Option.some.inj (found.symm.trans version)
   subst ev
   unfold SourceWithin

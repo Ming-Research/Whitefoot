@@ -207,7 +207,7 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   rows : RowsStayLocalIn c env (ms p)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m
-  redirects : RedirectInputs c env J view
+  redirects : RedirectRows c env J view
   grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g
   spared : WritesSpareWords c env view
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →

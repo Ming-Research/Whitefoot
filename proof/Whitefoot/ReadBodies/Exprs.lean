@@ -30,7 +30,7 @@ inductive Unread where
   | guardCall
   /-- The length of a run of elements that is written in place. -/
   | runLength
-  /-- A key of a map that no reference variable names. -/
+  /-- A map operand without a range or a final selecting place. -/
   | key
   /-- A count of pages, or a page selector that no subscript follows. -/
   | pages
@@ -163,6 +163,24 @@ def capture (at_ : At Ty) (a : Tree) (x : Option String)
   set (m.record at_.pos at_.phase a x src)
   return .at m.offsets.size
 
+/-- Capturing an operand extends the source order by exactly one
+fresh occurrence, even if an earlier atom has identical text. -/
+theorem capture_order (at_ : At Ty) (a : Tree) (x : Option String) (src : Option (RPlace Ty × Spell))
+    {m n : Made Ty} {i : Sym}
+    (prior : m.captures.map Prod.fst = (List.range m.offsets.size).map Sym.at)
+    (read : (capture at_ a x src).run m = .ok (i, n)) :
+    i ∉ m.captures.map Prod.fst ∧
+    n.captures = m.captures ++ [(i, at_.pos, at_.phase, a)] ∧
+    n.syms = m.syms ++ (x.map (i, ·)).toList ∧
+    n.captures.map Prod.fst = (List.range n.offsets.size).map Sym.at := by
+  change Except.ok (α := Sym × Made Ty) (ε := Unread)
+    (Sym.at m.offsets.size, m.record at_.pos at_.phase a x src) = _ at read
+  cases read
+  refine ⟨?_, rfl, rfl, ?_⟩
+  · rw [prior]
+    simp
+  · simp only [Made.record, Array.size_push, List.map_append, prior, List.range_succ, List.map_cons, List.map_nil]
+
 /-- An operand: a value, or a reference, by the place it is formed to; a
 reference variable's bare name stands for its referent [REF-1]. -/
 inductive Operand (Ty : Type) where
@@ -289,25 +307,26 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | some _ => throw (.form "a range of no endpoint")
       | none =>
         if at_.inp.tc.keyed t then
-          let (k, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
-          let q ← match ← atomOf at_ fuel a with
-            | .ref q => pure q
-            -- OP-4 takes a KeySet place. For keys^ the atom reads a value,
-            -- but the selecting place is still named by the reference keys.
-            | .val (.use q .bare) =>
-              match q.root, q.steps with
-              | .binding _, [.deref] =>
-                if at_.inp.tc.keySet k then pure q else throw .key
-              | _, _ => throw .key
-            | .val _ => throw .key
+          let (k, mode) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
           if at_.inp.tc.keySet k then
+            -- As in placedLast?, the set is a place. formEntries resolves
+            -- that place and reads it once, without moving its value.
+            if !rest.isEmpty then throw .key
+            let some (_, _, selector) := placedLast? whole | throw .key
+            let q ← placeOf at_ fuel selector
             let i ← capture at_ a none
             modify fun m => { m with selections := m.selections ++ [(i, q)] }
             go (.keys i)
           else
+            let .ref := mode | throw .key
+            if !at_.inp.tc.byteKeyRun k then throw .key
+            let .ref q ← atomOf at_ fuel a | throw .key
             match q.root, q.steps with
             | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
-            | _, _ => throw .key
+            -- A range written in the subscript is an operand of this step.
+            | _, _ =>
+              if !q.formsRange then throw .key
+              go (.key (← capture at_ a none (some (q, .bare))))
         else
           let i ← offsetOf at_ fuel a
           if at_.inp.tc.segmented t then

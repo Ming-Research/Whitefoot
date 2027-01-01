@@ -196,7 +196,7 @@ structure OwnershipPremises : Prop where
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
   exchanges : RaceFreeRuns (R.started src start received) env → ExchangesAtTheirEvents (w.realized src env start received)
   keys : RaceFreeRuns (R.started src start received) env →
-    KeysFollowTheirNode (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
+    CapturesFollowTheirNode (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
       w.nodeOf w.types w.ownVal w.keyOrigins
   borrows : RaceFreeRuns (R.started src start received) env →
     BorrowsFollowTheirNode src (w.realized src env start received)

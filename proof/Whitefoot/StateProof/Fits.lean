@@ -19,10 +19,120 @@ its offset in each type a range is formed of (`StateLaws.run_slots`).
 @[expose] public section
 
 
+namespace Kernel.WaysKept.MapPaths
+
+open StateProof
+
+variable {σ : StateSetting} {h : Held} {w : EntriesWord} {p : Place} {parent : Option Held} {ty : Option σ.Ty}
+
+/-- The suffix of a saved scalar fixes its map even without the original view. -/
+theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
+    w.map = p ∧ w.held = h ∧ (∀ a, parent = some a → ∃ b es ks, a = .range b es ks) := by
+  unfold EntriesWord.saved at found
+  obtain ⟨_, he, found⟩ := Option.bind_eq_some_iff.1 found
+  cases he
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  cases h with
+  | owned _ | range _ _ _ => cases found
+  | ref q ks =>
+    cases parent with
+    | some a =>
+      obtain ⟨u, view, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
+      cases Option.some.inj found
+      have both := Bool.and_eq_true_iff.1 (of_guard_some same)
+      have pair := Bool.and_eq_true_iff.1 both.1
+      refine ⟨eq_of_beq pair.1, eq_of_beq pair.2, ?_⟩
+      intro a' eq
+      cases Option.some.inj eq
+      cases a with
+      | range b es keys => exact ⟨b, es, keys, rfl⟩
+      | _ => simp [EntriesWord.ofView] at view
+    | none =>
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      try dsimp only at found
+      split at found
+      · obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
+        cases Option.some.inj found
+        have eq := eq_of_beq (Bool.and_eq_true_iff.1 (of_guard_some same)).2
+        exact ⟨rfl, congrArg (fun d => Held.ref d ks) eq.symm, by simp⟩
+      · cases found
+
+/-- A selection's own saved word is not at a place inside an entry of the selection. -/
+theorem saved_apart {a : Held} (found : EntriesWord.saved σ (some p) (some a) ty h = some w) :
+    a.holds w.place = false := by
+  unfold EntriesWord.saved at found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  cases h with
+  | owned _ | range _ _ _ => cases found
+  | ref q ks =>
+    obtain ⟨u, view, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
+    cases Option.some.inj found
+    simpa using (Bool.and_eq_true_iff.1 (of_guard_some same)).2
+
+/-- The number read off a place is the one a reference to the place refers to. -/
+theorem ofHeld_at (found : EntriesWord.ofHeld h = some w) : w.held = h ∧ w.count < 2 ^ 64 := by
+  cases h with
+  | owned _ | range _ _ _ => cases found
+  | ref q ks =>
+    obtain ⟨root, path⟩ := q
+    unfold EntriesWord.ofHeld at found
+    dsimp only at found
+    split at found
+    · next n k up shape =>
+      split at found
+      · next ok =>
+        cases Option.some.inj found
+        obtain ⟨last, bound⟩ := Bool.and_eq_true_iff.1 ok
+        obtain rfl := eq_of_beq last
+        have eq : path = up.reverse ++ [Layout.lengths, n] := by
+          rw [← List.reverse_reverse path, shape]
+          simp
+        subst eq
+        exact ⟨rfl, of_decide_eq_true bound⟩
+      · cases found
+    · cases found
+
+theorem ofHeld_held (bound : w.count < 2 ^ 64) : EntriesWord.ofHeld w.held = some w := by
+  obtain ⟨⟨root, path⟩, n, ks⟩ := w
+  have back : (path ++ [Layout.lengths, n]).reverse = n :: Layout.lengths :: path.reverse := by simp
+  have bound : n < 2 ^ 64 := bound
+  unfold EntriesWord.ofHeld
+  dsimp only [EntriesWord.held, EntriesWord.place, Place.below]
+  rw [back]
+  dsimp only
+  rw [ite_eq_left (by simpa using bound), List.reverse_reverse]
+
+end Kernel.WaysKept.MapPaths
+
 namespace Kernel
 namespace StateProof
 
 variable {σ : StateSetting}
+
+/-- Where an element of a run has a map, it has the map's numbers. -/
+theorem holds_word {parent : Held} {w : EntriesWord} {q : Place} {ks : List Place} (same : w.held = .ref q ks)
+    (inside : parent.holds w.map = true) : parent.holds q = true := by
+  obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range inside
+  obtain ⟨e, mem, over⟩ := List.any_eq_true.1 covered
+  refine List.any_eq_true.2 ⟨e, mem, ?_⟩
+  obtain ⟨r, parts⟩ := covers_split over
+  have below := covers_append e (r ++ [Layout.lengths, w.count])
+  rw [← List.append_assoc] at below
+  rw [← (Held.ref.inj same).1]
+  unfold EntriesWord.place Place.below
+  rw [parts]
+  exact below
+
+theorem numberAt_inside {s : Store} {parent : Held} {mapTy : Option σ.Ty} {q m : Place} {ks : List Place}
+    (number : numberAt σ s true false parent mapTy (.ref q ks) q m = true) : parent.holds q = true := by
+  unfold numberAt at number
+  rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 number).2 with own | below
+  · cases (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 own).1).2
+  · obtain ⟨_, named, ok⟩ := (Option.any_eq_true _ _).1 below
+    exact holds_word (WaysKept.MapPaths.ofHeld_at named).1 (Bool.and_eq_true_iff.1 ok).2
 
 /-! ### The part a walk finds follows its path -/
 
@@ -289,7 +399,8 @@ theorem offsetIn_index {memo : List (String × Option Held)} {x : String} {n : N
 with the run's own base `b'`. -/
 def SelectedRun (σ : StateSetting) (memo : List (String × Option Held)) (b : Place) (ty : σ.Ty) :
     Capture → RunBase → List Place → Prop
-  | .interval _ lo hi (some ref), b', es => ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
+  | .interval _ lo hi (some ref), b', es => ∃ base es' ks, ∃ l u : Int, contentIn memo ref = some (.range base es' ks) ∧
+      b' = base.advance l.toNat ∧
       contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
       es = (es'.drop l.toNat).take (u.toNat - l.toNat)
   | .interval _ lo hi none, _, es => ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
@@ -312,8 +423,8 @@ theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.ran
     {b : Place} {b' : RunBase} {ty : σ.Ty} {memo : List (String × Option Held)} {mode : RangeMode} {lo hi : String}
     {es : List Place}
     (hsel : selectorPlaces tc s b ty (contentIn memo) (.interval mode lo hi none) = some (.elems b' es)) :
-    b' = b.run ∧ tc.rangeKind ty ≠ none ∧ ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
-      0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] := by
+    b'.toPlace = b ∧ tc.rangeKind ty ≠ none ∧ ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
+      0 ≤ l ∧ l ≤ u ∧ b' = b.run.advance l.toNat ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] := by
   have laws := hl.run_slots tc ty hcells
   simp only [selectorPlaces] at hsel
   obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -332,13 +443,13 @@ theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.ran
     have h3 := beq_iff_eq.1 (of_guard_some hk)
     rw [hn] at h3
     cases h3
-  have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems b.run (slotPlaces (tc.subscript ty) b h c
+  have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems (b.run.advance z1.toNat) (slotPlaces (tc.subscript ty) b h c
       (offsets z1.toNat z2.toNat))) = some (.elems b' es) := hsel
   rw [hdes] at hsel'
-  have he : Sel.elems b.run (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
+  have he : Sel.elems (b.run.advance z1.toNat) (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
     Option.some.inj hsel'
   cases he
-  exact ⟨rfl, hkind, z1, z2, hz1, hz2, h1, by omega, List.map_congr_left fun j _ =>
+  exact ⟨rfl, hkind, z1, z2, hz1, hz2, h1, by omega, rfl, List.map_congr_left fun j _ =>
     congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
 
 theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
@@ -357,7 +468,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | interval mode lo hi parent =>
     cases parent with
     | none =>
-      obtain ⟨_, hkind, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hsel
+      obtain ⟨_, hkind, l, u, h1, h2, h3, h4, _, h5⟩ := interval_run hl hcells hsel
       have hres : ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
           σ.slotsPath ty = [Layout.slots] ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] :=
         ⟨l, u, h1, h2, h3, h4, laws.1 (Or.inl hkind) (hval rfl), h5⟩
@@ -386,20 +497,14 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           have he : (Sel.elems b1 es1, es1.length) = (src, n) := Option.some.inj hsrc
           cases he
           have hsel' : (if b1.keyed then none else
-              some (Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) = some (.elems b' es) := hsel
+              some (Sel.elems (b1.advance z1.toNat) ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) = some (.elems b' es) := hsel
           split at hsel'
           case isTrue => cases hsel'
           have he := Option.some.inj hsel'
           cases he
-          have hres : ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
-              contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
-              u ≤ Int.ofNat es'.length ∧ (es1.drop z1.toNat).take (z2.toNat - z1.toNat) =
-                (es'.drop l.toNat).take (u.toNat - l.toNat) :=
-            ⟨es1, ks1, z1, z2, hr, hz1, hz2, h1, by omega, by
-              have h4 : Int.ofNat es1.length = (es1.length : Int) := rfl
-              rw [h4]
-              omega, rfl⟩
-          exact hres
+          refine ⟨b1, es1, ks1, z1, z2, hr, rfl, hz1, hz2, h1, by omega, ?_, rfl⟩
+          show z2 ≤ (es1.length : Int)
+          omega
   | page i =>
     simp only [selectorPlaces] at hsel
     obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -492,7 +597,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       rw [List.map_map]
       exact List.map_congr_left fun j _ => hslot rfl h3 j
     | some ref =>
-      obtain ⟨es', ks', l, u, hr, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
+      obtain ⟨base, es', ks', l, u, hr, rfl, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
       dsimp only
       rw [hr, hlo, hhi]
       dsimp only
@@ -723,9 +828,9 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     (h : runPartOf tc s ty mode (contentIn memo) parent lo hi = some g) :
     ∃ b es ks l u, g = .range b es ks ∧ contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
       0 ≤ l ∧ l ≤ u ∧
-      ((∃ es', contentIn memo parent = some (.range b es' ks) ∧ u ≤ Int.ofNat es'.length ∧
+      ((∃ base es', contentIn memo parent = some (.range base es' ks) ∧ b = base.advance l.toNat ∧ u ≤ Int.ofNat es'.length ∧
           es = (es'.drop l.toNat).take (u.toNat - l.toNat)) ∨
-        (contentIn memo parent = some (.ref b.toPlace ks) ∧
+        (contentIn memo parent = some (.ref b.toPlace ks) ∧ b = b.toPlace.run.advance l.toNat ∧
           es = (offsets l.toNat u.toNat).map fun j => b.toPlace.below [Layout.slots, j])) := by
   unfold runPartOf at h
   obtain ⟨c, hp, h⟩ := Option.bind_eq_some_iff.1 h
@@ -739,7 +844,7 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       · next u hhi =>
         obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨h1, h2, h3⟩ := of_guard_some hg
-        exact ⟨b, _, ks, l, u, (Option.some.inj h).symm, index_of hlo, index_of hhi, h1, h2, Or.inl ⟨es, hp, h3, rfl⟩⟩
+        exact ⟨b.advance l.toNat, _, ks, l, u, (Option.some.inj h).symm, index_of hlo, index_of hhi, h1, h2, Or.inl ⟨b, es, hp, rfl, h3, rfl⟩⟩
       · cases h
     · cases h
   | ref p ks =>
@@ -752,8 +857,8 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       split at hsel
       · next b' es' hpl =>
         cases hsel
-        obtain ⟨rfl, _, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hpl
-        exact ⟨_, _, ks, l, u, rfl, h1, h2, h3, h4, Or.inr ⟨hp, h5⟩⟩
+        obtain ⟨_, _, l, u, h1, h2, h3, h4, rfl, h5⟩ := interval_run hl hcells hpl
+        exact ⟨_, _, ks, l, u, rfl, h1, h2, h3, h4, Or.inr ⟨hp, rfl, h5⟩⟩
       · cases hsel
     · cases h
 
@@ -777,11 +882,11 @@ theorem sliceAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     rw [ht]
     dsimp only
     rw [hlo, hhi]
-    rcases h3 with ⟨es', hp, h3, h4⟩ | ⟨hp, h4⟩
+    rcases h3 with ⟨base, es', hp, eq, h3, h4⟩ | ⟨hp, eq, h4⟩
     · rw [hp]
-      exact decide_eq_true ⟨rfl, h1, h2, h3, h4⟩
+      exact decide_eq_true ⟨eq, h1, h2, h3, h4⟩
     · rw [hp]
-      exact decide_eq_true ⟨rfl, h1, h2, h4⟩
+      exact decide_eq_true ⟨eq, h1, h2, h4⟩
   · cases h
 
 /-- What the evidence for selected entries says: both references hold one place,
@@ -803,9 +908,23 @@ theorem mapEntriesAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {
   dsimp only at h
   split at h
   · next target p ms q ss ht hm hs =>
-    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 h
+    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h).2
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨target, p, ms, q, ss, keys, ht, hm, hs, hk, h.1.1.1.1, h.1.1.1.2, h.1.1.2, sameHeld_eq h.1.2, h.2⟩
+  · cases h
+
+/-- The store has a value at the map's place where entries are selected in it, also
+where the set has no key. -/
+theorem mapEntriesAt_there {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) {p : Place} {ms : List Place}
+    (content : contentIn (evalAll σ v st) (st.canon map) = some (.ref p ms)) :
+    (ownedAt a.store p).isSome = true := by
+  unfold mapEntriesAt at h
+  dsimp only at h
+  split at h
+  · next hm _ =>
+    obtain ⟨rfl, _⟩ := Held.ref.inj (Option.some.inj (content.symm.trans hm))
+    exact (Bool.and_eq_true_iff.1 h).1
   · cases h
 
 /-- The entries a formation selects are those its target says. -/
@@ -948,9 +1067,14 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
             rw [empty] at found check
             have eq : p = x := Option.some.inj found
             subst x
-            obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
-            change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
-            simp [hpar, hw]
+            rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).2 with own | below
+            · obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 own).2
+              change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
+              simp [hpar, hw]
+            obtain ⟨_, named, ok⟩ := (Option.any_eq_true _ _).1 below
+            have lead : parent.holds q = true :=
+              holds_word (WaysKept.MapPaths.ofHeld_at named).1 (Bool.and_eq_true_iff.1 ok).2
+            simp [hpar, lead]
           | false =>
             rw [emp] at check
             have lead := led (fun _ _ => Held.holds_range (numberAt_inside check))

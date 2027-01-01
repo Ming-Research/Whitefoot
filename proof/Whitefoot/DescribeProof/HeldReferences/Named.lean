@@ -7,8 +7,8 @@ public import Whitefoot.DescribeProof.HeldReferences.Given
 # The references an act makes
 
 A reference value that an act forms, of a root's path (`named_form`, `named_formRange`) or
-of what another reference refers to (`named_refPart`, `named_slice`), selects one target
-and is settled, where the reference it is taken of is.
+of what another reference refers to (`named_refPart`, `named_slice`,
+`named_entries`), selects one target and is settled, where the reference it is taken of is.
 -/
 
 @[expose] public section
@@ -455,7 +455,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
       obtain ⟨ks, rfl⟩ := given_place
         (t := { tg with ver := ver0, path := tg.path ++ path.canonical S.canon, capture := .plain }) wS rfl own hr at_ given
       exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, rfl, rfl⟩) counted
-        settled.fixed.noLength, partThere ty typedMore ks⟩
+        settled.fixed.noLength rfl, partThere ty typedMore ks⟩
     | element par below =>
       rw [cap] at eq eqRaw
       dsimp only at eq eqRaw
@@ -496,7 +496,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
         (t := { tg with ver := ver0, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
         (canon_of_has wS hasPar) at_ given
       exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩) counted
-        settled.fixed.noLength,
+        settled.fixed.noLength rfl,
         partThere ty typedMore ks⟩
     | _ =>
       rw [cap] at eq eqRaw noLength
@@ -521,7 +521,7 @@ theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
           entriesLength := _ })
         rfl rfl hr canon at_ given
       exact ⟨part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
-        rfl rfl rfl rfl noLength, partThere ty typedMore ks⟩
+        rfl rfl rfl rfl noLength rfl, partThere ty typedMore ks⟩
 
 theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
     {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)
@@ -625,7 +625,7 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   obtain ⟨b1, es1, ks1, l, h1, eqRun, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
   obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eqRun
   obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
-    rcases from_ with ⟨_, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
+    rcases from_ with ⟨_, _, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
   obtain ⟨tg, mem, one, settled⟩ := tracked_target wS isRef known made content typed0 refers0
   have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
       S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi) x = some y →
@@ -652,12 +652,12 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     rfl
   · obtain rfl := given_run rfl own given
     obtain rfl := Option.some.inj (refers.symm.trans ref')
-    rcases from_ with ⟨es', content', _, some'⟩ | ⟨content', _⟩
+    rcases from_ with ⟨_, es', content', baseEq, _, some'⟩ | ⟨content', _⟩
     · obtain rfl := Option.some.inj (content.symm.trans content')
       have same := typedRun tg mem (run_place settled.at_)
       obtain rfl := Option.some.inj (typed0.symm.trans same)
       obtain rfl := Option.some.inj (refers0.symm.trans refers)
-      exact shorter_settled ks settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
+      exact shorter_settled ks baseEq settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
         rfl rfl settled.fixed.noLength
     · obtain rfl := Option.some.inj (content.symm.trans content')
       obtain ⟨⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun _ _ _ eq => by
@@ -669,6 +669,82 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
       rw [Option.bind_some, refers, Option.bind_some] at elem
       exact run_settled laws cover ks settled elem0 elem below apart (slice_there run content') rfl rfl rfl (fun _ _ => nofun)
         (.inl fun _ _ over => over) rfl settled.fixed.noLength
+
+/-! ## The entries of a map a reference refers to -/
+
+/-- What the formation of selected entries says of the map, of its entries and of the run. -/
+theorem entries_parts (laws : StateLaws σ) {S : State σ} {name len map set : String} {t : σ.Ty} {e : Term}
+    (formed : (Act.entries name len map set t e : Act σ).formedIn S = true) {u : SValuation} {a b : ArrivalAt σ}
+    (taken : ActTaken σ S u a b (.entries name len map set t e)) :
+    ∃ tr ty0 target el p ms q ss, ∃ keys : Prelude.KeySet, S.tyOf (S.canon map) = some tr ∧
+      σ.referent tr = some ty0 ∧ σ.referent t = some target ∧ σ.entry ty0 = some el ∧ σ.element target = some el ∧
+      σ.slotsPath ty0 = [Layout.slots] ∧ contentIn (evalAll σ u S) (S.canon map) = some (.ref p ms) ∧
+      u.own name = some (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ∧
+      placesApart (keys.keys.map p.entry) = true := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨_, _, types⟩, _⟩ := formed
+  unfold State.entriesFormed at types
+  obtain ⟨tc, cells, types⟩ := (Option.any_eq_true _ _).1 types
+  obtain ⟨ty0, type0, types⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 types).2
+  obtain ⟨keyed, types⟩ := Bool.and_eq_true_iff.1 types
+  obtain ⟨el, elemMap, types⟩ := (Option.any_eq_true _ _).1 types
+  obtain ⟨el', viewed, same⟩ := (Option.any_eq_true _ _).1 types
+  obtain rfl := laws.same_ty _ _ same
+  obtain ⟨target, refers, viewed⟩ := Option.bind_eq_some_iff.1 viewed
+  obtain ⟨tr, typed0, refers0⟩ := Option.bind_eq_some_iff.1 type0
+  obtain ⟨_, p, ms, q, ss, keys, refers', content, _, _, _, _, captured, own, _⟩ := mapEntriesAt_parts taken.2.2
+  obtain rfl := Option.some.inj (refers.symm.trans refers')
+  simp only [captureTyped, Bool.and_eq_true] at captured
+  obtain ⟨e0, element, _⟩ := (Option.any_eq_true _ _).1 captured.2
+  obtain ⟨entry, _, layout⟩ := laws.entries_viewed tc ty0 target _ e0 cells keyed elemMap viewed element
+  exact ⟨tr, ty0, target, e0, p, ms, q, ss, keys, typed0, refers0, refers, entry, element, layout, content, own,
+    captured.1.1.2⟩
+
+/-- The entries selected in the map that a settled reference holds are settled, in the
+order of the set's keys. The map lies in the store also where there is no key. -/
+theorem named_entries (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name len map set : String}
+    {t : σ.Ty} {e : Term} (formed : (Act.entries name len map set t e : Act σ).formedIn S = true)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
+    (taken : ActTaken σ S u a b (.entries name len map set t e))
+    (output : ActOutput S (.entries name len map set t e) u w)
+    (coverT : CoversUnder σ (S.perform (.entries name len map set t e)) b w)
+    (made : Tracked σ S u a.store A (S.canon map)) :
+    Follows σ (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name) := by
+  have wf := wellFormed_iff.1 wS
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, known⟩, _⟩, each⟩ := formed'
+  obtain ⟨_, _, _, _, p, ms, q, ss, keys, typed0, refers0, refers, entry, element, layout, content, own, apart⟩ :=
+    entries_parts laws formed taken
+  have there := mapEntriesAt_there taken.2.2 content
+  obtain ⟨tg, mem, one, settled⟩ := tracked_target wS isMap known made content typed0 refers0
+  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg mem)).2
+  have changed : ∀ x ∈ S.targetsOf S.nodes.length map, ∀ y,
+      S.entriesTarget (S.canon map) (S.canon set) x = some y →
+      y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
+    intro x _ y eq
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+  have part : S.entriesTarget (S.canon map) (S.canon set) tg = some { tg with
+      ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root } := by
+    unfold State.entriesTarget
+    rw [hr]
+    rfl
+  have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  refine made_quiet laws wS formed rfl cover taken taken.2.1 output coverT (fresh_name fresh).new (node?_mem node).1
+    (entriesTarget_ok wf isMap isSet)
+    (tg := { tg with
+      ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root })
+    ?_ fun h ty given ref' => ?_
+  · rw [filter_changed changed, one, List.filterMap_cons_some part]
+    rfl
+  · obtain rfl := given_run rfl own given
+    obtain rfl := Option.some.inj (refers.symm.trans ref')
+    exact entries_settled laws cover settled entry element layout keys apart there ver _ _
 
 /-! ## A run of the elements of a root's path -/
 
@@ -785,7 +861,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     simp only [Bool.and_eq_true] at selOk
     obtain ⟨⟨⟨_, known⟩, same⟩, each⟩ := selOk
     have typed0 := sameTy_some laws same
-    obtain ⟨b2, es2, ks2, eq, es', ks', l, h1, content, _, _, _, _, _, some_⟩ :=
+    obtain ⟨b2, es2, ks2, eq, _, es', ks', l, h1, content, baseEq, _, _, _, _, _, some_⟩ :=
       selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
     have isRef : S.readsVal ref = true := by
@@ -795,7 +871,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     have one := List.all_eq_true.1 each tg mem
     simp only [Bool.and_eq_true, beq_iff_eq] at one
     obtain ⟨⟨⟨⟨sameRoot, samePath⟩, _⟩, _⟩, _⟩ := one
-    exact shorter_settled ks settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
+    exact shorter_settled ks baseEq settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
       sameRoot.symm samePath.symm rfl (by rw [sameRoot]) rfl
   · have noParent : (sel.canonical S.canon).parent? = none := by
       cases sel with

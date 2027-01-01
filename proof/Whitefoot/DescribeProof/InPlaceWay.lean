@@ -3,6 +3,7 @@ module
 public import Whitefoot.StateProof.Call
 public import Whitefoot.StateProof.CallReads
 public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.MeasureInputs
 public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.DescribeProof.InPlaceSteps
@@ -89,7 +90,7 @@ theorem direct_result (h : DescribePremises w permits src env start received)
 the caller's trace and extend a valuation of its arguments using the
 actual result and return clauses. -/
 theorem continuation_admits (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
@@ -104,10 +105,8 @@ theorem continuation_admits (h : DescribePremises w permits src env start receiv
   obtain ⟨wf, _, v, hv, cov⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     formed at_.state (traced_run at_.traced) at_.taken
   obtain ⟨back, given⟩ := returned v hv cov
-  have extend := StateProof.callContinuationCovered_of readMapMeans callWritesCovered
-    (StateProof.callReadMapAgrees_of transfersExtend tableReads)
   obtain ⟨u, cover, keeps, value, supplied⟩ :=
-    extend _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
+    StateProof.callContinuationCovered _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
   exact ⟨u, ⟨⟨v, hv, cov, keeps⟩, value, supplied⟩, cover⟩
 
 /-- What remains for the statement once the operation has given its
@@ -135,7 +134,7 @@ def Receives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
 /-- Once the actual edge has been selected, every evaluation of its arguments
 uses the same operation result for the store guarantee and the subsequent acts. -/
 theorem operation_goes_on (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

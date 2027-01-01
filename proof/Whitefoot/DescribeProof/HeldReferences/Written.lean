@@ -532,9 +532,10 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     ∃ B, After σ S u a A (.through ref place wk ver) w b B := by
   refine aliveWith_through (write_ordinary laws) laws wS formed known_ cover al taken output coverT ?_
   intro t p one valid resolves knownRef under attributed
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-  exact through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under attributed
+  exact through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under writes attributed
 
 end HeldReferences
 end DescribeProof

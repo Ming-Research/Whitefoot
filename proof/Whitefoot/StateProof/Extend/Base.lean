@@ -17,7 +17,8 @@ formed, and what it leaves as it was:
   each name that is a node of `st` is the same node in `T`. It gives
   `State.Extends` (`Adds.extends`).
 - `Quiet st T`: besides, the roots, the names, the known formals and the
-  carried forms are those of `st`. Every read is quiet.
+  carried forms are those of `st`, and the only versions added hold a private
+  observation. Every read is quiet.
 - `Facts st T`: besides, only facts were added.
 
 A condition a node or a fact of `st` meets is met in `T` as well, because it
@@ -449,21 +450,36 @@ theorem Adds.extends {st T : State σ} (h : Adds st T) : st.Extends T := by
   · intro c hc
     exact h.carried c hc
 
-/-- `T` has what `st` has, at the same roots, names and known formals, carries the
-same forms, and has no version `st` does not have. -/
+/-- `y` names a node of the state that is no reference value. -/
+def ObservedValue (st : State σ) (y : String) : Prop :=
+  ∃ n ∈ st.nodes, n.name = y ∧ ∀ ts, n.kind ≠ .val (.ref ts)
+
+theorem ObservedValue.mono {st T : State σ} {y : String} (h : ObservedValue st y) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) :
+    ObservedValue T y := by
+  obtain ⟨n, mem, named, plain⟩ := h
+  exact ⟨n, sub n mem, named, plain⟩
+
+/-- `T` has what `st` has, at the same roots, names and known formals, and
+carries the same forms. A version `st` does not have holds one value that is
+no reference: the snapshot a projected measure of a contract is read from. -/
 structure Quiet (st T : State σ) : Prop where
   adds : Adds st T
   roots : T.roots = st.roots
   names : T.names = st.names
   known : T.known = st.known
   carried : T.carried = st.carried
-  versions : ∀ n ∈ T.nodes, ∀ v, n.kind = .ver v → n ∈ st.nodes
+  versions : ∀ n ∈ T.nodes, ∀ v, n.kind = .ver v → n ∈ st.nodes ∨ ∃ y, v = .value y ∧ ObservedValue T y
 
-theorem Quiet.refl (st : State σ) : Quiet st st := ⟨Adds.refl st, rfl, rfl, rfl, rfl, fun _ h _ _ => h⟩
+theorem Quiet.refl (st : State σ) : Quiet st st := ⟨Adds.refl st, rfl, rfl, rfl, rfl, fun _ h _ _ => .inl h⟩
 
 theorem Quiet.trans {a b c : State σ} (h1 : Quiet a b) (h2 : Quiet b c) : Quiet a c :=
   ⟨h1.adds.trans h2.adds, h2.roots.trans h1.roots, h2.names.trans h1.names, h2.known.trans h1.known,
-    h2.carried.trans h1.carried, fun n h v k => h1.versions n (h2.versions n h v k) v k⟩
+    h2.carried.trans h1.carried, fun n h v k => by
+      rcases h2.versions n h v k with old | new
+      · rcases h1.versions n old v k with first | ⟨y, same, seen⟩
+        · exact .inl first
+        · exact .inr ⟨y, same, seen.mono h2.adds.nodes⟩
+      · exact .inr new⟩
 
 theorem Quiet.rootVer {st T : State σ} (h : Quiet st T) (r : String) : T.rootVer r = st.rootVer r := by
   unfold State.rootVer
@@ -500,7 +516,7 @@ theorem Facts.kept {st T : State σ} (h : Facts st T) : NodesKept st T := kept_o
 
 theorem Facts.quiet {st T : State σ} (h : Facts st T) : Quiet st T :=
   ⟨⟨fun n hn => by rw [h.nodes]; exact hn, h.kept, h.facts, h.joins, fun c hc => by rw [h.carried]; exact hc⟩,
-    h.roots, h.names, h.known, h.carried, fun n hn _ _ => by rw [← h.nodes]; exact hn⟩
+    h.roots, h.names, h.known, h.carried, fun n hn _ _ => .inl (by rw [← h.nodes]; exact hn)⟩
 
 theorem Facts.canon {st T : State σ} (h : Facts st T) (x : String) : T.canon x = st.canon x :=
   canon_of_aliases h.aliases x
@@ -692,12 +708,28 @@ theorem addNode_quiet (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
   cases hh : st.has name with
   | true =>
     rw [addNode_of_has st name _ ty hh] at hn
-    exact hn
+    exact .inl hn
   | false =>
     rw [addNode_nodes st name _ ty hh] at hn
     rcases List.mem_cons.1 hn with rfl | hn
     · cases hk
-    · exact hn
+    · exact .inl hn
+
+/-- A snapshot of an observation is a version no root has. -/
+theorem addSnapshot_quiet (st : State σ) (name : String) {y : String} (ty : σ.Ty) (seen : ObservedValue st y) :
+    Quiet st (st.addNode name (.ver (.value y)) ty) := by
+  refine ⟨addNode_adds st name _ ty, addNode_roots st name _ ty, addNode_names st name _ ty,
+    addNode_known st name _ ty, addNode_carried st name _ ty, fun n hn v hk => ?_⟩
+  cases hh : st.has name with
+  | true =>
+    rw [addNode_of_has st name _ ty hh] at hn
+    exact .inl hn
+  | false =>
+    have grown := hn
+    rw [addNode_nodes st name _ ty hh] at grown
+    rcases List.mem_cons.1 grown with rfl | old
+    · exact .inr ⟨y, (NodeKind.ver.inj hk).symm, seen.mono (addNode_keeps st name _ ty)⟩
+    · exact .inl old
 
 /-- What a node asks of the state it is added to: its name is free and no
 constant's, what it reads is there, and it is of the kind its form asks. -/
@@ -852,7 +884,7 @@ theorem alias_wf {st : State σ} (w : WF st) (name x : String) : QuietWF st (st.
   have hn := alias_nodes st name x
   refine ⟨⟨⟨fun n h => by rw [hn]; exact h, kept_of_nodes hn, fun f h => by rw [alias_facts]; exact h,
     alias_joins st name x, fun c h => by rw [alias_carried]; exact h⟩, alias_roots st name x, alias_names st name x,
-    alias_known st name x, alias_carried st name x, fun n h _ _ => by rw [← hn]; exact h⟩, ?_⟩
+    alias_known st name x, alias_carried st name x, fun n h _ _ => .inl (by rw [← hn]; exact h)⟩, ?_⟩
   refine w.sameNodes hn ?_ ?_ ?_ ?_ ?_ ?_
   · rw [alias_facts]; exact w.facts
   · rw [alias_roots]; exact w.rootsVer

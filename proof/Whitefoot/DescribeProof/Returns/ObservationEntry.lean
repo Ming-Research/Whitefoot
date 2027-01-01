@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
   {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
-  (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+  (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
 
 /-- Declaration evidence retained at the actual observation. -/
@@ -74,7 +74,7 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name) (row : FnRow R w src g body)
     {v : SValuation} {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
     (mem : (r, ver) ∈ b.state.roots) (formal : b.state.formal? r = some d)
-    (tracked : Tracked body.row (fun _ => False) r d)
+    (tracked : WrittenByRow body.row d)
     (other : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param ≠ d.parameter)
     {p base : Place} {ks : List Place}
     (parts : Iterations.FormalParts b.state d (evalAll (R.setting src) v b.state)

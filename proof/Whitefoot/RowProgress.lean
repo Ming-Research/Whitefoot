@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.TypingProof
 public import Whitefoot.WalkPrefix
-public import Whitefoot.ConcurrencyProof.OperandRows
 
 /-! # Following a walk through the operands of a row -/
 
@@ -68,76 +67,135 @@ theorem bounded {post : B → WalkState T → Prop} {w : A → Walk T B}
     | ok b => exact endOk b u h
     | error => exact h.2
 
-/-- A key operand is a row in its own right. Its last state records the
-offset immediately before the block. Nested operands finish first. -/
-inductive Capture (tc : TypeCells T) :
-    (WalkState T → Held → Prop) → WalkState T → Row Held → Prop where
-  | done {post : WalkState T → Held → Prop} {s v} : post s v → Capture tc post s (Operand.back v)
-  | read {post a t o ss p k} : a ≠ some .keyByte →
-      (∀ v, Kind.admitsAt tc a v → Capture tc post ⟨t,o+1,ss⟩ (k v)) →
-      Capture tc post ⟨a :: t,o,ss⟩ (.read p k)
-  | consume {post a t o ss p k mark} : a ≠ some .keyByte →
-      (∀ v, Kind.admitsAt tc a v → Capture tc post ⟨t,o+1,ss⟩ (k v)) →
-      Capture tc post ⟨a :: t,o,ss⟩ (.consume p k mark)
-  | write {post s p v n} : Capture tc post s n → Capture tc post s (.write p v n)
-  | outside {post s why} : stuckOwner why ≠ some .typing → Capture tc post s (.outside why)
-  | key {post} {s : WalkState T} {prm : RowParams} {src act scope fuel operand}
-      {K : WalkState T → List Place → Prop} {k : Prelude.MapKey → List Place → Row Held}
-      (inner : Capture tc (fun t v => ∃ b ps ds, v = .range b ps ds ∧ K t ps) s
-        (withAtom prm src act scope fuel operand Operand.back))
-      (shape : ∀ t ps, K t ps → ∃ tail, t.rest = some .keyByte :: tail ∧
-        let u : WalkState T := ⟨tail,t.offset+1,t.sites ++
-          [⟨operand,s.offset,t.offset,fun a => withAtom prm src a scope fuel operand Operand.back⟩]⟩
-        Listed u)
-      (next : ∀ t ps, K t ps → ∀ tail, t.rest = some .keyByte :: tail →
-        ∀ key : Prelude.MapKey, key.length = ps.length → Capture tc post
-          ⟨tail,t.offset+1,t.sites ++ [⟨operand,s.offset,t.offset,fun a => withAtom prm src a scope fuel operand Operand.back⟩]⟩
-          (k key ps)) :
-      Capture tc post s (withAtom prm src act scope fuel operand fun v =>
-        match v with
-        | .range _ ps _ => Row.readKeyBytes ps fun key => k key ps
-        | _ => .outside "a map subscript needs a map and a byte range")
+/-! ## What a row has run -/
 
-/-- Common continuation rules. The index lets all dispatch continuations
-be followed at once. A key is still one block at this stage. -/
-structure Rules (tc : TypeCells T) (R : WalkState T → (I → Row P) → Prop) : Prop where
-  read : ∀ a t o ss p (k : Held → I → Row P), a ≠ some .keyByte →
-    (∀ v, Kind.admitsAt tc a v → R ⟨t,o+1,ss⟩ (k v)) → R ⟨a :: t,o,ss⟩ (fun i => .read p fun v => k v i)
-  consume : ∀ a t o ss p mark (k : Held → I → Row P), a ≠ some .keyByte →
-    (∀ v, Kind.admitsAt tc a v → R ⟨t,o+1,ss⟩ (k v)) → R ⟨a :: t,o,ss⟩ (fun i => .consume p (fun v => k v i) mark)
-  write : ∀ t p v n, R t n → R t (fun i => .write p v (n i))
-  outside : ∀ t why, stuckOwner why ≠ some .typing → R t (fun _ => .outside why)
-  key : ∀ (s : WalkState T) (prm : RowParams) (src : Source) (act : ActId) scope fuel operand
-      (K : WalkState T → List Place → Prop) (k : Prelude.MapKey → List Place → I → Row P),
-    Capture tc (fun t v => ∃ b ps ds, v = .range b ps ds ∧ K t ps) s
-      (withAtom prm src act scope fuel operand Operand.back) →
-    (∀ t ps, K t ps → ∃ tail, t.rest = some .keyByte :: tail ∧
-      let u : WalkState T := ⟨tail,t.offset+1,t.sites ++
-        [⟨operand,s.offset,t.offset,fun a => withAtom prm src a scope fuel operand Operand.back⟩]⟩
-      Listed u ∧ ∀ key : Prelude.MapKey, key.length = ps.length → R u (k key ps)) →
-    R s (fun i => withAtom prm src act scope fuel operand fun v =>
-      match v with
-      | .range _ ps _ => Row.readKeyBytes ps fun key => k key ps i
-      | _ => .outside "a map subscript needs a map and a byte range")
+/-- An evaluation hands its value to whatever continuation it is given, one
+that ends in any kind of control. -/
+abbrev Cps (B : Type) := ∀ P : Type, (B → Row P) → Row P
 
-theorem captureRules (tc : TypeCells T) (post : WalkState T → Held → Prop) :
-    Rules tc (fun s (ev : Unit → Row Held) => Capture tc post s (ev ())) where
-  read _ _ _ _ _ _ ne k := .read ne k
-  consume _ _ _ _ _ _ _ ne k := .consume ne k
-  write _ _ _ _ h := .write h
-  outside _ _ h := .outside h
-  key _ _ _ _ _ _ _ _ k h cont := by
-    apply Capture.key (k := fun bs ps => k bs ps ()) h
-    · intro t ps ok
-      obtain ⟨tail,e,l,_⟩ := cont t ps ok
-      exact ⟨tail,e,l⟩
-    · intro t ps ok tail e
-      obtain ⟨u,d,_,next⟩ := cont t ps ok
-      rw [e] at d
-      cases d
-      exact next
+/-- These answers take the evaluation to the value `b`. -/
+def Ran (ev : Cps B) (b : B) (taken : List Held) : Prop :=
+  ∀ (k : B → Row Held) ys, KeySite.replay (ev Held k) (taken ++ ys) = KeySite.replay (k b) ys
 
-variable {R : WalkState T → (I → Row P) → Prop}
+/-- The answers of one read or consumption are its value, so they are also
+those of a read of any other place. -/
+theorem Ran.one {p : Place} {copy : Option Bool} {q : Place} {v : Held} {taken : List Held}
+    (h : Ran (fun _ k => takeOne p copy k) v taken) : Ran (fun _ k => .read q k) v taken := by
+  have back := h (fun v => .finish (.goto v)) []
+  cases copy with
+  | none => cases taken <;> cases back
+  | some moved =>
+    cases taken with
+    | nil => cases moved <;> cases back
+    | cons a taken =>
+      intro k ys
+      cases moved <;> exact h k ys
+
+/-- The answers so far take what the row ran before this point to the value
+it hands on. -/
+def Passed (act : ActId) (before : Sofar A) (a : A) (used : List Held) : Prop :=
+  ∀ (k : A → Row Held) ys, KeySite.replay (before act k) (used ++ ys) = KeySite.replay (k a) ys
+
+/-- What holds of the answers once an evaluation has handed on `b`. -/
+def After (Q : List Held → Prop) (ev : Cps B) (b : B) (used : List Held) : Prop :=
+  ∃ first taken, Q first ∧ Ran ev b taken ∧ used = first ++ taken
+
+/-- No answer has been used. -/
+abbrev Fresh (used : List Held) : Prop := used = []
+
+variable {Q : List Held → Prop}
+
+theorem After.pure {b : B} {used : List Held} (h : Q used) : After Q (fun _ k => k b) b used :=
+  ⟨used, [], h, fun _ _ => rfl, (List.append_nil _).symm⟩
+
+theorem After.join {C : Type} {ev : Cps B} {f : B → Cps C} {b : B} {c : C} {used : List Held}
+    (h : After (After Q ev b) (f b) c used) : After Q (fun P k => ev P fun b => f b P k) c used := by
+  obtain ⟨_, more, ⟨first, taken, q, ran, rfl⟩, then_, rfl⟩ := h
+  refine ⟨first, taken ++ more, q, fun k ys => ?_, List.append_assoc ..⟩
+  rw [List.append_assoc]
+  exact (ran (fun b => f b Held k) _).trans (then_ k ys)
+
+/-- The walk's account of what the row ran before agrees with its answers. -/
+abbrev Knows (act : ActId) (before : Sofar A) (a : A) (Q : List Held → Prop) : Prop :=
+  ∀ used, Q used → Passed act before a used
+
+section
+variable {act : ActId} {C D E : Type} {before : Sofar A} {a : A} {next_ : A → Sofar C} {c : C}
+
+theorem Knows.start : Knows act .start () Fresh := by
+  rintro _ rfl _ _
+  rfl
+
+theorem Knows.drop (h : Knows act before a Q) : Knows act before.drop () Q :=
+  fun used q k ys => h used q (fun _ => k ()) ys
+
+/-- The point moves on without a read. -/
+theorem Knows.pass (h : Knows act before a Q) (same : ∀ k, next_ a act k = k c) :
+    Knows act (before.and next_) c Q := fun used q k ys => by
+  refine (h used q (fun a => next_ a act k) ys).trans ?_
+  change KeySite.replay (next_ a act k) ys = _
+  rw [same]
+
+theorem Knows.and {ev : Cps B} {b : B} (h : Knows act before a Q)
+    (step : ∀ taken, Ran ev b taken → ∀ (k : C → Row Held) ys,
+      KeySite.replay (next_ a act k) (taken ++ ys) = KeySite.replay (k c) ys) :
+    Knows act (before.and next_) c (After Q ev b) := by
+  rintro _ ⟨first, taken, q, ran, rfl⟩ k ys
+  rw [List.append_assoc]
+  exact (h first q (fun a => next_ a act k) _).trans (step taken ran k ys)
+
+theorem Knows.and₂ {ev : Cps B} {ev' : Cps D} {b : B} {d : D} (h : Knows act before a Q)
+    (step : ∀ s t, Ran ev b s → Ran ev' d t → ∀ (k : C → Row Held) ys,
+      KeySite.replay (next_ a act k) (s ++ (t ++ ys)) = KeySite.replay (k c) ys) :
+    Knows act (before.and next_) c (After (After Q ev b) ev' d) := by
+  rintro _ ⟨_, t, ⟨first, s, q, one, rfl⟩, two, rfl⟩ k ys
+  rw [List.append_assoc, List.append_assoc]
+  exact (h first q (fun a => next_ a act k) _).trans (step s t one two k ys)
+
+theorem Knows.and₃ {ev : Cps B} {ev' : Cps D} {ev'' : Cps E} {b : B} {d : D} {e : E} (h : Knows act before a Q)
+    (step : ∀ s t u, Ran ev b s → Ran ev' d t → Ran ev'' e u → ∀ (k : C → Row Held) ys,
+      KeySite.replay (next_ a act k) (s ++ (t ++ (u ++ ys))) = KeySite.replay (k c) ys) :
+    Knows act (before.and next_) c (After (After (After Q ev b) ev' d) ev'' e) := by
+  rintro _ ⟨_, u, ⟨_, t, ⟨first, s, q, one, rfl⟩, two, rfl⟩, three, rfl⟩ k ys
+  rw [List.append_assoc, List.append_assoc, List.append_assoc]
+  exact (h first q (fun a => next_ a act k) _).trans (step s t u one two three k ys)
+
+theorem Knows.taken {p : Place} {copy : Option Bool} {v : Held} :
+    Knows act .taken () (After Fresh (fun _ k => takeOne p copy k) v) := by
+  rintro _ ⟨_, taken, rfl, ran, rfl⟩ k ys
+  exact ran.one (q := Place.binding act "") (fun _ => k ()) ys
+end
+
+/-! ## Following the reads -/
+
+/-- The common continuation rules, over the walk's state and the answers the
+row has used. The index lets all dispatch continuations be followed at once.
+A key is reached with the answers that take its site's evaluation to its
+range, and leaves one marker of the walk for all the bytes it reads. -/
+structure Rules (tc : TypeCells T) (act : ActId) (R : WalkState T → List Held → (I → Row P) → Prop) : Prop where
+  read : ∀ a t o ss used p (k : Held → I → Row P), a ≠ some .keyByte →
+    (∀ v, Kind.admitsAt tc a v → R ⟨t,o+1,ss⟩ (used ++ [v]) (k v)) → R ⟨a :: t,o,ss⟩ used (fun i => .read p fun v => k v i)
+  consume : ∀ a t o ss used p mark (k : Held → I → Row P), a ≠ some .keyByte →
+    (∀ v, Kind.admitsAt tc a v → R ⟨t,o+1,ss⟩ (used ++ [v]) (k v)) →
+    R ⟨a :: t,o,ss⟩ used (fun i => .consume p (fun v => k v i) mark)
+  write : ∀ t used p v n, R t used n → R t used (fun i => .write p v (n i))
+  outside : ∀ t used why, stuckOwner why ≠ some .typing → R t used (fun _ => .outside why)
+  key : ∀ (site : KeySite) t ss used base ps ds (k : Prelude.MapKey → I → Row P),
+    KeySite.replay (site.evaluate act) used = some (.range base ps ds) →
+    Listed ⟨t,site.stop+1,ss ++ [site]⟩ →
+    (∀ key taken, taken.length = ps.length → Ran (fun _ k => Row.readKeyBytes ps k) key taken →
+      R ⟨t,site.stop+1,ss ++ [site]⟩ (used ++ taken) (k key)) →
+    R ⟨some .keyByte :: t,site.stop,ss⟩ used (fun i => Row.readKeyBytes ps fun key => k key i)
+
+variable {act : ActId} {R : WalkState T → List Held → (I → Row P) → Prop}
+
+/-- The rows are followed from every sequence of answers that `Q` admits. -/
+def At (R : WalkState T → List Held → (I → Row P) → Prop) (Q : List Held → Prop) (s : WalkState T)
+    (ev : I → Row P) : Prop := ∀ used, Q used → R s used ev
+
+omit [Journal T] in
+theorem At.mono {Q' : List Held → Prop} {s : WalkState T} {ev : I → Row P} (h : At R Q s ev)
+    (le : ∀ used, Q' used → Q used) : At R Q' s ev := fun used q => h used (le used q)
 
 def advance (s : WalkState T) (t : Tape T) := { s with rest := t, offset := s.offset + 1 }
 
@@ -150,25 +208,6 @@ theorem next {s : WalkState T} {post : Kind T → WalkState T → Prop}
   | some a :: t =>
     cases a <;> first | exact ⟨_, _, rfl, by simp, h⟩ | cases show TypeWalkEnd.fault = .stops from h.1
 
-theorem read (r : Rules tc R) {s : WalkState T} {post : Kind T → WalkState T → Prop}
-    (h : Check Walk.next s post) (p : Place) (k : Held → I → Row P)
-    (cont : ∀ a t, post a t → ∀ v, a.admits tc v → R t (k v)) :
-    R s (fun i => .read p fun v => k v i) := by
-  obtain ⟨a,t,eq,ne,ok⟩ := next h
-  obtain ⟨rest,o,ss⟩ := s
-  change rest = _ at eq
-  subst rest
-  exact r.read _ _ _ _ _ k (by simpa using ne) (cont a _ ok)
-
-theorem consume (r : Rules tc R) {s : WalkState T} {post : Kind T → WalkState T → Prop}
-    (h : Check Walk.next s post) (p : Place) (mark : Bool) (k : Held → I → Row P)
-    (cont : ∀ a t, post a t → ∀ v, a.admits tc v → R t (k v)) :
-    R s (fun i => .consume p (fun v => k v i) mark) := by
-  obtain ⟨a,t,eq,ne,ok⟩ := next h
-  obtain ⟨rest,o,ss⟩ := s
-  change rest = _ at eq
-  subst rest
-  exact r.consume _ _ _ _ _ _ k (by simpa using ne) (cont a _ ok)
 
 variable [DecidableEq T] {x : SourceTypes T} {prm : RowParams} {src : Source}
 
@@ -179,114 +218,201 @@ theorem word (sound : x.Sound tc prm src) {v : Held} (h : (Kind.value tc.word).a
   obtain ⟨z, rfl, ok⟩ := Owned.isInt_iff.mp ((sound.word v).mp fit)
   exact ⟨z, rfl, ok⟩
 
-theorem readWord (r : Rules tc R) (sound : x.Sound tc prm src)
-    {s : WalkState T} {post : Unit → WalkState T → Prop} {why : String}
-    (h : Check (Walk.word tc why) s post) (owner : stuckOwner why = some .typing)
-    (p : Place) (k : Held → I → Row P)
-    (cont : ∀ t, post () t → ∀ z, R t (k (.owned (.int 64 false z)))) :
-    R s (fun i => .read p fun v => k v i) := by
-  rw [Walk.word, bind] at h
-  apply read r h
+
+/-- A walk and an evaluation go together: wherever the walk returns, the
+evaluation hands on a value the result relation admits, and the answers used
+since are the ones it needs. -/
+def Gives (R : WalkState T → List Held → (I → Row P) → Prop) (Q : List Held → Prop) (rel : A → B → Prop)
+    (w : Walk T A) (ev : Cps B) : Prop :=
+  ∀ ⦃s post⦄, Bounded post → Check w s post → ∀ (k : B → I → Row P),
+    (∀ a t, post a t → ∀ b, rel a b → At R (After Q ev b) t (k b)) →
+      At R Q s (fun i => ev P fun b => k b i)
+
+section
+omit [DecidableEq T]
+
+theorem Gives.bind {C D : Type} {rel : A → B → Prop} {out : C → D → Prop}
+    {w : Walk T A} {ev : Cps B} (g : Gives R Q rel w ev)
+    {f : A → Walk T C} {j : B → Cps D}
+    (step : ∀ a b, rel a b → Gives R (After Q ev b) out (f a) (j b))
+    (grows : ∀ a, Grows (f a) := by intro; growSuffix) :
+    Gives R Q out (w >>= f) (fun P k => ev P fun b => j b P k) := by
+  intro s post endOk h k next
+  rw [RowProgress.bind] at h
+  exact g (bounded endOk grows) h (fun b i => j b P (fun d => k d i)) fun a _ ok b good =>
+    step a b good endOk ok k fun c t yes d fine => (next c t yes d fine).mono fun _ => After.join
+
+/-- The row stops here for a reason that is no typing fault. -/
+theorem Gives.halt (r : Rules tc act R) {rel : A → B → Prop} {w : Walk T A} {why : String}
+    (owner : stuckOwner why ≠ some .typing) : Gives R Q rel w (fun _ _ => .outside why) :=
+  fun _ _ _ _ _ _ _ _ => r.outside _ _ _ owner
+
+theorem Gives.stop (r : Rules tc act R) (rel : A → B → Prop) (why : String) :
+    Gives R Q rel (.outside why) (fun _ _ => .outside why) :=
+  fun _ _ _ h _ _ _ _ => r.outside _ _ _ ((outside ..).mp h).1
+
+/-- The walk rules the row's case out. -/
+theorem Gives.fault {rel : A → B → Prop} {ev : Cps B} : Gives R Q rel .untyped ev :=
+  fun _ _ _ h => (untyped _ _ h).elim
+
+theorem Gives.wrong {rel : A → B → Prop} {why : String} {ev : Cps B} (owner : stuckOwner why = some .typing) :
+    Gives R Q rel (.outside why) ev :=
+  fun _ _ _ h => absurd owner ((outside ..).mp h).1
+
+theorem Gives.wrongFirst {C : Type} {rel : C → B → Prop} {why : String} {f : A → Walk T C} {ev : Cps B}
+    (owner : stuckOwner why = some .typing) : Gives R Q rel (.outside why >>= f) ev :=
+  fun _ _ _ h => absurd owner ((outside ..).mp ((RowProgress.bind ..).mp h)).1
+
+theorem Gives.pure {rel : A → B → Prop} {a : A} {b : B} (good : rel a b) :
+    Gives R Q rel (Pure.pure a) (fun _ k => k b) :=
+  fun _ _ _ h _ k => (k _ _ h _ good).mono fun _ => After.pure
+
+/-- The rest of an evaluation that the walk has no step for. -/
+theorem Gives.rest {D : Type} {rel : A → B → Prop} {out : A → D → Prop} {w : Walk T A} {ev : Cps B}
+    (g : Gives R Q rel w ev) {j : B → Cps D}
+    (step : ∀ a b, rel a b → Gives R (After Q ev b) out (Pure.pure a) (j b)) :
+    Gives R Q out w (fun P k => ev P fun b => j b P k) := by
+  have h := g.bind step (fun _ => Grows.pure _)
+  rwa [bind_pure] at h
+
+theorem Gives.write (r : Rules tc act R) {rel : A → B → Prop} {w : Walk T A} {ev : Cps B} (p : Place) (v : Held)
+    (g : Gives R Q rel w ev) : Gives R Q rel w (fun P k => .write p v (ev P k)) := by
+  intro s post bound h k cont used q
+  refine r.write _ _ _ _ _ (g bound h k (fun a t ok b good => (cont a t ok b good).mono ?_) used q)
+  rintro _ ⟨first, taken, q, ran, rfl⟩
+  exact ⟨first, taken, q, fun k ys => by simpa only [KeySite.replay] using ran k ys, rfl⟩
+
+theorem Gives.read (r : Rules tc act R) (p : Place) :
+    Gives R Q (fun a v => a.admits tc v) Walk.next (fun _ k => .read p k) := by
+  intro s post _ h k cont used q
+  obtain ⟨a,t,eq,ne,ok⟩ := next h
+  obtain ⟨rest,o,ss⟩ := s
+  change rest = _ at eq
+  subst rest
+  exact r.read _ _ _ _ _ _ k (by simpa using ne) fun v fit =>
+    cont a _ ok v fit _ ⟨used,[v],q,fun _ _ => rfl,rfl⟩
+
+theorem Gives.consume (r : Rules tc act R) (p : Place) (mark := false) :
+    Gives R Q (fun a v => a.admits tc v) Walk.next (fun _ k => .consume p k mark) := by
+  intro s post _ h k cont used q
+  obtain ⟨a,t,eq,ne,ok⟩ := next h
+  obtain ⟨rest,o,ss⟩ := s
+  change rest = _ at eq
+  subst rest
+  exact r.consume _ _ _ _ _ _ _ k (by simpa using ne) fun v fit =>
+    cont a _ ok v fit _ ⟨used,[v],q,fun _ _ => rfl,rfl⟩
+
+theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
+    ∃ a t, s.rest = a :: t ∧ a ≠ some .keyByte ∧ post () (advance s t) := by
+  obtain ⟨rest,off,sites⟩ := s
+  match rest with
+  | [] | some .keyByte :: _ => cases show TypeWalkEnd.fault = .stops from h.1
+  | none :: _ | some (.value _) :: _ | some .ref :: _ | some (.run _) :: _ =>
+    exact ⟨_,_,rfl,by simp,h⟩
+
+theorem Gives.skip (r : Rules tc act R) (p : Place) :
+    Gives R Q (fun _ _ => True) Walk.skip (fun _ k => .read p k) := by
+  intro s post _ h k cont used q
+  obtain ⟨a,t,eq,ne,ok⟩ := RowProgress.skip h
+  obtain ⟨rest,o,ss⟩ := s
+  change rest = _ at eq
+  subst rest
+  exact r.read _ _ _ _ _ _ k ne fun v _ => cont _ _ ok v trivial _ ⟨used,[v],q,fun _ _ => rfl,rfl⟩
+
+theorem Gives.move (r : Rules tc act R) (p : Place) (mark : Bool) :
+    Gives R Q (fun _ _ => True) Walk.skip (fun _ k => .consume p k mark) := by
+  intro s post _ h k cont used q
+  obtain ⟨a,t,eq,ne,ok⟩ := RowProgress.skip h
+  obtain ⟨rest,o,ss⟩ := s
+  change rest = _ at eq
+  subst rest
+  exact r.consume _ _ _ _ _ _ _ k ne fun v _ => cont _ _ ok v trivial _ ⟨used,[v],q,fun _ _ => rfl,rfl⟩
+
+/-- The bytes of the key a subscript has reached. The answers so far take the
+site's evaluation to the range they are of. -/
+theorem Gives.key (r : Rules tc act R) {operand : Tree} {evaluate : ActId → Row Held} {base : RunBase}
+    {ps ds : List Place} (known : ∀ used, Q used → KeySite.replay (evaluate act) used = some (.range base ps ds)) :
+    Gives R Q (fun _ _ => True) (Walk.keyBlock operand evaluate) (fun _ k => Row.readKeyBytes ps k) := by
+  rintro ⟨rest,o,ss⟩ post bound h k cont used q
+  match rest with
+  | some .keyByte :: t =>
+    have good : post () ⟨t,o+1,ss ++ [⟨operand,o,evaluate⟩]⟩ := h
+    exact r.key ⟨operand,o,evaluate⟩ _ _ _ _ _ _ k (known used q) (bound () _ good) fun key taken _ ran =>
+      cont () _ good key trivial _ ⟨used,taken,q,ran,rfl⟩
+  | [] | none :: _ | some (.value _) :: _ | some .ref :: _ | some (.run _) :: _ =>
+    cases show TypeWalkEnd.fault = .stops from h.1
+
+theorem Gives.literal {v : Owned} :
+    Gives R Q (fun a h => a.admits tc h) (Walk.literal x tc v) (fun _ k => k (.owned v)) := by
+  unfold Walk.literal
+  split
+  · split
+    · rename_i fit; exact Gives.pure fit
+    · exact Gives.fault
+  · exact Gives.fault
+
+theorem Gives.count (r : Rules tc act R) {a : Kind T} {v : Held} (good : a.admits tc v) :
+    Gives R Q (fun b h => b.admits tc h) (Walk.count tc a) (fun _ k => withCount k v) := by
+  cases a <;> cases v <;> simp only [Walk.count, withCount, derefStep] <;>
+    first | exact Gives.stop r _ _ | exact Gives.pure good.2 | cases good
+end
+
+theorem Gives.word (r : Rules tc act R) (sound : x.Sound tc prm src) {why : String}
+    (owner : stuckOwner why = some .typing) (p : Place) :
+    Gives R Q (fun _ v => ∃ z, v = .owned (.int 64 false z)) (Walk.word tc why) (fun _ k => .read p k) := by
+  intro s post bound h k cont
+  rw [Walk.word, RowProgress.bind] at h
+  refine Gives.read r p (bounded bound (by intro; growWalk)) h k ?_
   intro a t ok v fit
   split at ok
   · rename_i eq
     subst a
-    obtain ⟨z, rfl, _⟩ := word sound fit
-    exact cont t ok z
+    obtain ⟨z,rfl,_⟩ := RowProgress.word sound fit
+    exact cont _ t ok _ ⟨z,rfl⟩
   · exact absurd owner ((outside ..).mp ok).1
 
-
-/-- The result relation applies wherever the walk returns. -/
-def Gives (R : WalkState T → (I → Row P) → Prop) (rel : A → B → Prop) (w : Walk T A)
-    (ev : (B → Row P) → Row P) : Prop :=
-  ∀ ⦃s post⦄, Bounded post → Check w s post → ∀ (k : B → I → Row P),
-    (∀ a t, post a t → ∀ b, rel a b → R t (k b)) →
-      R s (fun i => ev fun b => k b i)
-
-omit [DecidableEq T] in
-theorem Gives.bind {C D : Type} {rel : A → B → Prop} {out : C → D → Prop}
-    {w : Walk T A} {ev : (B → Row P) → Row P} (g : Gives R rel w ev)
-    {f : A → Walk T C} {j : B → (D → Row P) → Row P}
-    (step : ∀ a b, rel a b → Gives R out (f a) (j b))
-    (grows : ∀ a, Grows (f a) := by intro; growSuffix) :
-    Gives R out (w >>= f) (fun k => ev fun b => j b k) := by
-  intro s post endOk h k next
-  rw [RowProgress.bind] at h
-  exact g (bounded endOk grows) h (fun b i => j b (fun d => k d i)) fun a _ ok b good => step a b good endOk ok k next
-
-omit [DecidableEq T] in
-theorem Gives.stop (r : Rules tc R) (rel : A → B → Prop) (why : String) :
-    Gives R rel (.outside why) (fun _ => .outside why) :=
-  fun _ _ _ h _ _ => r.outside _ _ ((outside ..).mp h).1
-
-omit [DecidableEq T] in
-theorem Gives.pure {rel : A → B → Prop} {a : A} {b : B} (good : rel a b) :
-    Gives R rel (Pure.pure a) (fun k => k b) := fun _ _ _ h _ k => k _ _ h _ good
-
-omit [DecidableEq T] in
-theorem Gives.read (r : Rules tc R) (p : Place) :
-    Gives R (fun a v => a.admits tc v) Walk.next (Row.read p) :=
-  fun _ _ _ h k next => RowProgress.read r h p k next
-
-omit [DecidableEq T] in
-theorem Gives.consume (r : Rules tc R) (p : Place) (mark := false) :
-    Gives R (fun a v => a.admits tc v) Walk.next (fun k => .consume p k mark) :=
-  fun _ _ _ h k next => RowProgress.consume r h p mark k next
-
-omit [DecidableEq T] in
-theorem Gives.literal {v : Owned} :
-    Gives R (fun a h => a.admits tc h) (Walk.literal x tc v) (fun k => k (.owned v)) := by
-  unfold Walk.literal
-  split
-  · split
-    · rename_i fit; exact fun _ _ _ h _ cont => cont _ _ h _ fit
-    · exact fun _ _ _ h => (untyped _ _ h).elim
-  · exact fun _ _ _ h => (untyped _ _ h).elim
-
-omit [DecidableEq T] in
-theorem Gives.count (r : Rules tc R) {a : Kind T} {v : Held} (good : a.admits tc v) :
-    Gives R (fun b h => b.admits tc h) (Walk.count tc a) (fun k => withCount k v) := by
-  cases a <;> cases v <;> simp only [Walk.count, withCount, derefStep] <;>
-    first | exact Gives.stop r _ _ | exact fun _ _ _ h _ k => k _ _ h _ good.2 | cases good
-
-theorem slot (r : Rules tc R) (sound : x.Sound tc prm src)
-    {s : WalkState T} {post : Unit → WalkState T → Prop} {sub : Subscript}
-    (h : Check (Walk.slot tc sub) s post)
-    (k : Nat → Nat → I → Row P) (p q : Place)
-    (cont : ∀ t, post () t → ∀ a b, R t (k a b)) :
-    R s (fun i => if sub.reads then
+/-- The head and the capacity a slot is selected by. -/
+theorem Gives.heads (r : Rules tc act R) (sound : x.Sound tc prm src) (sub : Subscript) (p q : Place) {D : Type}
+    {out : Unit → D → Prop} {j : Nat → Nat → Cps D}
+    (step : ∀ Q' : List Held → Prop, ∀ a b, Gives R Q' out (Pure.pure ()) (j a b)) :
+    Gives R Q out (Walk.slot tc sub) (fun P k => if sub.reads then
       .read p fun
         | .owned (.int 64 false a) => .read q fun
-          | .owned (.int 64 false b) => k a.toNat b.toNat i
+          | .owned (.int 64 false b) => j a.toNat b.toNat P k
           | _ => .outside "a capacity that is no u64"
         | _ => .outside "a head that is no u64"
-      else k 0 0 i) := by
-  unfold Walk.slot at h
-  split at h
-  · rename_i yes
-    simp only [yes, ↓reduceIte]
-    rw [bind] at h
-    apply readWord r sound h (by decide +kernel)
-    intro t ok a
-    apply readWord r sound ok (by decide +kernel)
-    intro u ok b
-    exact cont u ok _ _
-  · rename_i no
-    simp only [no]
-    exact cont _ h _ _
+      else j 0 0 P k) := by
+  unfold Walk.slot
+  split
+  · refine (Gives.word r sound (by decide +kernel) p).bind (j := fun v P k => match v with
+      | .owned (.int 64 false a) => .read q fun
+        | .owned (.int 64 false b) => j a.toNat b.toNat P k
+        | _ => .outside "a capacity that is no u64"
+      | _ => .outside "a head that is no u64") ?_ (by intro; unfold Walk.word; growWalk)
+    rintro _ _ ⟨a,rfl⟩
+    refine (Gives.word r sound (by decide +kernel) q).rest (j := fun v P k => match v with
+      | .owned (.int 64 false b) => j a.toNat b.toNat P k
+      | _ => .outside "a capacity that is no u64") ?_
+    rintro _ _ ⟨b,rfl⟩
+    exact step _ a.toNat b.toNat
+  · exact step _ 0 0
 
-theorem Gives.between (r : Rules tc R) (sound : x.Sound tc prm src)
+theorem Gives.slot (r : Rules tc act R) (sound : x.Sound tc prm src) (sub : Subscript) (p : Place) (i : Nat) :
+    Gives R Q (fun _ _ => True) (Walk.slot tc sub) (fun _ k => withSlot sub p i k) :=
+  Gives.heads r sound sub _ _ (j := fun h c _ k => k { p with path := p.path ++ Layout.slotPath (sub.slot h c i) })
+    fun _ _ _ => Gives.pure trivial
+
+theorem Gives.between (r : Rules tc act R) (sound : x.Sound tc prm src)
     {a l u : Kind T} {base lo hi : Held} (sub : Option Subscript)
     (ha : a.admits tc base) (hl : l.admits tc lo) (hu : u.admits tc hi) :
-    Gives R (fun b h => b.admits tc h) (Walk.between tc sub a l u)
-      (withRun sub base lo hi) := by
-  intro s post _ check k cont
-  unfold Walk.between at check
-  split at check
+    Gives R Q (fun b h => b.admits tc h) (Walk.between tc sub a l u)
+      (fun _ k => withRun sub base lo hi k) := by
+  unfold Walk.between
+  split
   · rename_i eq
     obtain ⟨rfl,rfl⟩ := eq
-    obtain ⟨i,rfl,_⟩ := word sound hl
-    obtain ⟨j,rfl,hj⟩ := word sound hu
+    obtain ⟨i,rfl,_⟩ := RowProgress.word sound hl
+    obtain ⟨j,rfl,hj⟩ := RowProgress.word sound hu
     have fits : ∀ n : Nat, n ≤ j.toNat → fitsTy tc tc.word (.int 64 false n) = true := by
       intro n le
       apply (sound.word _).mpr
@@ -296,31 +422,35 @@ theorem Gives.between (r : Rules tc R) (sound : x.Sound tc prm src)
     simp only [withRun]
     by_cases lt : j.toNat < i.toNat
     · simp only [lt, ↓reduceIte]
-      exact r.outside _ _ (by decide +kernel)
+      exact Gives.halt r (by decide +kernel)
     simp only [lt, ↓reduceIte]
     cases a <;> cases base <;> try cases ha
-    · exact absurd (by decide +kernel) ((outside ..).mp check).1
+    · exact Gives.wrong (by decide +kernel)
     · rename_i q deps
       cases sub with
-      | none => exact r.outside _ _ (by decide +kernel)
+      | none => exact Gives.halt r (by decide +kernel)
       | some sub =>
-        rw [RowProgress.bind] at check
-        refine slot r sound check (fun h c => k (.range q.run (slotPlaces sub q h c (offsets i.toNat j.toNat)) deps))
-          { q with path := q.path ++ [Layout.head] } { q with path := q.path ++ [Layout.cap] } ?_
-        intro t ok h c
-        apply cont _ t ok
-        refine And.intro rfl (fits _ ?_)
+        refine Gives.bind (f := fun _ => Pure.pure (Kind.run false)) (rel := fun _ (c : Nat × Nat) => True) (ev := fun P k => if sub.reads then
+            .read { q with path := q.path ++ [Layout.head] } fun
+              | .owned (.int 64 false a) => .read { q with path := q.path ++ [Layout.cap] } fun
+                | .owned (.int 64 false b) => k (a.toNat, b.toNat)
+                | _ => .outside "a capacity that is no u64"
+              | _ => .outside "a head that is no u64"
+            else k (0, 0))
+          (j := fun c _ k => k (Held.range (q.run.advance i.toNat) (slotPlaces sub q c.1 c.2 (offsets i.toNat j.toNat)) deps))
+          (Gives.heads r sound sub _ _ (j := fun a b _ k => k (a, b)) fun _ _ _ => Gives.pure trivial) ?_
+        intro _ c _
+        refine Gives.pure (a := Kind.run false) ⟨rfl, fits _ ?_⟩
         simp [slotPlaces, offsets]
     · rename_i b es deps hb len
       by_cases past : es.length < j.toNat
       · simp only [past, ↓reduceIte]
-        exact r.outside _ _ (by decide +kernel)
+        exact Gives.halt r (by decide +kernel)
       simp only [past, ↓reduceIte]
-      apply cont _ _ check
-      refine And.intro hb (fits _ ?_)
+      refine Gives.pure ⟨(RunBase.advance_keyed _ _).trans hb, fits _ ?_⟩
       simp only [List.length_take]
       omega
-    · exact (untyped _ _ check).elim
-  · exact absurd (by decide +kernel) ((outside ..).mp check).1
+    · exact Gives.fault
+  · exact Gives.wrong (by decide +kernel)
 
 end Kernel.RowProgress

@@ -85,12 +85,55 @@ theorem MapSafe.returned (safe : MapSafe σ s A m) (same : TagsAbove s t m) :
   · exact covers_iff.2 ⟨rfl, (List.prefix_append_right_inj x.path).2 pre⟩
   · exact List.append_cancel_left (show x.path ++ d = x.path ++ q from congrArg Place.path eq)
 
+/-- No steps lead into the table beside the entries of a map that is one of the places. -/
+theorem mapSafe_of (al : Aligned σ s A) {u : σ.Ty} (here : A m u)
+    (slots : ∀ tag path el, TypeStep σ tag u path el → ∃ k, path = [Layout.slots, k]) : MapSafe σ s A m := by
+  refine ⟨u, slots, fun x tx hx => ⟨Bool.eq_false_iff.mpr fun over => ?_, fun over => al x tx m u hx here over⟩⟩
+  have top : m.covers (m.below [Layout.lengths]) = true := covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
+  obtain ⟨q, rfl, steps⟩ := al m u x tx here hx (covers_through top over)
+  have pre : [Layout.lengths] <+: q := (List.prefix_append_right_inj m.path).1 (covers_iff.1 over).2
+  rcases leads_first steps with ⟨rfl, _⟩ | ⟨p, more, el, rfl, step, _⟩
+  · exact absurd (List.prefix_nil.1 pre) (List.cons_ne_nil _ _)
+  obtain ⟨k, rfl⟩ := slots _ p el step
+  exact (pathsApart_iff.1 (apart_below more (show pathsApart [Layout.slots, k] [Layout.lengths] = true from rfl))).2 pre
+
+/-- The steps of a map's type are to its entries. -/
+theorem map_steps (laws : StateLaws σ) {u e : σ.Ty} (entry : σ.entry u = some e) (layout : σ.slotsPath u = [Layout.slots]) :
+    ∀ tag path el, TypeStep σ tag u path el → ∃ k, path = [Layout.slots, k] := by
+  obtain ⟨noElement, noField, noPayload⟩ := laws.entry_alone u e entry
+  intro tag path el step
+  cases step with
+  | field f i _ h => rw [noField] at h; cases h
+  | payload vn f vs i _ _ h => rw [noPayload] at h; cases h
+  | slot k _ h => rw [noElement] at h; cases h
+  | entry k _ h => exact ⟨k, by simp [RelSetting.slotPath, layout]⟩
+
 variable {st : State σ} {v : SValuation} {tg : RefTarget} {x : String}
+
+theorem alike_symm {T : State σ} {w : SValuation} (alike : ClauseReads.TargetAlike st T v w tg) :
+    ClauseReads.TargetAlike T st w v tg := by
+  obtain ⟨k, k', b, hk, hk', vk, vk', tk, tk'⟩ := alike.ver
+  exact ⟨alike.place.symm, ⟨k', k, b, hk', hk, vk', vk, tk', tk⟩, alike.formal.symm,
+    fun c hc => (alike.parent c (alike.proj.symm.trans hc)).symm, fun y mem => (alike.path y mem).symm,
+    fun y mem => ⟨(alike.taken y mem).1.symm, (alike.taken y mem).2.symm⟩, fun c hc => (alike.passed c hc).symm⟩
+
+/-- A target that starts at a formal's own run names the map `m` in one of the run's
+elements. -/
+def Outside (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop :=
+  tg.path = [] → ∀ c, st.projectionOf tg.root = some c →
+    ∃ g, contentIn (evalAll σ v st) c = some g ∧ g.holds m = true
+
+theorem Outside.move {T : State σ} {w : SValuation} (was : Outside st v tg m)
+    (alike : ClauseReads.TargetAlike st T v w tg) : Outside T w tg m := by
+  intro nil c proj
+  have before := alike.proj.symm.trans proj
+  obtain ⟨g, cap, holds⟩ := was nil c before
+  exact ⟨g, (alike.parent _ before).trans cap, holds⟩
 
 def KeyedRoot (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop :=
   tg.path = [] ∧ v.place tg.root = some m ∧
     ∃ c es ks, st.projectionOf tg.root = some c ∧
-      contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks) ∧
+      contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks) ∧
       ∀ y ∈ es, ∃ k, y = m.below [Layout.slots, k]
 
 theorem KeyedRoot.move {T : State σ} {w : SValuation} (was : KeyedRoot st v tg m)
@@ -98,14 +141,57 @@ theorem KeyedRoot.move {T : State σ} {w : SValuation} (was : KeyedRoot st v tg 
   obtain ⟨nil, addr, c, es, ks, proj, cap, slots⟩ := was
   exact ⟨nil, alike.place.trans addr, c, es, ks, alike.proj.trans proj, (alike.parent _ proj).trans cap, slots⟩
 
+/-- The root of a run of entries selected in a map that the function itself reaches.
+
+- `outside`: the map is not the one a formal's own run was selected in.
+- `recorded`: the target has the projection its root has.
+- `sunk`: a part of the map lies in a slot of the storage the target's path names, where
+  that has elements. -/
+structure LocalRoot (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop where
+  outside : Outside st v tg m
+  recorded : tg.projection = st.projectionOf tg.root
+  sunk : ∀ el r, pastAt σ st v tg m = some (el, r) → σ.element el = none ∨ (slotUnder σ el r).isSome = true
+
+theorem LocalRoot.move {T : State σ} {w : SValuation} (was : LocalRoot σ st v tg m)
+    (alike : ClauseReads.TargetAlike st T v w tg) : LocalRoot σ T w tg m :=
+  ⟨was.outside.move alike, was.recorded.trans alike.proj.symm,
+    fun el r here => was.sunk el r ((alike.past_ m).symm.trans here)⟩
+
+/-- The root of a run of entries selected in the map `m`. -/
+def RunRoot (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop :=
+  KeyedRoot st v tg m ∨ LocalRoot σ st v tg m
+
+/-- Joining or slicing changes the capture but retains the path to its map. -/
+theorem RunRoot.retarget {next : RefTarget} (was : RunRoot σ st v tg m)
+    (root : next.root = tg.root) (path : next.path = tg.path)
+    (recorded : tg.projection = st.projectionOf tg.root → next.projection = st.projectionOf next.root) :
+    RunRoot σ st v next m := by
+  rcases was with formal | localMap
+  · left
+    unfold KeyedRoot
+    rw [root, path]
+    exact formal
+  · have proj := recorded localMap.recorded
+    refine .inr ⟨?_, proj, fun el r hit => localMap.sunk el r ?_⟩
+    · unfold Outside
+      rw [root, path]
+      exact localMap.outside
+    · unfold pastAt RefTarget.past RefTarget.start at hit ⊢
+      rw [proj, root, path, ← localMap.recorded] at hit
+      exact hit
+
+theorem RunRoot.move {T : State σ} {w : SValuation} (was : RunRoot σ st v tg m)
+    (alike : ClauseReads.TargetAlike st T v w tg) : RunRoot σ T w tg m :=
+  was.imp (·.move alike) (·.move alike)
+
 def TracksRun (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) : Prop :=
-  ∀ m es ks t ty, contentIn (evalAll σ v st) x = some (.range ⟨m, true⟩ es ks) →
+  ∀ m es ks t ty, contentIn (evalAll σ v st) x = some (.range ⟨m, none⟩ es ks) →
     st.tyOf x = some t → σ.referent t = some ty → st.placesKnown x = true →
     ∀ tg ∈ (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)),
-      KeyedRoot st v tg m ∧ MapSafe σ s A m
+      RunRoot σ st v tg m ∧ MapSafe σ s A m
 
 theorem TracksRun.change (was : TracksRun st v s A x)
-    (move : ∀ m es ks, contentIn (evalAll σ v st) x = some (.range ⟨m, true⟩ es ks) →
+    (move : ∀ m es ks, contentIn (evalAll σ v st) x = some (.range ⟨m, none⟩ es ks) →
       ∀ u ty, st.tyOf x = some u → σ.referent u = some ty → st.placesKnown x = true →
       MapSafe σ s A m → MapSafe σ t B m) : TracksRun st v t B x := by
   intro m es ks u ty val type ref known tg mem

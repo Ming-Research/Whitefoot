@@ -143,14 +143,23 @@ theorem CausePremises.base_cause (R : CausePremises prog c r env ms p)
     exact .inl (.inl ⟨y, f, fn, i, f', b, run, same,
       by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩)
   cases why with
-  | @row f fs store evs ctl ran here =>
+  | @row f fs store evs ctl ran stamped =>
+    obtain ⟨physical, here, recorded⟩ := Option.map_eq_some_iff.mp stamped
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
     rcases at_row R.run R.laid R.paths le row.1 (same ▸ no) with ⟨_, _, _, _, at_, _⟩ | last
     · exact own same row.1 at_
     · obtain ⟨⟨name, owner, names, marked, shape, trace⟩, _⟩ := last _ _ _ ran.row
       subst same
-      obtain ⟨now, hnow, _⟩ := passed_return row.1 shape trace here passed
+      obtain ⟨now, hnow, put⟩ := passed_return (p := p) (r := r) row.1 shape trace here
+        (by rw [← recorded] at passed; exact passed)
+      -- A binding handed back is written, and only a consumption is deferred.
+      have plain : ∀ w : WindowStamp, w.access physical = physical := by
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, written, _⟩ := put
+        subst written
+        exact fun _ => rfl
+      have same : physical = a := (plain _).symm.trans recorded
+      rw [same] at here
       have cut : HandBackAt c r env ms t n s y f name owner names store evs a now :=
         ⟨row.1, marked, shape, trace, here, hnow⟩
       exact .inl (.inr ((R.sources t tp).passed cut passed))
@@ -477,6 +486,34 @@ def EarlierWrites (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
     a'.writes = true → ¬ OwnRelease (ms t') s' a' →
     RowAtAccess prog c r env ms p t' n' s' x' a' ∧ listed t' n' s' x' a'
 
+/-- The induction hypothesis used at an access contains just the earlier
+program writes, including consumptions in the same turn. -/
+theorem RowPremises.inductWrites (R : RowPremises prog c r env ms p)
+    (listed : Nat → Nat → StrandId → ActId → Access → Prop)
+    (step : ∀ t n s x a, t < p → MadeAt ms t n s x a → a.writes = true → ¬ OwnRelease (ms t) s a →
+      EarlierWrites prog c r env ms p t n listed →
+      OutsideAt c env r ms p t n x a ∧ (Reading prog c r env ms p t n s x a → listed t n s x a)) :
+    ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → a.writes = true → ¬ OwnRelease (ms t) s a →
+      Reading prog c r env ms p t n s x a ∧ listed t n s x a := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | _ t earlier =>
+    intro lt n
+    induction n using Nat.strongRecOn with
+    | _ n first =>
+      intro s x a made write named
+      have history : EarlierWrites prog c r env ms p t n listed := by
+        intro t' n' pre s' x' a' made' write' named'
+        rcases pre with less | ⟨rfl, less⟩
+        · obtain ⟨F, h⟩ := earlier t' less (Nat.lt_trans less lt) n' s' x' a' made' write' named'
+          exact ⟨F.row, h⟩
+        · obtain ⟨F, h⟩ := first n' less s' x' a' made' write' named'
+          exact ⟨F.row, h⟩
+      obtain ⟨outside, finish⟩ := step t n s x a lt made write named history
+      have F : Reading prog c r env ms p t n s x a :=
+        ⟨R, lt, made, named, outside, fun i k pre y b u h w no => (history i k pre y b u h w no).1⟩
+      exact ⟨F, finish F⟩
+
 /-- Establish exclusion first, then use the row and node proofs for the
 actual mode. The result applies to reads as well as writes. -/
 theorem RowPremises.induct (R : RowPremises prog c r env ms p)
@@ -486,24 +523,18 @@ theorem RowPremises.induct (R : RowPremises prog c r env ms p)
       OutsideAt c env r ms p t n x a ∧ (Reading prog c r env ms p t n s x a → listed t n s x a)) :
     ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
       Reading prog c r env ms p t n s x a ∧ listed t n s x a := by
-  intro t
-  induction t using Nat.strongRecOn with
-  | _ t earlier =>
-    intro lt n
-    induction n using Nat.strongRecOn with
-    | _ n first =>
-      intro s x a made named
-      have history : EarlierWrites prog c r env ms p t n listed := by
-        intro t' n' pre s' x' a' made' _ named'
-        rcases pre with less | ⟨rfl, less⟩
-        · obtain ⟨F, h⟩ := earlier t' less (Nat.lt_trans less lt) n' s' x' a' made' named'
-          exact ⟨F.row, h⟩
-        · obtain ⟨F, h⟩ := first n' less s' x' a' made' named'
-          exact ⟨F.row, h⟩
-      obtain ⟨outside, finish⟩ := step t n s x a lt made named history
-      have F : Reading prog c r env ms p t n s x a :=
-        ⟨R, lt, made, named, outside, fun i k pre y b u h w no => (history i k pre y b u h w no).1⟩
-      exact ⟨F, finish F⟩
+  intro t lt n s x a made named
+  have history : EarlierWrites prog c r env ms p t n listed := by
+    intro u m pre z w d prior write program
+    have bound : u < p := by unfold Precedes at pre; omega
+    obtain ⟨F, h⟩ := R.inductWrites listed
+      (fun i j y b e hi event _ live => step i j y b e hi event live)
+      u bound m z w d prior write program
+    exact ⟨F.row, h⟩
+  obtain ⟨outside, finish⟩ := step t n s x a lt made named history
+  have F : Reading prog c r env ms p t n s x a :=
+    ⟨R, lt, made, named, outside, fun i k pre y b u h w no => (history i k pre y b u h w no).1⟩
+  exact ⟨F, finish F⟩
 
 theorem RowPremises.reading (R : RowPremises prog c r env ms p)
     (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →

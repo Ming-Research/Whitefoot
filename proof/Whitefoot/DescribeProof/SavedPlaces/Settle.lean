@@ -81,7 +81,7 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
     refine ⟨ev, ver, ?_⟩
     rw [root_untouched rooted cover entry place kept (mem_of_lookup _ ver)]
     exact names
-  refine (n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get).map ?_
+  refine (n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get).map rfl ?_
   rintro ⟨own, level, source⟩
   refine ⟨move own, level, fun y below cap => ?_⟩
   obtain ⟨k, has, value, some_, under, names⟩ := source y below cap

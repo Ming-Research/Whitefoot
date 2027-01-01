@@ -5,6 +5,7 @@ import Fixtures.NumberChecks
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.SelectedEntries
 import Whitefoot.DescribeStatements.References
+import Whitefoot.StateProof.Header.NamedPlaces
 
 /-!
 # The act that selects a map's entries, taken as the row takes it [PRE-1, REF-1, REF-2]
@@ -102,6 +103,33 @@ private def held : List (String × Held) := [("m", .ref table [at_ "a"]), ("firs
 
 private def selection (ks : Prelude.KeySet) : Held := (Sel.entries table ks).capture [at_ "a", at_ "b", chosen]
 
+/-- The slot sequence of this map is sparse. Even though every key
+has an entry, a proof requiring an aggregate at each prefix fails. -/
+example (key : Prelude.MapKey) :
+    ¬ StateProof.NamedPlaces.Stands (some (.emptyMap 0)) [Layout.slots, Sparse.index key] := by
+  intro stands
+  obtain ⟨_, _, _, at_, _⟩ := stands [Layout.slots] (Sparse.index key) [] rfl
+  change some (Owned.keyed (.nil false)) = _ at at_
+  cases at_
+
+/-- One selected but absent entry. Its default is None. Writing Some
+must change that slot and leave the empty byte string's entry alone. -/
+private def selectedSlot : List Bool :=
+  let loc : HeaderLoc := { root := "table", steps := [.run .entries], mode := some .run }
+  let src : RangeSource := ⟨"table", "picked", none, [loc]⟩
+  let path := (table.entry [97]).path
+  let m := Owned.emptyMap 0
+  let val := Owned.agg false 1 (.full (.int 8 false 7) .nil)
+  let put := m.setAt path (some val)
+  let cap := selection MapMeasures.oneKey
+  [m.at? path == some (.agg false 0 .nil),
+   put.any fun w => w.at? path == some val && w.at? (table.entry []).path == some (.agg false 0 .nil),
+   loc.namesEntry σ false m (.owned mapT) (.owned (Ty.option Ty.u8)) path,
+   src.within σ (some table) none (some cap) (some view) (some (.owned mapT)) (some m),
+   m.writeAt path (some val) == put]
+
+#eval OwnFixture.expectEq "a selected entry in a sparse version" selectedSlot [true, true, true, true, true]
+
 /-- The store with the set `keys` and the references `held`. -/
 private def store (keys : Owned) (held : List (String × Held)) : Store :=
   { acts := [act], roots := [(table.root, .owned (.emptyMap 0)), (chosen.root, .owned keys)] ++
@@ -133,7 +161,7 @@ private def parts (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p q : Pla
   [("well formed", st.WellFormed), ("act formed", pick.formedIn st),
    ("entries typed", (σ.referent view).any fun target =>
       captureTyped σ target (some .run) a.store p ((Sel.entries p keys).capture (ms ++ ss ++ [q]))),
-   ("keys", decide ((ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)),
+   ("map there", (ownedAt a.store p).isSome), ("keys", decide ((ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)),
    ("count typed", σ.typed (.int 64 false (Int.ofNat keys.keys.length)) (σ.int 64 false)),
    ("one map", (NumberChecks.target st v "x map").isSome),
    ("map valid", referenceValid st a v "x map"), ("set valid", referenceValid st a v "x set"),
@@ -150,10 +178,10 @@ theorem taken (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SVal
       ∀ w, last w → contentIn (evalAll σ w (st.perform pick)) ((st.perform pick).canon "x") =
         some ((Sel.entries p keys).capture (ms ++ ss ++ [q])) := by
   simp only [parts, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨well, formed, typed, there, counted, one, validMap, validSet, map, set, count⟩ := h
+  obtain ⟨well, formed, typed, stored, there, counted, one, validMap, validSet, map, set, count⟩ := h
   obtain ⟨target, refers, typed⟩ := (Option.any_eq_true _ _).1 typed
   obtain ⟨t, one⟩ := Option.isSome_iff_exists.1 one
-  exact entries_named laws well formed refers there typed counted fun u is _ => by
+  exact entries_named laws well formed refers stored there typed counted fun u is _ => by
     rw [show u = v from is]
     exact ⟨⟨t, NumberChecks.target_one one⟩, validMap, validSet, map, set, count⟩
 
@@ -239,6 +267,20 @@ private def noPlace := "a read of a place that does not exist, holds no value or
       stopped known (.int 64 false 3) held])
   (List.replicate 2 [("no stop", [true, true, true, true]), (noPlace, [false, true, true, false]),
     (noPlace, [true, false, true, false]), ("the selecting key set is malformed", [true, true, false, false])])
+
+/-- Whether the act that selects is taken where `map` is what the store has at the map's
+place. The set has no key, so nothing is read of the map. -/
+private def pickedIn (known : Bool) (map : Option Owned) : Bool :=
+  let ks : Prelude.KeySet := {}
+  let full := store ks.owned held
+  let s := { full with roots := (full.roots.drop 1) ++ (map.map fun o => (table.root, Held.owned o)).toList }
+  let a := { arrival ks.owned held with store := s, entry := s }
+  mapEntriesAt σ (before known) (values ks.owned held [("x", selection ks)]) a "x" "x map" "x set" view
+    ((before known).canonTerm (.name "x count"))
+
+#eval OwnFixture.expectEq "an empty selection asks for the map"
+  ([true, false].map fun known => (pickedIn known (some (.emptyMap 0)), pickedIn known none))
+  (List.replicate 2 (true, false))
 
 /-! ## A key inserted after the selection -/
 
@@ -328,6 +370,11 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
   let exchanged := (ms.zip ms.tail).any fun (m, next) => Id.run do
     if !entered m then return false
     let some held := m.store.get? (at_ entries) | return false
+    let some (.inl destination) := derefStep held (.index 0) | return false
+    if destination != right then return false
+    let some (.owned x) := m.store.get? left | return false
+    let some (.owned y) := m.store.get? destination | return false
+    let some (.owned tableValue) := m.store.get? (at_ "m") | return false
     let events := next.trace.toList.drop m.trace.size
     let accesses := events.filterMap fun e =>
       match e.kind with
@@ -341,8 +388,11 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
     let reads := (events.take i).foldl ValidityDigest.step before
     let middle := (events.take (i + 1)).foldl ValidityDigest.step before
     let after := ValidityDigest.ofTrace next.trace
-    let some mid := m.store.put left (some (.owned empty)) | return false
-    let some final := mid.put right (some (.owned spare)) | return false
+    -- Retain the address and both values from the same arrival. No
+    -- lookup through entries is needed between the two writes.
+    let some mid := m.store.put left (some (.owned y)) | return false
+    let some final := mid.put destination (some (.owned x)) | return false
+    let some updated := tableValue.setAt destination.path (some x) | return false
     -- Isolate the ordinary reread test from the unformed map offset.
     -- Use the machine's binding, store and history at each cut.
     let ty := one (Ty.prelude "Entries" [keysT])
@@ -351,7 +401,11 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
     let v := values spare [] [("saved", held)]
     let reread := fun store history =>
       referenceValid st { store, entry := m.store, history, place := v.place, took := v.took } v "again"
-    return reread m.store reads && !reread mid middle && !reread final after &&
+    return tableValue.at? destination.path == some y &&
+      mid.get? (at_ "m") == some (.owned tableValue) &&
+      next.store.get? (at_ "m") == some (.owned updated) &&
+      updated.at? ((at_ "m").entry []).path == some empty &&
+      reread m.store reads && !reread mid middle && !reread final after &&
       before.valid bindingRoot && reads.valid bindingRoot &&
       !middle.valid bindingRoot && !after.valid bindingRoot &&
       (middle.range bindingRoot).isSome && middle.range bindingRoot == before.range bindingRoot &&

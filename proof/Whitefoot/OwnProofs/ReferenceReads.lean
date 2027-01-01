@@ -129,7 +129,7 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
         · exact (word (List.mem_singleton.mp inside)).elim
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses] at inside
+        simp only [hs, keyAccesses, List.nil_append] at inside
         cases var : c.body.keyVar? i with
         | none => simp [var] at inside
         | some x =>
@@ -141,8 +141,8 @@ theorem reference_named {kw : ReadWidths} {dests : List Place} (at_ : acc.place 
           · obtain ⟨_, _, eq⟩ := List.mem_map.mp h
             rw [← eq] at held
             simp only [accessHeld, Option.all_some] at held
-            unfold keyHeld at held
-            dsimp only at held
+            unfold keyHeld KeyRead.selection at held
+            dsimp only [KeyRead.operand?, Option.bind_some] at held
             rw [at_] at held
             cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace x) with
             | none => simp [fresh] at held
@@ -169,7 +169,7 @@ theorem named_valid (clean : accessRejection c a p = none) (through : Through c 
   rcases through with through | ⟨i, step, var, through⟩
   · exact (FirstEvent.access clean).1 r through
   · have key : (c.body.keyVar? i).bind (fun k => placeRejection c a (keyPlace k)) = none :=
-      List.findSome?_eq_none_iff.mp (Option.or_eq_none_iff.mp clean).2 (.key i) step
+      (key_operand_clean (List.findSome?_eq_none_iff.mp (Option.or_eq_none_iff.mp clean).2 (.key i) step)).1
     rw [var] at key
     have none_ : keyRejection c a (keyPlace r) = none := by
       unfold keyRejection

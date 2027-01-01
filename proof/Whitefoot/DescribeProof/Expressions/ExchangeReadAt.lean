@@ -29,7 +29,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {held : SValuation → Prop} {v : SValuation} {p : Place} {name : String}
 
-private theorem exchange_formal_read (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+private theorem exchange_formal_read (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
     (params : FrameParametersValid R src m prior s f)
@@ -81,7 +81,7 @@ private theorem exchange_formal_read (covered : StepStaysCovered) (formed : Acce
 
 /-- A direct read uses its version. An indirect read uses the selection
 and the type of the valid binding or the temporary at this prefix. -/
-theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem exchange_read_at (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (roots : SourceRootsTyped) (known : ReferentsKnown)
     (pr : DescribePremises w permits src env start received)
     (params : FrameParametersValid R src m prior s f)

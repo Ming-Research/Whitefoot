@@ -43,7 +43,7 @@ def InPlaceTargetsReach (R : Reader) (src : SourceProgram) (env : Env) (start : 
 /-- `InPlaceTargetsReach`, from what the groups of `FormsReachEdges` are proved
 from. -/
 def InPlaceTargetsReachSites : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed InPlaceTargetsReach

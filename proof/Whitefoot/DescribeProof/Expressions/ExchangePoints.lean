@@ -81,36 +81,35 @@ end Acts
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The information `ReadPoints` asks for, of a program none of whose
-transfers selects entries. -/
-theorem readPoints_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+/-- The points of both reads, including selections reached through a call. -/
+theorem readPoints_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior =>
-      ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → ReadPoints R src env start m prior := by
-  intro R w permits src env start received h free m prior so waits plain s f _ q name act _ acc rest st a held
+      ActiveCallTables R src (m :: prior) → ReadPoints R src env start m prior := by
+  intro R w permits src env start received h free m prior so waits s f _ q name act _ acc rest st a held
     row v given cover
-  exact edge_points covered formed ways h free so waits plain row.1 given cover
+  exact edge_points covered formed ways h free so waits row.1 given cover
 
 /-- The references and the types before the walk of the second operand. -/
-theorem ExchangeSite.before_points (u : ExchangeSite R src m prior) (covered : StepStaysCovered)
+theorem ExchangeSite.before_points (u : ExchangeSite R src m prior) (covered : RunsCovered)
     (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     {v : SValuation} (given : u.mid v) (cover : CoversUnder (R.setting src) (u.st.applyAll u.as) u.b v) :
     (∃ A, AliveNumbers (u.st.applyAll u.as) v u.b A) ∧ HeldReferences.TypedAt (u.st.applyAll u.as) v u.b :=
-  edge_points covered formed ways h free so waits plain u.located.edge.on given cover
+  edge_points covered formed ways h free so waits u.located.edge.on given cover
 
 /-- The references and the types after the two reads. -/
 theorem ExchangePrefix.live_points {u : ExchangeSite R src m prior} (c : ExchangePrefix u)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src) :
+    (waits : ActiveCallTables R src (m :: prior)) :
     (∃ A, AliveNumbers c.T c.v u.endWalk A) ∧ HeldReferences.TypedAt c.T c.v u.endWalk :=
-  edge_points covered formed ways h free so waits plain c.edge c.before c.cv
+  edge_points covered formed ways h free so waits c.edge c.before c.cv
 
 /-- One act of the walk makes the reference the second operand is reached
 through. What follows it until both values are read is an evaluation, and
@@ -159,18 +158,18 @@ theorem ExchangePrefix.formation {u : ExchangeSite R src m prior} (c : ExchangeP
 until both values are read. The bindings its subscripts take must not be
 ones the reference depends on. -/
 theorem ExchangePrefix.tracked_points {u : ExchangeSite R src m prior} (c : ExchangePrefix u)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (waits : ActiveCallTables R src (m :: prior)) (plain : R.NoEntrySelections src)
+    (waits : ActiveCallTables R src (m :: prior))
     (spare : ∀ g, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g →
       PassedLive.Spared g u.endWalk u.bs) :
     ∃ A, AliveNumbers c.T c.v u.endWalk A ∧ TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
   obtain ⟨⟨_, _, place⟩, _⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨g, _, _, content, _⟩ := HeldReferences.through_parts place
   obtain ⟨before, act, since, makes, rest, state, taken, edge, moves⟩ := c.formation
-  have result := edge_tracked covered formed ways h free so waits plain edge makes rest taken c.before
+  have result := edge_tracked covered formed ways h free so waits edge makes rest taken c.before
     (by rw [← state]; exact c.cv) (g := g) (by rw [← state]; exact content) (moves g (spare g content))
   rw [← state] at result
   exact result

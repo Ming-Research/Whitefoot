@@ -44,17 +44,16 @@ structure KeyFormation where
   places : List Place
   selectors : List Place
 
-/-- Replay just the operand, supplying the read answers of the reached
-prefix. Finishing with an extra answer or running out before the end gives
-no range. A write supplies no input. -/
+/-- Replay an evaluation with the answers its reads had. Finishing with an extra answer or running out
+before the end gives no range. A write supplies no input. -/
 def KeySite.replay : Row Held → List Held → Option Held
   | .read _ k, h :: rest | .consume _ k _, h :: rest => replay (k h) rest
   | .write _ _ row, hs => replay row hs
   | .finish (.goto h), [] => some h
   | _, _ => none
 
-/-- Expand a source offset using the widths of earlier formations. Earlier
-sites inside the current operand count towards its end but not its start. -/
+/-- Expand a source offset using the widths of earlier formations, those
+inside the current operand included. -/
 def KeySite.offset (prior : List (Nat × Nat)) (n : Nat) : Nat :=
   prior.foldl (fun count entry => if entry.1 < n then count - 1 + entry.2 else count) n
 
@@ -62,10 +61,9 @@ def KeySite.offset (prior : List (Nat × Nat)) (n : Nat) : Nat :=
 places. A partial prefix can stop inside the operand. -/
 def KeySite.formation (site : KeySite) (pt : SourcePt) (act : ActId)
     (prior : List (Nat × Nat)) (answers : List Held) : Option KeyFormation := do
-  let start := offset prior site.start
   let stop := offset prior site.stop
   guard (stop ≤ answers.length)
-  let .range b ps deps ← replay (site.evaluate act) ((answers.take stop).drop start) | none
+  let .range b ps deps ← replay (site.evaluate act) (answers.take stop) | none
   return ⟨pt, prior.length, site.operand, b, ps, deps⟩
 
 /-- Visit sites in evaluation order. The first unformed key ends the
@@ -122,11 +120,11 @@ def aligned (block : KeyFormation) (captures : List (Sym × SPos × Nat × Tree)
 
 /-- A byte access keeps its ordinal within the capture even when another
 key is read immediately after it. -/
-def byteAccess {T : Type} (x : String) (i : Sym) (locs : List (Loc T)) (n : Nat) : SAccess T :=
+def byteAccess {T : Type} (x : Option String) (i : Sym) (locs : List (Loc T)) (n : Nat) : SAccess T :=
   ⟨.read, locs, false, none, some (.key ⟨x, i, some n⟩)⟩
 
 /-- The accesses of one capture after the operand has supplied the range. -/
-def expansion {T : Type} (block : KeyFormation) (x : String) (i : Sym) (locs : List (Loc T)) :
+def expansion {T : Type} (block : KeyFormation) (x : Option String) (i : Sym) (locs : List (Loc T)) :
     List (SAccess T) :=
   (List.range block.places.length).map (byteAccess x i locs)
 
@@ -145,7 +143,7 @@ theorem prefix_bound {block : KeyFormation} {r : StrandReach} {seen : List Acces
 /-- The byte at each reached position is the corresponding ownership
 access, and the full expansion has exactly the selected width. -/
 theorem byte_at {T : Type} {block : KeyFormation} {r : StrandReach} {seen : List Access}
-    (h : block.prefixReads r seen) (x : String) (i : Sym) (locs : List (Loc T))
+    (h : block.prefixReads r seen) (x : Option String) (i : Sym) (locs : List (Loc T))
     (n : Nat) (reached : n < seen.length) :
     (block.expansion x i locs)[n]? = some (byteAccess x i locs n) ∧
     seen[n]? = block.places[n]?.map (fun p => { kind := .read, place := p.redirectBy r.redirect }) := by
@@ -161,13 +159,13 @@ theorem saved_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
     (b : Body T) (st : AState T) (i : Sym) (x : String) (kw : KeyWidths)
     (name : b.keyVar? i = some x) (width : kw i = block.places.length) :
     keyAccesses ⟨kw, false⟩ b st i =
-      ⟨.read, [bindingLoc x], false, none, some (.key ⟨x, i, none⟩)⟩ ::
-      block.expansion x i (resolve st (keyPlace x)) := by
+      ⟨.read, [bindingLoc x], false, none, some (.key ⟨some x, i, none⟩)⟩ ::
+      block.expansion (some x) i (resolve st (keyPlace x)) := by
   simp only [keyAccesses, name, width]
   rfl
 
 theorem tape_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
-    (x : String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
+    (x : Option String) (i : Sym) (locs : List (Loc T)) (c : Ctx T) (runs : String → Option Bool)
     (rest : List (SAccess T)) :
     tapeOf c runs (block.expansion x i locs ++ rest) =
       List.replicate block.places.length (some .keyByte) ++ tapeOf c runs rest := by
@@ -408,9 +406,8 @@ def expandBlocks {T : Type} : Tape T → List Nat → Option (Tape T)
     (expandBlocks tape ns).map (List.replicate n (some .keyByte) ++ ·)
   | κ :: tape, ns => (expandBlocks tape ns).map (κ :: ·)
 
-/-- The tape expands with one width per key. Every formation returned by
-replay constrains its width, even if execution stopped before that key.
-A formation alone therefore gives no evidence of control reaching the key. -/
+/-- The tape expands with one width per key. Only formations reached by replay of
+the enclosing evaluation constrain the corresponding widths. -/
 structure KeyExpansion {T : Type} (pt : SourcePt) (act : ActId) (sites : List KeySite)
     (inputs : List (Access × Held)) (tape flat : Tape T) (widths : List Nat) : Prop where
   expands : expandBlocks tape widths = some flat
@@ -524,10 +521,38 @@ structure KeysAligned {T : Type} [DecidableEq T] (origins : KeyOrigins)
       captures[block.ordinal]? = some (i, block.point.pos, block.point.phase, block.operand) ∧
       ((actual.filter (·.kind != .write)).drop n) = block.expansion x i locs ++ tail
 
+/-- Replace one source marker by its bytes, keeping all ordinary events. -/
+def AccessBlocks.materialize {T : Type} (widths : KeyWidths) (a : SAccess T) : List (SAccess T) :=
+  match a.subject with
+  | some (.key ⟨x, i, some _⟩) =>
+    (List.range (widths i)).map (KeyFormation.byteAccess x i a.locs)
+  | _ => [a]
+
+/-- At a reached occurrence the source marker, its capture and the machine
+prefix agree. The actual access list and its typing tape are conclusions. -/
+def KeyCaptures {T : Type} (origins : KeyOrigins) (m : Machine SourcePt) (f : Frame SourcePt)
+    (fn : Nat) (guarded : Bool) (r : StrandReach) (kw : KeyWidths) (source : List (SAccess T))
+    (sites : List KeySite) (inputs : List (Access × Held)) : Prop :=
+  ∀ n block, (n, block) ∈ KeySite.formations f.point f.act (inputs.map Prod.snd) sites [] →
+      let syms := keySymbols source
+      let captures := (origins.captures fn).filter fun e => syms.contains e.1
+      block.prefixReads r (((inputs.drop n).take block.places.length).map Prod.fst) ∧
+      ∃ i x locs pre post,
+        source = pre ++ KeyFormation.byteAccess x i locs 0 :: post ∧
+        block.ordinal = (keySymbols pre).length ∧
+        n = ((pre.flatMap (AccessBlocks.materialize kw)).filter (·.kind != .write)).length ∧
+        captures[block.ordinal]? = some (i, block.point.pos, block.point.phase, block.operand) ∧
+        origins.rangeAt m f guarded n i = some (.range block.base block.places block.selectors) ∧
+        kw i = block.places.length
+
 /-- The construct table's L2 obligation at reached frames, with the same
 valuation as the ordinary attempted accesses. A dispatch uses the prefix
 of its enclosing row up to the selected continuation. -/
-def KeysFollowTheirNode {T : Type} [DecidableEq T] (b : Started SiteCode) (env : Env)
+def KeyChecksAt {T : Type} [DecidableEq T]
+    (checks : KeyOrigins → Machine SourcePt → Frame SourcePt → Nat → Bool → StrandReach →
+      Ctx T → (String → Option Bool) → KeyWidths → List (SAccess T) → List (SAccess T) →
+      List KeySite → List (Access × Held) → Prop)
+    (b : Started SiteCode) (env : Env)
     (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T)
     (nodeOf : SourcePt → Option (Nat × Nat)) (types : SourceTypes T)
     (val : Machine SourcePt → Frame SourcePt → Valuation) (origins : KeyOrigins) : Prop :=
@@ -541,16 +566,23 @@ def KeysFollowTheirNode {T : Type} [DecidableEq T] (b : Started SiteCode) (env :
       let actual := nodeAccesses widths c a node.evs
       let tape := tapeOf c runs source
       let row := b.code.rowAt f.point f.act
-      let check := KeysAligned origins m f fn false x.reach c runs widths.key source actual
+      let check := checks origins m f fn false x.reach c runs widths.key source actual
       check (Walk.sites (codeWalk types tc b.code f.point f.act) tape) (Row.keyInputs x.reach row m.store) ∧
       ∀ k, row = sourceOperand b.code f.point f.act k →
         check (Walk.sites (operandWalk types tc b.code f.point) tape) (Row.keyInputs x.reach row m.store)) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
       (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
       let source := guardReads ⟨sourceWidths, false⟩ c a node
-      KeysAligned origins m f fn true { holding := h.held o } c runs widths.key source
+      checks origins m f fn true { holding := h.held o } c runs widths.key source
         (guardReads widths c a node) (Walk.sites (headerWalk types tc b.code f.point) (tapeOf c runs source))
         (Test.keyInputs (h.held o) (h.test (seen.map (·.1))) m.store)
+
+abbrev CapturesFollowTheirNode {T : Type} [DecidableEq T] :=
+  KeyChecksAt (T := T) fun origins m f fn guarded r _ _ kw source _ =>
+    KeyCaptures origins m f fn guarded r kw source
+
+abbrev KeysFollowTheirNode {T : Type} [DecidableEq T] :=
+  KeyChecksAt (T := T) KeysAligned
 
 /-- The ownership answers and key correspondence use the very same
 valuation, even when different widths give the same flat tape. -/

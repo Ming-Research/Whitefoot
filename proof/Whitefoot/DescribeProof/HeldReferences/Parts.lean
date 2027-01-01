@@ -34,6 +34,16 @@ theorem run_covers {b : Place} {es ks : List Place} {k : RunBase} {ty : σ.Ty}
     (each : ∀ q ∈ es, b.covers q = true) {y : Place × σ.Ty} (mem : y ∈ (Held.range k es ks).typedPlaces ty) :
     b.covers y.1 = true := each y.1 (places_held mem)
 
+/-- A place that is a word beside the places steps lead to has no elements and no entries. -/
+theorem wordType_elements {s : Store} {A : Place → σ.Ty → Prop} {x : Place} {ty el : σ.Ty}
+    (at_ : Placed σ s A (x, ty)) (word : Wordlike σ s A x) (source : σ.element ty = some el ∨ σ.entry ty = some el) :
+    False := by
+  rcases at_ with one | one
+  · have off := word x ty ⟨x, ty, one, ledFrom_self s _ _⟩
+    rw [covers_self] at off
+    cases off
+  · exact source.elim (fun h => one.type.whole none _ _ (.slot 0 el h)) fun h => one.type.whole none _ _ (.entry 0 el h)
+
 /-- A path that goes on from the one place a reference refers to, by the same path of the
 root or below the same element, is settled. -/
 theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -44,7 +54,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     (proj : tg'.projection = tg.projection)
     (longer : (tg.capture = .plain ∧ tg'.capture = .plain ∧ tg'.path = tg.path ++ more) ∨
       ∃ par way, tg.capture = .element par way ∧ tg'.capture = .element par (way ++ more) ∧ tg'.path = tg.path)
-    (counts : CountedPath σ st v more) (noLength : tg'.entriesLength = false) :
+    (counts : CountedPath σ st v more) (noLength : tg'.entriesLength = false)
+    (lengths : tg'.lengths = tg.lengths) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
@@ -60,11 +71,14 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     · exact one
   have own' : tg'.projection = st.projectionOf tg'.root := by rw [proj, root, own]
   have placed := placed_led (was.places (q0, ty0) List.mem_cons_self) led
-  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → ReadOnly st tg'.root := by
+  have words : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Wordlike σ s (Reached σ s A) x.1 → WordTarget st tg' (.ref q ks) := by
     intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    rw [root]
-    exact was.word (q0, ty0) List.mem_cons_self (placed.2 word)
+    refine (was.word (q0, ty0) List.mem_cons_self (placed.2 word)).part root lengths fun other => ?_
+    rcases longer with ⟨cap, _⟩ | ⟨_, _, _, cap, _⟩
+    · exact absurd cap other
+    · rw [cap]
+      nofun
   have places : ∀ x ∈ (Held.ref q ks).typedPlaces ty, Placed σ s (Reached σ s A) x := by
     intro x mem
     rw [List.mem_singleton.1 mem]
@@ -187,7 +201,8 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     (hrt : (st.tyOf ref).bind σ.referent = some ty0) (hg : contentIn (evalAll σ v st) ref = some h)
     (plain : tg.capture ≠ .plain) (elem : ∀ par way, tg.capture ≠ .element par way) (root : tg'.root = tg.root)
     (path : tg'.path = tg.path) (cap : tg'.capture = .element ref more)
-    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false)
+    (lengths : tg'.lengths = tg.lengths) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
@@ -229,8 +244,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     exact placed.1
   · intro x mem word
     rw [List.mem_singleton.1 mem] at word
-    rw [root]
-    exact was.word y0 mem0 (placed.2 word)
+    exact (was.word y0 mem0 (placed.2 word)).part root lengths fun _ => by rw [cap]; nofun
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     obtain rfl := Option.some.inj (h1.symm.trans hp')
     obtain rfl := Option.some.inj (h2.symm.trans hr')
@@ -281,15 +295,17 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
 /-- Some of the elements of a run are settled as the run is. -/
 theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
     {es es' ks0 : List Place} (ks : List Place) {ty : σ.Ty} {mode : RangeMode} {lo hi ref : String}
+    {child : RunBase} {offset : Nat} (baseEq : child = b.advance offset)
     (was : Settled σ st v s A tg (.range b es' ks0) ty) (some_ : es.Sublist es') (apart : placesApart es = true)
     (root : tg'.root = tg.root) (path : tg'.path = tg.path) (cap : tg'.capture = .interval mode lo hi (some ref))
     (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
-    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
+    Settled σ st v s (Reached σ s A) tg' (.range child es ks) ty := by
+  subst child
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
   have hb' : parentIn (evalAll σ v st) (st.projectionOf tg'.root) p = some parent := by rw [root]; exact hb
-  have mem_ : ∀ x ∈ (Held.range b es ks).typedPlaces ty, x ∈ (Held.range b es' ks0).typedPlaces ty := by
+  have mem_ : ∀ x ∈ (Held.range (b.advance offset) es ks).typedPlaces ty, x ∈ (Held.range b es' ks0).typedPlaces ty := by
     intro x mem
     obtain ⟨el, one, mem⟩ := List.mem_flatMap.1 mem
     obtain ⟨e, among, eq⟩ := List.mem_map.1 mem
@@ -300,8 +316,10 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     fun x mem => run.each x (some_.subset mem)⟩, fun x mem => placed_same (was.places x (mem_ x mem)), ?_, ?_, ?_,
     ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · intro x mem word
-    rw [root]
-    exact was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word)
+    rcases was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word) with
+      only | ⟨_, _, _, _, one⟩
+    · exact .inl (by rw [root]; exact only)
+    · cases one
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [path] at ne
     rw [root] at h1 h2 h4
@@ -331,11 +349,11 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     · exact was.fixed.slots b es' ks0 rfl e (some_.subset mem) el r
         ((past_alike root path (proj.trans own.symm) e).symm.trans here)
 
-/-- A run of slots of the one place a reference refers to is settled. -/
-theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+/-- A run of slots or map entries of the one place a reference refers to is settled. -/
+theorem slots_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
     {es ks0 : List Place} (ks : List Place) {ty0 ty el : σ.Ty} (was : Settled σ st v s A tg (.ref b.toPlace ks0) ty0)
-    (elem0 : σ.element ty0 = some el) (elem : σ.element ty = some el)
+    (source : σ.element ty0 = some el ∨ σ.entry ty0 = some el) (elem : σ.element ty = some el)
     (slots : ∀ e ∈ es, ∃ k, e = b.toPlace.below (σ.toRelSetting.slotPath ty0 k)) (apart : placesApart es = true)
     (there : (ownedAt s b.toPlace).isSome = true) (root : tg'.root = tg.root) (path : tg'.path = tg.path)
     (isRun : tg'.capture.isRun = true) (notPart : ∀ par way, tg'.capture ≠ .element par way)
@@ -358,7 +376,9 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     intro e mem
     obtain ⟨k, rfl⟩ := slots e mem
     refine ⟨_, rfl, ?_⟩
-    have one := TypeLeads.cons (tags := tagsAt s b.toPlace) (σ.toRelSetting.slotPath ty0 k) [] el el (.slot k el elem0)
+    have step : TypeStep σ (tagsAt s b.toPlace []) ty0 (σ.toRelSetting.slotPath ty0 k) el :=
+      source.elim (.slot k el) (.entry k el)
+    have one := TypeLeads.cons (tags := tagsAt s b.toPlace) (σ.toRelSetting.slotPath ty0 k) [] el el step
       (.nil _ _)
     rw [List.append_nil] at one
     exact one
@@ -395,8 +415,10 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     rw [← eq] at one
     exact one
   · intro x mem word
-    rw [root]
-    exact was.word (b.toPlace, ty0) List.mem_cons_self ((placed_led first (led x.1 (typedPlaces x mem).1)).2 word)
+    have beside := (placed_led first (led x.1 (typedPlaces x mem).1)).2 word
+    rcases was.word (b.toPlace, ty0) List.mem_cons_self beside with only | _
+    · exact .inl (by rw [root]; exact only)
+    · exact (wordType_elements first beside source).elim
   · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [path] at ne
     rw [root] at h1 h2 h4
@@ -434,6 +456,40 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
       · rw [none_] at here
         cases here
     · exact one
+
+/-- A run of slots of the one place a reference refers to is settled. -/
+theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
+    {es ks0 : List Place} (ks : List Place) {ty0 ty el : σ.Ty} (was : Settled σ st v s A tg (.ref b.toPlace ks0) ty0)
+    (elem0 : σ.element ty0 = some el) (elem : σ.element ty = some el)
+    (slots : ∀ e ∈ es, ∃ k, e = b.toPlace.below (σ.toRelSetting.slotPath ty0 k)) (apart : placesApart es = true)
+    (there : (ownedAt s b.toPlace).isSome = true) (root : tg'.root = tg.root) (path : tg'.path = tg.path)
+    (isRun : tg'.capture.isRun = true) (notPart : ∀ par way, tg'.capture ≠ .element par way)
+    (leads : (∀ q x, q.covers x = true → tg'.capture.leadsTo q x = true) ∨
+      (tg.capture = .plain ∧ ∀ q, tg'.capture.leadsTo q q = true))
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty :=
+  slots_settled laws cover ks was (.inl elem0) elem slots apart there root path isRun notPart leads proj noLength
+
+/-- The key set fixes both the order of the entry places and the
+dependencies of the reference. This includes the empty selection. -/
+theorem entries_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} {tg : RefTarget}
+    {p q : Place} {ms ss : List Place} {ty0 ty el : σ.Ty}
+    (was : Settled σ st v a.store A tg (.ref p ms) ty0)
+    (entry : σ.entry ty0 = some el) (elem : σ.element ty = some el)
+    (layout : σ.slotsPath ty0 = [Layout.slots])
+    (keys : Prelude.KeySet) (apart : placesApart (keys.keys.map p.entry) = true)
+    (there : (ownedAt a.store p).isSome = true) (ver map set : String) :
+    Settled σ st v a.store (Reached σ a.store A)
+      { tg with ver, capture := .entries map set, projection := st.projectionOf tg.root }
+      (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ty := by
+  refine slots_settled laws cover _ was (.inr entry) elem ?_ apart there rfl rfl rfl
+    (fun _ _ => nofun) (.inl fun _ _ h => h) rfl was.fixed.noLength
+  intro e mem
+  obtain ⟨key, _, rfl⟩ := List.mem_map.mp mem
+  exact ⟨Sparse.index key, by simp only [Place.keyedBase, Place.entry, RelSetting.slotPath, layout, List.cons_append,
+    List.nil_append]⟩
 
 end HeldReferences
 end DescribeProof

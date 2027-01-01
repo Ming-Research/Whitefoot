@@ -52,17 +52,17 @@ theorem last_quiet : ∀ (ks : List EvKind) (t : History), (∀ k ∈ ks, ∀ q 
 /-- The trace after a change: the access, and the reference it puts into a whole
 root. -/
 theorem change_trace : ∃ c : Access,
-    invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) = some (changeEvent p h) ∧
+    (∀ subject, invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) subject = some (changeEvent p h)) ∧
       ((Creation.appendEvents t s o ((changeRecords p h).map RowEvent.toEvKind) = t.push ⟨s, .access c, o, false⟩ ∧
           ∀ x, h = some x → x.targets.isNone = false → p.path ≠ []) ∨
         ∃ ts b, Creation.appendEvents t s o ((changeRecords p h).map RowEvent.toEvKind) =
           (t.push ⟨s, .access c, o, false⟩).push ⟨s, .refBind p.root ts b, o, false⟩ ∧ p.path = []) := by
   cases h with
   | none =>
-    refine ⟨{ kind := .consume, place := p }, by simp [invEvOf, changeEvent], .inl ⟨?_, fun _ e => nomatch e⟩⟩
+    refine ⟨{ kind := .consume, place := p }, by intro subject; cases subject <;> simp [invEvOf, changeEvent], .inl ⟨?_, fun _ e => nomatch e⟩⟩
     simp only [changeRecords, List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons, Creation.append_nil]
   | some v =>
-    refine ⟨{ kind := .write, place := p }, by simp [invEvOf, changeEvent], ?_⟩
+    refine ⟨{ kind := .write, place := p }, by intro subject; cases subject <;> simp [invEvOf, changeEvent], ?_⟩
     unfold changeRecords RowEvent.ofWrite
     dsimp only
     split
@@ -94,9 +94,9 @@ theorem change_valid (apart : p ≠ ⟨r, []⟩) {held : Held} {ts : List Place}
     (last : lastBind t r = some (i, ts, held.support)) :
     refValid (Creation.appendEvents t s o ((changeRecords p h).map RowEvent.toEvKind)) r =
       (refValid t r && !held.endedBy (changeEvent p h)) := by
-  have one : ∀ c : Access, invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) = some (changeEvent p h) →
+  have one : ∀ c : Access, (∀ subject, invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) subject = some (changeEvent p h)) →
       refValid (t.push ⟨s, .access c, o, false⟩) r = (refValid t r && !held.endedBy (changeEvent p h)) :=
-    fun c kind => valid_after_change (fun _ => ⟨i, by rw [last, targets]; rfl⟩) kind (fun _ _ _ e => nomatch e)
+    fun c kind => valid_after_change (fun _ => ⟨i, by rw [last, targets]; rfl⟩) (kind _) (fun _ _ _ e => nomatch e)
       (by cases h <;> rfl)
   obtain ⟨c, kind, ⟨eq, _⟩ | ⟨us, b, eq, whole⟩⟩ := change_trace (t := t) (s := s) (o := o) (p := p) (h := h)
   · rw [eq]

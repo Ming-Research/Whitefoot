@@ -21,7 +21,7 @@ variable {Q T : Type} [DecidableEq T]
 
 /-- Follow just this member, without assuming faithful access covers or
 that execution continues past the endpoint. -/
-theorem MemberEndpoint.bottom (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.bottom (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (early : j < t) (le : t ≤ p) :
@@ -64,7 +64,7 @@ theorem MemberEndpoint.bottom (end_ : MemberEndpoint c env J view (ms p))
         obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
         have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt tp
         have rest := run.reaches tp (Nat.le_refl _)
-        have kept := LaunchAccesses.keptThrough end_.1 end_.2.2 end_.2.1 occurs starts path rest
+        have kept := LaunchAccesses.keptThroughRows end_.1 end_.2.2 end_.2.1 occurs starts path rest
         have member := (kept.records s z was (List.prefix_refl _)).good.member
         rcases SerialFirst.own step was member look with over | stayed |
           ⟨f, store, evs, ctl, frames, mode, pending, row, tail⟩
@@ -76,7 +76,7 @@ theorem MemberEndpoint.bottom (end_ : MemberEndpoint c env J view (ms p))
           have leaves := tails (ms t) z f [] store evs ctl s k ⟨reach, rest⟩
             (List.mem_of_find?_eq_some was) mode pending frames row tail kept.member act
           obtain ⟨origin, site, _, index, _⟩ := starts
-          have free := MemberSite.unbarred occurs end_.1 end_.2.2 index
+          have free := MemberSite.unbarredOfFit occurs end_.1.1 end_.2.2 index
           rw [← origin, ← site] at free
           simp [Member.barred, leaves] at free
     · rcases moves.others y u same look with prior | ⟨begun, _⟩
@@ -85,7 +85,7 @@ theorem MemberEndpoint.bottom (end_ : MemberEndpoint c env J view (ms p))
         rw [frames]
         rfl
 
-theorem MemberEndpoint.live (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.live (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
@@ -101,7 +101,7 @@ queued access. The synthetic read needs no outside-write exclusion.
 Only after this comparison can the row proof recover the actual mode. -/
 theorem MemberInputs.read_entry (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (end_ : MemberEndpoint c env J view (ms p))
+    (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
@@ -138,7 +138,7 @@ theorem MemberInputs.read_entry (I : MemberInputs c env r J view ms p)
     (end_.actor R.run L jt lt ys made) passed free (Nat.le_of_lt qu) ut run present first at_
     (d := d) rfl full (readings q s' z fr fn i f b jq qu run first at_)
 
-#print axioms MemberEndpoint.live
+#print axioms MemberRows.live
 #print axioms MemberInputs.read_entry
 
 end Kernel.CallProof

@@ -174,18 +174,13 @@ theorem target_moves {S : State σ} {t : RefTarget} {w w' : SValuation} {s : Sto
     cases hc : S.projectionOf t.root with
     | none => rfl
     | some c => exact parent c hc
-  have projected : (S.projectionOf t.root).bind (contentIn (evalAll σ w' S)) =
-      (S.projectionOf t.root).bind (contentIn (evalAll σ w S)) := by
-    cases hc : S.projectionOf t.root with
-    | none => rfl
-    | some c => exact parent c hc
   have hsel : ∀ (T : σ.Ty) (H : Held), selectedPlace σ s (contentIndex (evalAll σ w' S)) T H t.path =
       selectedPlace σ s (contentIndex (evalAll σ w S)) T H t.path := fun T H =>
     selectedPlace_congr fun y hy => by
       unfold contentIndex contentValue
       rw [own y hy]
   unfold targetAt
-  simp only [place, hpar, hsel, projected]
+  simp only [place, hpar, hsel]
   cases hc : t.capture with
   | element p b =>
     rcases cap with cap | ⟨d, cap⟩ <;> · rw [hc] at cap; cases cap

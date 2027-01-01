@@ -31,41 +31,41 @@ def guardResult : Held → Row Bool
   | .owned (.agg false 0 .nil) => .finish (.goto false)
   | _ => .outside "a guard that is no Bool"
 
-variable [DecidableEq T] {R : WalkState T → Test → Prop}
-abbrev Tests (R : WalkState T → Test → Prop) (t : WalkState T) (k : Unit → Row Bool) := R t (rowTest (k ()))
+variable [DecidableEq T] {R : WalkState T → List Held → Test → Prop}
+abbrev Tests (R : WalkState T → List Held → Test → Prop) (t : WalkState T) (used : List Held) (k : Unit → Row Bool) :=
+  R t used (rowTest (k ()))
 
 theorem guardExpr {prm : RowParams} {src : Source}
     (sound : x.Sound tc prm src) (law : RowTypeTables x tc prm src)
     (scope : List (String × String)) (fuel : Nat) (g : Tree)
     (ok : Check (do
-        let κ ← Walk.expr x tc prm src scope fuel g
+        let κ ← Walk.expr x tc prm src scope .start fuel g
         if κ = .value x.truth then pure () else Walk.outside "a guard that is no Bool")
         {rest := tape} (fun _ => Listed))
-    (r : Rules tc (Tests R)) (result : ∀ s b, R s (.result b)) :
-    R {rest := tape} (rowTest (withExpr prm src act scope fuel g guardResult)) := by
+    (r : Rules tc act (Tests R)) (result : ∀ s used b, R s used (.result b)) :
+    R {rest := tape} [] (rowTest (withExpr prm src act scope fuel g guardResult)) := by
   rw [bind] at ok
-  refine expr r sound law act scope fuel g (bounded (fun _ _ h => h) (by intro; growWalk)) ok (fun v _ => guardResult v) ?_
-  intro a t good v fit
+  refine expr r sound law Knows.start scope fuel g (bounded (fun _ _ h => h) (by intro; growWalk)) ok
+    (fun v _ => guardResult v) ?_ [] rfl
+  intro a t good v fit used _
   split at good
   · subst a
     obtain ⟨v,rfl,f⟩ := Kind.admits_value fit
-    rcases sound.truth v f with rfl | rfl <;> exact result _ _
+    rcases sound.truth v f with rfl | rfl <;> exact result _ _ _
   · exact absurd (by decide +kernel) ((outside ..).mp good).1
 
 theorem header (sound : x.Sound tc code.base.params code.base.source)
     (law : RowTypeTables x tc code.base.params code.base.source)
-    (ok : (headerWalk x tc code pt).sound tape = true)
-    (last : Journal.sites T = Walk.sites (headerWalk x tc code pt) tape)
-    (r : Rules tc (Tests R)) (result : ∀ s b, R s (.result b)) (seen : List Held) :
-    R {rest := tape} ((atomicHeaderAt code.base.params code.base.source pt act).test seen) := by
-  have h := checked ok last
+    (h : Check (guardWalk x tc code pt) {rest := tape} (fun _ => Listed))
+    (r : Rules tc act (Tests R)) (result : ∀ s used b, R s used (.result b)) (seen : List Held) :
+    R {rest := tape} [] ((atomicHeaderAt code.base.params code.base.source pt act).test seen) := by
   unfold atomicHeaderAt atomicHeaderBy
-  simp only [headerWalk] at h
-  split <;> try exact result _ _
-  split <;> try exact result _ _
-  split <;> try exact result _ _
+  simp only [guardWalk] at h
+  split <;> try exact result _ _ _
+  split <;> try exact result _ _ _
+  split <;> try exact result _ _ _
   simp only [*, Option.bind_some, atomicHeader] at h ⊢
-  split <;> try exact result _ _
+  split <;> try exact result _ _ _
   simp only [*] at h
   exact guardExpr sound law _ _ _ h r result
 
@@ -109,26 +109,25 @@ private theorem markedExpr (c : SiteCode) (a : ActId) (sc : List (String × Stri
   simp only [withExpr,ha,many]
   rfl
 
-theorem guard (sound : x.Sound tc code.base.params code.base.source)
-    (law : RowTypeTables x tc code.base.params code.base.source)
-    (ok : (headerWalk x tc code pt).sound tape = true)
-    (last : Journal.sites T = Walk.sites (headerWalk x tc code pt) tape)
-    (r : Rules tc (Tests R)) (result : ∀ s b, R s (.result b)) (seen : List Held) {o : ObjId} {hdr : Atomic} {n : SourcePt}
-    (memberTest : ∀ (w : MemberAt) a test, R {rest := tape} test → R {rest := tape} (w.test a test))
-    (may : (code.rowAt pt act).MayFinish (.atomicBegin o hdr n)) :
-    R {rest := tape} (hdr.test seen) := by
+omit [Journal T] in
+/-- A header a row can begin is the source's, moved by the member whose row it
+is. Marking changes no guard. -/
+theorem guard {seen : List Held} {o : ObjId} {hdr : Atomic} {n : SourcePt} {holds : Test → Prop}
+    (own : (∀ w, pt.caller ≠ some (.member w)) →
+      holds ((atomicHeaderAt code.base.params code.base.source pt act).test seen))
+    (member : ∀ w, pt.caller = some (.member w) →
+      holds (w.test act ((atomicHeaderAt code.base.params code.base.source {pt with caller := none} act).test seen)))
+    (may : (code.rowAt pt act).MayFinish (.atomicBegin o hdr n)) : holds (hdr.test seen) := by
   have same : hdr = {code.headerAt pt act with beside := hdr.beside} := may _ (code.givesHeaders pt act)
-  have unmarked := header (act := act) sound law ok last r result seen
   rw [same]
   unfold SiteCode.headerAt
   split
-  · rename_i w _
-    apply memberTest
-    change R {rest := tape} ((atomicHeaderAt code.marking.base.params code.base.source {pt with caller := none} act).test seen)
-    have unmarked := header (act := act) (pt := {pt with caller := none}) sound law ok last r result seen
+  · rename_i w role
+    change holds (w.test act
+      ((atomicHeaderAt code.marking.base.params code.base.source {pt with caller := none} act).test seen))
     suffices eq : (atomicHeaderAt code.marking.base.params code.base.source {pt with caller := none} act).test seen =
         (atomicHeaderAt code.base.params code.base.source {pt with caller := none} act).test seen by
-      rw [eq]; exact unmarked
+      rw [eq]; exact member w role
     unfold atomicHeaderAt atomicHeaderBy
     simp only
     have choice : atomicChoice code.marking.base.params code.base.source = atomicChoice code.base.params code.base.source := by
@@ -140,6 +139,7 @@ theorem guard (sound : x.Sound tc code.base.params code.base.source)
     split <;> try rfl
     split <;> try rfl
     simp only [atomicHeader,markedExpr]
-  · exact unmarked
+  · rename_i no
+    exact own no
 
 end Kernel.RowProgress

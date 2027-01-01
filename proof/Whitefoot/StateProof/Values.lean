@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.CoverCheck
 public import Whitefoot.StateProof.Call
-public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.CallReadInputs
 public import Whitefoot.StateProof.Fits
 
 /-!
@@ -25,7 +25,7 @@ fails this file's build.
 
 The file reads the lemmas of `StateProof/Basics.lean`,
 `StateProof/Growing.lean`, `StateProof/Call.lean`,
-`StateProof/Selections.lean` and `StateProof/CallReads.lean`.
+`StateProof/Selections.lean` and `StateProof/CallReadInputs.lean`.
 `research/investigations/spec-redesign/LEAN-L8.md`,
 "The pieces of the proofs", says what the piece may take.
 -/
@@ -496,22 +496,25 @@ theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
 /-! ### A measure's read -/
 
 /-- What `State.measureRead` adds of a value whose type the state has. -/
-structure MeasureSpec (st : State σ) (name x m : String) (T : State σ) (linked : Bool) : Prop where
+structure MeasureSpecAt (st : State σ) (name x m base : String) (T : State σ) (linked : Bool) : Prop where
   kept : Kept st T
   canon : ∀ y, T.canon y = st.canon y
   sub : ∀ n ∈ st.nodes, n ∈ T.nodes
   made : ∀ ty, st.tyOf (st.canon x) = some ty →
-    (⟨name, .val (.measure (st.canon x) m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes
+    (⟨name, .val (.measure base m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes
   facts : ∀ f ∈ T.facts, f ∈ st.facts ∨ ∃ ty, st.tyOf (st.canon x) = some ty ∧
     (f.stated ∈ typeFacts σ name (σ.int 64 false) ∨
       ∃ rel ∈ σ.readFacts linked ty m (.name (st.canon x)) (.name name), f.stated = .rel rel ∧ f.source = .measure)
 
-theorem measureSpec_of_rels {linked : Bool} {st : State σ} {name x m : String} {ty : σ.Ty} {T : State σ}
+abbrev MeasureSpec (st : State σ) (name x m : String) :=
+  MeasureSpecAt st name x m (st.canon x)
+
+theorem measureSpec_of_rels {linked : Bool} {st : State σ} {name x m base : String} {ty : σ.Ty} {T : State σ}
     (hhas : st.has name = false) (hne : ∀ y, name ≠ entryVerName y) (hty : st.tyOf (st.canon x) = some ty)
-    (h : RelsAdded (st.addValue name (.measure (st.canon x) m) (σ.int 64 false))
+    (h : RelsAdded (st.addValue name (.measure base m) (σ.int 64 false))
       (σ.readFacts linked ty m (.name (st.canon x))
-        (.name name)).zipIdx .measure T) : MeasureSpec st name x m T linked := by
-  have hnodes := addValue_new_nodes st name (.measure (st.canon x) m) (σ.int 64 false) hhas
+        (.name name)).zipIdx .measure T) : MeasureSpecAt st name x m base T linked := by
+  have hnodes := addValue_new_nodes st name (.measure base m) (σ.int 64 false) hhas
   refine ⟨(addValue_kept st name _ _ hne).trans h.kept, fun y => ?_, fun n hn => ?_, fun _ _ => ?_, fun f hf => ?_⟩
   · rw [canon_of_aliases h.aliases, addValue_canon]
   · rw [h.nodes, hnodes]
@@ -526,8 +529,8 @@ theorem measureSpec_of_rels {linked : Bool} {st : State σ} {name x m : String} 
       exact mem_of_mem_zipIdx hi
 
 theorem measureRead_spec (st : State σ) (name x m : String) (hhas : st.has name = false)
-    (hne : ∀ y, name ≠ entryVerName y) (linked := true) :
-    MeasureSpec st name x m (st.measureRead name x m linked) linked := by
+    (hne : ∀ y, name ≠ entryVerName y) (linked := true) (base : String := st.canon x) :
+    MeasureSpecAt st name x m base (st.measureRead name x m linked base) linked := by
   unfold State.measureRead
   dsimp only
   split

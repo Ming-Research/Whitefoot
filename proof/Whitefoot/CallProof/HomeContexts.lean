@@ -166,17 +166,17 @@ theorem launched_context (laid : Laid prog c r) (paths : PathsResolveByStep prog
   obtain ⟨_, _, raw⟩ := stepBy_next step
   obtain ⟨_, ⟨_, look', active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl := Option.some.inj (look.symm.trans look')
-  obtain ⟨store, evs, ctl, row, control⟩ := ReplaySteps.rowRaw raw look owes mode frames
+  obtain ⟨store, evs, ctl, _, windows, row, control⟩ := ReplaySteps.rowRawWith raw look owes mode frames
   have done := ReplaySteps.commitOf step raw
   have ends : Ends c g ctl := ⟨_, _, _, _, row⟩
   have hy' := hy
   rw [done] at hy'
-  rcases control_ran (c := c) (new := fun _ => True) (st := { st with steps := st.steps + 1 }) frames mode ends
+  rcases control_ran (c := c) (new := fun _ => True) (st := { st with steps := st.steps + 1, windows }) frames mode ends
       (fun _ _ => trivial) control y hy' with old | ⟨_, _, same⟩ | ⟨_, ⟨took, xs, cells, next, rfl⟩ | ⟨_, _, _, _, _, rfl, _⟩⟩
-  · rw [ReplaySteps.rowMachine_strands] at old
+  · rw [ReplaySteps.stamped_strands] at old
     exact absurd eq (fresh y old h hh)
   · exact stays (same.trans self)
-  · rw [ReplaySteps.rowMachine_counts] at took
+  · rw [ReplaySteps.stamped_counts] at took
     have ready : Launch.Running c env (ms j) st g rest store evs (.overlap xs cells next) :=
       ⟨live, by rw [self]; exact look, active, room, owes, mode, frames, row⟩
     have left := Launch.takenExact ready took (by rw [self]; exact step)

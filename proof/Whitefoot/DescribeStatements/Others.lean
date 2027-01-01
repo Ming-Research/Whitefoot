@@ -77,7 +77,7 @@ bindings of the activation that reached the site, which are not of its frame's
 own activation; a proof takes `SiteFramesStand` for whose they are.
 
 A row's acts are no premise: `RowTakesActs` takes this statement. -/
-def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
+def OthersAndAtomic : Prop := RunsCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
   OthersKeep R src env m prior
 
 /-- The exclusion check made before the guard can read any target. -/
@@ -106,7 +106,7 @@ the last statement on it ended, by what acceptance derived there, or since the
 object was made or brought. No row's acts are a premise: a statement that takes
 them for the rows of atomic statements uses this one. -/
 def GuardedStatesTyped : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed fun R src _ _ m _ => GuardedStates R src m
+  RunsCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed fun R src _ _ m _ => GuardedStates R src m
 
 /-- The origins whose activations a strand runs where its members run in order:
 its own, and each member begun in order by one of them. A machine lists its

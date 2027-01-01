@@ -151,7 +151,7 @@ def SecondTargetAt (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 
 /-- The second-target obligation. -/
 def ExchangeSecondTarget : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays →
     ReferencesSelect → ReferentsTyped → ReferentsKnown → ReferentsLedAlike →
     EveryDescribed KeepsRootKeys → WrittenPlacesLed → EveryDescribed SecondTargetAt
 

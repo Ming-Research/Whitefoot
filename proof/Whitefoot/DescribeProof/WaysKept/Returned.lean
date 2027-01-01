@@ -49,21 +49,8 @@ theorem SameOwned.target {s t : Store} (h : SameOwned s t) {st : State σ} {v : 
     funext projected empty parent mapTy h q m
     unfold numberAt
     rw [own]
-  have contents : captureContents t = captureContents s := by
-    funext held
-    cases held with
-    | owned _ => rfl
-    | ref p _ => exact congrFun own p
-    | range b es _ =>
-      show some (projectRange t es) = some (projectRange s es)
-      unfold projectRange projectSlots
-      rw [own]
-  have stored : ∀ (src : RangeSource) base parent, src.stored base parent t = src.stored base parent s := by
-    intro src base parent
-    unfold RangeSource.stored
-    rw [own, contents]
   unfold targetAt
-  simp only [h.selected, own, number, stored]
+  simp only [h.selected, own, number]
 
 theorem SameOwned.referent {s t : Store} (h : SameOwned s t) {ty : σ.Ty} {held : Held}
     (there : ReferentThere σ s ty held) : ReferentThere σ t ty held := by

@@ -724,6 +724,16 @@ theorem host {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {wr
           ((Soft.quiet argsWritten).trans (.quiet out))) r.noPending
       · cases run
 
+/-- `Machine.stamped` for the result of a step that is made. -/
+theorem _root_.Kernel.Lineage.Yields.stamped {store : Store} {evs : List RowEvent} {w : WindowStamp}
+    {rest : List (Frame P)} {ctl' : Control P} {b : Option WindowBoundary}
+    (h : Yields n (applyControl env ((({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims
+      (RowEvent.accesses evs)) (windowStrand st rest ctl' b) f fs ctl accs eff)) :
+    ∃ (w : WindowStamp) (windows : List (ActId × List WindowExtent)),
+      Yields n (applyControl env ((({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims
+        (RowEvent.accesses evs)) { st with windows } f fs ctl accs eff) :=
+  ⟨w, (windowStrand st rest ctl' b).windows, h⟩
+
 theorem control (r : Row N env m u st f fs ctl) (run : Yields n (applyControl env u st f fs ctl accs eff)) :
     Left N f.origin m n st := by
   cases ctl with
@@ -1037,15 +1047,22 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     split at run
     · cases run
     rename_i store evs ctl row
+    obtain ⟨stamp, windows, run⟩ := Yields.stamped run
     have src := rows.1 m x f fs store evs ctl ⟨reach, n, step, after⟩ (List.mem_of_find?_eq_some get)
       mode pending frames row
     have fit := ok.head frames
     have org : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe : Redirects f.origin x.reach.redirect := by rw [← org]; exact ok.safe
-    obtain ⟨ops, q⟩ := rowQuiet (N := N) old.roots fit.home safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := N) stamp old.roots fit.home safe row src
     rw [org]
-    exact Row.control ⟨here, old.roots, q, ok, frames, pending, mode, active, ops,
+    have left := Row.control (st := { st with windows }) ⟨here, old.roots, q,
+      ⟨ok.result, ok.redirects, ok.frames, ok.pending, ok.mode⟩, frames, pending, mode, active, ops,
       fun len y h => anew len y (by rw [origin, org]; exact h)⟩ run
+    -- The window changes are no part of what a step leaves.
+    cases left with
+    | goes t extra ids upd id roots trace edges fit new kids done =>
+      exact .goes t extra ids upd id roots trace edges fit new kids done
+    | ends strands roots trace => exact .ends strands roots trace
   · rename_i ids cells next mode
     split at run
     · cases run

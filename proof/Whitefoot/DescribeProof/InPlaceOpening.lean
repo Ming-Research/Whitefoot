@@ -93,7 +93,7 @@ theorem ordinary_opening {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {stmt e : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

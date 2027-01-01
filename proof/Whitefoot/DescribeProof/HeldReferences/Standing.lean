@@ -37,7 +37,7 @@ theorem Ordinary.run_points {w : Witness R} {permits : HostPermits}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P) (s : StrandId) (act : ActId) :
     RunKeeps R src s act (m :: prior) (fun _ => AtActivation act P) := by
@@ -65,11 +65,11 @@ theorem Ordinary.run_points {w : Witness R} {permits : HostPermits}
         S state v hv cv⟩
 
 theorem Ordinary.standing_points {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P)
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
@@ -81,11 +81,11 @@ theorem Ordinary.standing_points {w : Witness R} {permits : HostPermits}
 /-- Selection uses the run without asking for the type of any written
 value. The continuation case recovers its origin from the same point. -/
 theorem Ordinary.edge_selection {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (returns : ReturnPoints R src (m :: prior) False) :
     SelectsReferencesOnEdge R src env start m prior := by
   apply Ordinary.selects_on_edge so.execution know h.accepts plain h.validity

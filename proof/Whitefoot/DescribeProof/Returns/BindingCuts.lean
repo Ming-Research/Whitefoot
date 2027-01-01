@@ -185,7 +185,7 @@ theorem whole_binding_destination (accepts : R.Accepts src) (reads : R.Reads src
 history of an actual return is used to obtain the binding placement. -/
 theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (past : DescribedSoFar (R := R) src env start received made earlier)
@@ -221,7 +221,7 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
 through a reference. The choice of result is still unrestricted. -/
 theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
-    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (past : DescribedSoFar (R := R) src env start received made earlier)

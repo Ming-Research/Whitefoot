@@ -39,14 +39,14 @@ theorem named_write {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
   have isRef : ((st.tyOf x.1).bind σ.referent).isSome = true := by rw [typed, Option.bind_some, refer]; rfl
   rw [← eq] at named
   have mem : x ∈ callWrites σ info st.canon := List.mem_filterMap.mpr ⟨w, written, act⟩
-  have ordinary := written_ordinary formed mem only
-  have names := ((named known isRef t only g content).ordinary ordinary).1
+  have writes := written_writable formed mem only
+  have names := ((named known isRef t only g content).ordinary writes).1
   constructor
   · obtain ⟨_, _, each⟩ := names
     intro q hq
     obtain ⟨d, hd, root, _, path, _, _, _, placed, _⟩ := each q hq
     exact ⟨d, hd, root, path, placed⟩
-  · refine NamedReference.heldWithin (a := a) (g := g) laws ?_ ?_ ordinary
+  · refine NamedReference.heldWithin (a := a) (g := g) laws ?_ ?_ (writable_ordinary writes)
     · rw [canon]
       exact names
     · rw [canon]

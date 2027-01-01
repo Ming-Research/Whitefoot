@@ -81,7 +81,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
           exact alive
       · obtain ⟨root, valid, _, keys, syms⟩ := OffsetReads.facts (OffsetReads.inner nested member q inner)
         exact ⟨root, valid, keys, syms⟩
-    obtain ⟨q, hq, src⟩ := OffsetReads.source (s := sa) (c := c) (a := a) (kw := kw) (p := p)
+    obtain ⟨q, hq, _, use, src⟩ := OffsetReads.source (s := sa) (c := c) (a := a) (kw := kw) (p := p)
       (List.mem_append_left _ resolving)
     obtain ⟨rooted, ok, keys, syms⟩ := facts q hq
     have roots : RootsExist m.store := (reach.2.2.1.placed).2.1
@@ -120,7 +120,13 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
         exact ⟨binding_exists roots full, full⟩
     rcases List.mem_append.mp src with resolving | itself
     rotate_left
-    · rw [valueRead_mem itself] at held
+    · cases use with
+      | bytes slot range =>
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp itself
+        rw [direct_owned slot held get] at targets
+        cases targets
+      | value =>
+      rw [valueRead_mem itself] at held
       have ready := FirstEvent.access ok
       have ground : Ground c m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] acc.place q := {
         own := fun z t _ ty => by
@@ -154,13 +160,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
       cases targets
     have keyed : ∀ i, .key i ∈ q.steps → ∀ z, b.keyVar? i = some z → KeyTyped c z := by
       intro i hi z var
-      unfold keysTyped at keys
-      have key := List.all_eq_true.mp keys _ hi
-      simp only [var, Option.bind_some] at key
-      split at key
-      · rename_i t decl
-        exact ⟨t, decl, key⟩
-      · cases key
+      exact keysTyped_saved keys hi var
     have names := reference_named (acc := acc) at_ (by rw [← at_, get]; simp) (fun u owned => by
       rw [← at_, get] at owned
       cases owned
@@ -292,7 +292,7 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       fun _ => .outside "end of handle resolution")
 
 theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic)

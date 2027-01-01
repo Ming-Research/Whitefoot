@@ -176,7 +176,8 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
     exact List.filter_congr fun u hu => (ClauseReads.selected_alike A.wE A.wI made.wf A.sub made.enters
       inputs.1 (after.1.trans cover.1.symm) (targetsOf_ok (wellFormed_iff.1 A.wE) _ _ u hu)).symm
   have prior := named r x old known (by rw [typed, Option.bind_some, ref]; rfl) p pos valid t selected g value
-  refine prior.map ?_
+  refine prior.map ((tyOf_cases A.wE made.wf made.enters (.inl has)).trans
+    (tyOf_cases A.wE A.wI A.sub (.inl has)).symm) ?_
   rintro ⟨⟨k, hk, names⟩, level, source⟩
   obtain ⟨ev, first⟩ := roots t among k hk
   have move : ∀ {y : String} {c : Held}, E.has y = true → NamedReference I v a y t.root c (I.locationsOf t y) →
@@ -232,7 +233,7 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     obtain ⟨⟨r', ls⟩, hr, he⟩ := List.any_eq_true.1 hs
     have same : r' = r := beq_iff_eq.1 he
     subst r'
-    obtain ⟨l, hl, selectedInput, inputOne, fits, result, precise, selected, good, counts⟩ :=
+    obtain ⟨l, hl, selectedInput, inputOne, fits, _, _, selected, _⟩ :=
       HeldReferences.WithNumbers.summary_pair laws A formed described from_ cover alive hr old pos valid value typed ref
     have one' := (selected_shared reads.wfs made.wf made.sub
       (u := w) (w := w) (fun _ _ => rfl) rfl has).trans selected
@@ -261,30 +262,17 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     have member : (r, y) ∈ I.roots := mem_of_lookup _ hy
     have ordinary := (JoinCovered.formal_same A.wE A.wI A.known r).trans (ok.typed r ls hr).2
     have content := (HeldReferences.ordinary_held cover member ordinary pos).1.symm.trans value
-    rcases result with ⟨settled, _⟩ | num
-    case inr =>
-      have ht := HeldReferences.WithNumbers.summary_target laws A formed cover inputs.1
-        (after.2.1.trans cover.2.1.symm) fits (.inr num) precise good counts
-      obtain ⟨_, _, _, mark, other, _, ⟨nil, _, c, _, hc, _⟩, _⟩ := num
-      have plain : l.plain = false := by
-        apply Bool.eq_false_iff.mpr
-        intro yes
-        unfold HeaderLoc.describes at fits
-        rw [yes, ite_eq_left rfl] at fits
-        exact other (eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fits).2).1)
-      have yes : (h.target (headerBases E h) r l).entriesLength = true :=
-        (precise plain mark nil (by rw [hc]; rfl)).1
-      rcases ht with ⟨old, _⟩ | ⟨_, _, rfl, _, other, hit, root, _⟩
-      · cases yes.symm.trans old.fixed.noLength
-      obtain ⟨_, word, eq, _⟩ := HeldReferences.length_word laws yes other hit
-      exact .inr ⟨yes, root.1, other, word, eq.symm⟩
-    left
-    obtain ⟨tg, only, actual⟩ := (alive.held r y p member pos valid).atTarget content yt ref input.1.1.1
+    obtain ⟨tg, only, _⟩ := (alive.held r y p member pos valid).atTarget content yt ref input.1.1.1
     obtain rfl : selectedInput = tg := List.singleton_inj.mp (inputOne.symm.trans (incoming_one hy only))
     have root := HeldReferences.choice_root formed reads.wfs hr hl from_ pos valid (incoming_one hy only) chosen.2
     have prior := named r y member input.1.1.1 (by rw [yt, Option.bind_some, ref]; rfl)
       p pos valid _ only g value
-    obtain ⟨⟨k, hk, names⟩, level, _⟩ := prior.ordinary (by exact settled.fixed.noLength)
+    rcases prior with ⟨⟨k, hk, names⟩, level, _⟩ | ⟨unwritten, other, refty, word, rfl, bound⟩
+    case inr =>
+      have target := HeldReferences.describes_unwritable (h := h) (B := headerBases E h) (r := r) fits unwritten other
+      rw [yt] at refty
+      exact .inr ⟨target.1, target.2, by rw [eq, typed]; exact refty, word, rfl, bound⟩
+    left
     rw [← root] at hk names level
     obtain ⟨ev, first⟩ := ok.located r ls hr l hl
     have hy' := has_of_isVer (wf_rootVer A.wI (r, y) member)

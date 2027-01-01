@@ -201,19 +201,25 @@ theorem wordlike_shared {cov : List Place} {s t : Store} (same : Shared cov s t)
   rintro y ty ⟨u, tu, one, way⟩
   exact word y ty ⟨u, tu, one, ledFrom_shared same.symm (inside u tu one) way⟩
 
-theorem tracked_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s t : Store}
+theorem settled_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s t : Store}
     (same : Shared (coverPlaces σ st v a) s t) {A : Place → σ.Ty → Prop}
-    (inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true) {x : String}
-    (was : Tracked σ st v s A x) : Tracked σ st v t A x := by
+    (inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true) {tg : RefTarget} {h : Held} {ty : σ.Ty}
+    (settled : Settled σ st v s A tg h ty) : Settled σ st v t A tg h ty := by
   have placed : ∀ y, Placed σ s A y → Placed σ t A y := fun y one =>
     one.imp id (WordBeside.map fun _ _ => wordlike_shared same inside)
-  intro h t' ty content typed ref known
-  obtain ⟨tg, one, settled⟩ := was h t' ty content typed ref known
-  exact ⟨tg, one, target_shared cover same settled.at_ settled.fixed.noLength, fun x m => placed x (settled.places x m),
+  exact ⟨target_shared cover same settled.at_ settled.fixed.noLength, fun x m => placed x (settled.places x m),
     fun x m word => settled.word x m (wordlike_shared same.symm inside word),
     fun ne p ver b par hp hr hty hb y hy over => placed y (settled.base ne p ver b par hp hr hty hb y hy over),
     fun par way sourceTy g hc hrt hg y hy over => placed y (settled.source par way sourceTy g hc hrt hg y hy over),
     settled.fixed⟩
+
+theorem tracked_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s t : Store}
+    (same : Shared (coverPlaces σ st v a) s t) {A : Place → σ.Ty → Prop}
+    (inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true) {x : String}
+    (was : Tracked σ st v s A x) : Tracked σ st v t A x := by
+  intro h t' ty content typed ref known
+  obtain ⟨tg, one, settled⟩ := was h t' ty content typed ref known
+  exact ⟨tg, one, settled_shared cover same inside settled⟩
 
 /-! ## The later arrival -/
 

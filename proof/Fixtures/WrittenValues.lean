@@ -56,7 +56,7 @@ the write through it is taken. -/
 def array (written : String) : Option (Bool × Bool × Bool × Bool) :=
   (takeActsWith recorded arrayValues saved (before (some written)) enteredArray arrayValues).map fun (a, v) =>
     let st := saved.applyAll (before (some written))
-    (selectsB st v a.store "tmp", (rootSpots cx st v a "op").any fun u => ledB cx a.store u.1 u.2 element u64,
+    (selectsB st v a.store "tmp", (rootSpots cx st v a { cond := [], root := "op", ver := "op0", path := [] }).any fun u => ledB cx a.store u.1 u.2 element u64,
       (ownedAt a.store element).isSome,
       (takeActsWith recorded arrayValues saved (before (some written) ++ [.through "tmp" [] (.value "w") "op2"])
         enteredArray arrayValues).isSome)

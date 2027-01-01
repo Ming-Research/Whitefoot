@@ -54,17 +54,19 @@ theorem Usable.off_left {I : Inside d pre post e} {b : AState Ty} {gone left : L
     · exact inner q h
   intro y hy root
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
-    rcases direct with ⟨res⟩ | ⟨_, _, _, rfl⟩
+    rcases direct with ⟨res⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · exact OffWord.resolve sa (OffsetReads.direct res)
+    · rfl
     · rfl)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have placed : Placed d.context left l := by
-    rcases direct with ⟨res⟩ | ⟨_, _, _, rfl⟩
+    rcases direct with ⟨res⟩ | ⟨slot, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · by_cases byte : KeyByte sa
       · obtain ⟨k, _, _, ref, locs, _⟩ := byte_place res byte T.held
         exact V.key_placed ref (locs ▸ hl)
       · exact V.operands.reads_placed I.good V.dead V.ready V.no_state V.named.direct
           (fun x cap => (V.captured x cap).2.1) res byte hl
+    · exact V.located hl (direct_plain slot T.held)
     · exact V.located hl (Usable.plain T.held)
   exact placed.1 y known (own y hy) hy
 

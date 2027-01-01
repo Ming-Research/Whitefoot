@@ -9,9 +9,9 @@ public import Whitefoot.HeaderStatements
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
 (`HeaderStatements.lean`): the arrival a further iteration comes from is the
 visit of a stretch of the run since the header. Of what they take,
-`HeaderPartsFollow` is proved. `SavedPlacesNamed`, `ReferencesSelect` and
-`ReferentsTyped` are proved of a program with table preservation at calls
-and `Reader.NoEntrySelections`. Their unrestricted statements remain open,
+`HeaderPartsFollow` is proved. `ReferencesSelect` and `ReferentsTyped` are
+proved of a program with table preservation at calls, and `SavedPlacesNamed`
+of one that has `Reader.NoEntrySelections` too. Their unrestricted statements remain open,
 as do `WaysKept` and `HeadersLedAlike`.
 -/
 

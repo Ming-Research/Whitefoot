@@ -599,7 +599,8 @@ def LeaveMove (tr : Tracking σ) : Prop :=
     (∀ r, T.formal? r = S.formal? r) → KeepsInputs S u w → w.took = u.took → w.place = u.place →
     S.has x = true → (∀ tg h ty, contentIn (evalAll σ u S) x = some h → targetAt σ S u s tg h ty = true →
       ∀ k t, S.rootVer tg.root = some k → S.tyOf k = some t → ∃ y, T.rootVer tg.root = some y ∧ T.tyOf y = some t) →
-    (∀ y ty, B y ty → A y ty) → (Tracked σ S u s A x → Tracked σ S u s B x) → tr S u s A x → tr T w s B x
+    (∀ y ty, B y ty → A y ty) → (∀ tg h ty, contentIn (evalAll σ u S) x = some h →
+      Settled σ S u s A tg h ty → Settled σ S u s B tg h ty) → tr S u s A x → tr T w s B x
 
 theorem aliveWith_leave {tr : Tracking σ} (ordinary : ∀ {T w s B x}, Inactive T w x → tr T w s B x)
     (move : LeaveMove tr) {S : State σ} (wS : S.WellFormed = true) {root : String}
@@ -691,10 +692,8 @@ theorem aliveWith_leave {tr : Tracking σ} (ordinary : ∀ {T w s B x}, Inactive
           exact (lookup_filter_ne root tg.root ne _).trans hk
         · rw [tyOf_cases wS wT sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
           exact hb
-      · intro old h t ty' content typed' ref known
-        obtain ⟨tg, one, settled⟩ := old h t ty' content typed' ref known
-        have spared := scope_off (kept h content) List.mem_cons_self
-        exact ⟨tg, one, settled_off (fun _ _ => rfl) same' spared settled⟩
+      · intro tg h ty content settled
+        exact settled_off (fun _ _ => rfl) same' (scope_off (kept h content) List.mem_cons_self) settled
     · have ne := scope_off kept List.mem_cons_self y.1 (.inr (places_held mem))
       refine ⟨one.imp (same' _ _ ne).2 (WordBeside.map fun z over => wordlike_off agree (fun x tx off => (same' x tx off).1)
         fun e => ne ((covers_iff.1 over).1.trans e)), fun word => ?_⟩
@@ -731,7 +730,10 @@ theorem alive_leave {S : State σ} (wS : S.WellFormed = true) {root : String}
     ∃ B, After σ S u a A (.leave root) w b B := by
   refine aliveWith_leave (tr := Tracked σ) Inactive.tracked ?_ wS formed own cover al taken output coverT wT
   intro S T u w s A B x wf well sub formals keeps took places has roots _ changeSet old
-  exact tracked_move wf well sub formals keeps took (fun r _ => congrFun places r) has roots (changeSet old)
+  refine tracked_move wf well sub formals keeps took (fun r _ => congrFun places r) has roots ?_
+  intro h t ty content typed ref known
+  obtain ⟨tg, one, settled⟩ := old h t ty content typed ref known
+  exact ⟨tg, one, changeSet tg h ty content settled⟩
 
 end HeldReferences
 end DescribeProof

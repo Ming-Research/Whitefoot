@@ -18,7 +18,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 
 /-- The two walks and two reads fix the edge and its versions.
 Use the row's own event for selector and physical slot information. -/
-theorem exchange_site_held (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem exchange_site_held (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

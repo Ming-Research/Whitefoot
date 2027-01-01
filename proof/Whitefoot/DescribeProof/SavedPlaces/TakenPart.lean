@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.SavedPlaces.Paths
 public import Whitefoot.DescribeProof.SavedPlaces.Slice
+public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 
 /-!
 # A reference to a part of what another refers to [REF-1, REF-4]
@@ -275,6 +276,29 @@ theorem alias_facts (laws : StateLaws σ) {ref name : String} {ty tr el : σ.Ty}
       subst t
       exact get source old rfl
 
+/-- No path goes on below a number. -/
+theorem number_path (laws : StateLaws σ) {path : SPath} {s : σ.Ty} (type : pathTy σ (σ.int 64 false) path = some s) :
+    path = [] := by
+  cases path with
+  | nil => rfl
+  | cons step rest =>
+    cases step <;> simp [pathTy, laws.int_no_field, laws.int_no_payload, laws.int_no_element] at type
+
+/-- What is borrowed again whole from a length is a length. -/
+theorem part_unwritable {tg t : RefTarget} {ref : String} (isPart : S.partTarget ref [] tg = some t)
+    (unwritten : tg.writable = false) (other : tg.capture ≠ .plain) : t.writable = false ∧ t.capture ≠ .plain := by
+  unfold State.partTarget at isPart
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp isPart
+  have unwritten : (!tg.entriesLength && !tg.lengths) = false := unwritten
+  cases cap : tg.capture with
+  | plain => exact absurd cap other
+  | element => exact ⟨unwritten, by simp⟩
+  | _ =>
+    refine ⟨?_, by simp⟩
+    change (!(tg.entriesLength && true || _) && !tg.lengths) = false
+    revert unwritten
+    cases tg.entriesLength <;> cases tg.lengths <;> simp
+
 theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (ty : σ.Ty) :
     NamesAct S (.refPart name ref path ty) := by
   intro made wf formed ordinary kept a b v w cover lasts was taken output after _ _
@@ -305,7 +329,8 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     rw [known_canon S _ canon]
     exact known
   have scalar : (let T := S.perform (.refPart name ref path ty)
-      TracksNumber T v a.store A (T.canon name)) →
+      TracksNumber T v a.store A (T.canon name) ∨
+        ((∃ h, contentIn (evalAll σ v T) (T.canon name) = some h) ∧ TracksLocal σ T v a.store A (T.canon name))) →
       NamedWith (S.perform (.refPart name ref path ty)) w a (madeNext S made (.refPart name ref path ty)) := by
     intro number
     refine was.named.quiet laws wf formed rfl cover ⟨A, al, follows⟩ taken output after ?_
@@ -314,18 +339,30 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     intro known refTy t one g value
     obtain ⟨el, some_⟩ := Option.isSome_iff_exists.mp refTy
     obtain ⟨tr, type, refer⟩ := Option.bind_eq_some_iff.mp some_
-    obtain ⟨_, moved⟩ := number_part_moved laws wf formed cover taken output after number
-    obtain ⟨_, _, actual, sel⟩ := moved
-    obtain rfl := Option.some.inj (value.symm.trans actual)
-    obtain ⟨⟨z, chose, mark, other, hit⟩, info⟩ := sel tr el type refer known
+    obtain ⟨z, chose, mark, other, q, ks, rfl, hit⟩ : ∃ z,
+        ((S.perform (.refPart name ref path ty)).targetsOf (S.perform (.refPart name ref path ty)).nodes.length
+          ((S.perform (.refPart name ref path ty)).canon name)).filter
+            (RefTarget.selected w (evalAll σ w (S.perform (.refPart name ref path ty)))) = [z] ∧
+        z.entriesLength = true ∧ z.capture ≠ .plain ∧ ∃ q ks, g = .ref q ks ∧
+          targetAt σ (S.perform (.refPart name ref path ty)) w a.store z (.ref q ks) el = true := by
+      rcases number with number | here
+      · obtain ⟨_, _, _, actual, sel⟩ := number_part_moved laws wf formed cover taken output after number
+        obtain rfl := Option.some.inj (value.symm.trans actual)
+        obtain ⟨⟨z, chose, mark, other, hit⟩, _⟩ := sel tr el type refer known
+        exact ⟨z, chose, mark, other, _, _, rfl, hit⟩
+      · obtain ⟨z, chose, was⟩ := local_part_moved laws wf formed cover taken output after here g tr el value type
+          refer known
+        obtain ⟨q, ks, rfl⟩ := was.ref
+        exact ⟨z, chose, was.mark, was.other, q, ks, rfl, was.hit⟩
     obtain rfl := List.singleton_inj.mp (one.symm.trans chose)
-    obtain ⟨_, word, eq, _⟩ := length_word laws mark other hit
-    exact .inr ⟨mark, (info _ (by rw [one]; exact List.mem_cons_self)).1.1, other, word, eq.symm⟩
-  rcases track with ⟨tracked, runs⟩ | number
-  case inr => exact scalar (taken_alias_tracks laws wf cover formed taken number)
+    obtain ⟨rfl, word, eq, bound, _⟩ := length_word laws mark other hit
+    exact .inr ⟨by simp [RefTarget.writable, mark], other, by rw [type, Option.bind_some, refer], word, eq.symm, bound⟩
+  rcases track with ⟨tracked, runs⟩ | number | here
+  case inr.inl => exact scalar (.inl (taken_alias_tracks laws wf cover formed taken number))
+  case inr.inr => exact scalar (.inr (taken_alias_local laws wf cover formed taken here))
   rcases part_origin laws wf formed cover taken tracked runs with ⟨tg, p, one, origin⟩ | number
   case inr => exact scalar number
-  refine was.named.formed laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
+  refine was.named.formed_case laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
     (partTarget_ok (wellFormed_iff.1 wf) isRef sub) ?_
   intro t ht sel g' given
   have facts : ∃ g tr ty0, contentIn (evalAll σ v S) (S.canon ref) = some g ∧
@@ -381,13 +418,23 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     unfold State.partTarget at e
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 e
     split <;> rfl
-  have parent := (source known' refer _ one g content).ordinary settled.fixed.noLength
+  rcases source known' refer _ one g content with parent | ⟨unwritten, other, refty, word, rfl, bound⟩
+  case inr =>
+    rw [typed0, Option.bind_some, refers] at refty
+    obtain rfl := Option.some.inj refty
+    have nil := number_path laws typeNew
+    rw [nil] at selected typeNew isPart
+    obtain rfl : word.place = p := Option.some.inj selected
+    obtain ⟨unwritten, other⟩ := part_unwritable isPart unwritten other
+    obtain rfl : σ.int 64 false = s := Option.some.inj typeNew
+    exact .inr ⟨unwritten, other, by rw [tyOf_of_mem (wf_parts wt).1 mem]; exact refersNew,
+      { word with keys := ks }, rfl, bound⟩
   have took := after.1.trans cover.1.symm
   have part : Sourced (S.perform (.refPart name ref path ty)) w a t (.ref p ks) :=
     (Sourced.part hasC content parent.2 parent.1 isPart ⟨p0, mem0, by rw [eq]; exact covers_append p0 r⟩).quiet
       wf wt q output.1 (after.2.1.trans cover.2.1.symm)
   obtain ⟨ev, ver, names⟩ := parent.1
-  refine ⟨?_, part⟩
+  refine .inl ⟨?_, part⟩
   rw [root, eq]
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) ver ?_
   refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) (number := t.entriesLength) ?_ names mem0 ?_

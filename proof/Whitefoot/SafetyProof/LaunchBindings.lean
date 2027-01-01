@@ -62,7 +62,7 @@ private theorem startValid (m : Machine P) (s o : StrandId) (site : Nat) (cs : L
     | some a => exact ⟨a.1, a.2.1, a.2.2, rfl⟩
   obtain ⟨same, quiet, calm⟩ := ConsumeKeeps.inert_step (R := root) (t := m.trace) (e := e)
     (show ConsumeKeeps.InertKind e.kind from trivial)
-  exact Creation.valid_push bound valid e same (fun _ h => by rw [quiet] at h; cases h) (calm ts base)
+  exact Creation.valid_push bound valid e same (fun _ h => by rw [Creation.inv_none quiet] at h; cases h) (calm ts base)
 
 /-- Indexing is relative to the batch. The origin may have started other
 strands already, and the supplied member number need not be zero. -/

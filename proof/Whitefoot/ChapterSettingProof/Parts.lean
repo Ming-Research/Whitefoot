@@ -357,14 +357,20 @@ theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = 
   | ref _ | unread _ =>
     rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
 
+theorem int_no_part (b : Nat) (s : Bool) : I.cells.elem (.int b s) = none := by
+  show L3.slotType I.inv (.int b s) = none
+  unfold L3.slotType elementType
+  generalize (rowOf I.inv (.int b s)).parts = parts
+  cases parts <;> rfl
+
 theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
-  have none_ : I.cells.elem (.int b s) = none := by
-    show L3.slotType I.inv (.int b s) = none
-    unfold L3.slotType elementType
-    generalize (rowOf I.inv (.int b s)).parts = parts
-    cases parts <;> rfl
   show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
-  rw [none_]
+  rw [int_no_part]
+  split <;> rfl
+
+theorem int_no_entry (b : Nat) (s : Bool) : I.chapterSetting.entry (I.chapterSetting.int b s) = none := by
+  show (if _ then (I.cells.elem (.int b s)).bind partMode else none) = none
+  rw [int_no_part]
   split <;> rfl
 
 theorem int_no_field (b : Nat) (s : Bool) (f : String) :
@@ -389,6 +395,44 @@ theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryEl
       · rw [ite_eq_right row] at h
         cases h
   | _ => rfl
+
+/-- A map and the entries selected in it have one element type. No map is the run
+of a reference, so its entries lie at `Layout.slots`. -/
+theorem entries_viewed (tc : TypeCells MT) (map view el e : MT) (h : I.chapterSetting.rangeCells = some tc)
+    (keyed : tc.keyed map = true) (elem : tc.elem map = some el) (viewed : tc.entryView view = some el)
+    (element : I.chapterSetting.element view = some e) :
+    I.chapterSetting.entry map = some e ∧ e = el ∧ I.chapterSetting.slotsPath map = [Layout.slots] := by
+  have same : I.cells.overModes = tc := Option.some.inj h
+  subst same
+  cases map with
+  | owned t =>
+    cases view with
+    | owned v =>
+      have keyed : I.cells.keyed t = true := keyed
+      obtain ⟨_, x, slot, mode⟩ := element_spec (t := v) element
+      obtain ⟨y, held, eq⟩ := Option.map_eq_some_iff.1 (show (I.cells.elem t).map MT.owned = some el from elem)
+      obtain ⟨z, seen, eq'⟩ := Option.map_eq_some_iff.1 (show (I.cells.entryView v).map MT.owned = some el from viewed)
+      have seen : (if ((rowOf I.inv v).parts == .entriesReached) = true then L3.slotType I.inv v else none) = some z :=
+        seen
+      have there : I.cells.elem v = some z := by
+        split at seen
+        · exact seen
+        · cases seen
+      obtain rfl : x = z := Option.some.inj (slot.symm.trans there)
+      obtain rfl : x = y := MT.owned.inj (eq'.trans eq.symm)
+      refine ⟨?_, (partMode_some mode).1.trans eq', ?_⟩
+      · show (if I.cells.keyed t then (I.cells.elem t).bind partMode else none) = some e
+        rw [keyed, held]
+        exact mode
+      · show (if (MT.owned t).isRun then [] else [Layout.slots]) = [Layout.slots]
+        cases t with
+        | run p u =>
+          have no : I.cells.keyed (.run p u) = false := by cases p <;> rfl
+          rw [no] at keyed
+          cases keyed
+        | _ => rfl
+    | _ => exact nomatch (show (none : Option MT) = some el from viewed)
+  | _ => exact nomatch (show false = true from keyed)
 
 theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
     I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl

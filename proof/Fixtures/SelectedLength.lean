@@ -249,11 +249,16 @@ private def nested (ks : Prelude.KeySet) : Bool :=
   let t : RefTarget := { cond := [], root := "s", ver := "state", path := [.field "users"],
                          capture := .element "before" [.field "len"], entriesLength := true }
   let loc := savedAt t.path
-  let saved := { t with capture := Capture.saved loc }
+  let saved := { t with capture := Capture.saved loc, choice := some "length" }
+  let rival := (m.below [1]).below [Layout.lengths, ks.keys.length]
+  let fits := fun p => saved.fits σ v memo (fun x => if x == "length" then some (MT.ref (.one Ty.u64)) else types x)
+    (.ref p [first])
   let placed := saved.placed σ loc (some m) none (some root) (some stateValue) (some (.owned Ty.u64))
   t.given σ v memo types "made" == some (.ref q [first]) &&
     ({ t with path := [.field "other"] } : RefTarget).given σ v memo types "made" == none &&
-    placed q && !placed ((m.below [1]).below [Layout.lengths, ks.keys.length])
+    -- The path of the saved target tells the two maps apart, and the place alone that it is a number's.
+    fits q && !fits rival && placed q && !placed (userMap.below [Layout.slots, ks.keys.length]) &&
+      !placed (other.below [Layout.lengths, ks.keys.length])
 
 #guard sets.all nested
 
@@ -348,6 +353,50 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   (sets.map (ownedUses twoMaps (.owned (ChapterSettingCases.ownTy "State")) (.ref (.one view))
     (.ref (.one Ty.u64)) (.owned Ty.u64) stateValue [] (m.below [1]) none true)) [[], [], []]
 
+/-- The length of the entries of a map that is the element `i` of a run parameter. The
+map is borrowed out of the parameter's run, so its subscript is a step of the capture,
+and the target keeps the parameter's root with no path. The target check has to find
+the map below the element and not take the number for the parameter's own. The names of
+the checks that fail are given. -/
+private def elementUses (i : Nat) (ks : Prelude.KeySet) : List String :=
+  let map := m.below [i]
+  let q := map.below [Layout.lengths, ks.keys.length]
+  let word := Held.ref q [first, other]
+  let run := Held.range m.run [m.below [0], m.below [1]] [first]
+  let s : Store := { acts := [([], 0)], roots := [(m.root, .owned stateValue)] }
+  let sig : EntrySig setting :=
+    { fn := "walk", params := [("ms", .ref (.one (.run false table)), true)], ranges := [("ms", .run)],
+      contract := { params := ["ms"], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let v : SValuation :=
+    { place := fun _ => some m, took := fun _ => none
+      base := fun x => if x == entryVerName "ms^" then captureContents s run else none
+      own := fun x => if x == "&ms" then some run
+        else if x == "set" then some (.ref other [])
+        else if x == "view" then some ((Sel.entries map ks).capture [first, other]) else none }
+  let st := (stateAtEntry setting sig).applyAll
+    [.lit "i" (u64V i) (.owned Ty.u64), .read "run" "ms" [], .refPart "map" "run" [.index "i"] (.ref (.one table))]
+  let selected := (st.targetsOf st.nodes.length "map").filterMap (st.entriesTarget "map" "set")
+  let st := ((st.addNode "set" (.val .own) (.ref (.one Ty.u64))).addNode
+    "view" (.val (.ref selected)) (.ref (.one view))).perform
+    (.refPart "length" "view" [.field "len"] (.ref (.one Ty.u64)))
+  let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
+  match st.targetsOf st.nodes.length "length" with
+  | [t] =>
+    check ((st.projectionOf t.root).isSome && t.path.isEmpty && t.entriesLength) "shape" ++
+    check (contentIn (evalAll setting v st) "length" == some word) "content" ++
+    check (targetAt setting st v s t word (.owned Ty.u64)) "target" ++
+    check ((changedStore stateValue map).any fun next =>
+      targetAt setting st v next t word (.owned Ty.u64)) "changed entry" ++
+    check ((stateValue.setAt (map.below [Layout.lengths]).path
+      (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
+        !targetAt setting st v { s with roots := [(m.root, .owned broken)] } t word (.owned Ty.u64)) "damaged table" ++
+    check (!targetAt setting st v s t
+      (.ref ((m.below [1 - i]).below [Layout.lengths, ks.keys.length]) [first, other]) (.owned Ty.u64)) "other element"
+  | _ => ["targets"]
+
+#eval OwnFixture.expectEq "length of a map in an element of a run parameter"
+  ([0, 1].map fun i => sets.map (elementUses i)) [[[], [], []], [[], [], []]]
+
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
   { setting with rowPaths := fun _ _ =>
@@ -374,7 +423,6 @@ example : ActsKeptWith (fun _ _ _ => True) (stateAtEntry (ctx true) (signature t
   apply actsKept_of
   · decide +kernel
   · rfl
-  · simp [project, Act.selectsEntries]
 
 private def headPt : SPt := { fn := "walk", pos := [1] }
 

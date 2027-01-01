@@ -110,7 +110,7 @@ theorem captured_step (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ
   by_cases same : keepsRoots act = true
   · have still : b.entry = a.entry ∧ b.place = a.place := by
       cases act with
-      | constant | entries => exact False.elim coded
+      | constant => exact False.elim coded
       | write =>
         obtain ⟨_, _, _, _, _, _, same, _⟩ := taken
         exact ⟨same.1, same.2.1⟩

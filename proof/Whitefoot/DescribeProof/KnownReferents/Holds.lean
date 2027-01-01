@@ -64,12 +64,53 @@ variable {F : Fixes}
 /-- The version `ver` holds one reference, to the whole of `R`. -/
 def Holds (F : Fixes) (st : State σ) (ver R : String) : Prop :=
   ∃ x t ty, st.node? ver = some ⟨ver, .ver (.value x), ty⟩ ∧ st.node? x = some ⟨x, .val (.ref [t]), ty⟩ ∧
-    t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = F.capture R
+    t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = F.capture R ∧
+    (t.capture.isRun = true → ∃ d, F.known.lookup R = some d ∧ d.capture = x)
 
 theorem Holds.kept {st T : State σ} (k : NodesKept st T) {ver R : String} (h : Holds F st ver R) :
     Holds F T ver R := by
   obtain ⟨x, t, ty, h1, h2, h3⟩ := h
   exact ⟨x, t, ty, k _ _ h1, k _ _ h2, h3⟩
+
+/-- Projecting through an existing range produces a location. An entries
+length is also a location, even when the selection itself is empty. -/
+theorem projection_not_range {t : RefTarget} {st : State σ} {w : SValuation} {name : String}
+    (kind : t.capture = .plain ∨ ∃ ref path, t.capture = .element ref path)
+    {rb es ks} (got : t.given σ w (evalAll σ w st) st.tyOf name = some (.range rb es ks)) : False := by
+  rcases kind with plain | ⟨ref, path, part⟩
+  · simp only [RefTarget.given, plain, Capture.isRun, Capture.mode?, Option.isSome_none,
+      Capture.isSaved, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at got
+    split at got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+    · split at got
+      · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+        cases bad
+      · cases got
+  · have ne : (Capture.element ref path != .plain) = true := by simp
+    have off : (Capture.element ref path).isRun = false := rfl
+    simp only [RefTarget.given, part, off, ne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte] at got
+    split at got
+    · cases got
+    · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 got
+      cases bad
+
+/-- A single unconditional plain target cannot supply a range, even an empty one. -/
+theorem plain_not_range {st : State σ} (well : st.WellFormed = true)
+    {name : String} {t : RefTarget} {ty : σ.Ty}
+    (node : st.node? name = some ⟨name, .val (.ref [t]), ty⟩)
+    (cond : t.cond = []) (choice : t.choice = none) (plain : t.capture = .plain)
+    {w : SValuation} {h : Held} (value : contentIn (evalAll σ w st) name = some h) :
+    ∀ rb es ks, h ≠ .range rb es ks := by
+  intro rb es ks eq
+  subst h
+  have got := val_content well (node?_mem node).1 rfl value
+  have selected : t.selected w (evalAll σ w st) = true := by
+    unfold RefTarget.selected
+    rw [cond, choice]
+    rfl
+  simp only [nodeContent, List.find?_cons_of_pos selected] at got
+  exact projection_not_range (st := st) (.inl plain) got
 
 /-- The state says of the bindings what the source does, and no reference is to
 one of them. -/
@@ -133,8 +174,8 @@ theorem node_alias {st : State σ} (w : WF st) {x : String} {n : SNode σ} (h : 
 theorem Holds.targets {st : State σ} (w : WF st) {ver R : String} (h : Holds F st ver R) :
     ∃ t, st.targetsOf st.nodes.length ver = [t] ∧ t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧
       t.capture = F.capture R := by
-  obtain ⟨x, t, ty, h1, h2, h3⟩ := h
-  refine ⟨t, ?_, h3⟩
+  obtain ⟨x, t, ty, h1, h2, a, b, c, d, e, _⟩ := h
+  refine ⟨t, ?_, a, b, c, d, e⟩
   have ne : ver ≠ x := fun e => by
     subst e
     rw [h1] at h2
@@ -338,11 +379,11 @@ def Pair (F : Fixes) (b d : Act σ) : Prop :=
     ((∃ R ty, b = .form v R [] ty none ∧ F.capture R = .plain ∧ ∀ R', F.refers r R' → R' = R) ∨
       ∃ y, b = .read v y [] ∧ F.Whole y ∧ ∀ R', F.refers r R' → F.refers y R')
 
-theorem declare_holds {st : State σ} {x r v ver y : String} {t : RefTarget} {ty : σ.Ty} (canon : st.canon v = y)
-    (node : st.node? y = some ⟨y, .val (.ref [t]), ty⟩) (fresh : st.has ver = false) :
+theorem declare_holds {st : State σ} {x r v ver y : String} {ts : List RefTarget} {ty : σ.Ty} (canon : st.canon v = y)
+    (node : st.node? y = some ⟨y, .val (.ref ts), ty⟩) (fresh : st.has ver = false) :
     (st.declare x r v ver).rootVer r = some ver ∧
       (st.declare x r v ver).node? ver = some ⟨ver, .ver (.value y), ty⟩ ∧
-      (st.declare x r v ver).node? y = some ⟨y, .val (.ref [t]), ty⟩ := by
+      (st.declare x r v ver).node? y = some ⟨y, .val (.ref ts), ty⟩ := by
   have ht : st.tyOf y = some ty := Extend.tyOf_of_node? node
   have shape : st.declare x r v ver =
       { (st.addNode ver (.ver (.value y)) ty).setRoot r ver with names := (x, r) :: st.names } := by
@@ -350,10 +391,10 @@ theorem declare_holds {st : State σ} {x r v ver y : String} {t : RefTarget} {ty
   rw [shape]
   exact ⟨setRoot_rootVer_self _ _ _, addNode_node?_self st ver _ ty fresh, addNode_kept st ver _ ty _ _ node⟩
 
-theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v R [] ty none).formedIn st = true) :
-    ∃ t : RefTarget, (st.perform (.form v R [] ty none)).canon v = v ∧
-      (st.perform (.form v R [] ty none)).node? v = some ⟨v, .val (.ref [t]), ty⟩ ∧
-      t.root = R ∧ t.path = [] ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = .plain := by
+theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} {path : SPath} (hf : (Act.form v R path ty none).formedIn st = true) :
+    ∃ t : RefTarget, (st.perform (.form v R path ty none)).canon v = v ∧
+      (st.perform (.form v R path ty none)).node? v = some ⟨v, .val (.ref [t]), ty⟩ ∧
+      t.root = R ∧ t.path = path.canonical st.canon ∧ t.cond = [] ∧ t.choice = none ∧ t.capture = .plain := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   have N := fresh_name hf.1.1
   cases hR : st.rootVer R with
@@ -361,12 +402,11 @@ theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v
     have path := hf.1.2
     simp [State.referencePath, State.versionType, hR] at path
   | some vR =>
-    let t : RefTarget := { cond := [], root := R, ver := vR, path := [], projection := st.projectionOf R }
-    have made : st.perform (.form v R [] ty none) = st.addValue v (.ref [t]) ty := by
-      show st.formRef v R [] ty none = _
+    let t : RefTarget := { cond := [], root := R, ver := vR, path := path.canonical st.canon, projection := st.projectionOf R }
+    have made : st.perform (.form v R path ty none) = st.addValue v (.ref [t]) ty := by
+      show st.formRef v R path ty none = _
       unfold State.formRef
       rw [hR]
-      rfl
     rw [made]
     refine ⟨t, ?_, ?_, rfl, rfl, rfl, rfl, rfl⟩
     · rw [addValue_canon]
@@ -375,11 +415,11 @@ theorem formed_ref {st : State σ} {v R : String} {ty : σ.Ty} (hf : (Act.form v
       rw [addValue_nodes]
       exact addNode_node?_self st v _ ty N.new
 
-theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : String} {t : RefTarget} {ty : σ.Ty}
+theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : String} {ts : List RefTarget} {ty : σ.Ty}
     (hf : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none) (hv : st.rootVer y = some vy)
-    (h1 : st.node? vy = some ⟨vy, .ver (.value x), ty⟩) (h2 : st.node? x = some ⟨x, .val (.ref [t]), ty⟩) :
+    (h1 : st.node? vy = some ⟨vy, .ver (.value x), ty⟩) (h2 : st.node? x = some ⟨x, .val (.ref ts), ty⟩) :
     (st.perform (.read v y [])).canon v = x ∧
-      (st.perform (.read v y [])).node? x = some ⟨x, .val (.ref [t]), ty⟩ := by
+      (st.perform (.read v y [])).node? x = some ⟨x, .val (.ref ts), ty⟩ := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   have N := fresh_name hf.1.1
   have hx : st.has x = true := Growing.has_of_node? h2
@@ -421,6 +461,50 @@ theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : Str
     rw [addTypeFacts_nodes, alias_nodes]
     exact h2
 
+/-- The version and the reference it aliases, with every alternative retained.
+A selected target alone would not tell us whether the place is known. -/
+structure FixedValue (st : State σ) (ver x : String) (ty : σ.Ty) (ts : List RefTarget) : Prop where
+  version : st.node? ver = some ⟨ver, .ver (.value x), ty⟩
+  value : st.node? x = some ⟨x, .val (.ref ts), ty⟩
+  nonempty : ts ≠ []
+
+namespace FixedValue
+
+variable {st T : State σ} {ver x : String} {ty : σ.Ty} {ts : List RefTarget}
+
+theorem kept (h : FixedValue st ver x ty ts) (k : NodesKept st T) : FixedValue T ver x ty ts :=
+  ⟨k _ _ h.version, k _ _ h.value, h.nonempty⟩
+
+theorem read (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v y : String}
+    (formed : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none)
+    (root : st.rootVer y = some ver) :
+    let after := st.perform (.read v y [])
+    after.canon v = x ∧ after.node? x = some ⟨x, .val (.ref ts), ty⟩ ∧ after.placesKnown x = true := by
+  obtain ⟨canon, node⟩ := read_ref hl w formed plain root h.version h.value
+  refine ⟨canon, node, ?_⟩
+  have self := node_alias (RootTypes.perform_wf hl w formed) node
+  have mem := (node?_mem node).1
+  unfold State.placesKnown
+  cases e : (st.perform (.read v y [])).nodes with
+  | nil => rw [e] at mem; cases mem
+  | cons a l =>
+    rw [List.length_cons, State.targetsKnown, self, node]
+    cases ts with
+    | nil => exact False.elim (h.nonempty rfl)
+    | cons => rfl
+
+theorem copy (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v y : String}
+    (formed : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none)
+    (root : st.rootVer y = some ver) (binder r next : String)
+    (fresh : (st.perform (.read v y [])).has next = false) :
+    let after := (st.perform (.read v y [])).declare binder r v next
+    after.rootVer r = some next ∧ FixedValue after next x ty ts := by
+  obtain ⟨canon, node, _⟩ := h.read hl w formed plain root
+  obtain ⟨bound, version, value⟩ := declare_holds (x := binder) (r := r) canon node fresh
+  exact ⟨bound, version, value, h.nonempty⟩
+
+end FixedValue
+
 /-- After both acts the state says of the bindings what the source does. -/
 theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {b d : Act σ}
     (calm : Calm F b) (pair : Pair F b d) (hb : b.formedIn st = true) (hd : d.formedIn (st.perform b) = true) :
@@ -439,7 +523,10 @@ theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
     · cases only R' hR'
       obtain ⟨t, c, node, h1, h2, h3, h4, h5⟩ := formed_ref hb
       obtain ⟨a1, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
-      exact ⟨a1, v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm⟩
+      refine ⟨a1, v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm, ?_⟩
+      intro run
+      rw [h5] at run
+      cases run
     · have hy := only R' hR'
       have captured := hb
       simp only [Act.formedIn, Bool.and_eq_true] at captured

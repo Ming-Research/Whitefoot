@@ -101,9 +101,9 @@ def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
   | .entries .. => true
   | _ => false
 
-/-- The held-reference induction uses steps of the map's type to reach each
-entry. Until the induction handles the selection act (#2257), it covers
-transfers without this formation. This is independent of borrowing a length. -/
+/-- The names of places (`SavedPlaces`) do not yet reach the entries a selection
+forms (#2257), so their induction covers transfers without this formation. The
+held references follow it. This is independent of borrowing a length. -/
 def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ acts, act.selectsEntries = false
@@ -270,11 +270,11 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
   exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
 /-- Each execution keeps the ways to what its valid references select. The proof
-(`waysKept_of`, given the table comparisons and `Reader.NoEntrySelections`) is of the machine's own steps, from chapter 7's typing of the store,
+(`waysKept_of`, given the table comparisons) is of the machine's own steps, from chapter 7's typing of the store,
 and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
 /-- Each element of the run a reference holds lies in a slot of the storage that
 the path of a target the reference selects names below its root, where that
@@ -389,20 +389,20 @@ def KeepsTargets (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (
 of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.lean`
 (#2196). -/
 def SelectedTargetsKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoEntrySelections` and table preservation during calls, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
+table preservation during calls, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
 
 /-- What the pieces take of a reference. `referencesSelect_of_halves`
 (`DescribeProof/ReferencesSelect/Halves.lean`) proves it from `SelectedTargetsKept` and
 `ReferencesSelectSources`. A clause added to `SelectsAs` is a clause of both this
 statement and the second. -/
 def ReferencesSelect : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
 
 /-- At each arrival the second clause of `SelectsReferences` speaks of, the
 store has values of the referent's type where a root's valid reference refers
@@ -424,10 +424,10 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoEntrySelections` and table preservation during calls, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+table preservation during calls, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents
 
 end Kernel

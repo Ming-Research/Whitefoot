@@ -151,7 +151,8 @@ theorem NamedValue.carry {A : Place → σ.Ty → Prop} (Q : Held → Prop) (wf 
   rw [selected_shared wf wt sub keeps took hx] at one
   obtain ⟨tg, one', settled⟩ := tracked.atTarget contentS typeS refer knownS
   obtain rfl : tg = t := (List.cons.inj (one'.symm.trans one)).1
-  refine (was knownS refS tg one g contentS).map (step x tg g el hx (stays g contentS knownS refS) settled.hit (there u el content typeT refer known))
+  refine (was knownS refS tg one g contentS).map (typeT.trans typeS.symm)
+    (step x tg g el hx (stays g contentS knownS refS) settled.hit (there u el content typeT refer known))
 
 /-- A version that is a value put in whole has the value's names. -/
 theorem NamedValue.bound (wt : T.WellFormed = true) {ver y : String} {ty : σ.Ty}
@@ -165,7 +166,7 @@ theorem NamedValue.bound (wt : T.WellFormed = true) {ver y : String} {ty : σ.Ty
   rw [typeV] at ref
   rw [copy] at one
   rw [Writes.content_node well w (node?_of_mem well.nodup node) rfl] at content
-  exact (was known (by rw [type]; exact ref) t one g content).map fun n => n.copied wt has (has_of_mem node)
+  exact (was known (by rw [type]; exact ref) t one g content).map (typeV.trans type.symm) fun n => n.copied wt has (has_of_mem node)
     (typeV.trans type.symm) copy
 
 /-- The bindings across a transfer. Each is one the state had, with what

@@ -324,13 +324,16 @@ theorem fixed_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {
     (path : old.path = P ++ Q) (shape : SamePath (fun _ => none) (fun _ => none) new.path P)
     (input : WayTo σ I v s old p ty parent t g) (output : WayTo σ H w s new p ty parent t g)
     (was : Fixed σ I v old g t) (counts : CountedPath σ H w new.path)
-    (noLength : new.entriesLength = false) : Fixed σ H w new g t := by
+    (noLength : new.entriesLength = false) : Fixed σ H w new g t ∧ ∀ x ∈ anchors g, ∀ el r,
+      pastAt σ H w new x = some (el, r) → pastAt σ I v old x = some (el, r) ∨
+        (r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true)) := by
   obtain ⟨a, first, left⟩ := way_above si input
   obtain ⟨b, last, right⟩ := way_above sh output
   have prior : old.projection = I.projectionOf old.root ∨
       (old.path = [] ∧ (I.projectionOf old.root).isSome = true) :=
     was.proj.elim (fun h => .inr h.2) Or.inl
-  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_, counts, noLength⟩
+  refine ⟨⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_, counts, noLength⟩,
+    fun x mem el r past => past_prefix laws si sh proj prior path shape first last (left x mem) (right x mem) past⟩
   · intro base es ks eq e mem el r past
     subst g
     have over := (output.2.each e mem).1
@@ -360,13 +363,14 @@ theorem describes_noLength {l : HeaderLoc} {tg : RefTarget} (fits : l.describes 
     rw [steps] at plain
     simp at plain
   · rw [ite_eq_right plain, cover, ite_eq_right Bool.false_ne_true] at rest
-    have same := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 rest).2).1
+    have same := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 rest).2).1).1
     rw [marked, old] at same
     cases same
 
 /-- The two paths begin at the same parent. In particular a projected
-root still takes its elements from the capture made on entry. -/
-theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+root still takes its elements from the capture made on entry. What is left of the path of
+the place held, or of the array of the run, is that of the input, or starts with a slot. -/
+theorem fixed_summary_anchors (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     (A : Arrived E I h) (formed : h.formedIn E nexts = true)
     {v w : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ I a v)
     (keeps : KeepsInputs E v w) (place : w.place = v.place)
@@ -374,7 +378,9 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     {P : Place → σ.Ty → Prop} {g : Held} {ty : σ.Ty} (old : Settled σ I v a.store P tg g ty)
     {r : String} (good : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true)
     (counts : CountedPath σ (headerSummaries E h) w (h.target (headerBases E h) r l).path) :
-    Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty := by
+    Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty ∧ ∀ x ∈ anchors g, ∀ el q,
+      pastAt σ (headerSummaries E h) w (h.target (headerBases E h) r l) x = some (el, q) →
+      pastAt σ I v tg x = some (el, q) ∨ (q ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el q).isSome = true)) := by
   have made := headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)
   have bases := headerBases_made (wellFormed_iff.1 A.wE) (headerOk_of formed)
   have wf := made.wf.wellFormed
@@ -420,6 +426,17 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
   intro par way
   simp only [HeaderInfo.target]
   split <;> simp
+
+theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    {v w : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ I a v)
+    (keeps : KeepsInputs E v w) (place : w.place = v.place)
+    {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true)
+    {P : Place → σ.Ty → Prop} {g : Held} {ty : σ.Ty} (old : Settled σ I v a.store P tg g ty)
+    {r : String} (good : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true)
+    (counts : CountedPath σ (headerSummaries E h) w (h.target (headerBases E h) r l).path) :
+    Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty :=
+  (fixed_summary_anchors laws A formed cover keeps place fits old good counts).1
 
 variable {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
 

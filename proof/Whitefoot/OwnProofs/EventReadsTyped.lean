@@ -106,7 +106,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
   | emptied q A B eq quiet before struck apart captured =>
     subst eq
     exact bridge_emptied h F Ju J.inv.own J.good U M quiet before struck
-      (under (x := ⟨.consume, resolve (d.after pre) q, true, some q, none⟩) (by simp)) (fun named => apart ⟨rfl, named⟩) captured
+      (under (x := ⟨.consume, resolve (d.after pre) q, true, some q, none⟩) (by simp)) (fun named => apart ⟨rfl, .inl named⟩) captured
 
 /-- The first part of `EventReadsTyped`. -/
 theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
@@ -289,14 +289,7 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   · intro i hi y var
     have keys := keysTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here
       (p := q) (List.mem_append_right _ hq)
-    unfold keysTyped at keys
-    have key := List.all_eq_true.mp keys _ hi
-    have var : d.b.keyVar? i = some y := var
-    simp only [var, Option.bind_some] at key
-    split at key
-    · rename_i t decl
-      exact ⟨t, decl, key⟩
-    · cases key
+    exact keysTyped_saved keys hi var
   · rintro y ⟨e, he, i, hi, z, found, rfl⟩
     exact ⟨syms e he i hi z found, List.not_mem_nil⟩
 
@@ -311,12 +304,9 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
   obtain ⟨q, hq, mem⟩ := List.mem_flatMap.mp mem
   have mem : sa ∈ resolveAccesses (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q ++
       valueRead (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q := mem
-  obtain ⟨src, hs, direct⟩ := OffsetReads.source mem
+  obtain ⟨src, hs, _, use, direct⟩ := OffsetReads.source mem
   obtain ⟨good, U⟩ := guard_judged h only hq hs
-  have names : DirectNames (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) src sa := by
-    rcases List.mem_append.mp direct with resolving | itself
-    · exact .resolves resolving
-    · exact .itself .read false (by simp) (valueRead_mem itself)
+  have names : DirectNames (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) src sa := direct_names use direct
   have under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true := by
     obtain ⟨sb, inside, kind, locs, _⟩ := ((resolveAccesses_listed d.context _ q).append (valueRead_listed d.context _ q)) sa mem
     have rows := h.bodies.rows

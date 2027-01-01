@@ -442,7 +442,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have member := List.mem_of_getElem? index
   simp only [guardReads, only, Ev.guardAccesses] at member
   obtain ⟨base, hb, member⟩ := List.mem_flatMap.mp member
-  obtain ⟨g, inside, member⟩ := OffsetReads.source member
+  obtain ⟨g, inside, _, use, member⟩ := OffsetReads.source member
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged base hb g inside
   obtain ⟨_, _, _, keyTypes, syms⟩ := sourceFacts base hb g inside
   -- a reference that it reads is one the guard's place goes through
@@ -457,7 +457,12 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     intro y held_ at_ get
     rcases List.mem_append.mp member with resolving | itself
     rotate_left
-    · rw [valueRead_mem itself] at held
+    · cases use with
+      | bytes slot range =>
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp itself
+        exact .inl (direct_owned (acc := { kind := .read, place := q }) slot held get)
+      | value =>
+      rw [valueRead_mem itself] at held
       obtain ⟨w, owned⟩ := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts
         rooted held).2.1
       have owned : m.store.get? q = some (.owned w) := owned
@@ -472,14 +477,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
           KeyTyped (ctxAt R.tc (R.pr fn) b j) x := by
         intro i hi x var
         have keys := keyTypes
-        unfold keysTyped at keys
-        have key := List.all_eq_true.mp keys _ hi
-        have var : b.keyVar? i = some x := var
-        simp only [var, Option.bind_some] at key
-        split at key
-        · rename_i t decl
-          exact ⟨t, decl, key⟩
-        · cases key
+        exact keysTyped_saved keys hi var
       have names := reference_named (acc := { kind := .read, place := q }) at_
         (by rw [← at_, get]; simp) (fun v owned => by
           rw [← at_, get] at owned
@@ -520,7 +518,30 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
           obtain rfl := Option.some.inj selects
           exact ⟨(good.1 _ within).1, (good.1 _ within).2.1⟩)
         roots parts (no_deref steps) rooted (by simp) resolving matched held
-    · rw [valueRead_mem itself] at held
+    · cases use with
+      | bytes slot range =>
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp itself
+        have sibs : SibsO (RowOperands.startSel (ctxAt R.tc (R.pr fn) b j) (formationStore m.store m.store f.act g.root)
+            f.act (boundSoFar f.act []) g) := by
+          have ranges := ExitOthers.rangesWellFormed_of_frameAgrees agree
+          have same : formationStore m.store m.store f.act g.root = m.store := by
+            rcases rooted with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h] <;> rfl
+          rw [same, RowOperands.startSel]
+          cases through : holderOf (ctxAt R.tc (R.pr fn) b j) g with
+          | none => exact (ov_root_sibs ranges _).1
+          | some y =>
+            obtain ⟨v, z, root, sel, _⟩ := holds y (valid y (.inl through))
+            change SibsO ((m.store.root? (.binding f.act y)).bind Held.sel?)
+            rw [root, Option.bind_some, sel]
+            cases v with
+            | owned => cases sel
+            | ref => cases sel; trivial
+            | range => cases sel; exact (ov_root_range ranges root).1
+        obtain ⟨origin, all⟩ := direct_key_there (acc := { kind := .read, place := q }) law slot range sibs
+          (ground q) (by simp) parts rooted held
+        exact ⟨origin.origin, all⟩
+      | value =>
+      rw [valueRead_mem itself] at held
       have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts rooted
         held).1
       exact ⟨found.1.origin, found.2⟩

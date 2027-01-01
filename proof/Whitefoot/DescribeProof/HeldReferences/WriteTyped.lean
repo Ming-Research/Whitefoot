@@ -160,7 +160,8 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
             dsimp only at spot
             split at spot
             · next cond =>
-              rw [Bool.and_eq_true, Bool.and_eq_true] at cond
+              rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
+              obtain ⟨cond, _⟩ := cond
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               obtain ⟨w', hw', ok⟩ := there_value (was r ver p h' tv ty' root at_ still contentV typedV' refV cond.1.2) u spot
               obtain rfl := Option.some.inj (hw'.symm.trans hw)
@@ -357,7 +358,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   have value := used_there laws wf cover al was.1 valid resolves known content typed0 refers
   obtain ⟨z, hz, q, tq, eqp, way, pathed, x, hx, _⟩ := OwnWriteTyped.selected_led laws sel value
   have reached : Reached σ a.store A p' tq := by
-    rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers z hz with
+    rcases reference_spots laws wf cover al (has_of_tyOf typed0) valid resolves known one content typed0 refers (through_writable formed one) z hz with
       ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
     · exact ⟨u, tu, spot, ledFrom_trans way' ⟨q, eqp, way⟩⟩
     · rw [readOnly_attributes only] at attributed

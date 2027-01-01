@@ -321,9 +321,10 @@ theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
   obtain ⟨all, passed, past⟩ := past_through (place := path) (wk := k) well (Writes.through_formed well formed)
   obtain ⟨t, p, y, among, _, one, valid, under, gives, put, same, attr, apart, _, hist, resolves, _⟩ := taken
+  have writes := through_writable formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨has, _⟩, _⟩, _⟩, _⟩, _⟩, known⟩ := formed
-  obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) valid resolves known one under attr
+  obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) valid resolves known one under writes attr
   refine typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was led put apart
     (gone_of_gives coded gives) hist (part t p y tp one under gives put led) ?_
   intro r name mem
@@ -365,7 +366,7 @@ def TypesStep (R : Reader) (src : SourceProgram) : Prop :=
 
 theorem Ordinary.typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
     (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (step : TypesStep R src) : TypedPrefixes R src := by
+    (plain : R.NoLengthReferences src) (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
   obtain ⟨made, kept, unknown, init⟩ := Ordinary.transfer_kept know accepts plain mem
   refine (acts_with know.laws TypedWith taken wf (actsKept_append (xs := pre) kept).1

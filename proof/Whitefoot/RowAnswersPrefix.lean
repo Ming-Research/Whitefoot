@@ -81,45 +81,15 @@ inductive Follows (K : List Held → (I → Row P) → Prop) :
 
 variable {vs : List Held} {K : List Held → (I → Row P) → Prop}
 
-def Back (cond : List Held → Held → Prop) (vs : List Held) (ev : Unit → Row Held) :=
-  ∃ v, ev () = Operand.back v ∧ cond vs v
-
-theorem graft {cond : List Held → Held → Prop} {ev : Unit → Row Held}
-    (run : Follows (Back cond) vs ev) (k : Held → I → Row P)
-    (cont : ∀ taken rest v, vs = taken ++ rest → KeySite.replay (ev ()) taken = some v →
-      cond rest v → Follows K rest (k v)) :
-    Follows K vs (fun i => Operand.graft (fun v => k v i) (ev ())) := by
-  induction run with
-  | done h =>
-    obtain ⟨v,eq,ok⟩ := h
-    simp only [eq,Operand.back,Operand.graft]
-    exact cont [] _ v rfl (by rw [eq]; rfl) ok
-  | read h ih =>
-    simp only [Operand.graft]
-    apply Follows.read
-    intro v rest e
-    apply ih v rest e
-    intro used left w eq replay
-    exact cont (v :: used) left w (by rw [e,eq]; rfl) replay
-  | consume h ih =>
-    simp only [Operand.graft]
-    apply Follows.consume
-    intro v rest e
-    apply ih v rest e
-    intro used left w eq replay
-    exact cont (v :: used) left w (by rw [e,eq]; rfl) replay
-  | write h ih =>
-    simp only [Operand.graft]
-    exact .write (ih fun taken rest v eq e => cont taken rest v eq e)
-  | outside h => simp only [Operand.graft]; exact .outside h
-
+/-- The bytes a key's marker stands for. What is left of the answers is what
+the key's bytes take the reads to. -/
 theorem bytes {t : Tape T} (ps : List Place) (k : Prelude.MapKey → I → Row P)
     (ok : Accepts tc (List.replicate ps.length (some .keyByte) ++ t) vs)
     (cont : ∀ used rest, vs = used ++ rest → used.length = ps.length → Accepts tc t rest →
-      ∀ key : Prelude.MapKey, key.length = ps.length → Follows K rest (k key)) :
+      ∀ key : Prelude.MapKey, Ran (fun _ k => Row.readKeyBytes ps k) key used → Follows K rest (k key)) :
     Follows K vs (fun i => Row.readKeyBytes ps fun bs => k bs i) := by
   induction ps generalizing vs k with
-  | nil => exact cont [] _ rfl rfl ok [] rfl
+  | nil => exact cont [] _ rfl rfl ok [] fun _ _ => rfl
   | cons p ps ih =>
     simp only [Row.readKeyBytes]
     apply Follows.read
@@ -133,8 +103,9 @@ theorem bytes {t : Tape T} (ps : List Place) (k : Prelude.MapKey → I → Row P
         (show (Prelude.KeySet.byte (some v)).isSome = true from ok.1)
       simp only [e]
       apply ih (fun bs => k (b :: bs)) ok.2
-      intro used left eq len fits key size
-      exact cont (.owned v :: used) left (by rw [eq]; rfl) (by simp [len]) fits
-        (b :: key) (by simp [size])
+      intro used left eq len fits key ran
+      refine cont (.owned v :: used) left (by rw [eq]; rfl) (by simp [len]) fits (b :: key) fun k ys => ?_
+      simp only [Row.readKeyBytes,List.cons_append,KeySite.replay,e]
+      exact ran (fun bs => k (b :: bs)) ys
 
 end Kernel.RowProgress

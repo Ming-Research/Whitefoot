@@ -244,7 +244,7 @@ theorem received_value (h : RunsAt w permits src env start received m)
 constructor read. No description of the successor is used. -/
 theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.supplied_meets
     (birth : ObjectPrefix.Birth R src env m m' s f o)
-    (h : LandsAt w permits src env start received m') (_covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m') (_covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (entered : LibraryEntered R src env start m prior)
     (_described : R.Described src env start (m :: prior)) (_expressions : ExpressionsTake R src env start m prior)

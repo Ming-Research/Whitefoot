@@ -20,7 +20,7 @@ machine with a whole row's events made.
 namespace Kernel
 
 /-- The machine just after a row of strand `s` made its events, before its
-control: what `rowStep` passes on to `applyControl`. -/
+control, without any window boundary or waiting holders. -/
 def Machine.afterRow {P : Type} (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     Machine P :=
   (({ m with store } : Machine P).emit s (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)

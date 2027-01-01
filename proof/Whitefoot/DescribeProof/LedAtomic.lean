@@ -37,9 +37,10 @@ theorem handle_sources {inner : List (String × String)} (source : EvaluationSou
 
 theorem state_sources :
     ∀ l : List ((Tree × String × String) × Nat), ∀ as_,
-      stateBinds sp rd tag l = some as_ → PathSources f as_
-  | [], _, h => by rw [stateBinds] at h; cases h; exact .nil
-  | ((target, x, binder), i) :: rest, _, h => by
+      stateBinds sp rd tag l = some as_ →
+      (∀ t ∈ l, ∀ y ∈ f.params, t.1.2.2 ≠ y) → PathSources f as_
+  | [], _, h, _ => by rw [stateBinds] at h; cases h; exact .nil
+  | ((target, x, binder), i) :: rest, _, h, apart => by
     rw [stateBinds] at h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -47,9 +48,12 @@ theorem state_sources :
     dsimp only at h
     obtain ⟨more, tail, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    refine PathSources.append ?_ (state_sources rest _ tail)
-    exact .prepend (fun _ _ h => by cases h)
-      (.prepend (fun _ _ h => by cases h; rfl) (.short (fun _ _ h => by cases h)))
+    refine PathSources.append ?_ (state_sources rest _ tail fun t ht => apart t (List.mem_cons_of_mem _ ht))
+    refine .prepend (fun _ _ h => by cases h) (PathSources.append (as := [_]) (bs := [_])
+      (.away ?_) (.short (fun _ _ h => by cases h)))
+    intro _ _ hit y param eq
+    cases hit
+    exact apart _ List.mem_cons_self y param (StateProof.referentName_inj eq)
 
 theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
     (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (entry : pt.phase = 0) {s : Tree}

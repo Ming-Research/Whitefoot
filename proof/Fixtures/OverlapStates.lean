@@ -944,8 +944,12 @@ def accumulatingPrograms : List (String × String × List Target) :=
    ("right operand", sum ["    set s = i +wrap s;"], four),
    ("minimum", sum ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], four),
    ("mark", sum ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], four),
-   ("unreached mark", sum ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"],
-    [runAt "main" [0], loopAt "main" [1] [0, 1, 2, 3] (some [1])]),
+   -- The join of the loop reads each iteration's copy of `s`, so the loop is no
+   -- site inside the run whose first statement writes `s`.
+   ("unreached mark", sum ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"], [runAt "main" [0]]),
+   ("unreached mark outside a run", text [] (["  let s = 10_u64;", "  let n = 1_u64;"] ++
+    times 4 ["    let k = n;", "    if i == 9_u64 {", "      set s = 7_u64;", "    }"]),
+    [runAt "main" [0], loopAt "main" [2] [0, 1, 2, 3]]),
    ("Boolean mark", text [] ("  let found = False();" :: times 2 ["    set found = True();"]),
     [loopAt "main" [1] [0, 1]]),
    ("conditional Boolean mark", text [] ("  let b = 0_u64 == 1_u64;" ::

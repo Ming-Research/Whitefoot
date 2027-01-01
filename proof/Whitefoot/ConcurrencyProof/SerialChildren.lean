@@ -132,10 +132,10 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
         split at raw
         · cases raw
         · rename_i store evs ctl row
-          obtain ⟨M, accs, eff, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
-              (eff : List Effect), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
-              applyControl env M { x with steps := x.steps + 1 } f fs ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+          obtain ⟨M, accs, eff, pendingWindows, hMs, hMc, raw⟩ : ∃ (M : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M.strands = u.strands ∧ (∀ o, M.counts o = u.counts o) ∧
+              applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f fs ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl, raw⟩
           have here : strandAt M.strands s = some x := by
             rw [hMs]
@@ -171,7 +171,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               rw [eq, hid] at new
               rw [show M.strand? s = some x from here] at new
               cases new
-            have eq : m₂ = FrameSample.launched M { x with steps := x.steps + 1 } f fs (M.counts f.origin)
+            have eq : m₂ = FrameSample.launched M { x with steps := x.steps + 1, windows := pendingWindows } f fs (M.counts f.origin)
                 (f.origin ++ [(M.counts f.origin).started]) entry args dest p walk := by
               simp only [applyControl] at raw
               cases raw
@@ -179,7 +179,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
             have child : u'.strand? (f.origin ++ [(M.counts f.origin).started]) =
                 some (FrameSample.begunStrand (f.origin ++ [(M.counts f.origin).started]) entry dest walk) := by
               rw [done, eq]
-              exact FrameSample.launched_child (st := { x with steps := x.steps + 1 }) new ne
+              exact FrameSample.launched_child (st := { x with steps := x.steps + 1, windows := pendingWindows }) new ne
             obtain ⟨S, hs, idS, _⟩ := Strands.start_strands raw
             rw [sets _ _ hs (Strands.strandAt_append_some here) hid]
             intro g hg i hi

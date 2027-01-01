@@ -116,6 +116,25 @@ theorem spares_of_event {p : Place} {w : WriteKind} {y : Option Held} {h : Held}
 def ReadOnly (st : State σ) (root : String) : Prop :=
   ∃ d, st.formal? root = some d ∧ d.writes = []
 
+/-- The target of a reference `h` to a word that no steps lead to: one of a parameter that is
+only read, or one of a single place that a loop's header saved below a cover that a length
+of selected entries may lie under. No write goes through the second
+(`RefTarget.writable`). -/
+def WordTarget (st : State σ) (tg : RefTarget) (h : Held) : Prop :=
+  ReadOnly st tg.root ∨ tg.lengths = true ∧ tg.capture ≠ .plain ∧ ∃ q ks, h = .ref q ks
+
+theorem WordTarget.readOnly {st : State σ} {tg : RefTarget} {h : Held} (word : WordTarget st tg h) (writes : tg.writable = true) :
+    ReadOnly st tg.root := by
+  rcases word with only | ⟨mark, _⟩
+  · exact only
+  · simp [RefTarget.writable, mark] at writes
+
+/-- A target taken of another keeps what the other says of its root and of lengths. -/
+theorem WordTarget.part {st : State σ} {tg tg' : RefTarget} {h : Held} {q : Place} {ks : List Place}
+    (word : WordTarget st tg h) (root : tg'.root = tg.root) (lengths : tg'.lengths = tg.lengths)
+    (saved : tg.capture ≠ .plain → tg'.capture ≠ .plain) : WordTarget st tg' (.ref q ks) :=
+  word.imp (fun only => by rw [root]; exact only) fun ⟨mark, other, _⟩ => ⟨lengths.trans mark, saved other, q, ks, rfl⟩
+
 /-- What is left of the path of `q` below the place the target's path names, with the type
 there. -/
 def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (q : Place) : Option (σ.Ty × Path) :=
@@ -182,7 +201,7 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
     (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   at_ : targetAt σ st v s tg h ty = true
   places : ∀ x ∈ h.typedPlaces ty, Placed σ s A x
-  word : ∀ x ∈ h.typedPlaces ty, Wordlike σ s A x.1 → ReadOnly st tg.root
+  word : ∀ x ∈ h.typedPlaces ty, Wordlike σ s A x.1 → WordTarget st tg h
   base : tg.path ≠ [] → ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
     st.tyOf ver = some baseTy → parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent →
     ∀ y ∈ parent.typedPlaces baseTy, (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
@@ -283,8 +302,7 @@ theorem settled_move {A B : State σ} {u w : SValuation} {s : Store} {S : Place 
     Settled σ B w s S tg h ty := by
   obtain ⟨k, k', b, hk, hk', _, _, tk, tk'⟩ := alike.ver
   refine ⟨(alike.at_ s h ty).trans was.at_, was.places, fun x mem word => ?_, ?_, ?_, was.fixed.move alike⟩
-  · obtain ⟨d, formal, none_⟩ := was.word x mem word
-    exact ⟨d, alike.formal.trans formal, none_⟩
+  · exact (was.word x mem word).imp (fun ⟨d, formal, none_⟩ => ⟨d, alike.formal.trans formal, none_⟩) id
   · intro ne p ver baseTy parent hp hr hty hb
     rw [hk'] at hr
     obtain rfl := Option.some.inj hr

@@ -49,12 +49,85 @@ theorem summary_target (laws : StateLaws σ) (A : Arrived E I h) (formed : h.for
     obtain ⟨d, formal, _, rfl⟩ := projection_formal hc
     exact content_shared A.wE A.wI wf A.sub made.rooted.adds.nodes keeps
       (has_of_isVal (wf_known A.wE _ (known_of_formal formal)).2)
-  rcases old with ⟨was, runs⟩ | ⟨q, ks, value, mark, other, hit, info, safe⟩
+  rcases old with ⟨was, runs⟩ | ⟨q, ks, value, mark, other, hit, info, safe⟩ | own
   · refine .inl ⟨settled_summary laws A formed keeps place fits was good
       (fixed_summary laws A formed cover keeps place fits was good counts), fun m es ks held => ?_⟩
-    obtain ⟨⟨nil, addr, c, xs, zs, hc, cap, slots⟩, safe⟩ := runs m es ks held
-    exact ⟨⟨empty nil, by change w.place new.root = _; rw [place, eq, addr],
-      c, xs, zs, heq.trans hc, (parent c hc).trans cap, slots⟩, safe⟩
+    obtain ⟨⟨nil, addr, c, xs, zs, hc, cap, slots⟩ | own, safe⟩ := runs m es ks held
+    · exact ⟨.inl ⟨empty nil, by change w.place new.root = _; rw [place, eq, addr],
+        c, xs, zs, heq.trans hc, (parent c hc).trans cap, slots⟩, safe⟩
+    · subst held
+      refine ⟨.inr ⟨fun _ c hc => ?_, proj, fun el q past => ?_⟩, safe⟩
+      · obtain ⟨g, cap, holds⟩ := run_within cover was own.outside c (heq.symm.trans hc)
+        exact ⟨g, (parent c (heq.symm.trans hc)).trans cap, holds⟩
+      · exact ((fixed_summary_anchors laws A formed cover keeps place fits was good counts).2 m
+          (List.mem_singleton.2 rfl) el q past).elim (own.sunk el q) And.right
+  rotate_left
+  · -- Below a cover the length is one of the places the cover has. At its own location
+    -- it stays exact, and its path is kept as the cover of that location would keep it.
+    have single := own.single
+    have marked := own.mark
+    have other := own.other
+    obtain ⟨q, ks, rfl⟩ := own.ref
+    obtain ⟨l0, none_, settled⟩ := own.saved
+    have plain : l.plain = false := by
+      apply Bool.eq_false_iff.mpr
+      intro yes
+      unfold HeaderLoc.describes at fits
+      rw [yes, ite_eq_left rfl] at fits
+      exact other (eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fits).2).1)
+    have parts := fits
+    unfold HeaderLoc.describes at parts
+    rw [plain, ite_eq_right Bool.false_ne_true] at parts
+    obtain ⟨at_, parts⟩ := Bool.and_eq_true_iff.mp parts
+    obtain ⟨kind, allowed⟩ := Bool.and_eq_true_iff.mp parts
+    obtain ⟨mode, shape⟩ := Bool.and_eq_true_iff.mp kind
+    have mode : l.mode = none := (eq_of_beq mode).symm.trans single
+    cases wide : l.cover with
+    | true =>
+      have lengths : l.lengths = true := by
+        rw [wide, ite_eq_left rfl] at allowed
+        simpa [RefTarget.writable, marked] using allowed
+      have fits' : l.describes (underLengths tg l0) = true := by
+        unfold HeaderLoc.describes
+        rw [plain, ite_eq_right Bool.false_ne_true, wide, ite_eq_left rfl]
+        exact Bool.and_eq_true_iff.mpr ⟨at_, Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+          ⟨beq_iff_eq.mpr (none_.trans mode.symm), shape⟩, Bool.or_eq_true_iff.mpr (.inl lengths)⟩⟩
+      exact .inl ⟨settled_summary laws A formed keeps place fits' settled good
+        (fixed_summary laws A formed cover keeps place fits' settled good counts), fun _ _ _ eq => nomatch eq⟩
+    | false =>
+      rw [wide, ite_eq_right Bool.false_ne_true] at allowed
+      obtain ⟨allowed, _⟩ := Bool.and_eq_true_iff.mp allowed
+      obtain ⟨exact_, long⟩ := Bool.and_eq_true_iff.mp allowed
+      have exact_ : l.entriesLength = true := (eq_of_beq exact_).trans marked
+      have long : l.path.length = tg.path.length := by
+        rw [marked] at long
+        simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at long
+        exact eq_of_beq long.2
+      have back : new.path = [] → tg.path = [] := by
+        intro nil
+        have named : new.path.length = l.path.length := by
+          change (h.indexPath r l.root l.path).length = _
+          rw [SavedPaths.indexPath_named]
+          exact SavedPaths.named_length _ _
+        rw [nil] at named
+        exact List.length_eq_zero_iff.mp (long.symm.trans named.symm)
+      have outside : ∀ z : EntriesWord, z.held = .ref q ks → Outside (headerSummaries E h) w new z.map := by
+        intro z same nil c hc
+        obtain ⟨g, cap, holds⟩ := own.outside z same (back nil) c (heq.symm.trans hc)
+        exact ⟨g, (parent c (heq.symm.trans hc)).trans cap, holds⟩
+      have otherNew : new.capture ≠ .plain := by simp [new, HeaderInfo.target, plain]
+      let wider : HeaderLoc := { l with cover := true, lengths := true }
+      have fits' : wider.describes (underLengths tg l0) = true := by
+        unfold HeaderLoc.describes
+        rw [show wider.plain = false from rfl, ite_eq_right Bool.false_ne_true, show wider.cover = true from rfl,
+          ite_eq_left rfl]
+        exact Bool.and_eq_true_iff.mpr ⟨at_, Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+          ⟨beq_iff_eq.mpr (none_.trans mode.symm), shape⟩, Bool.or_eq_true_iff.mpr (.inl rfl)⟩⟩
+      have good' : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r wider) (.ref q ks) ty = true :=
+        under_hit outside exact_ otherNew good wider mode
+      exact .inr (.inr ⟨exact_, otherNew, good, outside, proj, own.table, wider, mode,
+        settled_summary laws A formed keeps place fits' settled good'
+          (fixed_summary laws A formed cover keeps place fits' settled good' counts)⟩)
   obtain ⟨nil, _, c, par, hc, val, sep⟩ := info
   have plain : l.plain = false := by
     apply Bool.eq_false_iff.mpr
@@ -63,8 +136,8 @@ theorem summary_target (laws : StateLaws σ) (A : Arrived E I h) (formed : h.for
     rw [yes, ite_eq_left rfl] at fits
     exact other (eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fits).2).1)
   have marked := (precise plain mark nil (by rw [hc]; rfl)).1
-  exact .inr ⟨q, ks, value, marked, by simp [HeaderInfo.target, plain], good,
-    ⟨empty nil, proj, c, par, heq.trans hc, (parent c hc).trans val, sep⟩, safe⟩
+  exact .inr (.inl ⟨q, ks, value, marked, by simp [HeaderInfo.target, plain], good,
+    ⟨empty nil, proj, c, par, heq.trans hc, (parent c hc).trans val, sep⟩, safe⟩)
 
 theorem tracked_summaries (laws : StateLaws σ) (A : Arrived E I h) (formed : h.formedIn E nexts = true)
     (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
@@ -166,11 +239,13 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
       after mem place valid
     obtain ⟨tg, one, was⟩ := track.atTarget content typed ref known
     refine ⟨tg, one, ?_⟩
-    rcases was with ⟨old, runs⟩ | ⟨q, ks, value, mark, other, hit, info, safe⟩
+    rcases was with ⟨old, runs⟩ | ⟨q, ks, value, mark, other, hit, info, safe⟩ | length
     · refine .inl ⟨settled_retained after old, fun m es ks eq => ?_⟩
       obtain ⟨key, map⟩ := runs m es ks eq
       exact ⟨key, map.sub (fun _ _ h => h.1)⟩
-    refine .inr ⟨q, ks, value, mark, other, hit, info, fun z eq => ?_⟩
+    rotate_left
+    · exact .inr (.inr (length.within (fun _ _ h => h.1) fun _ => settled_retained after))
+    refine .inr (.inl ⟨q, ks, value, mark, other, hit, info, fun z eq => ?_⟩)
     rintro y ty ⟨x, tx, spot, way⟩
     exact safe z eq y ty ⟨x, tx, spot.1, way⟩
   · intro r x t mem typed ref known o

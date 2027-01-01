@@ -33,8 +33,8 @@ theorem loopsGoOn : LoopsGoOn := by
   have parts := headerParts_of H.laws formed
   obtain ⟨a0, v0, F, _⟩ := run_from_first covered H into stateE wf formed (traced_run (since_visit since)) hu
   have code := acceptedCodeFormed R src H.accepts H.reads
-  obtain ⟨Q, _, atQ, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q previous earlier
-    H.laws H.sound H.accepts.headers code (traced_run (since_visit since))
+  obtain ⟨Q, _, atQ, _⟩ := covered R src H.accepts H.reads H.laws H.sound
+    q previous earlier (traced_run (since_visit since))
   have wfI := (Grows.acts H.laws (DescribeProof.Formed.accepted_wellFormed R src H.accepts H.reads H.laws _ _ state)
     ((formed_into code atQ).1 p acts next st state)).two
   have shares : SharesRoots (est.applyAll eacts) (st.applyAll acts) :=

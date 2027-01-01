@@ -224,28 +224,6 @@ theorem readPlace_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root 
       cases h'
     | some ty => exact addValue_reads w _ hn.value fun _ => hn.node (fun y hy => by cases hy) rfl
 
-/-- Each element a map gives comes from one of the list. -/
-theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
-    ∀ b ∈ r, ∃ a ∈ l, f a = some b
-  | [], r, h, b, hb => by
-    simp at h
-    subst h
-    cases hb
-  | c :: l, r, h, b, hb => by
-    rw [List.mapM_cons] at h
-    cases hc : f c with
-    | none => simp [hc] at h
-    | some d =>
-      cases hs : l.mapM f with
-      | none => simp [hc, hs] at h
-      | some s =>
-        simp [hc, hs] at h
-        subst h
-        rcases List.mem_cons.1 hb with hb | hb
-        · exact ⟨c, List.mem_cons_self, by rw [hb]; exact hc⟩
-        · obtain ⟨a, ha, he⟩ := mapM_mem l hs b hb
-          exact ⟨a, List.mem_cons_of_mem _ ha, he⟩
-
 /-- Each target a reference is read through is one a node stores, under more
 of the conditions that lead to it. -/
 theorem readTargets_ok {st : State σ} (w : WF st) {ref : String} {sel : RefSelection}
@@ -278,11 +256,10 @@ structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
   choice : ∀ y ∈ choiceReads r.target.choice, st.has y = true
   source : ∀ y ∈ r.source.toList.flatMap RangeSource.operands, st.has y = true
 
-theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+theorem refReadVersion_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin version : String} {suffix : SPath}
     {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
-    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
-  unfold State.refReadAt at he
-  obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 he
+    (e2 : st.refReadVersion version ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadVersion at e2
   split at e2
   · obtain ⟨_, _, e2⟩ := Option.bind_eq_some_iff.1 e2
     obtain ⟨_, g1, e3⟩ := Option.bind_eq_some_iff.1 e2
@@ -310,6 +287,13 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     simp only [Bool.and_eq_true] at g1'
     refine ⟨g1'.1.1.2, fun i hi => has_of_isVal (List.all_eq_true.1 g1'.1.2 i hi), rfl, choice_has hok, fun y hy => ?_⟩
     exact rangeSource_has w target.root (hok.source w href) y (by simpa [RangeSource.operands] using hy)
+
+theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
+    {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
+    (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
+  unfold State.refReadAt at he
+  obtain ⟨version, _, made⟩ := Option.bind_eq_some_iff.1 he
+  exact refReadVersion_ok hl w hok href made
 
 theorem refReads_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} {path : SPath} {ty : σ.Ty}
     {sel : RefSelection} {reads : List RefRead} {m : Option String} (h : st.refReads ref path m = some (ty, sel, reads)) :
@@ -840,24 +824,31 @@ theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {m
   unfold State.slice
   exact formRun_wf w hn hlen hne (sliceTarget_ok w href hlo hhi) he
 
-theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : String} {ty : σ.Ty} {extent : Term}
-    (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length) (hmap : st.readsVal map = true)
-    (hset : st.readsVal set = true) (he : ValueTerm st extent) :
-    QuietWF st (st.selectEntries name length map set ty extent) := by
-  unfold State.selectEntries
-  refine formRun_wf w hn hlen hne (fun u hu => ?_) he
+theorem entriesTarget_ok {st : State σ} (w : WF st) {map set : String} (hmap : st.readsVal map = true)
+    (hset : st.readsVal set = true) : ∀ u ∈ (st.targetsOf st.nodes.length map).filterMap
+      (st.entriesTarget (st.canon map) (st.canon set)), TargetOk st u := by
+  intro u hu
   obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
   unfold State.entriesTarget at hm
   obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
   have ho := targetsOf_ok w st.nodes.length map t ht
   refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
-  have hy' : y ∈ (([st.canon set] ++ [st.canon map]) ++ (none : Option String).toList) ++ choiceReads t.choice := hy
+  have hy' : y ∈ (([st.canon set] ++ [st.canon map]) ++ (st.projectionOf t.root).toList) ++ choiceReads t.choice := hy
   rcases List.mem_append.1 hy' with hy' | hy'
-  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
-    rcases hy' with rfl | rfl
-    · exact has_of_isVal hset
-    · exact has_of_isVal hmap
+  · rcases List.mem_append.1 hy' with ys | proj
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ys
+      rcases ys with rfl | rfl
+      · exact has_of_isVal hset
+      · exact has_of_isVal hmap
+    · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 proj))
   · exact ho.operands y (List.mem_append_right _ hy')
+
+theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : String} {ty : σ.Ty} {extent : Term}
+    (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length) (hmap : st.readsVal map = true)
+    (hset : st.readsVal set = true) (he : ValueTerm st extent) :
+    QuietWF st (st.selectEntries name length map set ty extent) := by
+  unfold State.selectEntries
+  exact formRun_wf w hn hlen hne (entriesTarget_ok w hmap hset) he
 
 /-- What a path adds to a target of a reference reads names of the state. -/
 theorem partTarget_ok {st : State σ} (w : WF st) {ref : String} {path : SPath} (href : st.readsVal ref = true)

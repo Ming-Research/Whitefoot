@@ -13,12 +13,13 @@ public import Whitefoot.OwnProofs.HostLands
 /-!
 # The first access of an event is defined (part L4)
 
-The first access of an event is one of four (`First`,
+The first access of an event is one of five (`First`,
 `first_of_event`): a write of a whole binding; a read of the reference variable
 a place goes through, which is valid; a read of the binding a subscript was
 captured from or the reference a map's key is read through, in which the state
-holds a value; or an access of a place rooted at a live binding or a constant,
-or of a descriptor word on its path. Each is defined in a store that holds
+holds a value; an access of a place rooted at a live binding or a constant,
+or of a descriptor word on its path; or a read of a byte of the range written
+as a map's key, where locating the range reads nothing. Each is defined in a store that holds
 what the analysis says before the event (`RowPart.Ready`, `first_defined`), so
 wherever the accesses of the events before it are made, given what the store
 holds at an event boundary (`first_at_boundary`).
@@ -164,6 +165,14 @@ theorem put_none {s : Store} {q : Place} (h : s.holds q = true) : ∃ t, s.put q
 section Static
 variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
 
+/-- What the first access of a place's resolution needs of the place. -/
+structure DirectFit (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
+  ready : placeReady c a p
+  parts : namesPart p = false
+  direct : DirectSlots c p
+  root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x
+  syms : ∀ s ∈ p.steps, ∀ i ∈ s.syms, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
+
 /-- What the first access of a node is, in the state `a` it is judged at. -/
 inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
   /-- A write of a whole binding. -/
@@ -182,15 +191,12 @@ inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
       (owner : .deref ∉ p.steps → ∀ x, ownRoot c p = some x → x ∈ a.live)
       (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x ∧ kind = .read) :
       First c a ⟨kind, locs, mark, some p, none⟩
+  /-- A read of a byte of the range written as a map's key. -/
+  | byte {i : Sym} {p : RPlace Ty} {sp : Spell} {locs : List (Loc Ty)} {n : Nat}
+      (slot : c.body.offset? i = some (p, sp)) (range : p.formsRange = true) (fit : DirectFit c a p)
+      (through : holderOf c p = none) : First c a ⟨.read, locs, false, none, some (.key ⟨none, i, some n⟩)⟩
 
-/-- What the first access of a place's resolution needs of the place. -/
-structure DirectFit (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
-  ready : placeReady c a p
-  parts : namesPart p = false
-  direct : DirectSlots c p
-  root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x
-  syms : ∀ s ∈ p.steps, ∀ i ∈ s.syms, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
-
+/-- A place whose own operands are those of accepted reads too. -/
 structure Fit (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop extends DirectFit c a p where
   inner : OffsetReads.Inner c a p
 
@@ -334,7 +340,7 @@ theorem direct_first (fit : DirectFit c a p) (h : (directAccesses kw c a p).head
             exact word rfl _ _
           · cases inside
         | key i =>
-          simp only [hs, keyAccesses, Body.keyVar?] at here
+          simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at here
           cases found : c.body.syms.find? (·.1 == i) with
           | none => simp [found] at here
           | some x =>
@@ -360,16 +366,22 @@ theorem no_part (h : accessRejection c a p = none) : namesPart p = false := by
   | true => simp [accessRejection, placeRejection, hn] at h
 
 theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = some sa) : First c a sa := by
-  rcases (OffsetReads.resolution kw c a p).first h with direct | ⟨q, hq, first⟩
+  rcases (OffsetReads.resolution kw c a p).first h with direct | ⟨q, hq, us, use, first⟩
   · exact direct_first fit.toDirectFit direct
   obtain ⟨root, ok, typed, _, syms⟩ := OffsetReads.facts (fit.inner q hq)
   have ready := FirstEvent.access ok
+  have direct : DirectFit c a q := ⟨ready.place, no_part ok, no_deref typed, root, syms⟩
   rcases head_append first with first | ⟨quiet, first⟩
-  · exact direct_first ⟨ready.place, no_part ok, no_deref typed, root, syms⟩ first
+  · exact direct_first direct first
   have through : holderOf c q = none := by
     cases eq : holderOf c q with
     | none => rfl
     | some r => simp [directAccesses, resolveWith, eq] at quiet
+  cases use with
+  | bytes slot range =>
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp (List.mem_of_mem_head? (Option.mem_def.mpr first))
+    exact .byte slot range direct through
+  | value =>
   rcases valueRead_cases kw c a q with empty | one
   · rw [empty] at first
     cases first
@@ -1024,14 +1036,7 @@ theorem named_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {p
       ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
   · intro i hi x var
     have keys := keysTyped_at calls body (List.mem_of_getElem? atNode) mem (List.mem_append_left _ hp)
-    unfold keysTyped at keys
-    have key := List.all_eq_true.mp keys _ hi
-    have var : b.keyVar? i = some x := var
-    simp only [var, Option.bind_some] at key
-    split at key
-    · rename_i t decl
-      exact ⟨t, decl, key⟩
-    · cases key
+    exact keysTyped_saved keys hi var
 
 /-- The same of an event of the row's node. -/
 theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
@@ -1099,6 +1104,59 @@ theorem preparation_goes (d : RowPart C P Ty) (alone : ∀ e ∈ d.node.evs, e.p
     obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp has
     rw [d.read_only alone]
     simp [Store.holds, Store.get?, Place.binding, root]
+
+/-- When the literal slice of an owned array supplies the first read,
+the byte itself is the attempted access. The slice has no holder. -/
+theorem direct_first_advance {pre : List (Ev Ty)} (ready : d.Ready (d.after pre))
+    {p : RPlace Ty} {i : Sym} {sp : Spell} (slot : d.b.offset? i = some (p,sp)) (range : p.formsRange = true)
+    (fit : DirectFit d.context (d.after pre) p) (through : holderOf d.context p = none)
+    {acc : Access} {v : Option Held} {n : Nat} {ls : List (Loc Ty)} {prior : List RowEvent}
+    (starts : d.row.attempt d.st.reach = .access acc v) (plain : acc.claim = false)
+    (kind : acc.kind = .read)
+    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store
+      (d.R.rootTy d.st.frames d.store) d.f.act prior acc
+      ⟨.read,ls,false,none,some (.key ⟨none,i,some n⟩)⟩ = true) :
+    ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t := by
+  have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have nonempty : p.steps ≠ [] := by
+    intro empty
+    simp [RPlace.formsRange, empty] at range
+  have decl : ∀ x t, d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some t →
+      d.b.decl? x = some (t,.own) := by
+    intro x t ty
+    obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+    rw [stack] at ty
+    exact decl_of_type d.point d.body ty
+  have ground : Ground d.context d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act prior) [] acc.place p := by
+    refine ⟨?_,?_,?_,?_,?_,?_⟩
+    · intro x t _ ty
+      simp [context, ctxAt, Body.isOwn, decl x t ty]
+    · intro x own
+      exact root_good rfl fun t ty => ⟨binding_there ready.active _,
+        live_fit ready.live (fit.ready.2 x own nonempty) (decl x t ty)⟩
+    · intro x _
+      exact root_good rfl fun t ty => ⟨rfl, d.constant_fit ty⟩
+    · simp [through]
+    · simp [through]
+    · intro e he j hj y hy
+      refine ⟨binding_there ready.active _,?_⟩
+      rcases Bool.or_eq_true_iff.mp (fit.syms e he j hj y hy) with live | valid
+      · have mem := List.contains_iff_mem.mp live
+        obtain ⟨_,own⟩ := own_decl (ready.own y.2 mem)
+        exact holds_of_holdsFitExcept_nil (live_fit ready.live mem own)
+      · obtain ⟨g,find,ok⟩ := any_witness valid
+        obtain ⟨w,atRoot⟩ := Option.isSome_iff_exists.mp (ready.held _ ⟨g,find,Option.isNone_iff_eq_none.mp ok⟩)
+        simp [Store.holds, Store.get?, Place.binding, atRoot]
+  have sibs : SibsO (RowOperands.startSel d.context
+      (formationStore d.m.store d.store d.f.act p.root) d.f.act (boundSoFar d.f.act prior) p) := by
+    rcases fit.root with ⟨x,h⟩ | ⟨x,h⟩ <;> simp [RowOperands.startSel, through, h, rootSel, SibsO]
+  obtain ⟨origin,exist,full⟩ := direct_key_there law slot range sibs ground (by simp) fit.parts fit.root held
+  refine goes_on starts plain exist (fun _ => full) (by simp [kind]) ?_
+  rcases origin with ⟨x,h⟩ | ⟨x,_,h⟩ | ⟨x,_,hx,_⟩
+  · exact .inl ⟨_,_,h⟩
+  · exact .inr ⟨x,h,kind⟩
+  · simp [through] at hx
 
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/
@@ -1175,6 +1233,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
       obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
       simp [Store.holds, Store.get?, Place.binding, root]
     | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
+    | byte slot range fit through => exact direct_first_advance ready slot range fit through starts plain kind held
     | @at_ kind' locs mark p nw through parts owner root =>
       have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
       simp only [accessHeld] at held

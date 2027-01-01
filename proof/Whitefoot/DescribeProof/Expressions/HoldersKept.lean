@@ -47,7 +47,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  rcases atRoot.2 b hb with under | ⟨es, elems⟩
+  rcases atRoot.2 b hb with under | ⟨base, es, elems, hp, _⟩
   · obtain ⟨p, hp, cover⟩ := under.reach
     have ok := ov_root_ok outside l.known.root p hp
     have e : b.toPlace.root = p.root := (ov_covers_iff.mp cover).1
@@ -71,7 +71,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
         | ref p ks => simp [rootSel, get] at elems
         | range c ps ks =>
           simp only [rootSel, get, Option.some.injEq, Sel.elems.injEq] at elems
-          obtain ⟨rfl, _⟩ := elems
+          rw [← elems.1] at hp
           have h : passedOutside act (.binding act (entryName name), .range c ps ks) = true :=
             List.all_eq_true.mp outside _ (ov_root?_mem get)
           have hne : (act != act) = false := by simp
@@ -80,7 +80,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
           have out : outsideAct act c.toPlace = true :=
             List.all_eq_true.mp h.2 c.toPlace (by simp [Held.support, RefSupport.places, Held.base])
           unfold outsideAct at out
-          rw [hr] at out
+          rw [hp, hr] at out
           simp at out
 
 end Roots
@@ -307,6 +307,12 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       · refine ⟨by rw [read]; simp, ?_⟩
         simp [keepsTests, invEvOf, read]
       · exact keeps path a sa (by omega) (by omega) index matched checked kind mark read
+    have raw : a.deferred = [] := by
+      cases move with
+      | read ha => rw [ha]
+      | consume ha => rw [ha]
+      | write ha => rw [ha]
+      | claim ha => rw [ha]
     obtain ⟨v, rfl⟩ : ∃ v, added = [.access a v] := by
       cases move with
       | read => exact ⟨_, rfl⟩
@@ -314,7 +320,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       | write ha => exact absurd (by rw [ha]) kept.1
       | claim ha => exact absurd (by rw [ha]) kept.1
     rw [logged_access]
-    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
+    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2 raw⟩
 
 omit [DecidableEq Ty] in
 /-- A consumption of a place in one binding of the activation keeps a

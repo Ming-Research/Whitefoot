@@ -476,21 +476,27 @@ theorem Stepped.fits (S : Stepped c env J T L m n m' n' os o x x' st later k a�
 /-! ## The sites with the runs' new machines -/
 
 /-- The site with the runs' new machines. -/
-abbrev went (o : LevelSite P) (a v : Machine P) : LevelSite P := { o with actual := a, varied := v }
+abbrev went (o : LevelSite P) (a v : Machine P)
+    (ws : Option (List (ActId × List WindowExtent)) := none) : LevelSite P :=
+  { o with actual := a, varied := v, lowerWindows := ws }
 
 /-- The open sites with it in the place of the old. -/
-def wentAll (os : List (LevelSite P)) (o : LevelSite P) (a v : Machine P) : List (LevelSite P) :=
-  os.map fun p => if p.site.starter.id = o.site.starter.id then { o with actual := a, varied := v } else p
+def wentAll (os : List (LevelSite P)) (o : LevelSite P) (a v : Machine P)
+    (ws : Option (List (ActId × List WindowExtent)) := none) : List (LevelSite P) :=
+  os.map fun p => if p.site.starter.id = o.site.starter.id then went o a v ws else p
 
-theorem went_mem (mem : o ∈ os) : went o a v ∈ wentAll os o a v :=
+section windows
+variable {ws : Option (List (ActId × List WindowExtent))}
+
+theorem went_mem (mem : o ∈ os) : went o a v ws ∈ wentAll os o a v ws :=
   List.mem_map.mpr ⟨o, mem, ite_eq_left rfl⟩
 
 theorem went_old {p : LevelSite P} (hp : p ∈ os) (ne : p.site.starter.id ≠ o.site.starter.id) :
-    p ∈ wentAll os o a v :=
+    p ∈ wentAll os o a v ws :=
   List.mem_map.mpr ⟨p, hp, ite_eq_right ne⟩
 
-theorem went_cases {p : LevelSite P} (hp : p ∈ wentAll os o a v) :
-    p = went o a v ∨ p ∈ os ∧ p.site.starter.id ≠ o.site.starter.id := by
+theorem went_cases {p : LevelSite P} (hp : p ∈ wentAll os o a v ws) :
+    p = went o a v ws ∨ p ∈ os ∧ p.site.starter.id ≠ o.site.starter.id := by
   obtain ⟨p', hp', eq⟩ := List.mem_map.mp hp
   by_cases same : p'.site.starter.id = o.site.starter.id
   · rw [ite_eq_left same] at eq
@@ -501,7 +507,7 @@ theorem went_cases {p : LevelSite P} (hp : p ∈ wentAll os o a v) :
 
 /-- The sites are compared at the parts they were. -/
 theorem went_holds {ps : List Place} (all : ∀ q ∈ os, q.Holds c env ps) (mem : o ∈ os) :
-    ∀ p ∈ wentAll os o a v, p.Holds c env ps := by
+    ∀ p ∈ wentAll os o a v ws, p.Holds c env ps := by
   intro p hp
   rcases went_cases hp with rfl | ⟨old, _⟩
   · exact all o mem
@@ -513,8 +519,8 @@ include S
 
 /-- What holds of the new sites holds of the old, where it is of what the runs
 do not change. -/
-theorem went_all {b w : Machine P} {M : LevelSite P → Prop} (all : ∀ p ∈ wentAll os o b w, M p)
-    (same : M (went o b w) → M o) : ∀ p ∈ os, M p := by
+theorem went_all {b w : Machine P} {M : LevelSite P → Prop} (all : ∀ p ∈ wentAll os o b w ws, M p)
+    (same : M (went o b w ws) → M o) : ∀ p ∈ os, M p := by
   intro p hp
   by_cases eq : p.site.starter.id = o.site.starter.id
   · rw [nodup_inj S.run.stage.sites.distinct p hp o S.mem eq]
@@ -522,10 +528,10 @@ theorem went_all {b w : Machine P} {M : LevelSite P → Prop} (all : ∀ p ∈ w
   · exact all p (went_old hp eq)
 
 /-- The open sites after the step, where the member's with new machines is open. -/
-theorem sites_open {b w : Machine P} (here : (went o b w).OpenAt c env T L n') :
-    n'.LevelSites c env T L (wentAll os o b w) := by
+theorem sites_open {b w : Machine P} (here : (went o b w ws).OpenAt c env T L n') :
+    n'.LevelSites c env T L (wentAll os o b w ws) := by
   refine ⟨?_, fun p hp => ?_, fun t mem z level joins => ?_⟩
-  · have same : (wentAll os o b w).map (·.site.starter.id) = os.map (·.site.starter.id) := by
+  · have same : (wentAll os o b w ws).map (·.site.starter.id) = os.map (·.site.starter.id) := by
       unfold wentAll
       rw [List.map_map]
       refine List.map_congr_left fun p _ => ?_
@@ -625,14 +631,14 @@ site's region the one the step left below, and the site with new machines put
 back holds what `M` does in the region and at the starter. -/
 theorem level_of {b w M : Machine P} (roots : ∀ r, ¬ o.region r → M.store.root? r = m'.store.root? r)
     (acts : ∀ act, ¬ o.actRegion act → (act ∈ M.store.acts ↔ act ∈ m'.store.acts))
-    (here : ∃ r, (went o b w).lower n' = some r ∧
+    (here : ∃ r, (went o b w ws).lower n' = some r ∧
       (∀ X, o.region X → M.store.root? X = r.store.root? X) ∧
       (∀ act, o.actRegion act → (act ∈ M.store.acts ↔ act ∈ r.store.acts)) ∧
       (M.strand? o.site.starter.id).map Strand.bare = (r.strand? o.site.starter.id).map Strand.bare)
     (others : ∀ s, s ≠ o.site.starter.id → M.strand? s = m.strand? s)
     (members : ∀ z, z ∈ M.members ↔
       z ∈ n'.members.map fun (w, key) => (w, { key with taken := key.taken && key.origin.length != L })) :
-    M.LevelAt L n' (wentAll os o b w) := by
+    M.LevelAt L n' (wentAll os o b w ws) := by
   have holds := S.between.holds
   refine ⟨fun p hp => ?_, fun r out => ?_, fun act out => ?_, fun s level => ?_, fun s level ne => ?_, members⟩
   · rcases went_cases hp with rfl | ⟨old, ne⟩
@@ -687,6 +693,8 @@ theorem level_of {b w M : Machine P} (roots : ∀ r, ¬ o.region r → M.store.r
     exact holds.strands s level old
 
 end Moved
+
+end windows
 
 namespace Stepped
 variable (S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log)
@@ -829,60 +837,90 @@ theorem stacked_cons (o : LevelSite P) (st : Strand P) {z : Strand P} (later : L
       frames := z.frames ++ later.flatMap (·.frames) ++ (Strand.goto { st with mode := .run } o.site.next).frames
       mode := .run
       pending := z.pending.map (Pending.onStack o.site z.id)
+      windows := o.lowerWindows.getD st.windows
       holding := st.holding
       readOnly := st.readOnly } := by
   simp only [stacked, mode, hold, List.isEmpty_nil, ↓reduceIte]
 
 theorem Stepped.starter_bare (S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log)
     {y y' : Strand P} (look : m.strand? o.site.starter.id = some y)
-    (now : y'.bare = ({ y with
-      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare) :
-    y'.bare = (stacked (went o a v) st (x' :: later)).bare := by
+    (now : LevelAdvance o later x x' y y') :
+    y'.bare = (stacked (went o a v (some y'.windows)) st (x' :: later)).bare ∧
+    (ReplayPlaces.WindowStack x.id st y x → ReplayPlaces.WindowStack x'.id st y' x') := by
+  refine ⟨?_, by rw [S.id']; exact now.carry st⟩
   obtain ⟨w, look', bare, _⟩ := S.between.starter S.mem S.run.waiter S.run.known
   rw [S.run.waiter.id, look] at look'
   obtain rfl : y = w := Option.some.inj look'
   obtain ⟨_, _, control, _⟩ := S.run.position.control
   rw [S.first, stacked_cons o st later control.2.2.2.2.2.1
     (((state S.run).get S.run.look).empty control.2.2.2.2.2.2.2.2.1)] at bare
-  rw [stacked_cons (went o a v) st later S.mode'.1 ((S.state'.get S.now).empty S.mode'.2), S.id']
+  rw [stacked_cons (went o a v (some y'.windows)) st later S.mode'.1 ((S.state'.get S.now).empty S.mode'.2), S.id']
   obtain ⟨st', waits, _, _, frames⟩ := S.run.site.waiting
   obtain rfl : st' = st := Option.some.inj (waits.symm.trans S.run.known.look)
   have stack := goto_frames (p := { st' with mode := .run }) (q := o.site.starter) frames o.site.next
   have edited := congrArg (fun w : Strand P => ({ w with
       frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto { st' with mode := .run } o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P)) bare
-  rw [← stack] at now
-  exact now.trans edited
+      pending := x'.pending.map (Pending.onStack o.site x.id)
+      windows := y'.windows } : Strand P)) bare
+  have shape := now.shape
+  rw [← stack] at shape
+  exact shape.trans edited
 
 /-! ## The machines related again -/
 
 theorem Stepped.level (S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log)
     {y y' : Strand P} (look : m.strand? o.site.starter.id = some y)
     (look' : m'.strand? o.site.starter.id = some y')
-    (now : y'.bare = ({ y with
-      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare)
+    (now : LevelAdvance o later x x' y y')
     (others : ∀ s, s ≠ o.site.starter.id → m'.strand? s = m.strand? s)
     (members : ∀ z, z ∈ m'.members ↔
       z ∈ n'.members.map fun (w, key) => (w, { key with taken := key.taken && key.origin.length != L })) :
-    m'.LevelAt L n' (wentAll os o a v) := by
+    n'.LevelSites c env T L (wentAll os o a v (some y'.windows)) ∧
+      m'.LevelAt L n' (wentAll os o a v (some y'.windows)) := by
   obtain ⟨_, h⟩ := S.run'
+  obtain ⟨shape, carry⟩ := S.starter_bare look now
+  have base := h.site
+  constructor
+  · apply S.sites_open
+    refine ⟨(S.sites'.sites (went o a v) (went_mem S.mem)).level,
+      ⟨base.launch, base.waiting, base.reach, base.children, base.ordered, base.used,
+      base.whole, base.stored, base.idle, base.running, ?_⟩⟩
+    intro t ht z rest split w windows away
+    have tid : t = st := Option.some.inj (ht.symm.trans S.starter')
+    subst t
+    have ids := List.cons.inj (split.symm.trans S.first')
+    have zid := ids.1
+    subst z
+    obtain ⟨u, found, bare, _⟩ := S.between.starter S.mem S.run.waiter S.run.known
+    rw [S.run.waiter.id, look] at found
+    have uid : y = u := Option.some.inj found
+    subst u
+    rw [S.first] at bare
+    have old := S.run.site.carried st S.run.known.look x later S.first y
+      (congrArg Strand.windows bare) (by rw [← S.id']; exact away)
+    have kept := carry old
+    change w.windows = y'.windows at windows
+    unfold ReplayPlaces.WindowStack
+    rw [windows]
+    exact kept
   refine S.level_of (fun _ _ => rfl) (fun _ _ => Iff.rfl) ?_ others members
   obtain ⟨q, red, _⟩ := lowered S.between S.mem S.first
   obtain ⟨r, red', _⟩ := reduced_after S.run S.mem S.first S.step S.runs.matched S.now S.active red
-  have low : (went o a v).lower n' = some _ := lower_some.mpr ⟨st, r, S.starter', red', rfl⟩
+  have known : Known (went o a v (some y'.windows)) n' st :=
+    ⟨h.known.look, h.known.redirect, h.known.own, h.known.stored⟩
+  have first : ((went o a v (some y'.windows)).split n').2 = x' :: later := S.first'
+  have low : (went o a v (some y'.windows)).lower n' = some _ := lower_some.mpr ⟨st, r, S.starter', red', rfl⟩
   refine ⟨_, low, fun X hX => ?_, fun act ha => ?_, ?_⟩
-  · rw [S.first']
+  · rw [first]
     exact S.region_root h red' hX
-  · rw [S.first']
+  · rw [first]
     refine (S.region_acts h red' ha).trans ?_
     show act ∈ r.store.acts ↔ act ∈ (placed (went o a v) r.store (x' :: later)).acts
     rw [placed_acts]
-  · rw [Known.lower_starter h.known low, S.first']
+  · rw [Known.lower_starter known low, first]
     show (m'.strand? o.site.starter.id).map Strand.bare = _
     rw [look']
-    exact congrArg some (S.starter_bare look now)
+    exact congrArg some shape
 
 end
 
@@ -900,6 +938,6 @@ theorem memberLevelRebuilt : MemberLevelRebuilt := by
   obtain rfl : x' = x₂ := Option.some.inj (now.symm.trans B.position.strand)
   have S : Stepped c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log :=
     ⟨⟨h, running_between faithful run, run.listed, run.first, step, held, now, B, logs, beside, freed⟩, active⟩
-  exact ⟨S.sites', S.level run.starter look' bare others members⟩
+  exact S.level run.starter look' bare others members
 
 end Kernel

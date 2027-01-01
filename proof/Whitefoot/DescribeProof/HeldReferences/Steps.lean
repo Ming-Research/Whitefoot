@@ -19,7 +19,7 @@ open StateProof StateProof.Growing StateProof.Extend
 variable {R : Reader} {src : SourceProgram}
 
 theorem Ordinary.step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     {p q : SPt} {a b : ArrivalAt (R.setting src)} {prior after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a prior q b after)

@@ -215,6 +215,11 @@ theorem key_placed {k : String} (ref : KeyRef d.context p k) {l : Loc Ty}
   exact U.operands.placed (p := keyPlace k) (q := keyPlace k) I.good U.dead (key_ready through (U.keys k ref))
     (fun z => by simp [keyPlace]) (fun none_ => by rw [through] at none_; cases none_) rfl rfl hl
 
+/-- What an access of the place itself matches. -/
+theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holderOf d.context p = none → .deref ∉ p.steps) :
+    Placed d.context left l :=
+  U.operands.placed I.good U.dead U.ready U.no_state plain rfl rfl hl
+
 /-- Each read of the resolution of the place is of a place that is there, and
 that the strand may read. The places emptied are not above the one read
 (`beside`), of a key's byte neither (`byte`). -/
@@ -255,10 +260,45 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ directAccesses d.widths d.conte
   exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read (OffsetReads.direct mem)))⟩
 
-/-- What an access of the place itself matches. -/
-theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holderOf d.context p = none → .deref ∉ p.steps) :
-    Placed d.context left l :=
-  U.operands.placed I.good U.dead U.ready U.no_state plain rfl rfl hl
+/-- Each byte of the range that the place forms as a map's key is there, and the
+strand may read it, where no place emptied is above it. -/
+theorem key_byte {i : Sym} {sp : Spell} {n : Nat} (slot : d.context.body.offset? i = some (p, sp))
+    (range : p.formsRange = true)
+    (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row false l = true) {acc : Access}
+    {dests : List Place}
+    (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc (keyByte (d.after pre) i p n) = true)
+    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
+      acc (keyByte (d.after pre) i p n) = true) (beside : ∀ g ∈ K, g.covers acc.place = false) :
+    There d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place ∧
+      acc.admitted d.st.reach.holding = true := by
+  have kind := (matched_kind matched).1
+  obtain ⟨_, _, fresh, within, _⟩ := direct_fresh (c := d.context) slot held
+  have valid := fun x h => U.valid x (.inl h)
+  have sibs := start_sibs I.path₁ I.B U.named.root U.carries.refs valid
+  obtain ⟨t, typed⟩ := direct_address range sibs fresh
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched rfl
+  have placed : Placed d.context left l := U.located hl (direct_plain slot held)
+  have off : Off d left acc.place.root := by
+    intro y gone root
+    refine placed.1 y (matched_root (d := d.cut I.path₁) (u := d.store) (under l hl) conc root) ?_ gone
+    obtain ⟨T, ty⟩ := RowFormedStep.PlaceAt.rooted (.inl (typed _ within))
+    rw [root] at ty
+    have decl := CutRow.own_of_type (d := d) (u := d.store) ty
+    show d.b.isOwn y = true
+    simp [Body.isOwn, decl]
+  obtain ⟨H, free, ground⟩ := ground_direct I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside off
+  have there := direct_key_there (law d) slot range sibs ground free U.parts U.named.root held
+  exact ⟨⟨there.1.origin, there.2⟩, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1.origin kind⟩
+
+/-- A read of such a byte goes on. -/
+theorem byte_goes {i : Sym} {sp : Spell} {n : Nat} (slot : d.context.body.offset? i = some (p, sp))
+    (range : p.formsRange = true) (inside : keyByte (d.after pre) i p n ∈ accs d pre e) {acc : Access}
+    {value : Option Held} (T : Tries d acc value (keyByte (d.after pre) i p n))
+    (beside : ∀ g ∈ K, g.covers acc.place = false) : GoesOn d acc := by
+  have kind : acc.kind = .read := (matched_kind T.matched).1
+  obtain ⟨⟨_, there, holds⟩, may⟩ := U.key_byte slot range (I.under inside) T.matched T.held beside
+  exact advance T.starts (T.plain rfl) there (fun _ => holds) (fun _ => may) (fun no => absurd kind no)
+    fun w => absurd (kind.symm.trans w) (by simp)
 
 omit U in
 /-- An access of the place itself goes through a referent step only from a
@@ -354,6 +394,9 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     · exact inner q hq
   cases names with
   | resolves direct => exact V.resolves_direct direct inside T (fun _ => beside) fun _ _ _ _ _ _ => beside
+  | byte slot range eq =>
+    subst sa
+    exact V.byte_goes slot range inside T beside
   | itself kind mark nw eq =>
     subst sa
     exact V.takes nw inside T beside

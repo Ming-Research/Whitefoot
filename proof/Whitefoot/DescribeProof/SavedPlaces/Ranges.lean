@@ -231,7 +231,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have typed0 := sameTy_some laws sameTy
     have has := has_of_tyOf typed0
     have canon := canon_of_has wf has
-    obtain ⟨b2, es2, ks2, eq, es', ks', l, h1, content, _, _, _, _, _, some_⟩ :=
+    obtain ⟨b2, es2, ks2, eq, _, es', ks', l, h1, content, _, _, _, _, _, _, some_⟩ :=
       selectionAt_run (memo := evalAll σ v S) laws cells (fun none_ => by cases none_) selection
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
     have isRef : S.readsVal ref = true := by
@@ -240,20 +240,23 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have valid : S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true := fun held =>
       rangeAt_parent ranged rfl canon held
     obtain ⟨A, al, follows⟩ := lasts
-    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
-    have tracked : Tracked σ S v a.store A (S.canon ref) := by
-      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩
-      · exact ok
-      rw [content] at val
-      cases val
-    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
-    have alike := List.all_eq_true.1 each u memU
-    simp only [Bool.and_eq_true, beq_iff_eq] at alike
-    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
     have known' : S.placesKnown (S.canon ref) = true := by
       unfold State.placesKnown
       rw [known_canon S _ canon]
       exact known
+    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
+    have tracked : Tracked σ S v a.store A (S.canon ref) := by
+      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩ | here
+      · exact ok
+      · rw [content] at val
+        cases val
+      · obtain ⟨_, _, was⟩ := here _ _ _ content typed0 refers known'
+        obtain ⟨_, _, bad⟩ := was.ref
+        cases bad
+    obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
+    have alike := List.all_eq_true.1 each u memU
+    simp only [Bool.and_eq_true, beq_iff_eq] at alike
+    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
     have refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true := by
       rw [typed0, Option.bind_some, refers]
       rfl
@@ -262,7 +265,9 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one
-    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content |>.ordinary settled.fixed.noLength).quiet wf wt q output.1 placeKept has
+    rcases source known' refer u one _ content with named | ⟨_, _, _, word, eq, _⟩
+    case inr => cases eq
+    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := named.quiet wf wt q output.1 placeKept has
     rw [sameRoot] at rootVer names level
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
     have fixedU : u.cond = [] ∧ u.choice = none :=

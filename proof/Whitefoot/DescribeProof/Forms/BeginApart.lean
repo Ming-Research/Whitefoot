@@ -63,6 +63,39 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
   obtain rfl : sel = .elems b es := Option.some.inj fresh
   exact (each _ inside).2.1.rooted
 
+/-- The element read of a map's key that is written as a range lies at a root
+that has a type. -/
+private theorem direct_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {q : RPlace Ty} {i : Sym} {sp : Spell}
+    {k : Nat} (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
+    (at' : x.atEvent [] (.atomicBegin n p guard) (keyByte d.input i q k))
+    (slot : d.context.body.offset? i = some (q, sp)) (range : q.formsRange = true)
+    (judged : EventCut.Judges d.context d.input d.input [] q) :
+    ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
+  obtain ⟨b, es, fresh, inside, _⟩ := direct_fresh (c := d.context) slot (x.positions.2 _ _ _ at').2.2.1
+  rw [same, refs] at fresh
+  have sibs : SibsO (RowOperands.startSel d.context (formationStore d.m.store d.m.store d.f.act q.root) d.f.act [] q) := by
+    have ranges := ExitOthers.rangesWellFormed_of_frameAgrees d.agrees
+    have whole : formationStore d.m.store d.m.store d.f.act q.root = d.m.store := by
+      rcases judged.named.root with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h] <;> rfl
+    rw [whole, RowOperands.startSel]
+    cases through : holderOf d.context q with
+    | none => exact (ov_root_sibs ranges _).1
+    | some y =>
+      obtain ⟨g, found, valid⟩ := judged.ready.1 y through
+      have name : g.name = y := by simpa using List.find?_some found
+      obtain ⟨_, shared⟩ := d.shared
+      obtain ⟨v, _, sel, _, root, _, chosen, _⟩ :=
+        GuardReads.holder_placed d.agrees shared (List.mem_of_find?_eq_some found) valid
+      rw [name] at root
+      change SibsO ((d.m.store.root? (.binding d.f.act y)).bind Held.sel?)
+      rw [root, Option.bind_some, chosen]
+      cases v with
+      | owned => cases chosen
+      | ref => cases chosen; trivial
+      | range => cases chosen; exact (ov_root_range ranges root).1
+  obtain ⟨_, typed⟩ := direct_address range sibs fresh
+  exact RowFormedStep.PlaceAt.rooted (.inl (typed _ inside))
+
 /-- Every read of the handle walks avoids the roots that the row's
 last instructions overwrite, including reads through map keys. -/
 theorem begin_apart (d : RowDone C P Ty)
@@ -81,19 +114,25 @@ theorem begin_apart (d : RowDone C P Ty)
   simp only [evStep, List.append_eq_nil_iff] at clean
   have base := J.named handle.2 (List.mem_map.mpr ⟨handle, inside, rfl⟩)
   have ready := FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside)
-  obtain ⟨q, hq, src⟩ := OffsetReads.source (c := d.context) (a := d.input) (kw := d.widths)
+  obtain ⟨q, hq, _, use, src⟩ := OffsetReads.source (c := d.context) (a := d.input) (kw := d.widths)
     (s := sa) (p := handle.2) (List.mem_append_left _ res)
   have judged : EventCut.Judges d.context d.input d.input [] q := by
     rcases List.mem_cons.mp hq with eq | inner
     · subst q
       exact J.bare ready base
     · exact (bare_inner (.start J.inv J.good.liveNodup) base q inner).1
-  have res : sa ∈ directAccesses d.widths d.context d.input q := by
-    rcases List.mem_append.mp src with direct | value
-    · exact direct
-    · rw [valueRead_mem value] at absent
-      cases absent
   have binder := RowShares.binder_mem (d := d.toRowRun) only begun
+  rcases List.mem_append.mp src with res | used
+  rotate_left
+  · cases use with
+    | value =>
+      rw [valueRead_mem used] at absent
+      cases absent
+    | bytes slot range =>
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp used
+      obtain ⟨_, typed⟩ := direct_root d same refs at' slot range judged
+      rw [root, RowShares.binder_untyped (d := d.toRowRun) binder _] at typed
+      cases typed
   rcases resolve_kinds res with ⟨z, locs, _, why⟩ | ⟨_, _, _, eq, _⟩ | ⟨byte, _⟩
   · have hit := at_binding (x.positions.2 _ _ _ at').2.1 locs
     rw [hit] at root

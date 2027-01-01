@@ -63,6 +63,9 @@ structure LevelSite (P : Type) where
   ids : List StrandId
   actual : Machine P
   varied : Machine P
+  /-- Pending changes on the actual lower stack. The upper run may use
+  private copies, so its descriptor places cannot stand for these. -/
+  lowerWindows : Option (List (ActId × List WindowExtent)) := none
 
 /-- The strands of the site's members that completed, in entry order, and the
 others: in a serial execution the first of the others takes the steps. -/
@@ -122,6 +125,7 @@ def LevelSite.lower (o : LevelSite P) (n : Machine P) : Option (Machine P) :=
         frames := z.frames ++ later.flatMap (·.frames) ++ after.frames
         mode := z.mode
         pending := z.pending.map (Pending.onStack o.site z.id)
+        windows := o.lowerWindows.getD st.windows
         holding := if z.holding.isEmpty then st.holding else z.holding
         readOnly := if z.holding.isEmpty then st.readOnly else z.readOnly }
       some ({ r with store := o.inPlace z r.store }.setStrand st')
@@ -245,6 +249,31 @@ structure LevelSite.Open (c : C) (env : Env) (T : CellDomain) (o : LevelSite P)
       o.varied.strand? z.id = o.actual.strand? z.id ∧ o.varied.trace = o.actual.trace ∧
       ∀ x ∈ o.parts,
         (r.store.put (o.site.starter.reached x.cell) (o.varied.store.get? (x.copy (z.id, 0)))).isSome = true
+
+  carried : ∀ st, n.strand? o.site.starter.id = some st →
+    ∀ z later, (o.split n).2 = z :: later →
+    ∀ y : Strand P, y.windows = o.lowerWindows.getD st.windows →
+      (∀ e ∈ st.windows, ¬ z.id <+: e.1.1) → ReplayPlaces.WindowStack z.id st y z
+
+/-- At launch and when switching members the lower strand has only
+the waiting starter's entries. -/
+theorem LevelSite.initialWindows {o : LevelSite P} (empty : o.lowerWindows = none)
+    {n : Machine P} (st : Strand P) (_ : n.strand? o.site.starter.id = some st)
+    (z : Strand P) (later : List (Strand P)) (_ : (o.split n).2 = z :: later)
+    (y : Strand P) (same : y.windows = o.lowerWindows.getD st.windows)
+    (away : ∀ e ∈ st.windows, ¬ z.id <+: e.1.1) : ReplayPlaces.WindowStack z.id st y z := by
+  rw [empty] at same
+  change y.windows = st.windows at same
+  constructor
+  · rw [same]
+    apply List.filter_eq_self.mpr
+    intro e mem
+    have no : z.id.isPrefixOf e.1.1 = false :=
+      Bool.eq_false_iff.mpr fun h => away e mem (List.isPrefixOf_iff_prefix.mp h)
+    simp [ReplayPlaces.outsideWindow, no]
+  · intro e mem under
+    rw [same] at mem
+    exact (away e mem under).elim
 
 /-- `m`, at the level `L`, is `n`, at the level above, with the differing
 sites that have members and whose starters still wait put back on their

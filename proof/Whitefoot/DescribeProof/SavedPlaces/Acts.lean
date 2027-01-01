@@ -49,16 +49,16 @@ theorem PlacesNamed.held (laws : StateLaws σ) (wf : S.WellFormed = true)
   rw [places] at known
   rw [types] at refer
   rw [targets] at one
-  exact (was r ver root known refer p at_ still t one g ((sameHeld_eq same).trans content)).map fun n => n.copied
+  exact (was r ver root known refer p at_ still t one g ((sameHeld_eq same).trans content)).map types fun n => n.copied
     wf (has_of_isVer (wf_rootVer wf (r, ver) root)) has types targets
 
 theorem NamedValue.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
     (named : NamedValue S v a (S.canon ref)) (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (writes : t.writable = true) :
     heldWithin σ S v t ref = true :=
-  (named known refer t one g content |>.ordinary ordinary).1.heldWithin laws content ordinary
+  (named known refer t one g content |>.ordinary writes).1.heldWithin laws content (writable_ordinary writes)
 
 theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (q : Quiet S T) (keeps : KeepsInputs S v w) (took : w.took = v.took) (place : w.place = v.place)
@@ -68,7 +68,7 @@ theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
   rw [tyOf_cases wf wt q.adds.nodes (.inl has)] at ref
   rw [content_kept wf wt q.adds.nodes keeps has] at content
   rw [selected_shared wf wt q.adds.nodes keeps took has] at one
-  exact (was known ref t one g content).map fun n => n.quiet wf wt q keeps place has
+  exact (was known ref t one g content).map (tyOf_cases wf wt q.adds.nodes (.inl has)) fun n => n.quiet wf wt q keeps place has
 
 theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
     {made : List String} {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true)
@@ -159,7 +159,7 @@ theorem saved_step (laws : StateLaws σ) {act : Act σ} (entries : HasEntry S)
 /-- Both an ordinary edge and the acts after a call start without any
 temporary of known location. The call result has no reference target. -/
 theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : st.WellFormed = true)
@@ -171,7 +171,7 @@ theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
     ∃ made, HeldReferences.NumberList st made (pre ++ post) ∧
       NumberLasts (st.applyAll pre) w b (madeAfter st made pre) ∧
       SavedWith (st.applyAll pre) w b (madeAfter st made pre) := by
-  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts plain transfer
+  obtain ⟨made, kept, unknown, init⟩ := number_transfer know accepts transfer
   refine ⟨made, kept, number_acts know.laws SavedWith taken wf (actsKept_append (xs := pre) kept).1 ?_ ?_ w hw cover⟩
   · intro xs act ys eq
     have mem := transfer
@@ -184,7 +184,7 @@ theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
   exact ⟨init v a A al, was.start unknown⟩
 
 theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : st.WellFormed = true)
@@ -195,7 +195,7 @@ theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     (w : SValuation) (hw : out w) (cover : CoversUnder (R.setting src) (st.applyAll pre) b w) :
     (∃ A, AliveNumbers (st.applyAll pre) w b A) ∧ PlacesNamed (st.applyAll pre) w b := by
   obtain ⟨_, _, ⟨A, al, _⟩, saved⟩ :=
-    named_with_prefix know accepts plain types transfer wf step taken start w hw cover
+    named_with_prefix know accepts types transfer wf step taken start w hw cover
   exact ⟨⟨A, al⟩, saved.named.1⟩
 
 /-- The names at a point join the facts the activation invariant of
@@ -210,14 +210,14 @@ theorem saved_at (know : FormalsApart.RunsKnown R src) {p : SPt} {st : State (R.
 live references at the actual input, without a separate proof that
 Lasts with an empty temporary list is closed under every run step. -/
 theorem actsKeep_of (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (types : WithNumbers.TypesStep R src)
     (alive : ∀ s act, RunKeeps R src s act ms (fun _ => WithNumbers.AtActivation act True))
     (step : ∀ p st xs act ys, (p, some st, xs ++ act :: ys) ∈ (R.symbolic src).transfers (R.derives src) →
       NamesAct (st.applyAll xs) act) : ActsKeep R src ms := by
   intro s act p st acts a b inputs out transfer state trace taken was
   have lookup : stateAt (R.symbolic src) (R.derives src) p = some st := state
   rw [lookup] at transfer
-  refine named_prefix (post := []) know accepts plain types (by rw [List.append_nil]; exact transfer)
+  refine named_prefix (post := []) know accepts types (by rw [List.append_nil]; exact transfer)
     (know.states p st state) ?_ taken ?_
   · intro xs op ys eq
     exact step p st xs op ys (eq ▸ transfer)

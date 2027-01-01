@@ -96,18 +96,16 @@ theorem written (c : Ctx T) (v : Valuation) (types : Root → Option T)
 theorem key (c : Ctx T) (v : Valuation) (types : Root → Option T)
     (es : List RowEvent) (a : Access) (sa : SAccess T) (r : KeyRead) (b : RunBase) (ps : List Place)
     (operand : sa.place = none) (subject : sa.subject = some (.key r))
-    (picked : RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
-      (boundSoFar (locate r.var) es) (keyPlace r.var) = some (.elems b ps))
+    (p : RPlace T) (origin : r.operand? c.body = some p)
+    (picked : RowEdit.fresh c v entry now (types ∘ g) (rootAct locate base p.root)
+      (boundSoFar (rootAct locate base p.root) es) p = some (.elems b ps))
     (size : r.byte = none → ps.length = (Sparse.bytes (v r.sym)).length)
     (read : ∀ n, r.byte = some n → ∃ byte, (Sparse.bytes (v r.sym))[n]? = some byte ∧
       ps[n]? = some a.place ∧ ∀ h, now.get? a.place = some h →
         ∃ value, h = .owned value ∧ Prelude.KeySet.byte (some value) = some byte) :
     accessHeld c v source viewed types base (es.map (RowEvent.renamed g)) (a.renamed g) sa = true := by
-  have hit := fresh start seen names inj eq c v types es (keyPlace r.var)
-  change _ = (RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
-    (boundSoFar (locate r.var) es) (keyPlace r.var)).map (renamed g) at hit
-  rw [picked] at hit
-  simp only [accessHeld, operand, subject, Option.all_some, keyHeld, hit, Option.map_some, renamed]
+  simp only [accessHeld, operand, subject, Option.all_some, keyHeld, KeyRead.selection, origin, Option.bind_some,
+    fresh start seen names inj eq c v types es p, picked, Option.map_some, renamed]
   cases index : r.byte with
   | none => simp [size index]
   | some n =>

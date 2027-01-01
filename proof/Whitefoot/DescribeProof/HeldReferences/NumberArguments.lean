@@ -14,20 +14,6 @@ open StateProof StateProof.Extend StateProof.Growing
 
 variable {σ : StateSetting} {S : State σ} {info : CallInfo σ} {ref : String} {row : RowRegion}
 
-theorem call_writable (formed : info.formedIn S = true) (mem : (ref, row) ∈ callWrites σ info S.canon)
-    {tg : RefTarget} (listed : tg ∈ S.targetsOf S.nodes.length ref) : tg.entriesLength = false := by
-  obtain ⟨w, hw, actual⟩ := List.mem_filterMap.mp mem
-  unfold CallInfo.formedIn at formed
-  have h := (Bool.and_eq_true_iff.mp formed).1
-  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
-  have ok := List.all_eq_true.mp each w hw
-  rw [actual] at ok
-  simp only [Option.any_some, Bool.and_eq_true] at ok
-  obtain ⟨_, _, valid⟩ := (Option.any_eq_true _ _).mp ok.2
-  have write := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 tg listed)).1
-  exact writable_ordinary write
-
 theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {A : Place → σ.Ty → Prop} {arg : Held} {t ty : σ.Ty}
@@ -38,16 +24,16 @@ theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
       ∀ d ∈ qs, ∀ x ∈ arg.typedPlaces ty, A x.1 x.2 := by
-  refine written_argument back mem (tracked.ordinary ?_) content typed refers known
-  intro tg one
-  exact call_writable formed mem (List.mem_filter.mp (show tg ∈
+  have writes : ∀ tg, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] →
+      tg.writable = true := fun tg one => call_writable formed mem (List.mem_filter.mp (show tg ∈
     (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
       rw [one]; exact List.mem_cons_self)).1
+  exact written_argument back mem writes (tracked.ordinary fun tg one => writable_ordinary (writes tg one)) content typed
+    refers known
 
 variable {R : Reader} {src : SourceProgram}
 
 theorem number_transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (noEntries : R.NoEntrySelections src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -62,7 +48,7 @@ theorem number_transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts :
         (∃ h, savedAfter S (fun _ _ _ => False) pre w (T.canon ref) h ∧
           contentIn (evalAll (R.setting src) w T) (T.canon ref) = some h)) →
         TracksEither T w b.store A (T.canon ref) := by
-  obtain ⟨made, kept, _, init⟩ := number_transfer know accepts noEntries mem
+  obtain ⟨made, kept, _, init⟩ := number_transfer know accepts mem
   have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → NumberLasts S v a made := by
     intro v hv cov
     obtain ⟨A, al⟩ := start v hv cov
@@ -80,7 +66,6 @@ theorem number_transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts :
   exact (extra _ h saved content).2
 
 theorem number_call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (noEntries : R.NoEntrySelections src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -103,7 +88,7 @@ theorem number_call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R
           ∀ d ∈ qs, ∀ x ∈ h.typedPlaces ty, A x.1 x.2 := by
   have listed := (call_transfer accepts know.reads into state).1
   have wf := know.states p S state
-  obtain ⟨A, al, tracked⟩ := number_transfer_tracked know accepts noEntries (p := p) (pre := pre) (post := [])
+  obtain ⟨A, al, tracked⟩ := number_transfer_tracked know accepts (p := p) (pre := pre) (post := [])
     (by rw [List.append_nil]; exact listed) wf taken step here holds cover
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
@@ -113,12 +98,11 @@ theorem number_call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R
   · exact .inr (.inl made)
   refine .inr (.inr ⟨h, ?_, content⟩)
   subst pre
-  obtain ⟨_, ok, _⟩ := number_transfer know accepts noEntries listed
+  obtain ⟨_, ok, _⟩ := number_transfer know accepts listed
   exact saved_argument know.laws (before := before) (since := since) (act := act) wf ok gives old new operands
     (fun r ver x hx place => spare r ver x hx (by rw [← cover.2.1]; exact place))
 
 theorem number_call_written (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (noEntries : R.NoEntrySelections src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -138,7 +122,7 @@ theorem number_call_written (know : FormalsApart.RunsKnown R src) (accepts : R.A
       ∀ arg t rty, (R.setting src).referent t = some rty →
         ∀ d, WaysKept.WritesPlace (R.setting src) (S.applyAll pre) info v b.store arg t d →
         ∀ x tx, (x, tx) ∈ arg.typedPlaces rty → A x tx := by
-  obtain ⟨A, al, each⟩ := number_call_arguments know accepts noEntries into state taken step here holds cover back
+  obtain ⟨A, al, each⟩ := number_call_arguments know accepts into state taken step here holds cover back
   have wf := (call_continues know accepts into state).2.2.1
   have formed := (call_transfer accepts know.reads into state).2.2
   refine ⟨A, al, ?_⟩

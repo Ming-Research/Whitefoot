@@ -40,7 +40,7 @@ variable {R : Reader} {src : SourceProgram}
 /-- A call continuation may supply a result name. Its target is unknown,
 so the typing clause for temporaries starts vacuously in that case. -/
 theorem Ordinary.transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -67,7 +67,7 @@ theorem Ordinary.transfer_points (know : FormalsApart.RunsKnown R src) (accepts 
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
 theorem Ordinary.incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    (plain : R.NoLengthReferences src)
     (step : P → TypesStep R src) {p q : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (into : Formed.TransfersInto (R.symbolic src) p acts q) (state : R.stateAt src p = some S)
     {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}

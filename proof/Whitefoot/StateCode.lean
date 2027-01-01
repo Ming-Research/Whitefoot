@@ -559,7 +559,7 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
     let some (.owned (.int _ _ l)) := get lo | none
     let some (.owned (.int _ _ h)) := get hi | none
     guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
-    return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+    return .range (b.advance l.toNat) ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
   | .ref p ks =>
     let some (.range b es _) := selectionAt tc s p (← ty) get (.interval mode lo hi none) | none
     return .range b es ks
@@ -817,14 +817,15 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
 /-- Source evidence for the entries a key set selects [PRE-1]: both references are
 valid, and the run is that of the keys the set holds now, in the order of their
 insertion, in the map the other refers to. It depends on the key sets both
-references carry and on the set itself. Each entry has the element type, and the
-extent gives the number of keys, which can be none. -/
+references carry and on the set itself. The store has a value at the map's place,
+also where the set has no key. Each entry has the element type, and the extent
+gives the number of keys, which can be none. -/
 def mapEntriesAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name map set : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
   match σ.referent ty, contentIn memo (st.canon map), contentIn memo (st.canon set) with
   | some target, some (.ref p ms), some (.ref q ss) =>
-    ((ownedAt a.store q).bind Prelude.KeySet.ofOwned).any fun keys =>
+    (ownedAt a.store p).isSome && ((ownedAt a.store q).bind Prelude.KeySet.ofOwned).any fun keys =>
       let run := (Sel.entries p keys).capture (ms ++ ss ++ [q])
       referenceValid st a v map && referenceValid st a v set &&
         captureTyped σ target (some .run) a.store p run && sameHeld (v.own name) (some run) &&
@@ -920,36 +921,25 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
   | some r => contentIn memo r
   | none => some (.ref p)
 
-/-- Whether a place lies at or below an element that a run holds. -/
-def Held.holds : Held → Place → Bool
-  | .range _ es _, q => es.any (·.covers q)
-  | _, _ => false
-
 theorem Held.holds_range {h : Held} {q : Place} (inside : h.holds q = true) :
     ∃ b es ks, h = .range b es ks ∧ (es.any fun x => x.covers q) = true := by
   cases h with
   | range b es ks => exact ⟨b, es, ks, rfl, inside⟩
   | _ => cases inside
 
-/-- A number belongs to the map the known path selects, or, where the
-selection was one a header's cover saved, to a map below that path. The path from a
-range formal selects one of its elements, below which a map has its own table. With
-no path the selection is the formal's own. -/
+/-- A number belongs to the map the known path selects, or to one below the place
+that path names, as where the selection was taken below a reference a header saved.
+The path from a range formal selects one of its elements, below which a map has its own
+table. With no path the selection is the formal's own, or one of a map at or below one of
+its elements, which a name of the part of the run can select after its subscript has left
+the path. The place of the number says which map it is, and only a map has the table that
+the store is asked for there. -/
 def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
     (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
   let holds := fun (w : EntriesWord) => w.held == h && (ownedAt s w.map).any w.inMap
-  m.covers q && match projected && empty with
-    | true => (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds
-    | false => (!projected || parent.holds q) && ((EntriesWord.saved σ (some m) none mapTy h).any holds ||
-      match mapTy, ownedAt s m with
-      | some ty, some v => (valuesBelow σ false v ty []).any fun (r, _, el) =>
-          (EntriesWord.saved σ (some (m.below r)) none (some el) h).any holds
-      | _, _ => false)
-
-theorem numberAt_inside {σ : StateSetting} {s : Store} {parent h : Held} {mapTy : Option σ.Ty} {q m : Place}
-    (number : numberAt σ s true false parent mapTy h q m = true) : parent.holds q = true := by
-  unfold numberAt at number
-  exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 number).2).1
+  m.covers q &&
+    ((projected && empty && (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds) ||
+      (EntriesWord.ofHeld h).any fun w => holds w && m.covers w.map && (!projected || parent.holds w.map))
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
@@ -959,7 +949,9 @@ the elements of its capture, and has a content whatever their array holds. An
 array that one of those elements is or has is read as any other.
 An ordinary path has the type and address given by its source. A path below an
 element of a run has those of the element, the run its parent captured being
-such a range.
+such a range. The length of selected entries is what its source holds, or that of
+the selection its source holds, and the map it is of is one that the path leads to
+(`numberAt`).
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
@@ -990,9 +982,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
     if t.entriesLength then
-      return (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
-          (some held) (st.tyOf source) (some baseTy)
-          (src.stored (some p) (some parent) s) below t.path).any (fun w => w.held == h) &&
+      return (if below.isEmpty then held == h else (EntriesWord.ofView σ sourceTy held below).any (·.held == h)) &&
         σ.sameTy ty (σ.int 64 false) &&
         known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
@@ -1087,21 +1077,25 @@ def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : S
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
       SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
-/-- The places a reference with a target in the root `root` is taken from, each with its
+/-- The places a reference with the target `target` of a root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in
-`root` too. -/
-def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String) :
+`root` too. No step leads on from a length of selected entries, so a reference to one is
+no such place. Nor is one that may be a length, as a loop's header saved it, for a target
+a write can go through: a reference taken from it may be a length as well
+(`RefTarget.writable`). -/
+def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (target : RefTarget) :
     List (Place × σ.Ty) :=
   let memo := evalAll σ v st
-  (match st.formal? root, a.place root, (st.rootVer root).bind st.tyOf with
+  (match st.formal? target.root, a.place target.root, (st.rootVer target.root).bind st.tyOf with
     | none, some p, some ty => [(p, ty)]
     | _, _, _ => []) ++
   st.roots.flatMap fun (r, ver) =>
     match contentIn memo ver, (st.tyOf ver).bind σ.referent,
         (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
     | some h, some ty, [t] =>
-      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == root
+      if ((a.place r).any fun p => σ.refValid a.history p.root) && st.placesKnown ver && t.root == target.root &&
+          (!t.entriesLength && (t.writable || !target.writable))
       then h.typedPlaces ty else []
     | _, _, _ => []
 
@@ -1118,7 +1112,7 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : 
     ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       targetAt σ st v a.store t h ty = true ∧ InputsKept st t.cond ∧
       ∀ x ∈ h.typedPlaces ty, (ownedAt a.store x.1).isSome = true ∧
-        ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
+        ∃ u ∈ rootSpots σ st v a t, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -1398,6 +1392,7 @@ structure ComparedPart where
   writes : Bool
   support : Bool := false
   descriptor : Bool := false
+  positionWord : Bool := false
   contractRead : Bool := false
   declared : Option RowRegion := none
 
@@ -1418,6 +1413,37 @@ def ComparedPart.compatible (a b : ComparedPart) : Bool :=
   else if b.support then !a.place.covers b.place
   else !a.place.overlaps b.place
 
+/-- The physical words of this step, before descending to its suffix.
+For an index the typed slot support supplies the subscript's read flag.
+A page uses the same subscript, even though its group comparison lists
+additional words. See StepR.positionWords. -/
+def positionDependency (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery)
+    (last : Bool) (p : Path) : Bool :=
+  let ring := p == [Layout.head] || p == [Layout.cap]
+  match q with
+  | .slot _ => ring
+  | .rowSlots (.page _) => ring && (σ.layoutSupport ty a (.slot 0)).contains p
+  | .rowSlots (.window _) => ring
+  | .rowSlots .all => p == [Layout.cap]
+  | .segment _ | .rowSlots (.segment _) => p == [Layout.bounds]
+  | .measure m => last && m == "len" && p == [Layout.cap]
+  | _ => false
+
+/-- Resolve the same path with just the position words of each typed
+step. Removing comparison dependencies does not change slot resolution.
+RowRegion paths have at most one measure, at the selection. -/
+def positionPaths (σ : StateSetting) (idx : String → Option Int) (path : ObservationPath)
+    (ty : σ.Ty) (data : Option Owned) (projected : Bool) : List Path :=
+  let last := match path.getLast? with
+    | some (.measure _) => true
+    | _ => false
+  let positions := { σ with
+    measurePath := fun _ _ _ => none
+    layoutSupport := fun t a q =>
+      (σ.layoutSupport t a q).filter (positionDependency σ t a q last) }
+  (observePath positions idx path [] ty data projected).filterMap fun part =>
+    if part.descriptor then some part.path else none
+
 /-- Row paths and the separate contract footprint, including entry
 reads. Widening is confined to the physical comparison. Resolution
 uses the actual pre-call arguments, even for a postcondition. -/
@@ -1435,16 +1461,27 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
         Option (List ComparedPart) := do
       let parts := observePath σ (fun x => eval (.name x)) path [] ty data projected
       guard (parts.all (·.typed))
+      let words := if row.isSome then positionPaths σ (fun x => eval (.name x)) path ty data projected else []
       return parts.filterMap fun part =>
         (physicalObservation e.held part).map fun p =>
           ({ argument := d.parameter, place := p, writes := writes && !part.support,
-             support := part.prefixOnly, descriptor := part.descriptor, contractRead := row.isNone,
+             support := part.prefixOnly, descriptor := part.descriptor, positionWord := part.descriptor && words.contains part.path,
+             contractRead := row.isNone,
              declared := row } : ComparedPart)
     let rows ← d.rows.mapM fun row => locate (row.region eval) (some row) (d.writes.contains row)
     let erased := { d with reads := [], writes := [] }
     let contracts ← (erased.regions σ eval true).mapM fun path => locate path none false
     return (rows ++ contracts).flatten
   return groups.flatten
+
+/-- Whether this observation covers a supplied definition's access [SCOPE-3]. -/
+def ComparedPart.permitsAccess (p : ComparedPart) (write : Bool) (q : Place) : Bool :=
+  match p.declared with
+  | none => false
+  | some _ =>
+    if p.support || p.contractRead then false
+    else if p.descriptor then !write && p.positionWord && p.place == q
+    else (!write || p.writes) && p.place.covers q
 
 def ComparedPart.separated : List ComparedPart → Bool
   | [] => true
@@ -2269,24 +2306,32 @@ edges its joins took as they were, and they leave untouched what the state
 at the point reads (`Untouched`). A run may pass through arrivals no machine
 holds: the activation's own acts applied to the store before them. It then
 reaches the machine's arrival by `others`. That is how a wait ends, and how a
-call ends when other strands interleave with it. -/
+call ends when other strands interleave with it.
+
+`good` is what the run keeps of each arrival at a loop's header and at a local
+invariant. A relation there is stated of the values the point reads, and the
+transfers alone do not say that each has its type. A run of a program keeps
+that the state at the point covers the arrival (`Reader.Seen`), from which
+every arrival of the run is covered (`runsCovered`). One that keeps
+`fun _ _ _ => True` says no more than its transfers do. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → (SValuation → Prop) → Prop
+    (derives : State σ → Obligation → Bool) (good : P → ArrivalAt σ → (SValuation → Prop) → Prop) :
+    P → ArrivalAt σ → (SValuation → Prop) → Prop
   | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
-      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives p a (fun _ => True)
+      SymCode.into c p = .entry sig → EntryArrival σ sig a → SymRun σ c derives good p a (fun _ => True)
   | step (p q : P) (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
-      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives p a prior →
-      ActsTaken σ st acts a a' prior out → SymRun σ c derives q a' out
+      SymCode.into c q = .step p acts → stateAt c derives p = some st → SymRun σ c derives good p a prior →
+      ActsTaken σ st acts a a' prior out → SymRun σ c derives good q a' out
   | join (q : P) (j : String) (fork : P) (inputs : List (P × List (Act σ))) (i : Nat) (p : P)
       (acts : List (Act σ)) (st : State σ) (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
-      SymRun σ c derives q { a' with took := fun x => if x == j then some i else a'.took x }
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
+      SymRun σ c derives good q { a' with took := fun x => if x == j then some i else a'.took x }
         (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
   | headerEnter (q p : P) (acts : List (Act σ)) (h : HeaderInfo) (st : State σ) (a a' : ArrivalAt σ)
       (prior out : SValuation → Prop) :
-      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives p a prior →
+      SymCode.into c q = .header p acts h → stateAt c derives p = some st → SymRun σ c derives good p a prior →
       ActsTaken σ st acts a a' prior out → BinderHolds σ h (st.applyAll acts) a' false →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         SummaryInputs σ (st.applyAll acts) (st.applyAll acts) h v a') →
@@ -2298,12 +2343,13 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
         ((baseBatchState (st.applyAll acts) h).readsFor h.stated) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         ReadSources σ (baseBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
-      SymRun σ c derives q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
+      good q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out) →
+      SymRun σ c derives good q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
   | headerNext (q p e : P) (acts eacts : List (Act σ)) (h : HeaderInfo) (st est : State σ)
       (prev a a' : ArrivalAt σ) (last prior out : SValuation → Prop) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
-      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives q prev last →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
+      stateAt c derives e = some est → stateAt c derives p = some st → SymRun σ c derives good q prev last →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       UnwrittenKept σ (est.applyAll eacts) h prev a' →
       BinderHolds σ h (est.applyAll eacts) a' true → NextBinder (est.applyAll eacts) h prev a' →
       TookKept (est.applyAll eacts) prev a' →
@@ -2318,32 +2364,61 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
           (nextBatchState (st.applyAll acts) h).valueReads h.endpoints) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         ReadSources σ (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
-      SymRun σ c derives q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
+      good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
+      SymRun σ c derives good q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
   | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
       (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
       (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
       SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st before a a1 prior args →
+      SymRun σ c derives good p a prior → ActsTaken σ st before a a1 prior args →
       (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
         CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
         ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
       PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives q a' out
+        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives good q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st acts a a' prior out →
+      SymRun σ c derives good p a prior → ActsTaken σ st acts a a' prior out →
       (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] out →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →
-      SymRun σ c derives q a' (FromInput (st.applyAll acts) a' out)
+      good q a' (FromInput (st.applyAll acts) a' out) →
+      SymRun σ c derives good q a' (FromInput (st.applyAll acts) a' out)
   | others (p : P) (a a' : ArrivalAt σ) (inputs : SValuation → Prop) :
-      SymRun σ c derives p a inputs → a'.entry = a.entry → a'.place = a.place → a'.took = a.took →
+      SymRun σ c derives good p a inputs → a'.entry = a.entry → a'.place = a.place → a'.took = a.took →
       (∀ st, stateAt c derives p = some st → ∀ v, inputs v → CoversUnder σ st a v →
         Untouched σ st v a a') →
-      SymRun σ c derives p a' inputs
+      SymRun σ c derives good p a' inputs
+
+/-- A run that keeps more of its headers and invariants is one that keeps less. -/
+theorem SymRun.weaken {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
+    {derives : State σ → Obligation → Bool} {good less : P → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (weaker : ∀ p a inputs, good p a inputs → less p a inputs) {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop}
+    (run : SymRun σ c derives good p a inputs) : SymRun σ c derives less p a inputs := by
+  induction run with
+  | entry p sig a into arrival => exact .entry p sig a into arrival
+  | step p q acts st a a' prior out into state _ taken ih =>
+    exact .step p q acts st a a' prior out into state ih taken
+  | join q j fork inputs i p acts st a a' prior out into input state _ taken ih =>
+    exact .join q j fork inputs i p acts st a a' prior out into input state ih taken
+  | headerEnter q p acts h st a a' prior out into state _ taken binder sums apart available ends reads sources has ih =>
+    exact .headerEnter q p acts h st a a' prior out into state ih taken binder sums apart available ends reads sources
+      (weaker _ _ _ has)
+  | headerNext q p e acts eacts h st est prev a a' last prior out into next stateE state _ _ taken unwritten binder
+      counts took available sums held sources has ihPrev ih =>
+    exact .headerNext q p e acts eacts h st est prev a a' last prior out into next stateE state ihPrev ih taken
+      unwritten binder counts took available sums held sources (weaker _ _ _ has)
+  | continuation q p before after info st a a1 a2 a' prior args out params result into state _ acts returned entry
+      posts invs rest ih =>
+    exact .continuation q p before after info st a a1 a2 a' prior args out params result into state ih acts returned
+      entry posts invs rest
+  | invariant q p acts inv site st a a' prior out into state _ taken apart available held has ih =>
+    exact .invariant q p acts inv site st a a' prior out into state ih taken apart available held (weaker _ _ _ has)
+  | others p a a' inputs _ entry place took untouched ih =>
+    exact .others p a a' inputs ih entry place took untouched
 
 /-- The machines of an execution from the start, newest first, each a step
 the inputs allow from the one after it: a strand's, or the host's production
@@ -2418,10 +2493,15 @@ def RangeWords (σ : StateSetting) : Prop :=
 /-- What finding a place needs of the numbers it counts by [TYPE-12, STATE-5]. -/
 structure CountWords (σ : StateSetting) : Prop where
   counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z
-  whole : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  typed : ∀ v, σ.typed v (σ.int 64 false) = v.isInt 64 false
   unmeasured : ∀ (b : Nat) (g : Bool) (z : Int) (ty : σ.Ty) (m : String), σ.typed (.int b g z) ty = true →
     σ.measure ty m (.int b g z) = none
   slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true
+
+theorem CountWords.whole {σ : StateSetting} (words : CountWords σ) (z : Int) (fits : inRange 64 false z = true) :
+    σ.typed (.int 64 false z) (σ.int 64 false) = true := by
+  rw [words.typed]
+  exact Owned.isInt_iff.mpr ⟨z, rfl, fits⟩
 
 /-- Whether a relation reads an operand's value at the value's own type: the term
 has a type the value is of, or is the literal the value is. A literal's term
@@ -2657,6 +2737,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
   int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
+  /-- Nor is it a map's type, which has entries (L3). -/
+  int_no_entry : ∀ (b : Nat) (s : Bool), σ.entry (σ.int b s) = none := by exact fun _ _ => rfl
   /-- A type with a referent is a reference's, which has neither a least and a
   greatest value nor variants, so a reference is a value of it as it stands
   [TYPE-12, REF-1] (L3). -/
@@ -2699,6 +2781,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   This says nothing about which slots are present. -/
   entries_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+  /-- The table's cells and the state's steps give a map one entry type, which is
+  the element type of the entries selected in it, and a map has its entries at
+  the part `Layout.slots` [TYPE-12, PRE-1] (L3). -/
+  entries_viewed : ∀ (tc : TypeCells σ.Ty) (map view el e : σ.Ty), σ.rangeCells = some tc →
+    tc.keyed map = true → tc.elem map = some el → tc.entryView view = some el → σ.element view = some e →
+    σ.entry map = some e ∧ e = el ∧ σ.slotsPath map = [Layout.slots]
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/
@@ -2945,11 +3033,14 @@ declares, so the header has no root an arrival comes without. A whole value
 a root has as the loop is entered is its version's own (`State.wholeValues`),
 which a further iteration does not show again. The header
 lists every write an input's versions show (`HeaderInfo.unlisted`) so it
-can keep the entering content elsewhere. Each input counts one further
+can keep the entering content elsewhere, and each part it lists of a
+parameter's referent is one the function's row declares to write
+(`HeaderInfo.partsDeclared`) [EFF-2]. Each input counts one further
 (`HeaderInfo.countsIn`). -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) && entering.wholeValues) &&
+  entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) &&
+      (entering.wholeValues && h.partsDeclared entering)) &&
     nexts.all fun s =>
     h.countsIn entering s &&
       entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||

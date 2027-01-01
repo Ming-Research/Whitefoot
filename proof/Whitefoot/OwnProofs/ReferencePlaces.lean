@@ -82,9 +82,12 @@ theorem all_value {p : RPlace Ty} : AllKnown (valueRead kw c st p) := by
 from. -/
 theorem all_resolve {p : RPlace Ty} : AllKnown (resolveAccesses kw c st p) := by
   intro sa mem
-  rcases (OffsetReads.resolution kw c st p).mem mem with direct | ⟨q, _, read⟩
+  rcases (OffsetReads.resolution kw c st p).mem mem with direct | ⟨q, _, _, use, read⟩
   · exact all_direct _ direct
-  · exact all_append all_direct all_value _ read
+  · refine all_append all_direct ?_ _ read
+    cases use with
+    | value => exact all_value
+    | bytes => exact all_map fun n => .inr (.inr (.inr (.inl ⟨_, _, n, rfl⟩)))
 
 theorem all_leaf {l : Leaf Ty} : AllKnown (leafAccesses kw c st l) := by
   cases l with

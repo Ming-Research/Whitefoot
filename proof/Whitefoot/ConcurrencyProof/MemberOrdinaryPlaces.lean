@@ -328,9 +328,9 @@ theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
   | mk s k origin byHost =>
     change k = .access a at kind
     subst k
-    rcases a with ⟨ak, p, claim, mark⟩
+    rcases a with ⟨ak, p, claim, mark, deferred⟩
     change m.cleanupObject? p = none at noCleanup
-    cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
+    cases ak <;> cases claim <;> cases mark <;> cases deferred <;> cases byHost <;>
       simp [Machine.objectReleaseAt, record, noCleanup]
 
 theorem privateBinding {start m : Machine P} {y : StrandId}

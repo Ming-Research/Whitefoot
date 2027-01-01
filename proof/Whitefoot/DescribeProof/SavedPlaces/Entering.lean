@@ -69,28 +69,42 @@ def Sourced (S : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget) (
 def NamedTarget (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
   NamedReference S v a x t.root g (S.locationsOf t x) ∧ Sourced S v a t g
 
-/-- The physical name of a projected length is the table cell itself.
-An ordinary target uses the version and the source witnesses above. -/
+/-- A length of selected entries is named by its own place in a map's table. So is one below
+a cover, which no write goes through either. An ordinary target uses the version and the
+source witnesses above. -/
 def NamedCase (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
   NamedTarget S v a x t g ∨
-    t.entriesLength = true ∧ t.path = [] ∧ t.capture ≠ .plain ∧ ∃ word : EntriesWord, g = word.held
+    t.writable = false ∧ t.capture ≠ .plain ∧ (S.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
+      ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64
 
 theorem NamedCase.ordinary {x : String} {t : RefTarget} {g : Held}
-    (n : NamedCase E v a x t g) (plain : t.entriesLength = false) : NamedTarget E v a x t g :=
-  n.resolve_right fun scalar => Bool.noConfusion (plain.symm.trans scalar.1)
+    (n : NamedCase E v a x t g) (writes : t.writable = true) : NamedTarget E v a x t g :=
+  n.resolve_right fun scalar => Bool.noConfusion (writes.symm.trans scalar.1)
+
+/-- A number has no part, so what a path selects something of has the names of its own places. -/
+theorem NamedCase.whole {x : String} {t : RefTarget} {g : Held} (n : NamedCase E v a x t g)
+    (more : (E.tyOf x).bind σ.referent ≠ some (σ.int 64 false)) : NamedTarget E v a x t g :=
+  n.resolve_right fun scalar => more scalar.2.2.1
 
 theorem NamedCase.map {x y : String} {t : RefTarget} {g : Held} {T : State σ} {b : ArrivalAt σ}
-    (n : NamedCase E v a x t g) (move : NamedTarget E v a x t g → NamedTarget T w b y t g) :
-    NamedCase T w b y t g := Or.imp move id n
+    (n : NamedCase E v a x t g) (type : T.tyOf y = E.tyOf x) (move : NamedTarget E v a x t g → NamedTarget T w b y t g) :
+    NamedCase T w b y t g := by
+  refine Or.imp move (fun scalar => ?_) n
+  rw [type]
+  exact scalar
 
-theorem named_number (laws : StateLaws σ) {x : String} {t : RefTarget} {g : Held}
-    {A : Place → σ.Ty → Prop} {ty : σ.Ty}
-    (hit : HeldReferences.AtTarget E v a.store A t g ty) (mark : t.entriesLength = true) :
-    NamedCase E v a x t g := by
-  rcases hit with ⟨old, _⟩ | ⟨q, ks, rfl, _, other, hit, root, _⟩
-  · cases mark.symm.trans old.fixed.noLength
-  obtain ⟨_, word, eq, _⟩ := HeldReferences.length_word laws mark other hit
-  exact .inr ⟨mark, root.1, other, word, eq.symm⟩
+/-- The path of a place in a root's version, read in another list of contents that has
+the same parent of the root. -/
+theorem version_path_kept {proj : Option String} {root ref : String} {locs : List HeaderLoc}
+    {memo : List (String × Option Held)} {p q : Place} {parent : Held} (cap : parentIn memo proj p = some parent)
+    (inside : (RangeSource.versionPath ⟨root, ref, proj, locs⟩ (some p) (some parent) q).isSome = true) :
+    (RangeSource.versionPath ⟨root, "", proj, []⟩ (some p) (proj.bind (contentIn memo)) q).isSome = true := by
+  cases proj with
+  | none => exact inside
+  | some c =>
+    have cap : contentIn memo c = some parent := cap
+    rw [Option.bind_some, cap]
+    exact inside
 
 /-- The assertion at a point of a run. Only a reference actually held
 at a valid binding is required here. -/
@@ -277,13 +291,35 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have content := (HeldReferences.ordinary_held cover (mem_of_lookup _ hx) ordinary hp).1.symm.trans hg
   obtain ⟨u, only, settled⟩ := (al.held r x p (mem_of_lookup _ hx) hp live).atTarget content hty refers check.1.1.1
   obtain rfl : u = t := List.singleton_inj.1 (only.symm.trans one)
-  rcases settled with ⟨settled, _⟩ | ⟨q, ks, rfl, mark, other, hit, info, _⟩
-  case inr =>
+  by_cases number : ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64 ∧ u.writable = false ∧
+      u.capture.mode? = none ∧
+      (I.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
+      ∃ b parent, v.place u.root = some b ∧ parentIn (evalAll σ v I) (I.projectionOf u.root) b = some parent ∧
+        HeldReferences.Inside I u b parent word.place
+  case pos =>
+    obtain ⟨word, rfl, bound, unwritten, single, refty, b, parent, place, cap, inside⟩ := number
+    obtain ⟨ev, first⟩ := located
+    have pe := projection_known A.wf A.shares.wf A.shares.known u.root
+    have addr : a.place u.root = some b := by rw [← A.covers.2.1]; exact place
+    obtain ⟨par, _, initial, current⟩ := A.parent_at first addr
+    have made := Extend.headerBases_made (Extend.wellFormed_iff.mp wf) (Extend.headerOk_of formed)
+    have bases := projection_known wf made.wf.wellFormed made.rooted.known u.root
+    have at_ : (h.atArrival E I a v (h.indexValues I v)).place u.root = some b :=
+      (congrFun A.inputs.2.2.1 u.root).trans addr
+    rw [← pe] at initial current
+    obtain rfl := Option.some.inj (initial.symm.trans cap)
+    right
+    right
+    rw [bases, ← pe, at_]
+    exact ⟨unwritten, single, word, rfl, bound, by rw [← type]; exact refty, version_path_kept current inside⟩
+  rcases settled with ⟨settled, _⟩ | ⟨q, ks, rfl, mark, other, hit, info, _⟩ | here
+  case inr.inl =>
     obtain ⟨rfl, word, eq, _⟩ := HeldReferences.length_word laws mark other hit
     obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
+    have outside := fun {c} (h : I.projectionOf u.root = some c) => info.outside h
     obtain ⟨nil, _, c, _, hc, _⟩ := info
-    obtain ⟨k, bty, g, place, hv, _, ht, cap, view, _⟩ := HeldReferences.projected_view
-      (w := word) hc nil mark other hit
+    obtain ⟨k, bty, g, place, hv, _, ht, cap, view, _, apart⟩ := HeldReferences.projected_view
+      (w := word) hc nil mark other (outside hc) hit
     obtain ⟨ev, first⟩ := located
     obtain ⟨base, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.mp wf) first
     obtain ⟨k', ver', type'⟩ := A.roots _ _ _ first typed
@@ -301,12 +337,23 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
     obtain ⟨z, stored, count⟩ := HeldReferences.projected_overlay A summed pe now
     have made := Extend.headerBases_made (Extend.wellFormed_iff.mp wf) (Extend.headerOk_of formed)
     right
+    left
     rw [base']
     exact ⟨mark, nil, by rw [hc]; rfl, c, _, _, word, z,
       (projection_known wf made.wf.wellFormed made.rooted.known _).trans pe,
       (congrFun A.inputs.2.2.1 _).trans addr, now, bt, view, rfl,
-      by rw [← type, hty]; exact refers, stored, count.trans size.symm⟩
-  obtain ⟨⟨ver, found, names⟩, _⟩ := (n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live u one g hg).ordinary settled.fixed.noLength
+      by rw [← type, hty]; exact refers, stored, count.trans size.symm, apart⟩
+  case inr.inr =>
+    obtain ⟨q, ks, rfl⟩ := here.ref
+    obtain ⟨rfl, word, eq, bound, _⟩ := HeldReferences.length_word laws here.mark here.other here.hit
+    obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
+    exact (number ⟨word, rfl, bound, by simp [RefTarget.writable, here.mark], here.single,
+      by rw [hty]; exact refers, here.inside cover⟩).elim
+  rcases n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live u one g hg with named | ⟨unwritten, other, refty, word, rfl, bound⟩
+  case inr =>
+    exact (number ⟨word, rfl, bound, unwritten, HeldReferences.single_target settled.at_, refty,
+      HeldReferences.settled_inside cover settled other⟩).elim
+  obtain ⟨⟨ver, found, names⟩, _⟩ := named
   have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))
   have step := transfer x u.root g located
     ⟨ver, found, names.weaken (Locations.target_all wi has u) (fun _ h => h)⟩

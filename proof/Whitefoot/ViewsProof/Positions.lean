@@ -209,7 +209,7 @@ theorem resolveAccesses_position {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
         · exact read (by simp) _ (List.mem_singleton.mp inside) (by simp [StepR.positionWords])
         · cases inside
       | key i =>
-        simp only [hs, keyAccesses, Body.keyVar?] at inside
+        simp only [hs, keyAccesses, Body.keyVar?, List.nil_append] at inside
         cases found : c.body.syms.find? (·.1 == i) with
         | none => simp [found] at inside
         | some y =>

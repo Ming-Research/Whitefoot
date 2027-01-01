@@ -549,27 +549,9 @@ theorem callReadMap_from (laws : StateLaws σ) {st : State σ} (w : WF st) {info
     · exact mapAlternatives_inv laws h p (hs.has hr) st.rootVer
 
 theorem call_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {info : CallInfo σ}
-    (formed : info.formedIn st = true) : RootsFrom st (callContinuation σ st info) := by
+    (formed : info.formedIn st = true) : RootsFrom st (callContinuation σ st info) :=
   have w := wellFormed_iff.1 wf
-  have h := callReadMap_inv laws w (callFormed_of formed)
-  have read := callReadMap_from laws w (callFormed_of formed)
-  unfold callContinuation
-  generalize callReadMap σ st info = r at h read ⊢
-  obtain ⟨T, m⟩ := r
-  dsimp only at h read ⊢
-  have h1 := factsWF_foldl h.2 info.contract.ensures.zipIdx
-    (g := fun (st : State σ) ((e, k) : Ensures × Nat) =>
-      let (body, tag) := e.atResult info.contract.result
-      st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v)))
-    fun s _ ws a _ => by
-      obtain ⟨e, k⟩ := a
-      dsimp only
-      generalize e.atResult info.contract.result = q
-      obtain ⟨body, tag⟩ := q
-      exact addMapped_wf ws _ _ _ _ _ (Or.inr rfl)
-  exact (read.trans (from_quiet h1.1.quiet)).trans (from_quiet (factsWF_foldl h1.2 _ fun s _ ws a _ => by
-    obtain ⟨c, k⟩ := a
-    exact addMapped_wf ws _ _ _ _ none (Or.inl rfl)).1.quiet)
+  (callReadMap_from laws w (callFormed_of formed)).trans (from_quiet (callFacts_quiet laws w formed).1)
 
 theorem invariant_from (laws : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ}
     (wf : st.WellFormed = true) (inv : LocalInvariant) (site : String) :

@@ -62,9 +62,19 @@ theorem valueRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RP
   rw [valueRead_static, valueRead_mem ha]
   exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
 
+/-- The one static read of a key's bytes has the locations of each of them. -/
+theorem operandRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (i : Sym) (p : RPlace Ty) :
+    Listed (operandRead kw c st i p) (operandRead oneRead c st i p) := by
+  unfold operandRead
+  split
+  · intro a ha
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
+    exact ⟨keyByte st i p 0, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
+  · exact valueRead_listed c st p
+
 private theorem resolveWith_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty)
-    {f g : Sym → List (SAccess Ty)} (listed : ∀ i, Listed (f i) (g i)) :
-    Listed (resolveWith f kw c st p) (resolveWith g oneRead c st p) := by
+    {f g k l : Sym → List (SAccess Ty)} (listed : ∀ i, Listed (f i) (g i)) (keys : ∀ i, Listed (k i) (l i)) :
+    Listed (resolveWith f k kw c st p) (resolveWith g l oneRead c st p) := by
   unfold resolveWith
   generalize writtenSteps c p = w
   obtain ⟨d, written⟩ := w
@@ -74,7 +84,7 @@ private theorem resolveWith_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState T
   | none => exact .refl _
   | some s =>
     cases s with
-    | key i => exact keyAccesses_listed c.body st i
+    | key i => exact .append (keys i) (keyAccesses_listed c.body st i)
     | index _ i | segment _ i => exact .append (listed i) (.refl _)
     | range _ i j => exact .append (.append (listed i) (listed j)) (.refl _)
     | page _ i => exact .append (.append (listed i) (.refl _)) (.refl _)
@@ -82,10 +92,11 @@ private theorem resolveWith_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState T
 
 theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
-  refine resolveWith_listed c st p fun i => .append (.refl _) ?_
-  refine nestedReads_induct (c := c) (st := st) (fun f => Listed (f kw) (f oneRead)) (.refl _) ?_ i
-  intro q child ih
-  exact .append (resolveWith_listed c st q fun j => .append (.refl _) (ih j)) (valueRead_listed c st q)
+  have inner : ∀ i, Listed (nestedReads c st i kw) (nestedReads c st i oneRead) := by
+    refine fun i => nestedReads_induct (c := c) (st := st) (fun f => Listed (f kw) (f oneRead)) (.refl _) ?_ i
+    intro j q child ih
+    exact .append (resolveWith_listed c st q (fun j => .append (.refl _) (ih j)) ih) (operandRead_listed c st j q)
+  exact resolveWith_listed c st p (fun i => .append (.refl _) (inner i)) inner
 
 theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     Listed (leafAccesses kw c st l) (leafAccesses oneRead c st l) := by

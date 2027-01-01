@@ -204,6 +204,25 @@ theorem wordlike_below {s : Store} {A : Place → σ.Ty → Prop} {u x : Place} 
   rw [covers_through over c] at this
   cases this
 
+theorem writable_ordinary {t : RefTarget} (h : t.writable = true) : t.entriesLength = false := by
+  unfold RefTarget.writable at h
+  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
+
+/-- A write through a reference goes to a target that is and may be no length of selected
+entries. -/
+theorem through_writable {S : State σ} {v : SValuation} {ref ver : String} {path : SPath} {what : WriteKind}
+    (formed : (Act.through ref path what ver : Act σ).formedIn S = true) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
+    t.writable = true := by
+  have mem : t ∈ S.targetsOf S.nodes.length ref :=
+    (List.mem_filter.1 (show t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
+      rw [one]; exact List.mem_cons_self)).1
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩ := formed
+  have both := List.all_eq_true.1 each t mem
+  simp only [Bool.and_eq_true] at both
+  exact both.2.2
+
 /-- Steps lead to each place that a reference in use refers to, or it is a word that a
 parameter which is only read was passed. -/
 theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
@@ -212,7 +231,7 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
     (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
     {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
-    (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) :
+    (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) (writes : t.writable = true) :
     ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
   have canon := canon_of_has wf has
   intro y mem
@@ -263,7 +282,12 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
             dsimp only at spot
             split at spot
             · next cond =>
-              rw [Bool.and_eq_true, Bool.and_eq_true] at cond
+              rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at cond
+              obtain ⟨cond, marks⟩ := cond
+              have free : t''.writable = true := by
+                rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 marks).2 with one | one
+                · exact one
+                · simp [writes] at one
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               obtain ⟨tg, oneV', settled⟩ := al.held r ver p root at_ still h' tv ty' contentV typedV' refV cond.1.2
               have eq : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1
@@ -272,14 +296,16 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
                 exact eq_of_beq cond.2
               rcases settled.places u spot with up | word
               · exact .inl up
-              · exact .inr ⟨word.beside, by rw [← same]; exact settled.word u spot word.beside⟩
+              · exact .inr ⟨word.beside, by
+                  rw [← same]
+                  exact (settled.word u spot word.beside).readOnly (by rw [← eq]; exact free)⟩
             · cases spot
   · have tracked := tracked_ref laws wf cover al (referenceValid_held valid held) held
     obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
     rcases settled.places y mem with up | word
     · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
-    · exact .inr ⟨word.beside, settled.word y mem word.beside⟩
+    · exact .inr ⟨word.beside, (settled.word y mem word.beside).readOnly writes⟩
 
 theorem readOnly_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place} {step : Bool}
     (only : ReadOnly st root) : attributedWrite st a root p step = false := by
@@ -315,10 +341,6 @@ theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String
   exact ⟨g, tr, ty, hg, ht, hr, sel⟩
 
 /-! ## The place a part of a reference is formed at -/
-
-theorem writable_ordinary {t : RefTarget} (h : t.writable = true) : t.entriesLength = false := by
-  unfold RefTarget.writable at h
-  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
 /-- What `State.partOrdinary` asks of a part `path` of the reference `ref`: no target of the
 reference may name a length of selected entries, and the part is none. -/
@@ -427,10 +449,10 @@ theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {place : SPath}
     {p : Place} (at_ : throughPlace σ st v a.store ref t place = some p)
-    (attributed : attributedWrite st a t.root p true = true) : ∃ tp, Reached σ a.store A p tp := by
+    (writes : t.writable = true) (attributed : attributedWrite st a t.root p true = true) : ∃ tp, Reached σ a.store A p tp := by
   obtain ⟨h, tr, ty, content, typed, ref', sel⟩ := through_parts at_
   obtain ⟨y, mem, el, way⟩ := source_led sel
-  rcases reference_spots laws wf cover al has valid resolves known one content typed ref' y mem with
+  rcases reference_spots laws wf cover al has valid resolves known one content typed ref' writes y mem with
     ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
   · exact ⟨el, u, tu, spot, ledFrom_trans way' way⟩
   · rw [readOnly_attributes only] at attributed

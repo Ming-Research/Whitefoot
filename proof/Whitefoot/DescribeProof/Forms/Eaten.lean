@@ -316,13 +316,13 @@ theorem valid_over (recording : m.record = true) {held : Held} {r : Root} {i : N
       rw [pushed]
       rcases kind with read | ⟨consume, spared⟩
       · exact valid_after_read read _ valid
-      · cases mark : c.updateTarget with
+      · cases mark : (c.updateTarget || c.deferred.contains r) with
         | false =>
-          rw [valid_after_change (fun _ => ⟨i, last⟩) (ev := .consume c.place) (by simp [invEvOf, consume, mark]) quiet
+          rw [valid_after_change (fun _ => ⟨i, last⟩) (ev := .consume c.place) (by simp only [invEvOf, consume, mark, Bool.false_eq_true, ↓reduceIte]) quiet
             rfl, valid, spared]
           rfl
         | true =>
-          rw [valid_after_change (fun _ => ⟨i, last⟩) (ev := .write c.place) (by simp [invEvOf, consume, mark]) quiet
+          rw [valid_after_change (fun _ => ⟨i, last⟩) (ev := .write c.place) (by simp only [invEvOf, consume, mark, ↓reduceIte]) quiet
             rfl, valid, ended_written spared]
           rfl) (by rw [pushed, OtherSteps.last_unbinding quiet]; exact last)
       fun x mem => each x (List.mem_cons_of_mem _ mem)

@@ -67,7 +67,7 @@ theorem SelectsLength.wait (sel : SelectsLength st v s x q ks ty)
     (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
     (same : Shared (coverPlaces σ st v a) s t)
     (tables : ∀ tg, (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] →
-      ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks)) :
+      OwnTables st v s t tg (.ref q ks)) :
     SelectsLength st v t x q ks ty := by
   obtain ⟨tg, one, length, other, hit⟩ := sel
   exact ⟨tg, one, length, other, (length_shared laws cover same (tables tg one) length other hit).1⟩
@@ -116,7 +116,7 @@ theorem SelectsLength.move (sel : SelectsLength st v s x q ks ty)
         walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r) :
     SelectsLength st v t x q ks ty := by
   obtain ⟨tg, one, length, other, hit⟩ := sel
-  refine ⟨tg, one, length, other, heads.target_with_tables laws ?_ ?_ (fun _ => tables) hit⟩
+  refine ⟨tg, one, length, other, heads.target_with_tables ?_ ?_ (fun _ => tables) hit⟩
   · intro p mem _
     obtain rfl : p = q := List.mem_singleton.mp mem
     exact length_present laws tables length other hit
@@ -125,37 +125,12 @@ theorem SelectsLength.move (sel : SelectsLength st v s x q ks ty)
     obtain rfl : z = q := List.mem_singleton.mp hz
     exact slots tg one p a b el tp path r origin ne over here there walk
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {w : Witness R} {permits : HostPermits}
-
-/-- The head comparison comes from the execution up to this return.
-For a length of the projected root there is no slot walk left to compare. -/
-theorem returned_length (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
-    (free : RaceFreeRuns (R.started src start received) env)
-    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
-    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
-    {inputs args : SValuation → Prop} (ended : R.CallEnded src s act ms p q a a1 args a2)
-    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
-    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
-    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
-    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
-    {root ver : String} {addr : Place} {keys : List Place} (mem : (root, ver) ∈ (st.applyAll before).roots)
-    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some (.ref addr keys))
-    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
-    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
-    (tables : TablesKept a1.store a2.store (.ref addr keys)) {u : (R.setting src).Ty}
-    (sel : SelectsLength (st.applyAll before) v a1.store ver addr keys u)
-    (empty : ∀ tg, ((st.applyAll before).targetsOf (st.applyAll before).nodes.length ver).filter
-      (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))) = [tg] → tg.path = []) :
-    SelectsLength (st.applyAll before) v a2.store ver addr keys u ∧
-      ReferentThere (R.setting src) a2.store u (.ref addr keys) := by
-  have heads := return_heads h covered formed free ex ended into state taken admits covers returned mem place holds
-    valid1 valid2
+/-- A length of the projected root has no walk to compare, so its table alone keeps it. -/
+theorem returned_length (laws : StateLaws σ) (tables : TablesKept s t (.ref q ks)) (sel : SelectsLength st v s x q ks ty)
+    (empty : ∀ tg, (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] →
+      tg.path = []) : SelectsLength st v t x q ks ty ∧ ReferentThere σ t ty (.ref q ks) := by
   obtain ⟨tg, one, length, other, hit⟩ := sel
-  have now := length_kept h.laws heads tables (tg := tg) (by
+  have now := length_kept laws tables (tg := tg) (by
     intro _ _ _ parent _ _ _ _ _ _ path _
     rw [empty tg one] at path ⊢
     cases parent <;> exact path) length other hit

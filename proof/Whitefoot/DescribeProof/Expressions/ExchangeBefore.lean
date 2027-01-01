@@ -24,7 +24,7 @@ where that walk begins is only which numbers of the state are alive: the walk
 consumes indexes alone, and no reference depends on one
 (`exchange_local_keys`). -/
 theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

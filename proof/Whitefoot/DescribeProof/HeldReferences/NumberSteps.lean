@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.NumberPart
+public import Whitefoot.DescribeProof.HeldReferences.NumberLocal
 public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
 
 /-! # Each structural act preserves both kinds of target -/
@@ -29,8 +30,13 @@ theorem number_part (laws : StateLaws σ) (wf : S.WellFormed = true)
     let res := number_part_output laws wf formed cover taken output after tr
     And.intro (And.intro res.1.1 (res.1.2.reached laws))
       (fun _ : TypedName S u a.store (S.canon ref) => res.2)
-  rcases track with ⟨ordinary, runs⟩ | number
-  · rcases number_fallback laws wf formed cover taken output after ordinary runs with ⟨was, typed⟩ | tr
+  have own : (let T := S.perform (.refPart name ref path t)
+      (∃ h, contentIn (evalAll σ u T) (T.canon name) = some h) ∧ TracksLocal σ T u b.store A (T.canon name)) → _ :=
+    fun made =>
+      let res := number_part_local laws wf formed cover taken output after made
+      And.intro (And.intro res.1.1 (res.1.2.reached laws)) (fun _ : TypedName S u a.store (S.canon ref) => res.2)
+  rcases track with ⟨ordinary, runs⟩ | number | here
+  · rcases number_fallback laws wf formed cover taken output after ordinary runs with ⟨was, typed⟩ | tr | made
     · rw [taken.1]
       refine ⟨⟨was.1, .inl ⟨was.2, ?_⟩⟩, typed⟩
       have parts := formed
@@ -49,7 +55,9 @@ theorem number_part (laws : StateLaws σ) (wf : S.WellFormed = true)
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp part
       cases cap : x.capture <;> rw [cap] at run <;> cases run
     · exact scalar tr
+    · exact own made
   · exact scalar (taken_alias_tracks laws wf cover formed taken number)
+  · exact own (taken_alias_local laws wf cover formed taken here)
 
 theorem number_part_act (laws : StateLaws σ) : NumberAct S (.refPart name ref path t) := by
   intro made wf formed coded kept u w a b A cover al tracked there taken output after
@@ -66,7 +74,8 @@ theorem number_act (laws : StateLaws σ) (act : Act σ) : NumberAct S act := by
   | declare => exact number_declare laws
   | atomic => exact number_atomic laws
   | leave => exact number_leave laws
-  | constant | entries => intro _ _ _ coded; exact coded.elim
+  | constant => intro _ _ _ coded; exact coded.elim
+  | entries => exact number_entries laws
   | read => exact number_read laws
   | form => exact number_form laws
   | refPart => exact number_part_act laws

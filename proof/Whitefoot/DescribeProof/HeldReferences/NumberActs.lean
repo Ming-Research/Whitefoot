@@ -94,16 +94,17 @@ theorem TracksNumber.output {s : Store} (track : TracksNumber S u s A x)
   have was := counted tg (by rw [one]; exact List.mem_cons_self)
   exact ⟨was.1.move alike, was.2⟩
 
-theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
+/-- The reference a borrow makes is one of the next state's, which its output keeps. -/
+theorem part_keeps (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name ref : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
     (taken : ActTaken σ S u a b (.refPart name ref path ty))
     (output : ActOutput S (.refPart name ref path ty) u w)
-    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
-    (track : let T := S.perform (.refPart name ref path ty)
-             TracksNumber T u b.store A (T.canon name)) :
+    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w) {h : Held}
+    (content : let T := S.perform (.refPart name ref path ty)
+               contentIn (evalAll σ u T) (T.canon name) = some h) :
     let T := S.perform (.refPart name ref path ty)
-    T.has (T.canon name) = true ∧ TracksNumber T w b.store A (T.canon name) := by
+    T.WellFormed = true ∧ T.has (T.canon name) = true ∧ KeepsInputs T u w ∧ w.took = u.took ∧ w.place = u.place := by
   have same := taken.1
   subst b
   let T := S.perform (.refPart name ref path ty)
@@ -119,12 +120,24 @@ theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases has : T.has (T.canon name) with
     | true => rfl
     | false =>
-      obtain ⟨_, _, hc, _⟩ := track
-      rw [contentIn_of_not_has has] at hc
-      cases hc
-  have tracked := TracksNumber.output track now keeps (by rw [after.1, cover.1])
-    (by rw [after.2.1, cover.2.1]) has
-  exact ⟨has, tracked⟩
+      have content : contentIn (evalAll σ u T) (T.canon name) = some h := content
+      rw [contentIn_of_not_has has] at content
+      cases content
+  exact ⟨now, has, keeps, by rw [after.1, cover.1], by rw [after.2.1, cover.2.1]⟩
+
+theorem number_part_moved (laws : StateLaws σ) (wf : S.WellFormed = true)
+    {name ref : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn S = true) (cover : CoversUnder σ S a u)
+    (taken : ActTaken σ S u a b (.refPart name ref path ty))
+    (output : ActOutput S (.refPart name ref path ty) u w)
+    (after : CoversUnder σ (S.perform (.refPart name ref path ty)) b w)
+    (track : let T := S.perform (.refPart name ref path ty)
+             TracksNumber T u b.store A (T.canon name)) :
+    let T := S.perform (.refPart name ref path ty)
+    T.has (T.canon name) = true ∧ TracksNumber T w b.store A (T.canon name) := by
+  obtain ⟨_, _, hc, _⟩ := id track
+  obtain ⟨now, has, keeps, took, place⟩ := part_keeps laws wf formed cover taken output after hc
+  exact ⟨has, track.output now keeps took place has⟩
 
 theorem number_part_output (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name ref : String} {path : SPath} {ty : σ.Ty}
@@ -137,7 +150,7 @@ theorem number_part_output (laws : StateLaws σ) (wf : S.WellFormed = true)
     let T := S.perform (.refPart name ref path ty)
     NumberFollows T w b.store A (T.canon name) ∧ TypedName T w b.store (T.canon name) := by
   obtain ⟨has, tracked⟩ := number_part_moved laws wf formed cover taken output after track
-  refine ⟨⟨⟨has, ?_⟩, .inr tracked⟩, tracked.typed laws⟩
+  refine ⟨⟨⟨has, ?_⟩, .inr (.inl tracked)⟩, tracked.typed laws⟩
   obtain ⟨_, _, hc, _⟩ := tracked
   intro _ _ _ _
   rw [hc]
@@ -152,11 +165,11 @@ theorem numbers_borrow (laws : StateLaws σ) (wf : S.WellFormed = true)
     (after : CoversUnder σ (S.perform (.refPart name ref [.field "len"] ty)) b w)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ u S) (S.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ u S) (S.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : u.place tg.root = some m) (base : (S.rootVer tg.root).bind S.tyOf =
       (S.tyOf (S.canon ref)).bind σ.referent)
     {c : String} (proj : S.projectionOf tg.root = some c)
-    (parent : contentIn (evalAll σ u S) c = some (.range ⟨m, true⟩ es ks))
+    (parent : contentIn (evalAll σ u S) c = some (.range ⟨m, none⟩ es ks))
     (path : tg.path = []) (separate : ∀ y ∈ es, y.overlaps (m.below [Layout.lengths, es.length]) = false)
     (beside : Wordlike σ b.store A (m.below [Layout.lengths])) :
     let T := S.perform (.refPart name ref [.field "len"] ty)
@@ -182,7 +195,7 @@ theorem TracksNumber.off (laws : StateLaws σ) (cover : CoversUnder σ S a u)
     have off := away_held cover away hit q (.inr List.mem_cons_self)
     have root : z.map.root = q.root := by change z.place.root = q.root; rw [(Held.ref.inj eq).1]
     exact wordlike_off agree sub (fun h => off (root.symm.trans h)) ((counted tg mem).2 z eq)
-  intro tg one _ word eq z at_ inside
+  intro tg one _ _ _ _ _ _ word eq z at_ inside
   obtain ⟨old, selected, _, _, hit⟩ := sel
   have off := away_held cover away hit q (.inr List.mem_cons_self)
   have root : word.map.root = q.root := by change word.place.root = q.root; rw [(Held.ref.inj eq).1]
@@ -198,7 +211,7 @@ theorem opening_numbers (laws : StateLaws σ) : OpeningRules (σ := σ) TracksEi
   · intro T w s B x old h t ty hc ht hr hk
     exact (old.selected laws hc ht hr hk).1
   intro S T u w a b A p ty changed wf well sub formals keeps took place entry cover away agree opened stay z has track
-  rcases track with ⟨ordinary, runs⟩ | number
+  rcases track with ⟨ordinary, runs⟩ | number | here
   · have old : TracksEither S u b.store (With p ty A) z := by
       refine .inl ⟨?_, runs.change ?_⟩
       · intro h t el value typed ref known
@@ -214,7 +227,16 @@ theorem opening_numbers (laws : StateLaws σ) : OpeningRules (σ := σ) TracksEi
     refine ⟨k, stay _ _ hk, ?_⟩
     rw [tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ hk))))]
     exact ht
-  have here : TracksEither S u b.store (With p ty A) z := .inr (number.off (b := b) laws cover away agree (fun _ _ off => (with_kept opened off).1))
+  rotate_left
+  · have old : TracksEither S u b.store (With p ty A) z := .inr (.inr (here.map fun _ _ _ _ was =>
+      was.off laws cover agree (fun y ty ne => with_kept opened ne) (away_held cover away was.hit)))
+    refine old.extend wf well sub formals keeps took place has ?_
+    intro tg _ _ _ _ k t hk ht
+    refine ⟨k, stay _ _ hk, ?_⟩
+    rw [tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ hk))))]
+    exact ht
+  have here : TracksEither S u b.store (With p ty A) z :=
+    .inr (.inl (number.off (b := b) laws cover away agree (fun _ _ off => (with_kept opened off).1)))
   refine here.extend wf well sub formals keeps took place has ?_
   intro tg _ _ _ _ k t hk ht
   refine ⟨k, stay _ _ hk, ?_⟩
@@ -256,17 +278,23 @@ theorem numbers_divided (laws : StateLaws σ) (wf : S.WellFormed = true) {made :
 theorem TracksEither.ordinary {s : Store} (was : TracksEither S u s A x)
     (no : ∀ tg, (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)) = [tg] →
       tg.entriesLength = false) : Tracked σ S u s A x := by
-  rcases was with good | ⟨q, ks, _, number⟩
+  rcases was with good | ⟨q, ks, _, number⟩ | here
   · exact good.1
+  rotate_left
+  · intro h t ty content typed refers known
+    obtain ⟨tg, one, was⟩ := here h t ty content typed refers known
+    cases was.mark.symm.trans (no tg one)
   intro h t ty _ typed refers known
   obtain ⟨⟨tg, one, length, _⟩, _⟩ := number t ty typed refers known
   cases length.symm.trans (no tg one)
 
 theorem TracksEither.reached {s : Store} (was : TracksEither S u s A x) (laws : StateLaws σ) :
     TracksEither S u s (Reached σ s A) x := by
-  rcases was with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases was with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · exact .inl ⟨tracked_reached ordinary, runs.change fun _ _ _ _ _ _ _ _ _ safe => safe.reached laws⟩
-  refine .inr ⟨q, ks, value, fun t ty ht hr hk => ?_⟩
+  rotate_left
+  · exact .inr (.inr (here.map fun _ _ _ _ was => was.more (fun _ _ => reached_mem) fun _ _ at_ => at_))
+  refine .inr (.inl ⟨q, ks, value, fun t ty ht hr hk => ?_⟩)
   obtain ⟨sel, beside⟩ := number t ty ht hr hk
   refine ⟨sel, fun tg mem => ⟨(beside tg mem).1, fun z eq => ?_⟩⟩
   rintro y ty ⟨p, tp, ⟨v, tv, here, first⟩, second⟩
