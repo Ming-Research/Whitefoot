@@ -17,8 +17,6 @@ private def check (label text : String) : IO Unit := do
     let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
     (r.calls.functions.fn? name).any fun f =>
       ((r.calls.nodeStates name j).withRow f.boundary).pr q
-  let issues := checkOwnership r.calls.cells answers ps.bodies.prog
-  let states := refused src
   for (body, k) in ps.bodies.prog.zipIdx do
     let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
     let some f := r.calls.functions.fn? name | continue
@@ -42,6 +40,8 @@ private def check (label text : String) : IO Unit := do
             let c : Ctx Ty := { tc := r.calls.cells, pr := answers k, body, node := j }
             let why := (answers k j (.apart p q), reachedApart c w t, mayProperPrefixAt c w t)
             IO.println s!"{label} {j} {reprStr (p.root, p.steps.map StepR.tag, q.root, covers, why)}"
+  let issues := checkOwnership r.calls.cells answers ps.bodies.prog
+  let states := refused src
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
     throw (IO.userError s!"{label}: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
 
