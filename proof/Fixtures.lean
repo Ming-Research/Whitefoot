@@ -1,5 +1,4 @@
 import Fixtures.Review2427
-import Fixtures.TmpDependencies
 import Fixtures.Review2427Laws
 import Fixtures.Review2427Again
 import Fixtures.Review2427Third
