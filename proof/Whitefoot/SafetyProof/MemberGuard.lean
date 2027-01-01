@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.MemberSteps
+public import Whitefoot.SiteLaunches
 public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberIteration
@@ -251,5 +253,70 @@ end
 #print axioms guardPast
 #print axioms guardReads
 #print axioms guardReadsAt
+
+private theorem siteOrdinary {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger) (r : Root)
+    (plain : openingKey g.act r = false) :
+    let rename := swapOwner g.act (homeIn g.point.inside g.act)
+    (siteLaunchStore code env m g history).root? r = (m.store.root? (rename r)).map (Held.renamed rename) := by
+  intro rename
+  unfold siteLaunchStore
+  rw [siteStore_ordinary _ _ _ _ _ plain]
+  have eq := Store.root?_renamed (g := rename) (fun _ _ => swapOwner_injective _ _) m.store (rename r)
+  rw [show rename (rename r) = r from swapOwner_twice _ _ _] at eq
+  exact eq
+
+/-- The frame reads ordinary bindings through its actual owner, including
+inside an atomic body. Keep all the names in a captured reference. -/
+theorem siteBinding {code : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
+    (history : Machine SourcePt → Ledger) (x : String)
+    (plain : openingKey g.act (.binding g.act x) = false) :
+    (siteLaunchStore code env m g history).root? (.binding g.act x) =
+      (m.store.root? (.binding (homeIn g.point.inside g.act x) x)).map
+        (Held.renamed (swapOwner g.act (homeIn g.point.inside g.act))) := by
+  have eq := siteOrdinary (code := code) (env := env) (m := m) (g := g) history _ plain
+  have own : swapOwner g.act (homeIn g.point.inside g.act) (.binding g.act x) =
+      .binding (homeIn g.point.inside g.act x) x := by simp [swapOwner]
+  rw [own] at eq
+  exact eq
+
+/-- The physical activation remains live at launch for a present word,
+for the starter frame and for its enclosing homes even after consumption. -/
+theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (history : Machine SourcePt → Ledger)
+    (r : Root)
+    (origin : ∀ act name, r = .binding act name →
+      act = g.act ∨ act = homeIn g.point.inside g.act name ∨
+      ((siteLaunchStore code env (ms j) g history).root? r).isSome = true) :
+    (ms j).store.rootExists r = true := by
+  cases root : r with
+  | binding act name =>
+    obtain ⟨fs, _, _, ready⟩ := L.running
+    have reach := L.begins.begins.running.1
+    change (ms j).store.acts.contains act = true
+    apply List.contains_iff_mem.mpr
+    by_cases own : act = g.act
+    · rw [own]
+      apply (StrandOrigins.everyone reach _ _ ready.lookup).live
+      rw [StrandOrigins.heldOf, ready.frames, List.map_cons, List.cons_append]
+      exact List.mem_cons_self
+    by_cases home : act = homeIn g.point.inside g.act name
+    · rw [home]
+      exact (inputs.alignedAt run (Nat.le_of_lt L.begins.lt)).homeLive reach name st g fs
+        ready.lookup ready.active ready.frames
+    have word := ((origin act name root).resolve_left own).resolve_left home
+    have plain : openingKey g.act (.binding act name) = false := by simp [openingKey, own]
+    rw [root, siteOrdinary (g := g) history _ plain] at word
+    have same : swapOwner g.act (homeIn g.point.inside g.act) (.binding act name) = .binding act name := by
+      simp [swapOwner, own, home]
+    rw [same, Option.isSome_map] at word
+    exact (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound act name word
+  | _ => rfl
+
+#print axioms siteBinding
+#print axioms siteRootLive
 
 end Kernel.MemberEntry
