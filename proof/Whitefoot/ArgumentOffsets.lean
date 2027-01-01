@@ -519,6 +519,20 @@ offsets precede it as separate occurrences. -/
 def PlaceScope.groups (sc : PlaceScope) (ps : List PlaceW) : Option (List CodePath) :=
   (ps.mapM sc.read).map fun xs => xs.flatMap (·.paths)
 
+/-- Index by occurrence before flattening. A folded constant still has
+a position, even though its group contributes no storage path. -/
+theorem PlaceScope.groups_positions {sc : PlaceScope} {ps : List PlaceW} {xs : List CodePath}
+    (found : sc.groups ps = some xs) :
+    ∃ groups : List ActualPlaces, groups.length = ps.length ∧ xs = groups.flatMap (·.paths) ∧
+      ∀ (k : Nat) p, ps[k]? = some p → ∃ g, groups[k]? = some g ∧ sc.read p = some g := by
+  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
+  obtain ⟨len, atIndex⟩ := ordered_mapM mapped
+  refine ⟨groups, len, rfl, ?_⟩
+  intro k p pos
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp pos
+  have inside : k < groups.length := by rw [len]; exact lt
+  exact ⟨_, List.getElem?_eq_getElem inside, (atIndex k p pos).trans (List.getElem?_eq_getElem inside)⟩
+
 theorem PlaceScope.groups_append {sc : PlaceScope} {ps qs : List PlaceW} {xs ys : List CodePath}
     (a : sc.groups ps = some xs) (b : sc.groups qs = some ys) :
     sc.groups (ps ++ qs) = some (xs ++ ys) := by
