@@ -78,8 +78,7 @@ private theorem immediate_turn {source : StepSource}
   unfold hostNowEnd? at run
   dsimp only at run
   split at run
-  swap
-  · cases run
+  case isFalse => cases run
   rename_i logged
   have size : made.trace.size ≤ (made.afterRow s store events).trace.size := by
     simpa using (HeldReferences.afterRow_grows (s := s) (t := store) (evs := events) record).length_le
