@@ -21,7 +21,7 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof StateProof.Writes _root_.Kernel.WaysKept
 
-variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {placeTy : σ.Ty → Option T}
+variable {σ : StateSetting} {T : Type} {tc : TypeCells T} {placeTy : σ.Ty → Option T}
 
 /-- Steps read the tags of the values they leave, and of no other. -/
 theorem leads_same {tags : Path → Option Nat} {t el : σ.Ty} {path : Path} (way : TypeLeads σ tags t path el) :
@@ -76,8 +76,7 @@ theorem CopiedWay.edit (W : CopiedWay σ tc placeTy ty a b r) {u : Path} {el : �
     unfold _root_.Kernel.WaysKept.headIn at same
     cases hb : b.at? x <;> cases ha : a.at? x <;> rw [hb, ha] at same <;>
       simp only [Option.map_some, Option.map_none, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at same
-    · rfl
-    · exact same.1.symm
+    exact same.1.symm
   obtain ⟨v, n, typed, fit⟩ := led_fits W.within W.law leads known before left
   obtain ⟨v', n', typed', fit'⟩ := led_fits W.within W.law leads' known after right
   obtain rfl : v = v' := Option.some.inj (typed.symm.trans typed')
@@ -123,7 +122,6 @@ structure WayStands (σ : StateSetting) (tc : TypeCells T) (placeTy : σ.Ty → 
             ∃ v, placeTy el = some v ∧ LengthEdit tc v c d k ∧
               ∀ i, i ≠ Layout.slots → i ≠ Layout.len → c.at? [i] = d.at? [i]
 
-omit [DecidableEq T] in
 private theorem heads_at {u t : Path} {c d : Owned} (heads : HeadsAbove a b r) (left : a.at? u = some c)
     (right : b.at? u = some d) (ne : t ≠ []) (pre : (u ++ t) <+: r) : c.tag? = d.tag? ∧ c.partCount = d.partCount := by
   have strict : u ≠ r := by

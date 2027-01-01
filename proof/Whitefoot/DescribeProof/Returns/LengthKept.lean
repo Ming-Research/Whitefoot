@@ -27,9 +27,8 @@ open StateProof StateProof.Writes
 
 section Words
 
-variable {T : Type} [DecidableEq T] {tc : TypeCells T}
+variable {T : Type} {tc : TypeCells T}
 
-omit [DecidableEq T] in
 private theorem bounds_length {total : Int} : ∀ (n : Nat) (low : Int) (ps : Parts),
     boundsUp tc total low n ps = true → ps.length = n + 1
   | 0, _, .full (.int ..) .nil, _ => rfl
@@ -40,7 +39,6 @@ private theorem bounds_length {total : Int} : ∀ (n : Nat) (low : Int) (ps : Pa
   | n, _, .full (.float ..) _, h | n, _, .full .unit _, h | n, _, .full (.handle _) _, h
   | n, _, .full (.keyed _) _, h | n, _, .full (.agg ..) _, h => by cases n <;> simp [boundsUp] at h
 
-omit [DecidableEq T] in
 private theorem scalar_word (law : LawfulCells tc) {v : Owned} (h : tc.scalar tc.word v = true) :
     ∃ n : Nat, v = .int 64 false n ∧ ∀ (a : Owned) (i : Nat), a.at? [i] = some v → a.wordAt i = some n := by
   rw [law.word_scalar] at h
@@ -176,13 +174,11 @@ theorem LengthEdit.facts (E : LengthEdit tc t a b k) :
   subst eq
   omega
 
-omit [DecidableEq T] in
 theorem WindowFacts.admits {l c d : Nat} (F : WindowFacts tc t a l c d) (z : Int) :
     lengthAdmits (a.at? [Layout.len]) z = decide (0 ≤ z ∧ z < (l : Int)) := by
   rw [F.len]
   rfl
 
-omit [DecidableEq T] in
 /-- The slot that the value holds is at an offset below its length. -/
 theorem WindowFacts.offset (law : LawfulCells tc) {l c d j : Nat} (F : WindowFacts tc t a l c d)
     (elem : (tc.elem t).isSome = true) (seg : tc.segmented t = false) (inside : j < c)
@@ -198,7 +194,7 @@ end Words
 
 section Lookups
 
-variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {placeTy : σ.Ty → Option T} {ty : σ.Ty}
+variable {σ : StateSetting} {T : Type} {tc : TypeCells T} {placeTy : σ.Ty → Option T} {ty : σ.Ty}
   {t : T} {a b : Owned} {k : Nat}
 
 /-- The first length admits an offset that has the slot exactly where the second does. -/
@@ -222,7 +218,6 @@ theorem LengthEdit.admits_kept (E : LengthEdit tc t a b k) (layout : WindowSteps
     rw [A.admits, B.admits]
     exact decide_eq_decide.2 (by omega)
 
-omit [DecidableEq T] in
 private theorem word_in {i n : Nat} (read : a.at? [i] = some (.int 64 false n)) : wordIn a i = some n := by
   unfold wordIn
   rw [read]
