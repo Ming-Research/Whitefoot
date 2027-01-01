@@ -1,0 +1,91 @@
+module
+
+public import Whitefoot.ReadProgram.Functions
+public import Whitefoot.ReadBodies.AtomicWrites
+
+/-! A write between an arm selection and a new payload step [REF-1].
+A tag derivable from an older version is insufficient. Keep the event
+that ended the arm fact independently of the validity of the binder. -/
+
+@[expose] public section
+
+namespace Kernel.ReadProgram
+
+local instance : DecidableEq Ty := Ty.decEq
+
+structure ArmSelection where
+  node : Nat
+  variant : Nat
+  target : Loc Ty
+  ended : Option (Nat × Nat) := none
+  deriving DecidableEq
+
+def ArmSelection.after (a : ArmSelection) (c : Ctx Ty) (i : Nat)
+    (writes : List (ReadBodies.WriteAccess × Loc Ty)) : ArmSelection :=
+  if a.ended.isNone && writes.any (fun w => overlapsLoc c.tc c.proves a.target w.2)
+  then { a with ended := some (c.node, i) } else a
+
+theorem ArmSelection.ended_by (a : ArmSelection) (c : Ctx Ty) (i : Nat)
+    (ws : List (ReadBodies.WriteAccess × Loc Ty)) (live : a.ended = none) :
+    (a.after c i ws).ended = some (c.node, i) ↔
+      ∃ w ∈ ws, overlapsLoc c.tc c.proves a.target w.2 = true := by
+  by_cases hit : ∃ w ∈ ws, overlapsLoc c.tc c.proves a.target w.2 = true
+  · simp [after, live, List.any_eq_true, hit]
+  · simp [after, live, List.any_eq_true, hit]
+
+/-- Inspect only steps in the spelling. Resolving the prefix first would
+mistake a step inherited from an arm binder for a new selection. -/
+def ArmSelection.selectedAgain (a : ArmSelection) (st : AState Ty) (p : RPlace Ty) : Bool :=
+  p.steps.zipIdx.any fun (step, k) => match step with
+    | .payload v _ => v == a.variant && resolve st (p.take k) == [a.target]
+    | _ => false
+
+structure PayloadWrite where
+  arm : Nat
+  write : Nat × Nat
+  useAt : Nat × Nat
+
+def PayloadWrite.rejection (w : PayloadWrite) : OwnRejection :=
+  ⟨"REF-1", w.useAt.1, "an overlapping write ended the arm fact before this payload selection"⟩
+
+/-- A substituted effect is a write, not a selection written by the caller. -/
+private def writtenUses (e : Ev Ty) : List (RPlace Ty) :=
+  match e with
+  | .call f args _ dests tail => (Ev.call f args [] dests tail).places
+  | .update p f args _ => (Ev.update p f args []).places
+  | _ => e.places
+
+/-- Positive evidence only. At a join retain identical histories on
+all incoming paths. A loop head starts afresh. An empty list does not
+establish the presence of a variant fact. -/
+def FunctionInput.payloadWrites {ps : Points} (a : FunctionInput ps) :
+    Option (List PayloadWrite) := do
+  let flow := a.points.flow
+  let mut outs : Array (List ArmSelection) := #[]
+  let mut found : List PayloadWrite := []
+  for (node, j) in flow.body.nodes.zipIdx do
+    let mut arms : List ArmSelection := []
+    if (backPreds flow.body j).isEmpty then
+      if let first :: rest := preds flow.body j then
+        let prior ← outs[first]?
+        arms := prior.filter fun arm => rest.all fun k => outs[k]?.any (·.contains arm)
+    let c : Ctx Ty :=
+      { tc := flow.cells, pr := flow.answers, body := flow.body, node := j, counted := countedAt flow.body j }
+    for (e, i) in node.evs.zipIdx do
+      let st ← flow.atOccurrence j i
+      for arm in arms do
+        if let some atWrite := arm.ended then
+          if (writtenUses e).any (arm.selectedAgain st) then
+            found := found ++ [⟨arm.node, atWrite, (j, i)⟩]
+      if !arms.isEmpty then
+        let ws ← ReadBodies.eventWrites ps.bodies.prog c st e
+        arms := arms.map (·.after c i ws)
+      if let .selectRef p v _ := e then
+        let locs := resolve st p
+        arms := arms.filter fun arm => !locs.contains arm.target
+        if let [.path q] := locs then
+          arms := ⟨j, v, .path q, none⟩ :: arms
+    outs := outs.push arms
+  return found
+
+end Kernel.ReadProgram

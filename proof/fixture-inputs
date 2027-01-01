@@ -44,7 +44,7 @@ proof/Whitefoot/Step.lean StuckOwners
 research/investigations/kept-place-facts/programs/1a-original.wf OuterRangeWrites
 research/investigations/kept-place-facts/programs/1c-join-no-nesting.wf OuterRangeWrites
 research/investigations/kept-place-facts/programs/1e-one-range-element.wf OuterRangeWrites
-research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf KeptPlacePrograms
+research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf PayloadWrites
 research/investigations/kept-place-facts/programs/4a-two-ifs.wf KeptPlacePrograms
 research/investigations/kept-place-facts/programs/4e-two-bool-parameters.wf KeptPlacePrograms
 research/investigations/kept-place-facts/programs/4n-helper-with-ensures.wf KeptPlacePrograms
@@ -71,7 +71,7 @@ tests/conformance/cases/inv2-pos-a-constant-owes-an-invariant-over-another-const
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
 tests/conformance/cases/msr3-neg-an-element-whose-field-is-written-and-given-back.wf WholeValues
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
-tests/conformance/cases/ref1-neg-body-payload-field-written.wf KeptPlacePrograms
+tests/conformance/cases/ref1-neg-body-payload-field-written.wf PayloadWrites
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
 tests/conformance/cases/rel4-neg-a-type-invariant-reads-an-element-by-a-field.wf ConstantInvariants

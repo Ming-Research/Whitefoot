@@ -1,61 +1,8 @@
 import Fixtures.ProgramCalls
-import Whitefoot.ReadProgram.Parallel.Defs
 
-/-! Source controls for REF-1 and the conditional calls of #2445.
-State failures and ownership failures are checked separately. -/
+/-! Source controls for the conditional calls of #2445. -/
 
 namespace Kernel.ReadProgram.Fixtures.KeptPlacePrograms
-
-private def payload := include_str "../../research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf"
-
-local instance : DecidableEq Ty := Ty.decEq
-
-private def reselected (text expectedLine : String) : IO Unit := do
-  let src := processBundle text
-  let b := builtOf given src
-  let o := outerOf b
-  let ps ← IO.ofExcept ((readPointsChecked b o (programSites b o)).mapError reprStr)
-  let inputs := ps.inputs b o (chapterInput b o ps.code.base.params)
-  let some bodies := b.source.fns.mapM (prepareFunction ps b inputs) |
-    throw (IO.userError "incomplete reference analysis")
-  let issues := bodies.flatMap fun a => a.failures.map fun (issue, pt) =>
-    let line : Option String := do
-      let loc ← pt
-      let f ← b.source.fn? loc.fn
-      let stmt ← stmtAt f.body loc.pos
-      return lineAt src (← b.siteOf stmt)
-    (issue.rule, line, issue.payload)
-  let states := refused src
-  let unread := unreadSource given src ++ b.unread o (selectedOf b)
-  unless issues.map (·.1) == ["REF-1"] &&
-      issues.all (fun x => x.2.1 == some expectedLine) &&
-      states.isEmpty && unread.isEmpty do
-    throw (IO.userError s!"3d: {reprStr issues}, {states}, {reprStr unread}")
-
-private def saved (text : String) : IO Unit := do
-  let src := processBundle text
-  let r ← IO.ofExcept ((readParallel given src).mapError fun forms =>
-    s!"unread payload body: {reprStr forms}")
-  let ps := r.calls.points
-  letI := r.built.typeSys
-  let answers : Nat → Nat → Query Ty → Bool := fun k j q =>
-    let name := (ps.bodies.parts[k]?.map Prod.fst).getD ""
-    (r.calls.functions.fn? name).any fun f =>
-      ((r.calls.nodeStates name j).withRow f.boundary).pr q
-  let issues := checkOwnership r.calls.cells answers ps.bodies.prog
-  let states := refused src
-  unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
-    throw (IO.userError s!"3d: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
-
-#eval reselected payload "let last = &b.side.Held.cells[2_u64];"
-#eval saved (payload.replace "&b.side.Held.cells[2_u64]" "&p^[2_u64]")
-
--- Writing through the selected binder leaves the binder usable, but
--- does not authorize selecting the same payload again from the root.
-private def overwritten := include_str "../../tests/conformance/cases/ref1-neg-body-payload-field-written.wf"
-
-#eval reselected overwritten "let direct = cell^.Some.value;"
-#eval saved (overwritten.replace "let direct = cell^.Some.value;" "let direct = inner^;")
 
 private def explain : Obligation → String
   | .holds .requirement i _ _ => s!"requirement {i}"

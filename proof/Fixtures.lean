@@ -718,6 +718,7 @@ import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.OuterRangeWrites
+import Fixtures.PayloadWrites
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Fixtures.ConstantInvariants
