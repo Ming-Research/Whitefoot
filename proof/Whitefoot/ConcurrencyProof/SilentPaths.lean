@@ -83,8 +83,9 @@ theorem push (path : Silent c env m n) (I : Inputs c env) (reach : Reached c env
 
 end Silent
 
-/-- Each side keeps its own actual trace. Only the extensions' ends
-are compared up to the order of scope ends. -/
+/-- Each side keeps its own actual trace. At the ends of the extensions,
+`Machine.Alike` leaves out window records and allows the roots named by
+each scope end in any order. -/
 def Meet (c : C) (env : Env) (m n : Machine P) : Prop :=
   ∃ u v, Silent c env m u ∧ Silent c env n v ∧ Machine.Alike u v
 

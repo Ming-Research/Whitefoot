@@ -15,12 +15,13 @@ label is a source, a strand or one of the host's steps (`StepSource`); a step is
 a step of that source that the inputs allow, that leaves the execution not
 ended and after which the orders of the inputs still cover the machine
 (`innerStep`); a step that ends the execution is one that ends it within the
-orders (`endStep`); the events of a label are a strand's own
-(`sourceEvents`), the host's steps being compared through the external
-history, and every event up to the order of the roots a scope's end names
-(`Event.shape`); two machines are equivalent when
-they hold the same state whatever the order of their lists (`Machine.Same`);
-and a machine is good when an execution with every order open reaches it from
+orders (`endStep`). For each strand the argument compares its own events
+(`sourceEvents`). It drops window records and then compares events in order,
+allowing the roots named by each scope end in any order (`shapes`). It
+compares host steps through the external history. Machine equivalence
+(`Machine.Same`) requires `Machine.Alike`, which also leaves window records
+out, and equal external histories.
+A machine is good when an execution with every order open reaches it from
 the start of code no execution of which has a stuck strand or a race
 (`Good`).
 
@@ -268,8 +269,8 @@ def StepsCommute : Prop :=
 /-- Under a trusted base that reports no exhaustion, a step from a good
 machine of code whose strands keep apart that ends the execution within the
 orders is, after a step of another source that does not, still such a step,
-with the same observable behavior and the same events of its source, the roots
-a scope's end names in any order. -/
+with the same observable behavior. After dropping window records, the
+source's events agree in order up to the order of roots at each scope end. -/
 def EndIsKept : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : StepSource),
     env.exhaust = Exhaust.never → StrandsKeepApart c env.unterminated → Good c env m → a ≠ b →

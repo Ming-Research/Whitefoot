@@ -131,7 +131,8 @@ theorem Compared.read {root : Root} {α : Type} {f : Machine P → α}
   exact (x.read left law).trans ((law.alike u v same).trans (y.read right law).symm)
 
 /-- At a common extension both replays have the same source.
-Functionality fixes the whole event block, up to scope-end order. -/
+After dropping window records, the blocks agree event by event, allowing
+the roots named by each scope end in any order (`EventsAlike`). -/
 theorem Meet.visible (h : Meet c env m n) (I : Inputs c env)
     (left : Reached c env m) (right : Reached c env n) (free : ¬ Race m.trace)
     (free' : ¬ Race n.trace) (x : stepAt c env.unordered m a = some p)
