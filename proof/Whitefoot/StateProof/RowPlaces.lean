@@ -454,7 +454,7 @@ theorem group_kept {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gro
   | @interval lo hi b l h plain hl hh he =>
     have fit := fit b rfl
     obtain ⟨n, d, c, wn, wh, wc, le⟩ := he.words a fit
-    have hdesc := described ha wn wh wc
+    have hdesc := PlacesSeen.described ha wn wh wc
     have cut : (Sel.one p).rangeBelow tc st b (val l) (val h) =
         some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
       simp only [Sel.rangeBelow, hdesc, Option.bind_some, plain, le plain, Bool.not_false, Bool.true_and,
@@ -486,7 +486,7 @@ theorem group_kept {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gro
   | @page x b s plain hs he =>
     have fit := fit b rfl
     obtain ⟨n, d, c, wn, wh, wc, _⟩ := he.words a fit
-    have hdesc := described ha wn wh wc
+    have hdesc := PlacesSeen.described ha wn wh wc
     have step := formed_sel (show formationStep tc val st (.one p) (.page b s) = some y from step)
     have sel : selStep tc val st (.one p) (.page b s) = some (.elems p.run (slotPlaces (tc.subscript b) p d c
         (offsets (val s * tc.pageSize b) (min ((val s + 1) * tc.pageSize b) n)))) := by
@@ -497,7 +497,7 @@ theorem group_kept {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gro
   | @segment x b s runs hs he =>
     have fit := fit b rfl
     obtain ⟨n, d, c, wn, wh, wc, _⟩ := he.words a fit
-    have hdesc := described ha wn wh wc
+    have hdesc := PlacesSeen.described ha wn wh wc
     have got := held_of_owned ha
     obtain ⟨bound, _, step⟩ := formed_all (show formationStep tc val st (.one p) (.segment b s) = some y from step)
     have below : val s < n := by
@@ -522,7 +522,7 @@ theorem group_kept {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} (seen : Gro
   | @window b w plain he =>
     have fit := fit b rfl
     obtain ⟨n, d, c, wn, wh, wc, _⟩ := he.words a fit
-    have hdesc := described ha wn wh wc
+    have hdesc := PlacesSeen.described ha wn wh wc
     have step := formed_sel (alone_part.1 step)
     have sel : selStep tc val st (.one p) (.part b w) =
         some (.elems p.run (slotPlaces (tc.subscript b) p d c (partOffsets w n c))) := by
@@ -819,7 +819,7 @@ theorem run_reaches [DecidableEq T] {call : Bool} {t : σ.Ty} {o : ObservationPa
         exact absurd (typed { absentPart [] with typed := false } (List.mem_singleton.2 rfl)) Bool.false_ne_true
       | some out => exact ⟨out, rfl⟩
     rw [hp]
-    exact ⟨out, hp, List.mem_cons_self, fun k hk e at_ x hx =>
+    exact ⟨out, rfl, List.mem_cons_self, fun k hk e at_ x hx =>
       List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, hk, element hu o at_ x hx⟩)⟩
   -- the run a range of the range's elements selects
   have front : ∀ {c : T} {l h : Sym} {more : Bool} {y : Sel}, y ∈ stepsAt tc val st call more (.elems b es) (.range c l h) →

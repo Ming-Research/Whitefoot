@@ -196,13 +196,13 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} {o : OverlapAt Ty}
         rw [show (partRow w).region eval = [.group (.window (partWord w)) []] from RowRegion.region_window eval _]
         unfold RegionReads.Goes
         rw [mode]
-        exact ⟨.window (w := w) rfl (alike I capacity), .many (u := .int 8 false) rfl rfl rfl rfl⟩
+        exact ⟨.group (.window (w := w) rfl (alike I capacity)) (.inr rfl) (.nil []),
+          .many (u := .int 8 false) rfl rfl rfl rfl (.inr rfl) (fun _ h => absurd h List.not_mem_nil)⟩
       refine ⟨_, entry, rfl, fun _ => rfl, by cases w <;> rfl, [.part (window capacity) w], res.part w, goes,
         fun _ => ⟨goes, fun _ => ?_, (fun h => nomatch h)⟩⟩
       rw [show (partRow w).region eval = [.group (.window (partWord w)) []] from RowRegion.region_window eval _]
-      refine ⟨rfl, by simp, by simp, ?_, by simp⟩
-      intro i z a s h
-      cases i <;> simp at h
+      refine ⟨rfl, by simp, by simp, fun z h => ?_, by simp⟩
+      simp [RegionReads.observedOffsets] at h
   · intro eval v _ r mem
     right
     simp only [FormalReads.regions, clausesOf, FormalReads.rows, List.append_nil, List.map_nil,

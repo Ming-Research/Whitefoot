@@ -45,16 +45,18 @@ def pages : Owned := rebox (.arrayParts 2 (Parts.ofList [some (u64V 8), some (u6
 
 /-- What a run of `main` gives: where a step differs from its node by the
 checks of `rowDifferences`, whether every step realizes its node after
-`change` altered what the step did and `stores` the store that the statement
-after the first leaves, and the number returned. -/
+`change` altered what the step did and `count` the value kept of each operand
+that is a length, and the number returned. -/
 def compare (src : SourceProgram) (held : Owned) (n : Nat)
-    (change : RowResult SourcePt → RowResult SourcePt := id) (stores : Store → Store := id) : List String × Bool × Option Int := Id.run do
+    (change : RowResult SourcePt → RowResult SourcePt := id) (count : Nat → Nat := id) : List String × Bool × Option Int := Id.run do
   let some inp := inputsOf src | return (["no inputs"], false, none)
   let r ← match ReadBodies.readBodies inp with
     | .ok r => r
     | .error us => return ([ReadBodies.Fixtures.showUnread us], false, none)
   let prm := r.params inp.tc inp.prm
   let code : SourceCodeK := { source := inp.src, params := prm }
+  let lengths := ((r.parts.lookup "main").bind id).elim [] fun b => b.captures.filterMap fun (s, _, _, a) =>
+    if (a.tokens.getLast?.map (·.text)) == some "len" then some s else none
   let start : Machine SourcePt := Machine.startAt (Code.entry code) (Code.consts code)
     { args := [("b", .owned held), ("xs", .owned words), ("i", .owned (u64V n))] }
   let ms := FirstCaseProbe.picked code {} 600 start
@@ -67,18 +69,17 @@ def compare (src : SourceProgram) (held : Owned) (n : Nat)
       let (.run, [], f :: rest) := (st.mode, st.pending, st.frames) | continue
       values := ReadBodies.Fixtures.captured inp r prm m st f ++ values
       let now := values
-      let value : Frame SourcePt → Valuation := fun f s => (now.lookup (f.act, s)).getD 0
+      let value : Frame SourcePt → Valuation := fun f s =>
+        let kept := (now.lookup (f.act, s)).getD 0
+        if lengths.contains s then count kept else kept
       let nodes : OwnFixture.RowNodes Ty := {
         cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers := ReadBodies.Fixtures.inRange
         values := fun _ => value, plain := .int 64 false }
       bad := bad ++ (OwnFixture.rowDifferences nodes code m st).map fun (p, why) => s!"{p}: {why}"
       let some (fn, j) := r.bodyNode f.point | return (["no node"], false, none)
-      let res := match change (execRow st.reach (Code.rowAt code f.point f.act) m.store []) with
-        | .ok s evs c => .ok (if f.point.pos == [1] then stores s else s) evs c
-        | r => r
-      let before := rowStoreBefore code m st f
+      let res := change (execRow st.reach (Code.rowAt code f.point f.act) m.store [])
       same := same && stepRealizes inp.tc (value f) r.prog nodes.nodeOf nodes.answers fn j m.store f.act
-        before (f :: rest) res
+        (rowStoreBefore code m st f) (f :: rest) res
   let result := match ms.getLast?.bind (·.ended) with
     | some [.owned (.int _ _ v)] => some v
     | _ => none
@@ -118,12 +119,6 @@ def accessing (change : List RowEvent → List RowEvent) : RowResult SourcePt �
   | .ok s evs c => .ok s (change evs) c
   | r => r
 
-/-- A store in which `n` holds one more. -/
-def oneMore (st : Store) : Store :=
-  { st with roots := st.roots.map fun (r, h) => match r, h with
-      | .binding _ "n", .owned (.int w g n) => (r, .owned (.int w g (n + 1)))
-      | _, _ => (r, h) }
-
 /-- Whether the only `return` of a length realizes its node after `change`. -/
 def returned (kind len : String) (held : Owned) (i : Nat) (change : RowResult SourcePt → RowResult SourcePt) : Bool :=
   (compare (over kind "" ("return " ++ len ++ ";")) held i change).2.1
@@ -133,10 +128,12 @@ def readUnder (steps : List Nat) : RowEvent → Bool
   | .access a _ => a.kind == .read && a.place.path.drop (a.place.path.length - steps.length) == steps
   | _ => false
 
--- One more than the count is refused of the binding that keeps each length.
+-- One more than the count is refused where a step keeps it: as an offset and
+-- as the end of a range. The rows give every other use its value, which is
+-- compared above with the number returned.
 #guard lengths.all fun (kind, len, held, i, _) =>
-  let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
-  (compare bound held i).2.1 && !(compare bound held i id oneMore).2.1
+  ((uses len).filter fun (what, _) => what == "an offset" || what == "an endpoint").all fun (_, helpers, body, _) =>
+    (compare (over kind helpers body) held i).2.1 && !(compare (over kind helpers body) held i id (· + 1)).2.1
 -- A read made twice is refused, which the length's own path would add.
 #guard lengths.all fun (kind, len, held, i, _) =>
   !returned kind len held i (accessing fun evs => match evs.getLast? with

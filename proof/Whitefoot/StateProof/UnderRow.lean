@@ -74,6 +74,7 @@ theorem rowApart_of {K : Type} [TypeSys T] [ContractReads K] {self : Boundary T 
   rw [plain nd, plain nd', one, two, bne_iff_ne.2 ne]
   rfl
 
+omit [DecidableEq T] in
 /-- A place one of two paths selects during a call is away from the other, where what the
 two select is apart. -/
 theorem away_of_walks {st : Store} {act : ActId} {P : RPlace T} {r : SRoot} {us : List (StepR T)}

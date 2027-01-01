@@ -49,6 +49,7 @@ theorem more_at {ts : List (StepR T)} {k : Nat} {r : StepR T} (h : ts[k]? = some
   rw [rest_cons h]
   rfl
 
+omit [DecidableEq T] in
 /-- A typed place under one that covers no beginning of the path overlaps no word
 of a window the path leads to. -/
 theorem word_away {rt : Root → Option T} {s t : Store} {x : Sel} {ts : List (StepR T)} {p q z : Place}
@@ -70,6 +71,7 @@ theorem word_away {rt : Root → Option T} {s t : Store} {x : Sel} {ts : List (S
       · have h : c.path ++ i :: rest <+: c.path ++ Layout.slots :: j :: more := (ov_covers_iff.1 ov).2
         exact hi (List.cons_prefix_cons.1 ((List.prefix_append_right_inj _).1 h)).1
 
+omit [DecidableEq T] in
 /-- What is found on a path the written entry is away from is spared by a place under
 the entry, or is a word of a window the path leads to. The places `D` written since are
 met by no other parameter's path, and one written through this parameter is apart from
