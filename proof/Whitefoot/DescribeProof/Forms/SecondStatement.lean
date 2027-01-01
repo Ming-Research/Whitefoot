@@ -599,7 +599,7 @@ theorem restated_moved (prm : RowParams) (src : Source) (moves : partMove? scope
       · have fit := operand_fit W.fit _ own
         rw [written_fit numbered _ fit, written_fit numbered _ (fit.kid List.mem_cons_self)]
       · obtain rfl : k = .node "borrow_expr" [w, p] := (List.cons.inj kids).1
-        exact written_single _ fun _ e => by cases e
+        exact written_single _ fun _ => node_apart (by decide)
       · cases eq
     exprs := written_expr
     binding := fun a y b k eq => ?_ }, ?_, ?_⟩

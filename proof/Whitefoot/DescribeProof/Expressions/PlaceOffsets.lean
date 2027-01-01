@@ -282,7 +282,7 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
-  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem
+  rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at mem
   obtain ⟨t, W, he, all⟩ := typed_within reads hf mem
   obtain ⟨ks, rfl⟩ := node_of place (by decide)
   have shape : m.written (.node "place" ks) = .node "place" (ks.map m.written) := written_node (by decide) (by decide)
@@ -393,7 +393,7 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
-  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem
+  rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at mem
   have plain := reads.borrows f hf _ mem
   rw [run_operands found'] at plain
   refine ⟨⟨lo, loTyped, outright_back reads hf atoms loTyped ?_⟩, hi, hiTyped, outright_back reads hf atoms hiTyped ?_⟩
@@ -418,7 +418,7 @@ theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "e
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
   have type : sp.exprTy f q (m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) = some ty := type
-  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem type
+  rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at mem type
   obtain ⟨target, _, refers, _⟩ := reads.types.runs f hf _ mem run' ty found' type
   exact ⟨target, refers⟩
 

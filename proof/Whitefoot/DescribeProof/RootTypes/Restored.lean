@@ -259,7 +259,7 @@ theorem holdOperand_restores {held : List (String × Tree)} {ak : List Tree} (n 
     refine ⟨all.1, all.2.1, fun m le n => ?_⟩
     have steps' := all.2.2 m le n
     dsimp only at steps' ⊢
-    rw [written_single _ (fun _ e => by cases e), written_node (p := "borrow_expr") (by decide) (by decide), List.map_cons, List.map_singleton,
+    rw [written_single _ (fun _ => node_apart (by decide)), written_node (p := "borrow_expr") (by decide) (by decide), List.map_cons, List.map_singleton,
       written_node (p := "place") (by decide) (by decide), List.map_cons, written_fit n amp (borrow.kid List.mem_cons_self),
       written_fit n base (place.kid List.mem_cons_self)]
     exact congrArg (fun l => Tree.node "atom" [.node "borrow_expr" [amp, .node "place" (base :: l)]]) steps'

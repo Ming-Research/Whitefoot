@@ -28,6 +28,10 @@ theorem HeldAtoms.nil : HeldAtoms [] := fun _ h => by cases h
 
 /-! ## One node -/
 
+/-- Nodes of two productions are two trees. -/
+theorem node_apart {p q : String} {ks ls : List Tree} (apart : p ≠ q) : Tree.node p ks ≠ .node q ls :=
+  fun e => apart (Tree.node.inj e).1
+
 theorem moved_whole {p x : String} {kids : List Tree} (h : movedWhole? p kids = some x) :
     p = "atom" ∧ ∃ t, ((∃ w, kids = [.leaf w, .node "place" [.node "pbase" [.leaf t]]]) ∨
       kids = [.node "place" [.node "pbase" [.leaf t]]]) ∧ t.text = x := by
@@ -138,7 +142,7 @@ theorem written_borrow (p : Tree) : m.written (borrowOf p) = borrowOf (m.written
   have inner : m.written (.node "borrow_expr" [wordLeaf "&", p]) =
       .node "borrow_expr" [m.written (wordLeaf "&"), m.written p] := written_node (by decide) (by decide)
   have word : m.written (wordLeaf "&") = wordLeaf "&" := written_leaf _
-  rw [written_expr, written_single _ (fun _ e => by cases e), inner, word] <;> rfl
+  rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner, word] <;> rfl
 
 theorem map_same {f : Tree → Tree} : ∀ {ks : List Tree}, (∀ k ∈ ks, f k = k) → ks.map f = ks
   | [], _ => rfl
@@ -426,7 +430,7 @@ theorem place_shape {p : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit (m.
     · have e : m.written (.node q (.node "pbase" [.leaf x] :: steps)) =
           .node q (.node "pbase" [.leaf x] :: steps.map m.written) := by
         have whole : movedWhole? q (.node "pbase" [.leaf x] :: steps) = none :=
-          not_whole (fun _ _ e => by cases e) fun _ e => by cases e
+          not_whole (fun _ _ e => by cases e) fun _ e => node_apart (by decide) (List.cons.inj e).1
         rw [written_kept whole callee, List.map_cons, written_base]
       rw [e] at fit
       have is : q = "place" := fit.self.2.1 (has_kid List.mem_cons_self rfl)

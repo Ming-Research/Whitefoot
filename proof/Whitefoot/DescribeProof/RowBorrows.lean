@@ -24,7 +24,7 @@ reference may start at (`point_fits`).
 namespace Kernel.DescribeProof.RowTargets
 
 open KnownReferents (Args Seen RowSource)
-open RootTypes (Each Fit HeldAtoms Back noMove place_shape written_node written_kept written_single written_bare written_leaf
+open RootTypes (Each Fit HeldAtoms Back noMove place_shape written_node written_kept node_apart written_single written_bare written_leaf
   written_prod written_none written_callee referent_written not_whole lookup_append lookup_names not_held node_of
   found_prod root_of stmt_derived)
 open DeliveryProof (production_mem kid_ref)
@@ -211,7 +211,7 @@ theorem operand_ok (store : BorrowsStorage src prm) (hf : f ∈ src.fns) (atoms 
     obtain ⟨ks, rfl⟩ := node_of is (by decide)
     have hk : ks = [.node "borrow_expr" [w, p]] := hk
     subst ks
-    rw [written_single _ (fun _ e => by cases e), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
+    rw [written_single _ (fun _ => node_apart (by decide)), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
     change Seen f q (.node "atom" [.node "borrow_expr" [m.written w, m.written p]]) at seen
     have borrow := seen.kid (a := .node "borrow_expr" [m.written w, m.written p]) List.mem_cons_self
       (show "borrow_expr" ∈ RootTypes.exprNames by decide)
@@ -256,7 +256,7 @@ theorem operand_unheld (reads : StateReading src prm sp consts) (hf : f ∈ src.
     obtain ⟨ks, rfl⟩ := node_of is (by decide)
     have hk : ks = [.node "borrow_expr" [w, p]] := hk
     subst ks
-    rw [written_single _ (fun _ e => by cases e), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
+    rw [written_single _ (fun _ => node_apart (by decide)), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
     change Seen f q (.node "atom" [.node "borrow_expr" [m.written w, m.written p]]) at seen
     have borrow := seen.kid (a := .node "borrow_expr" [m.written w, m.written p]) List.mem_cons_self
       (show "borrow_expr" ∈ RootTypes.exprNames by decide)

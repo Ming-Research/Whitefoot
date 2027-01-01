@@ -18,7 +18,7 @@ over evaluations, also for a row that uses the generated variables.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Own Each Fit exprNames names_live names_apart own_child HeldAtoms written_single
+open RootTypes (Own Each Fit exprNames names_live names_apart own_child HeldAtoms node_apart written_single
   written_node written_leaf written_prod place_shape suffix_kids referent_written node_of)
 open StateProof (mem_of_lookup)
 
@@ -190,7 +190,7 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
       obtain ⟨ks, rfl⟩ := node_of is (by decide)
       have hk : ks = [.node "borrow_expr" [amp, p]] := hk
       subst ks
-      rw [written_single _ (fun _ e => by cases e), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
+      rw [written_single _ (fun _ => node_apart (by decide)), written_node (p := "borrow_expr") (by decide) (by decide)] at seen
       change Seen f q (.node "atom" [.node "borrow_expr" [m.written amp, m.written p]]) at seen
       have borrow := seen.kid (a := .node "borrow_expr" [m.written amp, m.written p]) List.mem_cons_self (show "borrow_expr" ∈ exprNames by decide)
       have place := RootTypes.borrow_place borrow.derived.self

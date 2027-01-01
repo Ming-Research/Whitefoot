@@ -914,7 +914,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
             rw [written_callee]
             exact ⟨_, rfl⟩
           · have whole : movedWhole? pr (.node "pbase" [.leaf x] :: steps) = none :=
-              not_whole (fun _ _ e => by cases e) fun _ e => by cases e
+              not_whole (fun _ _ e => by cases e) fun _ e => node_apart (by decide) (List.cons.inj e).1
             rw [written_kept whole callee, List.map_cons, written_base]
             exact ⟨_, rfl⟩
       exact move_place reads hf mem hk'

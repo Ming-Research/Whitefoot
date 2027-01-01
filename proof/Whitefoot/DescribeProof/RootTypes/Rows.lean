@@ -683,7 +683,7 @@ theorem through_free (atoms : HeldAtoms m.held) {c p : Tree} (is : c.prod = "exp
     obtain ⟨l, rfl⟩ := node_of is (by decide)
     have kids : l = [.node "atom" [.node "borrow_expr" [w, .node "place" [.node "pbase" [.leaf t]]]]] := kids
     subst kids
-    rw [written_one (p := "expr") _ (by decide) (by decide), written_single _ (fun _ e => by cases e),
+    rw [written_one (p := "expr") _ (by decide) (by decide), written_single _ (fun _ => node_apart (by decide)),
       written_node (p := "borrow_expr") (by decide) (by decide), List.map_cons, List.map_singleton] at fit
     have inner := ((fit.kid (k := .node "atom" [.node "borrow_expr"
       [m.written w, m.written (.node "place" [.node "pbase" [.leaf t]])]]) List.mem_cons_self).kid

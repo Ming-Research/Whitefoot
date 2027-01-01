@@ -276,7 +276,7 @@ theorem borrow_back (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       (q, m.written (placeExpr p)) ∈ typedExprs f) := by
   have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
     written_node (by decide) (by decide)
-  rw [written_expr, written_single _ (fun _ e => by cases e), inner] at mem
+  rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at mem
   have is : p.prod = "place" ∧ ((runBorrow? (m.written p)).isSome = true ∨
       (q, placeExpr (m.written p)) ∈ typedExprs f) := by
     rcases atom_shape reads hf mem with ⟨_, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨_, _, e, is, rest⟩
@@ -326,7 +326,7 @@ theorem outright_back (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
         have back := ((borrow_back reads hf atoms mem).2 plain).1
         have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
           written_node (by decide) (by decide)
-        rw [written_expr, written_single _ (fun _ e => by cases e), inner] at none_
+        rw [written_expr, written_single _ (fun _ => node_apart (by decide)), inner] at none_
         have none_ : (if (runBorrow? (m.written p)).isSome = true then none else some (m.written p)) = none := none_
         rw [back] at none_
         cases none_
