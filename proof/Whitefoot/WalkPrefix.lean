@@ -87,7 +87,7 @@ theorem growsOperands (fuel : Nat) :
     obtain ⟨ha,hp,hs,hr,ht,he⟩ := ih
     refine ⟨?_,?_,?_,?_,?_,?_⟩
     · intro n
-      simp only [Walk.atom,Walk.literal,Walk.keySet,Walk.selected,Walk.wordOf,Walk.count,Walk.descriptor,Walk.slot,Walk.word]
+      simp only [Walk.atom,Walk.literal,Walk.keySet,Walk.selected,Walk.count,Walk.descriptor,Walk.slot,Walk.word]
       grow ha hp hs hr ht he
     · intro n; simp only [Walk.place]; grow ha hp hs hr ht he
     · intro ss; cases ss <;> simp only [Walk.steps,Walk.slot,Walk.word] <;> grow ha hp hs hr ht he
@@ -156,7 +156,6 @@ macro "growSuffix" : tactic =>
     | (unfold Walk.count <;> growWalk)
     | (unfold Walk.selected <;> growWalk)
     | (unfold Walk.keySet <;> growWalk)
-    | (unfold Walk.wordOf <;> growWalk)
     | (unfold Walk.between <;> simp only [Walk.slot,Walk.word] <;> growWalk)
     | (simp only [Walk.descriptor,Walk.slot,Walk.word] <;> growWalk)
     | split))

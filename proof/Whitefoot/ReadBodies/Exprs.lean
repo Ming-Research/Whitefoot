@@ -196,13 +196,6 @@ def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
     | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
   return if at_.inp.tc.copy t then .bare else .move
 
-/-- The type supplies a fixed capacity's value. Its ownership path still
-uses the capacity step, also through a reference [TYPE-12, OWN-17]. -/
-def At.ownershipMeasure (at_ : At Ty) (t : Ty) (name : String) : Option MeasureRead :=
-  match at_.types.measure t name with
-  | some (.constant n) => if name == "cap" then some (.word [Layout.cap]) else some (.constant n)
-  | other => other
-
 mutual
 /-- The operand an atom gives (`withAtom`). -/
 def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
@@ -254,13 +247,11 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       go .deref
     | [.leaf _, .leaf x] => do
       let (t, _) ← at_.placeTy whole n
-      match at_.types.field t x.text, at_.ownershipMeasure t x.text with
+      match at_.types.field t x.text, at_.types.measure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
       | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
-      -- `measureOf` gives a constant for a capacity alone, which the step above reads as a word.
-      | none, some (.constant _) => throw (.form "a constant measure that is no capacity")
       | none, some (.word _) => throw (.form "a measure below a word")
       | none, none =>
         if x.text == "all" && at_.inp.tc.segmented t then

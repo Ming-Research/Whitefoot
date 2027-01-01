@@ -58,8 +58,9 @@ def held : MT → Option (Ty × BindMode)
   | .unread _ => none
 
 /-- How a measure is read: the entries a selection reaches are counted by
-their map, a run's elements are its length, and an array's fixed length
-has a readonly word even when the type determines its value [TYPE-12]. The
+their map, a run's elements are its length, and an array's fixed length or a
+window's fixed capacity is a readonly word though the type determines its value
+[TYPE-12]. The
 page count is no word of the value, and no row reads it. A name that is a
 field of the type is no measure here: its place is the field's [MSR-1]. Nor is
 a storage's measure where its element type is missing. -/
@@ -70,7 +71,7 @@ def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
     match c with
     | .runLen => some .elements
     | .lenConstant => (constCapacityOf t).map fun _ => .word [Layout.len]
-    | .capConstant => (constCapacityOf t).map .constant
+    | .capConstant => (constCapacityOf t).map fun _ => .word [Layout.cap]
     | .pageCount | .noMeasure => none
     | _ => c.part.map fun i => .word [i]
   else none

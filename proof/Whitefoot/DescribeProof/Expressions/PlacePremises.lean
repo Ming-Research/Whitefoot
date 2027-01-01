@@ -272,14 +272,6 @@ def EntriesCounted : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, true⟩ es ks) →
         ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u → u = .owned (.int 64 false (Int.ofNat es.length))
 
-/-- A binding of its own whose constant measure is read has not been moved from [OWN-17].
-The row reads no place for such a measure, so no access of the row says it. -/
-def MeasuredRootsHeld : Prop :=
-  ∀ {p b z at_ later st c out r}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
-    (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
-    at_.through = none → at_.root = some r → at_.InUse st later →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
-
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
 #2272 supplies run sources and #2259 the other sources. -/
@@ -339,7 +331,6 @@ structure PlacesPremises : Prop where
   valid : LengthsValid R src m prior s f
   counted : LengthsCounted R src m prior s f
   entries : EntriesCounted R src m prior s f
-  there : MeasuredRootsHeld R src m prior s f fn rd q written
 
 end Premises
 

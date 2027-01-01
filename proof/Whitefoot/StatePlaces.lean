@@ -34,12 +34,11 @@ variable {σ : StateSetting}
 
 /-! ## A step -/
 
-/-- The setting agrees with the rows on constants and on words stored at
-nonempty paths below a value. An ordinary range reference carries its
+/-- The setting agrees with the rows on words stored at nonempty paths below a
+value. An ordinary range reference carries its
 length, so reading it selects no place. For a selection of `n` map entries,
 the rows read the count at `[Layout.lengths, n]` in the map's read-only table. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
-  | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
   | .word path => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
   | .elements | .entries => True
