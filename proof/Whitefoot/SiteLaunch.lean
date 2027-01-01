@@ -5,6 +5,7 @@ public import Whitefoot.HeaderBatches
 public import Whitefoot.SiteSeparation
 public import Whitefoot.SiteRuns
 public import Whitefoot.SafetyProof.MemberBinder
+public import Whitefoot.SafetyProof.MemberGuard
 public import Whitefoot.SafetyProof.MemberIteration
 public import Whitefoot.SafetyProof.MemberPoints
 
@@ -1253,5 +1254,72 @@ theorem machineHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {r
     exact hi
 
 #print axioms machineHeader
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof SiteSteps StateProof
+
+/-- The starter and site execution agree on the guard store and placements.
+The actual guard supplies the values, including those of the saved references. -/
+theorem guardHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {id : ActId} {prior out : SValuation → Prop} {v : SValuation}
+    {n : Counted} (counter : h.counted = some n) {bound : List (String × Owned)} {B : SPt → Prop} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    let pt : SPt := { fn := fn.name, pos := site.first, tag := "header" }
+    SiteReads source (R.code src).base.params bound →
+    SiteEdges.LaunchFormed (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+      (.iteration site.first) B → B pt →
+    SiteRules source → SymCode.Ordered c →
+    ∀ (s : SiteState source) (a b : ArrivalAt (siteStateSetting source)),
+    SiteSteps.siteAt c derive e = some s → SitePoint row alive s a prior v →
+    SiteSteps.SiteEdge row id s acts a b prior out →
+    ∀ (i : Fin j) (parent : Strand SourcePt),
+    (ms i.val).strand? st.id = some parent → parent ≠ st →
+    (∀ l, i.val < l → l < j → (ms l).strand? st.id = some st) →
+    b.store = (ms i.val).store →
+    (∀ x ∈ [n.root, hiddenName "upper" site.first], b.place x =
+      some (parent.reached (Place.binding (homeIn inside g.act x) x))) →
+    (∀ r ∈ (siteActs s acts).roots, ∀ d, b.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
+    let z := lower + k.index
+    (∀ x v, (x,v) ∈ refs → b.store.get?
+      (parent.reached (Place.binding (homeIn inside g.act x) x)) = some v) ∧
+    SymCode.nextInputs c pt = [] ∧
+    (ms (j+1)).store.root? (.binding (y,0) n.root) = some (.owned (.int 64 false z)) ∧
+    ∃ start u w, SiteSteps.siteAt c derive pt = some start ∧
+      SitePoint row alive (siteActs s acts) b out u ∧ KeepsInputs s v u ∧
+      SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs s acts) b out) w ∧
+      KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ start.nodes := by
+  intro source c derive pt reads launch before rules ordered s a b look point edge i parent here
+    changed stable store placed past
+  obtain ⟨_, lo, hi, _, _, saved⟩ :=
+    guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable
+  refine ⟨?_, machineHeader values atSite loop found lookup caller counter reads launch before rules ordered
+    s a b look point edge ?_ ?_ past⟩
+  · rw [store]
+    exact saved
+  · rw [placed _ List.mem_cons_self, Option.bind_some, store]
+    exact lo
+  · rw [placed _ (List.mem_cons_of_mem _ List.mem_cons_self), Option.bind_some, store]
+    exact hi
+
+#print axioms guardHeader
 
 end Kernel.MemberEntry
