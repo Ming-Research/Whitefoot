@@ -1890,7 +1890,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             carried.accesses.push(PlaceAccess {
                 place: length,
-                role: AccessRole::Operand,
+                role: AccessRole::FormationLength,
             });
         }
         let element_type = self.types.element_type(element)?;

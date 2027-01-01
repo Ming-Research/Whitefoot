@@ -1,4 +1,4 @@
-name: Borrow offset verdicts before the EFF-5 change
+name: Borrow offset verdicts after the EFF-5 change
 on:
   push:
     branches: ['wf-try/**']
@@ -13,7 +13,7 @@ jobs:
           persist-credentials: false
       - name: Compile Whitefoot
         run: perl .github/run-check.pl borrow-offset/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-      - name: Check the verdicts before the change
+      - name: Check the verdicts after the change
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/borrow-offset"
@@ -25,10 +25,6 @@ jobs:
             code=0
             output=$(compiler/target/gate/whitefootc --check "$source" 2>&1) || code=$?
             printf 'Case %s, exit %s\n%s\n' "$case_number" "$code" "$output"
-            if [[ "$case_number" -le 34 ]]; then
-              [[ "$code" -ne 0 && "$output" == *EFF-5* ]] || status=1
-            else
-              [[ "$code" -eq 0 ]] || status=1
-            fi
+            [[ "$code" -ne 0 && "$output" == *'error[EFF-5]'* ]] || status=1
           done
           exit "$status"

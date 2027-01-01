@@ -1,0 +1,22 @@
+nocopy struct Token {
+  number: u64;
+}
+
+nocopy struct Slot {
+  lo: u64;
+  k: u64;
+  token: Token;
+}
+
+fn look(at: &u64, token: Token) -> made: u64 reads(at) {
+  return at^ +wrap token.number;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = Token(number: 1_u64);
+  let s = Slot(lo: 0_u64, k: 1_u64, token: move t);
+  let x = look(at: &v[s.k], token: move s.token);
+  let y = x;
+  return std::process::exit_status(code: 0_u8);
+}

@@ -104,9 +104,13 @@ struct SubstitutedEntry {
 
 impl SubstitutedEntry {
     /// Whether this is compared only with what other arguments supply [EFF-5]:
-    /// a contract read, or the key bytes a by-value argument reads.
+    /// a contract read, a borrow's offset reads or a by-value argument's key bytes.
     fn across_arguments(&self) -> bool {
-        self.contract_read || matches!(self.stated, CheckedCallAccess::KeyBytes { .. })
+        self.contract_read
+            || matches!(
+                self.stated,
+                CheckedCallAccess::Offsets { .. } | CheckedCallAccess::KeyBytes { .. }
+            )
     }
 
     /// Whether this is the first argument's move out of its own place, which
@@ -348,6 +352,7 @@ impl<'unit> Checker<'_, 'unit> {
         let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_keys = Vec::with_capacity(fields.len());
+        let mut borrow_offsets = Vec::new();
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
         self.prepare_atomic_update_call(&call, signature)?;
@@ -526,6 +531,25 @@ impl<'unit> Checker<'_, 'unit> {
                     })
                     .map(|access| access.place.clone()),
             ));
+            if parameter.mode.is_reference()
+                && self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(atom, Production::BorrowExpr)?
+                    .is_some()
+            {
+                let offsets = Places::join(
+                    argument
+                        .accesses
+                        .iter()
+                        .filter(|access| access.role == AccessRole::Operand)
+                        .map(|access| access.place.clone()),
+                );
+                if !offsets.is_empty() {
+                    borrow_offsets.push((ordinal, offsets));
+                }
+            }
             if ordinal == 0 {
                 self.note_update_take(&call, &argument.accesses, bindings)?;
             } else {
@@ -636,13 +660,32 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             self.contract_read_footprint(check_context, signature)?
         };
-        let mut compared = substituted.clone();
+        let mut compared = Vec::new();
         let origin_start = substituted
             .iter()
             .map(|entry| entry.origin)
             .max()
             .map_or(Some(0), |origin| origin.checked_add(1))
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        // Compare a borrow's evaluated offsets as reads. Put them before the
+        // row so the exchange exception can apply only to its two targets.
+        for (argument, offsets) in borrow_offsets {
+            compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::Offsets {
+                    argument: parameter_position(argument)?,
+                },
+                after_take: after_take.contains(&offsets),
+                contract_read: false,
+                stop: None,
+                key_set: false,
+                contract_indices: Vec::new(),
+                place: offsets,
+                access: EntryAccess::Read,
+                argument,
+                origin: origin_start,
+            });
+        }
+        compared.extend(substituted.iter().cloned());
         let mut contract_position = 0_u32;
         for (ordinal, read) in contract_reads.iter().enumerate() {
             let argument = signature
@@ -1095,9 +1138,11 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange);
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
+            let target_exchange =
+                exchange && !matches!(left.stated, CheckedCallAccess::Offsets { .. });
+            let (comparison, met) = call_comparison(target_exchange);
             let mut open = Vec::new();
             let mut refused = Vec::new();
             for right in entries.iter().skip(index + 1) {
@@ -1161,7 +1206,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             }
             if !refused.is_empty() {
-                return self.refuse_call_pair(node, exchange, left, &refused, &formal, bindings);
+                return self.refuse_call_pair(node, target_exchange, left, &refused, &formal, bindings);
             }
             if open.is_empty() {
                 continue;
@@ -1182,7 +1227,7 @@ impl<'unit> Checker<'_, 'unit> {
                     bindings,
                 ),
                 rule: OpenRule::Call {
-                    exchange,
+                    exchange: target_exchange,
                     left: compared(left),
                     rights: open.into_iter().map(compared).collect(),
                 },

@@ -60,7 +60,11 @@ def callCheck [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (s
   | some callee =>
     match wait1Check self callee site with
     | some f => some (.wait1 i f)
-    | none => (eff5Check (st.withRow self) callee site).map (L6Fail.eff5 i)
+    | none =>
+      let atCall := st.withRow self
+      match callOperandCheck atCall callee site with
+      | some f => some (.eff5 i f)
+      | none => (eff5Check atCall callee site).map (L6Fail.eff5 i)
 
 -- spec FN-10 99f45b788236a11e
 /-- The judgment of node `i` by the rule of its kind. A marked self-tail call

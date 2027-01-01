@@ -293,7 +293,11 @@ def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Bou
   guard (c.args.length == callee.params.length)
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
   return { callee := target, args := args.map (·.1)
-           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
+           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·)
+           borrowOffsets := (Modules.indexed c.args).flatMap fun (i, _, a) =>
+             match a with
+             | .borrow p => ((read p).toList.flatMap (·.offsets)).map (i, ·)
+             | _ => [] }
 
 inductive CallKind where
   | boundary

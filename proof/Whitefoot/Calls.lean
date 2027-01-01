@@ -302,6 +302,25 @@ def firstOverlap [DecidableEq T] (st : OverlapAt T) (pairs : List (CallEffect ×
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
 
+-- spec EFF-5 c56b0b0ee2ed0a73
+/-- The EFF-5 pairs supplied by borrow offset reads and by field moves.
+The latter transfer the selected field and consume its whole owner. -/
+def callOperandCheck [DecidableEq T] [TypeSys T] [ContractReads K]
+    (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) : Option Eff5Fail :=
+  let effects := callAccesses callee site.args
+  let offsets := site.borrowOffsets.map fun (i, p) =>
+    ({ arg := i, declared := none, access := { write := false, path := p } } : CallEffect)
+  let owners := (byValueEffects site.args).filterMap fun e =>
+    if e.access.write && !e.access.path.steps.isEmpty then
+      some { e with access := { e.access with path := { e.access.path with steps := [] } } }
+    else none
+  let offsetPairs := offsets.flatMap fun read =>
+    (effects.filter fun e => e.arg != read.arg && e.access.write).map (read, ·)
+  let other := effects ++ offsets ++ footprint callee site.args
+  let ownerPairs := owners.flatMap fun write =>
+    ((other.filter fun e => e.arg != write.arg) ++ keySetReads site).map (write, ·)
+  firstOverlap st (offsetPairs ++ ownerPairs)
+
 -- spec EFF-5 d9a9027a5a09622f
 -- spec EFF-5 ef20ed75fd602de5
 -- spec EFF-5 6976b8d963d284c0

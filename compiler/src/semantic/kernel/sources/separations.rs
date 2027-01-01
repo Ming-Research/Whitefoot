@@ -253,7 +253,9 @@ const fn through(access: &CheckedCallAccess) -> Option<u32> {
         CheckedCallAccess::Below { argument, .. } | CheckedCallAccess::Value { argument } => {
             Some(*argument)
         }
-        CheckedCallAccess::KeyBytes { .. } | CheckedCallAccess::KeySets { .. } => None,
+        CheckedCallAccess::Offsets { .. }
+        | CheckedCallAccess::KeyBytes { .. }
+        | CheckedCallAccess::KeySets { .. } => None,
     }
 }
 
@@ -455,6 +457,9 @@ fn accessed(
         CheckedCallAccess::Value { argument: position } => state
             .value_side(argument(*position)?, with_subscripts)?
             .map(Some),
+        CheckedCallAccess::Offsets { argument: position } => {
+            state.offset_reads_side(argument(*position)?)?.map(Some)
+        }
         CheckedCallAccess::KeyBytes { argument: position } => {
             state.key_bytes_side(argument(*position)?)?.map(Some)
         }

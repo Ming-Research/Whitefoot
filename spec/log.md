@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-31 Compare borrow offsets at calls
+
+Rules: changed EFF-5
+
+Summary: Reads of offsets and endpoints evaluated by either kind of argument participate in the same cross-argument comparison. A field move still consumes the whole owner under WIN-3. The owner chose option 2 of the field-move-argument-overlap question in #2114 so borrowing and copying follow the same rule.
+
 ## 2026-12-29 Select a range directly within another range
 
 Rules: changed OP-4
