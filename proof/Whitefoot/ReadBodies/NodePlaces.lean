@@ -509,12 +509,20 @@ theorem reading_names (tb : Tables N at_ atoms Mine) (asks : Asks N atoms runs S
         cases hm : at_.types.measure t x.text with
         | some r =>
           have row := tb.measure mine at_s shape type hf hm
-          simp only [hf, hm] at h
-          repeat' first
-            | exact measure h shape row fun _ same => by cases same; rfl
-            | exact (throw_ok h).elim
-            | split at h
-            | dsimp only at h
+          cases r with
+          | word ws =>
+            rcases ws with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> simp only [hf, hm] at h
+            · exact (throw_ok h).elim
+            · exact measure h shape row fun _ same => by cases same; rfl
+            · exact (throw_ok h).elim
+          | elements =>
+            simp only [hf, hm] at h
+            split at h
+            · exact (throw_ok h).elim
+            · exact measure h shape row fun _ same => by cases same
+          | entries =>
+            simp only [hf, hm] at h
+            exact measure h shape row fun _ same => by cases same
         | none =>
           simp only [hf, hm] at h
           repeat' first
