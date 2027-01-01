@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.SiteReturn
+public import Whitefoot.EntryHandleTypes
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedBindings
 public import Whitefoot.OwnProofs.Overlap
@@ -164,6 +165,67 @@ theorem memberReturnCounts {code : Started SiteCode} {env : Env}
 
 #print axioms handBackCounts
 #print axioms memberReturnCounts
+
+/-- A selection of distinct present slots fits in the physical slot array,
+even when a window wraps or the selected places are out of order. -/
+theorem rangeOfArray {store : Store} {base : RunBase} {es keys : List Place}
+    {heap : Bool} {tag : Nat} {slots : Parts}
+    (ok : rangeHeldOk (base.root, .range base es keys) = true)
+    (present : ∀ q ∈ es, store.placeExists q = true)
+    (array : store.get? (base.below [Layout.slots]) = some (.owned (.agg heap tag slots)))
+    (small : slots.length < 2 ^ 64) : es.length < 2 ^ 64 := by
+  obtain ⟨inside, distinct⟩ := ov_range_ok ok
+  have subset : es ⊆ (List.range slots.length).map (fun i => base.below [Layout.slots, i]) := by
+    intro q mem
+    obtain ⟨i, rfl⟩ := inside q mem
+    refine List.mem_map.mpr ⟨i, List.mem_range.mpr ?_, rfl⟩
+    have hit := (Bool.and_eq_true_iff.mp (present _ mem)).2
+    change store.get? ⟨base.root, base.path ++ [Layout.slots]⟩ = _ at array
+    simp only [Place.below, show base.path ++ [Layout.slots, i] =
+      (base.path ++ [Layout.slots]) ++ [i] by rw [List.append_assoc]; rfl,
+      List.getLast?_concat, List.dropLast_concat, array, decide_eq_true_eq] at hit
+    exact hit
+  have le := distinct.length_le_of_subset subset
+  rw [List.length_map, List.length_range] at le
+  exact Nat.lt_of_le_of_lt le small
+
+/-- The initial bound needs only the selections at direct reference
+parameters. For sparse storage the index list can be nonconsecutive. -/
+theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
+    {tc : TypeCells T} {prog : OwnProgram T} {nodes : NodeMap SourcePt T} {body : Body T}
+    (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    (capacity : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ base es keys,
+      (y, Held.range base es keys) ∈ (Code.entryStart code).args →
+      argPlaced tc (Machine.start code).store
+        (stackRootTy prog nodes [] (Machine.start code).store) body y t (.elems base es) = true →
+      (∃ heap tag slots, (Machine.start code).store.get? (base.below [Layout.slots]) =
+        some (.owned (.agg heap tag slots)) ∧ slots.length < 2 ^ 64) ∨
+      ∃ indices : List Nat, indices.length < 2 ^ 64 ∧
+        es ⊆ indices.map (fun i => base.below [Layout.slots, i])) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  apply DescribeProof.StoreCounts.of_roots
+  intro r h hit
+  cases h with
+  | owned _ | ref _ _ => trivial
+  | range base es keys =>
+    rcases Machine.start_root?_some hit with held | ⟨_, _, _, _, bad⟩
+    · cases held with
+      | arg mem =>
+        obtain ⟨y, t, param, _, direct⟩ := real.referenceParameter first mem rfl
+        have args := real.args body first
+        obtain ⟨z, selected, placed⟩ := args.selections y t param _ direct
+        change some (Sel.elems base es) = some z at selected
+        cases Option.some.inj selected
+        obtain ⟨ok, _, _, targets⟩ := (args.values.reference y t param _ direct).1
+        rcases capacity y t param base es keys direct placed with
+          ⟨_, _, _, array, small⟩ | ⟨indices, small, sub⟩
+        · exact rangeOfArray ok (fun q hq => (targets q hq).present) array small
+        · have le := (ov_range_ok ok).2.length_le_of_subset sub
+          rw [List.length_map] at le
+          exact Nat.lt_of_le_of_lt le small
+    · cases bad
+
+#print axioms entryRangeBounds
 
 /-- A newly stored range can only have come from the selected strand's
 row or its argument list. The base witnesses this even at length zero. -/
