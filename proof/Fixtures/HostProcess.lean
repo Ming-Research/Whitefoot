@@ -45,7 +45,17 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     pure item.id
   if r.args.any (·.name == "factory") then
     let _ ← refId "factory" "io::HandleFactory"
+  let wallClock : IO String := do
+    let clock ← resource ids (← referent r "clock") "time::WallClock"
+    match clock.source with
+    | .argument _ => return "0"
+    | _ => return s!"1 {clock.id}"
   match fn, owned with
+  | "process.open_files_limit", [] => return fn
+  | "process.raise_open_files_limit", [Owned.int 64 false wanted] => return s!"{fn} {wanted}"
+  | "time.wall_clock_share", [] => return s!"{fn} {← wallClock} {serial}"
+  | "time.unix_nanoseconds", [] => return s!"{fn} {← wallClock}"
+  | "time.local_offset_seconds", [Owned.int 64 true moment] => return s!"{fn} {← wallClock} {moment}"
   | "text.args_count", [] =>
     let _ ← refId "args" "text::Args"
     return fn
@@ -181,6 +191,11 @@ private def readNat (s : String) : IO Nat := do
   let some n := s.toNat? | throw (IO.userError s!"invalid host number {s}")
   return n
 
+private def signed64 (s : String) : IO Owned := do
+  let some n := s.toInt? | throw (IO.userError s!"invalid signed host number {s}")
+  unless -(2^63 : Int) ≤ n && n < (2^63 : Int) do throw (IO.userError "calendar value out of range")
+  return .int 64 true n
+
 private def readFits (lo hi : Int) (size endpoint count : Nat) : Bool :=
   0 ≤ lo && lo ≤ hi && hi.toNat ≤ size && endpoint == lo.toNat + count && endpoint ≤ hi.toNat
 
@@ -266,6 +281,13 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
     let 'x' :: chars := encoded.toList | throw (IO.userError "missing string bytes")
     let data ← IO.ofExcept (Conformance.Arrangement.pairs chars)
     return make (pack [pack []] okTag) [item [0] "std::text::HostString" (.bytes data)]
+  | ["limits", soft, hard] =>
+    let limits := pack [.int 64 false (← readNat soft), .int 64 false (← readNat hard)]
+    return make (pack [limits] okTag) []
+  | ["wall-clock"] => return make (pack []) [item [] "std::time::WallClock" (.resource serial)]
+  | ["calendar", n] => return make (← signed64 n) []
+  | ["no-offset"] => return make (pack []) []
+  | ["offset", n] => return make (pack [← signed64 n] 1) []
   | ["exit-capability"] =>
     return make (pack []) [item [] "std::process::ProcessExit" (.resource serial)]
   | ["status", s] =>

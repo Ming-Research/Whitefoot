@@ -148,3 +148,18 @@ jobs:
           cat files
           tail -n +2 files | diff -u - <(printf '%s\n' directory-write writable 'progress 4' unit unit unit unit unit unit opened 'read 2 xff01' unit unit unit)
           test ! -e c
+          TZ=UTC0 timeout 60 "$host" <<'IN' > calendar
+          begin x x x 1 x61
+          process.open_files_limit
+          process.raise_open_files_limit 0
+          time.wall_clock_share 0 20
+          time.unix_nanoseconds 1 20
+          time.local_offset_seconds 1 20 -1
+          end
+          IN
+          cat calendar
+          grep -Eq '^limits [0-9]+ [0-9]+$' calendar
+          test "$(sed -n '2p' calendar)" = "$(sed -n '3p' calendar)"
+          grep -qx 'wall-clock' calendar
+          grep -Eq '^calendar [0-9]+$' calendar
+          grep -qx 'offset 0' calendar

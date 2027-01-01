@@ -144,7 +144,7 @@ static void io_error(wf_io_error e) {
 
 /* Native objects are addressed by invocation-local numbers. A close
  * consumes its entry even when the operation reports an error. */
-enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE };
+enum kind { CLOSED, ADDRESS, LISTENER, RECEIVE, SEND, STRING, PATH, FILE_READ, FILE_WRITE, DIR_READ, DIR_WRITE, WALL_CLOCK };
 struct resource {
     uint64_t id;
     enum kind kind;
@@ -563,6 +563,35 @@ static void dispatch(const char *fn) {
         fputs("string ", answers);
         send_bytes(buf, n);
         free(buf);
+    } else if (!strcmp(fn, "process.open_files_limit") || !strcmp(fn, "process.raise_open_files_limit")) {
+        wf_limit_result r;
+        if (!strcmp(fn, "process.open_files_limit"))
+            wf__body_open_files_limit(&r, &inputs.handles);
+        else
+            wf__body_raise_open_files_limit(&r, &inputs.handles, number());
+        if (r.tag) io_error(r.err.error);
+        else fprintf(answers, "limits %" PRIu64 " %" PRIu64, r.ok.value.soft, r.ok.value.hard);
+    } else if (!strcmp(fn, "time.wall_clock_share") || !strcmp(fn, "time.unix_nanoseconds") ||
+               !strcmp(fn, "time.local_offset_seconds")) {
+        /* Select the entry clock or an earlier share in this invocation. */
+        const wf_value *clock = number() ? &lookup(WALL_CLOCK)->value : &inputs.wall_clock;
+        if (!strcmp(fn, "time.wall_clock_share")) {
+            wf_value shared;
+            wf__body_wall_clock_share(&shared, clock);
+            retain(number(), WALL_CLOCK, shared);
+            fputs("wall-clock", answers);
+        } else if (!strcmp(fn, "time.unix_nanoseconds")) {
+            fprintf(answers, "calendar %" PRId64, wf__body_unix_nanoseconds(clock));
+        } else {
+            char *s = word(), *end;
+            errno = 0;
+            intmax_t at = strtoimax(s, &end, 10);
+            if (errno || *end || at < INT64_MIN || at > INT64_MAX) fail("bad calendar time");
+            wf_optional_i64 r;
+            wf__body_local_offset_seconds(&r, clock, at);
+            if (r.tag == WF_OPTION_SOME) fprintf(answers, "offset %" PRId64, r.value);
+            else fputs("no-offset", answers);
+        }
     } else if (!strcmp(fn, "process.exit_share")) {
         /* Every copy refers to this invocation's one exit latch. */
         wf_value shared;
