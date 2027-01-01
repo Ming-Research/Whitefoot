@@ -114,10 +114,8 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
       | zero => cases get; cases shared
       | succ => cases get
 
--- The same scalar fails the former all-shared condition and meets the
--- kind-aware entry judgment.
+-- The same scalar meets the kind-aware entry judgment.
 #print axioms retainedScalar
-#print axioms TrustedStarts.retained_not_shared
 #print axioms TrustedStarts.InitialObjects.scalar_realized
 
 end PrefixSafety

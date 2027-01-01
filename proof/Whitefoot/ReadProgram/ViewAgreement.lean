@@ -66,12 +66,13 @@ theorem views_agree (ok : (reader g std).Accepts p) :
     rowsAgree bs fs st vm = true → nodesAgree bs fs vm = true →
     accessesAgree tc r.proves bs fs st vm = true → argumentsAgree tc r.proves bs fs st vm = true →
     writesFromRows bs = true → formationsAgree tc r.proves bs fs st vm = true →
+    writtenRoutesAgree fs st = true →
     ViewsAgree tc r.proves bs fs st vm := by
-  intro r bs fs st vm tc events first rows nodes access args writes formed
+  intro r bs fs st vm tc events first rows nodes access args writes formed routes
   letI := r.built.typeSys
   refine ⟨?_,fun i j => cells ok _ _,fun i f _ hit j q => answers r i j f hit q,fun i j => raw ok _ _⟩
   simp only [viewsAgree,Bool.and_eq_true]
-  exact ⟨⟨⟨⟨⟨⟨⟨⟨functions_agree ok,signatures_agree ok⟩,bodies_agree ok events first⟩,
-    rows⟩,nodes⟩,access⟩,args⟩,writes⟩,formed⟩
+  exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨functions_agree ok,signatures_agree ok⟩,bodies_agree ok events first⟩,
+    rows⟩,nodes⟩,access⟩,args⟩,writes⟩,formed⟩,routes⟩
 
 end Kernel.ReadProgram

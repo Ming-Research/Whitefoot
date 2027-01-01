@@ -270,20 +270,14 @@ private theorem isolated_safe (I : Isolated (R.setting src) body.row d ty c k e 
 /-- Each word beside the slots of the window has the evidence that carries it
 through a run, where the entry store leads there. -/
 private theorem isolated_site (I : Isolated (R.setting src) body.row d ty c k e lead i t)
-    (types : EntryTypes (R.cells src) entry body id) (apart : ParameterWritesApart entry body id)
+    (apart : ParameterWritesApart entry body id)
     (saved : entry.root? (.binding id (entryName d.parameter)) = some (.ref base keys)) {b : R.BodyTy}
     {suffix : List (StepR R.BodyTy)} (param : (d.parameter, b, BindMode.ref) ∈ body.params)
     (path : PathTyped (R.cells src) b (lead.map RowStep.toStepR ++ .measure i :: suffix))
     (steps : TagSteps (R.setting src) false ty c.path (tagsTo (ownedAt entry base) (lead.map RowStep.part)) t)
     (there : (ownedAt entry (base.below (lead.map RowStep.part))).isSome = true) {j : Nat} (beside : j ≠ Layout.slots) :
     Nonempty (SupportSite (R.cells src) entry id body base (base.below (lead.map RowStep.part)) j) := by
-  have fixed : ∀ x, base.root ≠ .constant x := by
-    have write : base.below e.path.below ∈ writeEntryPlaces entry body id := by
-      apply WriteSource.entry_place I.mem I.cat
-      rw [I.param, saved, heldRowPlaces_ref]
-      exact List.mem_cons_self
-    exact types.mutableRoot (base.below e.path.below) write
-  exact ⟨⟨d.parameter, b, ⟨keys, saved⟩, param, ⟨e, I.mem, I.param, I.cat⟩, fixed, ov_covers_below base _,
+  exact ⟨⟨d.parameter, b, ⟨keys, saved⟩, param, ⟨e, I.mem, I.param, I.cat⟩, ov_covers_below base _,
     fun _ addr fit => (I.route.active steps rfl there).window path addr fit, isolated_safe I apart saved, beside⟩⟩
 
 private theorem steps_kept {st : State (R.setting src)} {A : ArrivalAt (R.setting src)}
@@ -350,7 +344,7 @@ private theorem idle_of_entry (h : DescribePremises w permits src env start rece
     (first.2 j (sites j ne)).trans (last.2 j (sites j ne)).symm
   refine ⟨fun a named => words i (I.route.beside named), ?_⟩
   intro element hp g ps hp' g' qs slotsO slotsX
-  obtain ⟨_, places⟩ := h.places
+  obtain ⟨_, places, _⟩ := h.places
   rcases places.steps.layout t with empty | layout
   · rw [empty, List.append_nil] at slotsO slotsX
     have same := (first.1 _ (List.prefix_refl _)).trans (last.1 _ (List.prefix_refl _)).symm
@@ -378,7 +372,7 @@ gives the parameter's version `o`, the second what the store holds. -/
 theorem TypedWord.idle (h : DescribePremises w permits src env start received)
     {S1 S2 : State (R.setting src)} {A B : ArrivalAt (R.setting src)} {v : SValuation}
     (entries : B.entry = A.entry)
-    (first : RowStart (knownOf R src g) body id S1 A) (types : EntryTypes (R.cells src) A.entry body id)
+    (first : RowStart (knownOf R src g) body id S1 A)
     (physicalA : Physical R src g body id A) (versions : AtFormals S1 v (Auxiliary R src body id A.entry A))
     (second : RowStart (knownOf R src g) body id S2 B) (physicalB : Physical R src g body id B)
     (cover : CoversUnder (R.setting src) S1 A v) (params : ∀ r d, S1.formal? r = some d → ParameterRoot S1 d)
@@ -392,7 +386,7 @@ theorem TypedWord.idle (h : DescribePremises w permits src env start received)
   have known := first.formal formal
   have saved := (first.saved r d known).trans (captured h.laws cover formal root (params r d formal) cap)
   refine ⟨k, e, lead, i, t, I, idle_of_entry (entry := A.entry) (base := base) (id := id) h I own left right
-    (fun steps there _ beside => isolated_site I types first.apart saved param path steps there beside) ?_ ?_⟩
+    (fun steps there _ beside => isolated_site I first.apart saved param path steps there beside) ?_ ?_⟩
   · obtain ⟨ver', _, held, root', _, cap', agree⟩ := versions r d formal
     cases Option.some.inj (root'.symm.trans root)
     cases Option.some.inj (cap'.symm.trans cap)

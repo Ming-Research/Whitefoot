@@ -43,7 +43,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
   have listed : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rw [List.append_nil]
     exact edge
-  obtain ⟨S, types, physical, obs⟩ := windows_after h covered free so row hg trace within name state listed taken hv cover
+  obtain ⟨S, _, physical, obs⟩ := windows_after h covered free so row hg trace within name state listed taken hv cover
   obtain ⟨found, x, at_, hx, raw⟩ := know.covered _ _ _ (traced_run trace)
   obtain rfl := Option.some.inj (at_.symm.trans state)
   have after := called_physical h covered free so row hg name within ended into state (begins _ state) taken hv cover ret
@@ -57,7 +57,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
       (ways R w permits src env start received h free m prior so) row hg trace within name)
   refine S.return_writes (last := a2.store) h.laws (row.selected h hg listed name) call cover ret (before v hv cover)
     (row.windowCuts h.static hg trace name into state taken v hv cover) (fun _ _ => rfl)
-    (S.measures_kept (b := a2) h.static row hg listed name types call cover ret.1.1 physical after) ?_
+    (S.measures_kept (b := a2) h.static row hg listed name call cover ret.1.1 physical after) ?_
   intro r d held old _ ty formal tracked cap root type _ _
   have rooted := StateProof.mem_of_lookup _ root
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) rooted

@@ -786,7 +786,7 @@ theorem frozenFit_of_launch (i : Input R) (d : Reading R) (launch : ¬ LaunchesN
     i.FrozenFit d :=
   fun _ none => (launch none).elim
 
-theorem safetyAt (p : Pieces R read) (i : Input R) (fit : i.FrozenFit (read i)) :
+theorem safetyAt (p : Pieces R read) (i : Input R) (fit : i.FrozenFit (i.startReading (read i))) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
   have history := (p.layout i).history (d := read i) (p.static i) (p.history i)
   have chapters := Input.chapters (p.static i) history (p.formation i)
@@ -799,15 +799,15 @@ theorem safetyAt (p : Pieces R read) (i : Input R) (fit : i.FrozenFit (read i)) 
 while the non-launching case awaits #2279. -/
 theorem safetyAt_launch (p : Pieces R read) (i : Input R) (launch : ¬ LaunchesNone i.code i.env) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start :=
-  safetyAt p i (frozenFit_of_launch i (read i) launch)
+  safetyAt p i (frozenFit_of_launch i _ launch)
 
-theorem neverStuck (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.NeverStuck :=
+theorem neverStuck (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (i.startReading (read i))) : R.NeverStuck :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).1
 
-theorem factsHold (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.FactsHold :=
+theorem factsHold (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (i.startReading (read i))) : R.FactsHold :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).2.1
 
-theorem raceFree (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.RaceFree :=
+theorem raceFree (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (i.startReading (read i))) : R.RaceFree :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).2.2
 
 end Kernel.SafetyAssembly

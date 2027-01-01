@@ -534,15 +534,15 @@ attempts and headers at nodes whose paths have no content step. -/
 theorem launch_of_original_checks (i : Input R) (d : Reading R)
     (launch : ¬ LaunchesNone i.code i.env)
     (old : OldNodes (i.real d).tc (i.real d).prog (i.real d).pr)
-    (covered : StepStaysCovered) (typed : TypedRowsEnd)
+    (typed : TypedRowsEnd)
     (ordered : OrderedLaunchParts) (taken : LaunchParts true)
     (s : i.Static d) (h : i.Local d i.sourceStore) (f : i.Formation d)
     (effects : i.OriginalEffects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
-  have chapters := Input.chapters covered s h f (effects.current old) b t r (frozenFit_of_launch i d launch)
-  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress covered HolderOrder.chapterTwelveRaceFree
+  have chapters := Input.chapters s h f (effects.current old) b t r (frozenFit_of_launch i d launch)
+  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress HolderOrder.chapterTwelveRaceFree
     typed (inOrder (ordered.parts typed)) (afterOverlap taken) R i.src i.permits i.env i.start i.base
-    i.accepts ⟨d.witness, chapters⟩
+    i.accepts ⟨d.witness, chapters⟩ (Input.arrivalPaths s h)
 
 #print axioms launch_of_original_checks
 

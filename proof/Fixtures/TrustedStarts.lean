@@ -510,35 +510,6 @@ example : HandleKept (input keys) (startWrites body (input keys)) ([], 0) ∧
 
 end FrozenSupport
 
-namespace SelectorSlot
-
--- Address typing follows the element type even at an empty slot.
--- Keep the reference target and the selector address fixed.
-private def slot := (lent "keys").below [Layout.slots, 0]
-private def arg := Held.ref (lent "x") [slot]
-private def body : Body Ty := { params := [("r", .u64, .ref)] }
-private def ct (x : String) : Ty :=
-  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
-
-private def input (occupied : Bool) : EntryStart :=
-  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
-  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
-    else OwnFixture.storage 0 1 0 [none]
-  { args := [("r", arg), (entryName "r", arg)]
-    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
-
-example (occupied : Bool) :
-    StartFormed actual (some body) (input occupied) ∧
-    selectorBacked ((startStore (Ty := Ty) [] (input occupied)).get? slot) = occupied := by
-  constructor
-  · refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
-      (by cases occupied <;> decide +kernel) ?_
-    intro i obj get
-    cases i <;> cases get
-  · cases occupied <;> decide +kernel
-
-end SelectorSlot
-
 -- An empty range still needs both the declaration and the installed value.
 private def rangeConstant := storageConstant (bodyOf (readsAt 0))
 #guard constantCheck rangeConstant (constantRange [])

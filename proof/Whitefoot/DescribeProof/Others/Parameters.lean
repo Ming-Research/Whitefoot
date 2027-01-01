@@ -420,7 +420,8 @@ theorem transfer_typed (d : RowDone C P Ty) {entry : P} {args : List (String × 
     {rel : List (Place × (Owned → List ObjId))} (stack : d.st.frames = d.f :: fs)
     (ctl : d.ctl = .tail entry args rel) {x : String} {v : Held} {ts : List Place}
     (mem : (x, v) ∈ args) (targets : v.targets = some ts) {r : Root}
-    (sel : ExitHistory.Selects ts v.base r) : ∃ T, d.R.rootTy fs d.store r = some T := by
+    (sel : ExitHistory.Selects ts v.base r) (plain : ∀ q ∈ v.places, q.root.isFrozen = false) :
+    ∃ T, d.R.rootTy fs d.store r = some T := by
   obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, _⟩ := d.checkedTail ctl
   have values := d.tailValues rowBoundarySelected ctl
   have nodup : (args.map Prod.fst).Nodup := by rw [bind.names]; exact bind.distinct
@@ -437,8 +438,17 @@ theorem transfer_typed (d : RowDone C P Ty) {entry : P} {args : List (String × 
   have eq : v = w := same w (by rcases is with rfl | rfl; exact one; exact two)
   subst w
   obtain ⟨z, chosen, typed⟩ := values.2 y t param v one
+  have outside : z.storage.root.isFrozen = false := by
+    cases v with
+    | owned => cases targets
+    | ref q ks =>
+      cases chosen
+      exact plain q (ref_places.mpr (.inl rfl))
+    | range b es ks =>
+      cases chosen
+      exact plain _ (range_places.mpr (.inr (.inl rfl)))
   rw [TailSteps.passed_type (d := d) stack ctl mem targets sel]
-  exact SharesKept.selects_typed targets chosen (SharesKept.arg_placed typed) sel
+  exact SharesKept.selects_typed targets chosen (SharesKept.arg_placed outside typed) sel
 
 /-- At installation, the new references reach only the surviving stack,
 its open states, constants and the entry caller. This needs no running
@@ -448,9 +458,11 @@ theorem transferred_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m)
     {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (res : R.result m st f = .ok u evs (.tail entry args rel)) {n : Machine P} (after : R.run.Arrived n)
     (store : n.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
-    {x : String} {p : Place} (h : PointsTo n.store (f.origin, (m.counts f.origin).acts) x p) :
+    {x : String} {p : Place} (plain : ReferencesOrdinary n.store)
+    (h : PointsTo n.store (f.origin, (m.counts f.origin).acts) x p) :
     Pointed R st.holding (f.origin, (m.counts f.origin).acts) fs p := by
   obtain ⟨v, ts, bound, targets, place⟩ := h
+  have ordinary := plain _ v bound
   have reaches := StackOrder.targetsAt after bound targets
   have unbegun : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts := fun inside =>
     Nat.lt_irrefl _ ((PlaceFrame.reached (Realized.run_at.mp reach.2.2.1)).2.2.number _ inside)
@@ -467,8 +479,9 @@ theorem transferred_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m)
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   have ctl : d.ctl = .tail entry args rel := rfl
   obtain ⟨T, typed⟩ : ∃ T, R.run.rootTy fs u p.root = some T :=
-    transfer_typed d stack ctl mem targets (points_selects place)
-  refine ⟨?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+    transfer_typed d stack ctl mem targets (points_selects place) ordinary
+  refine ⟨ordinary p (points_places targets place), ?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_,
+    fun c root => ?_⟩
   · rcases points_place place with here | here
     · exact reaches.1 p here
     · exact reaches.2 p here
@@ -1066,7 +1079,8 @@ theorem given :
             | some r => exact (new (EntryRecords.recorded_numbered h0.toLandsAt earlier old)).elim
           · have hold : y.holding = z.holding := by rw [eqy]
             rw [hold]
-            exact transferred_given reach0 agreed0 running frames res reach bound points
+            exact transferred_given reach0 agreed0 running frames res reach bound
+              (h.frozenUnread m h.reaches).1 points
         · exact stays z zmem ⟨g, by rw [frames]; exact shorter.trans (List.suffix_cons _ _), rfl⟩
       | @call entry q args dests eqc eqy =>
         subst eqc

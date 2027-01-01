@@ -82,29 +82,29 @@ theorem headers_of_stored :
     · cases eq
       exact goes_listed (a := mid) (out := out) H.reads state (.headerEnter h into)
     · exact goes_listed (a := mid) (out := out) H.reads state (.headerNext e eacts h est into next enter)
-  obtain ⟨rows, types, physical, versions⟩ := windows_after H covered free so row hg traced.traced within name state here'
+  obtain ⟨rows, _, physical, versions⟩ := windows_after H covered free so row hg traced.traced within name state here'
     taken given cover
   -- The arrival that entered the loop, with the values this edge still has of it.
   have start : ∃ (b : ArrivalAt (R.setting src)) (initial : SValuation),
       AtFormals (est.applyAll eacts) v (ValueAt (R.setting src) body.row alive b.store) ∧ mid.entry = b.entry ∧
-      RowStart (knownOf R src g) body id (est.applyAll eacts) b ∧ EntryTypes (R.cells src) b.entry body id ∧
+      RowStart (knownOf R src g) body id (est.applyAll eacts) b ∧
       Physical R src g body id b ∧ AtFormals (est.applyAll eacts) initial (Auxiliary R src body id b.entry b) ∧
       CoversUnder (R.setting src) (est.applyAll eacts) b initial ∧ KeepsInputs (est.applyAll eacts) initial v ∧
       (e, some est, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rcases edge with eq | next
     · cases eq
       cases enter.symm.trans state
-      exact ⟨mid, v, values v given cover, rfl, rows, types, physical, versions, cover, fun _ _ => rfl, here'⟩
+      exact ⟨mid, v, values v given cover, rfl, rows, physical, versions, cover, fun _ _ => rfl, here'⟩
     · obtain ⟨ms', a', prior', b, out', initial, passed, taken', given', _, first'⟩ := entered next
       obtain ⟨trace', sub, same'⟩ := over_passed know H.accepts traced _ passed
       have listed' : (e, some est, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
         rw [List.append_nil]
         exact goes_listed (a := b) (out := out') H.reads enter (q := q) (.headerEnter h into)
-      obtain ⟨rows', types', physical', versions'⟩ := windows_after H covered free so row hg trace' (sub.trans within)
+      obtain ⟨rows', _, physical', versions'⟩ := windows_after H covered free so row hg trace' (sub.trans within)
         (own.trans (same.symm.trans name)) enter listed' taken' given' first'.cover
-      refine ⟨b, initial, first'.carried first, ?_, rows', types', physical', versions', first'.cover, first'.keeps, listed'⟩
+      refine ⟨b, initial, first'.carried first, ?_, rows', physical', versions', first'.cover, first'.keeps, listed'⟩
       exact (unplaced_kept taken ⟨v, given⟩).2.1.trans (same'.symm.trans (unplaced_kept taken' ⟨initial, given'⟩).2.1.symm)
-  obtain ⟨b, initial, start, entries, rows', types', physical', versions', cover', keeps, listed'⟩ := start
+  obtain ⟨b, initial, start, entries, rows', physical', versions', cover', keeps, listed'⟩ := start
   refine HeaderCuts.of_declared H.laws first second atHeader.1.1.2 atHeader.2.2 side cover
     (values v given cover) start
     (stored L ms p a inputs within traced name st state acts mid out taken q e eacts h est into enter edge
@@ -120,7 +120,7 @@ theorem headers_of_stored :
   rw [carried _ (has_of_isVal (wf_known first (r, d) (known_of_formal formal)).2)] at cap
   unfold contentValue at old
   rw [carried _ (has_of_isVer (wf_rootVer first (r, ev) (StateProof.mem_of_lookup _ root)))] at old
-  exact word.idle H entries rows' types' physical' versions' rows physical cover'
+  exact word.idle H entries rows' physical' versions' rows physical cover'
     (transfer_params H.accepts H.reads H.laws listed') formal root cap old actual left right
 
 end Kernel.ReferentVersions

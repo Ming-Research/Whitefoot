@@ -42,8 +42,8 @@ def SelectedAtLaunch (view : LaunchReading SourcePt SitePlace T)
       let logical := original.below suffix
       let physicalPlace : Place := ⟨b.place.root, original.path⟩
       ((b.place = logical ∧ ¬ CopyRoot b.place.root) ∨
-        (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ b.place = logical.redirectBy st.redirect ∧
-          ∀ cell ∈ cells, cell.places.covers logical ≠ true)) ∧
+        (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ logical.root.isFrozen = false ∧
+          b.place = logical.redirectBy st.redirect ∧ ∀ cell ∈ cells, cell.places.covers logical ≠ true)) ∧
       (¬ (d = j ∧ CopyRoot b.place.root) →
         if d = j then PositionBasis rootTy typeOf listed (ms j) key physicalPlace
         else PositionBasis rootTy typeOf listed (ms (d + 1)) key physicalPlace)

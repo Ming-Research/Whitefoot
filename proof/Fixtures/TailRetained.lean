@@ -200,19 +200,21 @@ theorem states_agree {fn : Nat} {b : Body T} (body : lowered.prog[fn]? = some b)
     decide +kernel
   exact of_decide_eq_true (List.all_eq_true.mp all (b, fn) (List.mk_mem_zipIdx_iff_getElem?.mpr body))
 
-/-- The test at each machine: `realizedTest` of this code, and that the object
-of each stored handle lives. -/
+/-- The test at each machine: `realizedTest` of this code, that the object of
+each stored handle lives, and that a frozen one holds a value of its type. -/
 def nodeTest (m : Machine Pt) : Bool :=
   envFree code m && m.record && realizedAt code frozenCells lowered.prog lowered.pr types Sym.own lowered.insOf m &&
-    statementObjectsLiveB m && storedHandlesLiveB m && HandleTypes.wordsThereB frozenCells lowered.prog types m
+    statementObjectsLiveB m && storedHandlesLiveB m && HandleTypes.wordsThereB frozenCells lowered.prog types m &&
+    Probe.InOrderRuns.handlesFit code frozenCells lowered.prog types m
 
 theorem nodeTest_parts {m : Machine Pt} (h : nodeTest m = true) :
     (envFree code m = true ∧ m.record = true ∧
       realizedAt code frozenCells lowered.prog lowered.pr types Sym.own lowered.insOf m = true) ∧
     statementObjectsLiveB m = true ∧ storedHandlesLiveB m = true ∧
-      HandleTypes.wordsThereB frozenCells lowered.prog types m = true := by
+      HandleTypes.wordsThereB frozenCells lowered.prog types m = true ∧
+      Probe.InOrderRuns.handlesFit code frozenCells lowered.prog types m = true := by
   simp only [nodeTest, Bool.and_eq_true] at h
-  exact ⟨⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2⟩, h.1.1.2, h.1.2, h.2⟩
+  exact ⟨⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2⟩, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 theorem walked :
     walk code ({} : Env).unordered nodeTest (Created.next code frozenCells lowered.prog types) typedEnd 40
@@ -258,7 +260,8 @@ theorem reached {env : Env} {m : Machine Pt} (reach : Reaches code env (Machine.
       fun _ _ _ _ _ _ => rfl) <|
     (runPremises_of_walk realizes (fun _ _ body => states_agree body) walked (fun _ test => (nodeTest_parts test).1)
       (fun _ test => (nodeTest_parts test).2.1) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel)
-      (fun _ _ test path => HandleTypes.words_tested path (nodeTest_parts test).2.2.2) env m reach))
+      (fun _ _ test => Probe.InOrderRuns.fit_of_handles (nodeTest_parts test).2.2.2.2)
+      (fun _ _ test path => HandleTypes.words_tested path (nodeTest_parts test).2.2.2.1) env m reach))
 
 /-! ## The storage of the caller, and the handle it keeps -/
 

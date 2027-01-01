@@ -98,6 +98,14 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
   have lawful := reach.source.2.2.1.lawful
   refine ⟨values, fa, b, .of_lawful lawful (.inr rfl), ?_⟩
   have noRow := args.no_row
+  have absent : ∀ x v, (Root.binding (t, 0) x, v) ∉ store.roots := by
+    intro x v mem
+    have none := bound.fresh x
+    rw [act] at none
+    unfold Store.root? at none
+    have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ mem
+    simp at no
+    exact no rfl
   have root : ∀ x v, (x, v) ∈ passed → first.store.root? (.binding (t, 0) x) = some v := by
     intro x v mem
     rw [← act]
@@ -106,15 +114,9 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
       ⟨y, f, .of_running runFirst, act⟩, fun mem => root _ _ mem, fun _ _ _ mem targets => none_ mem targets,
       fun mem targets => none_ mem targets⟩,
     ⟨?_, ?_, ?_, ⟨?_, fun _ _ mem => args.no_ref mem, fun _ _ mem => args.no_ref mem, fun _ _ mem => args.no_ref mem⟩,
-      fun _ no => no.elim⟩,
+      ?_, fun _ no => no.elim⟩,
     fun _ _ _ _ _ _ _ _ _ _ _ _ mem targets => none_ mem targets, firstRun, act, args.point, ?_⟩
-  · refine args.bindings fun x v mem => ?_
-    have none := bound.fresh x
-    rw [act] at none
-    unfold Store.root? at none
-    have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ mem
-    simp at no
-    exact no rfl
+  · exact args.bindings absent
   · intro z hz r
     obtain ⟨v, eq⟩ := values z hz
     rw [eq]
@@ -124,6 +126,15 @@ theorem started_serving (pr : DescribePremises w permits src env start received)
     rw [noRow]
     rfl
   · exact fun x ty mem => args.passes mem
+  · -- Every argument is owned, so no entry binding holds a selector.
+    intro q key
+    obtain ⟨x, _, e, got, sel⟩ := key
+    rcases bindArgs_roots _ _ _ _ (ov_root?_mem got) with old | ⟨y, w', mem, eq⟩
+    · exact (absent _ _ old).elim
+    · obtain ⟨v, owned⟩ := values _ mem
+      have owned : w' = .owned v := owned
+      rw [(Prod.mk.inj eq).2, owned] at sel
+      exact (List.not_mem_nil sel).elim
   · show ∀ x l, (x :: l) <:+ launch :: since → ∀ z, Ready x t z → z.act ≠ (t, 0)
     intro x l sub z ready'
     rw [← act]

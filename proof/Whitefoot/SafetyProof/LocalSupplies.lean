@@ -178,7 +178,7 @@ theorem kept_of_realizes (reach : Reaches R.code R.env (Machine.start R.code) u)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (frozen : FrozenValuesFit R)
     (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) : Kept R u := by
   obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   have h : InOrder.Ordered R sizes u := ordered_of_read path limit (relation_parts real).1 (relation_parts real).2.1
@@ -186,10 +186,10 @@ theorem kept_of_realizes (reach : Reaches R.code R.env (Machine.start R.code) u)
   have holds' := h.answers holds
   have states : (inOrder R sizes u).StateContentsFit := fun w at_ =>
     (CountedRuns.states (R := inOrder R sizes u) real' holds' constants (h.keepsHandles keeps) (h.quietHosts bare)
-      (h.exits exits) (h.starts starts) waiting (h.keepsHandleTypes types) plain w at_).1
+      (h.exits exits) (h.starts starts) waiting (h.frozenContents frozen) (h.keepsHandleTypes types) plain w at_).1
   have all := fun w at_ => SeqRun.reached_of_realizes (R := inOrder R sizes u) real' holds' constants
     (h.keepsHandles keeps) (h.quietHosts bare) (h.exits exits) (h.starts starts) waiting states
-    (h.keepsHandleTypes types) plain w at_
+    (h.frozenContents frozen) (h.keepsHandleTypes types) plain w at_
   obtain ⟨reached, _, _, counted⟩ := all _ h.here
   obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches h.here
   have past : CountSteps.EvidenceBefore (inOrder R sizes u) (InOrder.project (ofExtra sizes) R.nodeOf u) :=
@@ -256,13 +256,13 @@ theorem kept_before
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (waiting : ∃ waits, WaitsFormed waits R.prog) (frozen : FrozenValuesFit R)
     (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
     Before R.code R.env (Kept R) z := by
   intro u v src reach step rest
   obtain ⟨none_, real⟩ := past u v src reach step rest
   refine kept_of_realizes reach none_ (running_of_stepAt step) real (fun w way _ => ?_) constants keeps bare
-    exits starts waiting types plain
+    exits starts waiting frozen types plain
   rcases way with ⟨first, v', src', step', rest'⟩ | ⟨_, rfl⟩
   · exact holds w v' src' first step' (rest'.trans (.step _ _ _ src step rest))
   · exact holds w v src reach step rest

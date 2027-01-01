@@ -325,9 +325,9 @@ def startApart (st : Store) (act : ActId) (ps : RPlace String × RPlace String) 
 /-- Selections of one place each, or of none, whose places have different roots. -/
 theorem roots_apart {R S : Root} (ne : R ≠ S) (a b : Option Sel) (left : ∀ x, a = some x → ∃ q : Place, x = .one q ∧ q.root = R)
     (right : ∀ y, b = some y → ∃ q : Place, y = .one q ∧ q.root = S) :
-    ((((a.map Sel.reach).getD []).all fun x => ((b.map Sel.reach).getD []).all fun y => !x.overlaps y) &&
-      (((a.map Sel.reach).getD []).all fun x => !((b.bind Sel.base?).any x.covers)) &&
-      (((b.map Sel.reach).getD []).all fun y => !((a.bind Sel.base?).any y.covers))) = true := by
+    ((((a.map Sel.reach).getD []).all fun x => ((b.map Sel.reach).getD []).all fun y => !x.clashes y) &&
+      (((a.map Sel.reach).getD []).all fun x => !((b.bind Sel.base?).any x.strikes)) &&
+      (((b.map Sel.reach).getD []).all fun y => !((a.bind Sel.base?).any y.strikes))) = true := by
   cases a with
   | none =>
     cases b with
@@ -341,9 +341,9 @@ theorem roots_apart {R S : Root} (ne : R ≠ S) (a b : Option Sel) (left : ∀ x
     | none => rfl
     | some y =>
       obtain ⟨q, rfl, hq⟩ := right y rfl
-      have off : p.overlaps q = false := Bool.eq_false_iff.mpr fun ov =>
-        ne (hp.symm.trans ((StepsPass.overlap_root ov).trans hq))
-      show ((((!p.overlaps q && true) && true) && true) && true) = true
+      have off : p.clashes q = false := ov_outside (Bool.eq_false_iff.mpr fun ov =>
+        ne (hp.symm.trans ((StepsPass.overlap_root ov).trans hq)))
+      show ((((!p.clashes q && true) && true) && true) && true) = true
       rw [off]
       rfl
 

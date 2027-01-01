@@ -84,7 +84,7 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
       rw [got]
   · obtain ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests, resume, top, rs, atEnd, within,
       row, rfl, rfl, ends, leaves, actual, kept⟩ := body
-    obtain ⟨placeTy, places⟩ := h.places
+    obtain ⟨placeTy, places, _⟩ := h.places
     have ex' := execution_suffix (m :: ms) now prior ex within
     obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' row ends actual kept into state
       admits covers places (A := fun y tp => ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧
@@ -127,7 +127,7 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
   have S := initial.acts h.laws valid (known_along h hg first name).2 taken ⟨v, given⟩
   have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ state)) valid
     (states_parented h.accepts h.reads h.laws state)
-  obtain ⟨_, places⟩ := h.places
+  obtain ⟨_, places, _⟩ := h.places
   have each := return_spots h covered free so.execution
     (callEnded_later within ended) into state taken given cover old.2
     fun arg t rty x y tp writes refers named over => call_led S h.laws places.apart parented call

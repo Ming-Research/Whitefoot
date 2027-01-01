@@ -244,7 +244,7 @@ sides hold the entry's word. -/
 theorem RowStart.measures_kept (h : StaticPremises w permits src env start received) (row : FnRow R w src g body)
     (hg : g ∈ (R.source src).fns) {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
-    (S : RowStart (knownOf R src g) body id (st.applyAll pre) a) (types : EntryTypes (R.cells src) a.entry body id)
+    (S : RowStart (knownOf R src g) body id (st.applyAll pre) a)
     {info : CallInfo (R.setting src)} (call : info.formedIn (st.applyAll pre) = true)
     (cover : CoversUnder (R.setting src) (st.applyAll pre) a v) (entry : b.entry = a.entry)
     (before : Physical R src g body id a) (after : Physical R src g body id b) :
@@ -289,18 +289,12 @@ theorem RowStart.measures_kept (h : StaticPremises w permits src env start recei
     · rw [word, below_twice]
     · intro x hx writes name' pre
       exact (isolated x hx writes (name'.trans named) (by rw [← same]; exact pre)).trans same.symm
-  have fixed : ∀ x, z.root ≠ .constant x := by
-    have write : z.below f.path.below ∈ writeEntryPlaces a.entry body id := by
-      apply WriteSource.entry_place hf cat
-      rw [named, saved, heldRowPlaces_ref]
-      exact List.mem_cons_self
-    exact types.mutableRoot (z.below f.path.below) write
   obtain ⟨parents, words⟩ := before r d known z keys saved _ (ov_covers_below z _) safe
   have atEntry : ActiveSteps a.entry z lead :=
     active.moved fun q over under => parents r d known z keys saved q over under
   rw [List.map_append, List.append_assoc] at typed
   have site : SupportSite (R.cells src) a.entry id body z (z.below (lead.map RowStep.part)) i :=
-    ⟨d.parameter, t, ⟨keys, saved⟩, param, ⟨f, hf, named, cat⟩, fixed, ov_covers_below z _,
+    ⟨d.parameter, t, ⟨keys, saved⟩, param, ⟨f, hf, named, cat⟩, ov_covers_below z _,
       fun _ addr fit => atEntry.window typed addr fit, safe, beside⟩
   have one := words i site
   have two : ownedAt b.store ((z.below (lead.map RowStep.part)).below [i]) =
