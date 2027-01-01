@@ -348,4 +348,106 @@ theorem RangeInput.descriptorAtCut (d : RangeInput ctx) {s : SiteState ctx.src} 
 #print axioms RangeInput.intervalAtCut
 #print axioms RangeInput.descriptorAtCut
 
+/-- A cut may have many proofs of judgment. Its actual site, function and
+member are fixed by the three lookups at the launch index. -/
+theorem FirstCut.selectValues (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+    (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z) :
+    ∃ val : CutValuation w src start received env m b y k,
+      ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+        c.Judged s fn member → ∀ pt, P row c (context (R.code src) s fn member) pt (val row c pt) := by
+  have one : ∀ row (c : FirstCut w src start received env m b y k row) pt,
+      ∃ z, ∀ s fn member, c.Judged s fn member → P row c (context (R.code src) s fn member) pt z := by
+    intro row c pt
+    by_cases found : ∃ s fn member, c.Judged s fn member
+    · obtain ⟨s, fn, member, j⟩ := found
+      obtain ⟨z, atPoint⟩ := points row c s fn member j pt
+      refine ⟨z, ?_⟩
+      intro t g other h
+      have site : s = t := Option.some.inj (j.index.here.symm.trans h.index.here)
+      subst t
+      have same : fn = g := Option.some.inj (j.index.fn.symm.trans h.index.fn)
+      subst g
+      have path : member = other := Option.some.inj (j.index.path.symm.trans h.index.path)
+      subst other
+      exact atPoint
+    · exact ⟨⟨fun _ => none, fun _ => none, fun _ => none, fun _ => none⟩,
+        fun s fn member j => (found ⟨s, fn, member, j⟩).elim⟩
+  exact ⟨fun row c pt => Classical.choose (one row c pt),
+    fun row c s fn member j pt => Classical.choose_spec (one row c pt) s fn member j⟩
+
+#print axioms FirstCut.selectValues
+
+/-- Assemble the values field after matching evaluated operands and
+stops to the member's actions. Each measurement uses the residual store.
+The relation P specifies the interpretations available at each point. -/
+theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k row → MemberCtx → SPt → SValuation → Prop)
+    (points : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member → ∀ pt, ∃ z, P row c (context (R.code src) s fn member) pt z)
+    (eval : ∀ row (c : FirstCut w src start received env m b y k row) s fn member,
+      c.Judged s fn member →
+      let ctx := context (R.code src) s fn member
+      let atPoint := P row c ctx
+      let holds := fun (st : SiteState ctx.src) (z : SValuation) (args : List String) (ws : List Owned) =>
+        ∀ u x, (u, x) ∈ args.zip ws → OperandHolds _ st z u (.owned x)
+      let measured := fun (st : SiteState ctx.src) (z : SValuation) =>
+        Published st.facts ∧ ∃ a : ArrivalAt (siteStateSetting ctx.src),
+          ∃ prior, a.store = c.t ∧ Measured st a prior z
+      StateLaws (siteStateSetting ctx.src) ∧
+      (∀ name targs ws, c.operationAt ctx name targs ws →
+        ∃ d : OperationInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          rowKeyParts d.r = (name, targs) ∧ d.ws = ws ∧
+          ∀ z, atPoint d.point z → holds d.here z d.args d.ws) ∧
+      (∀ form node ws, (c.f.point.pos, node) ∈ ctx.nodes → c.formsRange ctx form node ws →
+        ∃ d : RangeInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          form.Selects d.selector ∧ d.node = node ∧ d.ws = ws ∧
+          ∀ z, atPoint d.point z → holds d.here z d.selector.positions d.ws) ∧
+      (∀ (d : OperationInput ctx) z, atPoint d.point z → c.argumentsAt (fun _ _ _ => z) d →
+        ctx.owesNothing = false → measured d.here z) ∧
+      (∀ why, row = .outside why → stuckOwner why = some .operations →
+        (∃ name targs ws, c.operationAt ctx name targs ws ∧ (R.params src).operation name targs ws = .error why) ∨
+        (∃ form node ws, (c.f.point.pos, node) ∈ ctx.nodes ∧ c.formsRange ctx form node ws ∧
+          ∀ (d : RangeInput ctx) z, atPoint d.point z → c.rangeAt (fun _ _ _ => z) d form →
+            d.node = node → d.ws = ws → measured d.here z ∧ SiteUndefined _ d.here z d.act) ∨
+        ∃ d : ActInput ctx, d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+          ∀ z, atPoint d.point z → measured (siteActs d.start d.pre) z ∧
+            UndefinedBefore _ (siteActs d.start d.pre) z d.pre d.rest d.act)) :
+    ∃ val : CutValuation w src start received env m b y k,
+      OperationReading w src start received env m b y k val ∧
+      RangeReading w src start received env m b y k val ∧
+      OutsideStop w src start received env m b y k val ∧
+      OperandModels w src start received env m b y k val := by
+  obtain ⟨val, selected⟩ := FirstCut.selectValues P points
+  refine ⟨val, ?_, ?_, ?_, ?_⟩
+  · intro row c s fn member j name targs ws here
+    obtain ⟨d, f, pos, key, values, held⟩ := (eval row c s fn member j).2.1 name targs ws here
+    exact ⟨d, here.arguments d key values f pos (held _ (selected row c s fn member j d.point)), key, values⟩
+  · intro row c s fn member j form node ws listed here
+    obtain ⟨d, f, pos, sel, atNode, values, held⟩ :=
+      (eval row c s fn member j).2.2.1 form node ws listed here
+    subst node
+    subst ws
+    exact ⟨d, ⟨held _ (selected row c s fn member j d.point), f, pos, sel, here⟩, rfl, rfl⟩
+  · intro why c owner s fn member j
+    have facts := eval _ c s fn member j
+    have chosen := selected _ c s fn member j
+    rcases facts.2.2.2.2 why rfl owner with op | ⟨form, node, ws, listed, here, bad⟩ | ⟨d, f, pos, bad⟩
+    · exact .inl op
+    · refine .inr (.inl ⟨form, node, ws, listed, here, ?_⟩)
+      intro d atRange atNode values
+      obtain ⟨⟨pub, a, prior, _, cut⟩, failed⟩ := bad d _ (chosen d.point) atRange atNode values
+      exact ⟨rangeLocal d facts.1 pub cut.wf.wellFormed cut.covered cut.stores, failed⟩
+    · obtain ⟨⟨pub, a, prior, _, cut⟩, failed⟩ := bad _ (chosen d.point)
+      exact .inr (.inr ⟨d, f, pos, ⟨facts.1, fun _ ask =>
+        SoloMember.Instances.ofPublished (pub.rows (askedRows ask)),
+        cut.wf.wellFormed, a, cut.covered, cut.stores⟩, failed⟩)
+  · intro row c s fn member j d args owed
+    have facts := eval row c s fn member j
+    obtain ⟨pub, a, prior, _, cut⟩ :=
+      facts.2.2.2.1 d _ (selected row c s fn member j d.point) args owed
+    exact ⟨facts.1, SoloMember.Instances.ofPublished (pub.rows (operandRows d.here d.args)),
+      cut.wf.wellFormed, a, cut.covered, cut.stores⟩
+
+#print axioms valuesFromCuts
+
 end Kernel.MemberEntry
