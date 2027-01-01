@@ -406,6 +406,35 @@ theorem passArgs_names : ∀ (ps : List (String × PassMode)) (hs : List Held) (
       have names := passArgs_names ps hs args' rest
       split at h <;> cases h <;> simp [names]
 
+/-- Distinctness follows from the selected declaration and bindings,
+including when the executing row uses refreshed release walks. -/
+theorem bindings_distinct (declarations : DeclarationsAgree R src)
+    {caller : String} {offset : Nat} {t : CallTarget} {args : List (String × Held)}
+    (there : (R.params src).target caller offset = some t) (bound : t.Binds args) :
+    (args.map Prod.fst).Nodup := by
+  obtain ⟨hs, xs, passes, rfl⟩ := bound
+  obtain ⟨sig, _, _, _, _, _, agrees⟩ := declarations _ _ _ there
+  have names : xs.map (·.1) = t.params.map (·.1) := passArgs_names _ _ _ passes
+  have nodup : (xs.map (·.1)).Nodup := by
+    rw [names, ← agrees.params.1]
+    exact List.pairwise_map.2 (StateProof.params_apart agrees.formed).1
+  have plain : ∀ a ∈ xs, isEntryName a.1 = false := fun a ha =>
+    (agrees.plain a.1 (by rw [← names]; exact List.mem_map.2 ⟨a, ha, rfl⟩)).2.2
+  unfold boundArgs
+  rw [List.map_append, List.map_map]
+  refine List.nodup_append.mpr ⟨nodup, ?_, ?_⟩
+  · have kept : ((xs.filter fun a => (referencesOf t.params).contains a.1).map (·.1)).Nodup :=
+      nodup.sublist (List.filter_sublist.map _)
+    refine List.pairwise_map.2 ((List.pairwise_map.1 kept).imp fun apart same => apart ?_)
+    exact (String.append_right_inj "$in").mp same
+  · rintro x hx y hy rfl
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨b, _, same⟩ := List.mem_map.1 hy
+    have same : entryName b.1 = a.1 := same
+    have entry_ := ov_isEntryName b.1
+    rw [same, plain a ha] at entry_
+    cases entry_
+
 /-- The names a row binds at a library definition's entry are distinct: they are
 those of the instance's declared parameters and, for each reference parameter,
 the name its argument keeps at entry (`DeclarationAgrees`). -/
@@ -431,27 +460,7 @@ theorem supplied_distinct (accepts : R.Accepts src) (reads : R.Reads src) (decla
     show ((R.source src).fn? (entryOf g).fn).isSome = true
     rw [(entry_point g).1]
     exact Option.isSome_iff_exists.2 ⟨g, found_fn reads hg⟩
-  · obtain ⟨sig, _, _, _, _, _, agrees⟩ := declarations _ _ _ there
-    have names : xs.map (·.1) = t.params.map (·.1) := passArgs_names _ _ _ passes
-    have nodup : (xs.map (·.1)).Nodup := by
-      rw [names, ← agrees.params.1]
-      exact List.pairwise_map.2 (StateProof.params_apart agrees.formed).1
-    have plain : ∀ a ∈ xs, isEntryName a.1 = false := fun a ha =>
-      (agrees.plain a.1 (by rw [← names]; exact List.mem_map.2 ⟨a, ha, rfl⟩)).2.2
-    unfold boundArgs
-    rw [List.map_append, List.map_map]
-    refine List.nodup_append.mpr ⟨nodup, ?_, ?_⟩
-    · have kept : ((xs.filter fun a => (referencesOf t.params).contains a.1).map (·.1)).Nodup :=
-        nodup.sublist (List.filter_sublist.map _)
-      refine List.pairwise_map.2 ((List.pairwise_map.1 kept).imp fun apart same => apart ?_)
-      exact (String.append_right_inj "$in").mp same
-    · rintro x hx y hy rfl
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨b, _, same⟩ := List.mem_map.1 hy
-      have same : entryName b.1 = a.1 := same
-      have entry_ := ov_isEntryName b.1
-      rw [same, plain a ha] at entry_
-      cases entry_
+  · exact bindings_distinct declarations there ⟨hs, xs, passes, rfl⟩
 
 /-- What a row of the source that enters a function or a library definition
 passes it. -/

@@ -50,6 +50,33 @@ private theorem apart_parameters (act : ActId) {names : List String} (once : nam
     have ne : x ≠ y := fun eq => absent (eq.symm ▸ hy)
     simp [Place.overlaps, Place.covers, Place.binding, ne, Ne.symm ne]
 
+/-- Separation of the parameter bindings does not depend on how
+the operation exits. This also applies before a clear queues releases. -/
+theorem installedApart {tc : TypeCells Ty} {app : Application} {sel : Specialization}
+    {i : Nat} {target : CallTarget} {sent : List Held} {f : Frame SourcePt} {st : Strand SourcePt}
+    (selected : target = suppliedTarget tc app i { sel.fn with name := app.id })
+    (count : sent.length = target.params.length)
+    (distinct : ((TargetInstallation.bindings target sent).map Prod.fst).Nodup)
+    (localArgs : ∀ p ∈ sel.fn.boundary.params,
+      st.reached (Place.binding f.act p.name) = Place.binding f.act p.name) :
+    placesApart (sel.fn.boundary.params.map fun p =>
+      (Place.binding f.act p.name).redirectBy st.reach.redirect) = true := by
+  have names : target.params.map Prod.fst = sel.fn.boundary.params.map (·.name) := by
+    rw [selected]
+    simp only [suppliedTarget, boundaryTarget, List.map_map, Function.comp_def]
+  have len : (target.params.map Prod.fst).length ≤ sent.length := by
+    simp only [List.length_map, count, Nat.le_refl]
+  unfold TargetInstallation.bindings boundArgs at distinct
+  rw [List.map_append, List.map_fst_zip len, names] at distinct
+  have apart := apart_parameters f.act (List.nodup_append.mp distinct).1
+  rw [List.map_map] at apart
+  have unchanged : (sel.fn.boundary.params.map fun p =>
+      (Place.binding f.act p.name).redirectBy st.reach.redirect) =
+      sel.fn.boundary.params.map (fun p => Place.binding f.act p.name) :=
+    List.map_inj_left.mpr localArgs
+  rw [unchanged]
+  exact apart
+
 /-- Follow the frame installed by call or start to its ready row.
 The interval can be empty. Isolation is used only for edges of other
 sources, and only on the current parameter bindings. -/
@@ -95,21 +122,7 @@ theorem window_interval {c : LinkedSites} {env : Env} {tc : TypeCells Ty}
     intro a b earlier src left right step _ _
     obtain ⟨here, other, away⟩ := returns.intervening initial found history path left right step
     exact (isolation a b earlier src left right step here other away).root (.binding f.act p.name) own
-  · have names : target.params.map Prod.fst = sel.fn.boundary.params.map (·.name) := by
-      rw [selected]
-      simp only [suppliedTarget, boundaryTarget, List.map_map, Function.comp_def]
-    have len : (target.params.map Prod.fst).length ≤ sent.length := by
-      simp only [List.length_map, count, Nat.le_refl]
-    unfold TargetInstallation.bindings boundArgs at distinct
-    rw [List.map_append, List.map_fst_zip len, names] at distinct
-    have apart := apart_parameters f.act (List.nodup_append.mp distinct).1
-    rw [List.map_map] at apart
-    have unchanged : (sel.fn.boundary.params.map fun p =>
-        (Place.binding f.act p.name).redirectBy st.reach.redirect) =
-        sel.fn.boundary.params.map (fun p => Place.binding f.act p.name) :=
-      List.map_inj_left.mpr localArgs
-    rw [unchanged]
-    exact apart
+  · exact installedApart (sel := sel) (f := f) (st := st) selected count distinct localArgs
 
 end Kernel.Reader
 
