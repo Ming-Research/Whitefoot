@@ -832,7 +832,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
         cases last
         rw [adv.1] at le
         omega
-    · exact StrandSteps.otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same ready.running
   | host s =>
     by_cases same : y = s
     · subst same
@@ -841,7 +841,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
       unfold produceStep at step
       rw [get] at step
       simp [ready.wait.waiting] at step
-    · exact StrandSteps.otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same ready.running
 
 private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : Machine P}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)

@@ -454,7 +454,7 @@ theorem idle_position (facts : MemberFacts c env J V den T n) (live : n.ended = 
     refine ⟨(FrameStep.stepAt_rel inv move).members _ mem, ?_⟩
     by_cases own : StepSource.strand z = src
     · subst own
-      obtain ⟨X, lookW, _⟩ := StrandSteps.stepCount reach move lookU
+      obtain ⟨X, lookW, _⟩ := StrandSteps.stepCount reach move lookU (fun ne => (ne rfl).elim)
       have one := (SerialJoins.own_counted inv move lookU lookW).2.2.resolve_left fun h => h live₁
       exact ⟨X, lookW, by omega, fun eq => absurd eq (by omega)⟩
     · obtain ⟨lookW, keep⟩ := memberOtherSteps C P Q c env J V den T u w src

@@ -306,7 +306,7 @@ theorem waitStays (reach : Reaches b env (Machine.start b) m) (rows : RowsStayLo
       rw [Lineage.foundId found] at atId
       cases found.symm.trans atId
       cases free.symm.trans member) x
-  exact ⟨y, g, fs, o, hd, seen, n, StrandSteps.otherKeeps reach step look (Ne.symm other), going, pending, mode,
+  exact ⟨y, g, fs, o, hd, seen, n, StrandSteps.otherKeeps reach step look (Ne.symm other) going, going, pending, mode,
     frames, rfl, plain, after, on, i, kept.trans get⟩
 
 /-! ## Along the records -/
@@ -420,8 +420,8 @@ theorem openedWait {ty : SourceTyping} {key : String}
         rw [← same, readAct_of_none (memberOf_plain plain)]
         exact atomicTurn (b := R.started src start received) formed there good ready at_ step own live
       · left
-        obtain ⟨_, y, look, _⟩ := id ready
-        have kept := StrandSteps.otherKeeps reach step look (Ne.symm own)
+        obtain ⟨_, y, look, going, _⟩ := id ready
+        have kept := StrandSteps.otherKeeps reach step look (Ne.symm own) going
         exact ⟨g, ready_of_same live ready (look.trans kept.symm), same, at_⟩
     · by_cases own : from_.concerns = s
       · rcases waitTurn (b := R.started src start received) wait step own live with
@@ -472,9 +472,10 @@ theorem openedState {ty : SourceTyping} {prior : ReadOrigins.History} {r : Arriv
   have own : from_.concerns = a.strand := by
     apply Classical.byContradiction
     intro other
-    obtain ⟨z, was⟩ : ∃ z, m.strand? a.strand = some z := by
-      rcases waits with ⟨_, ⟨_, z, was, _⟩, _⟩ | ⟨z, _, _, _, _, _, _, was, _⟩ <;> exact ⟨z, was⟩
-    have kept := StrandSteps.otherKeeps reach step was (Ne.symm other)
+    obtain ⟨z, was, going⟩ : ∃ z, m.strand? a.strand = some z ∧ z.completed = false := by
+      rcases waits with ⟨_, ⟨_, z, was, going, _⟩, _⟩ | ⟨z, _, _, _, _, _, _, was, going, _⟩ <;>
+        exact ⟨z, was, going⟩
+    have kept := StrandSteps.otherKeeps reach step was (Ne.symm other) going
     have now : (t.asStatements (R.code src)).strand? a.strand =
         some (z.asStatements (R.code src) (viewNames t.running)) := by
       rw [viewed_strand sites, kept]

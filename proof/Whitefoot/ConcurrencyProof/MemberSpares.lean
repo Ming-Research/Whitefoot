@@ -86,14 +86,14 @@ theorem cleanup (path : CleanupReaches c env (· = s) u v) :
       · exact ⟨X, look', mode'⟩
       · exact last
 
-/-- Steps of one strand leave the record of every other. -/
+/-- Steps of one strand leave every other active strand in place. -/
 theorem Runs.others (path : Runs c env a u v) : Reaches c env (Machine.start c) u →
-    ∀ {x : StrandId} {d : Strand P}, u.strand? x = some d → x ≠ a → v.strand? x = some d := by
+    ∀ {x : StrandId} {d : Strand P}, u.strand? x = some d → x ≠ a → d.completed = false → v.strand? x = some d := by
   induction path with
-  | refl => exact fun _ _ _ look _ => look
+  | refl => exact fun _ _ _ look _ _ => look
   | step u v w src concerns _ step _ ih =>
-    intro reach x d look ne
-    exact ih (reach.tail step) (StrandSteps.otherKeeps reach step look (concerns ▸ ne)) ne
+    intro reach x d look ne live
+    exact ih (reach.tail step) (StrandSteps.otherKeeps reach step look (concerns ▸ ne) live) ne live
 
 /-! ## The three placements -/
 
@@ -307,11 +307,12 @@ theorem memberStepsSpare : MemberStepsSpare := by
     have ne : b.source.concerns ≠ a.source.concerns := by
       intro same
       exact beside.outside (chain (by rw [same]; exact beside.below) (originUnder start there))
-    have kept := StrandSteps.otherKeeps reach ta.step there ne
+    obtain ⟨_, present⟩ := stepsThere reachV tb.step tb.strand
+    have kept := StrandSteps.otherFound reach ta.step there ne present
     have alive : ∀ x, x ≠ a.source.concerns → x ≠ b.source.concerns → Active m x → Active n x := by
       rintro x notA notB ⟨d, h, going⟩
-      have next := StrandSteps.otherKeeps reach ta.step h notA
-      exact ⟨d, runs.others reachV next notB, going⟩
+      have next := StrandSteps.otherKeeps reach ta.step h notA going
+      exact ⟨d, runs.others reachV next notB going, going⟩
     have free : ¬ Waits m b.source.concerns z := by
       rintro ⟨d, js, cells, next, w, h, pending, mode, child, going, sub⟩
       obtain rfl : r = d := Option.some.inj (there.symm.trans h)
@@ -323,7 +324,7 @@ theorem memberStepsSpare : MemberStepsSpare := by
           (by rw [same]; exact beside.below)
       have active' : Active va w := by
         obtain ⟨d, h, going⟩ := going
-        exact ⟨d, StrandSteps.otherKeeps reach ta.step h notA, going⟩
+        exact ⟨d, StrandSteps.otherKeeps reach ta.step h notA going, going⟩
       rcases clear with rfl | ⟨⟨d, h, runs⟩, _⟩
       · have none := stuck facts tb.strand reachV running kept pending mode child active'
         rw [tb.step] at none

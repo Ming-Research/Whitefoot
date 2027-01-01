@@ -75,6 +75,15 @@ theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Stra
     v.strand? x = some t :=
   ((frameRecords _ _ c env u v src reach step).active other get live).trans get
 
+/-- When both lookups succeed there was no retirement at this step. -/
+theorem otherFound {u v : Machine P} {src : StepSource} {x : StrandId} {t t' : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) (other : x ≠ src.concerns) (now : v.strand? x = some t') :
+    v.strand? x = some t :=
+  (otherRecord (steady reach) step get other).resolve_right fun gone => by
+    rw [gone.1] at now
+    cases now
+
 /-- The commit of a step keeps the record a step set. -/
 private theorem setLookup (M : Machine P) {R x : Strand P} {s : StrandId} (e : List Effect)
     (hid : R.id = s) (kept : M.strand? s = some x) :
@@ -167,6 +176,19 @@ theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Stran
   obtain ⟨t', found, le, _⟩ := stepTaken (steady reach) step get kept
   exact ⟨t', found, le⟩
 
+/-- A completed member may disappear. Its last count remains available
+at the preceding cut and contributes to the total after retirement. -/
+theorem countOrRetired {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) :
+    (∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps) ∨
+      (v.strand? x = none ∧ t.member = true ∧ t.completed = true ∧ t.pending = []) := by
+  by_cases same : x = src.concerns
+  · exact .inl (stepCount reach step get (fun ne => (ne same).elim))
+  rcases otherRecord (steady reach) step get same with kept | gone
+  · exact .inl ⟨t, kept, Nat.le_refl _⟩
+  · exact .inr gone
+
 /-! ## The step a strand takes -/
 
 /-- A step's result `n` that ends the execution or sets a record of the
@@ -198,20 +220,41 @@ private theorem pendingSets {m n : Machine P} {st : Strand P} {p : Pending} {e :
     | (cases h; done)
     | (cases h; exact .inr ⟨_, _, rfl, rfl, rfl⟩)
 
+/-- A guard decision changes the continuation but retains the count
+already charged to the returning strand. -/
+private theorem guardSets {m n : Machine P} {st : Strand P} {g : GuardAttempt P}
+    {order : List StrandId} {eff e : List Effect}
+    (h : finishGuard order eff m st g = .next n e) : Sets st n := by
+  unfold finishGuard at h
+  split at h
+  · cases h
+  · simp only [settleGuard] at h
+    split at h
+    · cases h
+      exact .inr ⟨_, _, rfl, rfl, rfl⟩
+    · split at h
+      · cases h
+        exact .inr ⟨_, _, rfl, rfl, rfl⟩
+      · cases h
+
+private theorem resumeSets {m n : Machine P} {st : Strand P} {ds : List Place}
+    {order : List StrandId} {eff e : List Effect}
+    (h : resumeCaller order eff m st ds = .next n e) : Sets st n := by
+  unfold resumeCaller at h
+  split at h
+  · split at h
+    · exact guardSets h
+    · cases h
+      exact .inr ⟨_, _, rfl, rfl, rfl⟩
+  · cases h
+    exact .inr ⟨_, _, rfl, rfl, rfl⟩
+
 private theorem controlSets {m n : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e) : Sets st n := by
   cases ctl <;> simp only [applyControl] at h <;> repeat' split at h
-  all_goals try
-    unfold resumeCaller at h
-    repeat' split at h
-    all_goals try
-      unfold finishGuard at h
-      split at h
-      · cases h
-      · simp only [settleGuard] at h
-        repeat' split at h
   all_goals first
+    | exact (resumeSets h).of rfl rfl
     | (cases h; done)
     | (cases h; exact .inr ⟨_, _, rfl, rfl, rfl⟩)
     | (cases h

@@ -63,7 +63,7 @@ theorem IntervalStep.activation (h : IntervalStep c env last b z k m n src)
     have same : z = src.concerns := by
       apply Classical.byContradiction
       intro ne
-      have eq := Option.some.inj ((StrandSteps.otherKeeps h.before h.step found ne).symm.trans now)
+      have eq := Option.some.inj ((StrandSteps.otherKeeps h.before h.step found ne active).symm.trans now)
       cases eq
       cases active.symm.trans done
     have rest : Reaches c env m last := .step _ _ _ src h.step h.after

@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.StrandSteps
 
 /-! # Project the history of a member from its actual birth step -/
 
@@ -204,6 +205,40 @@ theorem SameInstallation.active (same : SameInstallation m n y)
     · exact ⟨t, eq.symm.trans get, unfinished⟩
     obtain ⟨_, e, he, kind⟩ := first.records.started own eq get
     exact False.elim (here e he kind)
+
+/-- Counts at two cuts compare within an installation. A later launch
+of the same id starts a fresh count and is excluded by the trace. -/
+theorem SameInstallation.steps {t : Strand P} (same : SameInstallation m n y)
+    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (get : m.strand? y = some st) (now : n.strand? y = some t)
+    (live : t.completed = false) : st.steps ≤ t.steps := by
+  induction path generalizing st with
+  | refl =>
+    obtain rfl := Option.some.inj (get.symm.trans now)
+    exact Nat.le_refl _
+  | step a b d src step rest ih =>
+    have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
+    have later := (same.split inv (.step a b b src step (.refl _)) rest).2
+    have next := reach.tail step
+    obtain ⟨v, found, _⟩ := later.active (FrameStep.stepAt_rel inv step).now rest ⟨t, now, live⟩
+    obtain ⟨w, hw, le⟩ := StrandSteps.stepCount reach step get (by
+      intro _ missing
+      rw [found] at missing
+      cases missing)
+    exact Nat.le_trans le (ih later next hw now)
+
+/-- A scheduled turn inside a surviving installation strictly advances
+the count, even when the turn itself released a guard reservation. -/
+theorem SameInstallation.afterTurn {t : Strand P} (same : SameInstallation u n y)
+    (reach : Reaches c env (Machine.start c) m) (turn : stepBy c env m y = some u)
+    (path : Reaches c env u n) (get : m.strand? y = some st)
+    (now : n.strand? y = some t) (live : t.completed = false) (open_ : n.ended = none) :
+    st.steps < t.steps := by
+  rcases StrandSteps.ownCount reach turn get with ended | ⟨v, found, inc⟩
+  · rw [openOfReaches path open_] at ended
+    cases ended
+  · have le := same.steps (reach.tail (s := .strand y) turn) path found now live
+    omega
 
 /-- The only way to lose a member key is to remove the whole subtree.
 In particular no ancestor of a surviving strand loses its key. -/

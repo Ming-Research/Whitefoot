@@ -259,7 +259,7 @@ theorem beginningSource {sources : Nat → StepSource} (path : SelectedPrefix c 
     · apply Classical.byContradiction
       intro ne
       rw [own] at found
-      have eq := Option.some.inj (found.symm.trans (StrandSteps.otherKeeps reach step here ne))
+      have eq := Option.some.inj (found.symm.trans (StrandSteps.otherFound reach step here ne found))
       subst y
       obtain ⟨h, hh, e⟩ := mem_framed.mp ha
       exact b.fresh st (List.mem_of_find?_eq_some here) h hh e

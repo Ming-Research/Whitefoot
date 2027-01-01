@@ -282,7 +282,7 @@ theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
           rw [← eq] at tid
           exact absurd (by simpa using tid.trans zid.symm) no
       · cases taken
-    · rw [StrandSteps.otherKeeps reach step get same] at found
+    · rw [StrandSteps.otherFound reach step get same found] at found
       cases found
       exact .same _
   | host t =>
@@ -301,7 +301,7 @@ theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
       cases found
       rw [mode]
       exact .same _
-    · rw [StrandSteps.otherKeeps reach step get same] at found
+    · rw [StrandSteps.otherFound reach step get same found] at found
       cases found
       exact .same _
 
