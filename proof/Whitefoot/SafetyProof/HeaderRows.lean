@@ -398,11 +398,13 @@ theorem boundaryFrame_readAct (m : Machine SourcePt) (f : Frame SourcePt) :
     (boundaryFrame m f).readAct = f.readAct := by
   suffices ∀ p : SourcePt, PointReading.act (p.atSite (viewNames m.running)) f.act =
       PointReading.act p f.act from this f.point
-  rintro ⟨fn, pos, phase, _ | role⟩
-  · rfl
-  cases role with
-  | call _ | member _ => rfl
-  | launch _ _ inside => cases inside <;> rfl
+  rintro ⟨fn, pos, phase, caller⟩
+  cases caller with
+  | none => rfl
+  | some role =>
+    cases role with
+    | call _ | member _ => rfl
+    | launch _ _ inside => cases inside <;> rfl
 
 #print axioms boundaryFrame_readAct
 
@@ -412,6 +414,16 @@ theorem boundaryChildren {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine 
       fs.any fun f => f.children.contains i := by
   rw [InOrder.stack_children, List.any_map] <;> rfl
 
+open InOrder in
+theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
+    (steps : StrandId → Nat → Nat) :
+    let frames := fun (fs : List (Frame SourcePt)) => stack nodes (fs.map (boundaryFrame m))
+    SequentialArrivals.Reads (strand Point.own frames steps) m
+      (machine Point.own frames steps m.asSource) :=
+  boundaryReads Point.own (fun fs => stack nodes (fs.map (boundaryFrame m))) steps
+    (boundaryChildren nodes m) rfl rfl rfl rfl rfl
+
+#print axioms stackedReads
 #print axioms boundaryChildren
 #print axioms boundaryReads
 #print axioms boundaryDistinct
