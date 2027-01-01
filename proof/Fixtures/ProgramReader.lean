@@ -61,9 +61,11 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
+-- The body is read; its calls are not, as `recordTargets` gives an atomic
+-- statement no target.
 #guard [atomicSource "Shared<u64>",atomicSource "SharedRead<u64>",formed].map domain ==
-  [reprStr [ReadBodies.Unread.untyped "the binding value"],
-   reprStr [ReadBodies.Unread.untyped "the binding value"],"[]"]
+  [reprStr [ReadBodies.Unread.form "unread call body"],
+   reprStr [ReadBodies.Unread.form "unread call body"],"[]"]
 
 end ProgramReader
 

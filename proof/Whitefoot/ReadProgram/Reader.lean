@@ -131,6 +131,10 @@ def typing : SourceTyping where
     | some t => if (r.calls.cells.state t).isNone then .other t.text
                 else if r.calls.cells.readOnly t then .sharedRead else .shared
   settles fn pos k := (r.built.onceAt fn pos k).getD false
+  -- The modules and the writes of an atomic binding are not read here. A cell
+  -- that settles counts as written from outside, which SHARE-2 refuses.
+  atomicWrites _ _ _ := ["unread writes"]
+  externalState _ _ _ := true
   guardReaches fn pos := (r.guardTypes fn pos).map (r.typeList.idxOf ·)
   reachesCell path := r.code.base.params.boundaries.any fun graph =>
     let names := if path.length == 1 then

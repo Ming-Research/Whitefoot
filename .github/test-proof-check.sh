@@ -2848,6 +2848,16 @@ for estimate in 1768.619 3000; do
         within "$limit" $((90 * 60 - 53)) || fail "formal build cutoff after preparation gave $limit s"
     fi
 done
+# A part that starts from nothing has at least 3600 s. One that starts from a
+# kept build has its budget and 300 s, and its budget is the same.
+for sample in ' 3600' 'restored 3160'; do
+    cache=${sample% *}
+    WHITEFOOT_PROOF_CACHE=$cache BUDGET_TABLE=$work/slow-part WHITEFOOT_PROOF_TARGETS='+H' \
+        WHITEFOOT_PROOF_ESTIMATE=1137.090 run_model "part-from-${cache:-nothing}"
+    limit=$(limit_of "$work/part-from-${cache:-nothing}.txt" proof-build-part)
+    [ "$limit" = "${sample##* }" ] || fail "a part from ${cache:-nothing} was allowed $limit s"
+    expect_budget "part-from-${cache:-nothing}" proof-build-part 2860
+done
 job_minutes() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^    timeout-minutes: //p" "$workflow"
 }
