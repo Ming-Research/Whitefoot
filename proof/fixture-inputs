@@ -88,3 +88,4 @@ tests/conformance/cases/wait2-run-exit-from-nested-call.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-max.wf HostExitTesting
 tests/conformance/cases/wait2-run-exit-status-zero.wf HostExitTesting
 tests/conformance/cases/systcp-run-accepted-addresses-match-the-client.wf HostTcpTesting
+tests/conformance/cases/systcp-run-address-components-read-back.wf HostTcpTesting
