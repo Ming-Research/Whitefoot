@@ -83,6 +83,40 @@ theorem same_first_reading (ex : Execution (R.started src start received) env (m
   obtain rfl := ready_frame left.ready right.ready
   exact ⟨rfl, rfl, rfl, rfl, left.fn.trans right.fn.symm, left.entry.trans right.entry.symm⟩
 
+/-- One installation supplies the starting row at every traced point
+of its activation, including points before the current argument prefix.
+The saved copies are compared only at that installation. -/
+theorem starts_at_installation {w : Witness R} (know : RunsKnown R src)
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    {n : Machine SourcePt} {ys : List (Machine SourcePt)} {f : Frame SourcePt}
+    {p e : SPt} {a : ArrivalAt (R.setting src)} {fn : SourceFn} {body : Body R.BodyTy}
+    (began : BeganWith R src s act (m :: xs) p a n ys f e)
+    (mem : fn ∈ (R.source src).fns) (name : p.fn = fn.name) (point : f.point = entryOf fn)
+    (row : FnRow R w src fn body) (outside : EntryRecords.OutsideRefs n.store act)
+    (apart : ParameterWritesApart n.store body act) (elements : ElementsKept n.store body act)
+    (copies : ∀ x t, (x, t, BindMode.ref) ∈ body.params →
+      n.store.root? (.binding act (entryName x)) = n.store.root? (.binding act x)) :
+    ∀ ms q b inputs, ms <:+ m :: xs → R.Traced src s act ms q b inputs → q.fn = fn.name →
+      ∀ st, R.stateAt src q = some st → RowStart (knownOf R src fn) body act st b := by
+  obtain ⟨i, j, g, view, k, o, node, code, atNode, _⟩ := id row
+  have saved := began.saved accepts know.reads know.laws ends entries mem name point node code atNode copies
+  intro ms q b inputs sub trace named
+  have installed := traced_start_of_entry (w := w) know accepts ex trace sub mem named
+  obtain ⟨other, listed, starts⟩ := installed (by
+    intro u later h d first
+    have eq := (same_first_reading ex none_ accepts formed texts once began first).2.1
+    subst u
+    exact ⟨body, row, outside, apart, elements, saved⟩)
+  obtain rfl := row.unique listed
+  exact starts
+
+#print axioms starts_at_installation
+
 /-- All the traces of a history, including the source of a pending
 call, can use the same function of activation identifiers. -/
 def TracksHistory (R : Reader) (w : Witness R) (src : SourceProgram)

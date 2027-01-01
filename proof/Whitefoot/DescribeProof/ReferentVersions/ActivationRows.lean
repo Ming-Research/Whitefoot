@@ -46,13 +46,6 @@ theorem FnRow.unique {other : Body R.BodyTy} (one : FnRow R w src g body) (two :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans node'))
   exact Option.some.inj (code'.symm.trans code)
 
-/-- The correspondence at the entry node alone, independent of a run. -/
-def EntryRowsListed (w : Witness R) (src : SourceProgram) : Prop :=
-  letI := R.bodyTypes src
-  RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
-    ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
-    w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
-
 /-- What a state on the way through a list of acts knows of the parameters. -/
 theorem known_along_source
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) (hg : g ∈ (R.source src).fns)

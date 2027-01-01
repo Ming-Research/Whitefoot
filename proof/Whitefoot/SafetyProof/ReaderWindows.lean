@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.SafetyProof.ArgumentWindows
+public import Whitefoot.SafetyProof.EdgeTracking
 public import Whitefoot.SafetyProof.ReaderAnswers
 public import Whitefoot.SafetyProof.RunCovered
 
@@ -118,6 +119,44 @@ theorem argumentInputs_on (rules : MeasureRules R src) (sound : DerivesSound (R.
   exact origin
 
 #print axioms argumentInputs_on
+
+/-- For a pending call it suffices to supply the entry evidence once,
+at the first reading of the calling trace. Other traces used by the
+window proof recover the same installation from their history. -/
+theorem argumentInputs_of_installation (rules : MeasureRules R src)
+    (sound : DerivesSound (R.setting src) (R.derives src))
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R src env start n later)
+    (installed : ∀ s g, Ready m s g → ∀ n ys f e,
+      BeganWith R src s g.readAct (m :: xs) (SPt.of g.point) (R.reading src m xs s g) n ys f e →
+      ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
+      f.point = entryOf fn ∧ EntryRecords.OutsideRefs n.store g.readAct ∧
+      ∃ body, FnRow R w src fn body ∧ ParameterWritesApart n.store body g.readAct ∧
+        ElementsKept n.store body g.readAct ∧ ∀ x t, (x, t, BindMode.ref) ∈ body.params →
+          n.store.root? (.binding g.readAct (entryName x)) = n.store.root? (.binding g.readAct x))
+    (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
+      ∀ body, FnRow R w src fn body →
+        RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (m :: xs)) :
+    ArgumentInputs w src m xs := by
+  have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed
+    rules.accepts rules.reads rules.laws sound
+  apply argumentInputs_of_trace rules ends entries
+  intro s g ready st inputs state trace fn member name
+  obtain ⟨n, ys, f, e, began⟩ := (traced_places know rules.accepts ex trace (List.suffix_refl _)).1
+  obtain ⟨point, outside, body, row, apart, elements, copies⟩ :=
+    installed s g ready n ys f e began fn member name
+  have starts := starts_at_installation know ex none_ rules.accepts formed texts once ends entries
+    began member name point row outside apart elements copies
+  exact ⟨body, row, starts _ _ _ _ (List.suffix_refl _) trace name st state,
+    trace_cases_on know rules.accepts ex ends entries filled row member starts
+      (cuts s g ready fn member name body row)⟩
+
+#print axioms argumentInputs_of_installation
 
 /-- Once the cases on this history are known, the recorded source run
 suffices to obtain the value comparison for every covered argument input.

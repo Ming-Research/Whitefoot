@@ -478,6 +478,58 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inr ⟨_, _, _, rfl⟩) ⟨name, at_⟩ rfl bound
 
+/-- The correspondence at the entry node alone, independent of a run. -/
+def EntryRowsListed (w : Witness R) (src : SourceProgram) : Prop :=
+  letI := R.bodyTypes src
+  RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
+    ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
+    w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+
+/-- At the first reading, identify the entry copy of every formal
+from the declared regions and the actual reference arguments. -/
+theorem BeganWith.saved {p e : SPt} {a : ArrivalAt (R.setting src)}
+    {m0 : Machine SourcePt} {prior0 : List (Machine SourcePt)} {f : Frame SourcePt}
+    (began : BeganWith R src s act (m :: prior) p a m0 prior0 f e)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (endsAt : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
+    (entries : EntryRowsListed w src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) (point : f.point = entryOf g)
+    {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
+    {n : Nat} {o : OverlapAt R.BodyTy}
+    (node : w.nodeOf.node (entryOf g) = some (i, j)) (code : (R.bodies src)[i]? = some body)
+    (view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o))
+    (copies : ∀ x t, (x, t, BindMode.ref) ∈ body.params →
+      m0.store.root? (.binding act (entryName x)) = m0.store.root? (.binding act x)) :
+    ∀ r d, (knownOf R src g).lookup r = some d →
+      m0.store.root? (.binding act (entryName d.parameter)) = m0.store.root? (.binding act d.parameter) := by
+  intro r d found
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  have formed := EntryRows.entry_formed accepts reads hg entry
+  have mem := StateProof.mem_of_lookup _ found
+  have listed : knownOf R src g = (entryRoots (R.setting src) sig).known :=
+    (KnownReferents.source_entry reads hg entry).known
+  rw [listed] at mem
+  obtain ⟨x, ty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
+  have ends : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
+    obtain ⟨_, _, _, way⟩ := began.way
+    obtain ⟨_, into⟩ := began.into
+    have plain : f.point.caller = none := by
+      rw [point]
+      exact (Formed.entry_point g).2.1
+    obtain ⟨_, _, _, step⟩ := way_steps way (by rw [SPt.of_plain plain])
+    obtain ⟨st, state⟩ := symStep_state step
+    obtain ⟨acts, listed⟩ := EntryArguments.edge_listed reads into (edge_of_step step) state
+    obtain ⟨wf, known⟩ := known_state accepts reads laws state hg
+      ((way_fn reads way).trans (began.fn.symm.trans name))
+    refine endsAt _ st [] acts listed r _ ?_
+    show st.formal? r = _
+    rw [KnownReferents.formal_known wf, known]
+    exact found
+  obtain ⟨t, inBody, _⟩ := entries (entryOf g) sig
+    (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
+    x ty rty param referent ends
+  exact copies x t inBody
+
 /-- Where an activation began: its function's entry, the node chapter 9 reads
 there, and each parameter's argument at both its names. -/
 theorem began_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
@@ -512,29 +564,10 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
     exact (Formed.entry_point g').1.symm)
   have own : f.act = act := (Others.read_ready runs.toLandsAt began.ready).symm.trans began.act_
   obtain ⟨i, j, body, fn, b, n, o, K⟩ := OwnWriteApart.nodeRow_of runs (h.rowsApart free so0.inOrder) began.ready
-  refine ⟨point, own, reach, i, j, body, fn, b, n, o, K, fun r d found => ?_⟩
-  obtain ⟨sig, entry, _⟩ := h.reads.entry g' hg
-  have formed := EntryRows.entry_formed h.accepts h.reads hg entry
-  have mem := StateProof.mem_of_lookup _ found
-  have listed : knownOf R src g' = (entryRoots (R.setting src) sig).known :=
-    (KnownReferents.source_entry h.reads hg entry).known
-  rw [listed] at mem
-  obtain ⟨x, ty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
-  have ends : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
-    obtain ⟨_, _, _, way⟩ := began.way
-    obtain ⟨_, into⟩ := began.into
-    obtain ⟨_, _, _, step⟩ := way_steps way (by rw [SPt.of_plain plain])
-    obtain ⟨st, state⟩ := symStep_state step
-    obtain ⟨acts, listed⟩ := EntryArguments.edge_listed h.reads into (edge_of_step step) state
-    obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg
-      ((way_fn h.reads way).trans (began.fn.symm.trans name))
-    refine h.ends _ st [] acts listed r _ ?_
-    show st.formal? r = _
-    rw [KnownReferents.formal_known wf, known]
-    exact found
-  obtain ⟨t, inBody, _⟩ := h.entries f.point sig
-    (List.mem_filterMap.2 ⟨g', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code K.view
-    x ty rty param referent ends
+  have node : w.nodeOf.node (entryOf g') = some (i, j) := by rw [← point]; exact K.node
+  refine ⟨point, own, reach, i, j, body, fn, b, n, o, K,
+    began.saved h.accepts h.reads h.laws h.ends (w := w) h.entries hg name point node K.code K.view ?_⟩
+  intro x t inBody
   obtain ⟨v, one, two⟩ := copies i j body K.node K.code x t inBody
   rw [own] at one two
   exact two.trans one.symm
