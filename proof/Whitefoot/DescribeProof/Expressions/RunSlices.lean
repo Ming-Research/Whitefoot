@@ -381,8 +381,8 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
       · rw [show SPath.canonical [] T.canon = [] from rfl, List.append_nil, List.append_nil]
         exact address p ks rfl
       · by_cases plain : actual.capture = .plain
-        · exact Bool.or_eq_true.mpr (.inl (beq_iff_eq.mpr plain))
-        · exact Bool.or_eq_true.mpr (.inr (inside plain))
+        · exact Bool.or_eq_true_iff.mpr (.inl (beq_iff_eq.mpr plain))
+        · exact Bool.or_eq_true_iff.mpr (.inr (inside plain))
     · intro y picked
       obtain rfl := (List.cons.inj (one.symm.trans picked)).1
       exact kept
@@ -468,7 +468,7 @@ theorem SliceAt.projected (given : OperandPremises env start received m prior s 
     projected_slice_paths given targets P cut steps refers taken holds covers value
   have picked := selects proper
   refine ⟨value, ⟨valid, there, picked, kept, fun _ => paths, inside⟩,
-    ⟨fun _ bad => by cases bad, ?_⟩⟩
+    ⟨fun _ bad => (by cases bad), ?_⟩⟩
   intro x eq
   have same := Option.some.inj (show some ref = some x from eq)
   subst x

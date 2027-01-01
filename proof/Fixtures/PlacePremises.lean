@@ -45,6 +45,17 @@ inductive Observation where
   | formed (result : Observed) (store : Store)
   | length (word : Held) (store : Store)
 
+/-- Visit sibling operands left to right, but finish the places inside
+an endpoint before recording the enclosing range. As in `Tree.own`,
+a nested statement has its own row. -/
+private def operandPlaces : Nat → Tree → List Tree
+  | 0, _ | _, .leaf _ => []
+  | fuel + 1, .node prod kids =>
+    let nested := fun (k : Tree) => k.prod == "stmt" ||
+      ((prod == "if_stmt" || prod == "value_if") && (k.prod == "if_stmt" || k.prod == "value_if"))
+    let inside := kids.flatMap fun k => if nested k then [] else operandPlaces fuel k
+    if prod == "place" then inside ++ [.node prod kids] else inside
+
 /-- Replay the place expressions in source order. Use the store after the
 endpoints for the next occurrence. A temporary's count consumes the result
 of the formation, without evaluating its endpoints a second time. -/
@@ -56,7 +67,7 @@ def observe (r : Followed) (f : Frame SourcePt) (fn : SourceFn) (store : Store) 
   let (s, rd, fuel, _, _) ← rows[if second then 1 else 0]?
   let mut now := store
   let mut events : List Observation := []
-  for p in s.own.filter (·.prod == "place") do
+  for p in operandPlaces ((s.tokens.length + 1) * 128) s do
     let mut last : Option Held := none
     for part in runsWithin p do
       let run ← runBorrow? part
@@ -135,11 +146,13 @@ def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
 /-- The final interval follows the endpoint givers, with at most the
 projection of the storage from a reference between them and the interval.
 `cutsOf` has checked the taking of that projection. -/
-def formationPrefix (cuts : List (Cut d)) : Bool := Id.run do
-  let before := cuts.takeWhile fun c => !formsRun c.act
-  let some last := cuts[before.length]? | return false
+def formationPrefix (before : List (Cut d)) (last : Cut d) : Bool := Id.run do
+  -- The outer lower endpoint can precede an entire inner slice.
+  -- Identify both givers in the row prefix by their unique names.
   let some (lo, hi, parent) := last.act.interval? | return false
   let some name := mainName last.act | return false
+  for x in [lo, hi] do
+    if (before.filter fun c => mainName c.act == some x).length != 1 then return false
   let start := before.dropWhile fun c => mainName c.act != some lo
   let upper := start.dropWhile fun c => mainName c.act != some hi
   if start.isEmpty || upper.isEmpty || lo == hi then return false
@@ -158,15 +171,12 @@ def pairRow (f : Frame SourcePt) (visit : Nat) (cuts : List (Cut d)) (events : L
     Option (List (Cut d)) := do
   let mut result : List (Cut d) := []
   let mut index : Nat := 0
-  let mut segment : List (Cut d) := []
   for c in cuts do
-    segment := segment ++ [c]
     let site := some (f.act, visit, f.point, index)
     if formsRun c.act then
       let some (.formed seen store) := events[index]? | none
-      guard (formationPrefix segment && store.roots == c.a.store.roots && store.acts == c.a.store.acts)
+      guard (formationPrefix result c && store.roots == c.a.store.roots && store.acts == c.a.store.acts)
       result := result ++ [{ c with seen := some seen, occurrence := site }]
-      segment := []
       index := index + 1
     else if let .lengthOf .. := c.act then
       let some (.length word store) := events[index]? | none
