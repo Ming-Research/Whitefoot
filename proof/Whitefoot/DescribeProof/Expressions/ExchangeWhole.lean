@@ -163,7 +163,8 @@ theorem second_whole (u : ExchangeSite R src m prior) (h : DescribePremises w pe
     have points := (RootKeys.reading u.listed refers).resolve_right fun g => u.no_guard h g.1
     have own := (edge.named h.accepts h.reads h.laws u.lookup u.listed scope).1
     have whole : (((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j =
-        (u.st.applyAll u.as).applyAll (u.bs ++ [u.i, u.j]) := (RootTypes.applyAll_append _ _ _).symm
+        (u.st.applyAll u.as).applyAll (u.bs ++ [u.i, u.j]) :=
+      (RootTypes.applyAll_append (u.st.applyAll u.as) u.bs [u.i, u.j]).symm
     rw [whole] at mem ⊢
     rw [is, List.cons_append] at front args mem ⊢
     obtain ⟨ver, _, at_, _⟩ := read_version (RootTypes.formed_cons front).1
