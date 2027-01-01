@@ -64,16 +64,16 @@ tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-o
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
 tests/conformance/cases/state5-pos-front-loop-keeps-capacity.wf DeclaredHeaderWrites
-tests/conformance/cases/systime-run-deadline-ends-accept.wf HostRunSource HostNativeTesting
+tests/conformance/cases/systime-run-deadline-ends-accept.wf HostRunSource HostDeadlineTesting
 tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
 tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
 tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting
-tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting
-proof/host.c HostNativeTesting HostTextTesting
-compiler/Makefile HostNativeTesting HostTextTesting
+tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting
+proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting
+compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting
 tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
 tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting
 tests/conformance/cases/run-syshost-copybytes-toosmall-unchanged.wf HostTextTesting

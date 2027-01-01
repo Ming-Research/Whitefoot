@@ -6,9 +6,13 @@ open HostReplay
 
 private def check (exe : String) (c : Conformance.Case) : IO Unit := do
   let source ← IO.FS.readFile s!"../{c.source}"
-  let inv := HostArguments.invocationOf c.id (HostRunSource.fromCase source) (c.arrange.getD {})
+  let inv ← HostArguments.invocationOf c.id (HostRunSource.fromCase source) (c.arrange.getD {})
+  let start ← IO.monoMsNow
   let record ← Native.run exe inv 10000
+  let generated ← IO.monoMsNow
   let again ← HostReplay.verify inv record
+  let verified ← IO.monoMsNow
+  IO.println s!"{c.id}: generation {generated-start} ms, replay {verified-generated} ms"
   let some expected := c.exit | throw (IO.userError "missing comparison")
   IO.ofExcept (compareExit c.id expected again)
   IO.println s!"{c.id}: {again.steps} steps, {again.repeated} repeated, {again.answers.size} replies"
@@ -27,10 +31,12 @@ private def check (exe : String) (c : Conformance.Case) : IO Unit := do
     let other ← HostReplay.verify split (← Native.run exe split 10000)
     unless other.exit == 12 do throw (IO.userError s!"split stream exit {other.exit}")
 
-def samples (ids : List String) : IO Unit := do
-  let build ← IO.Process.output { cmd := "make", args := #["-C", "../compiler", "CC=clang", "lean-host"] }
+def samples (ids : List String) : IO Unit := IO.FS.withTempDir fun dir => do
+  let out ← IO.FS.realPath dir
+  let build ← IO.Process.output {
+    cmd := "make", args := #["-C", "../compiler", "CC=clang", s!"COMPLETION_TMP={out}", "lean-host"] }
   unless build.exitCode == 0 do throw (IO.userError build.stderr)
-  let exe ← IO.FS.realPath "../compiler/.scratch/completion-test/lean-host"
+  let exe := out / "lean-host"
   let cases ← IO.ofExcept (← Conformance.load)
   let mut errors := #[]
   for id in ids do

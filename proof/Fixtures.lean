@@ -857,3 +857,4 @@ import Fixtures.HostProcess
 import Fixtures.HostSamples
 import Fixtures.HostNativeTesting
 import Fixtures.HostTextTesting
+import Fixtures.HostDeadlineTesting

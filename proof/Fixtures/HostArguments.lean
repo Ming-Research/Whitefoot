@@ -8,24 +8,28 @@ open HostReplay Prelude
 private def program := HostRunSource.fromCase
   (include_str "../../tests/conformance/cases/run-sysarg-count-and-get.wf")
 
-def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.Arrangement) : HostReplay.Invocation :=
+def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.Arrangement) : IO HostReplay.Invocation := do
+  let start ← IO.monoMsNow
   let b := builtOf given program
   let o := outerOf b
   -- Use the same sites and ownership reading as readParallel. The
   -- bare row parameters lack assignment, scope exit and release data.
-  let selection : Except String SiteCode := do
-    unless (unreadSource given program ++ o.unread ++ (selectedOf b).unread).isEmpty do
-      throw "unread source"
-    let points ← (readPointsChecked b o (programSites b o)).mapError fun errors =>
-      s!"unread bodies: {reprStr errors}"
-    return points.code
+  unless (unreadSource given program ++ o.unread ++ (selectedOf b).unread).isEmpty do
+    throw (IO.userError s!"{id}: unread source")
+  let read ← IO.monoMsNow
+  let selected := programSites b o
+  let chosen ← IO.monoMsNow
+  let points ← IO.ofExcept ((readPointsChecked b o selected).mapError fun errors =>
+    s!"{id}: unread bodies: {reprStr errors}")
+  let sites := points.code
+  let doneAt ← IO.monoMsNow
+  IO.println s!"{id}: reading {read-start} ms, {selected.length} sites {chosen-read} ms, bodies {doneAt-chosen} ms"
   let apps := o.apps.map Prod.fst
   let prepare : Inputs → Except String LinkedSites := fun inputs => do
-    let sites ← selection
     let some definitions := sourceDefinitions b.inv inputs apps | throw "not linked"
     let params := linkedParams sites.base.params (executionCells b.inv inputs) apps (definitions.map (·.fn)) []
     return { sites := { sites with base := { sites.base with params } }, definitions }
-  ⟨id, b, prepare, arrange⟩
+  return ⟨id, b, prepare, arrange⟩
 
 def invocation := invocationOf "run-sysarg-count-and-get" program
 
@@ -63,8 +67,8 @@ private def refuses (inv : HostReplay.Invocation) (record : HostReplay.Frozen) (
     return
   throw (IO.userError s!"missed {reason}")
 
-private def check (args : List String) (expected : UInt8) : IO Unit := do
-  let inv := invocation { argv := some (args.map fun s => .exact s.toUTF8.data.toList) }
+private def check (base : HostReplay.Invocation) (args : List String) (expected : UInt8) : IO Unit := do
+  let inv := { base with arrange := { argv := some (args.map fun s => .exact s.toUTF8.data.toList) } }
   let values ← IO.ofExcept (processEntry inv 1 100)
   let record ← HostReplay.execute inv values (.generate (provider inv)) 200
   let again ← HostReplay.verify inv record
@@ -96,7 +100,8 @@ private def audit (ids results : List String) : String :=
 #guard audit ["a"] ["a","b"] == "unexpected result b"
 
 #eval show IO Unit from do
-  check ["case", "alpha", "beta"] 0
-  check ["case", "alpha"] 10
+  let base ← invocation {}
+  check base ["case", "alpha", "beta"] 0
+  check base ["case", "alpha"] 10
 
 end Kernel.ReadProgram.Fixtures.HostArguments
