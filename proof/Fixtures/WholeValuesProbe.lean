@@ -16,13 +16,11 @@ def say (what text : String) : IO Unit :=
   IO.println s!"PROBE {what}: {Judged.problems { what, text }} {unfinished what text (paramsFor [])}"
 
 #eval say "owned 2" (rowsOf narrow "" "" 2)
-#eval say "owned 40" (rowsOf wide "" "" 40)
 #eval say "ref 2" (rowsOf narrow "&" "^" 2)
 #eval say "ref 1 of 2" (rowsOf narrow "&" "^" 1)
 #eval say "ref invariant" (refs ["requires p^.x == r^.x"] [] ["invariant whole: p^ == r^;"])
 #eval say "ref ensures" (refs ["requires p^.x == r^.x"] ["ensures p^ == r^"] [])
 #eval say "ref copies" (refs ["requires p^.x == r^.x"] [] ["let a = p^;", "let b = r^;", "invariant whole: a == b;"])
 #eval say "ref copy" (refs [] [] ["let a = p^;", "invariant whole: a == p^;"])
-#eval show IO Unit from throw (IO.userError "probe ends")
 
 end WholeValuesProbe

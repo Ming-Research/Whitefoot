@@ -449,6 +449,7 @@ import Fixtures.JoinRunLengths
 import Fixtures.JoinedRanges
 import Fixtures.WholeValues
 import Fixtures.WholeValuesProbe
+import Fixtures.WidthProbe
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues

@@ -66,10 +66,6 @@ def fields (count : Nat) : List String :=
 def rows : List String := ["forall whole(k in 0_u64..2_u64): a[k] == b[k]"]
 def both : List String := ["forall both(k in 0_u64..2_u64): a[k] == b[k], a[k].g0 <= 3_u64"]
 
-#eval check "wide rows" (overWide (fields 40) rows [])
-#eval check "wide rows, one field unknown" (overWide (fields 39) rows []) { exit := 1 }
-#eval check "beside a wide equality" (overWide both [] ["invariant low: a[0_u64].g0 <= 3_u64;"])
-#eval check "beside a wide equality, too low" (overWide both [] ["invariant low: a[0_u64].g0 <= 2_u64;"]) { invariant := 1 }
 
 /-! A branch on a comparison of two values. -/
 
