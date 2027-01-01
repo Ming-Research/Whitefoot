@@ -1,12 +1,16 @@
 module
 
 public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.HandleTurns
 public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.LateSteps
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.StrandSteps
 public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.DescribeProof.FirstReads
 public import Whitefoot.JoinCover
 public import Whitefoot.MemberSteps
+public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.SiteSeparation
 public import Whitefoot.OwnProofs.ExitControlSame
 public import Whitefoot.SiteLaunches
@@ -550,6 +554,96 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
     (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
 
+private theorem guardEventStep {ev : Event} (before : j ≤ p)
+    (mem : ev ∈ stepEvents (ms (i.val+1)) (ms j)) (path : RunTo code env ms p) :
+    ∃ l, i.val < l ∧ l < j ∧ ev ∈ stepEvents (ms l) (ms (l+1)) := by
+  suffices split : ∀ t, i.val + 1 ≤ t → t ≤ j →
+      ev ∈ stepEvents (ms (i.val+1)) (ms t) →
+      ∃ l, i.val < l ∧ l < t ∧ ev ∈ stepEvents (ms l) (ms (l+1)) from
+    split j i.isLt (Nat.le_refl _) mem
+  intro t le
+  induction le with
+  | refl =>
+    intro _ hit
+    obtain ⟨k, low, atK⟩ := HandleOrder.step_index hit
+    exact (Nat.not_lt_of_le low (Array.getElem?_eq_some_iff.mp atK).1).elim
+  | @step t after ih =>
+    intro upto hit
+    have limit := Nat.le_trans upto before
+    have earlier := Nat.le_of_succ_le limit
+    have inv := FrameStep.inv_reaches (path.started earlier) (FrameStep.inv_start code)
+    have pre := JoinFrozen.tracePrefixInv
+      (FrameStep.inv_reaches (path.started (Nat.le_trans after earlier)) (FrameStep.inv_start code))
+      (path.reaches after earlier)
+    rw [JoinFrozen.eventsSplit pre (JoinFrozen.tracePrefixInv inv (path.reaches (Nat.le_succ t) limit))] at hit
+    rcases List.mem_append.mp hit with old | last
+    · obtain ⟨l, lo, hi, found⟩ := ih (Nat.le_of_succ_le upto) old
+      exact ⟨l, lo, Nat.lt_succ_of_lt hi, found⟩
+    exact ⟨t, after, Nat.lt_succ_self _, last⟩
+
+include run L stable in
+/-- A join needs a completed child. The saved starter is still active
+at every intervening turn, including when it is itself a member. -/
+theorem guardNoJoin : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.kind ≠ .join st.id := by
+  intro ev mem kind
+  obtain ⟨l, after, lt, hit⟩ := guardEventStep (i := i) (Nat.le_of_lt L.begins.lt) mem run
+  have before := Nat.lt_trans lt L.begins.lt
+  have reach := run.started (Nat.le_of_lt before)
+  obtain ⟨src, step⟩ := run.2 l before
+  obtain ⟨s, x, ids, cells, next, rfl, look, idle, mode, member⟩ :=
+    HandleSteps.join_source reach step hit kind
+  have joins : x.mode.joins st.id = true := by
+    rw [mode]
+    exact List.contains_iff_mem.mpr member
+  have recOn := (FrameStep.inv_reaches reach (FrameStep.inv_start code)).record
+  have done := (StrandTrace.joinsFirst recOn step (by simp) look idle joins).1 st (stable l after lt)
+  obtain ⟨_, _, _, ready⟩ := L.running
+  rw [ready.active] at done
+  cases done
+
+include run L stable in
+/-- In run mode a turn by the starter would advance its step count.
+A termination event cannot precede the launch. -/
+theorem guardOther : ∀ ev ∈ stepEvents (ms (i.val+1)) (ms j), ev.strand ≠ st.id := by
+  intro ev mem same
+  obtain ⟨l, after, lt, hit⟩ := guardEventStep (i := i) (Nat.le_of_lt L.begins.lt) mem run
+  obtain ⟨_, _, _, ready⟩ := L.running
+  have limit : l + 1 < p := Nat.lt_of_le_of_lt lt L.begins.lt
+  obtain ⟨_, later⟩ := run.2 (l+1) limit
+  have going := LateSteps.goingBefore later
+  have before := Nat.lt_trans lt L.begins.lt
+  obtain ⟨src, step⟩ := run.2 l before
+  have live : src ≠ .terminate := by
+    rintro rfl
+    have ended := ReadyArrivalsProof.terminate_ended step
+    rw [going] at ended
+    cases ended
+  have own : st.id = src.concerns := by
+    rcases StepEvents.after step with ⟨_, _, made⟩ | ⟨term, _⟩
+    · exact same.symm.trans (made.log.events hit).1
+    exact (live term).elim
+  have get := stable l after lt
+  cases src with
+  | terminate => exact live rfl
+  | host s =>
+    change st.id = s at own
+    subst s
+    simp [stepAt, produceStep, get, ready.mode] at step
+  | strand s =>
+    change st.id = s at own
+    subst s
+    rcases StrandSteps.ownCount (run.started (Nat.le_of_lt before)) step get with
+      ended | ⟨t, next, inc⟩
+    · rw [going] at ended
+      cases ended
+    have finalLook : (ms (l+1)).strand? st.id = some st := by
+      rcases Nat.eq_or_lt_of_le (show l + 1 ≤ j from lt) with eq | earlier
+      · rw [eq]
+        exact ready.lookup
+      exact stable _ (Nat.lt_succ_of_lt after) earlier
+    obtain rfl := Option.some.inj (next.symm.trans finalLook)
+    omega
+
 include inputs run L atSite found lookup counter in
 private theorem counterOwner {bound : List (String × Owned)}
     (reads : SiteReads code.code.base.source code.code.base.params bound) :
@@ -873,5 +967,7 @@ theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine
 #print axioms guardEndpoints
 #print axioms guardLogged
 #print axioms guardTraceEndpoints
+#print axioms guardNoJoin
+#print axioms guardOther
 
 end Kernel.MemberEntry
