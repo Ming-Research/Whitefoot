@@ -1,5 +1,5 @@
-import Fixtures.ProgramBodies
-import Fixtures.ProgramFiles
+import Fixtures.ProgramBodiesDefs
+import Fixtures.ProgramFilesDefs
 import Whitefoot.ReadProgram.Agreement
 
 namespace ProgramReader

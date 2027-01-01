@@ -1,4 +1,4 @@
-import Fixtures.ProgramCorrespondence
+import Fixtures.ProgramCorrespondenceDefs
 
 /-!
 # Runs of calls inside a parallel loop body and after a library call

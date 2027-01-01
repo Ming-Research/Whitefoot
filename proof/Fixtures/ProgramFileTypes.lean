@@ -1,4 +1,4 @@
-import Fixtures.ProgramFiles
+import Fixtures.ProgramFilesDefs
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram

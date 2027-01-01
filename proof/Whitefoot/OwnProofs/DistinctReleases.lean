@@ -697,7 +697,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | update p f args writes =>
     cases he : accessRejection c a p
     case some r => simp [evStep, he] at ok
-    cases he' : accessRejection c (callStep c a args writes []).1 p
+    cases he' : placeRejection c (callStep c a args writes []).1 p
     case some r => simp [evStep, he, he'] at ok
     simp only [evStep, he, he'] at ok ⊢
     obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes [] hw ok
@@ -716,7 +716,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | handle x _ => exact .empty (Adds.bind c a x)
   | atomicBegin => exact .empty (Adds.of_live (AState.bindStates_live _ _))
   | atomicEnd => exact .empty (Adds.of_live rfl)
-  | read | decide | test | branch | storeRef | join => exact .empty (Adds.same _ _)
+  | read | prepareRef | decide | test | branch | storeRef | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]

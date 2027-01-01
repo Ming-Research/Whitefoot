@@ -1,4 +1,4 @@
-import Fixtures.ProgramReader
+import Fixtures.ProgramReaderDefs
 import Whitefoot.ReadProgram.MemberContracts
 
 namespace ProgramReader.MemberContracts

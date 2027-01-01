@@ -88,7 +88,7 @@ theorem simulateGroups (limit : NoneTaken last)
       ∀ f rest ms cells next,
       Launch.Running R.code R.env u t f rest u.store [] (.overlap ms cells next) →
       ∀ b fn j node, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-      MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
+      MemberControl.launch u.store b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
       R.env.overlap f.origin (u.counts f.origin).sites = false → Turns R sizes (scheduled) u (.strand t.id) v)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →

@@ -73,7 +73,7 @@ private theorem handle_values (places : PlacesStep) (forms : ReferencesForm) (en
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩
   have runs := h.runsAt free (newest_reached so.execution)
-  rcases active with ⟨ready, k, path⟩ | ⟨rfl, live, idle, callers, o, header, seen, next, x, mode, frames, target⟩
+  rcases active with ⟨ordinary, ready, k, path⟩ | ⟨rfl, live, idle, callers, o, header, seen, next, x, mode, frames, target⟩
   · obtain ⟨good, running⟩ := row_runs runs ready found
     have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good running.2.1 found).1
     let K := rowWalking runs (h.tries free) ready found plain (writes R w permits src env start received h free m prior so) False
@@ -84,7 +84,7 @@ private theorem handle_values (places : PlacesStep) (forms : ReferencesForm) (en
         exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
     have result := (operands_taken places forms entries selections given (fuel + 1)).1.reads
       _ (Nat.le_refl _) p isPlace typedP .plain _ name _ name made [] st a held acc k edge (given.namesPlaced row)
-      (by rw [atom]; exact ⟨⟨_, path, FormsProof.keepsComplete_refl _, False.elim⟩, row.2.1⟩)
+      (by rw [atom]; exact ⟨⟨_, path, FormsProof.keepsComplete_refl _, False.elim⟩, row.2.1, ordinary⟩)
     obtain ⟨fin, ran, taken⟩ := (result.resolve_left (fun bad => bad.1 noBorrow)).taken
     have eq := Walks.unique walk ran
     subst fin
@@ -143,7 +143,7 @@ theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (ent
       R w permits src env start received h free m prior so,
     callsTake_of_places places forms entries selections whole borrows matchHost covered formed typed ways selects refs known led keys writes others
       R w permits src env start received h free m prior so⟩
-  intro s f strand ready found fn fn_ tree rd fuel q written reads n le p isPlace walked origin name acts at_ gives
+  intro s f strand ordinary ready found fn fn_ tree rd fuel q written reads n le p isPlace walked origin name acts at_ gives
     later st a held acc row
   rintro ⟨k, u, prefix_, kept⟩ fin walk
   have runs := h.runsAt free (newest_reached so.execution)
@@ -156,7 +156,7 @@ theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (ent
       obtain ⟨u, path, _⟩ := RowAt.stands stands
       exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
   have result := (operands_taken places forms entries selections given fuel).1.places n le p isPlace walked origin n name acts at_ gives
-    later st a held acc k ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1⟩
+    later st a held acc k ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1, ordinary⟩
   obtain ⟨actual, ran, taken⟩ := result.taken
   rw [Walks.unique walk ran]
   cases actual with

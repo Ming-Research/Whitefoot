@@ -1,12 +1,12 @@
 ?proof/Whitefoot/open/ChapterMeasureInside ParallelExact
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
-lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles
-lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles
+lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
+lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
 lib/std/modules.wfg StandardInterfaces
 lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces
 lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls
-lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles
-lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles ProgramHosts
+lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
+lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs ProgramHostsDefs
 proof/Fixtures/JoinPaths/chosen.wf JoinPaths
 proof/Fixtures/JoinPaths/equal.wf JoinPaths
 proof/Fixtures/JoinPaths/exits.wf JoinPaths
@@ -28,6 +28,7 @@ proof/Whitefoot/SourceSites.lean StuckOwners
 proof/Whitefoot/Step.lean StuckOwners
 tests/conformance/JoinMeasures.txt JoinMeasures
 tests/conformance/cases/call4-pos-indexed-writable-set-result.wf ProgramCalls
+tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf FirstCaseCorners
 tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf ProgramCalls
 tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf ProgramCalls
 tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
@@ -37,7 +38,11 @@ tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf Program
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
+tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
+tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
+tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
+tests/conformance/cases/wait3-pos-spawn-statement.wf FirstCaseCorners
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting

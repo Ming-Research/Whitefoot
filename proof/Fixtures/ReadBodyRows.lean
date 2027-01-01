@@ -88,7 +88,30 @@ def withMain (fns body : String) : String :=
 /-- The second whole program (`secondCaseLines`). -/
 def secondText : String := "\n".intercalate (secondCaseLines.filter fun l => !l.startsWith "alias")
 
+private def nestedText := withMain
+  ("fn f(xs: &Array<u64, 4>, i: u64) -> result: u64 reads(xs) " ++
+   "{ let r = &i; let y = xs^[r^]; set r = &y; return xs^[xs^[r^]]; }")
+  "let xs = array_filled::<u64, 4>(value: 1_u64); let x = f(xs: &xs, i: 2_u64);"
+
+/-- The first statement's selector survives the ordered pass. At the
+return the new read of r precedes the inner element it selects. -/
+private def nestedCaptures : Option (List Sym × List (List Sym) × Bool) := do
+  let inp ← inputsFrom (headText ++ nestedText)
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "f").bind id
+  let deps := b.body.offsets.toList.filterMap fun slot =>
+    slot.map fun (p, _) => p.steps.flatMap StepR.syms
+  return (b.captures.map (·.1), deps, b.body.offsetsFormed)
+
+#eval expectEq "nested operands keep their occurrence numbers across statements"
+  nestedCaptures (some ([0, 1, 2], [[], [], [1]], true))
+
 def programs : List (String × String) := [
+  ("nested selectors after rebinding", nestedText),
+  ("reference base before offset", withMain
+    "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }"
+    ("let a = array_filled::<u64, 2>(value: 1_u64); let i = 0_u64; " ++
+     "let x = f(p: &a, r: &i);")),
   ("the second case", secondText),
   ("a truth application", withMain "fn negate(x: Bool) -> result: Bool pure { return bnot(x); }"
     "let a = 1_u64 < 2_u64; let b = negate(x: a);"),

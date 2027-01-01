@@ -218,7 +218,7 @@ theorem expr_takes
         have eq : prod = "call" := isCall
         subst prod
         exact absurd rfl borrow
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside ((row.childOrigin rfl (by rw [kind]; decide) (e := c)
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside ((row.childOrigin rfl (by rw [kind]; decide) (e := c)
       (by rw [kids]; exact List.mem_cons_self) (.inr (.inl isCall))).wrap (by decide)) gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
@@ -287,7 +287,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn âŸ
       row.fuels, Nat.zero_ne_one, beq_iff_eq, â†“reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (row.sideOrigin rfl kind (rhs := rhs)
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (row.sideOrigin rfl kind (rhs := rhs)
       (by rw [kids]; exact List.mem_of_find?_eq_some right) (.inl (DescribeProof.RootTypes.found_prod right)) expr) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value

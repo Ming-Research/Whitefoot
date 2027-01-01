@@ -73,6 +73,8 @@ mod programs {
     mod busy_ring_receive;
     mod file_replacement;
     #[cfg(unix)]
+    mod float_text;
+    #[cfg(unix)]
     mod hashing;
     #[cfg(unix)]
     mod heap;

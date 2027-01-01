@@ -55,10 +55,7 @@ def illustrate (r : Parallel) (supply : Bool) (addConsts : Bool := false) :=
 def why (p : SourceProgram) :=
   let r := project (inputs p none 64) p
   (illustrate r false,illustrate r true)
-#eval [true,false].map fun w => ["writes(pair.left)", "writes(pair)", "writes(pair.right)", "reads(pair.left)", "reads(pair)"].map fun row => verdict (field row w)
-#eval why (scaled "n times (x <= y)")
-#eval ["","7_u64 == 7_u64","seven == 7_u64","seven < 7_u64"].map fun x => (certTest (stepOnly x),why (stepOnly x))
-#eval ["low(a)","low(a, a)","gone(a)","low(a);\n    use (1_u64 < 0_u64)","low(a);\n    use low(a)"].map fun st => why (usingFact st)
+
 end Review2173.Mend
 
 namespace Review2173.Mend
@@ -86,11 +83,6 @@ def compareScope (p : SourceProgram) :=
   let r := project (inputs p none 64) p
   (r.built.constantNames,illustrate r false,illustrate r false true)
 
-#eval ["seven == 7_u64","seven < 7_u64"].map fun x => compareScope (stepOnly x)
-#eval ["Bool","u64","f64"].map fun t => [true,false].map fun b =>
-  let p := inactive t b
-  (certTest p,stages p,illustrate (project (inputs p none 64) p) false)
-
 #guard [true,false].all fun b =>
   let p := generic b
   checksPass (R p) p && p.records.all record && verdict p == "ok"
@@ -108,10 +100,12 @@ def compareScope (p : SourceProgram) :=
        letI := a.bodyTypes p
        checksPass a p && SafetyControls.entryChecked a p ReferenceStart.start &&
          !ReferenceStart.check (ReferenceStart.view p) (a.started p ReferenceStart.start ReferenceStart.formed) (a.functions p)
+
 end Review2173.Mend
 
 namespace Review2173.Mend
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
+
 #guard (compareScope (stepOnly "seven == 7_u64")).2 ==
   ([(true,"formation",false)],[(true,"ok",true)])
 #guard (compareScope (stepOnly "seven < 7_u64")).2 ==
@@ -134,15 +128,16 @@ def oneFile (fn : String) (flip : Bool) :=
   return v;
 }
 "
+
 def twoFiles :=
   Modules.Fixtures.Forms.inputOf (.bundle [([], "first.wf"),([],"second.wf")]) [[]]
     [(([], "first.wf"),oneFile "main" false),(([], "second.wf"),oneFile "also" true)]
-#eval (detail twoFiles, (R twoFiles).source twoFiles |>.fns.flatMap fun f =>
-  (statementsOf f).filterMap fun (pos,_) => ((R twoFiles).stateParams twoFiles |>.localInvariant f pos).map (·.proofOffset))
+
 end Review2173.Mend
 
 namespace Review2173.Mend
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
+
 #guard [true,false].map (fun w =>
   ["writes(pair.left)", "writes(pair)", "writes(pair.right)", "reads(pair.left)", "reads(pair)"].map
     fun row => let p := field row w; checksPass (R p) p) ==
@@ -152,4 +147,5 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 #guard ["","7_u64 == 7_u64","seven == 7_u64","seven < 7_u64"].map
   (fun x => (certTest (stepOnly x)).1) == [true,true,true,false]
 #guard checksPass (R twoFiles) twoFiles
+
 end Review2173.Mend

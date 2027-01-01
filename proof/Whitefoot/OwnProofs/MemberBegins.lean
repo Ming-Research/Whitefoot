@@ -242,7 +242,7 @@ theorem launch_silent {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {val : Valu
     {node : Node Ty} {st store : Store} {before : Nat → Option Store} {f : Frame P} {rest : List (Frame P)}
     {started k g : Nat} {es : List RowEvent} {ctl : Control P} {b : Body Ty} {ms : Launch.Entries P} {next : P}
     (ok : checkedRow c fn prog n val a node st before f rest started (.ok store es ctl) = true)
-    (check : MemberControl.launch b g n f k node ms next = true) : es = [] := by
+    (check : MemberControl.launch store b g n f k node ms next = true) : es = [] := by
   have quiet : node.evs = [] := by
     simp only [MemberControl.launch, Bool.and_eq_true, List.isEmpty_iff] at check
     exact check.1.1.2.1

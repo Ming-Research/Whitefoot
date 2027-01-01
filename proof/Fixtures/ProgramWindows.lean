@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.WindowCalls
-import Fixtures.ProgramCorrespondence
+import Fixtures.ProgramCorrespondenceDefs
 
 /-!
 # Which calls apply a window row themselves (OP-17)

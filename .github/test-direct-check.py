@@ -156,8 +156,8 @@ class Direct(unittest.TestCase):
             readers = direct["input_readers"](rows, {f"lib/std/{name}/module.wfm"})
             self.assertIn("Whitefoot/ReadProgram/StandardInterfaces.lean", readers)
             if name == "time":
-                self.assertIn("Fixtures/ProgramFiles.lean", readers)
-                self.assertIn("Fixtures/ProgramHosts.lean", readers)
+                self.assertIn("Fixtures/ProgramFilesDefs.lean", readers)
+                self.assertIn("Fixtures/ProgramHostsDefs.lean", readers)
 
     def test_elaboration_inputs_include_literal_reads(self):
         root = SCRIPT.resolve().parents[1]

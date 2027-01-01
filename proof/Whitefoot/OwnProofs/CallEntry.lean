@@ -124,10 +124,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -138,7 +134,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := Held.sameRef_eq hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 
@@ -3740,7 +3736,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
   have earlier := earlier_call c sa written ws
   have targets : LiveTargets.TargetsLive (callStep c sa written ws []).1 :=
     (LiveTargets.TrackedLive.call live.tracked c written ws []).all
-  have again : accessRejection c (callStep c sa written ws []).1 p = none := by
+  have again : placeRejection c (callStep c sa written ws []).1 p = none := by
     simp only [evStep] at ok
     split at ok
     · cases ok
@@ -3759,7 +3755,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
   have parts : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, placeRejection, h] at again
+    | true => simp [placeRejection, h] at again
   obtain ⟨proot, steps⟩ := p
   have direct : l = .path ⟨proot, steps⟩ → y ∈ a.live := by
     rintro rfl
@@ -3776,7 +3772,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       · rfl
     have top : ownRoot c ⟨.binding y, steps⟩ = some y := by
       simp only [ownRoot, own, plain, Bool.not_false, Bool.and_self, ↓reduceIte]
-    simpa [placeRejection, parts, held, deadUseRejection, top] using access_placed again
+    simpa [placeRejection, parts, held, deadUseRejection, top] using again
   unfold resolve at loc
   split at loc
   · rename_i r rest hr he
@@ -3796,7 +3792,7 @@ theorem updateTargetLive {p : RPlace Ty} {fn : Nat} {ws : List (RPlace Ty)}
       have valid : g.invalid = none := by
         cases hg : g.invalid with
         | none => rfl
-        | some w => simp [accessRejection, placeRejection, parts, held, found, hg] at again
+        | some w => simp [placeRejection, parts, held, found, hg] at again
       rw [LiveTargets.root_extend] at root
       exact targets g (List.mem_of_find?_eq_some found) valid t ht y root
     · exact direct (List.mem_singleton.mp loc)

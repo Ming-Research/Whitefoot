@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.IndexNames
+public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadRecords.GraphsProof
 
 /-! Recover the accesses of a particular continuation from its incoming actions. -/

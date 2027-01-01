@@ -1,5 +1,5 @@
-import Fixtures.ProgramEntryCall
-import Fixtures.Review2173Rules
+import Fixtures.ProgramEntryCallDefs
+import Fixtures.Review2173RulesDefs
 import Whitefoot.ReadProgram.StorageQuestions
 
 namespace Review2173.Mend
@@ -87,15 +87,4 @@ def ask := Id.run do
       wordAt m.store (.binding f.act x) Layout.len)
   return some (checksPass (R p) p,i,j,report "a",report "b")
 
-def detail (p : SourceProgram) :=
-  let a := R p
-  (checksPass a p,a.readable p,p.records.all record,domain p,stages p,
-    SafetyControls.isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)))
-#eval ask
-#eval [true,false].map fun w => ["writes(pair.left)", "writes(pair)", "writes(pair.right)", "reads(pair.left)", "reads(pair)"].map fun row => detail (field row w)
-#eval ["","n times (x <= y)","n times (y < x)"].map fun st => (detail (scaled st),certTest (scaled st))
-#eval ["low(a)","low(a, a)","gone(a)","low(a);\n    use (1_u64 < 0_u64)","low(a);\n    use low(a)"].map fun st => certTest (usingFact st)
-#eval [true,false].map fun call => (observations (generic call), detail (generic call))
-#eval ["u8","i32","f32","Bool"].map fun name => (detail (concrete name),concreteCarries name)
-#eval [false,true].map fun m => (atReturn m)
 end Review2173.Mend

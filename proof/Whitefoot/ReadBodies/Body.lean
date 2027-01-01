@@ -102,7 +102,7 @@ def reachedGo (read : BodyPt → Except Unread (List (Draft Ty))) :
 /-- The first node of a point as a reading that starts from `m` gives it. -/
 def readPoint (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (p : BodyPt) (m : Made Ty) :
     Except Unread (Made Ty) := do
-  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], accessed := false, done := [] }
+  let (_, m') ← (pointNodes inp f types p.1 p.2).run { m with evs := [], done := [] }
   return m'
 
 /-! ## What relations read -/
@@ -210,7 +210,7 @@ def number (applies : Ev Ty → Bool) (f : SourceFn) (sig : Body Ty) (pts : Draf
     nodes := nodes ++ [{ evs := d.evs, succ := edges.filter (j < ·), back := backs.head?, counted := d.counted,
                          reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
   let body : Body Ty := { sig with
-    locals := m.locals, consts := m.consts, syms := m.syms, nodes
+    locals := m.locals, consts := m.consts, syms := m.syms, offsets := m.offsets, nodes
     rowCalls := (nodes.zipIdx.filter fun (n, _) => n.evs.any applies).map (·.2) }
   return {
     body, life := lifeOf body

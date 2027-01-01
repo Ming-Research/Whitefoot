@@ -1,4 +1,4 @@
-import Fixtures.ProgramReader
+import Fixtures.ProgramReaderDefs
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram ParallelLaws

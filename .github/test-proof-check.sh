@@ -2944,7 +2944,9 @@ done
 LAKE
     chmod +x "$past/bin/elan" "$past/real/bin/lean" "$past/real/bin/lake"
     past_failed() {
-        (cd "$past/checkout" && env "$@" RUNNER_TEMP="$past/tmp" PATH="$past/bin:$PATH" bash "$(dirname "$script")/proof-past.sh" "$past/logs")
+        local set=()
+        while [[ "${1:-}" == [A-Z]*=* ]]; do set+=("$1"); shift; done
+        (cd "$past/checkout" && env "${set[@]}" RUNNER_TEMP="$past/tmp" PATH="$past/bin:$PATH" bash "$(dirname "$script")/proof-past.sh" "$past/logs" "$@")
     }
     said=$(past_failed A=1) || fail 'going on past a failed module changes the verdict'
     [ "$said" = '
@@ -2960,6 +2962,11 @@ error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a fail
         || fail 'going on past a failed module does not say that it was stopped'
     sleep 1.5
     [ -z "$(find "$past/checkout/proof/.lake/build" "$past/tmp" -mindepth 1)" ] || fail 'a stopped build past a failed module left a file or a mount'
+    # After a divided build the errors shown are those of the parts' logs.
+    echo 'proof-build-parts 1' > "$past/logs/stages"
+    echo 'error: Whitefoot/High.lean:4:2: type mismatch' > "$past/part.log"
+    past_failed A=1 "$past/logs/proof-build-cached.log" "$past/part.log" "$past/none.log" | grep -qx 'proof-past: no more errors in the modules compiled' \
+        || fail 'errors the parts showed are shown again past a failed module'
     echo 'proof-theorems 1' > "$past/logs/stages"
     [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
 else

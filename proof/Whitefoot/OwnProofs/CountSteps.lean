@@ -1174,9 +1174,10 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
   · exact ⟨[], .still objects store walks ended source, fun _ h => (nomatch h), fun a ha _ => by rwa [store]⟩
   · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
     have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
-      obtain ⟨y, eq⟩ := refs x hx
-      rw [eq]
-      rfl
+      have ref := (refs x hx).reference
+      cases eq : x.2 with
+      | owned => rw [eq] at ref; cases ref
+      | ref | range => rfl
     have kept : ∀ y ∈ m'.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ g ∈ z.frames, g.act = c.act := by
       intro y hy c hc
       rcases sh.mem hy with rfl | ⟨before, _⟩

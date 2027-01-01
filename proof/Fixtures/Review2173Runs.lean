@@ -1,4 +1,4 @@
-import Fixtures.Review2173Reading
+import Fixtures.Review2173ReadingDefs
 import Fixtures.EntrySelectors
 
 namespace Review2173
@@ -47,21 +47,16 @@ def library := Id.run do
       m := next
   return none
 
-def missing (p : SourceProgram) :=
-  let r := project (inputs p none 64) p
-  let (_,_,xs) := ParallelRuntime.walkPoints r
-  (checksPass (R p) p,xs.map fun (x : SPos × Nat × Option (Nat × Nat × Nat × Bool × Bool) × Bool) =>
-    (x, x.2.2.1.map fun (t : Nat × Nat × Nat × Bool × Bool) => r.proves 0 t.1 (.le (.at 0) (.at 0))))
-#eval (observations pops, domain pops, (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length,
-    [EntrySelectors.Trial.same,.other,.vacant].map keyEntry, library, [ParallelRuntime.flat,ParallelRuntime.inner].map missing)
 end Review2173
 
 namespace Review2173
 open Kernel Kernel.ReadProgram ProgramReader
+
 #guard (R pops).readable pops && !checksPass (R pops) pops &&
   (callRejections ((R pops).symbolic pops) ((R pops).derives pops)).length == 2
 #guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==
   [some (true,true,true),some (true,true,false),some (true,true,false)]
 #guard library == some (true,true,true,true,true,true)
 #guard !(targetModes "Shared<u64>").1 && !(targetModes "SharedRead<u64>").1
+
 end Review2173

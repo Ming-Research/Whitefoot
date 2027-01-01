@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Whitefoot.SafetyProof.MemberActions
 import Fixtures.SharedOffsets
 import Fixtures.ProgramSource

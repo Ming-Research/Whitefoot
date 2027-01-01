@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.ReferenceReading
-import Fixtures.ProgramCorrespondence
+import Fixtures.ProgramCorrespondenceDefs
 
 /-!
 # Borrows through reference variables [REF-1]
