@@ -97,12 +97,12 @@ section Words
 
 variable {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b c d : Owned} {u : Path}
 
-private theorem at_word (word : Path) (here : ownedAt before p = some a)
+theorem at_word (word : Path) (here : ownedAt before p = some a)
     (left : a.at? u = some c) : ownedAt before (p.below (u ++ word)) = c.at? word := by
   unfold Place.below
   rw [ownedAt_suffix, here, Option.bind_some, rel_at?_append, left, Option.bind_some]
 
-private theorem saved_word (word : Path) (kept : CallProof.KeptOutside Z D before after)
+theorem saved_word (word : Path) (kept : CallProof.KeptOutside Z D before after)
     (root : Z p.root) (here : ownedAt before p = some a) (there : ownedAt after p = some b)
     (left : a.at? u = some c) (right : b.at? u = some d)
     (free : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false) :

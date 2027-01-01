@@ -18,7 +18,7 @@ store the call leaves, where the way to the place is kept (`formal_at_return`).
 
 namespace Kernel.DescribeProof.Returns
 
-open StateProof StateProof.CallWrites CallWriteApart RootsMade FormalsApart OwnWriteApart
+open StateProof StateProof.CallWrites StateProof.UnderRow CallWriteApart RootsMade FormalsApart OwnWriteApart
 open _root_.Kernel.WaysKept
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -126,9 +126,9 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     {base : Place} (here : b.place root = some base) (below : p.root = base.root)
     (typed : (RowEdit.addressTy (R.cells src) c.a1.store rt p).isSome = true)
     (path : WritePath R w src c.made c.g view n o c.a1.store d.parameter p) (around : AroundHeld c.a1.store p)
-    (kept : ∀ ty h', c.a1.capture d = some h' → ∃ x y, captureContents c.a1.store h' = some x ∧
-      captureContents a2.store h' = some y ∧ ∀ row ∈ d.writes, row.measured = false →
-        ∀ r, placeOf h' r = some p →
+    (kept : ∀ ty h', c.a1.capture d = some h' → ∃ x, captureContents c.a1.store h' = some x ∧
+      ∀ row ∈ d.writes, row.measured = false → ∀ r, placeOf h' r = some p →
+        r = [] ∨ ∃ y, captureContents a2.store h' = some y ∧
           WayKept (R.setting src) (fun x => frozenIndex c.state c.a1.entry (c.a1.inputs d) d (.name x))
             (row.region (frozenIndex c.state c.a1.entry (c.a1.inputs d) d)) ty h' x y r) :
     attributedWrite ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p true = true ∧
@@ -157,8 +157,7 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     | none =>
       have formed := acts.2
       rw [cut, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-      rw [ordinary_at_cut h.accepts h.reads laws c.at_ kind formed.1] at formal
-      cases formal
+      cases (ordinary_at_cut h.accepts h.reads laws c.at_ kind formed.1).symm.trans formal
   obtain ⟨name, ref⟩ := names
   refine ⟨?_, reads_apart_at_cut h.accepts h.reads laws K.reach outside c.at_ same cut taken hu cov rooted store ref
     here below apart⟩
@@ -166,8 +165,8 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     path.row K on cov0 rooted0 kf.mem kf.formal around
   obtain rfl : c' = h' := Option.some.inj (cap.symm.trans kf.before)
   obtain rfl : ty' = ty := Option.some.inj (hty.symm.trans kf.typeBefore)
-  obtain ⟨x, y, before, after, way⟩ := kept ty' c' cap
+  obtain ⟨x, before, way⟩ := kept ty' c' cap
   exact attributed_kept (S := c.state) (a := c.a1) formal kf.after version kf.typeAfter kf.frozen mode kf.typed before
-    (by rw [store]; exact after) listed unmeasured front (way row listed unmeasured) written covered
+    (by rw [store]) listed unmeasured front (way row listed unmeasured) written covered
 
 end Kernel.DescribeProof.Returns

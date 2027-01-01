@@ -2998,6 +2998,7 @@ public import Whitefoot.DescribeProof.Returns.WrittenBack
 public import Whitefoot.DescribeProof.Returns.ReferentCuts
 public import Whitefoot.DescribeProof.Returns.ReferentWrites
 public import Whitefoot.DescribeProof.Returns.TerminalKept
+public import Whitefoot.DescribeProof.Returns.WayOfEdits
 public import Whitefoot.DescribeProof.Returns.ObservationActs
 public import Whitefoot.DescribeProof.Returns.ObservationArguments
 public import Whitefoot.DescribeProof.Returns.ObservationCalls
