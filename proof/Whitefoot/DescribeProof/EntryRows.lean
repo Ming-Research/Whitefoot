@@ -45,15 +45,15 @@ theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {p : Sourc
 /-- A row that begins an activation is that of the source's statement: a site's
 row begins the site or reads what its members are given, and the rows at a
 loop's header, after its iterations and at the edge out of a run only go on. -/
-theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
+theorem siteSourceBegins {code : SiteCode} {p : SourcePt} (caller : p.caller = none) {act : ActId}
     {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} {ph : Nat}
     (begins : ¬ BeginsNone ph ctl)
-    (ran : execRow r (Code.rowAt (R.code src) p act) s [] = .ok store events ctl) :
-    execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
-  change execRow r ((R.code src).rowAt p act) s [] = _ at ran
-  cases site : (R.code src).siteAt p with
+    (ran : execRow r (Code.rowAt code p act) s [] = .ok store events ctl) :
+    execRow r (sourceRowOf code.base.params code.base.source posInfo p act) s [] = .ok store events ctl := by
+  change execRow r (code.rowAt p act) s [] = _ at ran
+  cases site : code.siteAt p with
   | none =>
-    have row : (R.code src).rowAt p act = (R.code src).plainRow p act := by
+    have row : code.rowAt p act = code.plainRow p act := by
       simp only [SiteCode.rowAt, site, caller]
     rw [row] at ran
     unfold SiteCode.plainRow at ran
@@ -68,11 +68,17 @@ theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller 
               (own_execRow_finishes r (edge_finishes (fun _ => True.intro) fun _ _ _ _ => True.intro) ran) begins
           · exact ran
   | some z =>
-    have row : (R.code src).rowAt p act = siteRow (R.params src) (R.source src) z p act := by
+    have row : code.rowAt p act = siteRow code.base.params code.base.source z p act := by
       simp only [SiteCode.rowAt, site]
-      rfl
     rw [row] at ran
     exact absurd (own_execRow_finishes r site_begins ran) begins
+
+theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
+    {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} {ph : Nat}
+    (begins : ¬ BeginsNone ph ctl)
+    (ran : execRow r (Code.rowAt (R.code src) p act) s [] = .ok store events ctl) :
+    execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
+  exact siteSourceBegins (code := R.code src) caller begins ran
 
 /-! ## A call that owes its callee's requirements -/
 

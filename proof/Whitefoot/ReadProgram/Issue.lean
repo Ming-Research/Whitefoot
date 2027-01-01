@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ReadProgram.Installed
 public import Whitefoot.ReadProgram.Released
-public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeProof.EntryRows
 
 /-! # Parameter order at a refreshed call or start -/
 
@@ -101,5 +101,78 @@ theorem issueBindings {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
   exact ⟨modes, fun args => by unfold CallTarget.Binds; rw [modes]⟩
 
 #print axioms issueBindings
+
+end Kernel.ReadProgram.Parallel
+
+namespace Kernel.ReadProgram.Parallel
+open Prelude DescribeProof
+
+/-- Only a multiple-result return can require a comparison of list stages.
+All other statements use their ordinary position under both readings. -/
+def SameStage (prm old : RowParams) (src : Source) (p : SourcePt) : Prop :=
+  ∀ f s, src.fn? p.fn = some f → stmtAt f.body p.pos = some s →
+    listStage? prm src f.name s.stmt p.phase = listStage? old src f.name s.stmt p.phase
+
+theorem ordinaryStage {prm old : RowParams} {src : Source} {p : SourcePt}
+    {f : SourceFn} {s : Tree} (found : src.fn? p.fn = some f)
+    (atStmt : stmtAt f.body p.pos = some s) (ordinary : s.stmt.prod ≠ "return_stmt") :
+    SameStage prm old src p := by
+  intro g t lookup placed
+  cases Option.some.inj (found.symm.trans lookup)
+  cases Option.some.inj (atStmt.symm.trans placed)
+  simp [listStage?, ordinary]
+
+/-- Recover the static callee and its ordered arguments directly from a
+linked call or start. No second evaluation in the static machine is needed. -/
+theorem issuedToken {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src env.inputs = some c)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    {p entry : SourcePt} (caller : p.caller = none) (outside : ¬ R.InSource src entry)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    (stages : SameStage c.sites.base.params (R.params src) (R.source src) p)
+    {act : ActId} {reach : StrandReach} {store out : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {args : List (String × Held)}
+    (ran : execRow reach (Code.rowAt c p act) store [] = .ok out events ctl)
+    (enters : EntryRows.Entering ctl entry args) :
+    ∃ offset path t, EntryCalls.AtToken (R.params src) (R.source src) p offset path ∧
+      (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.Binds args := by
+  have begins : ¬ BeginsNone 0 ctl := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact fun no => no
+  have row := EntryRows.siteSourceBegins caller begins (Reader.preparedIssue prepared ran enters).2
+  rw [(Reader.execution_parts prepared).2.1] at row
+  obtain ⟨f, hf, named, s, stands, _, edge, atPoint⟩ := Formed.point_edge accepts reads caller state
+  have found : (R.source src).fn? p.fn = some f := by rw [named]; exact Formed.found_fn reads hf
+  have live := List.ne_nil_of_mem (Formed.edge_from edge).1
+  rw [atPoint] at live
+  have fired := own_execRow_finishes reach
+    (EntryCalls.sourceRow_fired (prm := c.sites.base.params) caller found named stands
+      (fun h => CallEdges.symEdges_later stands live ((stages f s found stands).symm.trans h))) row
+  obtain ⟨name, atEntry⟩ : ∃ name,
+      EntryCalls.EntryAt c.sites.base.params (R.source src) p entry name args := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    · obtain ⟨_, entered, placed⟩ := fired
+      obtain ⟨n, _, hit⟩ := EntryCalls.entry_at found named stands placed entered
+      exact ⟨n, hit⟩
+    · obtain ⟨_, entered, placed⟩ := fired
+      obtain ⟨n, _, hit⟩ := EntryCalls.entry_at (p := p) found named stands (.inl placed) entered
+      exact ⟨n, hit⟩
+  rcases atEntry with ⟨fn, mem, eq, _⟩ | ⟨off, t, lookup, kind, _, binds, path, token⟩
+  · exfalso
+    apply outside
+    show ((R.source src).fn? entry.fn).isSome = true
+    rw [eq, (Formed.entry_point fn).1]
+    exact Option.isSome_iff_exists.2 ⟨fn, Formed.found_fn reads mem⟩
+  obtain ⟨old, target, supplied, _, _, same⟩ := issueBindings read library params prepared lookup kind
+  obtain ⟨fn, raw, e, ks, callee, tok, hit, pos, placed, rest⟩ := token
+  unfold EntryCalls.Placed at placed
+  rw [stages fn raw hit pos] at placed
+  exact ⟨off, path, old, ⟨fn, raw, e, ks, callee, tok, hit, pos, placed, rest⟩,
+    target, supplied, (same args).mp binds⟩
+
+#print axioms issuedToken
 
 end Kernel.ReadProgram.Parallel
