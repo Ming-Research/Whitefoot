@@ -64,6 +64,6 @@ open Kernel Kernel.ReadProgram ProgramReader
 #guard [EntrySelectors.Trial.same,.other,.vacant].map keyEntry ==
   [some (true,true,true),some (true,true,false),some (true,true,false)]
 #guard library == some (true,true,true,true,true,true)
-#guard !(targetModes "Shared<u64>").1 && !(targetModes "SharedRead<u64>").1
+#guard (targetModes "Shared<u64>").1 && (targetModes "SharedRead<u64>").1
 
 end Review2173

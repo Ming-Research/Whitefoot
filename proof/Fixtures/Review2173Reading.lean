@@ -25,7 +25,7 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader Paralle
 #guard released ParallelLaws.pair == [("main",[2],0,["y@[1]", "x@[0]"])]
 #guard checksPass (R (beside true)) (beside true) && coarser (beside true) == (true,false)
 #guard rowProbe (prerequisite false) == ("[]", (true, []), some (true, false))
-#guard rootedChecks "x#" == (true,true,[(true,true)])
+#guard rootedChecks "x#" == (true,true,[(true,false)])
 #guard continuation ordinary == some (0,[1],[some 1],some ("main",1),none)
 #guard continuation middle == some (0,[6],[some 1],some ("main",1),none)
 #guard [swaps "u8",swaps "u64",libraryOnly,middle,branch].all fun p => checksPass (R p) p

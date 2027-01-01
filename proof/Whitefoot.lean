@@ -3800,6 +3800,7 @@ public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.ParameterNames
 public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.ProcessSelection
+public import Whitefoot.ReadProgram.AcceptedNames
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.ReadProgram.SignatureLaws
 public import Whitefoot.ReadProgram.SignatureNames

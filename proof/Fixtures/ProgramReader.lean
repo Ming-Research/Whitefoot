@@ -61,11 +61,9 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
--- The body is read; its calls are not, as `recordTargets` gives an atomic
--- statement no target.
+-- Both handle kinds have a complete reading of the atomic statement.
 #guard [atomicSource "Shared<u64>",atomicSource "SharedRead<u64>",formed].map domain ==
-  [reprStr [ReadBodies.Unread.form "unread call body"],
-   reprStr [ReadBodies.Unread.form "unread call body"],"[]"]
+  ["[]","[]","[]"]
 
 -- No body of a repeatable function is judged, so the word alone takes the
 -- verdict away [REP-1].
