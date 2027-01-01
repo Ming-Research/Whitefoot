@@ -358,7 +358,8 @@ The backend tests of indexed marks and fields and the conformance walk's accept 
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision actions-cache-holds-120-gigabytes
-The owner set the shared Actions cache limit to 120 GB.
+The organization and Whitefoot limit the Actions cache to 120 GB with a monthly budget of 5 USD.
+- replaced: A 60 GB limit was on main; the owner changed it, because the move to another GitHub plan had reset it to 10 GB and it had to be set anew.
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
@@ -371,7 +372,7 @@ Lake includes each fixture's file inputs in that module's build trace. The direc
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision kept-lean-builds-share-an-anchor
-Kept Lean builds share a formal anchor per configuration, with whole work builds until one exists and a new anchor for a formal save without one or with a difference over 600 MB.
+Lean checks can reuse whole builds alongside differences from a shared anchor, which a formal save creates when it has no anchor or its difference exceeds 600 MB.
 - replaced: Keeping every build whole was on main; the owner changed it, because fifty whole work builds alone would fill the cache (data: `research/investigations/lean-cache-size/README.md`).
 - rejected: an agent proposed keeping a difference from each work's own starting build of main; the overseer rejected it for the owner, because 26 whole builds and 50 differences would take about 104 GB (data: `research/investigations/lean-cache-size/README.md`).
 

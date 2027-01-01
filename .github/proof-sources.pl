@@ -147,7 +147,7 @@
 #   proof-lake-v2-CONFIG-aRUN.TRY-TREE    formal anchor
 #   proof-lake-v2-CONFIG-on-ANCHOR-TREE   passed formal build
 #   fast-proof-v3-CONFIG-on-ANCHOR-TREE   passed fast build
-#   fast-proof-v3-CONFIG-TREE             whole fast build until a formal anchor exists
+#   fast-proof-v3-CONFIG-TREE             whole fast build
 #
 # Only a fast key can end in -partial-SECONDS[-ROOTS]. Omit roots when
 # they would take the key over 512 characters. ANCHOR names the exact whole
@@ -161,7 +161,8 @@
 # times of the modules that changed since or that a failed build did not finish,
 # and of all that import them, each counted once. For a key without roots it is
 # the larger of the changed modules' times and the unfinished seconds.
-# If listing fails, try the exact formal anchor. The decision is
+# Prefer a difference on equal cost. If listing fails, try the exact
+# old formal key. The decision is
 # lean-builds-start-from-the-closest-history in
 # design/decisions/development/verification.md.
 #
@@ -821,12 +822,15 @@ sub live_entries {
         ($b->{created_at} // '') cmp ($a->{created_at} // '') || $b->{id} <=> $a->{id}
     } grep { $commit->{ $_->{tree} } || ($_->{space} eq 'proof-lake-v2' && $in_main->{ $_->{tree} }) } @$entries;
     my ($current, $previous) = grep { defined } map { $_->{anchor} } @recent;
-    return [grep { !$_->{base} } @recent] unless $current;
     my $formal = 0;
     return [grep {
-        !$_->{base} ? ($_->{anchor} // '') eq $current
-        : $_->{space} eq 'fast-proof-v3' ? ($_->{base} eq $current || $_->{base} eq ($previous // ''))
-        : $_->{base} eq $current && ++$formal <= 10
+        if (!$_->{base}) {
+            !$_->{anchor} || $_->{anchor} eq $current
+        } elsif ($_->{space} eq 'fast-proof-v3') {
+            $_->{base} eq ($current // '') || $_->{base} eq ($previous // '')
+        } else {
+            $_->{base} eq ($current // '') && ++$formal <= 10
+        }
     } @recent];
 }
 
@@ -941,7 +945,8 @@ sub ranked_starts {
         $start->{cost} = max($start->{cost}, 1000 * $start->{unfinished})
             if defined $start->{unfinished} && !defined $start->{roots};
     }
-    @starts = sort { $a->{cost} <=> $b->{cost} || defined $a->{unfinished} <=> defined $b->{unfinished}
+    @starts = sort { $a->{cost} <=> $b->{cost} || defined $b->{base} <=> defined $a->{base}
+        || defined $a->{unfinished} <=> defined $b->{unfinished}
         || $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $b->{key} cmp $a->{key} } @starts;
     return (\@starts, $searched);
 }
@@ -1452,14 +1457,14 @@ sub keep {
     my $from_failed = $restored && defined $restored->{unfinished};
     my $stopped = defined $status && $status == 124;
     my $base = $restored && ($restored->{base} // $restored->{anchor});
-    my $suffix = $base ? "on-$base-$tree" : $tree;
+    my $suffix = $base ? "on-$base-$tree"
+        : $use eq 'formal' && $passed ? "a$ENV{GITHUB_RUN_ID}.$ENV{GITHUB_RUN_ATTEMPT}-$tree" : $tree;
     my ($key, $why) = ('');
     if (!defined $status) {
         $why = 'the build did not run';
     } elsif ($kept eq 'full') {
         $why = 'the cache holds a passed build of these sources';
     } elsif ($use eq 'formal') {
-        $suffix = "a$ENV{GITHUB_RUN_ID}.$ENV{GITHUB_RUN_ATTEMPT}-$tree" if $passed && !$base;
         $passed ? ($key = "proof-lake-v2-$config-$suffix") : ($why = 'the build failed');
     } elsif ($passed) {
         # What a failed build left to do is kept when done, however small, or
@@ -1516,7 +1521,8 @@ sub sweep {
     my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
     die "the history is shallow\n" if $shallow ne 'false';
     my (@entries, %formal);
-    for my $space ('proof-lake-v2', 'fast-proof-v3') {
+    # Look for the anchors after listing the differences that need them.
+    for my $space ('fast-proof-v3', 'proof-lake-v2') {
         my ($listed, $failure) = list_caches("$space-", 1);
         if (defined $failure) {
             print "No kept build is deleted: they could not be listed: $failure.\n";
@@ -1567,8 +1573,6 @@ sub sweep {
         my $trees = superseded_trees($kept->{commit}, $in_main);
         for my $entry (@entries) {
             next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
-            # A late whole save may have raced the first anchor.
-            next if !$kept->{base} && $entry->{base};
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
             # Two checks of the same sources may finish in either order: of them,
             # a build supersedes only one that finished no more than it did.

@@ -207,8 +207,10 @@ for steps, workflow, use, start in ((proof_part, 'proof', 'formal', 'scope'), (f
             "          copy: ${{ needs.START.outputs.parts != '[]' && needs.START.outputs.copy || '' }}" not in join:
         raise SystemExit(f'{use} join does not request the copy from the planning attempt')
     carry = steps['Send the starting difference to the join'][1]
-    if not any('matrix.part == 0' in line for line in carry):
-        raise SystemExit(f'{use} has no carrier for the difference')
+    zero = [line.replace('matrix.part', '0').replace('false', 'False') for line in carry]
+    if not junit['Tests'].condition(zero, 8, **{
+            'steps.base.outputs.matched': 'D', 'needs.START.outputs.key': 'D', 'steps.base.outputs.anchor': 'A'}):
+        raise SystemExit(f'{use} part zero skips the chosen difference')
     if '          name: ${{ needs.START.outputs.copy }}' not in carry or '          path: proof-difference' not in carry:
         raise SystemExit(f'{use} part zero does not send the planned copy')
 for setting in ('name: ${{ inputs.copy }}', 'path: proof-difference', 'github-token: ${{ github.token }}', 'run-id: ${{ github.run_id }}'):
@@ -1268,6 +1270,7 @@ if [ "$2" = --method ]; then
 fi
 query=${!#}
 prefix=${query##*&key=}
+[ -z "${FAKE_GH_ORDER:-}" ] || echo "$prefix" >> "$FAKE_GH_ORDER"
 jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]} |
     .total_count = ((.actions_caches | length) + (env.INCOMPLETE // "0" | tonumber))]' "$FAKE_GH_ENTRIES"
 STANDIN
@@ -1449,7 +1452,7 @@ jq '.[0:1]' "$work/entries" > "$work/orphan"
 mv "$work/orphan" "$work/entries"
 start_case expect_start 'an orphan cannot suppress a save' fast none
 add_anchor() {
-    jq --arg key "proof-lake-v2-Linux-${2:-cfg}-$1" '. + [{id: (length + 1), created_at:"2027-01-01T00:00:00Z", ref: "refs/heads/main", key: $key}]' "$work/entries" > "$work/new"
+    jq --arg key "proof-lake-v2-Linux-cfg-$1" '. + [{id: (length + 1), created_at:"2027-01-01T00:00:00Z", ref: "refs/heads/main", key: $key}]' "$work/entries" > "$work/new"
     mv "$work/new" "$work/entries"
 }
 entries fast:head formal:main1
@@ -1461,18 +1464,18 @@ add_anchor "a2.1-$(tree_of other)"
 start_case expect_start 'unmerged anchor leaves main available' formal 'none formal:main1'
 start_case expect_start 'unmerged anchor leaves works on main' fast 'none formal:main1'
 entries fast:head
-add_anchor "a2.1-$(tree_of other)"
-start_case expect_start 'unmerged anchor cannot displace a whole work' fast 'full fast:head'
-add_anchor "$(tree_of main1)" other
-start_case expect_start 'whole work before the first anchor' fast 'full fast:head'
 start_case expect_start 'a whole work cannot seed main' formal none
-add_anchor "a14.1-$(tree_of main1)"
-start_case expect_start 'the first anchor displaces even an exact whole work' fast 'none formal:a14.1-main1'
-MISSING="proof-lake-v2-Linux-cfg-a14.1-$(tree_of main1)" start_case expect_start 'last compatible anchor gone' fast 'full fast:head'
-entries fast:head:9
-start_case expect_start 'whole partial work before the first anchor' fast 'partial-9 fast:head-partial-9'
 add_anchor "a1.1-$(tree_of main1)"
-start_case expect_start 'ignore a whole partial after the first anchor' fast 'none formal:main1'
+start_case expect_start 'a whole work stays eligible beside an anchor' fast 'full fast:head formal:main1'
+entries fast:head:9
+add_anchor "a1.1-$(tree_of main1)"
+start_case expect_start 'a whole partial stays eligible' fast 'partial-9 fast:head-partial-9 formal:main1'
+entries formal:main1 formal:root
+add_anchor "$(tree_of head)"
+start_case expect_start 'an old formal whole stays eligible' formal 'full formal:head formal:main1 formal:root'
+entries fast:head:5 formal:main1
+add_anchor "$(tree_of merge)"
+start_case expect_start 'equal work favors a difference' fast 'partial-5 fast:head-partial-5 formal:merge formal:main1' 5
 entries fast:head formal:main1
 add_anchor "a15.1-$(tree_of main2)"
 MISSING="proof-lake-v2-Linux-cfg-a1.1-$(tree_of main1)" start_case expect_start 'anchor gone, new one available' fast 'none formal:a15.1-main2'
@@ -2041,7 +2044,8 @@ expect_sweep() {
 entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
 # No remote branch holds a work's commit here, so the build just kept is the only
 # one whose commit is known.
-start_case expect_sweep "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+FAKE_GH_ORDER=$work/order start_case expect_sweep "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+[ "$(paste -sd, "$work/order")" = fast-proof-v3-,proof-lake-v2- ] || start_case fail 'the sweep must list fast entries before their anchors'
 start_case expect_sweep 'an older check finishing late' a2 a2 'fast:a1'
 start_case expect_sweep 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
 start_case expect_sweep 'a trial merge of a work' trial trial ''
@@ -2049,9 +2053,6 @@ start_case expect_sweep 'a trial merge from a work' trial2 trial2 ''
 entries fast:a1 formal:root
 INCOMPLETE=1 start_case expect_sweep 'a truncated list' a3 a3 ''
 UNLISTED=1 start_case expect_sweep 'the save disappeared' a3 a3 ''
-jq '.[0:1]' "$work/entries" > "$work/new"
-mv "$work/new" "$work/entries"
-start_case expect_sweep 'late whole save leaves a converted difference alone' a3 a3 ''
 entries fast:a1 fast:a3:9 formal:root
 jq 'map(if .key | startswith("fast-") then .key |= sub("a1.1-"; "a2.1-") else . end)
     + [ (.[-1] | .id=8 | .key |= sub("a1.1-";"a2.1-")), (.[-1] | .id=9 | .key |= sub("a1.1-";"a3.1-")) ]' "$work/entries" > "$work/new"
@@ -2084,6 +2085,10 @@ start_case expect_sweep 'beside the older builds of others, those of the build j
 start_case expect_sweep "another work's check deletes them too" c1 c1 'fast:a1'
 held w1=tree/a3 w3=tree/c1 trial=tree/trial
 start_case expect_sweep 'every entry whose commit a branch holds' '' '' 'fast:a1 fast:a2'
+entries fast:a1 fast:a3 formal:root
+jq '.[1].key |= sub("on-a1.1-[0-9a-f]+-"; "")' "$work/entries" > "$work/new"
+mv "$work/new" "$work/entries"
+start_case expect_sweep 'a newer whole work supersedes an older difference' '' '' 'fast:a1'
 # A newer trial has the sources of a work's own commit and names no work.
 held w1=tree/a3 trial="$(git commit-tree 'tree/a3^{tree}' -p tree/a3 -m trial)"
 entries fast:a1 fast:a3
