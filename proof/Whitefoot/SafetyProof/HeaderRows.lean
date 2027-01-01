@@ -24,19 +24,27 @@ private theorem beforeHeaderEvent (d : RowPart C P T)
     (atEvent : (RowEvent.accesses acc).length =
       (nodeAccesses d.widths d.context d.input pre).length) :
     u = d.m.store := by
-  have before := cut.storeBefore (point := d.f.point)
-  rw [shape, atEvent] at before
+  have before := cut.beforeAccess d.f.point 0
+  rw [Nat.add_zero, shape, atEvent] at before
+  have endCut : execRow d.st.reach (Row.beforeAccess d.f.point 0 row) u acc =
+      .ok u acc (.goto d.f.point) := by simp only [Row.beforeAccess, execRow]
+  rw [endCut] at before
   rw [events] at split
   cases pre with
-  | nil => exact (Option.some.inj (show some d.m.store = some u from before)).symm
+  | nil =>
+    change RowResult.ok d.m.store [] (.goto d.f.point) = RowResult.ok u acc (.goto d.f.point) at before
+    exact (RowResult.ok.inj before).1.symm
   | cons head tail =>
     obtain ⟨rfl, rest⟩ := List.cons.inj split
     cases tail with
     | nil =>
-      change Row.storeBefore d.st.reach d.f.point (.read p next) d.m.store 1 = some u at before
-      rw [Row.storeBefore, ite_eq_right (by decide)] at before
-      simp only [Row.beforeAccess, execRow] at before
-      split at before <;> simp_all
+      change execRow d.st.reach (.read p fun _ => .finish (.goto d.f.point)) d.m.store [] =
+        .ok u acc (.goto d.f.point) at before
+      rw [execRow] at before
+      split at before
+      · rw [execRow] at before
+        exact (RowResult.ok.inj before).1.symm
+      · cases before
     | cons y ys =>
       have size := congrArg List.length rest
       simp at size
@@ -65,6 +73,17 @@ theorem projectedHeaderRow (d : RowPart C P T) {runs : String → Option Bool}
 
 #print axioms projectedHeaderRow
 
+/-- Neither of the two whole bindings resolves through a key. The
+physical and projected valuations may therefore use different widths. -/
+theorem endpointTape {c : Ctx T} {node : Node T} {i top : String}
+    (events : node.evs = [.read (wholeOf i), .branch (wholeOf top)])
+    (runs : String → Option Bool) (input : AState T) (left right : KeyWidths) :
+    nodeTape left c runs input node = nodeTape right c runs input node := by
+  unfold nodeTape
+  rw [events]
+  rfl
+
+#print axioms endpointTape
 
 /-- The original two-word tape for the earlier turn of a counted
 launch. There is no hypothesis about preparation names, a successful
@@ -73,7 +92,7 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : Si
     {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K}
     {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
     {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
-    {k : InOrder.Kept} {rest : Held → Held → Row P} {widths : List Nat}
+    {k : InOrder.Kept} {rest : Held → Held → Row P} (physical : Valuation)
     (typed : SourceTyped x code d.R.tc d.R.pr d.R.prog nodes fns site)
     (point : nodes f.point = some (d.fn,d.j))
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.hasMember w = true)
@@ -88,21 +107,23 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : Si
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (held : ReferenceKinds.HeldSo d.b (x.runs d.fn) d.m.store d.f.act)
     (counts : ∀ loc h, d.m.store.get? loc = some h → h.counted)
-    (expanded : expandBlocks (nodeTape sourceWidths d.context (x.runs d.fn) d.input d.node) widths =
-      some (nodeTape (keyWidths (d.R.val d.m d.f)).key d.context (x.runs d.fn) d.input d.node))
     (view : b.store = m.asSource.store) (carry : k.Carries b d.m)
     (mapped : ∀ y, (holderRead st.reach (homeIn f.point.inside f.act) y).place.renamed
       (viewNames m.running) = Place.binding d.f.act y)
-    (straight : d.st.reach.redirect = []) (live : d.f.act ∈ d.m.store.acts) :
+    (straight : d.st.reach.redirect = []) :
     RowAnswers d.R.tc st.reach (code.rowAt f.point f.act)
-      (nodeTape (keyWidths (d.R.val d.m d.f)).key d.context (x.runs d.fn) d.input d.node) m.store := by
+      (nodeTape (keyWidths physical).key d.context (x.runs d.fn) d.input d.node) m.store := by
   have checked := typed.rows _ f.act _ _ _ _ _ point d.nodeAtRow
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
-  have words := (headerWords checked header expanded).2
+  have words := (headerKinds checked header).1
+  have live : d.f.act ∈ d.m.store.acts := by
+    obtain ⟨_, _, found, _, _, _, stack⟩ := d.running
+    exact d.reached.2.2.1.frameLive (f := d.f) found (by rw [stack]; exact List.mem_cons_self)
   have answers := projectedHeaderRow d shape events named held counts typed.sound.word
   obtain ⟨_, _, row⟩ := headerLocations f.act absent role body phase loop info
-  rw [shape, words] at answers
-  rw [row, words]
+  have widths := endpointTape (c := d.context) events (x.runs d.fn) d.input
+  rw [shape, widths _ sourceWidths, words] at answers
+  rw [row, widths _ sourceWidths, words]
   exact headerEndpoints view carry mapped straight live answers
 
 #print axioms headerTurn
