@@ -133,7 +133,7 @@ def FromPrelude (b : Parts) (a : Prelude.Application) (s : Prelude.Specializatio
 
 private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : Modules.CallW}
     {n : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (h : applicationOf b cx i pt c n = some (a, s)) : FromPrelude b a s := by
+    (h : applicationOf b cx i pt c n = some (a, s)) : FromPrelude b a s ∧ a.id = s.fn.name := by
   unfold applicationOf at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
@@ -142,12 +142,12 @@ private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : 
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨z, hz, h⟩ := Option.bind_eq_some_iff.mp h
   cases h
-  exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
+  exact ⟨⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩, rfl⟩
 
 private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization}
     (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
-    FromPrelude b.parts a s := by
+    FromPrelude b.parts a s ∧ a.id = s.fn.name := by
   unfold unitCalls at h
   split at h
   · contradiction
@@ -180,9 +180,8 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
-private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
-  have mem := List.mem_of_find?_eq_some found
+theorem installed_application {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s ∧ a.id = s.fn.name := by
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -194,6 +193,10 @@ private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : 
     rw [e] at named
     cases named
     exact inUnit hu e
+
+private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
+  exact (installed_application (List.mem_of_find?_eq_some found)).1
 
 private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
     (pre : i.fn = .prel n) :

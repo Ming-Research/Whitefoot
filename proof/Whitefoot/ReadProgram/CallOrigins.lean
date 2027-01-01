@@ -212,7 +212,7 @@ theorem readFunction_origin {ps : Points} {b : Built} {o : Outer} {I : ChapterIn
     · assumption
     · contradiction
 
-private theorem boundary_cons (f : Fn Ty RelClause) (fs : Prog Ty RelClause) (name : String) :
+theorem boundary_cons (f : Fn Ty RelClause) (fs : Prog Ty RelClause) (name : String) :
     boundaryOf (f :: fs) name = if f.name == name then some f.boundary else boundaryOf fs name := by
   simp only [boundaryOf, Prog.fn?, List.find?_cons]
   cases (f.name == name) <;> rfl
