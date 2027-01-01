@@ -17,7 +17,7 @@ def Invocation.ofReading (id : String) (r : Parallel) (arrange : Conformance.Arr
   let prepare : Inputs → Except String LinkedSites := fun inputs => do
     let some c := Reader.linkSites r.code r.built.inv apps inputs | throw "cannot link supplied definitions"
     return c
-  return ⟨id, r.built, prepare, arrange⟩
+  return { id, built := r.built, prepare, arrange }
 
 /-- A successful reading supplies exactly the sites used by the executable
 Reader, including the original source and row parameters. -/

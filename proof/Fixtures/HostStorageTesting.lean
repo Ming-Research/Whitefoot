@@ -10,7 +10,7 @@ open HostReplay Prelude
 private def readings (f : Frozen) : List (Nat × Int) :=
   f.answers.toList.zipIdx.filterMap fun (a, i) => do
     let call ← f.observed.calls.find? fun r => r.origin == a.origin && r.call == a.call
-    guard (call.fn.endsWith "heap_in_use")
+    guard (call.fn.contains "heap_in_use")
     let .int 64 false n := a.result.value | none
     return (i, n)
 

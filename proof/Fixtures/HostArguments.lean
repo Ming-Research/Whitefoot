@@ -29,7 +29,7 @@ def invocationOf (id : String) (program : SourceProgram) (arrange : Conformance.
   let prepare : Inputs → Except String LinkedSites := fun inputs => do
     let some c := Reader.linkSites sites b.inv apps inputs | throw "not linked"
     return c
-  return ⟨id, b, prepare, arrange⟩
+  return { id, built := b, prepare, arrange }
 
 def invocation := invocationOf "run-sysarg-count-and-get" program
 
