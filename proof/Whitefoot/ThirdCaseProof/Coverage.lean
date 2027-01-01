@@ -103,12 +103,12 @@ theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : L
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
-theorem constructorCoverage (env : Env) (z : Int)
+private theorem coverage_responding (env : Env) (z : Int)
     (caller : List (String × Owned)) (objects : List StartObject) :
     let e := responding env z
     let s : EntryStart := { caller, objects }
     let l := program e.inputs
-    (comparison l e s).any (fun run => coverage l s (run.reverse.take 4).reverse) = true := by
+    (comparison l e s).any (coverage l s) = true := by
   cases caller
   · cases objects <;> run_tac do
       let goal ← Lean.Elab.Tactic.getMainGoal
@@ -117,4 +117,33 @@ theorem constructorCoverage (env : Env) (z : Int)
       let goal ← Lean.Elab.Tactic.getMainGoal
       goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
+theorem coverage_complete {env : Env} (allowed : InputsAllowed env)
+    {start : EntryStart} (args : start.args = []) {run : List M}
+    (full : comparison (program env.inputs) env start = some run) :
+    coverage (program env.inputs) start run = true := by
+  have checked : (comparison (program env.inputs) env start).any
+      (coverage (program env.inputs) start) = true := by
+    obtain ⟨z, _, _, out⟩ := allowed
+    obtain ⟨xs, caller, objects⟩ := start
+    change xs = [] at args
+    subst xs
+    rw [← responding_eq env z out]
+    exact coverage_responding env z caller objects
+  rw [full] at checked
+  exact checked
+
 end Kernel.HeapCase
+
+namespace Kernel
+open HeapCase
+
+theorem thirdCaseFactsHold : ThirdCaseFactsHold := by
+  intro env allowed start _ args
+  obtain ⟨run, full⟩ := Option.isSome_iff_exists.mp (comparison_complete allowed args)
+  refine ⟨program env.inputs, link_program env.inputs, ?_⟩
+  intro ms ex _ x mem source
+  exact execution_covered args full (coverage_complete allowed args full) ex mem source
+
+#print axioms thirdCaseFactsHold
+
+end Kernel
