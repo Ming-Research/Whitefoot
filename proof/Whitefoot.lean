@@ -835,6 +835,7 @@ public import Whitefoot.HeaderBatches
 public import Whitefoot.ProductHistories
 public import Whitefoot.SiteSavedProducts
 public import Whitefoot.SiteRunProducts
+public import Whitefoot.WalkedProducts
 public import Whitefoot.SiteInstances
 public import Whitefoot.SoloArgumentNames
 public import Whitefoot.SoloStarts
