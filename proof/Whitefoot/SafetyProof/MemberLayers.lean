@@ -101,6 +101,98 @@ theorem siteOrdered {prm : RowParams} {source : Source} {bound : List (String ×
     obtain ⟨inside, lookup⟩ := facts.2 i mem d dep
     exact ⟨inside, fun j hit u used => ((atDeps d lookup).2 j hit u used).1⟩
 
+/-- Exit points are ordered locally, including a return through a call.
+The program comparison only concerns the preceding rows. -/
+theorem orderWithExits {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {σ : StateSetting} (c : SrcCode σ) (core : List (SPt × Into σ SPt)) (exits : List (SymEdge σ))
+    (table : c.table = core ++ (exits.filterMap SymEdge.exitPoints).flatMap (·.1))
+    (keys : (c.table.map (·.1)).Nodup) (order : c.order = topo c.table)
+    (sources : ∀ e ∈ exits, SPt.of e.src ∈ core.map (·.1))
+    (deps : ∀ x ∈ core, ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+      ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) :
+    SymCode.Ordered c := by
+  have maximal : Maximal c.order c.table := by
+    rw [order]
+    exact (topo_spec c.table keys).2.2.2
+  have sub : ∀ x ∈ core, x ∈ c.table := by
+    intro x mem
+    rw [table]
+    exact List.mem_append_left _ mem
+  let full := R.symbolic src
+  have old := DescribeProof.Formed.ordered R src accepts read
+  have unique := table_nodup R src read
+  let kept := fun p : SPt => p ∈ core.map (·.1) → p ∈ c.order
+  have walk : ∀ rest pre : List SPt, full.order = pre ++ rest →
+      (∀ p ∈ pre, kept p) → ∀ p ∈ rest, kept p := by
+    intro rest
+    induction rest with
+    | nil => simp
+    | cons q tail ih =>
+      intro pre cut prior
+      have now : kept q := by
+        intro mem
+        obtain ⟨⟨r, i⟩, row, eq⟩ := List.mem_map.mp mem
+        change r = q at eq
+        subst r
+        apply maximal (q, i) (sub _ row)
+        intro d dep
+        obtain ⟨localKey, j, hit, used⟩ := deps (q, i) row d dep
+        refine prior d ?_ localKey
+        apply old.2.1 pre q tail cut d
+        change d ∈ (SymCode.into full q).deps
+        rw [into_entry (c := full) unique hit]
+        exact used
+      intro p mem
+      rcases List.mem_cons.mp mem with same | later
+      · rw [same]
+        exact now
+      refine ih (pre ++ [q]) (by simp [cut]) ?_ p later
+      intro r seen
+      rcases List.mem_append.mp seen with earlier | last
+      · exact prior r earlier
+      · rw [List.mem_singleton.mp last]
+        exact now
+  have earlier : ∀ x ∈ core, ∀ d ∈ x.2.deps, d ∈ c.order := by
+    intro x row d dep
+    obtain ⟨localKey, i, hit, used⟩ := deps x row d dep
+    exact walk full.order [] rfl (by simp) d (table_fed R src accepts read (x.1, i) hit d used) localKey
+  apply ordered_of order keys
+  intro x mem
+  rw [table] at mem
+  rcases List.mem_append.mp mem with row | ends
+  · exact earlier x row
+  obtain ⟨r, hr, atEnd⟩ := List.mem_flatMap.mp ends
+  obtain ⟨e, he, found⟩ := List.mem_filterMap.mp hr
+  obtain ⟨y, row, eq⟩ := List.mem_map.mp (sources e he)
+  have source : SPt.of e.src ∈ c.order := eq ▸ maximal y (sub y row) (earlier y row)
+  have whole : ∀ z ∈ r.1, z ∈ c.table := by
+    intro z hz
+    rw [table]
+    exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨r, hr, hz⟩)
+  unfold SymEdge.exitPoints at found
+  cases ex : e.exit with
+  | none => simp [ex] at found
+  | some v =>
+    simp only [ex, Option.map_some, Option.some.injEq] at found
+    subst found
+    cases called : e.call with
+    | none =>
+      simp only [called, List.mem_singleton] at atEnd
+      subst atEnd
+      simpa [Into.deps] using source
+    | some call =>
+      simp only [called] at atEnd whole
+      have cp : e.callPoint ∈ c.order :=
+        maximal (_, .continuation (SPt.of e.src) e.acts call.info []) (whole _ List.mem_cons_self)
+          (by simpa [Into.deps] using source)
+      rcases List.mem_cons.mp atEnd with rfl | last
+      · simpa [Into.deps] using source
+      · rw [List.mem_singleton] at last
+        subst last
+        simpa [Into.deps] using cp
+
+#print axioms orderWithExits
+
 /-- Only dependency positions are compared with the accepted program.
 No equality of states or derivations is needed. -/
 theorem acceptedOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
@@ -119,45 +211,7 @@ theorem acceptedOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   have keys : (c.table.map (·.1)).Nodup := by
     rw [table]
     exact (fn_nodup (R.params src) sp (R.source src) fn settled found).1
-  have maximal : Maximal c.order c.table := (topo_spec c.table keys).2.2.2
-  let full := R.symbolic src
-  have old := DescribeProof.Formed.ordered R src accepts read
-  have unique := table_nodup R src read
-  let kept := fun p : SPt => p ∈ c.table.map (·.1) → p ∈ c.order
-  have walk : ∀ rest pre : List SPt, full.order = pre ++ rest →
-      (∀ p ∈ pre, kept p) → ∀ p ∈ rest, kept p := by
-    intro rest
-    induction rest with
-    | nil => simp
-    | cons q tail ih =>
-      intro pre cut prior
-      have now : kept q := by
-        intro mem
-        obtain ⟨⟨r, i⟩, row, eq⟩ := List.mem_map.mp mem
-        change r = q at eq
-        subst r
-        apply maximal (q, i) row
-        intro d dep
-        obtain ⟨localKey, j, hit, used⟩ := matchesDep (q, i) row d dep
-        refine prior d ?_ localKey
-        apply old.2.1 pre q tail cut d
-        change d ∈ (SymCode.into full q).deps
-        rw [into_entry (c := full) unique hit]
-        exact used
-      intro p mem
-      rcases List.mem_cons.mp mem with same | later
-      · rw [same]
-        exact now
-      refine ih (pre ++ [q]) (by simp [cut]) ?_ p later
-      intro r seen
-      rcases List.mem_append.mp seen with earlier | last
-      · exact prior r earlier
-      · rw [List.mem_singleton.mp last]
-        exact now
-  apply ordered_of (c := c) rfl keys
-  intro x row d dep
-  obtain ⟨localKey, i, hit, used⟩ := matchesDep x row d dep
-  exact walk full.order [] rfl (by simp) d (table_fed R src accepts read (x.1, i) hit d used) localKey
+  exact orderWithExits accepts read c c.table [] (by simp) keys rfl (by simp) matchesDep
 
 private theorem walkDependencies {σ τ : StateSetting} (f : SourceFn)
     (left right : SPos → Option LocalInvariant) (base : SPt) (label : String) :
