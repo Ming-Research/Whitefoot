@@ -246,4 +246,25 @@ example (c : FirstCut w src start received env m b y k row)
       CoversUnder _ ordinary { finish with store := c.t } z :=
   c.measuredAt (finish := finish) undeclared reads rules hf starts formed atCut
 
+example (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    (undeclared : ∀ path row, ctx.prm.callee ctx.src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared ctx.src row = none)
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : SitePoint table alive st a prior v)
+    (support : StepsSupport table c.f.act st pre a (· = v))
+    (taken : ActsTaken _ st pre a { finish with store := c.t } (· = v) held)
+    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u) :
+    ∃ out, SitePoint table alive st a (· = v) v ∧
+      SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } (· = v) out ∧
+      SiteBeside held out (st.applyAll pre) (siteActs st pre) { finish with store := c.t } :=
+  c.startedEdge (finish := finish) undeclared reads rules hf starts formed edge initial support taken ran
+
 end Kernel.MemberEntry
