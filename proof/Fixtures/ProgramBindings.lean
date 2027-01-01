@@ -116,6 +116,9 @@ def takes (type : String) : String := "fn take(w: &" ++ type ++ ") -> result: un
 #eval binds "a field of a generic type at an instance" (inField wide wide (takes "Wrap<u64>")) 1 []
 #eval binds "a field whose actual requires more" (inField wide tight (takes "Wrap<u64>")) 1
   [("Kernel.PlaceKind.requirement 0", "fn act>;")]
+#eval binds "a field whose actual promises less" (inField tight wide (takes "Wrap<u64>")) 1
+  [("Kernel.PlaceKind.postcondition 0", "fn act>;")]
+#eval binds "the same field with an actual that promises enough" (inField tight tight (takes "Wrap<u64>")) 1 []
 #eval binds "the same type inside another type's argument" (inField wide tight (takes "Slots<Wrap<u64>, 4>")) 1
   [("Kernel.PlaceKind.requirement 0", "fn act>;")]
 #eval binds "two instances of it" (inField wide wide (takes "Wrap<Wrap<u64>>")) 2 []
