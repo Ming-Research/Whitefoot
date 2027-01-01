@@ -141,9 +141,8 @@ private theorem single_range_parent {act : Act σ} {v : SValuation} (laws : Stat
     obtain ⟨_, _, atRange, _⟩ := id taken
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     obtain ⟨⟨_, same⟩, _⟩ := formed.2.2
-    obtain ⟨t, typed, equal⟩ := (Option.any_eq_true ..).mp same
     change ((S.tyOf (S.canon parent)).bind σ.referent).isSome = true
-    rw [typed, laws.same_ty _ _ equal, Option.bind_some]
+    rw [HeldReferences.sameTy_some laws same, Option.bind_some]
     unfold rangeAt at atRange
     dsimp only [Id.run, pure, bind] at atRange
     split at atRange
