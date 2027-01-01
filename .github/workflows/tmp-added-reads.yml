@@ -1,0 +1,75 @@
+name: Added reads probe
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          sudo sysctl -w kernel.core_pattern=core
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait sanitizers
+      - name: Format
+        run: |
+          cargo fmt --manifest-path compiler/Cargo.toml --all
+          git diff --no-color
+          git checkout -q -- compiler
+      - name: Build the compilers
+        run: |
+          mkdir -p /tmp/wf
+          for side in after lost judged unfixed; do
+            case $side in
+              lost)
+                sed -i 's/(&indexed, &held, &sequential),/(\&indexed, \&held, \&[]),/' compiler/src/lowering/rewrite/expand/chunks.rs
+                sed -i 's/reached.contains(call))/reached.contains(call) || true)/' compiler/src/lowering/rewrite/complete.rs
+                git diff --stat;;
+              judged) rm -rf compiler/src; git checkout -q b25ce67a3c -- compiler/src;; unfixed) rm -rf compiler/src; git checkout -q e536fba209 -- compiler/src;;
+            esac
+            perl .github/run-check.pl probe/$side cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+            cp "$(find . -path '*gate/whitefootc' -type f | head -1)" /tmp/wf/$side
+          done
+          rm -rf compiler/src; git checkout -q HEAD -- compiler/src; git status --short
+      - name: Shapes
+        run: |
+          cp tests/programs/parallel/added_reads.wf .tmp-probe/
+          cd .tmp-probe
+          for shape in callee_records callee_boxes callee_guarded callee_shelves; do
+            sed '/^fn main() -> status/,$d' added_reads.wf > $shape.wf
+            printf 'fn main() -> status: std::process::ExitStatus pure {\n  if %s() {\n    return std::process::exit_status(code: 1_u8);\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n' $shape >> $shape.wf
+          done
+          for side in unfixed lost judged after; do
+            echo "SIDE $side"
+            TSAN=1 perl ../.github/run-check.pl probe/run-$side sh run.sh /tmp/wf/$side 5 callee_records callee_boxes callee_guarded callee_shelves added_reads
+          done
+      - name: Ledgers
+        run: |
+          cat > /tmp/ledger.sh <<'S'
+          p=$1; n=$(echo "$p" | tr / _)
+          for side in judged after; do
+            timeout 300 /tmp/wf/$side --par --par-ledger "$p" -o /tmp/wf/$n.$side.bin 2>&1 | grep -E "^PAR (split|actualization|group|site)" | grep -v "call grain" > /tmp/wf/$n.$side.txt
+            rm -f /tmp/wf/$n.$side.bin
+          done
+          diff /tmp/wf/$n.judged.txt /tmp/wf/$n.after.txt > /tmp/wf/$n.diff || { echo "DIFFERS $p"; cut -c1-500 /tmp/wf/$n.diff; }
+          S
+          ls tests/programs/*.wf tests/programs/*/*.wf | xargs -P 4 -n 1 sh /tmp/ledger.sh || true
+          echo "COMPARED $(ls /tmp/wf/*.after.txt | wc -l), with lines $(find /tmp/wf -name '*.after.txt' -size +0 | wc -l)"
+      - name: Test
+        if: success() || failure()
+        run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- added_reads lowering::rewrite ir::validate permission receipts indexed overlap parallel
+      - name: Lint
+        if: success() || failure()
+        run: perl .github/run-check.pl probe/lint make -C compiler lint
+      - name: Marks withheld from nested loops
+        if: success() || failure()
+        run: |
+          sed -i 's/(&indexed, &held, &sequential),/(\&indexed, \&held, \&[]),/' compiler/src/lowering/rewrite/expand/chunks.rs
+          git diff --stat
+          perl .github/run-check.pl probe/withheld cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- lowering::rewrite::tests::added_reads || true
