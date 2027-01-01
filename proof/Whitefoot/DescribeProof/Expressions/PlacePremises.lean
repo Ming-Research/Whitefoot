@@ -304,8 +304,9 @@ its base and its endpoints (#2272). Of a run that a reference holds this is prov
 that a reference leads to where the acts know it below a root, an ordinary one
 (`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). A run that the
 acts slice from a reference is proved with no step after the reference (`RunActsOf.of_bare`)
-and with some (`RunActsOf.of_projected`). What is left are the runs whose storage the acts
-name below a root that the base does not give. -/
+and with some (`RunActsOf.of_projected`). What is left is a base reached through a reference that
+the source fixes to one place strictly below a root. The acts then name the run below that
+root, by the path of that place followed by the steps of the base. -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
