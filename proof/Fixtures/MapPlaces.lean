@@ -527,10 +527,14 @@ private theorem sparseMeets {es : List Place}
       (entryFrame sparseSetting sparseSig (sparseArrival es)).roots = some [] := by rfl
   refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · intro x ty isRef param
-    obtain ⟨rfl, rfl, rfl⟩ : x = "view" ∧ ty = MT.ref (.one viewTy) ∧ isRef = true := by
-      simpa only [sparseSig, List.mem_singleton, Prod.mk.injEq] using param
-    refine ⟨Place.binding (sparseStart es).act "view", sparseArg es, rfl, rfl, rfl,
-      fun bad => by cases bad, fun _ => ⟨rfl, localMap, MT.owned viewTy, rfl, rfl, capture⟩⟩
+    change (x, ty, isRef) ∈ [("view", MT.ref (.one viewTy), true)] at param
+    obtain ⟨rfl, tail⟩ := Prod.mk.inj (List.mem_singleton.mp param)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj tail
+    refine ⟨Place.binding (sparseStart es).act "view", sparseArg es, rfl, rfl, rfl, ?_, ?_⟩
+    · intro bad
+      cases bad
+    · intro _
+      exact ⟨rfl, localMap, MT.owned viewTy, rfl, rfl, capture⟩
   · unfold comparedApart
     rw [parts]
     rfl
