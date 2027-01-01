@@ -1027,6 +1027,92 @@ theorem SoloMemberSteps.counted_access (steps : SoloMemberSteps)
 
 #print axioms SoloMemberSteps.counted_access
 
+/-- The renamed launch snapshot retains the original entry and joins. -/
+noncomputable def SiteEdges.atLaunch {src : Source} (c : Started SiteCode) (env : Env)
+    (m : Machine SourcePt) (g : Frame SourcePt) (history : Machine SourcePt → Ledger)
+    (raw : ArrivalAt (siteStateSetting src)) (place : String → Option Place) :
+    ArrivalAt (siteStateSetting src) :=
+  { raw with
+    place := place
+    store := siteLaunchStore c env m g history
+    history := ValidityDigest.ofTrace m.trace }
+
+/-- Use the original range and valuation for the actual indexed visit.
+The entering edge must end at the launch snapshot and admit the
+relocated valuation. No equality with the raw machine store is needed. -/
+theorem SoloMemberSteps.placed_access (steps : SoloMemberSteps)
+    {R : Reader} (w : Witness R) {program : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {permits : HostPermits}
+    (accepted : R.Accepts program) (base : R.TrustedBase permits program env start)
+    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {j : Nat} {history : Machine SourcePt → Ledger}
+    (recorded : Ledger.OnPrefix (R.started program start received) env ms ss (j+1) history)
+    (run : RunTo (R.started program start received) env ms (j+1))
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt}
+    {k : MemberKey} {site : SourceSite} {p : SitePlace} {f : SourceFn}
+    (visit : SoloOffset.Visit (R.started program start received) env (ms j) g k.index p (history (ms j)))
+    (launch : MemberLaunch (R.started program start received) env ms (j+1) j st g es cs q visit.strand k)
+    (chosen : ss j = .strand st.id) (first : visit.first = ms (j+1))
+    (inputs : LaunchInputs w program start received run launch)
+    (starter : StarterPremise w program start received env (ms (j+1)) (ms (j+1)) visit.strand k)
+    (found : (R.started program start received).code.siteAt g.point = some site)
+    (listed : ((R.started program start received).code.launchView g.point).Lists k.index p)
+    (full : p.withheld = {}) (fn : (R.source program).fn? p.fn = some f)
+    (loop : site.form ≠ .run) (member : p.path[p.depth]? = some (.iteration site.first))
+    {B : SPt → Prop} {row : List RowEntry} {alive : String → Prop}
+    {bound : List (String × Owned)} {e : SPt} {acts : List (Act (siteStateSetting (R.source program)))}
+    {info : HeaderInfo} {n : Counted} {s head : SiteState (R.source program)}
+    {a raw : ArrivalAt (siteStateSetting (R.source program))} {prior out : SValuation → Prop} {loops : List (OpenLoop (R.source program))}
+    (G : RunGround (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
+      (fun pt => B pt ∨ (SoloMember.iteration site.first).holds f.name pt = true) row alive none bound)
+    (before : SiteRun (soloCode (R.params program) (R.source program) f p.path) (siteJudge (R.params program) (R.source program) f p.path) row alive g.act e a prior loops)
+    (look : codeAt (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path) e = some s)
+    (into : SymCode.into (soloCode (R.params program) (R.source program) f p.path) { fn := f.name, pos := site.first, tag := "header" } =
+      .header e acts (alone info))
+    (stated : codeAt (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
+      { fn := f.name, pos := site.first, tag := "header" } = some head)
+    {v : SValuation} {rawPrior : SValuation → Prop}
+    (original : SitePoint row alive (siteActs s acts) raw rawPrior v)
+    (place : String → Option Place) (changed : List String)
+    (away : ∀ r ∉ changed, place r = raw.place r)
+    (free : ∀ node ∈ (siteActs s acts).nodes, ∀ r ∈ changed, r ∉ node.placeRoots)
+    (roots : LaunchReads (siteActs s acts) raw v (ms j) g place)
+    (edge : SiteSteps.SiteEdge row g.act s acts a
+      (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place) prior out)
+    (admitted : out { v with place := place })
+    (function : (R.code program).base.source.fn? site.fn = some f)
+    (binder : ∀ pi, posInfo f site.first = some pi → n.root = loopBinder pi.stmt site.first)
+    (range : ∀ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) →
+      CountedRange (siteJudge (R.params program) (R.source program) f p.path) (siteActs s acts) raw info n lo hi)
+    (fresh : FreshPlacement (siteActs s acts) (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place)
+      (.binding (visit.strand,0) n.root))
+    {here : SiteState (R.source program)}
+    (access : (SoloKey.of (R.params program) (R.source program) p.key f).states.get.lookup p.point = some here) :
+    let b := (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place)
+    ∃ lo hi refs inside, g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      ∃ root final, ActiveAccess (R.params program) f visit root B row alive bound here final ∧
+        root.state = head ∧ root.value = launchedValue { v with place := place } b visit.strand n (lo + k.index) ∧
+        (∀ node ∈ (siteActs s acts).nodes, node ∈ root.state.nodes) ∧
+        KeepsInputs (siteActs s acts) v root.value ∧ KeepsInputs (siteActs s acts) v final := by
+  let b := (SiteEdges.atLaunch (R.started program start received) env (ms j) g history raw place)
+  obtain ⟨moved, kept⟩ := launch_point (c := R.started program start received) (env := env)
+    history original place changed away free roots
+  have common : SitePoint row alive (siteActs s acts) b out { v with place := place } :=
+    ⟨⟨moved.measured.wf, admitted, moved.measured.stores, moved.measured.covered,
+      moved.measured.typed, moved.measured.holds, moved.measured.carried⟩, moved.typed, moved.values⟩
+  have birth := MemberEntry.launchValues w accepted base run launch inputs
+  obtain ⟨lo, hi, refs, inside, caller, root, state, value, entry, ground, child, nodes, _⟩ :=
+    counted_ground_value birth found loop member G before look into stated edge common function binder
+      (fun l h r t eq => kept_range G.rules original.measured.covered common.measured.covered kept (range l h r t eq)) fresh
+  obtain ⟨final, reached⟩ := steps.access (root := root) (B := B) w accepted base recorded run visit launch chosen first inputs starter
+    found listed full fn entry rfl rfl ground access
+  have through := Identities.keeps_trans kept child
+  refine ⟨lo, hi, refs, inside, caller, root, final, reached, state, value, nodes, through, ?_⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, begun, _⟩ := reached
+  obtain ⟨wf, _, last⟩ := begun root rfl
+  exact Identities.keeps_trans through (Identities.keeps_down original.measured.wf.wellFormed wf nodes last)
+
+#print axioms SoloMemberSteps.placed_access
+
 /-- The first statement and each redirected sibling start with the
 chosen valuation. The empty edge to a later sibling reads measures
 without changing the arrival or any earlier node. -/
