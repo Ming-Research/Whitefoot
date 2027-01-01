@@ -98,12 +98,11 @@ abbrev M := Machine SourcePt
 abbrev F := Frame SourcePt
 abbrev start : M := Machine.start secondCaseCode
 
-/-- What the activation another one called returned at `prev`, before the
-caller `act` resumes. -/
-def returned (prev : M) (id : StrandId) (act : ActId) : Option Owned := do
+/-- What the row at `prev` returns. Where a return made a call in place, its
+activation stands there with the value the call gave. -/
+def returned (prev : M) (id : StrandId) : Option Owned := do
   let strand ← prev.strand? id
   let f ← strand.frames.head?
-  if f.readAct = act then none else
   let .ok _ _ (.ret [v]) := execRow strand.reach (Code.rowAt secondCaseCode f.point f.act) prev.store [] | none
   return v
 
@@ -121,7 +120,7 @@ def trailOf (prev m : M) (records : ArrivalState SourcePt) (old : List Trail) (i
     Option Trail :=
   match trailFor old f with
   | none => newTrail m (arrivalAt m records id f) f.readAct (bodyOf f.point.fn) f.point
-  | some t => moveTrail m (arrivalAt m records id f) (returned prev id f.readAct) f.point t
+  | some t => moveTrail m (arrivalAt m records id f) (returned prev id) f.point t
 
 def moveTrails (prev m : M) (records : ArrivalState SourcePt) :
     List (StrandId × F) → List Trail → Option (List Trail)
@@ -138,7 +137,8 @@ def iterates (old : List Trail) (x : StrandId × F) : Bool :=
 
 /-- Whether the frame's activation goes on after one it called returned. -/
 def resumes (prev : M) (old : List Trail) (x : StrandId × F) : Bool :=
-  (trailFor old x.2).isSome && (returned prev x.1 x.2.readAct).isSome
+  (trailFor old x.2).isSome && ((returned prev x.1).isSome &&
+    ((prev.strand? x.1).bind (·.frames.head?)).any fun f => decide (f.readAct ≠ x.2.readAct))
 
 /-- The frame's trail stands at the arrival the records give it. -/
 def standsAt (m : M) (records : ArrivalState SourcePt) (trails : List Trail) (x : StrandId × F) : Bool :=
@@ -516,12 +516,12 @@ def info (k : Moment) (m : M) : String :=
         s!"\n  at {sh t.stand.point} last={sh (SPt.of t.wit.last)} path={path.map fun p => sh (SPt.of p)} arrive={(secondCaseSym.arrive t.wit.last f.point).length}" ++
         match path with
         | [] => " none"
-        | q :: _ => match LoweredWalk.edgeWitness a t.act (returned k.current id f.readAct) t.wit q with
+        | q :: _ => match LoweredWalk.edgeWitness a t.act (returned k.current id) t.wit q with
           | none => " no witness"
           | some w =>
             let rt := route t.stand.point 8 (SPt.of q)
             s!" route={rt.map sh}" ++
-              edgesInfo m (witnessValuation secondCaseSource a t.act q w) t.body t.act (returned k.current id f.readAct) rt t.stand)
+              edgesInfo m (witnessValuation secondCaseSource a t.act q w) t.body t.act (returned k.current id) rt t.stand)
 
 def trace : Nat → Moment → String
   | 0, _ => ""
@@ -542,11 +542,11 @@ def goesBack (_ next : Moment) : Bool := next.iterations == 1
 #guard after goesBack (holding (binderName "i" [0, 0]) 1) same == some true
 #guard after goesBack (holding (binderName "i" [0, 0]) 0) same == some false
 
-/-- The return of `total`, which gives 18. -/
+/-- The return of `total`, which keeps the 18 it gives while its scope ends. -/
 def givesSum (_ next : Moment) : Bool := next.returns == 2
 
 #guard after givesSum same same == some true
-#guard after givesSum same (holding (binderName "sum" [0]) 18) == some true
-#guard after givesSum same (holding (binderName "sum" [0]) 19) == some false
+#guard after givesSum same (holding (hiddenName "ret0" [2]) 18) == some true
+#guard after givesSum same (holding (hiddenName "ret0" [2]) 19) == some false
 
 end SecondCaseRuns.SourceWalk
