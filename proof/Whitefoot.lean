@@ -1388,6 +1388,7 @@ public import Whitefoot.CallProof.Walks
 public import Whitefoot.CallProof.Removals
 public import Whitefoot.CallProof.KeptPaths
 public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.CallProof.OutsideKept
 public import Whitefoot.CallProof.Standing
 public import Whitefoot.CallProof.Answers
@@ -1593,6 +1594,7 @@ public import Whitefoot.StateProof.ActMeasures
 public import Whitefoot.StateProof.AtomicMeasures
 public import Whitefoot.StateProof.SourceMeasures
 public import Whitefoot.DescribeProof.EdgeMeasures
+public import Whitefoot.DescribeProof.TransferRows
 public import Whitefoot.DescribeProof.TransferShapes
 public import Whitefoot.DescribeProof.SourceEdgeShapes
 public import Whitefoot.DescribeProof.MeasureCells
@@ -1968,7 +1970,6 @@ public import Whitefoot.ConcurrencyProof.SourceJoins
 public import Whitefoot.OwnProofs.ReleaseStops
 public import Whitefoot.OwnProofs.RunStops
 public import Whitefoot.OwnProofs.WholeRuns
-public import Whitefoot.OwnProofs.DirectRuns
 public import Whitefoot.OwnProofs.MemberFrames
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.MemberControls
@@ -2392,6 +2393,9 @@ public import Whitefoot.DescribeProof.ClauseReads.Declared
 public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 public import Whitefoot.DescribeProof.ClauseReads.Begins
 public import Whitefoot.DescribeProof.ClauseReads.OwedReads
+public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
+public import Whitefoot.DescribeProof.ClauseReads.WrittenChain
+public import Whitefoot.DescribeProof.ClauseReads.Replaced
 public import Whitefoot.DescribeProof.ClauseReads.RootedReads
 public import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 public import Whitefoot.DescribeProof.ClauseReads.Return
@@ -2709,6 +2713,7 @@ public import Whitefoot.DescribeProof.Forms.Returning.SecondSet
 public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
 public import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
 public import Whitefoot.DescribeProof.Forms.Returning.CallRows
+public import Whitefoot.DescribeProof.Forms.Returning.Transfer
 public import Whitefoot.DescribeProof.Forms.Returning.Steps
 public import Whitefoot.DescribeProof.Forms.Scopes
 public import Whitefoot.DescribeProof.Forms.Coded
@@ -2842,6 +2847,8 @@ public import Whitefoot.DescribeProof.Forms.AtomicEnters
 public import Whitefoot.DescribeProof.Forms.SharingGroup
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.CalleeEnds.LaunchLine
+public import Whitefoot.DescribeProof.CalleeEnds.Lineage
 public import Whitefoot.DescribeProof.PassedArguments
 public import Whitefoot.DescribeProof.PassedParents
 public import Whitefoot.DescribeProof.PassedGiven
@@ -2893,6 +2900,7 @@ public import Whitefoot.DescribeProof.InstalledArguments
 public import Whitefoot.DescribeProof.TargetInstallation
 public import Whitefoot.DescribeProof.EntryFrame
 public import Whitefoot.DescribeProof.EntryGiven
+public import Whitefoot.DescribeProof.EntryReceived
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.EntriesProof
 public import Whitefoot.DescribeProof.FrameLevels
@@ -2969,8 +2977,14 @@ public import Whitefoot.DescribeProof.Returns.Covering
 public import Whitefoot.DescribeProof.Returns.End
 public import Whitefoot.DescribeProof.Returns.Delivery
 public import Whitefoot.DescribeProof.Returns.EntryCopies
+public import Whitefoot.DescribeProof.Returns.History
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Interval
+public import Whitefoot.DescribeProof.Returns.TransferInterval
+public import Whitefoot.DescribeProof.Returns.TransferArguments
+public import Whitefoot.DescribeProof.Returns.TransferReplay
+public import Whitefoot.DescribeProof.Returns.Serving
+public import Whitefoot.DescribeProof.Returns.Started
 public import Whitefoot.DescribeProof.Returns.Kept
 public import Whitefoot.DescribeProof.Returns.Listed
 public import Whitefoot.DescribeProof.Returns.ObservationActs
@@ -3055,6 +3069,7 @@ public import Whitefoot.DescribeProof.Returns.SuppliedTurn
 public import Whitefoot.DescribeProof.Returns.Shown
 public import Whitefoot.DescribeProof.Returns.Signature
 public import Whitefoot.DescribeProof.Returns.Source
+public import Whitefoot.DescribeProof.Returns.TransferEntry
 public import Whitefoot.DescribeProof.Returns.Statements
 public import Whitefoot.DescribeProof.Returns.Taken
 public import Whitefoot.DescribeProof.Returns.Turns
@@ -3306,6 +3321,7 @@ public import Whitefoot.DescribeProof.Expressions.UpdateGiven
 public import Whitefoot.DescribeProof.Expressions.InstanceGiven
 public import Whitefoot.DescribeProof.Expressions.StageRows
 public import Whitefoot.DescribeProof.Expressions.StageTaken
+public import Whitefoot.DescribeProof.Expressions.TransferGiven
 public import Whitefoot.DescribeProof.Expressions.Calls
 public import Whitefoot.DescribeProof.Expressions.CallWalk
 public import Whitefoot.DescribeProof.Expressions.Composition
@@ -3487,7 +3503,12 @@ public import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 public import Whitefoot.DescribeProof.CalleeEnds.ExitSources
 public import Whitefoot.DescribeProof.CalleeEnds.Expression
 public import Whitefoot.DescribeProof.CalleeEnds.Library
+public import Whitefoot.DescribeProof.CalleeEnds.LogicalEnd
 public import Whitefoot.DescribeProof.CalleeEnds.Operation
+public import Whitefoot.DescribeProof.CalleeEnds.TransferExit
+public import Whitefoot.DescribeProof.CalleeEnds.TransferResult
+public import Whitefoot.DescribeProof.CalleeEnds.LogicalChain
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEnds
 public import Whitefoot.DescribeProof.CalleeEnds.OwedUses
 public import Whitefoot.DescribeProof.CalleeEnds.Produced
 public import Whitefoot.DescribeProof.CalleeEnds.RecordedExit

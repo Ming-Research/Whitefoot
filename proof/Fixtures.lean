@@ -565,6 +565,7 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.SelfTailStates
 import Fixtures.JoinPaths
 import Fixtures.JoinReadsTesting
 import Fixtures.PayloadWritesTesting

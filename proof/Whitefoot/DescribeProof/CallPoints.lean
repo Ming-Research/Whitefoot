@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.TransferRows
 
 /-!
 # A row that waits for a call has a continuation (part L8, #1992)
@@ -110,6 +111,17 @@ theorem Gives.passes {p : SourcePt} {name : String} (h : Gives R src p false nam
   · exact ⟨q, before, info, after, into⟩
   · cases no
 
+/-- A point past the join of its function's calls that has a state has a
+continuation: the exit of its transfer. -/
+theorem transfer_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) (joined : p.phase = 16) :
+    PassesCall (R.symbolic src) (SPt.of p) := by
+  obtain ⟨g, hg, _, s1, stands, e0, he0, at0⟩ := point_edge accepts reads caller state
+  rw [← at0] at stands joined
+  have passes := edge_continues accepts reads hg he0 ((symEdges_ended stands joined _ (edge_from he0).1).1)
+  rw [at0] at passes
+  exact passes
+
 /-- Where a row of an accepted source, at a point the program reaches, ends in a
 call, in a call of the host or in the join of a started call, the symbolic code
 has a continuation from the point. -/
@@ -125,11 +137,13 @@ theorem row_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
   | call entry args dests resume =>
     obtain ⟨e, enters, placed⟩ := fired
     obtain ⟨name, names, _⟩ := enters.names
-    exact (placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))).passes
+    exact (placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))
+      fun _ _ _ => enters.plain).passes
   | host fn args waits dest writes next =>
     obtain ⟨e, calls, placed⟩ := fired
     obtain ⟨name, names⟩ := calls.names
-    exact (placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))).passes
+    exact (placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))
+      fun _ _ _ => calls.plain).passes
   | joinOne dest next =>
     obtain ⟨g, hg, _, s1, stands', e0, he0, at0⟩ := point_edge accepts reads caller state
     rw [← at0] at stands' fired

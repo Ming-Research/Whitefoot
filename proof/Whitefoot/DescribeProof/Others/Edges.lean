@@ -421,6 +421,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | with_reducible exact hAlone _ _
       | with_reducible exact hOr _
       | with_reducible exact aims_none
+      | (unfold heldAtTransfer; exact closed_map fun ⟨_, _⟩ => rfl)
       | with_reducible exact aims_follow _
       | with_reducible exact aims_enter _ _
       | with_reducible exact aims_join _ _ _

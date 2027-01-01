@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.Others.Holds
 public import Whitefoot.OwnProofs.CutRow
 public import Whitefoot.OwnProofs.EntryKeySets
 public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.TailSteps
 
 /-!
 # Where a reference parameter pointed as its activation began (part L8, #2021)
@@ -93,6 +94,13 @@ theorem move_kept {C : Type} [Code C P] {c : C} {new : ActId → Prop} {fs gs : 
 inductive After (m : Machine P) (st : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
     (y : Strand P) : Prop where
   | kept : Kept st.frames y.frames → After m st f fs ctl y
+  | tail {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} :
+      ctl = .tail entry args rel →
+      y = { st with
+        frames := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
+                    origin := f.origin } :: fs
+        pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
+          (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } → After m st f fs ctl y
   | call {entry q : P} {args : List (String × Held)} {dests : List Place} : ctl = .call entry args dests q →
       y = { st with frames := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } ::
         { f with point := q } :: fs } → After m st f fs ctl y
@@ -105,7 +113,6 @@ inductive After (m : Machine P) (st : Strand P) (f : Frame P) (fs : List (Frame 
 
 theorem row_after {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff es : List Effect} (frames : st.frames = f :: fs)
-    (noTail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (plain : (ctl.realizable || ctl.concurrent) = true)
     (ok : applyControl env m st f fs ctl accs eff = .next n es) :
     ∀ y ∈ n.strands, y ∈ m.strands ∨ After m st f fs ctl y := by
@@ -123,7 +130,7 @@ theorem row_after {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {f
     exact .head same
   cases ctl with
   | goto q => exact one (Strands.goto_strands ok) (goes rfl rfl)
-  | tail entry args rel => exact (noTail entry args rel rfl).elim
+  | tail entry args rel => exact one (Strands.tail_strands ok) (.tail rfl rfl)
   | call entry args dests resume => exact one (Strands.call_strands ok) (.call rfl rfl)
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
@@ -389,6 +396,79 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
     cases ref
   · rw [Creation.entry_machine] at user
     cases user
+
+/-- A reference handed to a replacement is typed below the departing
+frame. The entry copy selects the same roots as its parameter. -/
+theorem transfer_typed (d : RowDone C P Ty) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (stack : d.st.frames = d.f :: fs)
+    (ctl : d.ctl = .tail entry args rel) {x : String} {v : Held} {ts : List Place}
+    (mem : (x, v) ∈ args) (targets : v.targets = some ts) {r : Root}
+    (sel : ExitHistory.Selects ts v.base r) : ∃ T, d.R.rootTy fs d.store r = some T := by
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, _⟩ := d.checkedTail ctl
+  have values := d.tailValues rowBoundarySelected ctl
+  have nodup : (args.map Prod.fst).Nodup := by rw [bind.names]; exact bind.distinct
+  have same : ∀ w, (x, w) ∈ args → v = w := fun w there =>
+    (Prod.mk.inj (Formed.same_of_nodup_map nodup (x, v) mem (x, w) there rfl)).2
+  have name : x ∈ d.b.boundNames := by
+    rw [← bind.names]
+    exact List.mem_map_of_mem mem
+  rcases bound_name_cases name with ⟨t, param⟩ | ⟨y, t, param, is⟩
+  · obtain ⟨w, there, _⟩ := values.1.owned x t param
+    rw [same _ there] at targets
+    cases targets
+  obtain ⟨w, one, two, _⟩ := entry_pair bind.names bind.copies param
+  have eq : v = w := same w (by rcases is with rfl | rfl; exact one; exact two)
+  subst w
+  obtain ⟨z, chosen, typed⟩ := values.2 y t param v one
+  rw [TailSteps.passed_type (d := d) stack ctl mem targets sel]
+  exact SharesKept.selects_typed targets chosen (SharesKept.arg_placed typed) sel
+
+/-- At installation, the new references reach only the surviving stack,
+its open states, constants and the entry caller. This needs no running
+turn of the replacement, whose pending queue still includes the drop. -/
+theorem transferred_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m)
+    (run : R.run.Running m s st f) (stack : st.frames = f :: fs)
+    {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (res : R.result m st f = .ok u evs (.tail entry args rel)) {n : Machine P} (after : R.run.Arrived n)
+    (store : n.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
+    {x : String} {p : Place} (h : PointsTo n.store (f.origin, (m.counts f.origin).acts) x p) :
+    Pointed R st.holding (f.origin, (m.counts f.origin).acts) fs p := by
+  obtain ⟨v, ts, bound, targets, place⟩ := h
+  have reaches := StackOrder.targetsAt after bound targets
+  have unbegun : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts := fun inside =>
+    Nat.lt_irrefl _ ((PlaceFrame.reached (Realized.run_at.mp reach.2.2.1)).2.2.number _ inside)
+  rw [store] at bound
+  have mem := EntryKeys.bound_value (StatementBindings.fresh_root reach res unbegun x) bound
+  have passes : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
+    (row_passes reach run res).1
+  have outside := passes (x, v) mem ts targets
+  have away : outsideAct (f.origin, (m.counts f.origin).acts) p = true := by
+    rcases points_place place with here | here
+    · exact List.all_eq_true.mp outside.1 p here
+    · exact List.all_eq_true.mp outside.2 p here
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach run res
+  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
+  have ctl : d.ctl = .tail entry args rel := rfl
+  obtain ⟨T, typed⟩ : ∃ T, R.run.rootTy fs u p.root = some T :=
+    transfer_typed d stack ctl mem targets (points_selects place)
+  refine ⟨?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+  · rcases points_place place with here | here
+    · exact reaches.1 p here
+    · exact reaches.2 p here
+  · simp [outsideAct, same] at away
+  · have uses : ExitFacts.UsesState ts v.support o := .inl (root ▸ points_selects place)
+    have named := (StateHeld.row_leaves atomicStackHolds reach run stack res).tails entry args rel rfl o
+      ⟨x, v, ts, mem, targets, uses⟩
+    have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R.run) reach run.2.1
+      (List.mem_of_find?_eq_some run.2.2.1)
+    have frames := ready.running run.2.2.2.2.1
+    rw [stack] at frames
+    simp only [FrameSteps.Stack] at frames
+    exact (show StateHeld.NamesHeld R.run _ _ _ _ from frames.1.2.2) o named
+  · rw [root] at typed
+    exact typed_value reach typed
+  · rw [root] at typed
+    exact ⟨u, T, typed⟩
 
 /-- What a reference that a call passes to the activation it begins points to, above the
 caller's frames. -/
@@ -686,17 +766,146 @@ theorem born_given {m : Machine SourcePt} (h : LandsAt w permits src env entrySt
   · rw [entry]
     exact fun o v at_ => StackOrder.object_owned h.landed.arrived (k := .shared) (o := o) at_
 
-/-- In a running execution, each activation of a strand was given references only to
-what `Pointed` says, and nothing there held a reference as the activation began. -/
+/-- A replacement already has its arguments while the old frame's jobs
+are pending. At that point the reader uses the current store. -/
+structure Awaiting (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] (Q : Realized C SourcePt Ty)
+    (y : Strand SourcePt) (g : Frame SourcePt) (rest : List (Frame SourcePt)) : Prop where
+  top : y.frames = g :: rest
+  due : y.pending ≠ []
+  mode : y.mode = .run
+  active : y.completed = false
+  actor : g.act.1 = y.id
+  absent : recordOf R src (m :: prior) g.act.1 g.act = none
+  points : ∀ x p, PointsTo m.store g.act x p → Pointed Q y.holding g.act rest p
+  jobs : ∃ old, g.act ≠ old ∧ ∀ j ∈ y.pending, EntryRecords.Cleanup old j
+
+def Offered (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] (Q : Realized C SourcePt Ty)
+    (y : Strand SourcePt) (g : Frame SourcePt) (rest : List (Frame SourcePt)) : Prop :=
+  Given R src (m :: prior) Q y.holding g rest ∨ Awaiting R src m prior Q y g rest
+
+private theorem still_absent {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: m0 :: before))
+    {y : Strand SourcePt} (mem : y ∈ m.strands) (due : y.pending ≠ []) {a : ActId} (actor : a.1 = y.id)
+    (absent : recordOf R src (m0 :: before) a.1 a = none) :
+    recordOf R src (m :: m0 :: before) a.1 a = none := by
+  cases found : recordOf R src (m :: m0 :: before) a.1 a with
+  | none => rfl
+  | some r =>
+    obtain ⟨n, later, f, ⟨sub, ready, same, _⟩, _⟩ := left_from
+      (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+      (opens := (R.symbolic src).opens) _ m ex a.1 a r found
+    rcases List.suffix_cons_iff.1 sub with eq | shorter
+    · cases eq
+      obtain ⟨_, z, look, _, empty, _⟩ := ready
+      rw [actor, strand?_of_nodup (strandIds_nodup (newest_reached ex)) mem] at look
+      cases look
+      exact (due empty).elim
+    obtain ⟨q, old⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf)
+      (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens)
+      before m0 (execution_tail ex).2 n later a.1 f shorter ready
+    change recordOf R src (m0 :: before) a.1 f.readAct = some q at old
+    rw [same, absent] at old
+    cases old
+
+/-- The pending strand cannot run a row. Its own cleanup and the other
+strands leave the replacement's bindings and holdings intact. -/
+theorem Awaiting.next {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: m0 :: before))
+    {x y : Strand SourcePt} (mem : y ∈ m.strands) (hx : x ∈ m0.strands)
+    {g k : Frame SourcePt} {rest : List (Frame SourcePt)}
+    (sub : (g :: rest) <:+ y.frames) (same : y.id = x.id)
+    (wait : Awaiting R src m0 before (w.realized src env entryStart received) x k rest)
+    (alive : y.pending = [] → m.ended = none) :
+    Offered R src m (m0 :: before) (w.realized src env entryStart received) y g rest := by
+  obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+  have reach := newest_reached earlier
+  obtain ⟨_, owned, run, next⟩ := h.landed.back reach step
+  have found := strand?_of_nodup (strandIds_nodup reach) hx
+  have after := strand?_of_nodup (strandIds_nodup (newest_reached ex)) mem
+  rw [same] at after
+  obtain ⟨old, ne, jobs⟩ := wait.jobs
+  have keep : y.frames = x.frames ∧ y.mode = .run ∧ y.completed = false ∧
+      y.holding = x.holding ∧ (∀ j ∈ y.pending, EntryRecords.Cleanup old j) ∧
+      ∀ z, m.store.root? (.binding k.act z) = m0.store.root? (.binding k.act z) := by
+    by_cases own : from_ = .strand x.id
+    · subst from_
+      have by_ : stepBy (R.started src entryStart received) env m0 x.id = some m := step
+      have queue := EntryRecords.pending_jobs found after wait.due jobs by_
+      obtain ⟨holding, kept⟩ := EntryRecords.pending_preserved owned (running_of_stepAt step) found after wait.due jobs by_
+      have fixed : Frozen x y := by
+        cases hp : x.pending with
+        | nil => exact (wait.due hp).elim
+        | cons p ps =>
+          obtain ⟨u, e, raw, done⟩ := ReplaySteps.pendingNext by_ found hp
+          rw [done, ReplaySteps.commit_strand] at after
+          rcases ReplaySteps.pending_strands raw with ⟨_, _, _, strands⟩ | ⟨_, _, strands⟩
+          all_goals
+            have eq := Option.some.inj (after.symm.trans (ReplaySteps.found found (by exact rfl) strands))
+            rw [eq]
+          · exact fun _ mode => ⟨rfl, mode, fun _ => rfl⟩
+          · refine fun _ mode => ⟨rfl, mode, fun frames => ?_⟩
+            change (x.completed || (x.frames.isEmpty && ps.isEmpty)) = x.completed
+            simp [List.isEmpty_iff, frames]
+      obtain ⟨frames, mode, active⟩ := fixed wait.due wait.mode
+      exact ⟨frames, mode, (active (by rw [wait.top]; simp)).trans wait.active, holding, queue,
+        fun z => kept.roots (.binding k.act z) ⟨wait.actor, fun _ eq => ne (Root.binding.inj eq).1⟩⟩
+    have unchanged := Option.some.inj (after.symm.trans (CallProof.other_step reach step found wait.mode own))
+    have away : from_ ≠ .host x.id := by
+      intro host
+      subst from_
+      obtain ⟨z, _, _, _, _, _, here, _, _, _, mode, _⟩ := HostCalls.produced_strands step
+      obtain rfl := Option.some.inj (here.symm.trans found)
+      rw [wait.mode] at mode
+      cases mode
+    have kept := source_keeps owned run next step own away found (by rw [wait.top]; simp)
+    rw [unchanged]
+    exact ⟨rfl, wait.mode, wait.active, rfl, jobs, fun z => kept.root (.binding k.act z) wait.actor⟩
+  obtain ⟨frames, mode, active, hold, queue, copies⟩ := keep
+  have top := frames.trans wait.top
+  rw [top] at sub
+  rcases List.suffix_cons_iff.1 sub with eq | shorter
+  rotate_left
+  · exact (Nat.not_succ_le_self rest.length shorter.length_le).elim
+  have equal := (List.cons.inj eq).1
+  subst g
+  have points : ∀ z p, PointsTo m.store k.act z p →
+      Pointed (w.realized src env entryStart received) y.holding k.act rest p := by
+    rintro z p ⟨v, ts, binding, targets, at_⟩
+    rw [copies] at binding
+    rw [hold]
+    exact wait.points z p ⟨v, ts, binding, targets, at_⟩
+  have actor := wait.actor.trans same.symm
+  by_cases empty : y.pending = []
+  · have ready := ready_of_mem (strandIds_nodup (newest_reached ex)) mem (alive empty) active empty mode top
+    have some_ := ready_recorded ex ready
+    rw [read_ready h ready, ← actor] at some_
+    obtain ⟨r, record⟩ := Option.isSome_iff_exists.1 some_
+    have entry := record_first m (m0 :: before) (fun _ _ _ => wait.absent) record
+    have running : RunningFrame (R.started src entryStart received) env m y.id y k :=
+      ⟨newest_reached ex, alive empty, by rw [same]; exact after, empty, mode, rest, top⟩
+    refine .inl ⟨r, record, ?_, ?_⟩
+    · rw [entry]
+      exact fun z p at_ => ⟨points z p at_, fun v get =>
+        pointed_owned h.landed.arrived (Realized.run_running.mpr running) top (points z p at_) get⟩
+    · rw [entry]
+      exact fun o v at_ => StackOrder.object_owned h.landed.arrived (k := .shared) (o := o) at_
+  exact .inr ⟨top, empty, mode, active, actor, still_absent ex mem empty actor wait.absent,
+    points, old, ne, queue⟩
+
+/-- Each frame has its recorded entry facts or is awaiting its first
+ready row with the transferred references already bound. -/
 theorem given :
     ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), LandsAt w permits src env entryStart received m →
       Execution (R.started src entryStart received) env (m :: prior) →
-      EntryRecords.NoTransfer R src entryStart received prior → m.ended = none → ∀ y ∈ m.strands, ∀ g rest, (g :: rest) <:+ y.frames →
-        Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
+      m.ended = none → ∀ y ∈ m.strands, ∀ g rest, (g :: rest) <:+ y.frames →
+        Offered R src m prior (w.realized src env entryStart received) y g rest := by
   intro prior
   induction prior with
   | nil =>
-    intro m h ex _ live y mem g rest sub
+    intro m h ex live y mem g rest sub
     have start : m = Machine.start (R.started src entryStart received) := ex
     have reach := h.landed.arrived
     subst start
@@ -706,10 +915,11 @@ theorem given :
     · have := shorter.length_le
       simp at this
     cases eq
+    left
     refine born_given h ex (s := []) ⟨rfl, _, rfl, rfl, rfl, rfl, [], rfl⟩ (fun _ _ eq => nomatch eq) ?_
     exact fun x p at_ => start_pointed (R := w.realized src env entryStart received) reach at_
   | cons m0 before ih =>
-    intro m h ex noTail live y mem g rest sub
+    intro m h ex live y mem g rest sub
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
     have h0 := h.earlier ex (List.suffix_refl _)
@@ -718,10 +928,14 @@ theorem given :
     have step' : stepAt (w.realized src env entryStart received).code (w.realized src env entryStart received).env m0 from_ = some m := step
     -- The frames a strand had keep what they were given.
     have stays : ∀ x ∈ m0.strands, (∃ k, (k :: rest) <:+ x.frames ∧ k.act = g.act) →
-        Given R src (m :: m0 :: before) (w.realized src env entryStart received) y.holding g rest := by
+        Offered R src m (m0 :: before) (w.realized src env entryStart received) y g rest := by
       rintro x hx ⟨k, below, act⟩
-      obtain ⟨r, record, facts, objects⟩ := ih m0 h0.toLandsAt earlier
-        (fun n l sub => noTail n l (sub.trans (List.suffix_cons _ _))) live0 x hx k rest below
+      have idy := ExitHistory.frame_ids reach live mem g (sub.subset List.mem_cons_self)
+      have idx := ExitHistory.frame_ids reach0 live0 hx k (below.subset List.mem_cons_self)
+      rcases ih m0 h0.toLandsAt earlier live0 x hx k rest below with ⟨r, record, facts, objects⟩ | wait
+      rotate_left
+      · exact Awaiting.next h ex mem hx sub (by rw [← idy, ← idx, act]) wait (fun _ => live)
+      left
       rw [act] at record facts
       obtain ⟨r', record', entry⟩ := record_kept m m0 before record
       refine ⟨r', record', fun z p at_ => ?_, by rw [entry]; exact objects⟩
@@ -730,8 +944,6 @@ theorem given :
       refine ⟨{ pointed with states := fun o root => ?_ }, owned⟩
       obtain ⟨held, q, qmem, opened⟩ := pointed.states o root
       refine ⟨?_, q, qmem, opened⟩
-      have idy := ExitHistory.frame_ids reach live mem g (sub.subset List.mem_cons_self)
-      have idx := ExitHistory.frame_ids reach0 live0 hx k (below.subset List.mem_cons_self)
       rcases step_holding reach0 reach step' hx mem (by rw [← idy, ← idx, act]) with same | none_ | none_
       · rw [same]
         exact held
@@ -743,7 +955,7 @@ theorem given :
         exact absurd opened (StateHeld.closed_opened
           (StateRuns.closed_stack _ stack q (sub.subset (List.mem_cons_of_mem _ qmem))))
     have kept : ∀ x ∈ m0.strands, Kept x.frames y.frames →
-        Given R src (m :: m0 :: before) (w.realized src env entryStart received) y.holding g rest :=
+        Offered R src m (m0 :: before) (w.realized src env entryStart received) y g rest :=
       fun x hx same => stays x hx (same g rest sub)
     by_cases row : ∃ t z, from_ = .strand t ∧ m0.strand? t = some z ∧ z.pending = [] ∧ z.mode = .run
     rotate_left
@@ -784,17 +996,48 @@ theorem given :
       obtain ⟨_, ⟨z', here, going⟩, _⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (hz.symm.trans here)
       have look := strand_listed (R := w.realized src env entryStart received) (Realized.run_at.mp reach.2.2.1) mem rfl
-      have ordinary : ∀ entry args rel, ctl ≠ .tail entry args rel := by
-        rintro entry args rel rfl
-        exact noTail m0 before (List.suffix_refl _) (s := t) (st := z) (f := f) (callers := fs)
-          (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
-          ⟨⟨live0, z, hz, going, owes, mode, fs, frames⟩, hz, frames, exec⟩
-      rcases row_after (st := { z with steps := z.steps + 1, windows }) frames ordinary (row_passes reach0 running res).2 control y hy with
+      rcases row_after (st := { z with steps := z.steps + 1, windows }) frames (row_passes reach0 running res).2 control y hy with
         old | after
       · rw [ReplaySteps.stamped_strands] at old
         exact kept y old (.refl _)
       cases after with
       | kept same => exact kept z zmem same
+      | @tail entry args rel eqc eqy =>
+        subst eqc
+        rw [counts] at eqy
+        have bound : m.store = bindArgs store (f.origin, (m0.counts f.origin).acts) args := by
+          rw [stores, Strands.tail_store control, counts, ReplaySteps.rowMachine_store]
+        let fresh : Frame SourcePt :=
+          { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests := f.dests, origin := f.origin }
+        have top : y.frames = fresh :: fs := by rw [eqy]
+        have within := sub
+        rw [top] at within
+        rcases List.suffix_cons_iff.1 within with eqs | shorter
+        · obtain ⟨hg, hr⟩ := List.cons.inj eqs
+          subst g
+          subst rest
+          have due : y.pending ≠ [] := by rw [eqy]; simp
+          have new : ¬ FrameStep.Allocated m0 fresh.act := fun al => Nat.lt_irrefl _ al.1
+          have replaced : Replaced (R.started src entryStart received) m0 m y.id fresh y.pending y.holding := by
+            rcases step_frames (never_overlaps h0) step y mem with
+              ⟨x, hx, ⟨_, keptActs⟩, _⟩ | ⟨a, below, eq, _, _, began, _⟩
+            · obtain ⟨k, hk, same⟩ := keptActs fresh (by rw [top]; exact List.mem_cons_self)
+              exact (new (frame_allocated (newest_reached earlier) hx (mem_framed.2 ⟨k, hk, same⟩))).elim
+            rw [top] at eq
+            injection eq with head _
+            rcases began with ⟨empty, _⟩ | replaced
+            · exact (due empty).elim
+            rwa [head]
+          obtain ⟨actor, jobs⟩ := EntryRecords.initial_cleanup h0 replaced
+          refine .inr ⟨top, due, by rw [eqy]; exact mode, by rw [eqy]; exact going, actor,
+            still_absent ex mem due actor ?_, fun x p points => ?_, jobs⟩
+          · cases old : recordOf R src (m0 :: before) fresh.act.1 fresh.act with
+            | none => rfl
+            | some r => exact (new (EntryRecords.recorded_numbered h0.toLandsAt earlier old)).elim
+          · have hold : y.holding = z.holding := by rw [eqy]
+            rw [hold]
+            exact transferred_given reach0 agreed0 running frames res reach bound points
+        · exact stays z zmem ⟨g, by rw [frames]; exact shorter.trans (List.suffix_cons _ _), rfl⟩
       | @call entry q args dests eqc eqy =>
         subst eqc
         rw [counts] at eqy
@@ -814,6 +1057,7 @@ theorem given :
           have running' : (w.realized src env entryStart received).run.Running m y.id y
               { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests, origin := f.origin } :=
             ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, look, owes', mode', _, framed_⟩
+          left
           refine born_given h ex ready (fun m1 before' e => ?_) fun x p at_ => ?_
           · cases e
             exact fun al => Nat.lt_irrefl _ al.1
@@ -837,6 +1081,7 @@ theorem given :
         cases eqs
         have fresh : ¬ FrameStep.Allocated m0 (f.origin ++ [(m0.counts f.origin).started], 0) := fun al =>
           FrameReach.notReserved m0 f.origin al.2
+        left
         refine born_given h ex (s := y.id) ⟨live, y, look, by rw [eqy], by rw [eqy], by rw [eqy], [], framed_⟩
           (fun m1 before' e => ?_) fun x p at_ => ?_
         · cases e

@@ -195,7 +195,7 @@ def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) 
     | none => false
   | none => true
 
-private theorem entry_selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
+theorem entry_selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (t : Ty) (x : String) :
     bindingTyped tc s rt act t (entryName x) = selTyped tc s rt t (rootSel s act (.refParam x)) := by
   unfold bindingTyped

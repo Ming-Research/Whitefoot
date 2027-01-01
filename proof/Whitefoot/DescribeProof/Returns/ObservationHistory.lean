@@ -135,7 +135,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
     obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
     subst eq
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -154,7 +154,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
-      have next := S.called h.laws call kept place
+      have next := S.called (b := a2) h.laws call kept place
       have entry := (unplaced_kept taken ⟨v, hv⟩).2.1
       have passed : Physical R src g body act a2 := by
         obtain ⟨startState, x, found, hx, raw⟩ := know.covered _ _ _ (traced_run earlier)
@@ -164,7 +164,8 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
           (oldPhysical x hx raw) (physical v hv cov) (auxiliary_standard (acted v hv cov))
       have types' : EntryTypes (R.cells src) a2.entry body act := by rw [kept, entry]; exact types
       have step := auxiliary_step S (physical v hv cov) passed entry kept
-      have returned := observations_from_call (params := params) (result := result) (b := a2)
+      have returned := observations_from_call (params := params) (result := result)
+        (b := { a2 with history := view })
         (cuts := auxiliaryCuts (R.cells src) body act a.entry) (fun _ _ mem => .inl fun _ _ _ _ => mem)
         step S h.laws (row.selected h hg first before) call acted (by
           intro u hu raw
@@ -176,7 +177,8 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
       have final := physical_prefix (rest := []) h row next types' hg before
         (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed)
       have reads := auxiliary_prefix (rest := []) h row next types' (kept.trans entry) hg before
-        (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed) returned
+        (by rw [List.append_nil]; exact post_listed into at_) rest (fun _ _ _ => passed)
+        (fun u from_ raw => returned u from_ raw.1 raw.2.1)
       refine ⟨final w given raw, ?_⟩
       rw [((unplaced_kept rest ⟨w, given⟩).2.1.trans (kept.trans entry))]
       exact (reads w given raw).measures h.laws wf
