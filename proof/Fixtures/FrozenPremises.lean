@@ -24,9 +24,9 @@ def Plain (ss : List (SAccess Ty)) : Prop :=
       fun a m => h a (List.mem_append_right _ m)⟩
   · exact fun h a m => (List.mem_append.mp m).elim (h.1 a) (h.2 a)
 
-@[local simp] theorem plain_if (b : Bool) (as : List (SAccess Ty)) :
-    Plain (if b then as else []) ↔ (b = true → Plain as) := by
-  cases b <;> simp
+@[local simp] theorem plain_if (b : Prop) [Decidable b] (as : List (SAccess Ty)) :
+    Plain (if b then as else []) ↔ (b → Plain as) := by
+  by_cases h : b <;> simp [h]
 
 theorem symbols (b : Body Ty) (i : Sym) : Plain (symRead b i) := by
   unfold symRead
@@ -34,8 +34,6 @@ theorem symbols (b : Body Ty) (i : Sym) : Plain (symRead b i) := by
 
 private theorem use_plain {a : SAccess Ty} {ss : List (SAccess Ty)} (mem : a ∈ ss)
     (h : Plain ss) : ∀ p i, a.subject ≠ some (.crossing p i) := h a mem
-
-variable [DecidableEq Ty]
 
 @[local simp] theorem keys (kw : ReadWidths) (b : Body Ty) (st : AState Ty) (i : Sym) :
     Plain (keyAccesses kw b st i) := by
@@ -66,6 +64,169 @@ theorem resolution (offset : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : C
       | content => exact (ordinary ms).elim
       | _ => simp [hs, child, wordRead]
 
+def PlainOffsets (b : Body Ty) : Prop :=
+  ∀ i p sp, b.offset? i = some (p, sp) → StepR.content ∉ p.steps
+
+@[local simp] theorem values (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Plain (valueRead kw c st p) := by
+  rcases valueRead_cases kw c st p with h | h <;> rw [h] <;> simp
+
+theorem nested {c : Ctx Ty} (offsets : PlainOffsets c.body) (st : AState Ty) (i : Sym)
+    (kw : ReadWidths) : Plain (nestedReads c st i kw) := by
+  unfold nestedReads
+  cases i with
+  | header => rw [Body.foldOffset]; exact plain_nil
+  | «at» n =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      rw [Body.foldOffset]
+      split
+      · exact plain_nil
+      · rename_i p sp get
+        refine (plain_append _ _).mpr ⟨resolution _ kw c st p (offsets _ p sp get) ?_, values ..⟩
+        intro j
+        refine (plain_append _ _).mpr ⟨symbols .., ?_⟩
+        cases j with
+        | header => exact plain_nil
+        | «at» m =>
+          dsimp only
+          split
+          · exact ih m (by assumption)
+          · exact plain_nil
+
+theorem resolved {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (p : RPlace Ty) (h : StepR.content ∉ p.steps) :
+    Plain (resolveAccesses kw c st p) :=
+  resolution _ kw c st p h fun i =>
+    (plain_append _ _).mpr ⟨symbols .., nested offsets st i kw⟩
+
+private theorem flatten {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
+    (h : ∀ x ∈ xs, Plain (f x)) : Plain (xs.flatMap f) := by
+  intro a mem
+  obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp mem
+  exact h x hx a ha
+
+private theorem leaves {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (xs : List (Leaf Ty))
+    (h : ∀ p ∈ xs.filterMap (fun | .use p _ => some p | .lit _ => none), StepR.content ∉ p.steps) :
+    Plain (xs.flatMap (leafAccesses kw c st)) := by
+  apply flatten
+  intro l hl
+  cases l with
+  | lit => exact plain_nil
+  | use p sp =>
+    have ok := resolved offsets kw st p (h p (List.mem_filterMap.mpr ⟨_, hl, rfl⟩))
+    cases sp <;> simp [leafAccesses, ok]
+
+private theorem arguments {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (xs : List (Arg Ty))
+    (h : ∀ p ∈ xs.filterMap (fun | .ref p => some p | .own (.use p _) => some p | _ => none),
+      StepR.content ∉ p.steps) :
+    Plain (xs.flatMap fun
+      | .own l => leafAccesses kw c st l
+      | .ref p => resolveAccesses kw c st p) := by
+  apply flatten
+  intro a ha
+  cases a with
+  | ref p => exact resolved offsets kw st p (h p (List.mem_filterMap.mpr ⟨_, ha, rfl⟩))
+  | own l =>
+    cases l with
+    | lit => exact plain_nil
+    | use p sp =>
+      have ok := resolved offsets kw st p (h p (List.mem_filterMap.mpr ⟨_, ha, rfl⟩))
+      cases sp <;> simp [leafAccesses, ok]
+
+@[local simp] private theorem mapped {α : Type} (xs : List α) (f : α → SAccess Ty) :
+    Plain (xs.map f) ↔ ∀ x ∈ xs, ∀ p i, (f x).subject ≠ some (.crossing p i) := by
+  constructor
+  · exact fun h x hx => h _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
+  · intro h a mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    exact h x hx
+
+variable [DecidableEq Ty]
+
+theorem event {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (k : Nat) (e : Ev Ty)
+    (h : ∀ p ∈ e.places, StepR.content ∉ p.steps) :
+    Plain (evAccesses kw c st k e) := by
+  have route := fun s p hp => resolved offsets kw s p (h p hp)
+  cases e with
+  | share _ s _ => exact leaves offsets kw st s.leaves h
+  | init x s =>
+    exact (plain_append _ _).mpr ⟨leaves offsets kw st s.leaves h, by simp⟩
+  | assign p s =>
+    have src := leaves offsets kw st s.leaves (fun q m => h q (List.mem_cons_of_mem _ m))
+    have dst := fun st' => route st' p List.mem_cons_self
+    simp only [evAccesses]
+    split <;> simp [src, dst]
+  | update p f args ws =>
+    have dst := route st p (by simp [Ev.places])
+    have rest := arguments offsets kw st args (fun q m => h q (by
+      simp only [Ev.places]
+      exact List.mem_append_right _ m))
+    simp only [evAccesses]
+    refine (plain_append _ _).mpr ⟨?_, rest⟩
+    simp [dst]
+  | call f args ws dst tail =>
+    exact arguments offsets kw st args (fun q m => h q (List.mem_append_right _ m))
+  | ret ss r =>
+    exact leaves offsets kw st _ (fun q m => h q (List.mem_append_left _ (Src.mem_places.mpr m)))
+  | start _ args _ => exact leaves offsets kw st args h
+  | swap p q | formEntries _ p q _ =>
+    have first := route st p (by simp [Ev.places])
+    have second := route st q (by simp [Ev.places])
+    simp [evAccesses, first, second]
+  | formRange _ p lo hi =>
+    have base := h p (by simp [Ev.places])
+    simp only [evAccesses]
+    split
+    · refine (plain_append _ _).mpr ⟨resolved offsets kw st _ ?_, by simp⟩
+      simp [RPlace.extend, base]
+    · exact plain_nil
+  | select l _ _ _ | destructure l _ _ =>
+    cases l with
+    | lit => simp [evAccesses, leafAccesses]
+    | use p sp =>
+      have ok := route st p (by simp [Ev.places])
+      cases sp <;> simp [evAccesses, leafAccesses, ok]
+  | atomicBegin x p g =>
+    refine (plain_append _ _).mpr ⟨flatten ?_, by simp⟩
+    intro y hy
+    exact (plain_append _ _).mpr ⟨route st y.2 (List.mem_map.mpr ⟨y, hy, rfl⟩), by simp⟩
+  | read p | formRef _ p | test p _ | branch p | selectRef p _ _ | pop p _
+  | handle _ p | decide p _ =>
+    have ok := route st p (by simp [Ev.places])
+    simp [evAccesses, ok, wordRead]
+  | _ => simp [evAccesses]
+
+theorem node {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (es : List (Ev Ty))
+    (h : ∀ e ∈ es, ∀ p ∈ e.places, StepR.content ∉ p.steps) :
+    Plain (nodeAccesses kw c st es) := by
+  unfold nodeAccesses
+  generalize (0 : Nat) = k
+  induction es generalizing st k with
+  | nil => exact plain_nil
+  | cons e es ih =>
+    rw [nodeAccessesFrom, plain_append]
+    refine ⟨event offsets kw st k e (h e List.mem_cons_self), ?_⟩
+    apply ih
+    exact fun x hx => h x (List.mem_cons_of_mem _ hx)
+
+theorem guard {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
+    (st : AState Ty) (node : Node Ty)
+    (h : ∀ e ∈ node.evs, ∀ p ∈ e.guardPlaces, StepR.content ∉ p.steps) :
+    Plain (guardReads kw c st node) := by
+  unfold guardReads
+  split
+  · rename_i e eq
+    have ok := h e (by simp [eq])
+    cases e <;> try exact plain_nil
+    apply flatten
+    intro p hp
+    exact (plain_append _ _).mpr ⟨resolved offsets kw _ p (ok p hp), values ..⟩
+  · exact plain_nil
 
 theorem completed (c : Ctx Ty) (val : Valuation) (entry : Store)
     (before : Nat → Option Store) (act : ActId) (accs : List Access)
