@@ -72,7 +72,9 @@ theorem advance (h : DescribePremises w permits src env start received)
   | nil =>
     have running : RunningFrom (R.code src) env (R.startOf src start) u b.s y f :=
       ⟨reaches_started.1 reach, running_of_stepAt step, found, due, mode, rest, frames⟩
-    obtain ⟨store, events, ctl, n, e, row, ran, rfl⟩ := ReplaySteps.rowNext own found due mode frames
+    obtain ⟨store, events, ctl, _, _, row, _⟩ := ReplaySteps.rowNext own found due mode frames
+    obtain ⟨n, e, ran, rfl⟩ := ReplaySteps.rowNextOfBare (reached_bare reach) (appliesNoWindow_free _ _ _)
+      own found due mode frames row
     rw [ExitOthers.commit_strand?] at later
     rcases controls _ _ _ _ _ _ _ _ marked row with ⟨next, control, point⟩ | ⟨rs, rfl⟩
     · have plain := ((reached_inv1 owned.1 owned.2.2.1).1.2.2 y (List.mem_of_find?_eq_some found)).redirect

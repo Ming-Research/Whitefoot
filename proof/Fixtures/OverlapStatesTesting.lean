@@ -661,7 +661,7 @@ private def prefixChecks : Bool := Id.run do
     a.place == bad && (row.storeBefore {} 0 initial 4).isNone &&
     (claim.claimed {} now).any (·.same (.owned (.int 64 false 1))) &&
     v.same (.ref (y.renamed g)) && !v.same (.ref (x.renamed g)) &&
-    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, true⟩ [] &&
+    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, none⟩ [] &&
     same pair x.run [x, y] && !same pair x.run [y, x]
 
 #eval show IO Unit from do

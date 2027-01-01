@@ -84,7 +84,7 @@ theorem Keeps.quiet {d : ValidityDigest} {t : History} (k : Keeps d t) {e : Even
     · intro valid
       obtain ⟨i, ts, base, bound⟩ := ConsumeKeeps.lastBind_of_valid valid
       refine Creation.valid_push bound valid e (last r) (fun ev h => ?_) (Creation.completes_none going)
-      rw [none_] at h
+      rw [Creation.inv_none none_] at h
       cases h
   constructor
   · intro x mem
@@ -98,41 +98,6 @@ theorem Keeps.quiet {d : ValidityDigest} {t : History} (k : Keeps d t) {e : Even
 private theorem leave_eq (gone : LastBinding → Bool) (x : LastBinding) :
     leave gone x = if gone x then if x.support.base.isSome then some { x with valid := false } else none else some x :=
   rfl
-
-private theorem valid_after {t : History} {e : Event} {ev : InvEv Place Root} (quiet : Unbinding e)
-    (kind : invEvOf (fun _ => none) e = some ev) {x : LastBinding} {i : Nat}
-    (bound : lastBind t x.root = some (i, x.targets, x.support)) :
-    refValid (t.push e) x.root = (refValid t x.root && !ends ev x) := by
-  rw [Bool.eq_iff_iff, Bool.and_eq_true, Bool.not_eq_true']
-  constructor
-  · intro valid
-    obtain ⟨old, spares, _⟩ := valid_of_push bound quiet valid
-    obtain ⟨h1, h2, h3⟩ := spares ev kind
-    refine ⟨old, ?_⟩
-    unfold ends
-    rw [h1, h2, Bool.false_or, Bool.false_or]
-    exact h3
-  · rintro ⟨valid, spared⟩
-    refine Creation.valid_push bound valid e (last_unbinding quiet) (fun ev' h => ?_)
-      (Creation.completes_none fun o h => by simp [invEvOf, h] at kind)
-    rw [kind] at h
-    cases h
-    unfold ends at spared
-    rw [Bool.or_eq_false_iff, Bool.or_eq_false_iff] at spared
-    exact ⟨spared.1.1, spared.1.2, spared.2⟩
-
-private theorem valid_completed {t : History} {e : Event} {o : ObjId} (kind : e.kind = .atomicEnd o)
-    (quiet : Unbinding e) {x : LastBinding} {i : Nat}
-    (bound : lastBind t x.root = some (i, x.targets, x.support)) :
-    refValid (t.push e) x.root = (refValid t x.root && !completesState x.root x.targets x.support e) := by
-  rw [Bool.eq_iff_iff, Bool.and_eq_true, Bool.not_eq_true']
-  constructor
-  · intro valid
-    obtain ⟨old, _, calm⟩ := valid_of_push bound quiet valid
-    exact ⟨old, calm⟩
-  · rintro ⟨valid, calm⟩
-    exact Creation.valid_push bound valid e (last_unbinding quiet)
-      (fun ev h => by simp [invEvOf, kind] at h) calm
 
 /-- The digest after an event that binds nothing, `gone` saying which
 references it ends. -/
@@ -192,18 +157,10 @@ theorem Keeps.step {d : ValidityDigest} {t : History} (k : Keeps d t) (e : Event
   split
   · rename_i r ts b kind
     exact k.bound kind
-  · rename_i o kind
-    have quiet : Unbinding e := fun r ts b h => by
-      rw [kind] at h
-      cases h
-    exact k.ended quiet _ fun x i bound => valid_completed kind quiet bound
-  · rename_i other going
+  · rename_i other
     have quiet : Unbinding e := fun r ts b h => other r ts b h
-    split
-    · rename_i h
-      exact k.quiet quiet h fun o h => going o h
-    · rename_i ev h
-      exact k.ended quiet _ fun x i bound => valid_after quiet h bound
+    refine k.ended quiet _ fun x i bound => ?_
+    rw [valid_push_same bound (last_unbinding quiet), Bool.not_not]
 
 theorem keeps_ofTrace (t : Array Event) : Keeps (ofTrace t) t := by
   obtain ⟨l⟩ := t

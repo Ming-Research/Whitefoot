@@ -66,21 +66,15 @@ theorem preparation (h : Located b.code m)
   obtain ⟨live, z, hz, going, pending, mode, fs, frames⟩ := ready
   have zx := Option.some.inj (found.symm.trans hz)
   subst z
-  obtain ⟨n, eff, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
-  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row live found going room pending mode] at raw
-  unfold rowStep at raw
-  rw [show ({ x with steps := x.steps + 1 } : Strand SourcePt).reach = x.reach from rfl] at raw
-  simp only [frames] at raw
-  split at raw
-  · cases raw
-  rename_i store events ctl ran
+  obtain ⟨store, events, ctl, _, _, ran, _⟩ := ReplaySteps.rowNext step found pending mode frames
+  have given := ran
   have row : (Code.rowAt b g.point g.act : Row SourcePt) =
       siteRow b.code.base.params b.code.base.source site g.point g.act := RunLaunches.rowAt_site at_ g.act
   rw [row] at ran
   simp only [siteRow, fn_, form, reads, Bool.false_eq_true, ↓reduceIte] at ran
   obtain ⟨rfl, refs, rfl, names, values⟩ := Loop.prepared
     (k := fun rs => {g.point with caller := some (.launch none rs g.point.inside)}) ran
+  obtain ⟨n, eff, raw, rfl⟩ := ReplaySteps.rowNextOfPlain step found pending mode frames given rfl
   simp only [applyControl] at raw
   injection raw with raw _
   subst raw

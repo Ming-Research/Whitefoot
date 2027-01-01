@@ -143,14 +143,23 @@ theorem CausePremises.base_cause (R : CausePremises prog c r env ms p)
     exact .inl (.inl ⟨y, f, fn, i, f', b, run, same,
       by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩)
   cases why with
-  | @row f fs store evs ctl ran here =>
+  | @row f fs store evs ctl ran stamped =>
+    obtain ⟨physical, here, recorded⟩ := Option.map_eq_some_iff.mp stamped
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
     rcases at_row R.run R.laid R.paths le row.1 (same ▸ no) with ⟨_, _, _, _, at_, _⟩ | last
     · exact own same row.1 at_
     · obtain ⟨⟨name, owner, names, marked, shape, trace⟩, _⟩ := last _ _ _ ran.row
       subst same
-      obtain ⟨now, hnow, _⟩ := passed_return row.1 shape trace here passed
+      obtain ⟨now, hnow, put⟩ := passed_return (p := p) (r := r) row.1 shape trace here
+        (by rw [← recorded] at passed; exact passed)
+      -- A binding handed back is written, and only a consumption is deferred.
+      have plain : ∀ w : WindowStamp, w.access physical = physical := by
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, written, _⟩ := put
+        subst written
+        exact fun _ => rfl
+      have same : physical = a := (plain _).symm.trans recorded
+      rw [same] at here
       have cut : HandBackAt c r env ms t n s y f name owner names store evs a now :=
         ⟨row.1, marked, shape, trace, here, hnow⟩
       exact .inl (.inr ((R.sources t tp).passed cut passed))

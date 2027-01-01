@@ -126,21 +126,14 @@ theorem betweenTurn {src : StepSource} (formed : SitesFormed b.code) (h : Locate
     (∀ q v, u.store.root? q = some v → v.places ≠ [] → m.store.root? q = some v) ∧
       ∃ x y, m.strand? s = some x ∧ u.strand? s = some y ∧ stackActs y = stackActs x := by
   have turn := readyStep ready step own live
-  obtain ⟨open_, x, found, going, pending, mode, fs, frames⟩ := ready
-  obtain ⟨n, eff, raw, rfl⟩ := ConsumeKeeps.stepBy_commit turn
-  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row open_ found going room pending mode] at raw
-  unfold rowStep at raw
-  rw [show ({ x with steps := x.steps + 1 } : Strand SourcePt).reach = x.reach from rfl] at raw
-  simp only [frames] at raw
-  split at raw
-  · cases raw
-  rename_i store events ctl ran
+  obtain ⟨_, x, found, _, pending, mode, fs, frames⟩ := ready
+  obtain ⟨store, events, ctl, stamp, windows, n, eff, ran, raw, rfl⟩ :=
+    ReplaySteps.rowNextWith turn found pending mode frames
   obtain ⟨kept, next, shape⟩ := betweenRow formed plain on (h.straight x (List.mem_of_find?_eq_some found)) ran
-  have after := Machine.afterRow_store m x.id store events
-  have look : (m.afterRow x.id store events).strand? s = some x := by
+  have after := ReplaySteps.stamped_store m x.id store events stamp
+  have look : (m.afterStampedRow x.id store events stamp).strand? s = some x := by
     unfold Machine.strand?
-    rw [Machine.afterRow_strands]
+    rw [ReplaySteps.stamped_strands]
     exact found
   have sid := StepWalk.found_id found
   have same : ∀ y : Strand SourcePt, y.frames = {k with point := next} :: fs → stackActs y = stackActs x := by

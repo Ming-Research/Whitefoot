@@ -48,33 +48,44 @@ theorem transferStep (reach : Reaches c env (Machine.start c) m)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t es ctl)
     (transfer : Transfers ctl) :
     n.store = t ∧ Logged es (stepEvents m n) ∧
-      ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a ∈ RowEvent.accesses es := by
-  obtain ⟨u, effects, act, rfl⟩ := rowNextOf step look idle mode frames row
+      ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a →
+        ∃ b ∈ RowEvent.accesses es, a.kind = b.kind ∧ a.place = b.place := by
+  obtain ⟨stamp, windows, u, effects, act, rfl⟩ := rowNextOfWith step look idle mode frames row
   have record := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have noted := Guards.noted (RowEvent.accesses es)
-    (({ m with store := t } : Machine P).emit st.id (es.map RowEvent.toEvKind))
-  have recorded : (rowMachine m st.id t es).record = true :=
+    (({ m with store := t } : Machine P).emit st.id (stamp.kinds es))
+  rw [Machine.afterStampedRow_eq] at act
+  have recorded : ((({ m with store := t } : Machine P).emit st.id (stamp.kinds es)).noteClaims
+      (RowEvent.accesses es)).record = true :=
     noted.2.1.trans ((Guards.Log.emit_record _ _ _).trans record)
   obtain ⟨store, tail, ends, quiet⟩ := controlTail recorded transfer act
-  have start : Guards.kinds (rowMachine m st.id t es) =
-      Guards.kinds m ++ es.map RowEvent.toEvKind := by
+  have start : Guards.kinds ((({ m with store := t } : Machine P).emit st.id (stamp.kinds es)).noteClaims
+      (RowEvent.accesses es)) = Guards.kinds m ++ stamp.kinds es := by
     refine Eq.trans ?_ (Guards.emit_kinds ({ m with store := t } : Machine P) st.id _ record)
     exact congrArg (fun l : Array Event => l.toList.map (·.kind)) noted.1
-  have all : Guards.kinds (commit u effects) = Guards.kinds m ++ (es.map RowEvent.toEvKind ++ tail) := by
+  have all : Guards.kinds (commit u effects) = Guards.kinds m ++ (stamp.kinds es ++ tail) := by
     rw [← List.append_assoc, ← start]
     exact ends
   have log := Guards.step_kinds all
-  refine ⟨store.trans (rowMachine_store _ _ _ _), ⟨tail, log⟩, ?_⟩
+  refine ⟨store.trans (by rw [Machine.noteClaims_store, Machine.emit_store]),
+    ⟨stamp, _, log.trans (List.append_assoc _ _ _)⟩, ?_⟩
   intro e mem a kind
   have seen : EvKind.access a ∈ (stepEvents m (commit u effects)).map (·.kind) :=
     List.mem_map.mpr ⟨e, mem, kind⟩
   rw [log] at seen
-  obtain ⟨event, here, eq⟩ := List.mem_map.mp ((List.mem_append.mp seen).resolve_right (quiet a))
-  cases event with
-  | refBind => cases eq
-  | access b v =>
-    cases eq
-    exact List.mem_filterMap.mpr ⟨_, here, rfl⟩
+  obtain ⟨b, here, rfl⟩ := stamp.mem.mp ((List.mem_append.mp seen).resolve_right (quiet a))
+  exact ⟨b, here, rfl, rfl⟩
+
+/-- What a row's accesses keep to, the step's recorded accesses keep to. -/
+theorem Exact.recorded (one : Exact q es) {a : Access}
+    (found : ∃ b ∈ RowEvent.accesses es, a.kind = b.kind ∧ a.place = b.place) (write : a.writes = true)
+    (hit : a.place.overlaps q = true) : a.place = q ∧ a.kind ≠ .consume := by
+  obtain ⟨b, mem, kind, place⟩ := found
+  rw [kind, place]
+  refine one b mem ?_ (place ▸ hit)
+  unfold Access.writes at write ⊢
+  rw [← kind]
+  exact write
 
 /-- Index the final put before projecting to edits for the copy proof.
 Keep the stronger value predicate until projecting to owned contents. -/
@@ -93,7 +104,7 @@ theorem assignmentStep {T : Owned → Prop} {v : Owned}
     FrameStep.Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
   obtain ⟨store, log, accesses⟩ := transferStep reach step look idle mode frames row transfer
-  refine ⟨fun e he a ha => one.exact a (accesses e he a ha), ?_, ?_⟩
+  refine ⟨fun e he a ha => one.exact.recorded (accesses e he a ha), ?_, ?_⟩
   · intro i w edit
     obtain ⟨e, a, found, kind, place, writes, _⟩ := edit.logged log
     exact ⟨e, a, found, kind, place, writes, (one.installed edit).trans got, typed⟩

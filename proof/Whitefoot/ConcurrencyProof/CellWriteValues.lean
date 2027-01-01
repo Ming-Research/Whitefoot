@@ -73,31 +73,36 @@ theorem edits (run : execRow r start initial [] = .ok final events ctl) (root : 
       ⟨before.length, row', u, before, access, es, after, v, path, rfl, move, tail,
         rfl, installed, put, write, clear⟩ root)
 
-/-- A row starts the step's trace. In particular two identical accesses
-cannot use the same occurrence, and reference bindings count as records. -/
+/-- A row starts the step's trace, with the marks its step puts on its
+accesses. In particular two identical accesses cannot use the same
+occurrence, and reference bindings count as records. -/
 def Logged (events : List RowEvent) (trace : List Event) : Prop :=
-  ∃ tail, trace.map (·.kind) = events.map RowEvent.toEvKind ++ tail
+  ∃ (w : WindowStamp) (tail : List EvKind), trace.map (·.kind) = events.map w.kind ++ tail
 
 theorem Logged.atIndex {trace : List Event} (log : Logged events trace)
     {i : Nat} {v : Option Held} (seen : events[i]? = some (.access a v)) :
-    ∃ e, trace[i]? = some e ∧ e.kind = .access a := by
-  obtain ⟨tail, eq⟩ := log
-  have lt : i < (events.map RowEvent.toEvKind).length := by
+    ∃ e b, trace[i]? = some e ∧ e.kind = .access b ∧ b.kind = a.kind ∧ b.place = a.place := by
+  obtain ⟨w, tail, eq⟩ := log
+  have lt : i < (events.map w.kind).length := by
     rw [List.length_map]
     exact (List.getElem?_eq_some_iff.mp seen).1
-  have at_ : (trace.map (·.kind))[i]? = some (.access a) := by
+  have at_ : (trace.map (·.kind))[i]? = some (.access (w.access a)) := by
     rw [eq, List.getElem?_append_left lt, List.getElem?_map, seen]
     rfl
   rw [List.getElem?_map] at at_
-  exact Option.map_eq_some_iff.mp at_
+  obtain ⟨e, found, kind⟩ := Option.map_eq_some_iff.mp at_
+  exact ⟨e, _, found, kind, rfl, rfl⟩
 
 theorem At.logged {trace : List Event} (log : Logged events trace)
     {i : Nat} {p : Place} {w : Option Held} (edit : At r start initial final events ctl i p w) :
     ∃ e a, trace[i]? = some e ∧ e.kind = .access a ∧ a.place = p ∧ a.writes = true ∧
       (w = none → a.kind = .consume) := by
   obtain ⟨a, _, seen, place, write, clear⟩ := edit.record
-  obtain ⟨e, found, kind⟩ := log.atIndex seen
-  exact ⟨e, a, found, kind, place, write, clear⟩
+  obtain ⟨e, b, found, kind, same, at_⟩ := log.atIndex seen
+  refine ⟨e, b, found, kind, at_.trans place, ?_, fun none_ => same.trans (clear none_)⟩
+  unfold Access.writes at write ⊢
+  rw [same]
+  exact write
 
 /-- Forget the index only when projecting to the copy edit relation. -/
 theorem typedEdits (run : execRow r start initial [] = .ok final events ctl)

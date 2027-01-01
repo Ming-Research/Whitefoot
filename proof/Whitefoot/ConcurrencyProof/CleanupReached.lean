@@ -186,7 +186,7 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     rw [owes] at none
     cases none
   row := by
-    intro a r code t evs ctl y h _ _
+    intro a r code t evs ctl y stamp h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ id _ _ admitted _ _ _
@@ -303,8 +303,10 @@ theorem strandStep_fine [Code C P] {c : C} {env : Env} {a n : Machine P} {s : St
       · contradiction
       · split at ok
         · contradiction
-        · refine controls_fine (st := { x with steps := x.steps + 1, completed := false }) (base.same ?_) rfl empty ok
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+        · obtain ⟨_, windows, ok⟩ := Machine.stamped ok
+          refine controls_fine (st := { x with steps := x.steps + 1, completed := false, windows })
+            (base.same ?_) rfl empty ok
+          rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
     · split at ok
       · contradiction
       · split at ok

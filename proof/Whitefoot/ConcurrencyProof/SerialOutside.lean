@@ -287,7 +287,9 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
   obtain ⟨st', look', idle', mode', frames'⟩ := site.waiting
   refine ⟨?_, ⟨st', same.starter.trans look', idle', mode', frames'⟩,
     fun t ht => site.reach t (same.starter.symm.trans ht), site.children,
-    ⟨site.ordered.1, fun z hz => ?_⟩, site.used, site.whole, fun x hx => site.stored x ?_, fun x hx y hy out => ?_, ?_⟩
+    ⟨site.ordered.1, fun z hz => ?_⟩, site.used, site.whole, fun x hx => site.stored x ?_, fun x hx y hy out => ?_, ?_,
+    fun t ht z later first => site.carried t (same.starter.symm.trans ht) z later
+      (by rw [split_same members] at first; exact first)⟩
   · obtain ⟨a, b, c', d, e, f, g, h, rest⟩ := site.launch
     exact ⟨a, b, c', d, e, f, g, h, rest.tail step⟩
   · obtain ⟨x, hx⟩ := site.ordered.2 z hz

@@ -40,7 +40,8 @@ theorem Here.return_left (h : Here R src m prior s f strand fn s0 st0 inputs)
     (found : n.strand? s = some next) (on : next.goesOn = some g) : g.act ≠ f.act := by
   obtain ⟨_, y, look, _, empty, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans look)
-  obtain ⟨after, effects, raw, rfl⟩ := ReplaySteps.rowNextOf step h.at_ empty mode frames row
+  obtain ⟨after, effects, raw, rfl⟩ := ReplaySteps.rowNextOfBare (reached_bare reach)
+    (appliesNoWindow_free _ _ _) step h.at_ empty mode frames row
   rw [ReplaySteps.commit_strand] at found
   have id := ReplaySteps.foundId h.at_
   cases callers with

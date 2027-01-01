@@ -1581,7 +1581,7 @@ def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=
 names, with the key sets that selected them (`Layout.lengths`). -/
 def withEntriesLength {Q : Type} (k : Place → List Place → Row Q) (h : Held) : Row Q :=
   match h with
-  | .range ⟨m, true⟩ es keys => k (m.below [Layout.lengths, es.length]) keys
+  | .range ⟨m, none⟩ es keys => k (m.below [Layout.lengths, es.length]) keys
   | _ => .outside "a length of a value that is no reference to selected entries"
 
 /-- A place an expression names and the key sets the choice of it depends on:
@@ -1614,11 +1614,11 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held �
       match base with
       | .range b es keys =>
         if es.length < hi.toNat then .outside "a run past the elements of the run it is taken of"
-        else k (.range b ((es.drop lo.toNat).take (hi.toNat - lo.toNat)) keys)
+        else k (.range (b.advance lo.toNat) ((es.drop lo.toNat).take (hi.toNat - lo.toNat)) keys)
       | .ref q keys =>
         match sub? with
         | some sub =>
-          let select := fun h c => k (.range (Place.run q) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)) keys)
+          let select := fun h c => k (.range (q.run.advance lo.toNat) (slotPlaces sub q h c (offsets lo.toNat hi.toNat)) keys)
           if sub.reads then
             .read { q with path := q.path ++ [Layout.head] } fun
               | .owned (.int 64 false h) =>

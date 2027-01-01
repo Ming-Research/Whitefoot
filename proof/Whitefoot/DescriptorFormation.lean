@@ -122,7 +122,7 @@ theorem read {d : DescriptorBorrow} {q : KeyedPlace} {idx : Held}
 
 theorem slots {sub : Subscript} {q : KeyedPlace} (order : lo ≤ hi) (k : Held → Row Q) :
     withRun (some sub) q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k =
-      let select := fun a b => k (.range q.place.run (slotPlaces sub q.place a b (offsets lo hi)) q.keys)
+      let select := fun a b => k (.range (q.place.run.advance lo) (slotPlaces sub q.place a b (offsets lo hi)) q.keys)
       if sub.reads then
         .read (q.place.below [Layout.head]) fun
           | .owned (.int 64 false a) =>
@@ -146,7 +146,7 @@ theorem segment_selection {v : Owned} (seg : tc.segmented t = true)
     (atIndex : offsetIn get x = some i) (value : s.get? p = some (.owned v))
     (metadata : descriptor s p = some (n,h,c)) (selected : tc.segmentExtent t v i = some (lo,hi)) :
     selectionAt tc s p t get (.segment x) keys =
-      some (.range p.run (slotPlaces (tc.subscript t) p h c (offsets lo hi)) keys) := by
+      some (.range (p.run.advance lo) (slotPlaces (tc.subscript t) p h c (offsets lo hi)) keys) := by
   simp [selectionAt, selectorPlaces, seg, atIndex, selStep, value, metadata, selected, guard]
 
 theorem all_selection (seg : tc.segmented t = true) (metadata : descriptor s p = some (n,h,c)) :
@@ -157,7 +157,7 @@ theorem all_selection (seg : tc.segmented t = true) (metadata : descriptor s p =
 theorem page_selection (atIndex : offsetIn get x = some i) (metadata : descriptor s p = some (n,h,c))
     (ok : 0 < tc.pageSize t ∧ i * tc.pageSize t < n) :
     selectionAt tc s p t get (.page x) keys =
-      some (.range p.run (slotPlaces (tc.subscript t) p h c
+      some (.range (p.run.advance (i * tc.pageSize t)) (slotPlaces (tc.subscript t) p h c
         (offsets (i * tc.pageSize t) (min ((i+1)*tc.pageSize t) n))) keys) := by
   simp [selectionAt, selectorPlaces, atIndex, selStep, metadata, ok.1, ok.2, guard]
 

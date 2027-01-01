@@ -1152,7 +1152,7 @@ private def sequenceOK : Bool := Id.run do
   let child : ActId := ([0, 0], 0)
   let old := Held.ref (Place.binding outer "old")
   let dest := Place.binding outer "x"
-  let base : RunBase := ⟨Place.binding outer "array", false⟩
+  let base : RunBase := (Place.binding outer "array").run
   let empty := Held.range base []
   let entry := bindArgs (bindArgs (bindArgs {} outer [("t", old)]) parent
     [("r", old), ("s", old)]) child

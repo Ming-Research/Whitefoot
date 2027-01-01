@@ -91,7 +91,8 @@ theorem arrived_at_once
       Arrivals.CleanupOnly st1.pending := by
   obtain ⟨n1, sub, step, _, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨st1, g1, callers, found, mode, frames, act, cleanup⟩ :=
-    Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
+    Arrivals.runs_after (c := R.started src start received) (reached_bare (newest_reached
+      (execution_suffix (m :: prior) n earlier ex (row.before.trans (List.suffix_cons m prior))))) row.ready row.running row.row step once
   have reach : ∀ {x rest}, (x :: rest) <:+ prior →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
     newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))

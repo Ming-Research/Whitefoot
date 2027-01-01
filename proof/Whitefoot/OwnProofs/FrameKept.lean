@@ -83,7 +83,7 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
     rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
     · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
       exact ov_cell_none hp
-    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
+    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨_, es, eq, _, _⟩
       · exact ov_cell_none hp
       · cases eq
   simp only [rootSel] at found

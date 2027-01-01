@@ -145,7 +145,7 @@ theorem consumed_spares {r : Root} {i : Nat} {g : Held} (valid : refValid last.t
     (bound : lastBind last.trace r = some (i, heldPlaces g, g.support)) (old : i < m.trace.size)
     (targets : g.targets = some (heldPlaces g)) {p : Place} {e : Event} (he : e ∈ stepEvents m last)
     (kind : e.kind = .access { kind := .consume, place := p }) : g.endedBy (.consume p) = false := by
-  have is : invEvOf (fun _ => none) e = some (.consume p) := by
+  have is : invEvOf (fun _ => none) e (some (r, heldPlaces g, g.support)) = some (.consume p) := by
     unfold invEvOf
     rw [kind]
     rfl

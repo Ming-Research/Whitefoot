@@ -364,7 +364,7 @@ theorem after_stands (covered : RunsCovered) {w : Witness R} {permits : HostPerm
     rw [own] at key
     refine ⟨key, fun held there => ?_⟩
     obtain ⟨n1, sub, mine, _, _⟩ := left_by h ex ready arrives row
-    obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
+    obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) (SeqRun.ReachedOver.unrecorded owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
     exact (h.suffix ex sub).countedAt (Place.binding f.readAct x) held' there'

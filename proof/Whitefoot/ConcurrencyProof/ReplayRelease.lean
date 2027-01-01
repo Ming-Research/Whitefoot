@@ -413,7 +413,7 @@ theorem released (held : SoloHeldObjectsLive)
   obtain ⟨t₀, look₀, running, _⟩ := pos.child
   obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
   have R := running active
-  obtain ⟨s₀, lookS₀, eqS, holdS, _, filterS⟩ := R.stack
+  obtain ⟨s₀, lookS₀, eqS, holdS, _, _, filterS⟩ := R.stack
   obtain rfl : s = s₀ := Option.some.inj (lookS.symm.trans lookS₀)
   obtain ⟨sK, lookK, _, holdK, roK⟩ := ReplayControl.keepsAt given path
   obtain rfl : s = sK := Option.some.inj (lookS.symm.trans lookK)

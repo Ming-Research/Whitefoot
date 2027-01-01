@@ -530,7 +530,7 @@ theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have own := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨_, _, found, mode, frames, _⟩ :=
-    exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
+    exit_step (ExitHistory.recording (h.runsAt free reach).source) (reached_bare reach) row.ready row.running row.row step
   obtain ⟨_, last, _, top, _⟩ :=
     runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex (h.lands free ex).landed sub ready.1
       fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)

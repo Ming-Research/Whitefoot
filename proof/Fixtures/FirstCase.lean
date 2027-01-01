@@ -196,6 +196,15 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
     !(x.sameKeyB (build empty [a, b] p p (some q))) &&
     !(x.sameKeyB (build empty [a, b] p q none))
 
+-- Equal stores can still deliver different changes on the next return.
+#guard guardPair.any fun (m, _) =>
+  let waiting := fun (receiver : ActId) (len : Nat) =>
+    { m with strands := [{ id := [], frames := [],
+                           windows := [(receiver, [⟨pendingPlace, len, 0, 2⟩])] }] }
+  let a := waiting ([], 0) 1
+  a.sameKeyB (restore a) && !(a.sameKeyB (waiting ([], 1) 1)) &&
+    !(a.sameKeyB (waiting ([], 0) 2))
+
 -- A tail transfer's final drop and a waiting call's outcome are data.
 #guard guardPair.any fun (m, _) =>
   let outstanding := fun (act : ActId) (v : Option Held) =>

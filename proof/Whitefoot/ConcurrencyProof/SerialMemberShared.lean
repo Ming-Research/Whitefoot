@@ -61,25 +61,33 @@ theorem quiet_row (evs : List RowEvent) : ∀ k ∈ evs.map RowEvent.toEvKind, S
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
   cases e <;> rfl
 
+theorem stamped_obj (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (stamp : WindowStamp) (i : ObjId) :
+    (m.afterStampedRow s store evs stamp).obj? i =
+      (m.obj? i).map fun ob => { ob with claims := ob.claims + claimed (RowEvent.accesses evs) i } := by
+  rw [Machine.afterStampedRow_eq]
+  exact (noted i (RowEvent.accesses evs) _).trans
+    (congrArg (Option.map _) (HeldLive.obj?_emit ({ m with store } : Machine P) s (stamp.kinds evs) i))
+
 /-- The rows of two strands that claim each word as often leave alike what the
 levels share, no root compared. -/
-theorem row_like {G : StrandId → Bool} {L : Nat} {S : StrandId}
+theorem row_like (left right : WindowStamp) {G : StrandId → Bool} {L : Nat} {S : StrandId}
     (h : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) (s t : StrandId) (below above : Store)
     {evs evs' : List RowEvent}
     (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) :
-    SerialLike.Like (fun _ => False) (fun _ => False) G L S (ReplaySteps.rowMachine m s below evs')
-      (ReplaySteps.rowMachine n t above evs) := by
+    SerialLike.Like (fun _ => False) (fun _ => False) G L S (m.afterStampedRow s below evs' left)
+      (n.afterStampedRow t above evs right) := by
   have first := (h.store (s := below) (t := above) (fun _ no => no.elim) fun _ no => no.elim).quietBoth s t
-    (quiet_row evs') (quiet_row evs)
-  have objects : ∀ i, (ReplaySteps.rowMachine m s below evs').obj? i =
-      (ReplaySteps.rowMachine n t above evs).obj? i := by
+    (SerialLike.quiet_stamped left evs') (SerialLike.quiet_stamped right evs)
+  have objects : ∀ i, (m.afterStampedRow s below evs' left).obj? i =
+      (n.afterStampedRow t above evs right).obj? i := by
     intro i
-    rw [row_obj, row_obj, h.objects, same]
-  unfold ReplaySteps.rowMachine at objects ⊢
+    rw [stamped_obj, stamped_obj, h.objects, same]
+  simp only [Machine.afterStampedRow_eq] at objects ⊢
   obtain ⟨_, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs')
-    (({ m with store := below } : Machine P).emit s (evs'.map RowEvent.toEvKind))
+    (({ m with store := below } : Machine P).emit s (left.kinds evs'))
   obtain ⟨_, eq'⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
-    (({ n with store := above } : Machine P).emit t (evs.map RowEvent.toEvKind))
+    (({ n with store := above } : Machine P).emit t (right.kinds evs))
   rw [eq, eq'] at objects ⊢
   exact ⟨first.recordL, first.recordR, first.ended, first.taken, objects, first.walks, first.counts,
     first.history, first.roots, first.live, first.strands, first.gone, first.members, first.level, first.here⟩
@@ -198,6 +206,16 @@ theorem claimed_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (i
 
 /-- The row of the running member's step and its starter's leave alike what the
 levels share. Of the rows it takes what `SerialMemberStep.row_lowers` gives. -/
+theorem stamped_shared (left right : WindowStamp) (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : StrandId → Bool} {S : StrandId}
+    (like : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) {evs evs' : List RowEvent}
+    (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place)
+    (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) (s t : StrandId)
+    (below above : Store) :
+    SerialLike.Like (fun _ => False) (fun _ => False) G L S
+      (m.afterStampedRow s below (evs'.map (RowEvent.onStack o.site x.id)) left)
+      (n.afterStampedRow t above evs right) :=
+  row_like left right like s t below above fun i => (claimed_below h mem i evs' sites).trans (same i)
+
 theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : StrandId → Bool} {S : StrandId}
     (like : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) {evs evs' : List RowEvent}
     (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place)
@@ -206,7 +224,7 @@ theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : 
     SerialLike.Like (fun _ => False) (fun _ => False) G L S
       (ReplaySteps.rowMachine m s below (evs'.map (RowEvent.onStack o.site x.id)))
       (ReplaySteps.rowMachine n t above evs) :=
-  row_like like s t below above fun i => (claimed_below h mem i evs' sites).trans (same i)
+  stamped_shared ⟨none, [], none⟩ ⟨none, [], none⟩ h mem like sites same s t below above
 
 end running
 

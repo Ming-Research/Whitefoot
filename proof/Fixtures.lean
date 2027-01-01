@@ -823,6 +823,8 @@ import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
 import Fixtures.WindowInputs
+import Fixtures.WindowOrder
+import Fixtures.RecordFreeComparison
 import Fixtures.BoundaryWalk
 import Fixtures.RangeInterference
 import Fixtures.Review2391SecondSource
