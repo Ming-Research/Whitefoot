@@ -119,11 +119,8 @@ private theorem used_unplaced {f : SourceFn} (own : FnNamesOf Unplaced f) {ps : 
   cases ps with
   | nil => cases mem
   | cons p ps =>
-    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
-    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
-    split at found
-    · exact (SourceNames.scopeAt own p).lookup found
-    · cases found
+    obtain ⟨e, he, rfl⟩ := usedRefs_in_scope mem
+    exact SourceNames.scopeAt own p e he
 
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p t j : Nat} {z y : StrandId} {st : Strand SourcePt} {g : Frame SourcePt}
