@@ -80,13 +80,13 @@ theorem sharedSignature (read : readParallel g src = .ok r)
     exact ⟨_, rfl⟩
   obtain ⟨d, found⟩ := existsDecl
   refine ⟨p, d, params, value, owned, found, ?_⟩
-  simp only [Specialization.declared, params, results, owned, supplied, name] at found
+  simp only [Specialization.declared, params, results, supplied, name] at found
   refine ⟨?_, ?_, DescribeProof.ObjectStates.supplied_requirements (sig := d.sig a.id) ?_ ?_⟩
   all_goals cases Option.some.inj found
   · rfl
+  · rw [owned]; rfl
   · rfl
-  · rfl
-  · exact List.mem_singleton_self _
+  · rw [owned]; exact List.mem_singleton_self _
 
 #print axioms declaredInstance
 #print axioms sharedSignature
