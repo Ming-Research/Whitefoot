@@ -174,9 +174,9 @@ theorem Follows.run {sub : Subscript} {keys : List Place} {lo hi : Int} {k : Hel
     Follows ok r K (withRun (some sub) (.ref q keys) (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k) s
       (if sub.reads then [hd, cp] else []) := by
   by_cases order : hi.toNat < lo.toNat
-  · simp only [withRun, if_pos order]
+  · simp only [withRun, ite_eq_left order]
     exact .stop
-  · simp only [withRun, if_neg order]
+  · simp only [withRun, ite_eq_right order]
     have order := Nat.le_of_not_lt order
     cases reads : sub.reads with
     | false =>
