@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporarySlots
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnheld
+public import Whitefoot.DescribeProof.Expressions.ExchangeWhole
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.Expressions.PlaceRows
 
@@ -232,36 +233,65 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
   exact ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩
 
 /-- Where the first write is of a whole root and the second place is below it, the second is
-that root too. Both operands are then the same value, which the version held already. -/
-theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (nil : c.path = []) {name : String} {steps : SPath}
-    {k : Path} (found : rangeAddress (R.setting src) c.T c.z (c.T.rangeSource c.root name) steps = some (u.q,k)) :
+that root too. The version holds the second value there, so it has a place for it. -/
+theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (h : DescribePremises w permits src env start received)
+    (nil : c.path = []) {t : RefTarget} {g : Held} {tr ty : (R.setting src).Ty}
+    (only : (c.T.targetsOf c.T.nodes.length c.ref).filter
+      (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
+    (same : t.root = c.root) (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false)
+    (content : contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g)
+    (typed : c.T.tyOf (c.T.canon c.ref) = some tr) (refer : (R.setting src).referent tr = some ty)
+    (resolves : targetAt (R.setting src) c.T c.v u.endWalk.store t g ty = true) {steps : SPath} {k : Path}
+    (found : rangeAddress (R.setting src) c.T c.z
+      (c.T.rangeSource c.root (t.capture.source (c.T.canon c.ref))) steps = some (u.q,k)) :
     u.y.partAt [] = true := by
+  obtain ⟨wf,_⟩ := c.edge.formed h.accepts h.reads h.laws
   have lands := c.write.lands
   have loc : c.z.place c.root = some c.base := by rw [c.places,c.cv.2.1,c.write.place]
   have second := Writes.rangeAddress_lands loc found
   have empty : k = [] :=
     (exchange_lands lands second u.safe (by rw [nil]; exact List.nil_prefix)).symm.trans nil
   subst empty
-  have formal : c.T.formal? c.root = none := by
-    cases is : c.T.formal? c.root with
+  have mem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
+    (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; exact List.mem_singleton_self t)).1
+  have modeless : ∀ d, c.T.formal? c.root = some d → d.mode = none := by
+    intro d is
+    cases mode : d.mode with
     | none => rfl
-    | some d =>
+    | some _ =>
+      have run : c.T.projectionOf c.root = some d.capture := by rw [projection_of_formal is,mode]; rfl
       unfold Writes.Lands at lands
-      rw [projection_of_formal is,nil] at lands
+      rw [run,nil] at lands
       obtain ⟨_,_,_,_,_,_,_,_,bad,_⟩ := lands
       cases bad
-  have direct : c.T.projectionOf c.root = none := by
-    unfold State.projectionOf
-    rw [formal]
-    rfl
-  unfold Writes.Lands at second
-  rw [direct] at second
-  have at_ : u.q = c.base := second.trans (by rw [List.append_nil])
-  have stored := (ordinary_held c.cv (mem_of_lookup _ c.write.rootVer) formal c.write.place).1
-  rw [← at_,u.qy] at stored
-  have part := (rangeAddress_spec found).2
-  change ((c.T.rootVer c.root).bind (contentValue (evalAll (R.setting src) c.z c.T))).any (·.partAt []) = true at part
-  rw [c.write.rootVer,c.memo,Option.bind_some,Writes.contentValue_eq,← stored] at part
+  have known : c.T.versionRead t.root t.path = true := by
+    cases is : c.T.formal? t.root with
+    | none => exact versionRead_none _ is
+    | some d =>
+      cases fixed : u.r.root with
+      | none =>
+        have reads := c.reads
+        have cover := c.cv
+        rw [c.state] at reads
+        rw [c.read,c.state] at cover only ⊢
+        exact u.second_known h reads c.via fixed c.before cover only other ordinary
+      | some root =>
+        obtain ⟨at_,capture⟩ := u.second_whole h c.via fixed (by rw [← c.state,← c.read]; exact mem)
+        rw [← c.state,← c.read,← at_,is] at capture
+        have none_ := modeless d (by rw [← same]; exact is)
+        exact (other (capture.trans (by simp [none_]))).elim
+  rw [← same] at found
+  obtain ⟨address,part⟩ := rangeAddress_spec found
+  rw [c.memo,c.places] at address
+  rw [c.memo] at part
+  have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ mem
+  obtain ⟨V,version,at_⟩ := saved_held h.laws wf c.cv (ref := c.T.canon c.ref) (fun y hy =>
+    (List.mem_append.1 hy).elim (ok.path y) (ok.operands y))
+    (by rw [canon_of_has wf (has_of_tyOf typed)]; exact content) resolves other ordinary known (ownedAt_some u.qy)
+    address
+  change ((c.T.rootVer t.root).bind (contentValue (evalAll (R.setting src) c.v c.T))).any (·.partAt []) = true at part
+  rw [version] at part
+  obtain rfl : V = u.y := Option.some.inj ((show V.at? [] = some V by cases V <;> rfl).symm.trans at_)
   exact part
 
 theorem ExchangePrefix.address (c : ExchangePrefix u)
@@ -298,7 +328,8 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
   have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
     (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
   by_cases same : t.root = c.root
-  · obtain ⟨_,_,_,_,_,content',typed',refer',sel',settled⟩ := c.settled h (c.tracks h srcs.live srcs.tracked) only place
+  · obtain ⟨unmarked,_,_,_,_,content',typed',refer',sel',settled⟩ :=
+      c.settled h (c.tracks h srcs.live srcs.tracked) only place
     obtain ⟨_,led⟩ := exchange_first_reached h.laws wf srcs.live u.wc form c.taken c.before c.cv dest
     have got := ownedAt_some u.qy
     have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ priorMem
@@ -344,7 +375,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
       · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
           (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
             (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
-          (fun nil => c.whole_points nil addr)]
+          (fun nil => c.whole_points h nil only same ne unmarked content' typed' refer' settled.at_ addr)]
         rfl
       let U := c.T.perform u.c
       by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []

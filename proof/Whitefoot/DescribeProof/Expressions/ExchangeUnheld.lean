@@ -161,6 +161,30 @@ theorem HeldOrTemporary.unheld (laws : StateLaws σ) {S : State σ} {ref : Strin
   · rw [(operands_keep laws w formed args).2.2.2 ref known]
     exact exchange_unbound laws w.wellFormed formed args has_ temp
 
+/-- The version a reference was read whole of still has it after acts that consume no
+binding. -/
+theorem read_held_after (laws : StateLaws σ) {name r ver : String} {rest : List (Act σ)} {S : State σ} (w : WF S)
+    (formed : S.actsFormed (.read name r [] :: rest) = true) (args : Formed.ArgumentActs rest)
+    (plain : S.formal? r = none) (at_ : S.rootVer r = some ver) :
+    HeldBy (S.applyAll (.read name r [] :: rest)) ver ((S.applyAll (.read name r [] :: rest)).canon name) := by
+  obtain ⟨one, more⟩ := RootTypes.formed_cons formed
+  have w1 := RootTypes.perform_wf laws w one
+  have held := read_heldBy laws w one plain at_
+  have known : FormsProof.Known (S.perform (.read name r [])) name := by
+    cases alias_ : (S.perform (.read name r [])).aliases.lookup name with
+    | some y => exact .inr (by rw [alias_]; rfl)
+    | none =>
+      obtain ⟨n, mem, called, _⟩ := held
+      rw [ValueActs.canon_unaliased alias_] at called
+      have has_ := has_of_mem mem
+      rw [called] at has_
+      exact .inl has_
+  obtain ⟨_, _, nodes, canon⟩ := operands_keep laws w1 more args
+  change HeldBy ((S.perform (.read name r [])).applyAll rest) ver
+    (((S.perform (.read name r [])).applyAll rest).canon name)
+  rw [canon _ known]
+  exact held.later nodes
+
 /-- A reference read whole out of a binding is what the store held there, and the version
 it was read of still has it after acts that consume no binding. -/
 theorem exchange_read_held (laws : StateLaws σ) {act : ActId} {name r : String} {rest : List (Act σ)} {S : State σ}
@@ -174,23 +198,10 @@ theorem exchange_read_held (laws : StateLaws σ) {act : ActId} {name r : String}
   obtain ⟨one, more⟩ := RootTypes.formed_cons formed
   have w1 := RootTypes.perform_wf laws w one
   obtain ⟨ver, _, at_, found⟩ := read_version one
-  have held := read_heldBy laws w one plain at_
   change contentIn (evalAll σ z ((S.perform (.read name r [])).applyAll rest))
     (((S.perform (.read name r [])).applyAll rest).canon name) = some g at content
-  have known : FormsProof.Known (S.perform (.read name r [])) name := by
-    cases alias_ : (S.perform (.read name r [])).aliases.lookup name with
-    | some y => exact .inr (by rw [alias_]; rfl)
-    | none =>
-      obtain ⟨n, mem, called, _⟩ := held
-      rw [ValueActs.canon_unaliased alias_] at called
-      have has_ := has_of_mem mem
-      rw [called] at has_
-      exact .inl has_
-  obtain ⟨_, _, nodes, canon⟩ := operands_keep laws w1 more args
   have now : HeldBy ((S.perform (.read name r [])).applyAll rest) ver
-      (((S.perform (.read name r [])).applyAll rest).canon name) := by
-    rw [canon _ known]
-    exact held.later nodes
+      (((S.perform (.read name r [])).applyAll rest).canon name) := read_held_after laws w formed args plain at_
   have stored : a.store.root? (.binding act r) = some g := by
     have value := now.content (RootTypes.applyAll_wf laws w1 more).wellFormed content
     have old : S.has ver = true := by
@@ -213,7 +224,8 @@ theorem exchange_operand_held (laws : StateLaws σ) {act : ActId} {rd : ActReads
     (made : placeActs rd name fuel operand = some (as, l)) (w : WF S) (formed : S.actsFormed as = true)
     (plain : ∀ x r, List.lookup x rd.names = some r → S.formal? r = none)
     (placed : ∀ x r, List.lookup x rd.names = some r → a.place r = some (Place.binding act r))
-    (cv : CoversUnder σ S a v) (carry : FormsProof.Carried S (S.applyAll as) v z) (words : ExchangeWords act a.store t as)
+    (cv : CoversUnder σ S a v) (carry : FormsProof.Carried S (S.applyAll as) v z)
+    (words : ExchangeWords act a.store t as)
     {ref : String} (via : l.through = some ref) {g : Held}
     (content : contentIn (evalAll σ z (S.applyAll as)) ((S.applyAll as).canon ref) = some g)
     (refers : g.targets.isNone = false) : HeldOrTemporary (S.applyAll as) ref := by
