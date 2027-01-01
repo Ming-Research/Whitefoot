@@ -596,7 +596,7 @@ theorem headerCompatible (run : SeqRun C P T) :
         | nil => exact hit
         | cons tag tail =>
           cases tail with
-          | cons => exact hit
+          | cons => cases tag <;> exact hit
           | nil =>
             cases tag <;> first | exact hit | exact h ⟨j, name, root, e, rfl⟩
     refine ⟨headerEdges run, fun _ _ _ _ => False, ?_, fun _ _ _ _ edge => edge, empty⟩
