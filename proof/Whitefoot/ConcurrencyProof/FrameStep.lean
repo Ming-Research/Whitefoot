@@ -1939,6 +1939,40 @@ theorem StepRecords.active {P : Type} {a m : Machine P} {s t : StrandId} {y : St
     cases done_
 
 open FrameStep in
+/-- Removing a key also removes its strand. The retrying caller is
+outside the retired subtree, even when the key was an ordered member. -/
+theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
+    (h : StepRecords a m s) (old : (t, k) ∈ a.members) (gone : (t, k) ∉ m.members) :
+    t ≠ s ∧ m.strand? t = none := by
+  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, hid, _, _, _, _, rfl⟩
+  · exact (gone (rel.2.2.2 _ old)).elim
+  have child : g.child t = true := by
+    cases hit : g.child t with
+    | true => rfl
+    | false =>
+      apply False.elim
+      apply gone
+      change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
+      exact List.mem_filter.mpr ⟨rel.2.2.2 _ old, by simp [hit]⟩
+  have ne : t ≠ s := by
+    intro eq
+    subst t
+    simp [GuardAttempt.canRetire, child] at ready
+  have other : t ≠ st.id := by rwa [hid]
+  refine ⟨ne, ?_⟩
+  simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
+
+/-- A running member keeps its launch record across every source,
+including a retry by another strand. -/
+theorem StepRecords.activeKey {P : Type} {a m : Machine P} {s t : StrandId}
+    {k : MemberKey} {y : Strand P} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
+    (found : a.strand? t = some y) (live : y.completed = false) : (t, k) ∈ m.members := by
+  refine Classical.byContradiction fun gone => ?_
+  obtain ⟨ne, absent⟩ := h.retiredKey old gone
+  rw [h.active ne found live, found] at absent
+  cases absent
+
+open FrameStep in
 /-- A step changes only its own records and those it starts or names. -/
 theorem frameRecords : FrameRecords := by
   intro C P _ c env m m' s reach step

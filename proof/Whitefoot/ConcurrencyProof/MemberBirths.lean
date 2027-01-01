@@ -478,7 +478,6 @@ theorem Kept.pending (h : Kept a m) {st : Strand P} {p : Pending} {es : List Eff
 
 variable [Code C P] {c : C} {env : Env}
 
-/-- `Kept` is closed under every operation a strand's step composes. -/
 /-- Only the members in the successor need a strand there. A retry
 filters keys and strands by the same origin predicate. -/
 structure Finished (a m : Machine P) : Prop where
@@ -520,10 +519,13 @@ theorem Kept.guard (h : Kept a m) {st : Strand P} {g : GuardAttempt P}
     simp only [settleGuard] at ok
     split at ok
     · cases ok
-      exact ((cut.emit st.id (g.header.effects g.target)).set here).finish
+      apply Kept.finish
+      apply (cut.emit st.id (g.header.effects g.target)).set
+      exact here
     · split at ok
       · cases ok
-        exact cut.retry g _ here
+        apply cut.retry g
+        exact here
       · cases ok
 
 private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) Finished where
