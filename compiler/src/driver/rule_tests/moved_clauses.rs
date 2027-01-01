@@ -505,7 +505,7 @@ fn a_type_s_invariant_over_a_product_or_a_long_equality_bounds_no_later_read() {
     };
     let equality = |bound: &str| {
         format!(
-            "struct Held {{\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n{bound}  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.rows[0_u64]: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n"
+            "struct Held {{\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n{bound}  invariant(v): forall zero(k in 0_u64..4_u64) when v.rows[k] == v.rows[0_u64]: v.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n"
         )
     };
     let unbounded = Some(("REL-6", "[v.at]"));
@@ -1095,7 +1095,7 @@ fn a_type_invariant_s_reads_are_judged_at_its_declaration() {
     let read = "  invariant low(v): v.value <= table[v.at];\n";
     let inside = "  invariant inside(it): it.at < 4_u64;\n";
     let first =
-        "  invariant(f): forall small(k in 0_u64..f^.rows[f^.at].len): f^.cells[k] <= 3_u8;\n";
+        "  invariant(f): forall small(k in 0_u64..f.rows[f.at].len): f.cells[k] <= 3_u8;\n";
     let bound = "  invariant inside(it): it.at < it.rows.len;\n";
     let at = Some(("REL-6", "[v.at]"));
     hold(&[
@@ -1147,7 +1147,7 @@ fn a_type_invariant_s_reads_are_judged_at_its_declaration() {
         ),
         (
             "a subscript in a conclusion",
-            low("  invariant(v): forall low(k in 0_u64..v^.at): v^.value <= table[k];\n"),
+            low("  invariant(v): forall low(k in 0_u64..v.at): v.value <= table[k];\n"),
             None,
         ),
     ]);

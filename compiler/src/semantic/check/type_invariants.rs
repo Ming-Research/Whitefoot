@@ -127,14 +127,13 @@ impl<'unit> Checker<'_, 'unit> {
             let clause = declarations.tree.path(invariant)?.clone();
             let binder =
                 declarations.declaration_at(invariant, DeclarationRole::InvariantBinder)?;
-            let selected = Selected::Value(ty);
             let site = RelationSite {
                 site: Site::TypeInvariant,
                 check_context: &check_context,
                 function: None,
                 bindings: None,
                 iterations: None,
-                binder: Some((binder.id(), selected)),
+                binder: Some((binder.id(), ty)),
             };
             let binder = binder.origin().clone();
             self.keep_invariant_name(TypeInvariantName {

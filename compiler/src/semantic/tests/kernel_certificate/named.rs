@@ -227,7 +227,7 @@ fn a_comparison_step_is_derived_where_the_target_needs_none() {
 /// `strip.cells[i]` only in a third round, which it does not make [DER-1].
 /// The active resolver resolves no type invariant's name in a step, so the
 /// certificate's one step is replaced by the named step its test states.
-const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nfn inner(strip: Strip, other: Strip, a: &Array<u64, 4>, b: &Array<u64, 4>, i: u64) -> r: u64 reads(a) contract {\n  requires i < 4_u64;\n  requires forall up(k in 0_u64..4_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..4_u64): b^[k] <= strip.cells[k];\n} {\n  let x = a^[i];\n  invariant small: x <= 9_u64 {\n    use (i < 4_u64);\n  }\n  return x;\n}\n";
+const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run.cells.len): run.cells[k] <= 9_u64;\n}\n\nfn inner(strip: Strip, other: Strip, a: &Array<u64, 4>, b: &Array<u64, 4>, i: u64) -> r: u64 reads(a) contract {\n  requires i < 4_u64;\n  requires forall up(k in 0_u64..4_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..4_u64): b^[k] <= strip.cells[k];\n} {\n  let x = a^[i];\n  invariant small: x <= 9_u64 {\n    use (i < 4_u64);\n  }\n  return x;\n}\n";
 
 /// [PRF-2, INV-2] the type lookup's instance reads the first written value
 /// as the invariant's binder: `use low(strip, i);` states `strip`'s cell at
@@ -1395,7 +1395,7 @@ fn a_held_fact_says_nothing_of_the_content_after_a_write() {
 /// its test states, as [`STRIP`]'s is.
 const CAP: &str = "struct Cap {
   cells: Array<u64, 4>;
-  invariant(run): forall top(k in 0_u64..4_u64): k <= run^.cells[0_u64];
+  invariant(run): forall top(k in 0_u64..4_u64): k <= run.cells[0_u64];
 }
 
 struct Pair {

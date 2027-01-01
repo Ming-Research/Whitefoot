@@ -572,7 +572,7 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
 
 const REBOUND_RANGE: &str = "struct Zeroes {
   cells: Array<u64, 1>;
-  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+  invariant(c): forall zero(k in 0_u64..c.cells.len): c.cells[k] == 0_u64;
 }
 
 fn update(state: Shared<Zeroes>) -> result: unit pure waits {
@@ -1300,8 +1300,8 @@ fn the_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
     };
     let mut wrong = Vec::new();
     for invariant in [
-        "invariant(c): forall bounded(k in 0_u64..c^.cells.len): k < 4_u64;",
-        "invariant(c): forall zeroes(k in 0_u64..4_u64) when c^.cells[k] == 0_u64: k < 4_u64;",
+        "invariant(c): forall bounded(k in 0_u64..c.cells.len): k < 4_u64;",
+        "invariant(c): forall zeroes(k in 0_u64..4_u64) when c.cells[k] == 0_u64: k < 4_u64;",
     ] {
         if let Err(failure) = judge(&declared(invariant)) {
             wrong.push(format!("{invariant}: {failure}"));

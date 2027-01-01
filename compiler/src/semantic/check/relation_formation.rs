@@ -134,9 +134,9 @@ pub(super) struct RelationSite<'site> {
     /// The function the relation belongs to; a type invariant has none.
     pub(super) function: Option<&'site FunctionSignature>,
     pub(super) bindings: Option<&'site HashMap<DeclarationId, LocalBinding>>,
-    /// A type invariant's binder and what it selects: the invariant is a
-    /// requirement of a function whose one parameter is the binder.
-    pub(super) binder: Option<(DeclarationId, Selected)>,
+    /// A type invariant's binder and the type it is a value of: the invariant
+    /// is a requirement of a function whose one parameter is the binder.
+    pub(super) binder: Option<(DeclarationId, CheckedType)>,
     /// The two iteration names of a counted loop's separation certificate,
     /// `i` and `j` in order [PAR-3]: each reads as one iteration's binder.
     pub(super) iterations: Option<[DeclarationId; 2]>,
@@ -147,17 +147,7 @@ impl RelationSite<'_> {
     /// value of [REL-3]; `None` for a relation of a function.
     fn declaring(&self) -> Option<NominalId> {
         match (self.site, self.binder) {
-            (
-                Site::TypeInvariant,
-                Some((
-                    _,
-                    Selected::Value(CheckedType::Nominal(nominal))
-                    | Selected::Holder {
-                        ty: CheckedType::Nominal(nominal),
-                        ..
-                    },
-                )),
-            ) => Some(nominal),
+            (Site::TypeInvariant, Some((_, CheckedType::Nominal(nominal)))) => Some(nominal),
             _ => None,
         }
     }
@@ -632,8 +622,7 @@ impl Checker<'_, '_> {
             PlaceSuffix::Dereference => {
                 let place = types.declarations.tree.parent(at)?.ok_or(invalid)?;
                 let kind = SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "apply `^` only to a reference; name an owned place as itself"
-                        .to_owned(),
+                    mechanical_fix: types.caret_on_value_repair(at, ty)?,
                 };
                 return Ok(types
                     .declarations
@@ -1514,12 +1503,12 @@ impl Env for Environment<'_, '_> {
         if let Some(expression) = self.definition(declaration) {
             return Ok(Name::Define(expression));
         }
-        if let Some((binder, selected)) = self.site.binder
+        if let Some((binder, ty)) = self.site.binder
             && binder == declaration
         {
             return Ok(Name::Value {
                 root: Root::Parameter(0),
-                selected,
+                selected: Selected::Value(ty),
             });
         }
         if let Some(position) = self
