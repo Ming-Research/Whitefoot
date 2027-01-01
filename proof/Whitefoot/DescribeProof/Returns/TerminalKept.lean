@@ -1,0 +1,607 @@
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Cuts
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.WaysKept.Walks
+public import Whitefoot.StateProof.CallAttributed
+
+/-!
+# What a row still writes after the store around a place has changed
+
+A call may change the length of a window on the way to a place, or what other slots
+of it hold. A whole row entry then need not stand as it did: an interval may reach past
+the new length. The one part of it that the place lies in is still observed, where the
+values above the place have the tags and sizes they had and the slots on the way are
+still selected (`terminal_kept`). So a write attributed to the row in the one store is
+attributed to it in the other (`attributed_kept`).
+-/
+
+@[expose] public section
+
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof StateProof.Writes StateProof.Growing StateProof.CallWrites StateProof.RowPlaces _root_.Kernel.WaysKept
+open ReferencesSelect (typeStep_of_part tagsIn_below)
+
+variable {σ : StateSetting} {idx : String → Option Int}
+
+/-- A slot above or at `r` that a page or a segment of the observation names in `a` is
+named by it in `b`. -/
+def GroupsAbove (σ : StateSetting) (idx : String → Option Int) (o : ObservationPath) (ty : σ.Ty) (a b : Owned)
+    (r : Path) : Prop :=
+  ∀ (u : Path) (el : σ.Ty) (c d : Owned) (sel : SRowSelection) (ks : List Nat) (k : Nat),
+    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d → .group sel ∈ o →
+      (∀ lo hi, sel ≠ .interval lo hi) → σ.rowSlots el c sel idx = some ks → k ∈ ks →
+        (u ++ σ.toRelSetting.slotPath el k) <+: r → ∃ ks', σ.rowSlots el d sel idx = some ks' ∧ k ∈ ks'
+
+/-- A part that ends an observation is among others, at the same path. -/
+def Shows (parts : List ObservedPart) (x : ObservedPart) : Prop := ∃ y ∈ parts, y.support = false ∧ y.path = x.path
+
+theorem groups_below {s : ObservationStep} {o : ObservationPath} {a b c d : Owned} {ty el : σ.Ty} {t r : Path}
+    (groups : GroupsAbove σ idx (s :: o) ty a b (t ++ r)) (step : TypeStep σ (tagsIn a []) ty t el)
+    (here : a.at? t = some c) (there : b.at? t = some d) : GroupsAbove σ idx o el c d r := by
+  intro u el' c' d' sel ks k leads at1 at2 mem plain slots named pre
+  refine groups (t ++ u) el' c' d' sel ks k (.cons t u el el' step (by rw [tagsIn_below here]; exact leads)) ?_ ?_
+    (List.mem_cons_of_mem _ mem) plain slots named ?_
+  · rw [rel_at?_append, here, Option.bind_some]
+    exact at1
+  · rw [rel_at?_append, there, Option.bind_some]
+    exact at2
+  · rw [List.append_assoc]
+    exact (List.prefix_append_right_inj t).2 pre
+
+/-- The rest of an observation below a step, where the step reaches the same part. -/
+private theorem child_kept {o : ObservationPath} {base q r : Path} {el : σ.Ty} {a b : Owned} {x : ObservedPart}
+    (plain : ∀ m, ObservationStep.measure m ∉ o) (heads : HeadsAbove a b r)
+    (mem : x ∈ observePath σ idx o (base ++ q) el (a.at? q) false) (terminal : x.support = false)
+    (under : x.path <+: base ++ r)
+    (next : ∀ c d r', r = q ++ r' → a.at? q = some c → b.at? q = some d →
+      x ∈ observePath σ idx o (base ++ q) el (some c) false → x.path <+: (base ++ q) ++ r' →
+        Shows (observePath σ idx o (base ++ q) el (some d) false) x) :
+    Shows (observePath σ idx o (base ++ q) el (b.at? q) false) x := by
+  obtain ⟨t, path, _, _, whole⟩ := observe_terminal idx o _ _ _ plain x mem terminal
+  cases o with
+  | nil =>
+    rw [observe_nil, List.mem_singleton] at mem
+    rw [observe_nil]
+    exact ⟨_, List.mem_singleton.2 rfl, rfl, by rw [mem]⟩
+  | cons s o =>
+    have tne : t ≠ [] := fun e => by cases whole e
+    rw [path, List.append_assoc] at under
+    obtain ⟨l, split⟩ := (List.prefix_append_right_inj base).1 under
+    have eq : r = q ++ (t ++ l) := by rw [← split, List.append_assoc]
+    have head := heads q ⟨t ++ l, eq.symm⟩ fun e => by
+      rw [eq] at e
+      exact tne (List.append_eq_nil_iff.1 (List.self_eq_append_right.1 e)).1
+    cases here : a.at? q with
+    | none =>
+      unfold headIn at head
+      rw [here, Option.map_none] at head
+      rw [Option.map_eq_none_iff.1 head]
+      rw [here] at mem
+      exact ⟨x, mem, terminal, rfl⟩
+    | some c =>
+      obtain ⟨d, there, _, _⟩ := headIn_some head here
+      rw [here] at mem
+      rw [there]
+      refine next c d (t ++ l) eq here there mem ?_
+      rw [path, ← List.append_assoc]
+      exact List.prefix_append _ _
+
+/-- A part that ends an observation at or above the end of a path is observed in the
+later content where the path is kept. -/
+theorem terminal_kept : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (a b : Owned) (r : Path),
+    (∀ m, ObservationStep.measure m ∉ o) → .every ∉ o → HeadsAbove a b r → SlotsAbove σ ty a b r →
+    GroupsAbove σ idx o ty a b r → ∀ x ∈ observePath σ idx o base ty (some a) false, x.support = false →
+      x.path <+: base ++ r → Shows (observePath σ idx o base ty (some b) false) x
+  | [], base, ty, a, b, r, _, _, _, _, _, x, hx, _, _ => by
+    rw [observe_nil, List.mem_singleton] at hx
+    rw [observe_nil]
+    exact ⟨_, List.mem_singleton.2 rfl, rfl, by rw [hx]⟩
+  | s :: o, base, ty, a, b, r, plain, each, heads, slots, groups, x, hx, terminal, under => by
+    have plain' : ∀ m, ObservationStep.measure m ∉ o := fun m h => plain m (List.mem_cons_of_mem _ h)
+    have each' : .every ∉ o := fun h => each (List.mem_cons_of_mem _ h)
+    have no : ∀ y : ObservedPart, y.support = true → x = y → False := by
+      intro y hy he
+      rw [he, hy] at terminal
+      cases terminal
+    have rne : r ≠ [] := by
+      obtain ⟨t, path, _, _, whole⟩ := observe_terminal idx (s :: o) _ _ _ plain x hx terminal
+      intro e
+      rw [e, path, List.append_nil] at under
+      have len := under.length_le
+      rw [List.length_append] at len
+      have empty : t = [] := List.eq_nil_of_length_eq_zero (by omega)
+      cases whole empty
+    have tag : b.tag? = a.tag? := by
+      obtain ⟨b', same, tag, _⟩ := headIn_some (heads [] List.nil_prefix rne.symm) (at_nil a)
+      obtain rfl : b = b' := Option.some.inj ((at_nil b).symm.trans same)
+      exact tag
+    have below : ∀ (q : Path) (el : σ.Ty), TypeStep σ (tagsIn a []) ty q el →
+        x ∈ observePath σ idx o (base ++ q) el (a.at? q) false →
+          Shows (observePath σ idx o (base ++ q) el (b.at? q) false) x := by
+      intro q el step mem
+      refine child_kept plain' heads mem terminal under fun c d r' eq here there mem' under' => ?_
+      subst eq
+      exact terminal_kept o _ el c d r' plain' each' (heads_below heads here there) (slots_below slots step here there)
+        (groups_below groups step here there) x mem' terminal under'
+    have slotUnder : ∀ (k : Nat) (el : σ.Ty),
+        x ∈ observePath σ idx o (base ++ σ.toRelSetting.slotPath ty k) el (a.at? (σ.toRelSetting.slotPath ty k)) false →
+          σ.toRelSetting.slotPath ty k <+: r := fun k el mem =>
+      (List.prefix_append_right_inj base).1 ((observe_prefix idx _ _ _ _ x mem).trans under)
+    have index : ∀ z, x ∈ observePath σ idx (.index z :: o) base ty (some a) false →
+        Shows (observePath σ idx (.index z :: o) base ty (some b) false) x := by
+      intro z hy
+      cases he : σ.element ty with
+      | none =>
+        rw [step_index_none idx z o base ty _ _ he, List.mem_singleton] at hy
+        exact (no _ rfl hy).elim
+      | some el =>
+        rw [observe_index idx z o base ty el a he] at hy
+        rcases List.mem_append.1 hy with h | h
+        · exact (no x (layoutWords_marks base ty a (.slot z) x h).2 rfl).elim
+        · cases hk : σ.slot ty a z with
+          | none =>
+            rw [hk] at h
+            exact (no _ rfl (List.mem_singleton.1 h)).elim
+          | some k =>
+            rw [hk] at h
+            rcases List.mem_cons.1 h with h | h
+            · exact (no _ rfl h).elim
+            · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) h
+              have later := slots [] ty a b z k (.nil _ _) (at_nil a) (at_nil b) (by rw [he]; rfl) hk
+                (by rw [List.nil_append]; exact slotUnder k el h)
+              refine ⟨y, ?_, sup, path⟩
+              rw [observe_index idx z o base ty el b he, later]
+              exact List.mem_append_right _ (List.mem_cons_of_mem _ hy)
+    cases s with
+    | missing =>
+      rw [observe_missing, List.mem_singleton] at hx
+      exact (no _ rfl hx).elim
+    | field f =>
+      cases hf : σ.field ty f with
+      | none =>
+        rw [step_field_none idx f o base ty _ _ hf, List.mem_singleton] at hx
+        exact (no _ rfl hx).elim
+      | some e =>
+        rw [observe_field idx f o base ty e.2 e.1 _ hf] at hx
+        obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (.field f e.1 e.2 hf) hx
+        refine ⟨y, ?_, sup, path⟩
+        rw [observe_field idx f o base ty e.2 e.1 _ hf]
+        exact hy
+    | payload u f =>
+      cases hv : σ.variants ty with
+      | none =>
+        rw [step_payload, hv] at hx
+        exact (no _ rfl (List.mem_singleton.1 hx)).elim
+      | some vs =>
+        cases hf : σ.payloadField ty u f with
+        | none =>
+          rw [step_payload, hv, hf] at hx
+          exact (no _ rfl (List.mem_singleton.1 hx)).elim
+        | some e =>
+          rw [observe_payload idx u f o base ty e.2 e.1 vs _ hv hf] at hx
+          rcases List.mem_cons.1 hx with h | h
+          · exact (no _ rfl h).elim
+          · split at h
+            · next hc =>
+              have hc' : (a.tag?.isSome && indexIn u vs == a.tag?) = true := hc
+              have part : ObservationStep.part σ a ty (.payload u f) = some ([e.1], e.2) := by
+                simp only [ObservationStep.part, hv, hf]
+                exact ite_eq_left hc'
+              obtain ⟨y, hy, sup, path⟩ := below [e.1] e.2 (typeStep_of_part part) h
+              refine ⟨y, ?_, sup, path⟩
+              rw [observe_payload idx u f o base ty e.2 e.1 vs _ hv hf]
+              have hc'' : (((some b).bind Owned.tag?).isSome && indexIn u vs == (some b).bind Owned.tag?) = true := by
+                show (b.tag?.isSome && indexIn u vs == b.tag?) = true
+                rw [tag]
+                exact hc'
+              rw [ite_eq_left hc'']
+              exact List.mem_cons_of_mem _ hy
+            · cases h
+    | index z => exact index z hx
+    | measure m => exact absurd List.mem_cons_self (plain m)
+    | every => exact absurd List.mem_cons_self each
+    | group sel =>
+      by_cases interval : ∃ lo hi, sel = .interval lo hi
+      · obtain ⟨lo, hi, rfl⟩ := interval
+        rw [observe_interval] at hx
+        rw [observe_interval]
+        cases offsets : intervalOffsets idx lo hi with
+        | none =>
+          rw [offsets] at hx
+          exact (no _ rfl (List.mem_singleton.1 hx)).elim
+        | some l =>
+          rw [offsets] at hx
+          rcases List.mem_cons.1 hx with h | h
+          · exact (no _ rfl h).elim
+          · obtain ⟨j, mem, hj⟩ := List.mem_flatMap.1 h
+            obtain ⟨y, hy, sup, path⟩ := index _ hj
+            exact ⟨y, List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, mem, hy⟩), sup, path⟩
+      · have other : ∀ lo hi, sel ≠ .interval lo hi := fun lo hi e => interval ⟨lo, hi, e⟩
+        rw [observe_group idx sel o base ty a other] at hx
+        rw [observe_group idx sel o base ty b other]
+        rcases List.mem_append.1 hx with h | h
+        · exact (no x (layoutWords_marks base ty a _ x h).2 rfl).elim
+        · cases hks : σ.rowSlots ty a sel idx with
+          | none =>
+            rw [hks] at h
+            exact (no _ rfl (List.mem_singleton.1 h)).elim
+          | some ks =>
+            rw [hks] at h
+            rcases List.mem_cons.1 h with h | h
+            · exact (no _ rfl h).elim
+            · obtain ⟨k, mem, hk⟩ := List.mem_flatMap.1 h
+              cases he : σ.element ty with
+              | none =>
+                rw [stored_none idx o base ty _ _ _ he, List.mem_singleton] at hk
+                exact (no _ rfl hk).elim
+              | some el =>
+                rw [stored_whole idx o base ty el a k he] at hk
+                rcases List.mem_cons.1 hk with h | h
+                · exact (no _ rfl h).elim
+                · obtain ⟨y, hy, sup, path⟩ := below _ el (.slot k el he) h
+                  obtain ⟨ks', later, named⟩ := groups [] ty a b sel ks k (.nil _ _) (at_nil a) (at_nil b)
+                    List.mem_cons_self other hks mem (by rw [List.nil_append]; exact slotUnder k el h)
+                  refine ⟨y, List.mem_append_right _ ?_, sup, path⟩
+                  rw [later]
+                  refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨k, named, ?_⟩)
+                  rw [stored_whole idx o base ty el b k he]
+                  exact List.mem_cons_of_mem _ hy
+
+/-! ## Through a range -/
+
+/-- An observation of a range that begins at its elements. -/
+def FromElements (o : ObservationPath) : Prop :=
+  o = [] ∨ (∃ z rest, o = .index z :: rest) ∨ ∃ lo hi rest, o = .group (.interval lo hi) :: rest
+
+private theorem absent_terminal {x y : ObservedPart} (terminal : x.support = false) (marked : y.support = true)
+    (eq : x = y) : False := by
+  rw [eq, marked] at terminal
+  cases terminal
+
+/-- The part of an element of a range that an observation by an offset ends at. -/
+private theorem element_part {z : Int} {o : ObservationPath} {base : Path} {ty : σ.Ty} {a : Owned} {x : ObservedPart}
+    (mem : x ∈ observePath σ idx (.index z :: o) base ty (some a) true) (terminal : x.support = false) :
+    ∃ el, σ.element ty = some el ∧ 0 ≤ z ∧ z.toNat < a.partCount ∧
+      x ∈ observePath σ idx o (base ++ [z.toNat]) el (a.at? [z.toNat]) false := by
+  cases he : σ.element ty with
+  | none =>
+    rw [step_index_none idx z o base ty _ _ he, List.mem_singleton] at mem
+    exact (absent_terminal terminal rfl mem).elim
+  | some el =>
+    rw [observe_slot idx z o base ty el a he] at mem
+    by_cases inside : 0 ≤ z ∧ z.toNat < a.partCount
+    · rw [ite_eq_left inside] at mem
+      rcases List.mem_cons.1 mem with h | h
+      · exact (absent_terminal terminal rfl h).elim
+      · exact ⟨el, rfl, inside.1, inside.2, h⟩
+    · rw [ite_eq_right inside] at mem
+      exact (absent_terminal terminal rfl (List.mem_singleton.1 mem)).elim
+
+/-- Each typed part that ends an observation of a range lies in an element of it. -/
+theorem range_placed {o : ObservationPath} {base : Path} {ty : σ.Ty} {a : Owned} {x : ObservedPart}
+    (front : FromElements o) (mem : x ∈ observePath σ idx o base ty (some a) true) (terminal : x.support = false)
+    (typed : x.typed = true) : ∃ k t, x.path = base ++ k :: t ∧ k < a.partCount := by
+  have index : ∀ z rest, x ∈ observePath σ idx (.index z :: rest) base ty (some a) true →
+      ∃ k t, x.path = base ++ k :: t ∧ k < a.partCount := by
+    intro z rest h
+    obtain ⟨_, _, _, inside, at_⟩ := element_part h terminal
+    obtain ⟨t, path⟩ := observe_prefix idx _ _ _ _ x at_
+    exact ⟨z.toNat, t, by rw [← path, List.append_assoc]; rfl, inside⟩
+  rcases front with rfl | ⟨z, rest, rfl⟩ | ⟨lo, hi, rest, rfl⟩
+  · cases he : σ.element ty with
+    | none =>
+      rw [elements_untyped idx base ty _ he, List.mem_singleton] at mem
+      rw [mem] at typed
+      cases typed
+    | some el =>
+      rw [observe_elements idx base ty el a he] at mem
+      obtain ⟨k, inside, rfl⟩ := List.mem_map.1 mem
+      exact ⟨k, [], rfl, List.mem_range.1 inside⟩
+  · exact index z rest mem
+  · rw [observe_interval] at mem
+    cases offsets : intervalOffsets idx lo hi with
+    | none =>
+      rw [offsets] at mem
+      exact (absent_terminal terminal rfl (List.mem_singleton.1 mem)).elim
+    | some l =>
+      rw [offsets] at mem
+      rcases List.mem_cons.1 mem with h | h
+      · exact (absent_terminal terminal rfl h).elim
+      · obtain ⟨j, _, hj⟩ := List.mem_flatMap.1 h
+        exact index _ rest hj
+
+/-- `terminal_kept` through a range: its elements are counted by the range itself, and
+below one of them the path is an ordinary one. -/
+theorem range_kept {o : ObservationPath} {base : Path} {ty : σ.Ty} {a b : Owned} {i : Nat} {r : Path}
+    {x : ObservedPart} (front : FromElements o) (plain : ∀ m, ObservationStep.measure m ∉ o) (each : .every ∉ o)
+    (heads : HeadsAbove a b (i :: r))
+    (within : ∀ el c d, σ.element ty = some el → a.at? [i] = some c → b.at? [i] = some d →
+      SlotsAbove σ el c d r ∧ ∀ s rest, o = s :: rest → GroupsAbove σ idx rest el c d r)
+    (mem : x ∈ observePath σ idx o base ty (some a) true) (terminal : x.support = false)
+    (under : x.path <+: base ++ i :: r) : Shows (observePath σ idx o base ty (some b) true) x := by
+  have count : b.partCount = a.partCount := by
+    obtain ⟨b', same, _, count⟩ := headIn_some (heads [] List.nil_prefix (List.cons_ne_nil _ _).symm) (at_nil a)
+    obtain rfl : b = b' := Option.some.inj ((at_nil b).symm.trans same)
+    exact count
+  have index : ∀ z s rest, o = s :: rest → x ∈ observePath σ idx (.index z :: rest) base ty (some a) true →
+      Shows (observePath σ idx (.index z :: rest) base ty (some b) true) x := by
+    intro z s rest eq h
+    obtain ⟨el, he, low, inside, at_⟩ := element_part h terminal
+    have first : z.toNat = i := by
+      have pre := (List.prefix_append_right_inj base).1 ((observe_prefix idx _ _ _ _ x at_).trans under)
+      exact (List.cons_prefix_cons.1 pre).1
+    have plain' : ∀ m, ObservationStep.measure m ∉ rest := fun m h => plain m (by rw [eq]; exact List.mem_cons_of_mem _ h)
+    have each' : .every ∉ rest := fun h => each (by rw [eq]; exact List.mem_cons_of_mem _ h)
+    obtain ⟨y, hy, sup, path⟩ := child_kept (b := b) plain' heads at_ terminal under fun c d r' split here there mem' under' => by
+      rw [first] at split here there mem' under' ⊢
+      obtain rfl : r = r' := List.tail_eq_of_cons_eq split
+      obtain ⟨slots, groups⟩ := within el c d he here there
+      refine terminal_kept rest _ el c d r plain' each' ?_ slots (groups s rest eq) x mem' terminal under'
+      exact heads_below (t := [i]) heads here there
+    refine ⟨y, ?_, sup, path⟩
+    rw [observe_slot idx z rest base ty el b he, ite_eq_left ⟨low, by rw [count]; exact inside⟩]
+    exact List.mem_cons_of_mem _ hy
+  rcases front with rfl | ⟨z, rest, rfl⟩ | ⟨lo, hi, rest, rfl⟩
+  · cases he : σ.element ty with
+    | none =>
+      rw [elements_untyped idx base ty _ he] at mem ⊢
+      exact ⟨x, mem, terminal, rfl⟩
+    | some el =>
+      rw [observe_elements idx base ty el a he] at mem
+      rw [observe_elements idx base ty el b he, count]
+      obtain ⟨k, inside, rfl⟩ := List.mem_map.1 mem
+      exact ⟨_, List.mem_map.2 ⟨k, inside, rfl⟩, rfl, rfl⟩
+  · exact index z _ rest rfl mem
+  · rw [observe_interval] at mem ⊢
+    cases offsets : intervalOffsets idx lo hi with
+    | none =>
+      rw [offsets] at mem
+      exact (absent_terminal terminal rfl (List.mem_singleton.1 mem)).elim
+    | some l =>
+      rw [offsets] at mem
+      rcases List.mem_cons.1 mem with h | h
+      · exact (absent_terminal terminal rfl h).elim
+      · obtain ⟨j, listed, hj⟩ := List.mem_flatMap.1 h
+        obtain ⟨y, hy, sup, path⟩ := index _ _ rest rfl hj
+        exact ⟨y, List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨j, listed, hy⟩), sup, path⟩
+
+/-! ## The write a row is counted for -/
+
+private theorem words_backed {projected : Bool} {base : Path} {ty : σ.Ty} {w : Option Owned} {q : LayoutQuery} :
+    ∀ x ∈ layoutWords σ projected base ty w q, x.backed = true := by
+  intro x mem
+  unfold layoutWords at mem
+  split at mem
+  · cases mem
+  · split at mem
+    · cases mem
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+      rfl
+
+/-- Only the measure of a range has no place to be backed by. -/
+theorem unmeasured_backed : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool),
+    (∀ m, ObservationStep.measure m ∉ o) → .every ∉ o → ∀ x ∈ observePath σ idx o base ty w projected, x.backed = true
+  | [], base, ty, w, projected, _, _, x, mem => by
+    cases projected with
+    | false =>
+      rw [observe_nil, List.mem_singleton] at mem
+      rw [mem]
+    | true =>
+      cases w with
+      | none =>
+        rw [observe_elements_none, List.mem_singleton] at mem
+        rw [mem]
+      | some a =>
+        cases he : σ.element ty with
+        | none =>
+          rw [elements_untyped idx base ty _ he, List.mem_singleton] at mem
+          rw [mem]
+        | some el =>
+          rw [observe_elements idx base ty el a he] at mem
+          obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+          rfl
+  | s :: o, base, ty, w, projected, plain, each, x, mem => by
+    have ih := fun base ty w => unmeasured_backed o base ty w false (fun m h => plain m (List.mem_cons_of_mem _ h))
+      fun h => each (List.mem_cons_of_mem _ h)
+    have index : ∀ z, x ∈ observePath σ idx (.index z :: o) base ty w projected → x.backed = true := by
+      intro z h
+      cases he : σ.element ty with
+      | none =>
+        rw [step_index_none idx z o base ty _ _ he, List.mem_singleton] at h
+        rw [h]
+        rfl
+      | some el =>
+        rw [step_index idx z o base ty el w projected he] at h
+        rcases List.mem_append.1 h with h | h
+        · exact words_backed x h
+        · cases slot : slotOf σ projected ty w z with
+          | none =>
+            rw [slot] at h
+            rw [List.mem_singleton.1 h]
+            rfl
+          | some k =>
+            rw [slot] at h
+            rcases List.mem_cons.1 h with h | h
+            · rw [h]
+              rfl
+            · exact ih _ _ _ x h
+    cases s with
+    | missing =>
+      rw [observe_missing, List.mem_singleton] at mem
+      rw [mem]
+      rfl
+    | field f =>
+      cases hf : σ.field ty f with
+      | none =>
+        rw [step_field_none idx f o base ty _ _ hf, List.mem_singleton] at mem
+        rw [mem]
+        rfl
+      | some e =>
+        rw [step_field idx f o base ty e.2 e.1 w projected hf] at mem
+        split at mem
+        · exact ih _ _ _ x mem
+        · rw [List.mem_singleton.1 mem]
+          rfl
+    | payload u f =>
+      rw [step_payload] at mem
+      rcases List.mem_cons.1 mem with h | h
+      · rw [h]
+        rfl
+      · split at h
+        · split at h
+          · exact ih _ _ _ x h
+          · cases h
+        · cases h
+    | index z => exact index z mem
+    | measure m => exact absurd List.mem_cons_self (plain m)
+    | every => exact absurd List.mem_cons_self each
+    | group sel =>
+      rw [step_group] at mem
+      rcases List.mem_append.1 mem with h | h
+      · cases sel with
+        | interval => cases h
+        | _ => exact words_backed x h
+      · split at h
+        · rw [List.mem_singleton.1 h]
+          rfl
+        · rcases List.mem_cons.1 h with h | h
+          · rw [h]
+            rfl
+          · obtain ⟨k, _, h⟩ := List.mem_flatMap.1 h
+            have stored : x ∈ storedParts σ idx o base ty w projected k → x.backed = true := by
+              intro h
+              unfold storedParts at h
+              split at h
+              · rw [List.mem_singleton.1 h]
+                rfl
+              · split at h
+                · rcases List.mem_cons.1 h with h | h
+                  · rw [h]
+                    rfl
+                  · exact ih _ _ _ x h
+                · rw [List.mem_singleton.1 h]
+                  rfl
+            cases sel with
+            | interval => exact index _ h
+            | _ => exact stored h
+
+theorem region_each (row : RowRegion) (eval : Term → Option Int) : .every ∉ row.region eval := by
+  have steps : ∀ path : SPath, .every ∉ path.map (fun s => match s with
+      | .field f => ObservationStep.field f
+      | .payload v f => .payload v f
+      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) := by
+    intro path mem
+    obtain ⟨s, _, eq⟩ := List.mem_map.1 mem
+    cases s with
+    | field => cases eq
+    | payload => cases eq
+    | index x =>
+      dsimp only at eq
+      cases eval (.name x) <;> cases eq
+  intro mem
+  unfold RowRegion.region at mem
+  rcases List.mem_append.1 mem with mem | mem
+  · rcases List.mem_append.1 mem with mem | mem
+    · exact steps _ mem
+    · split at mem
+      · cases mem
+      · cases List.mem_singleton.1 mem
+      · cases List.mem_singleton.1 mem
+  · exact steps _ mem
+
+/-- The way to a path of what a parameter holds is kept: the values above its end, and
+the slots selected on the way, a range's own element excepted. -/
+structure WayKept (σ : StateSetting) (idx : String → Option Int) (o : ObservationPath) (ty : σ.Ty) (h : Held)
+    (a b : Owned) (r : Path) : Prop where
+  heads : HeadsAbove a b r
+  one : heldRange h = false → SlotsAbove σ ty a b r ∧ GroupsAbove σ idx o ty a b r
+  elements : heldRange h = true → ∀ i t el c d, r = i :: t → σ.element ty = some el → a.at? [i] = some c →
+    b.at? [i] = some d → SlotsAbove σ el c d t ∧ ∀ s rest, o = s :: rest → GroupsAbove σ idx rest el c d t
+
+/-- A write attributed to the row in one store is attributed to it in another where the
+parameter, its capture, its type and its offsets are the same, what the later store holds is typed, and
+the way to the written place is kept. -/
+theorem attributed_kept {S T : State σ} {a b : ArrivalAt σ} {root va vb : String} {d : FormalReads} {h : Held}
+    {ty : σ.Ty} {p : Place} {v w : Owned} (formal : S.formal? root = some d) (capture : a.capture d = some h)
+    (version : S.rootVer root = some va) (type : S.tyOf va = some ty) (formal' : T.formal? root = some d)
+    (capture' : b.capture d = some h) (version' : T.rootVer root = some vb) (type' : T.tyOf vb = some ty)
+    (frozen : frozenIndex T b.entry (b.inputs d) d = frozenIndex S a.entry (a.inputs d) d)
+    (mode : heldRange h = d.mode.isSome)
+    (typed : ∀ y ∈ observed T d (b.inputs d) b.entry ty (captureContents b.store h), y.typed = true)
+    (old : captureContents a.store h = some v) (new : captureContents b.store h = some w)
+    (front : heldRange h = true → ∀ row ∈ d.writes, row.measured = false →
+      FromElements (row.region (frozenIndex S a.entry (a.inputs d) d)))
+    (kept : ∀ row ∈ d.writes, row.measured = false → ∀ r, placeOf h r = some p →
+      WayKept σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x))
+        (row.region (frozenIndex S a.entry (a.inputs d) d)) ty h v w r)
+    (attributed : attributedWrite S a root p true = true) : attributedWrite T b root p true = true := by
+  obtain ⟨row, listed, ordinary, part, mem, terminal, z, physical, covers⟩ :=
+    ReferentVersions.attributed_selection formal capture version type attributed
+  have unmeasured : row.measured = false := by simpa using ordinary
+  have same : isRange h = heldRange h := by cases h <;> rfl
+  rw [ite_eq_left rfl, same, old] at mem
+  let eval := frozenIndex S a.entry (a.inputs d) d
+  have plain := region_unmeasured unmeasured eval
+  have each := region_each row eval
+  rw [physical_placeOf] at physical
+  have path : ∃ tail, placeOf h (part.path ++ tail) = some p := by
+    obtain ⟨sameRoot, tail, eq⟩ := ov_covers_iff.1 covers
+    refine ⟨tail, (placeOf_append physical tail).trans ?_⟩
+    cases p
+    simp only at sameRoot eq
+    rw [← eq, ← sameRoot]
+  obtain ⟨tail, at_⟩ := path
+  have K := kept row listed unmeasured _ at_
+  have shown : Shows (row.parts σ (fun x => eval (.name x)) ty (some w) (heldRange h)) part := by
+    cases range : heldRange h with
+    | false =>
+      rw [range] at mem
+      obtain ⟨slots, groups⟩ := K.one range
+      exact terminal_kept _ [] ty v w (part.path ++ tail) plain each K.heads slots groups part mem terminal
+        (by rw [List.nil_append]; exact List.prefix_append _ _)
+    | true =>
+      rw [range] at mem
+      cases split : part.path ++ tail with
+      | nil =>
+        rw [split] at at_
+        cases h with
+        | range => cases at_
+        | _ => cases range
+      | cons i t =>
+        have heads := K.heads
+        rw [split] at heads
+        exact range_kept (front range row listed unmeasured) plain each heads
+          (fun el c d => K.elements range i t el c d split) mem terminal
+          (by rw [List.nil_append, ← split]; exact List.prefix_append _ _)
+  obtain ⟨y, hy, sup, yp⟩ := shown
+  have good : ∀ x ∈ row.parts σ (fun x => eval (.name x)) ty (some w) (heldRange h), x.typed = true := by
+    intro x hx
+    refine typed x (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, OwnEntry.region_mem listed _, rfl⟩, ?_⟩)
+    rw [frozen, new, ← mode]
+    exact hx
+  obtain ⟨ps, places, among⟩ := row_placed (row := row) (idx := fun x => eval (.name x)) (ty := ty) (h := h)
+    (w := some w) fun x hx => ⟨good x hx, unmeasured_backed _ _ _ _ _ plain each x hx, fun ends => by
+      cases h with
+      | owned => cases at_
+      | ref => rfl
+      | range base es ks =>
+        obtain ⟨k, t, path, inside⟩ := range_placed (front rfl row listed unmeasured) hx ends (good x hx)
+        have count : w.partCount = es.length := by
+          obtain rfl : projectRange b.store es = w := Option.some.inj new
+          exact projectRange_count _ _
+        rw [count] at inside
+        rw [physical_placeOf, path]
+        show (es[k]?.map _).isSome = true
+        rw [List.getElem?_eq_getElem inside]
+        rfl⟩
+  refine attributed_of (ty := ty) formal' capture' (by rw [version']; exact type') listed unmeasured (ps := ps) ?_
+    ⟨z, among y hy sup z ?_, covers⟩
+  · rw [frozen, new]
+    exact places
+  · rw [physical_placeOf, yp]
+    exact physical
+
+end Kernel.DescribeProof.Returns
