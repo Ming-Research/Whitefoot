@@ -29,20 +29,20 @@ inductive LaunchInput (prm : RowParams) (src : Source) (f : SourceFn) (p : SiteP
       LaunchInput prm src f p site g k y row alive a
         ⟨(y,0), fun pt => (SoloMember.statement site.first here).holds f.name pt = true,
           ⟨{ fn := f.name, pos := here }, a, prior, []⟩⟩
-  | counted {e acts st prior loops info n lower upper refs inside b out}
+  | counted {e acts st prior loops info n lower upper refs inside priorArrival out}
       (form : site.form ≠ .run) (member : p.path[p.depth]? = some (.iteration site.first))
       (bounds : g.point.caller = some (.launch (some (lower,upper)) refs inside))
-      (before : SiteRun (soloCode prm src f p.path) (siteJudge prm src f p.path) row alive g.act e a prior loops)
+      (before : SiteRun (soloCode prm src f p.path) (siteJudge prm src f p.path) row alive g.act e priorArrival prior loops)
       (look : codeAt prm src f p.path (siteJudge prm src f p.path) e = some st)
       (into : SymCode.into (soloCode prm src f p.path) { fn := f.name, pos := site.first, tag := "header" } =
         .header e acts (alone info))
-      (edge : SiteSteps.SiteEdge row g.act st acts a b prior out)
-      (range : CountedRange (siteJudge prm src f p.path) (siteActs st acts) b info n lower upper)
-      (fresh : FreshPlacement (siteActs st acts) b (.binding (y,0) n.root)) :
+      (edge : SiteSteps.SiteEdge row g.act st acts priorArrival a prior out)
+      (range : CountedRange (siteJudge prm src f p.path) (siteActs st acts) a info n lower upper)
+      (fresh : FreshPlacement (siteActs st acts) a (.binding (y,0) n.root)) :
       LaunchInput prm src f p site g k y row alive a
         ⟨(y,0), fun pt => (SoloMember.iteration site.first).holds f.name pt = true,
-          ⟨{ fn := f.name, pos := site.first, tag := "header" }, launchedAt b y n.root (lower + k),
-            FromLaunch (siteActs st acts) b out, []⟩⟩
+          ⟨{ fn := f.name, pos := site.first, tag := "header" }, launchedAt a y n.root (lower + k),
+            FromLaunch (siteActs st acts) a out, []⟩⟩
 
 variable {src : Source}
 
@@ -146,8 +146,9 @@ theorem Transitions.last_read {m : Machine SourcePt} {g : Frame SourcePt} {k : N
     (own : st.formal? r = none)
     (named : (SiteOffset.value r here).value? p.fn
       (siteStatesOf (soloCode prm src f p.path) (siteJudge prm src f p.path)) = some name) :
-    ∃ u seen L (x : ActiveCut src) v z s frame rest,
+    ∃ u seen L, ∃ x : ActiveCut src, ∃ v z s frame rest,
       OffsetsSeen c env a.strand p.fn p.offsets a.first (history.handoff c.code m g a.first) u seen L ∧
+      offsetAt a.strand p.fn u (.value r here) = some n ∧
       OffsetsSeen.Unchanged c env a.strand p.fn (.value r here) u L a.last a.ledger ∧
       u.strand? a.strand = some s ∧ s.frames = frame :: rest ∧ x.id = frame.act ∧
       x.cut.point = { fn := p.fn, pos := here } ∧
@@ -159,7 +160,7 @@ theorem Transitions.last_read {m : Machine SourcePt} {g : Frame SourcePt} {k : N
   obtain ⟨x, v, run, pos, current, point, kept, reads⟩ := steps.visible G path vis look
   obtain ⟨z, content, number⟩ := reads r name i n hit own named found
   obtain ⟨s, frame, rest, strand, stack, _⟩ := vis
-  exact ⟨u, seen, L, x, v, z, s, frame, rest, path, suffix, strand, stack,
+  exact ⟨u, seen, L, x, v, z, s, frame, rest, path, found, suffix, strand, stack,
     current here (visible_read found) s frame rest strand stack, pos, run, point, kept, content, number⟩
 
 #print axioms Transitions.last_read
