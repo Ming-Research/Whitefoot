@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HeaderBatches
 public import Whitefoot.SafetyProof.MemberReads
 public import Whitefoot.SafetyProof.MemberReturns
 public import Whitefoot.SafetyProof.SiteSource
@@ -432,6 +433,18 @@ open StateProof SiteSteps
 
 variable {src : Source} {c : SrcCode (siteStateSetting src)}
 
+open Classical in
+/-- A proof-only restriction of the row judgment. -/
+noncomputable def publishedRows (s : SiteState src) (o : Obligation) : Bool :=
+  if QuotientProof.Published s.facts then rowDerives s o else false
+
+theorem publishedRows_sound (rules : SiteRules src) :
+    DerivesSound (siteStateSetting src) publishedRows := by
+  intro s o fr w proved
+  by_cases valid : QuotientProof.Published s.facts
+  · exact QuotientProof.row_sound rules.laws valid (by simpa only [publishedRows, ite_eq_left valid] using proved)
+  · simp only [publishedRows, ite_eq_right valid, Bool.false_eq_true] at proved
+
 private theorem plain_questions {inv : LocalInvariant} (plain : inv.certificate = none)
     (s : SiteState src) (o : Obligation) (mem : o ∈ owedAtInvariant inv) :
     siteDerivationFor src c s o = rowDerives s o := by
@@ -473,28 +486,101 @@ theorem plain_invariant (rules : SiteRules src) (named : NamedCode c) {D : SPt �
     siteTable_some.mpr ⟨formed.1, look⟩
   have published := edge_published rules.laws (formed.2 st look) shaped
     (siteTable_wf rules.laws named F prior) (states_free named look) (states_published rules.laws named F prior)
-  let check := fun (s : SiteState src) (o : Obligation) =>
-    if QuotientProof.Published s.facts then rowDerives s o else false
-  have sound : DerivesSound (siteStateSetting src) check := by
-    intro s o fr w proved
-    by_cases valid : QuotientProof.Published s.facts
-    · exact QuotientProof.row_sound rules.laws valid (by simpa only [check, ite_eq_left valid] using proved)
-    · simp only [check, ite_eq_right valid, Bool.false_eq_true] at proved
   have same : (owedAtInvariant inv).all (siteDerivationFor src c (siteActs st acts)) =
-      (owedAtInvariant inv).all (check (siteActs st acts)) := by
+      (owedAtInvariant inv).all (publishedRows (siteActs st acts)) := by
     apply Bool.eq_iff_iff.mpr
     rw [List.all_eq_true, List.all_eq_true]
     refine forall_congr' fun o => forall_congr' fun mem => ?_
     rw [plain_questions (c := c) plain _ o mem]
-    simp only [check, ite_eq_left published]
+    simp only [publishedRows, ite_eq_left published]
   have eq : State.localInvariant (siteDerivationFor src c) (siteActs st acts) inv site =
-      State.localInvariant check (siteActs st acts) inv site := by
+      State.localInvariant publishedRows (siteActs st acts) inv site := by
     unfold State.localInvariant
     rw [same]
   dsimp only
   rw [eq]
-  exact point.invariant rules sound site apart available held tracked
+  exact point.invariant rules (publishedRows_sound rules) site apart available held tracked
 
 #print axioms plain_invariant
+
+open QuotientProof (Published)
+
+private theorem binder_published {s : SiteState src} (pub : Published s.facts)
+    (h : HeaderInfo) (root : Option String) : Published (s.withBinder h root).facts := by
+  unfold State.withBinder
+  split <;> exact pub
+
+/-- The endpoint test sees the entering state. Each invariant batch
+sees the facts of its own input even after changing the binder. -/
+theorem header_checks {enter : SiteState src} {info : HeaderInfo} {nexts : List (SiteState src)}
+    (first : Published enter.facts) (later : ∀ s ∈ nexts, Published s.facts)
+    (formed : HeaderFormed (siteDerivationFor src c) enter info nexts) :
+    headerValues _ (siteDerivationFor src c) enter info = headerValues _ publishedRows enter info ∧
+    header _ (siteDerivationFor src c) enter info = header _ publishedRows enter info ∧
+    HeaderFormed publishedRows enter info nexts := by
+  have ends : ∀ x y : String,
+      siteDerivationFor src c enter (.holds .headerInvariant 0 (.rel (.cmp .le (.name x) (.name y))) none) =
+      publishedRows enter (.holds .headerInvariant 0 (.rel (.cmp .le (.name x) (.name y))) none) := by
+    intro x y
+    rw [publishedRows, ite_eq_left first]
+    rfl
+  have values : headerValues _ (siteDerivationFor src c) enter info = headerValues _ publishedRows enter info := by
+    unfold headerValues
+    simp only [ends]
+  have batches := HeaderInvariants.batch_derived formed.accepted
+  have give : ∀ s ∈ baseBatchState enter info :: nexts.map (fun t => nextBatchState t info),
+      ∀ o ∈ info.batch, publishedRows s o = true := by
+    intro s mem o ho
+    have pub : Published s.facts := by
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact binder_published first info (info.counted.bind fun b => enter.names.lookup b.lower)
+      · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp rest
+        exact binder_published (later t ht) info (info.counted.map (·.next))
+    obtain ⟨_, _, _, _, plain, _⟩ := SiteWithdrawal.owed_alone (src := src) ho
+    rw [publishedRows, ite_eq_left pub, ← SiteWithdrawal.site_plain c s plain]
+    exact batches s mem o ho
+  refine ⟨values, ?_, formed.formed, formed.kept, formed.every, ?_, ?_⟩
+  · unfold header
+    rw [values, List.all_eq_true.mpr (batches _ List.mem_cons_self), List.all_eq_true.mpr (give _ List.mem_cons_self)]
+  · rw [← values]
+    exact formed.apart
+  · exact SiteWithdrawal.accepted_of (give _ List.mem_cons_self) fun s hs =>
+      give _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hs))
+
+/-- Obtain the inputs of the sound header judgment from the member's
+table, including every back edge retained by nextStates. -/
+theorem judged_publication {prm : RowParams} {f : SourceFn} {ms : List SoloMember}
+    (laws : StateLaws (siteStateSetting src)) {D : SPt → Prop} {m : SoloMember} {q e : SPt}
+    {info : HeaderInfo} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+    (ok : m.owesNothing prm src f (soloCode prm src f ms) = true) (to : m.holds f.name q = true)
+    (inside : q ∈ (soloCode prm src f ms).order) (from_ : m.holds f.name e = true)
+    (froms : ∀ x ∈ SymCode.nextInputs (soloCode prm src f ms) q, m.holds f.name x.1 = true)
+    (into : SymCode.into (soloCode prm src f ms) q = Into.header e acts info)
+    (at_ : codeAt prm src f ms (siteJudge prm src f ms) e = some st)
+    (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D)
+    (mine : ∀ p, m.holds f.name p = true → D p) :
+    Published (siteActs st acts).facts ∧
+    ∀ t ∈ nextStates (soloCode prm src f ms) (siteJudge prm src f ms) q, Published t.facts := by
+  have named := solo_named prm src f ms
+  have each : ∀ p xs s, m.holds f.name p = true →
+      codeAt prm src f ms (siteJudge prm src f ms) p = some s →
+      Judged s xs → Published (siteActs s xs).facts := by
+    intro p xs s own look edge
+    have prior : siteTable (soloCode prm src f ms) (siteJudge prm src f ms) D p = some s :=
+      siteTable_some.mpr ⟨mine p own, look⟩
+    exact edge_published laws edge.edge edge.shaped (siteTable_wf laws named F prior)
+      (states_free named look) (states_published laws named F prior)
+  constructor
+  · exact each e acts st from_ at_ (judged_edge ok from_ to inside
+      (List.mem_append_left _ (by rw [into]; exact List.mem_cons_self)) at_)
+  · intro t mem
+    obtain ⟨⟨p, back⟩, listed, found⟩ := List.mem_filterMap.1 mem
+    change (codeAt prm src f ms (siteJudge prm src f ms) p).map (fun s => siteActs s back) = some t at found
+    obtain ⟨s, look, rfl⟩ := Option.map_eq_some_iff.1 found
+    exact each p back s (froms _ listed) look
+      (judged_edge ok (froms _ listed) to inside (List.mem_append_right _ listed) look)
+
+#print axioms header_checks
+#print axioms judged_publication
 
 end Kernel.SiteEdges
