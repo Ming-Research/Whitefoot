@@ -2019,38 +2019,6 @@ def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
       else [])
   else return ([], [])
 
-/-- The type reached by a step of a problem's read, when it succeeds. -/
-def readPartTy (σ : StateSetting) (L : Labels) (ty : σ.Ty) : Der.Step → Option σ.Ty
-  | .sub _ => σ.element ty
-  | .sel i =>
-    match L[i]? with
-    | some (.field f) => (σ.field ty f).map Prod.snd
-    | some (.payload v f) => (σ.payloadField ty v f).map Prod.snd
-    | _ => none
-
-/-- At a type with no integer or tag bound, presence alone gives the
-answer to the problem's in-range question. -/
-def plainPart (σ : StateSetting) (L : Labels) : σ.Ty → List Der.Step → Bool
-  | ty, [] => (σ.range ty).isNone && (σ.variants ty).isNone
-  | ty, s :: rest => (readPartTy σ L ty s).any fun t => plainPart σ L t rest
-
-/-- A copy of a part witnesses the existence of each enclosing part. Only
-answer questions already asked, and only on a version holding the source. -/
-def Env.enclosing (E : Env σ) (x : String) (o : Nat × List Der.Step) : List Lit :=
-  match E.vers[o.1]? with
-  | some (.node y) =>
-    if (E.copied E.st.nodes.length x).contains y then
-      match E.st.tyOf y with
-      | some ty =>
-        (List.range o.2.length).filterMap fun k =>
-          let p := o.2.take k
-          if plainPart σ E.labels ty p then
-            (E.endAt {} o.1 p .present).toOption.map isOne
-          else none
-      | none => []
-    else []
-  | _ => []
-
 /-- A type fact says, under its condition, that a part whose copy it names is
 present, where some read of the problem asks that of a part. -/
 def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
@@ -2059,7 +2027,7 @@ def copiedTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
     let ls ← f.stated.names.mapM fun x =>
       if E.st.isVal x && ((E.st.tyOf x).bind (defaultHeld σ)).isSome then do
         let o ← E.nameVer (.node x)
-        if o.2.isEmpty then return [] else return isOne (← E.endAt {} o.1 o.2 .present) :: E.enclosing x o
+        if o.2.isEmpty then return [] else return [isOne (← E.endAt {} o.1 o.2 .present)]
       else return []
     return (c, ls.flatten)
   else return ([], [])
