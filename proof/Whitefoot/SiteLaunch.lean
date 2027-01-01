@@ -614,3 +614,53 @@ theorem siblingPoint {src : Source} (rules : SiteRules src) (prm : RowParams) (f
 #print axioms siblingPoint
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof SiteSteps StateProof
+
+/-- The saved range and the strand issued by this launch determine the
+private header's value and place. The point before binding is shared. -/
+theorem indexedPoint {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {prior : SValuation → Prop} {v : SValuation}
+    {n : Counted} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    SiteRules source → ∀ (enter : SiteState source) (a : ArrivalAt (siteStateSetting source)),
+    SitePoint row alive enter a prior v → CountedRange derive enter a h n lower upper →
+    (∀ r ∈ enter.roots, ∀ d, a.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
+    let z := lower + k.index
+    (ms (j+1)).store.root? (.binding (y,0) n.root) = some (.owned (.int 64 false z)) ∧
+    ∃ w, SitePoint row alive (header _ derive enter (alone h)).readMeasures (launchedAt a y n.root z)
+      (FromLaunch enter a prior) w ∧ KeepsInputs enter v w ∧
+      ∀ node ∈ enter.nodes, node ∈ (header _ derive enter (alone h)).readMeasures.nodes := by
+  intro source c derive rules enter a point range past z
+  obtain ⟨actual, pi, lo, hi, saved, region, fnEq, pos, savedAt, installed, low, high, zero, bound⟩ :=
+    values.iteration site atSite loop
+  have same := Option.some.inj (fnEq.symm.trans found)
+  subst actual
+  rw [caller] at savedAt
+  cases savedAt
+  have counts : DescribeProof.RootTypes.Counts fn site.first h := siteCounts lookup
+  have home := countedRoot counts range.counter pos
+  refine ⟨?_, point.launched rules range (freshFromHistory run L past) low high zero bound⟩
+  rw [home]
+  exact installed
+
+#print axioms indexedPoint
+
+end Kernel.MemberEntry
