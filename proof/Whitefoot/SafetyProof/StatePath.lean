@@ -467,7 +467,11 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨support, rest⟩ := cuts _ _ _ edge
       obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered done
       have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support)
-        ⟨cut.apart, cut.changed, cut.window⟩
+        ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
+          obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff
+          refine ⟨there, fun w value p path => ?_⟩
+          have kept := paths w value p path
+          exact ⟨kept.physical, kept.replacement⟩, cut.window⟩
       obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
       have same := Option.some.inj (atQ.symm.trans lookup)
       have called := callContinuation_wf rules.laws arg.wf ok.1.2

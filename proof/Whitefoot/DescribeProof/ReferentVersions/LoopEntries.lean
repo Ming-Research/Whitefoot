@@ -31,7 +31,7 @@ theorem loopsPassTheirEntry_of :
       (by rw [List.append_nil]; exact listed) taken given
   · intro ms p a inputs within trace name a1 args a2 q b after back ended given
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into state taken ret entry posts invs rest =>
       obtain ⟨edge, _, _⟩ := call_transfer h.accepts h.reads into state
       obtain ⟨_, ⟨first, holds, cover, _⟩, _⟩ := (unplaced_kept rest given).1
       have before := traced_back (post := []) h covered free so filled trace within hg name state
