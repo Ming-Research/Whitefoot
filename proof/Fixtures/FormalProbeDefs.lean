@@ -26,23 +26,26 @@ private def checks (a : Reader) (p : SourceProgram) : List String :=
     ("bindings", (bindingRejections (a.derives p) (a.bindings p)).isEmpty),
     ("all", checksPass a p)].filter (!·.2)).map (·.1)
 
-private def report (name text : String) : IO String := do
-  let p := Kernel.ReadProgram.Fixtures.processBundle text
+def say (name : String) (p : SourceProgram) (full : Bool := true) : IO String := do
+  let t ← IO.monoMsNow
   let a := R p
-  let failed := checks a p
+  let unread := match readParallel (inputs p none 64) p with
+    | .ok r => s!"unread {reprStr (r.unread.map (·.form))}, members {r.memberFailures.map (·.map (·.form))}, contracts {r.contractFailures.map (·.form)}, fit {r.declarationsFit} {r.referencesFit} {r.repeatableAbsent}"
+    | .error es => s!"error {reprStr es}"
   let bs := (bindingRejections (a.derives p) (a.bindings p)).map fun (s, f) => s ++ " " ++ Kernel.ReadProgram.Fixtures.faultText f
-  let n := (a.bindings p).length
-  let rules := (Kernel.ReadProgram.Fixtures.refusedBy p)
-  let unread := if a.readable p then "" else match readParallel (inputs p none 64) p with
-    | .ok r => "ok:" ++ reprStr r.unread
-    | .error es => "error:" ++ reprStr es
-  return s!"PROBE {name} | {failed} | {n} bindings {bs} | {rules} | {unread.take 500}"
+  let why := if full then reprStr (checks a p) else "light"
+  return s!"PROBE {name} | {why} | bindings {bs} | readable {a.readable p} | {unread} [{(← IO.monoMsNow) - t} ms]\n"
 
-def runAll (names : List String) (dir : String) : IO Unit := do
+def all (ps : List (String × SourceProgram)) (full : Bool := true) : IO Unit := do
   let mut out := ""
-  for f in names do
-    let t ← IO.monoMsNow
-    let line ← report f (← IO.FS.readFile s!"{dir}/{f}.wf")
-    out := out ++ s!"{line} [{(← IO.monoMsNow) - t} ms]\n"
+  for (n, p) in ps do out := out ++ (← say n p full)
   throw (IO.userError out)
+
+/-- The text of a program with a `main` that returns `unit`. -/
+def plain (text : String) : SourceProgram := Kernel.ReadProgram.Fixtures.bundle
+  ((text.replace "-> status: std::process::ExitStatus pure" "-> result: unit pure").replace "return std::process::exit_status(code: 0_u8);" "return unit;")
+
+def files (names : List String) (full : Bool := true) : IO Unit := do
+  let ps ← names.mapM fun f => do return (f, plain (← IO.FS.readFile s!"Fixtures/FormalProbe/{f}.wf"))
+  all ps full
 end FormalProbe
