@@ -538,20 +538,21 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
   exact of_decide_eq_true below
 
 variable (R src f rd) in
-/-- Where an act goes to a place with a payload step after the place's own acts, the acts
-from the last that can say which variant the enum has [REF-1] to the end of the place's are
-those of operands: none writes a part of a root or gives one a new value. It holds on each way an
-act goes to the place (`ActsAt`), for the payload steps of the place itself. -/
+/-- Where an act goes to a place with a payload step after the place's own acts, and none
+between them can say which variant the enum has [REF-1], the acts from the last that can to
+the end of the place's are those of operands: none writes a part of a root or gives one a
+new value. It holds on each way an act goes to the place (`ActsAt`), for the payload steps
+of the place itself. Of a use after an arm it says nothing, since the arm can be what gives
+the variant. -/
 def PayloadsSettled : Prop :=
-  ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
-    (SPt.of f.point, some st00, before ++ (acts ++ later) ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
-      ∀ {base pre front u g tail}, ActsAt at_ base pre → at_.path = front ++ .payload u g :: tail →
-        (∃ act ∈ later, ∃ more, act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩) →
-          ∃ l1 act l2 more done rest, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩ ∧
-            before ++ acts = done ++ rest ∧
-              (⟨base, (pre ++ at_.path) ++ more⟩ : ActPath).settled (pre ++ front).length (before ++ (acts ++ l1)) =
-                done ∧
-                EmptiesAll rd.names rest
+  ∀ {name fuel p acts at_ before between act later after st00}, placeActs rd name fuel p = some (acts, at_) →
+    (SPt.of f.point, some st00, before ++ (acts ++ (between ++ act :: later)) ++ after) ∈
+      (R.symbolic src).transfers (R.derives src) →
+      ∀ {base pre front u g tail more}, ActsAt at_ base pre → at_.path = front ++ .payload u g :: tail →
+        (∀ a ∈ between, a.opensPayload base = false) → act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩ →
+          ∃ done rest, before ++ acts = done ++ rest ∧
+            (⟨base, (pre ++ at_.path) ++ more⟩ : ActPath).settled (pre ++ front).length (before ++ (acts ++ between)) =
+              done ∧ EmptiesAll rd.names rest
 
 /-- A payload step of a place names the variant the enum has, where the judgment reads the
 enum. -/
@@ -562,7 +563,7 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out)
-    (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩) {v : SValuation}
+    (use : (⟨base, pre ++ at_.path⟩ : ActPath).UsedIn later) {v : SValuation}
     {u g : String} (split_ : at_.path = own ++ .payload u g :: tail) (isFront : front = pre ++ own)
     {t : (R.setting src).Ty} {U : Owned} (typedU : (R.setting src).typed U t = true)
     (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
@@ -571,7 +572,9 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
   obtain ⟨wit, permits, h⟩ := given.premises
   obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first⟩ := edge
   subst start_
-  obtain ⟨l1, act, l2, more, done, rest, rfl, place, cut, cutIs, empties⟩ := settles found transfer way split_ use
+  obtain ⟨l1, act, l2, more, rfl, between, place⟩ := use
+  have place : act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩ := place
+  obtain ⟨done, rest, cut, cutIs, empties⟩ := settles found transfer way split_ between place
   have pathIs : (pre ++ at_.path) ++ more = front ++ .payload u g :: (tail ++ more) := by
     rw [split_, isFront]
     simp only [List.append_assoc, List.cons_append]
@@ -690,7 +693,7 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out) (placed : NamesPlaced rd.names f.readAct T c out)
-    (use : at_.path = [] ∨ ∃ act ∈ later, ∃ more, act.place? = some ⟨.root r, at_.path ++ more⟩)
+    (use : at_.path = [] ∨ (⟨.root r, at_.path⟩ : ActPath).UsedIn later)
     (own : T.formal? r = none) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) T c v)
     (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y) {p0 : Place} (at_place : v.place r = some p0)
@@ -700,7 +703,7 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
     StepsHold (R.setting src) (offsetAt (R.setting src) T v) w base at_.path := by
   obtain ⟨wit, permits, h⟩ := given.premises
   intro front step tail split_ d t U walk there
-  have use : ∃ act ∈ later, ∃ more, act.place? = some ⟨.root r, at_.path ++ more⟩ := use.resolve_left fun empty => by
+  have use : (⟨.root r, at_.path⟩ : ActPath).UsedIn later := use.resolve_left fun empty => by
     rw [split_] at empty
     exact absurd empty (by simp)
   have reach : (⟨.root r, at_.path⟩ : ActPath) ∈ at_.paths := by
@@ -715,15 +718,15 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
       (List.nil_append _).symm typedU fun cut =>
       own_judged given cut placed own holds covers at_place here at_ver type walk there
   | index i =>
-    exact step_index given found (front := front) (.own reach) edge is taken use offsets split_
+    exact step_index given found (front := front) (.own reach) edge is taken use.one offsets split_
       (List.nil_append _).symm typedU fun cut =>
       own_judged given cut placed own holds covers at_place here at_ver type walk there
 
 /-- Where a later act uses a place found with no reference, one goes to it by its root. -/
 theorem _root_.Kernel.PlaceAt.InUse.direct {σ : StateSetting} {at_ : PlaceAt} {st : State σ} {later : List (Act σ)}
     (use : at_.InUse st later) (direct : at_.through = none) {r : String} (root : at_.root = some r) :
-    at_.path = [] ∨ ∃ act ∈ later, ∃ more, act.place? = some ⟨.root r, at_.path ++ more⟩ := by
-  refine use.2.1.imp id fun ⟨act, mem, ⟨base, path⟩, among, more, place⟩ => ⟨act, mem, more, ?_⟩
+    at_.path = [] ∨ (⟨.root r, at_.path⟩ : ActPath).UsedIn later := by
+  refine use.2.1.imp id fun ⟨⟨base, path⟩, among, used⟩ => ?_
   obtain ⟨same, by_root, by_ref⟩ := paths_path among
   have same : path = at_.path := same
   subst same
@@ -732,7 +735,7 @@ theorem _root_.Kernel.PlaceAt.InUse.direct {σ : StateSetting} {at_ : PlaceAt} {
     have known := by_root r' rfl
     rw [root] at known
     cases known
-    exact place
+    exact used
   | through ref =>
     have known := by_ref ref rfl
     rw [direct] at known

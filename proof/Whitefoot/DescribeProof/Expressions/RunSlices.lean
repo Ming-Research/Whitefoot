@@ -687,17 +687,18 @@ theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ
     · exact full
     · exact False.elim (Bool.false_ne_true (no.symm.trans (Bool.and_eq_true_iff.1 special).2))
 
-/-- The selected storage supplies its own type. Payload steps check
-the tags above it. Other paths use an observation of the enclosing
-value or range element. No case requires the current binding. -/
-theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
+/-- The version of a parameter's referent has the run a slice makes, where the store's tags
+above the storage are the version's (`PartsTagged`). Below a plain target the version has
+at the target's path a value of the storage's type, whose length the slice is judged
+against. Any other target is read from the version whole, so the version has there what the
+store has. No case requires the current binding. -/
+theorem SliceAt.slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
     {b el : σ.Ty} (A : SliceAt S c v ref p ks b) {t : RefTarget}
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    {d : FormalReads} (scope : PlainSlice S c v t d)
-    (formal : S.formal? t.root = some d)
-    (version : SliceVersion S v t.root d)
-    (captured : c.capture d = contentIn (evalAll σ v S) d.capture)
+    (tagged : tagsAlike σ S v c t.root (some (.ref p [])) = true)
+    {d : FormalReads} (formal : S.formal? t.root = some d)
+    (version : SliceVersion S v t.root d) (caps : SavedPlaces.Captured S v c)
     {derives : State σ → Obligation → Bool}
     (judged : judgeRange derives S "" [] (.interval mode lo hi (some ref)) = [])
     {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {w : Owned}
@@ -717,13 +718,50 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
   change S.lengthAt ⟨.through ref, []⟩ = some view at length
   have whole := single_length (List.mem_filter.1 among).1 source.ref_kind (by rw [length]; rfl)
   obtain ⟨_, _, bound, _⟩ := lengthAt_whole length (.inr whole)
-  obtain ⟨plain, scope⟩ := scope
   obtain ⟨reads, observed⟩ := A.observed laws well covers one (by rw [bound]; rfl)
   have ok := targetsOf_ok (wellFormed_iff.mp well) _ _ t (List.mem_filter.1 among).1
   have fixed := canonical_self (f := S.canon) t.path (fun y hy => canon_of_has well (ok.path y hy))
   obtain ⟨_, chosen, leads⟩ := A.place.names.2 rfl ref rfl
   rw [one] at chosen
   cases chosen
+  have owned : ownedAt c.store p = some w := by unfold ownedAt; rw [storage.stored]
+  by_cases plain : t.capture = .plain
+  rotate_left
+  · have known : S.versionRead t.root t.path = true := observed.resolve_right fun h => plain h.1
+    rcases Writes.throughPlace_at leads with ⟨yes, _⟩ | ⟨_, within, k, address⟩
+    · exact (plain (beq_iff_eq.1 yes)).elim
+    rw [source_canon well A.content] at address
+    obtain ⟨address, part⟩ := rangeAddress_spec address
+    obtain ⟨V, value, atV⟩ := saved_held laws well covers
+      (fun y mem => (List.mem_append.1 mem).elim (ok.path y) (ok.operands y)) A.content resolves plain
+      (heldWithin_ordinary within) known owned address
+    have lands : LandsFrom (S.projectionOf t.root) (v.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ v S))) p k := by
+      obtain ⟨_, lands, _⟩ := Writes.address_parts address
+      exact lands
+    have part : ((S.rootVer t.root).bind (contentValue (evalAll σ v S))).any (·.partAt k) = true := part
+    rw [value] at part
+    have part : V.partAt k = true := part
+    rw [current, Option.bind_some] at value
+    have stands : Stands (some V) k := SavedPlaces.stands_of_present (fun _ same => by
+      cases same
+      exact partAt_unmapped part) (Option.isSome_iff_exists.2 ⟨w, atV⟩)
+    have tags := SavedPlaces.tags_kept laws covers current formal tagged List.mem_cons_self lands
+    have stored : (ownedOf (rootContent S c t.root)).bind (·.at? k) = some w := by
+      rw [SavedPlaces.root_storeView covers caps current, StateProof.SavedInput.landed_content lands]
+      exact owned
+    refine made_run_version laws covers cells storage.ranges storage.element made current value lands stands atV
+      storage.typed (fun n long => ?_) fun j _ => ?_
+    · have most := storage.within n long
+      omega
+    · rw [value] at tags
+      refine LedAlike.tags_append tags ?_
+      rw [stored]
+      show TagsKept (some w) (V.at? k) _
+      rw [atV]
+      exact LedAlike.slot_tags laws storage.typed storage.typed storage.element j
+  have captured : c.capture d = contentIn (evalAll σ v S) d.capture :=
+    (caps _ _ d (mem_of_lookup _ current) formal).symm
   have under : placeUnder σ S v t.root t.path = some p := by
     unfold placeUnder
     rw [fixed]
@@ -768,38 +806,8 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
     unfold formalPlace
     simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
     exact fromParent
-  have there : ReferentThere σ c.store baseTy h ∨
-      (SliceWalk S t.root d (t.path.canonical S.canon) ∧ σ.typed w b = true) := by
-    rcases scope with walk | ⟨mode', wholeRead⟩
-    · exact .inr ⟨by rw [fixed]; exact walk, storage.typed⟩
-    left
-    have proj : S.projectionOf t.root = none := by rw [projection_of_formal formal, mode']; rfl
-    rw [mode'] at entry
-    obtain ⟨keys, rfl⟩ : ∃ keys, h = .ref q keys := by
-      cases h with
-      | owned => cases entry
-      | range => simp [captureTyped] at entry
-      | ref q0 keys =>
-        simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at entry
-        exact ⟨keys, by rw [entry.1.2]⟩
-    obtain ⟨_, _, agree⟩ := covers.2.2.2.1 (t.root, ver) (mem_of_lookup _ current)
-    dsimp only at agree
-    unfold RootAgreement at agree
-    rw [formal] at agree
-    obtain ⟨_, _, F⟩ := Iterations.formalParts_of laws agree
-    have now := Returns.whole_observed F (by rw [mode']; rfl) wholeRead
-    rw [← Option.some.inj (content.symm.trans F.capture)] at now
-    obtain ⟨_, _, V, root, type, value, fits⟩ := version.content
-    cases Option.some.inj (current.symm.trans root)
-    cases Option.some.inj (typed.symm.trans type)
-    rw [proj] at fits
-    have good : σ.typed V baseTy = true := (show ReadBase σ baseTy (some V) false from fits) V rfl
-    exact ⟨V, now.symm.trans value, Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws good, good⟩⟩
-  have got : ownedAt c.store p = some w := by unfold ownedAt; rw [storage.stored]
   obtain ⟨V, W, x, k, part⟩ := version_part laws well covers formal current typed pathType version captured
-    (fun h held => by
-      cases content.symm.trans held
-      exact there) (reads plain) under actual got
+    (fun _ _ => .inr ⟨tagged, storage.typed⟩) (reads plain) under actual owned
   refine part.run laws covers current cells storage.ranges storage.element made least ?_
   intro n long
   rcases observed with read | ⟨_, known⟩
@@ -900,11 +908,9 @@ theorem RunForm.still {σ : StateSetting} {rd : ActReads σ} {run : RunBorrow} {
   · subst act; rfl
   · rcases mem with rfl | rfl <;> rfl
 
-/-- The last act is common to a bare slice and one following a projection.
-A nonempty run below a formal that `PlainSlice` does not cover has the slots that
-`SlicesSlotted` gives. -/
+/-- The last act is common to a bare slice and one following a projection. -/
 theorem slice_storage_named (given : OperandPremises env start received m prior s f K fn rd q written)
-    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (tagged : PartsTagged R src m prior s f)
     (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
     (words : RunEnds st a out lo hi z u tl tu) (input : ∃ v, out v ∧ CoversUnder (R.setting src) st a v)
     (type : (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base)
@@ -932,22 +938,20 @@ theorem slice_storage_named (given : OperandPremises env start received m prior 
   cases formal : st.formal? t.root with
   | none => exact (ordinary_run_version (v := v) (a := a) formal [] result).2
   | some d =>
-    by_cases lt : z < u
-    · by_cases scope : PlainSlice st a v t d
-      · have version := versions edge v holds covers t.root d formal
-        obtain ⟨_, _, _, current, _⟩ := version.content
-        have captured := captures v holds covers t.root d (by rw [current]; rfl) formal
-        exact A.whole_slots prem.laws well covers one scope formal version captured
-          (slice_interval_judged prem.accepts edge) cells storage made (Int.le_trans least ordered)
-      · exact slotted edge words type cells made lt v holds covers A.content t one d formal scope
-    have eq : z = u := by omega
-    rw [made_slots prem.laws cells storage.ranges made, eq, offsets, Nat.sub_self]
-    exact empty_run_version
+    obtain ⟨among, chosen⟩ := List.mem_filter.1 (show t ∈ (st.targetsOf st.nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v st)) by rw [one]; exact List.mem_singleton_self _)
+    obtain ⟨_, one', leads⟩ := A.place.names.2 rfl ref rfl
+    rw [one] at one'
+    cases one'
+    exact A.slots prem.laws well covers one (tagged .slice edge v holds covers t among chosen p leads) formal
+      (versions edge v holds covers t.root d formal)
+      (fun r _ d' mem formal' => (captures v holds covers r d' (ExitProof.lookup_isSome_of_mem mem) formal').symm)
+      (slice_interval_judged prem.accepts edge) cells storage made (Int.le_trans least ordered)
 
 /-- Both forms end with the same slice. Transport the endpoint words over
 the optional projection and use the judgment in the state it leaves. -/
 theorem RunForm.storage_slice (given : OperandPremises env start received m prior s f K fn rd q written)
-    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (tagged : PartsTagged R src m prior s f)
     {pre : List (Act (R.setting src))} {run : RunBorrow} {source : RunSource}
     (forms : RunForm rd name run source lo hi ty
       (pre ++ [.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))]))
@@ -984,7 +988,7 @@ theorem RunForm.storage_slice (given : OperandPremises env start received m prio
     have upper := type_kept prem.laws wf ok quiet words.upper
     have kept := captures.after prem.laws wf ok
       (fun act mem => forms.still act (List.mem_append_left _ mem)) projection
-    refine slice_storage_named given versions slotted (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
+    refine slice_storage_named given versions tagged (onEdge_after edge projection) ⟨lower, upper, ?_⟩ input type cells
       kind element refers elements ordinary at_ order runMade kept
     intro v holds covers
     obtain ⟨⟨l, _, lt, lv⟩, h, _, ht, hv⟩ := words.after prem.laws projection wf ok quiet v holds covers
@@ -1415,7 +1419,7 @@ theorem RunActsOf.undivided (given : OperandPremises env start received m prior 
 /-- A slice directly after a reference read is taken, and forms the run the row makes. -/
 theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
-    (versions : VersionsHeld R src m prior s f) (slotted : SlicesSlotted R src m prior s f)
+    (versions : VersionsHeld R src m prior s f) (tagged : PartsTagged R src m prior s f)
     {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
     {at1 : PlaceAt} {made : RunSource} {above : List Tree} {h : Held}
     (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
@@ -1470,7 +1474,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
     ⟨tg, (List.mem_filter.1 among).1, off _ _ rfl⟩ cells bound
   obtain ⟨_, _, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
   have final := onEdge_after (onEdge_after edge first) ends
-  exact RunForm.storage_slice given versions slotted (pre := []) (later := later) (len := len)
+  exact RunForm.storage_slice given versions tagged (pre := []) (later := later) (len := len)
     (ref := ref) (mode := made.mode) parts.forms final (.nil _ _ _) words bound cells kind elems
     resultTy element ordinary at_ same (P.captures cut.stands)
 

@@ -94,9 +94,9 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
               .slice name (name ++ " length") ("%" ++ name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))])) :=
         parts.sliced place
       rcases shape with ⟨empty, shape⟩ | ⟨steps, unknown, _, shape⟩
-      · exact parts.of_bare given P.held P.through P.versions P.slotted is borrowed mem origin edge placed base says ends
+      · exact parts.of_bare given P.held P.through P.versions P.tagged is borrowed mem origin edge placed base says ends
           row from_ empty shape single stand input
-      · exact parts.of_projected given (measures_of_reading given) P.settles P.held P.through P.versions P.tagged P.slotted
+      · exact parts.of_projected given (measures_of_reading given) P.settles P.held P.through P.versions P.tagged
           is borrowed mem origin edge placed base below says rowBase ends row from_ steps unknown shape stand input
     | some named =>
       -- The source fixes one place, which the acts name below its root.

@@ -491,7 +491,7 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
     · exact belowOwn
   subst isForm
   obtain ⟨cut, use⟩ := parts.base_cut given is borrowed mem origin edge placed base rowBase goes known
-    ⟨_, List.mem_singleton_self _, rfl⟩
+    (ActPath.UsedIn.head rfl)
   have thr := cut.through goes use
   have edge0 := onEdge_after edge base
   have edgeT := onEdge_after edge0 ends

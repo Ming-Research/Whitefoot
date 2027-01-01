@@ -291,6 +291,12 @@ theorem ArgumentActs.operands {acts : List (Act σ)} (h : ArgumentActs acts) : O
 
 theorem ArgumentActs.rootless {acts : List (Act σ)} (h : ArgumentActs acts) : Rootless acts := h.operands.rootless
 
+/-- An evaluation gives no payload step an enum or a variant. -/
+theorem ArgumentActs.quiet {acts : List (Act σ)} (h : ArgumentActs acts) (base : PathBase) :
+    ∀ a ∈ acts, a.opensPayload base = false := fun a mem => by
+  have is := h a mem
+  cases a <;> first | rfl | cases is
+
 theorem reading_argument (q : PlaceAt) (name : String) :
     Gives (q.reading (σ := σ) name) fun a => argumentAct a = true := by
   unfold PlaceAt.reading

@@ -107,21 +107,18 @@ theorem RunActsOf.base_cut (given : OperandPremises env start received m prior s
     (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (rowBase : ∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0)
     {ref root : String} (goes : at1.through = some ref) (known : at1.root = some root)
-    (uses : ∃ act ∈ form, act.place? = some ⟨.root root, at1.path⟩) :
+    (uses : (⟨.root root, at1.path⟩ : ActPath).UsedIn form) :
     FoundCut R src m prior s f fn rd q written run.base at1 ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0 ∧
       at1.InUse (st.applyAll bs) ((ls ++ us) ++ (form ++ later)) := by
   obtain ⟨basePlace, walked⟩ := base_walked given is borrowed mem origin
-  obtain ⟨act, inside, place⟩ := uses
   refine ⟨⟨basePlace, walked, ⟨name, fuel, bs, st, b, held, parts.base, edge, placed, base, rfl⟩, rowBase⟩,
-    ⟨fun direct => ?_, .inr ⟨act, List.mem_append_right _ (List.mem_append_left _ inside), ⟨.root root, at1.path⟩, ?_, [],
-      ?_⟩, fun unknown => ?_⟩⟩
+    ⟨fun direct => ?_, .inr ⟨⟨.root root, at1.path⟩, ?_, (uses.append later).after fun a mem => parts.ends_quiet a mem _⟩,
+      fun unknown => ?_⟩⟩
   · rw [goes] at direct
     cases direct
   · unfold PlaceAt.paths
     rw [known]
     exact List.mem_append_left _ (List.mem_singleton_self _)
-  · rw [List.append_nil]
-    exact place
   · rw [known] at unknown
     cases unknown
 
@@ -192,7 +189,7 @@ theorem RunActsOf.of_known (given : OperandPremises env start received m prior s
     · exact belowOwn
   subst isForm
   obtain ⟨cut, use⟩ := parts.base_cut given is borrowed mem origin edge placed base rowBase goes known
-    ⟨_, List.mem_singleton_self _, rfl⟩
+    (ActPath.UsedIn.head rfl)
   have thr := cut.through goes use
   have edge0 := onEdge_after edge base
   have edgeT := onEdge_after edge0 ends

@@ -109,8 +109,7 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
     refine ⟨fun own => absurd (through.symm.trans own) (by simp),
-      .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
-        by simp [Act.place?]⟩, fun _ ref' same => ?_⟩
+      .inr ⟨⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], ActPath.UsedIn.head rfl⟩, fun _ ref' same => ?_⟩
     rw [through] at same
     cases same
     cases known : st.placesKnown ref with
@@ -122,8 +121,8 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
     | some r =>
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
-      refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
-        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩,
+      refine ⟨fun _ r' same => ?_, .inr ⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, root],
+        ActPath.UsedIn.head rfl⟩,
         fun none_ => absurd (root.symm.trans none_) (by simp)⟩
       rw [root] at same
       cases same

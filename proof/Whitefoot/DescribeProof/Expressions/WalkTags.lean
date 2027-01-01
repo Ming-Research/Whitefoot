@@ -88,40 +88,6 @@ private theorem payload_step {vn f : String} {ty ex ey : σ.Ty} {x y : Owned} {p
         · cases partY
       · cases partX
 
-/-- Payload steps check the tag in both walks even when only the
-destination is known to hold a value of its type in the store. -/
-theorem payload_tags {idx : String → Option Int} : ∀ {path : SPath} {x y : Owned} {ty tx ty' : σ.Ty}
-    {q : Path}, path.all SStep.isPayload = true → walkPath σ idx x ty path = some (q, tx) →
-      walkPath σ idx y ty path = some (q, ty') → TagsKept (some x) (some y) q
-  | [], _, _, _, _, _, _, _, walkX, _ => by
-    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walkX
-    rw [← walkX.1]
-    intro r i s eq
-    cases r <;> cases eq
-  | s :: path, x, y, ty, tx, ty', q, steps, walkX, walkY => by
-    simp only [List.all_cons, Bool.and_eq_true] at steps
-    obtain ⟨head, tail⟩ := steps
-    cases s with
-    | field | index => cases head
-    | payload vn f =>
-      obtain ⟨o, px, ex, stepX, partX, restX⟩ := walk_uncons walkX
-      obtain ⟨o', py, ey, stepY, partY, restY⟩ := walk_uncons walkY
-      change some (ObservationStep.payload vn f) = some o at stepX
-      change some (ObservationStep.payload vn f) = some o' at stepY
-      cases Option.some.inj stepX
-      cases Option.some.inj stepY
-      obtain ⟨rfl, rfl, first⟩ := payload_step partX partY
-      rcases restX with ⟨c, r, here, nextX, rfl⟩ | ⟨_, eq, _⟩
-      · rcases restY with ⟨d, r', there, nextY, same⟩ | ⟨_, same, _⟩
-        · cases List.append_cancel_left same
-          refine tags_append first ?_
-          rw [Option.bind_some, Option.bind_some, here, there]
-          exact payload_tags tail nextX nextY
-        · rw [same]
-          exact first
-      · rw [eq]
-        exact first
-
 /-- One step that goes on to one place in two values of a type takes one part of both,
 under the same tags. -/
 theorem step_tags (laws : StateLaws σ) {o : ObservationStep} {ty ex ey : σ.Ty} {x y : Owned} {px py rx ry : Path}
@@ -202,20 +168,6 @@ theorem walk_tags (laws : StateLaws σ) {idx : String → Option Int} : ∀ {pat
         exact first
     · rw [eq]
       exact first
-
-/-- The store can supply either the enclosing type or the type of
-the selected part when the walk itself checks all intervening tags. -/
-theorem selected_tags (laws : StateLaws σ) {idx : String → Option Int} {path : SPath}
-    {x y u : Owned} {ty t : σ.Ty} {q : Path}
-    (stored : σ.typed x ty = true ∨ (path.all SStep.isPayload = true ∧ σ.typed u t = true))
-    (version : σ.typed y ty = true) (walkX : walkPath σ idx x ty path = some (q, t))
-    (walkY : walkPath σ idx y ty path = some (q, t)) (part : x.at? q = some u) :
-    σ.typed u t = true ∧ TagsKept (some x) (some y) q := by
-  rcases stored with typed | ⟨steps, typed⟩
-  · obtain ⟨_, here, good⟩ := walk_present laws typed walkX
-    cases Option.some.inj (part.symm.trans here)
-    exact ⟨good, walk_tags laws typed version walkX walkY⟩
-  · exact ⟨typed, payload_tags steps walkX walkY⟩
 
 end LedAlike
 

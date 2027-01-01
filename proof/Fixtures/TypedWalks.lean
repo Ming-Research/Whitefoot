@@ -247,9 +247,10 @@ theorem unused (named : q.root = some r) (own : q.through = none) (gone : st.roo
 /-- It also leaves out a place with steps after the last act that goes to it. -/
 theorem passed (steps : q.path ≠ []) : ¬ q.InUse st [] := by
   intro used
-  rcases used.2.1 with none_ | ⟨_, mem, _⟩
+  rcases used.2.1 with none_ | ⟨_, _, used⟩
   · exact steps none_
-  · cases mem
+  · obtain ⟨_, mem, _⟩ := used.one
+    cases mem
 
 end Left
 

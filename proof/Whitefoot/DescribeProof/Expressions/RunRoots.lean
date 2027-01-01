@@ -141,6 +141,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
+/-- Evaluating the endpoints gives no payload step an enum or a variant. -/
+theorem RunActsOf.ends_quiet {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {bs ls us form : List (Act σ)} {q : PlaceAt} {lo hi : String} {ty : σ.Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs q ls lo us hi ty made form) :
+    ∀ a ∈ ls ++ us, ∀ base, a.opensPayload base = false := fun a mem base =>
+  (Formed.argument_append ((Formed.argument_walks rd fuel).atom _ _ _ parts.lower)
+    ((Formed.argument_walks rd fuel).atom _ _ _ parts.upper)).quiet base a mem
+
 /-- The cut after the endpoints has all this where the root still has its value. -/
 theorem direct_at (given : OperandPremises env start received m prior s f K fn rd q written)
     (measured : MeasuredSteps (R.params src) (R.source src)) (settles : PayloadsSettled R src f rd)
@@ -150,12 +158,12 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
     (edge : Kernel.OnEdge R src m prior s f (bs ++ (rest ++ later)) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (ends : ActsTaken (R.setting src) (st.applyAll bs) rest c0 c out0 out) (empties : EmptiesAll rd.names rest)
-    {h : Held} {above : List Tree} (of_ : above = p.kids.drop 1 ∨ above = reachedSteps (p.kids.drop 1))
+    (quiet : ∀ a ∈ rest, ∀ base, a.opensPayload base = false) {h : Held} {above : List Tree} (of_ : above = p.kids.drop 1 ∨ above = reachedSteps (p.kids.drop 1))
     (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
       BaseSays (R.params src) (R.source src) f.readAct at_ above (st.applyAll bs) c0 v h)
     (direct : at_.through = none) {r : String} (root : at_.root = some r)
     (version : (((st.applyAll bs).applyAll rest).rootVer r).isSome = true)
-    (use : ∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩) {v : SValuation} (holds : out v)
+    (use : (⟨.root r, at_.path⟩ : ActPath).UsedIn later) {v : SValuation} (holds : out v)
     (covers : CoversUnder (R.setting src) ((st.applyAll bs).applyAll rest) c v)
     (there : ∃ p w, v.place r = some p ∧ ownedAt c.store p = some w) :
     ∃ ver base t w part more, StorageAt (Place.binding f.readAct r) r at_.path ((st.applyAll bs).applyAll rest) c v h ver
@@ -209,8 +217,7 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
     · exact below_own as_
   rw [steps] at reached
   have inUse : at_.InUse (st.applyAll bs) (rest ++ later) := by
-    obtain ⟨act, mem, goes⟩ := use
-    refine ⟨fun _ r' root' => ?_, .inr ⟨act, List.mem_append_right _ mem, ⟨.root r, at_.path⟩, ?_, [], ?_⟩,
+    refine ⟨fun _ r' root' => ?_, .inr ⟨⟨.root r, at_.path⟩, ?_, use.after fun a mem => quiet a mem _⟩,
       fun none_ => ?_⟩
     · rw [root] at root'
       cases root'
@@ -219,8 +226,6 @@ theorem direct_at (given : OperandPremises env start received m prior s f K fn r
     · unfold PlaceAt.paths
       rw [root]
       exact List.mem_append_left _ (List.mem_singleton_self _)
-    · rw [List.append_nil]
-      exact goes
     · rw [root] at none_
       cases none_
   obtain ⟨ver, baseTy, B⟩ := own_base_at given measured settles walked
@@ -426,8 +431,8 @@ theorem RunActsOf.of_root (given : OperandPremises env start received m prior s 
     have one := (RootTypes.formed_cons (edgeT.formed prem.accepts prem.reads prem.laws).2).1
     obtain ⟨_, type⟩ := Option.isSome_iff_exists.1 (place_captured rfl one).1
     obtain ⟨_, _, version, _⟩ := versionType_spec type
-    exact ⟨_, direct_at given measured settles walked parts.base edge placed base ends empties of_ says direct known
-      (by rw [version]; rfl) ⟨_, List.mem_cons_self, rfl⟩ holds covers (divided row formals v holds covers)⟩
+    exact ⟨_, direct_at given measured settles walked parts.base edge placed base ends empties parts.ends_quiet of_ says
+      direct known (by rw [version]; rfl) (ActPath.UsedIn.head rfl) holds covers (divided row formals v holds covers)⟩
   exact parts.of_storage given is borrowed mem edgeT placedT words input at_
     (fun _ _ _ version type leads => edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed
       mem origin kids (into := false) ⟨(reached_own as_).1, as_⟩

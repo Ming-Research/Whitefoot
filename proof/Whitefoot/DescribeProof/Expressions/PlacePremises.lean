@@ -266,37 +266,21 @@ def RunTargets : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- A direct target needs only the selected storage. For a path below it,
-a whole observation also gives the type of the enclosing value at this cut.
-For a range parameter it suffices to observe the enclosing element
-when the path continues past the first index. -/
-def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (t : RefTarget) (d : FormalReads) : Prop :=
-  t.capture = .plain ∧ (SliceWalk st t.root d t.path ∨
-    d.mode = none ∧ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
+/-- The act takes the place at the path below what the reference refers to: a projection
+takes the place at its own path, and a slice that of the storage it divides. -/
+inductive TakesBelow {σ : StateSetting} : Act σ → String → SPath → Prop where
+  | part {name ref path tr} : TakesBelow (.refPart name ref path tr) ref path
+  | slice {name len ref mode lo hi ty e} : TakesBelow (.slice name len ref mode lo hi ty e) ref []
 
-/-- Where a place below a reference is projected, its tags agree with those of the version
-of the selected target's root (#2471). `FormationInputs.partTags` says the same. -/
+/-- Where a place below a reference is projected or sliced, its tags agree with those of the
+version of the selected target's root (#2471). For a projection `FormationInputs.partTags`
+says the same. -/
 def PartsTagged : Prop :=
-  ∀ {name ref path tr later st a held}, OnEdge R src m prior s f (.refPart name ref path tr :: later) st a held →
+  ∀ {act ref path later st a held}, TakesBelow act ref path → OnEdge R src m prior s f (act :: later) st a held →
     ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ t ∈ st.targetsOf st.nodes.length ref,
       t.selected v (evalAll (R.setting src) v st) = true →
         ∀ p, throughPlace (R.setting src) st v a.store ref t path = some p →
           tagsAlike (R.setting src) st v a t.root (some (.ref p [])) = true
-
-/-- Where a slice of storage below a formal has elements and its target is not one that
-`PlainSlice` covers, the version of the formal has the run made. -/
-def SlicesSlotted : Prop :=
-  ∀ {name len ref mode lo hi ty later st a out z u tl tu base tc p ks result},
-    OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out →
-      RunEnds st a out lo hi z u tl tu → (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base →
-        (R.setting src).rangeCells = some tc →
-          RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result → z < u →
-            ∀ v, out v → CoversUnder (R.setting src) st a v →
-              contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.ref p ks) → ∀ t,
-                (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-                  ∀ d, st.formal? t.root = some d → ¬ PlainSlice st a v t d →
-                    runInVersion (R.setting src) st v a t.root (some result) = true
 
 /-- A reference whose length the row's next act reads may be used (#2161). -/
 def LengthsValid : Prop :=
@@ -440,7 +424,6 @@ structure PlacesPremises : Prop where
     ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
   versions : VersionsHeld R src m prior s f
   tagged : PartsTagged R src m prior s f
-  slotted : SlicesSlotted R src m prior s f
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f
   there : MeasuredRootsHeld R src m prior s f fn rd q written

@@ -361,7 +361,7 @@ theorem spot_holds (given : OperandPremises env start received m prior s f K fn 
     (edge : Kernel.OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out) (placed : NamesPlaced rd.names f.readAct T c out)
     (row : ∃ recorded, InRow R src m prior s f recorded later T c out)
-    (use : ∃ act ∈ later, act.place? = some ⟨.root rp.root, rp.path ++ at_.path⟩) {v : SValuation} (holds : out v)
+    (use : (⟨.root rp.root, rp.path ++ at_.path⟩ : ActPath).UsedIn later) {v : SValuation} (holds : out v)
     (covers : CoversUnder (R.setting src) T c v) (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y)
     {p0 : Place} {ver : String} {base X : (R.setting src).Ty} {source : Held} {q0 : Place}
     (A : SpotAt rp.root rp.path T c v p0 ver base X source q0) {w : Owned} (here : ownedAt c.store q0 = some w)
@@ -370,9 +370,6 @@ theorem spot_holds (given : OperandPremises env start received m prior s f K fn 
   obtain ⟨_, _, prem⟩ := given.premises
   intro front step tail split_ d t U walk there
   have typedU : (R.setting src).typed U t = true := prem.laws.parts _ w X front d t U typed walk there
-  have use : ∃ act ∈ later, ∃ more, act.place? = some ⟨.root rp.root, (rp.path ++ at_.path) ++ more⟩ := by
-    obtain ⟨act, mem, place⟩ := use
-    exact ⟨act, mem, [], by rw [List.append_nil]; exact place⟩
   have judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out (.root rp.root)
       (rp.path ++ front) S rest c1 mid →
         Judged (R.setting src) f.readAct S T c1 c v mid (.root rp.root) (rp.path ++ front) U t := by
@@ -403,7 +400,7 @@ theorem spot_holds (given : OperandPremises env start received m prior s f K fn 
   | payload u g =>
     exact step_payload given settles found (.spot nowhere known one fixed) edge is taken use split_ rfl typedU judges
   | index i =>
-    exact step_index given found (.spot nowhere known one fixed) edge is taken use offsets split_ rfl typedU judges
+    exact step_index given found (.spot nowhere known one fixed) edge is taken use.one offsets split_ rfl typedU judges
 
 /-- What the cut where a place was found through such a reference has of it: the place, by the
 path from the root and the steps after the reference, its type, and the key sets, which are
@@ -424,6 +421,7 @@ theorem spot_base (given : OperandPremises env start received m prior s f K fn r
     (base : ActsTaken (R.setting src) st bs b c0 held out0)
     (row : ∃ recorded, InRow R src m prior s f recorded later (st.applyAll bs) c0 out0)
     (use : ∃ act ∈ later, act.place? = some ⟨.root rp.root, rp.path ++ at_.path⟩)
+    (used : (⟨.root rp.root, rp.path ++ at_.path⟩ : ActPath).UsedIn later)
     (ordinary : at_.path = [] → ∀ tr, st.rootTyOf r = some tr →
       (R.setting src).referent tr ≠ some ((R.setting src).int 64 false)) {u : SValuation} (holds : out0 u)
     (covers : CoversUnder (R.setting src) (st.applyAll bs) c0 u) {h : Held} {above : List Tree}
@@ -567,7 +565,7 @@ theorem spot_base (given : OperandPremises env start received m prior s f K fn r
       q0 := atRead.after after fixed (formals rp.root) captures here fun d formal version' type' =>
     P.live.passed thr.stands mem goesTo ((formals rp.root).trans formal) u holds covers source tyR
       ((captures d).trans (atRead.passed d formal)) (Option.bind_eq_some_iff.2 ⟨_, version', type'⟩)
-  have settled := spot_holds given settles P found root fixes one fixed edge rfl base placed1 row ⟨act, mem, goesTo⟩ holds
+  have settled := spot_holds given settles P found root fixes one fixed edge rfl base placed1 row used holds
     covers offsets atBase here typed
   have leads := selects.leads prem.laws measured prem.laws.count_words.slotted typed rowLeads settled
   obtain ⟨t, part, walk, there, typedPart⟩ := selects.walk prem.laws typed rowLeads leads settled

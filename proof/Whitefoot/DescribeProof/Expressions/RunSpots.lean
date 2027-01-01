@@ -148,7 +148,8 @@ theorem RunActsOf.of_spot (given : OperandPremises env start received m prior s 
     cases kind
   have found := fun u (hu : out0 u) (cu : CoversUnder (R.setting src) (st.applyAll bs) c0 u) =>
     spot_base given measured settles runTargets P isPlace walked kids scope word parts.base reads goes unknown known nowhere
-      fixes one plain steps edge placed base rowBase ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩ ordinary hu cu
+      fixes one plain steps edge placed base rowBase ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩
+      (ActPath.UsedIn.after (fun a mem => parts.ends_quiet a mem _) (ActPath.UsedIn.head rfl)) ordinary hu cu
       below (says u hu cu)
   have offsetsOf : ∀ {S : State (R.setting src)} {u : SValuation},
       (∀ y ∈ SPath.subscripts at1.path, OffsetTyped S u y) →

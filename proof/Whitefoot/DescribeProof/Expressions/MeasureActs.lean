@@ -55,7 +55,7 @@ theorem measuring_root (measuring : at_.measuring name m = some act) {r : String
 theorem measuring_inUse (measuring : at_.measuring name m = some act) (formed : act.formedIn st = true)
     {later : List (Act σ)} : at_.InUse st (act :: later) := by
   obtain ⟨p, goes, mem⟩ := measuring_goes measuring
-  refine ⟨fun _ r root => ?_, .inr ⟨act, List.mem_cons_self, p, mem, [], by rw [goes, List.append_nil]⟩,
+  refine ⟨fun _ r root => ?_, .inr ⟨p, mem, ActPath.UsedIn.head goes⟩,
     fun root ref through => ?_⟩
   · simp only [PlaceAt.measuring, root, Option.some.injEq] at measuring
     subst measuring

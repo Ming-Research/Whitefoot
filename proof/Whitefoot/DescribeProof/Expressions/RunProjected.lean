@@ -285,7 +285,6 @@ theorem RunActsOf.of_projected (given : OperandPremises env start received m pri
     (measured : MeasuredSteps (R.params src) (R.source src)) (settles : PayloadsSettled R src f rd)
     (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
     (versions : VersionsHeld R src m prior s f) (tagged : PartsTagged R src m prior s f)
-    (slotted : SlicesSlotted R src m prior s f)
     {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))}
     {at1 : PlaceAt} {made : RunSource} {above : List Tree} {h : Held}
     (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
@@ -340,7 +339,8 @@ theorem RunActsOf.of_projected (given : OperandPremises env start received m pri
   have use : at1.InUse (st.applyAll bs) ((ls ++ us) ++ ([.refPart ("%" ++ name ++ " base") x at1.path tr,
       .slice name (name ++ " length") ("%" ++ name ++ " base") made.mode lo hi ty (.sub (.name hi) (.name lo))] ++ later)) := by
     refine ⟨fun none_ => (Option.some_ne_none x (goes.symm.trans none_)).elim,
-      useEnds.2.1.imp_right fun ⟨act, inside, rest⟩ => ⟨act, List.mem_append_right _ inside, rest⟩, fun none_ y goes' => ?_⟩
+      useEnds.2.1.imp_right fun ⟨way, among, used⟩ =>
+        ⟨way, among, used.after fun a inside => parts.ends_quiet a inside _⟩, fun none_ y goes' => ?_⟩
     have same : x = y := Option.some.inj (goes.symm.trans goes')
     rw [← same]
     exact placesKnown_before prem.laws wellBase (RootTypes.formed_append formedBase).1 typedBase (useEnds.2.2 none_ x goes)
@@ -449,7 +449,7 @@ theorem RunActsOf.of_projected (given : OperandPremises env start received m pri
       (((st.applyAll bs).applyAll (ls ++ us)).targetsOf ((st.applyAll bs).applyAll (ls ++ us)).nodes.length x).filter
         (RefTarget.selected v (evalAll (R.setting src) v ((st.applyAll bs).applyAll (ls ++ us)))) by
           rw [one]; exact List.mem_cons_self)
-    exact tagged edgeEnds v holds covers t among chosen kp.place leads'
+    exact tagged .part edgeEnds v holds covers t among chosen kp.place leads'
   have whole : st.applyAll (bs ++ (ls ++ us)) = (st.applyAll bs).applyAll (ls ++ us) := State.applyAll_append _ _ _
   have facts := parts.projected_facts given targets P (parent := x) (kp := kp) (steps := belowSteps above) (later := later)
     (ref := "%" ++ name ++ " base") (len := name ++ " length") (mode := made.mode) (tr := tr)
@@ -468,7 +468,7 @@ theorem RunActsOf.of_projected (given : OperandPremises env start received m pri
       exact (run_holds_run wellEnds run_ known.selected).elim
     · exact ⟨i, tail, path⟩) type refers0 leads cells
   obtain ⟨_, _, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
-  exact RunForm.storage_slice given versions slotted (pre := [.refPart ("%" ++ name ++ " base") x at1.path tr])
+  exact RunForm.storage_slice given versions tagged (pre := [.refPart ("%" ++ name ++ " base") x at1.path tr])
     (later := later) (len := name ++ " length") (ref := "%" ++ name ++ " base") (mode := made.mode) (p := kp.place)
     (ks := kp.keys) parts.forms edgeEnds took words bound cells kind elems resultTy element ordinary at_ same
     (P.captures cut.stands)
