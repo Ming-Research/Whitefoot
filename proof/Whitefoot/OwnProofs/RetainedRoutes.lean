@@ -46,6 +46,7 @@ open FrozenSteps (Lives)
 section Registered
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Root}
 
+omit [Code C P] in
 /-- A shift of a strand changes no object and no root of one. -/
 private theorem quiet_shift (ok : Valid o r m) (sh : R.Shift m s m') : ObjectPlaces.Quiet o r m m' := by
   obtain ⟨st, f, rest, pt, origin, base, _, found, _, _, _, frames, _, _, shifts, after⟩ := sh
@@ -429,7 +430,9 @@ private theorem entered {K : Machine P → Prop} {now : Prop} {N : Machine P} (a
       exact good x _ param v mem z sel
     · exact absurd decl (entry_undeclared after body)
   · obtain ⟨w, arg, copy⟩ := copies y T param
-    have at_ := Kernel.bindArgs_root (store := ⟨[], []⟩) (act := g.act) names
+    have at_ : ∀ {h : Held}, (entryName y, h) ∈ args →
+        (bindArgs ⟨[], []⟩ g.act args).root? (.binding g.act (entryName y)) = some h :=
+      fun mem => Kernel.bindArgs_root names mem
     obtain rfl : v = w := Option.some.inj ((at_ mem).symm.trans (at_ copy))
     exact good y T param v arg z sel
 
@@ -475,6 +478,7 @@ private theorem start_value {i : Nat} {v : Held}
       exact ⟨x, get, kind, rfl⟩
   · cases eq
 
+omit [DecidableEq Ty] in
 /-- At the start each handle inside a frozen object names an object of the
 type it declares, so the values fit under the declarations. -/
 theorem start_fits (e : EntryObjects R.code R.tc R.prog R.nodeOf) :
