@@ -427,8 +427,6 @@ public import Whitefoot.ThirdCaseProof.Records
 public import Whitefoot.ThirdCaseProof.Selection
 public import Whitefoot.ThirdCaseProof.Projection
 public import Whitefoot.ThirdCaseProof.Binding
-public import Whitefoot.ThirdCaseProof.Entry
-public import Whitefoot.ThirdCaseProof.Judgments
 public import Whitefoot.ThirdCaseProof.Modules
 public import Whitefoot.ThirdCaseProof.Reading
 public import Whitefoot.ThirdCaseProof.Bodies
