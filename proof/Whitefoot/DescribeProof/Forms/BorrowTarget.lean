@@ -46,7 +46,8 @@ private theorem bare_target {rd : ActReads σ} {tag : String} {fuel : Nat} {p : 
       obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp found
       dsimp only at h
       split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+      · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
         obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
         obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
         cases h

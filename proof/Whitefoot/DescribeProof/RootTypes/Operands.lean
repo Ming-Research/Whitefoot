@@ -796,6 +796,7 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
     unfold selectedTy
     rw [parts_below hk hb reach]
     exact ⟨_, rfl⟩
+  have made := h
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -809,8 +810,9 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
       dsimp only at h
       split at h
       · next s rest hd =>
+        obtain ⟨⟨last, tail⟩, selected, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨rb, forms, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨_, hrun, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨_, path'⟩, hsteps, _⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨cut, ranged⟩ := cut_first _ _ hd
         have no : ∀ a ∈ steps.takeWhile fun s => !hasNode s.kids "range_tail", hasNode a.kids "range_tail" = false :=
@@ -823,21 +825,16 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
             (congrArg (List.take (steps.takeWhile fun s => !hasNode s.kids "range_tail").length) cut).trans
               (take_own _ _)
           rw [hk, List.take_succ_cons, own] <;> rfl
-        rw [shape] at forms hrun
-        have base : rb.base =
-            .node p.prod (.node "pbase" [.leaf x] :: steps.takeWhile fun s => !hasNode s.kids "range_tail") := by
-          rw [run_base forms]
-          show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: (steps.takeWhile fun s =>
-            !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
-          rw [List.dropLast_concat]
-        obtain ⟨held, above, reach⟩ := run_below hrun base no
+        rw [shape] at selected
+        have full := hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)
+        have range : hasNode s.kids "range_tail" = true := by simpa using ranged
+        obtain ⟨first, held, path, initial, reach⟩ := place_initial made full no range
         have fs : Fit s := (fit.kid (k := s) (by
           rw [hk]
           refine List.mem_cons_of_mem _ ?_
           rw [cut]
           exact List.mem_append_right _ List.mem_cons_self)).self
-        exact ⟨_, selected_after fs (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) hb no
-          (by simpa using ranged) reach forms (steps_as _ _ _ _ _ hsteps)⟩
+        exact ⟨_, selected_suffix fs full hb no range reach initial selected forms (steps_as _ _ _ _ _ hsteps)⟩
       · cases steps with
         | nil => exact below (held := false) (path := []) hk hb ⟨rfl, trivial⟩
         | cons s rest =>

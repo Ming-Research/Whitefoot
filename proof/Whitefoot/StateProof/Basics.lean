@@ -731,11 +731,18 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     funext base parent ty p
     unfold RefTarget.inSlot
     rw [hpast]
+  have hled : t.led σ (contentIndex memo) = t.led σ (contentIndex memo') := by
+    funext base w ty p
+    have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path = walkPath σ (contentIndex memo') w ty t.path :=
+      fun w ty => walkPath_congr w ty t.path fun x hx =>
+        hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))
+    unfold RefTarget.led
+    simp only [hw]
   have hop : ∀ y ∈ t.capture.operands, y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
     List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
   unfold RefTarget.fits
   dsimp only
-  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hver, hchoice]
+  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hled, hver, hchoice]
   cases hcap : t.capture with
   | interval mode l u parent =>
     rw [hcap] at hop
@@ -752,6 +759,12 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
         dsimp only
         rw [h1, h2, h3]
     | _ => cases parent <;> rfl
+  | page i | segment i =>
+    rw [hcap] at hop
+    have hx := hi i (hop i (by simp [Capture.operands, Capture.positions]))
+    cases h with
+    | range => dsimp only; rw [hx]
+    | _ => rfl
   | entries map set =>
     rw [hcap] at hop
     have h1 := hm map (hop map (by simp [Capture.operands, Capture.parent?]))
@@ -4840,12 +4853,13 @@ def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : 
       !ts.all (fun u => (version u.root).any t.isVer) then acc
   else
     let name := s.unused ("observation " ++ ref)
+    let known := t.partsKnown m x atEntry
     let m := { m with
-      inputs := if (t.alternativeReads ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
+      inputs := if (t.alternativeReads known ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
     let m := if atEntry then
         { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
       else { m with deref := fun y => if y == x then some name else m.deref y }
-    (s.addNode name (.val (t.alternativeVal ts version ty)) ty, m)
+    (s.addNode name (.val (t.alternativeVal known ts version ty)) ty, m)
 
 end StateProof
 

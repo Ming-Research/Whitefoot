@@ -433,6 +433,9 @@ structure RefTarget where
   /-- A scalar a header saved below a cover that a length may lie under
   (`HeaderLoc.lengths`). -/
   lengths : Bool := false
+  /-- The root version at range formation agrees with the entire storage,
+  including segment boundaries. Formal observations need not do so. -/
+  ownedRoot : Bool := false
   deriving DecidableEq, Repr
 
 /-- Whether the target is the number of entries a parameter refers to, which its
@@ -853,6 +856,12 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+  /-- A row of a state as a relation writes it: its spelling and the names of its
+  type arguments [OP-17] (L5). A setting that names none has no result of a row
+  that a relation and the state share. -/
+  rowKey : String → Option (String × List String) := fun _ => none
+  /-- The width of a float type (L3). -/
+  floatOf : Ty → Option Nat := fun _ => none
 
 def StateSetting.fullMeasureFacts (σ : StateSetting) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
   σ.measureFacts ty m x y ++ (σ.measureLink ty m).relations x y

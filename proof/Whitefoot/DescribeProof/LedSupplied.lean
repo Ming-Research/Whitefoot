@@ -101,7 +101,8 @@ theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
       obtain ⟨r, _, made⟩ := Option.bind_eq_some_iff.1 made
       dsimp only at made
       split at made
-      · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      · obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+        obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, hs, made⟩ := Option.bind_eq_some_iff.1 made
         cases made
