@@ -1774,6 +1774,27 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.R
     SymCode.Ordered c :=
   SiteSteps.internalOrder accepts read sites listed
 
+/-- Reachable machine points occur before the exit rows, even for a back edge. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) (settled : List (SPt × HeaderInfo))
+    (core : List (SPt × Into σ SPt))
+    (table : (buildFn prm sp src fn settled).table =
+      core ++ ((exitEdges prm sp src fn).filterMap SymEdge.exitPoints).flatMap (·.1))
+    {pt : SourcePt} (seen : pt ∈ reachable (entryOf fn) (fnEdges prm sp src fn).2) :
+    SPt.of pt ∈ core.map (·.1) :=
+  SiteSteps.reachableKey prm sp src fn entry settled core table seen
+
+/-- Call continuation dependencies are local even before comparing the two readings. -/
+example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {sig : EntrySig σ} (entry : sp.entry fn = some sig) (settled : List (SPt × HeaderInfo))
+    (core : List (SPt × Into σ SPt))
+    (table : (buildFn prm sp src fn settled).table =
+      core ++ ((exitEdges prm sp src fn).filterMap SymEdge.exitPoints).flatMap (·.1))
+    {x : SPt × Into σ SPt} (mem : x ∈ fnPointsOnEdges prm sp src fn)
+    {p before info after} (call : x.2 = .continuation p before info after) :
+    ∀ d ∈ x.2.deps, d ∈ core.map (·.1) :=
+  SiteSteps.continuationKeys prm sp src fn entry settled core table mem call
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
