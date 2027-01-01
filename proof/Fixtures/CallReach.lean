@@ -329,7 +329,7 @@ example : LookupAgreement shared grown (w.below [Layout.len]) 1 :=
 
 example : ¬ LookupAgreement shared grown (w.below [Layout.len]) 2 := by
   intro same
-  have admits := (same _ (ov_covers_refl _)).2
+  have admits := (same _ (ov_covers_refl _)).2.1
   exact (by decide +kernel : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
     lengthAdmits (ownedAt grown (w.below [Layout.len])) 2) admits
 

@@ -385,8 +385,8 @@ def inside (before : Owned) : Case loose :=
 #guard (inside (inSlots 2)).follows (reference (item 0 cell)) (inSlots 9) == (true, true)
 -- The entry reads as the default before the write, so the header's list has
 -- no part of it to take.
-#guard (holding (.keyed blank)).setAt [1, Layout.slots, 0, 0] (some (u 9)) == some (inMap 9)
-#guard (holding (.keyed blank)).writeAt [1, Layout.slots, 0, 0] (some (u 9)) == none
+#guard (holding (.keyed blank)).writeAt [1, Layout.slots, 0, 0] (some (u 9)) == some (inMap 9)
+#eval (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9)
 #guard (inside (holding (.keyed blank))).follows (reference (item 0 cell)) (inMap 9) == (false, false)
 
 /-! ## A parameter the function's row says nothing of -/

@@ -366,7 +366,7 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨fresh, freshLen⟩, apart⟩, _⟩, endpoints⟩, _⟩, _⟩, _⟩, each⟩ := formed'
   have mem : t ∈ st.targetsOf st.nodes.length ref :=
     (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
-  obtain ⟨ver, atVer⟩ := Option.isSome_iff_exists.1 (each t mem).2
+  obtain ⟨ver, atVer⟩ := Option.isSome_iff_exists.1 (each t mem).2.1
   obtain ⟨_, _, _, l, u, same, lower, upper, least, order, parts⟩ := runPartOf_parts laws cells selects
   cases same
   have count : Int.ofNat es.length = u - l := by

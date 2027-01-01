@@ -256,7 +256,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
-    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
+    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice, _⟩ := alike
     have refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true := by
       rw [typed0, Option.bind_some, refers]
       rfl

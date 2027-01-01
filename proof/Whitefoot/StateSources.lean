@@ -1747,6 +1747,13 @@ def versionType (st : State σ) (root : String) (path : SPath) : Option σ.Ty :=
   | some ⟨_, .ver _, ty⟩ => pathTy σ ty path
   | _ => none
 
+/-- The type of the place a header lists of a root, whose subscripts stand for
+any offset or map entry (`wildPathTy`). -/
+def listedType (st : State σ) (root : String) (path : SPath) : Option σ.Ty :=
+  match (st.rootVer root).bind st.node? with
+  | some ⟨_, .ver _, ty⟩ => wildPathTy σ ty path
+  | _ => none
+
 def capturePath (st : State σ) (root : String) (path : SPath) : Bool :=
   (st.versionType root path).isSome && path.subscripts.all st.readsVal
 

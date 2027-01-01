@@ -115,7 +115,8 @@ theorem stores_sources (wf : WF S) (h : Parented S) {a : Act σ} (formed : a.for
             cases nonempty
           | cons u us => exact ⟨u, List.mem_cons_self⟩
         have one := List.all_eq_true.1 each u hu
-        obtain ⟨one, none_⟩ := Bool.and_eq_true_iff.1 one
+        obtain ⟨one, marks⟩ := Bool.and_eq_true_iff.1 one
+        have none_ := (Bool.and_eq_true_iff.1 marks).1
         obtain ⟨one, empty⟩ := Bool.and_eq_true_iff.1 one
         obtain ⟨one, _⟩ := Bool.and_eq_true_iff.1 one
         obtain ⟨same, _⟩ := Bool.and_eq_true_iff.1 one

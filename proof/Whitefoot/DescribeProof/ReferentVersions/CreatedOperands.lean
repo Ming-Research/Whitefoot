@@ -373,7 +373,8 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
         rw [eq]
         rfl)
   obtain ⟨tg, mem, one, old⟩ := parent.source wf isRef content live
-  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
+  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2).1
   have isSlice : S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi) tg = some { tg with
       ver, capture := .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)), projection := S.projectionOf tg.root } := by
     unfold State.sliceTarget

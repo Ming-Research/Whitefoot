@@ -469,6 +469,14 @@ operation for evaluating an ordinary offset on a map. -/
 def StateSetting.wildElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
   σ.element ty <|> σ.entry ty
 
+/-- The type a path of a listed change reaches. Its subscripts stand for any
+offset, so they also pass through the entries of a map [STATE-5]. -/
+def wildPathTy (σ : StateSetting) : σ.Ty → SPath → Option σ.Ty
+  | ty, [] => some ty
+  | ty, .field f :: rest => (σ.field ty f).bind fun (_, t) => wildPathTy σ t rest
+  | ty, .payload v f :: rest => (σ.payloadField ty v f).bind fun (_, t) => wildPathTy σ t rest
+  | ty, .index _ :: rest => (σ.wildElement ty).bind fun t => wildPathTy σ t rest
+
 theorem StateSetting.wild_of_element {σ : StateSetting} {ty el : σ.Ty}
     (h : σ.element ty = some el) : σ.wildElement ty = some el := by
   rw [wildElement, h]

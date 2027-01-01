@@ -6,7 +6,9 @@ import Whitefoot.TypingStatements
 namespace Kernel.DescriptorTests.KeySelectors
 open PageSelectors (word)
 
-private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
+/-- `want` has the absolute start of the run that the selector names and the
+numbers of its slots. An empty segment has a start too. -/
+private def checkKey (ty expr : String) (i : Nat) (want : Option (Nat × List Nat))
     (reads : List Nat) (tape : Tape MT) : Option (Bool × Bool × Bool) := do
   let src := readSource (.node "program" (judgedItems (linesBytes [
     "fn f(m: &ConcurrentHashMap<u8>, s: &" ++ ty ++ "<u8>, i: u64) -> result: unit reads(m), reads(s) {",
@@ -24,10 +26,11 @@ private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
     else OwnFixture.storage 6 8 0 (List.replicate 6 (some (.int 8 false 7)) ++ [none,none])
   let st := (store v i).setRoot (binding "m").root (some (.ref (binding "map")))
   let owner := binding "owner"
-  let places := (want.getD []).map fun j => owner.below (Layout.slotPath j)
+  let places := (want.elim [] (·.2)).map fun j => owner.below (Layout.slotPath j)
   let index := if expr == "&s^.all" then [] else [binding "i"]
   let beforeBytes := [binding "s"] ++ index ++ reads.map fun j => owner.below [j]
-  let plain := evaluate prm st a == want.map fun _ => (Held.range owner.run places [], beforeBytes)
+  let plain := evaluate prm st a == want.map fun (start, _) =>
+    (Held.range { owner.run with start := some start } places [], beforeBytes)
   let scope := ("m","m") :: names
   let row : Row Place := withPlace prm src ([],0) scope 60 p fun q => .finish (.goto q.place)
   let inputs := row.keyInputs {} st
@@ -49,11 +52,11 @@ private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
   return (plain, keyed, typed)
 
 private def checks := [
-  checkKey "Segments" "&s^[i]" 2 (some [2,3,4]) [Layout.bounds] [w,none],
-  checkKey "Segments" "&s^[i]" 1 (some []) [Layout.bounds] [w,none],
+  checkKey "Segments" "&s^[i]" 2 (some (2, [2,3,4])) [Layout.bounds] [w,none],
+  checkKey "Segments" "&s^[i]" 1 (some (2, [])) [Layout.bounds] [w,none],
   checkKey "Segments" "&s^[i]" 3 none [Layout.bounds] [w,none],
-  checkKey "Segments" "&s^.all" 0 (some [0,1,2,3,4]) [Layout.cap] [w],
-  checkKey "Paged" "&s^.pages[i]" 1 (some [4,5]) [Layout.len,Layout.head,Layout.cap] [w,w,w,w],
+  checkKey "Segments" "&s^.all" 0 (some (0, [0,1,2,3,4])) [Layout.cap] [w],
+  checkKey "Paged" "&s^.pages[i]" 1 (some (4, [4,5])) [Layout.len,Layout.head,Layout.cap] [w,w,w,w],
   checkKey "Paged" "&s^.pages[i]" 2 none [Layout.len] [w,w,w,w]]
 
 #eval show IO Unit from

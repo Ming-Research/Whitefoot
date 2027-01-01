@@ -741,7 +741,7 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
         if altered { observed with base := Cut.rebase observed.base } then
           throw s!"wrong parent base matched at {ref}"
       let points := h.typedPlaces ty
-      let starts := rootSpots σ st c.next c.a t.root
+      let starts := rootSpots σ st c.next c.a t
       let .range base slots keys := h | throw "not a range"
       let extent := contentIn memo (ref ++ " length")
       let matchesSize := fun (n : Nat) => sameHeld extent (some (.owned (.int 64 false (Int.ofNat n))))
