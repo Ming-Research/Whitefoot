@@ -12,7 +12,9 @@ public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.EdgeReleases
-public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.RowPrefixPositions
 
 /-! # Which returning rows have run
@@ -454,6 +456,74 @@ theorem ReturnSeparation.of_row {C P Ty : Type} [Code C P] [DecidableEq Ty]
   exact List.length_eq_zero_iff.mp (by omega)
 
 #print axioms ReturnSeparation.of_row
+
+private theorem word_last {Ty : Type} [DecidableEq Ty] {kw : ReadWidths}
+    {c : Ctx Ty} {st : AState Ty} {k : Nat} {h : RPlace Ty} {claim : Bool}
+    {left right : List (SAccess Ty)} {sa : SAccess Ty}
+    (made : evAccesses kw c st k (.decide h claim) = left ++ sa :: right)
+    (word : sa.isWord = true) : right = [] := by
+  simp only [evAccesses] at made
+  rcases List.append_eq_append_iff.mp made with ⟨mid, _, eq⟩ | ⟨mid, split, eq⟩
+  · cases mid with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at eq
+      rw [← eq.1] at word
+      cases word
+    | cons a mid =>
+      simp only [List.cons_append, List.cons.injEq] at eq
+      have len := congrArg List.length eq.2
+      simp only [List.length_cons, List.length_nil, List.length_append] at len
+      exact List.length_eq_zero_iff.mp (by omega)
+  · cases mid with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at eq
+      rw [eq.1] at word
+      cases word
+    | cons a mid =>
+      have mem : sa ∈ resolveAccesses kw c st h := by
+        rw [split, (List.cons.inj eq).1]
+        exact List.mem_append_right _ List.mem_cons_self
+      rw [OffWord.resolve sa mem] at word
+      cases word
+
+/-- Only the static decision event can account for a shared access.
+It comes first, and its word follows all accesses of the handle.
+It remains to check the events after the decision on this return. -/
+theorem ReturnSeparation.of_return {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {v w : Machine SourcePt} (d : RowWhole C P Ty) {rs : List Owned} (ret : d.ctl = .ret rs)
+    (tail : ∀ h claim post, d.node.evs = .decide h claim :: post →
+      nodeAccessesFrom d.widths d.context 1 (evStep d.context d.input (.decide h claim)).1 post = []) :
+    ReturnSeparation n v w s d.events := by
+  apply ReturnSeparation.of_row d.toRowRun
+  intro x shared
+  obtain ⟨pre, e, post, left, sa, right, events, made, count, matched, _⟩ := x.matched
+  have word : sa.isWord = true := by
+    cases plain : sa.isWord with
+    | true => rfl
+    | false =>
+      obtain ⟨l, _, hit⟩ := List.any_eq_true.mp (matched_storage matched plain)
+      have near := StackOrder.return_accessible d ret x (l := l) (Bool.and_eq_true_iff.mp hit).1
+      unfold Access.shared at shared
+      split at shared
+      · rename_i o root
+        rw [root] at near
+        exact False.elim near
+      · cases shared
+  have mem : sa ∈ left ++ sa :: right := List.mem_append_right _ List.mem_cons_self
+  rw [← made] at mem
+  obtain ⟨h, claim, rfl, _⟩ := word_event mem word
+  have atNode : d.b.nodes[d.j]? = some d.node := d.atWhole.trans (congrArg some d.full)
+  have first := Guards.decide_first (Guards.atomicsFormed_of_form d.runs.1.2.1 d.body) atNode events
+  subst pre
+  have empty := word_last made word
+  subst right
+  change evAccesses d.widths d.context d.input 0 (.decide h claim) = left ++ [sa] at made
+  change (RowEvent.accesses x.prior).length = 0 + left.length at count
+  change d.node.evs = .decide h claim :: post at events
+  rw [count, events, nodeAccesses, nodeAccessesFrom, tail h claim post events, made]
+  simp
+
+#print axioms ReturnSeparation.of_return
 
 /-- Both rows access the first place on which their input stores
 disagree. A conflicting write unordered with that prefix would

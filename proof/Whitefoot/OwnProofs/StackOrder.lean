@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RowWrites
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.OwnProofs.ExitFacts
 public import Whitefoot.OwnProofs.HostCalls
@@ -991,11 +992,11 @@ def RecordsIn [Named] (ord : ActOrder) (old : ActId → ActId → Prop) (es : Li
 it writes and records was formed in a snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). -/
 private theorem runRefs [Named] [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d.f.act c) (h : Refs d.R.order old d.m.store)
-    (quiet : ∀ x q g, d.node.evs.getLast? ≠ some (.atomicBegin x q g)) : Refs d.R.order old d.store ∧ RecordsIn d.R.order old d.events := by
+    (quiet : ∀ x q g, d.node.evs.getLast? ≠ some (.atomicBegin x q g)) :
+    (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs d.R.order old s') ∧
+    Refs d.R.order old d.store ∧ RecordsIn d.R.order old d.events := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
-  suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs d.R.order old s') ∧
-      Refs d.R.order old d.store ∧ RecordsIn d.R.order old d.events from key.2
   refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => (∀ k s', k ≤ (RowEvent.accesses acc).length → d.snapshot k = some s' → Refs d.R.order old s') ∧
@@ -1103,7 +1104,7 @@ private theorem rowRecords [Named] [Code C P] {R : SeqRun C P Ty} {m : Machine P
     obtain ⟨after, records⟩ := beginRefs d free refs last named
     refine ⟨after, fun r ts base mem => ?_⟩
     exact (records r ts base mem).imp_right fun proof => ⟨d.node.evs, proof⟩
-  · obtain ⟨after, records⟩ := runRefs d free refs fun x q g last => begins ⟨x, q, g, last⟩
+  · obtain ⟨_, after, records⟩ := runRefs d free refs fun x q g last => begins ⟨x, q, g, last⟩
     exact ⟨after, fun _ _ _ mem => .inl (records _ _ _ mem)⟩
 
 /-! ## What a call or a start passes -/
@@ -3047,6 +3048,37 @@ private theorem rowRefs {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     (run : R.Running m sid st f) (free : ∀ c, ¬ old f.act c) (refs : Refs R.order old m.store)
     (res : R.result m st f = .ok t evs ctl) : Refs R.order old t :=
   (rowRecords h run free refs (fun _ _ _ _ _ _ => trivial) res).1
+
+/-- At an access of a returning row, the store before that instruction
+has the same reference bounds as the entry store. Restore the entry
+copy only for a formal root. -/
+theorem return_accessible (d : RowWhole C P Ty) {rs : List Owned} (ret : d.ctl = .ret rs)
+    (x : RowAccess d.toRowRun) {l : Loc Ty} {val : Valuation}
+    (hit : concretizesB d.R.tc val (formationStore d.m.store x.before d.f.act l.known.root)
+      d.f.act l x.access.place = true) :
+    ExitFacts.accessible d.R.order d.f.act x.access.place.root := by
+  have quiet : ∀ name q g, d.node.evs.getLast? ≠ some (.atomicBegin name q g) := by
+    intro name q g last
+    have acts := d.stepChecks.1
+    simp only [stepActs, Bool.and_eq_true] at acts
+    obtain ⟨_, _, _, ctl, _⟩ := begun_state acts.2 last
+    rw [ret] at ctl
+    cases ctl
+  have refs := (reached d.runs).1
+  have cuts := (runRefs d (idle d.runs d.running) refs quiet).1
+  have count := (List.getElem?_eq_some_iff.mp x.access_get).1
+  have current := cuts _ x.before (Nat.le_of_lt count) (x.path.storeBefore (point := d.f.point))
+  have formed : Refs d.R.order (Owes d.m.strands)
+      (formationStore d.m.store x.before d.f.act l.known.root) := by
+    cases l.known.root with
+    | refParam name =>
+      apply current.set
+      intro v hv
+      exact refs _ _ (ov_root?_mem hv)
+    | _ => exact current
+  exact Before.accessible (place_of ((formed.closed d.f.act).path (Le.refl d.f.act) l.known) hit)
+
+#print axioms return_accessible
 
 /-- An access matched in the entry store can reach only roots accessible
 to the activation. A reference parameter takes its entry copy from that
