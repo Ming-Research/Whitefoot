@@ -17,14 +17,14 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The access coverage needed when the trace ends without a step
-of the returning strand. The input to the final row is in the trace. -/
+/-- The remaining access coverage when the row returns but the
+machine cannot take that strand's step, even on its own branch. -/
 def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
     (w : Witness R) (received : start.Formed) (m : Machine SourcePt) : Prop :=
   letI := R.bodyTypes src
   let c := t.calling
   prior = t.n :: t.later →
-  stepBy (R.started src start received) env t.n c.s ≠ some m →
+  stepBy (R.started src start received) env t.n c.s = none →
   ∀ fn body,
     let W := replacing (w.realized src env start received) c.made c.s t.strand c.g t.callers fn body
     W.At c.made →
@@ -103,19 +103,24 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
         t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
       t.store t.atEnd.store := by
     rw [ended]
-    refine replacement_edits pr free so.execution so.inOrder inner P t.segment L.run ?_ L.ran
-    apply Classical.byContradiction
-    intro absent
-    have recorded := fun h => absent (.inl h)
-    have eq : prior = t.n :: t.later := by
-      by_cases lt : t.later.length + 1 < prior.length
-      · obtain ⟨x, sub, _, step⟩ := return_step pr free so.execution t.returns lt
-        exact (recorded ⟨x, sub.trans (List.suffix_cons _ _), step⟩).elim
-      exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
-    have suffix : (m :: t.n :: t.later) <:+ m :: prior := ⟨[], congrArg (List.cons m) eq.symm⟩
-    have placed := final eq (fun step => recorded ⟨m, suffix, step⟩) fn body current out evs L.ran
-    rw [history] at placed
-    exact absent (.inr ⟨L.stack, placed⟩)
+    cases step : stepBy (R.started src start received) env t.n c.s with
+    | some next =>
+      -- The recorded successor may be another strand's. Extend only
+      -- the prefix ending at n, for the physical edit bound alone.
+      have ex := Execution.cons_strand step (soFar_before so inner).execution
+      have ordered := Realized.noneTaken_of_launchesNone pr.unlaunched (newest_reached ex)
+      exact replacement_edits pr free ex ordered (List.suffix_refl _) P t.segment L.run
+        (.inl ⟨next, List.suffix_refl _, step⟩) L.ran
+    | none =>
+      have eq : prior = t.n :: t.later := by
+        by_cases lt : t.later.length + 1 < prior.length
+        · obtain ⟨x, _, _, recorded⟩ := return_step pr free so.execution t.returns lt
+          exact (Option.noConfusion (step.symm.trans recorded))
+        exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
+      have placed := final eq step fn body current out evs L.ran
+      rw [history] at placed
+      exact replacement_edits pr free so.execution so.inOrder inner P t.segment L.run
+        (.inr ⟨L.stack, placed⟩) L.ran
   rw [← stores, ended] at edits
   rw [ended] at taken
   have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>

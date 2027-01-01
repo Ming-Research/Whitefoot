@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.RowClimb
 public import Whitefoot.CallProof.AccessCauses
 public import Whitefoot.CallProof.RowPlaces
+public import Whitefoot.PathStands
 
 /-!
 # The path of a node that covers an access of its step [EFF-2]
@@ -305,6 +306,105 @@ theorem RowPremises.first_write_row (R : RowPremises prog c r env ms p)
   refine climb fr.act chain t t (Nat.le_refl _) (Nat.le_refl _) s' st' fr run rfl fn i f b node ?_
   exact R.contributed_entry (g := fr) (q := t) (e := t) node bound mem write root
     (covers_same (fun z => (root_store_same (a := X.path) root rfl z).symm) cov)
+
+/-- The concrete selection of a declared write at the first ready
+frame. Its walk alone does not establish bounds or variant tags. -/
+def EntrySelection (r : Realization T P) (m : Machine P) (g : Frame P)
+    (fn : String) (i : Nat) (f : Fn T K) (d : Place) : Prop :=
+  ∃ en ∈ f.boundary.row, en.cat = .writes ∧ ∃ ts k, EntryAt (r.states fn i) en ts k ∧
+    ∃ x, rootSel m.store g.act (.refParam en.root) = some x ∧
+      ∃ y, walkFrom (r.states fn i).tc (r.val m g) m.store (some x) (stepsDuringCall ts) = some y ∧
+        ∃ z ∈ y.places, z.covers d = true
+
+/-- Read a row cover at the activation's first node. The two nodes
+may name offsets differently. Compare both with the same substitution
+at installation, including an installation followed by cleanup. -/
+theorem RowPremises.first_selection (R : RowPremises prog c r env ms p)
+    {j first t : Nat} {s s₀ : StrandId} {st st₀ : Strand P} {g parent : Frame P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {d : Place}
+    (start : BeginsAt c env (ms j) s₀ st₀ parent (ms (j + 1)) g.act) (after : j < first)
+    (fp : first ≤ p) (tp : t ≤ p) (run : RunningFrame c env (ms first) s st g)
+    (node : AtNode prog r g.point fn i f b)
+    (row : RowCovers c env prog r ms t g.act (ms first).store true d) :
+    EntrySelection r (ms first) g fn i f d := by
+  obtain ⟨q, z, y, fr, name, l, gf, gb, qt, running, same, at_, en, mem, wr, cov⟩ := row
+  have jp := Nat.lt_of_lt_of_le after fp
+  have qp := Nat.le_trans qt tp
+  have began : BeginsAt c env (ms j) s₀ st₀ parent (ms (j + 1)) fr.act := by rw [same]; exact start
+  have later := begun_later R.run began jp .self qp (running_allocated running)
+  obtain ⟨known, reachable⟩ := R.known qp running at_
+  obtain ⟨initial, here⟩ := R.known fp run node
+  rw [same] at known
+  have named : name = fn := Began.same R.run start jp known qp initial fp
+  subst name
+  have declared := Option.some.inj (at_.fn.symm.trans node.fn)
+  subst gf
+  have defined := Option.some.inj (at_.body.symm.trans node.body)
+  subst gb
+  obtain ⟨ts, k, E⟩ := R.entry qp running at_ mem
+  obtain ⟨us, k', U⟩ := R.entry fp run node mem
+  obtain ⟨ts', eq, each⟩ := R.paths.own _ _ _ l _ _ en.root _ at_.fn at_.body reachable
+    (row_cover mem) rfl E.whole
+  obtain rfl : ts = ts' := congrArg RPlace.steps (Loc.path.inj eq)
+  obtain ⟨us', res, shapes⟩ := each i here
+  obtain rfl : us = us' := congrArg RPlace.steps (Loc.path.inj (Option.some.inj (U.whole.symm.trans res)))
+  have sizes : k = k' := by
+    have len := congrArg List.length (shapes : ts.map StepR.shape = us.map StepR.shape)
+    rw [List.length_map, List.length_map, E.length, U.length] at len
+    omega
+  subst k'
+  obtain ⟨x, root, _⟩ := entry_root E cov
+  have offsets : SamePositions (r.val (ms q) fr) (r.val (ms first) g) ts us := by
+    obtain ⟨gn, n, caller, body, site, reached⟩ := beginner R.run R.laid R.paths start jp
+    cases call : (body.node n).callSite? with
+    | none =>
+      obtain rfl := Began.launched R.run initial start jp site call fp
+      obtain rfl := Option.some.inj (site.fn.symm.trans node.fn)
+      obtain rfl := Option.some.inj (site.body.symm.trans node.body)
+      obtain ⟨bs, _, B⟩ := R.entry (Nat.le_of_lt jp) start.running site mem
+      have left := (R.positions q qp z y fr _ l _ _ running at_).2.1 _ _ _ _ _ _ _ _ en.root ts bs
+        began (R.run.reaches later qp) site call (row_cover mem) E.whole B.whole
+      have right := (R.positions first fp s st g _ i _ _ run node).2.1 _ _ _ _ _ _ _ _ en.root us bs
+        start (R.run.reaches after fp) site call (row_cover mem) U.whole B.whole
+      exact Eq.trans left (Eq.symm right)
+    | some actual =>
+      obtain rfl := Began.callee R.run start jp site call fp initial
+      obtain ⟨⟨ch, passed, stands⟩, back⟩ := R.passed (ms j) s₀ st₀ parent (ms (j + 1)) g.act gn n caller
+        body actual f.boundary start (R.run.reaches jp (Nat.le_refl p)) site call (boundary_of node.fn)
+      have atStart : rootSel (ms (j + 1)).store g.act (.refParam en.root) = some x :=
+        (referent_congr (R.same_entry fp jp (running_has run) start.begun en.root)).trans root
+      obtain ⟨paths, arg⟩ := back en.root x atStart
+      obtain ⟨_, _, keep⟩ := stands en.root paths arg
+      obtain ⟨loc, _, resolved, _⟩ := keep (.inl ⟨en, mem, rfl⟩)
+      obtain ⟨dest, target⟩ := R.paths.called gn caller body n actual f b i paths (ch en.root) en _ loc
+        site.fn site.body reached call node.fn node.body here mem arg (passed _ _ arg).1 U.whole resolved
+      have compared : ComparedAs f.boundary actual.args ch (en.cat == .writes) ⟨.refParam en.root, en.steps⟩ _ :=
+        .row en mem
+      obtain ⟨base, bs, found, eq, _⟩ := R.paths.call gn caller body n actual f b i ch (en.cat == .writes)
+        ⟨.refParam en.root, en.steps⟩ _ en.root us _ site.fn site.body reached call node.fn node.body here
+        compared rfl (fun name paths h => (passed name paths h).1) U.whole target
+      rw [eq] at target
+      have passed' := passed
+      rw [← same] at passed'
+      have left := (R.positions q qp z y fr _ l _ _ running at_).1 _ _ _ _ _ gn n caller body actual ch
+        (en.cat == .writes) ⟨.refParam en.root, en.steps⟩ _ en.root ts base bs began (R.run.reaches later qp)
+        site call rfl passed' compared rfl E.whole found target
+      have right := (R.positions first fp s st g _ i _ _ run node).1 _ _ _ _ _ gn n caller body actual ch
+        (en.cat == .writes) ⟨.refParam en.root, en.steps⟩ _ en.root us base bs start (R.run.reaches after fp)
+        site call rfl passed compared rfl U.whole found target
+      exact Eq.trans left (Eq.symm right)
+  have roots : x.RootsIn fun r => (ms first).store.root? r = (ms first).store.root? r :=
+    ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+  have cover := covers_alike_at (vg := r.val (ms first) g) (tg := r.targets (ms first) g)
+    (R.paths.cells _ _ _ _) root root roots shapes offsets E.plain E.cuts U.cuts cov
+  obtain ⟨loc, listed, sel, selected, hit⟩ := cover en.steps.length (Nat.le_refl _)
+  change loc ∈ (r.states fn i).reached true ⟨.refParam en.root, en.steps.take en.steps.length⟩ at listed
+  rw [List.take_length, OverlapAt.reached, U.whole] at listed
+  obtain rfl := List.mem_singleton.mp listed
+  change walkFrom (r.states fn i).tc (r.val (ms first) g) (ms first).store
+    (rootSel (ms first).store g.act (.refParam en.root)) (stepsDuringCall us) = some sel at selected
+  rw [root] at selected
+  exact ⟨en, mem, wr rfl, us, k, U, x, root, sel, selected, hit⟩
 
 /-- Compare a storage only where a prefix selects it, including a
 prefix of the known part of a saved target. The storage must also

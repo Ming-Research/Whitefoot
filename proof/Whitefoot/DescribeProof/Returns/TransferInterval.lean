@@ -440,6 +440,9 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
           (PrefixStorage model.tc (model.rootTy st.frames (ms e).store) (ms e).store now) →
         RowCovers c env (R.functions src) r ms e A (ms first).store true x.place ∧
+          (∃ strand y g f b, RunningFrame c env (ms first) strand y g ∧ g.act = A ∧
+            AtNode (R.functions src) r g.point name (w.views.node fn 0) f b ∧
+            EntrySelection r (ms first) g name (w.views.node fn 0) f x.place) ∧
           ∀ u, first ≤ u → u ≤ e → (ms u).hasFrame fr.act →
             NodePath (R.functions src) r (ms e) fr (ms u).store name j b true x.place)
 
@@ -524,9 +527,26 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         suffices path : NodePath (R.functions src) (w.realization src) (turn last history later.length) f
             (turn last history later.length).store (w.views.name W.call.fn) (w.views.node W.call.fn j)
             body true x.place by
-          obtain ⟨_, _, _, begins⟩ := F.begins
-          refine ⟨F.premises.first_write_row begins (Nat.lt_trans F.after F.last) F.first F.last chain passed
-            runN node path untouched.1, ?_⟩
+          obtain ⟨s₀, st₀, parent, begins⟩ := F.begins
+          have row := F.premises.first_write_row begins (Nat.lt_trans F.after F.last) F.first F.last chain passed
+            runN node path untouched.1
+          refine ⟨row, ?_, ?_⟩
+          · have firstSite := h.runs.1 g.point W.call.fn 0 P.node
+            obtain ⟨_, entryAt, _⟩ := chained_all (F.premises.laid.chained P.first.1 z
+              (List.mem_of_find?_eq_some P.first.2.2.1)) g (by rw [P.top]; exact List.mem_cons_self)
+            obtain ⟨_, entryFn, entryBody, declared, sourceBody, _⟩ := F.premises.laid.at_site entryAt firstSite
+            have initial : AtNode (R.functions src) (w.realization src) g.point (w.views.name W.call.fn)
+                (w.views.node W.call.fn 0) entryFn entryBody := ⟨firstSite, declared, sourceBody⟩
+            have firstRun : RunningFrame (R.started src start received) env (turn last history prior.length)
+                W.call.strand z g := by rw [atA]; exact P.first
+            refine ⟨_, _, g, entryFn, entryBody, firstRun, P.act, initial, ?_⟩
+            refine F.premises.first_selection (j := earlier.length) (t := later.length)
+              (s₀ := s₀) (st₀ := st₀) (parent := parent) ?_ F.first.after (Nat.le_trans F.ran (Nat.le_of_lt F.last))
+              (Nat.le_of_lt F.last) firstRun initial ?_
+            · rw [P.act]
+              exact begins
+            · rw [P.act]
+              exact row
           intro u lo hi has
           exact F.premises.node_path_before hi F.last has runN node path (fun hit => untouched.1 (hit.sooner lo))
         rcases evidence with same | layouts
