@@ -190,4 +190,96 @@ theorem jointCaptures {R : Realized C P T} {need : Demand P}
 
 #print axioms jointCaptures
 
+variable {R : Realized C P T} {v : Machine P → Frame P → Valuation}
+
+private theorem atLanding (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf v)
+    {m f u g next rb a} (land : Landing R m f u g next rb a) :
+    CapturesCarried R.tc rb a (v m f) (v u g) u.store g.readAct ∧
+    HeaderLayouts R.tc rb a (v u g) u.store
+      (stackRootTy R.prog R.nodeOf (readFrames R.nodeOf next.frames) u.store) g.readAct := by
+  obtain ⟨⟨st, edge, position⟩, fn, j, b, node, body, input, rfl⟩ := land
+  obtain ⟨src, live, step⟩ := edge.step
+  obtain ⟨t, old⟩ := edge.fromStrand
+  obtain ⟨t', new⟩ := edge.toStrand
+  have both := kept m u src t t' st next f g edge.reached edge.ordered live step old
+    edge.speaker new edge.activation
+  rcases position with ⟨tail, top⟩ | ⟨rest, h, tail, top, head, below⟩
+  · exact both.1 tail top fn j b a node body input
+  · exact both.2.1 rest h tail top head below fn j b a node body input
+
+/-- Every equality propagated by links is mandatory under the original
+judgment. In particular no equality is imposed merely by activation id. -/
+theorem respectsLinks (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf v) :
+    ∀ m f u g i, links R m f u g i → v u g i = v m f i := by
+  intro m f u g i link
+  rcases link with ⟨st, next, edge, h, rest, k, tail, top, prior, head, below⟩ |
+    ⟨next, rb, a, land, holder, mem, valid, fixed, sym⟩
+  · obtain ⟨src, live, step⟩ := edge.step
+    obtain ⟨t, old⟩ := edge.fromStrand
+    obtain ⟨t', new⟩ := edge.toStrand
+    have eq := (kept m u src t t' st next f g edge.reached edge.ordered live step old
+      edge.speaker new edge.activation).2.2 h rest k tail top prior head below
+    exact congrFun eq i
+  · have eq := ((atLanding kept land).1 holder mem valid).2 fixed
+    rcases sym with ⟨l, hl, hi⟩ | ⟨d, hd, hi, plain⟩
+    · exact eq.1 l hl i hi
+    · exact eq.2 d hd i hi plain
+
+/-- Extend direct observations only at the known paths of rebound holders.
+A successful layout supplies both a location and its typing. -/
+private def extra (R : Realized C P T) (v : Machine P → Frame P → Valuation) : Demand P :=
+  fun u g i n => v u g i = n ∧ ∃ m f next rb a, Landing R m f u g next rb a ∧
+    ∃ h ∈ a.holders, h.invalid = none ∧ h.name ∈ rb ∧
+      ∃ l ∈ h.targets, i ∈ l.known.steps.flatMap StepR.syms
+
+private theorem renewalOfKept (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf v)
+    {need : Demand P} (add : ∀ m f i n, extra R v m f i n → need m f i n) : Renewal R need := by
+  intro m f u g next rb a land h mem valid reb ex
+  obtain ⟨carry, layout⟩ := atLanding kept land
+  have selected := (carry h mem valid).1 reb ex
+  have typed := layout h mem valid reb
+  let rt := stackRootTy R.prog R.nodeOf (readFrames R.nodeOf next.frames) u.store
+  have inputs (l : Loc T) (member : l ∈ h.targets) (i : Sym)
+      (hi : i ∈ l.known.steps.flatMap StepR.syms) : need u g i (v u g i) :=
+    add _ _ _ _ ⟨rfl, m, f, next, rb, a, land, h, mem, valid, reb, l, member, hi⟩
+  unfold holderSelected at selected
+  cases got : u.store.root? (.binding g.readAct h.name) with
+  | none => simp [got] at selected
+  | some held =>
+    cases targets : held.targets with
+    | none => simp [got, targets] at selected
+    | some ts =>
+      by_cases has : ∃ w, holderLocated R.tc w u.store rt g.readAct h = true
+      · have found := typed has
+        simp only [holderLocated, got, targets] at found
+        obtain ⟨l, member, ok⟩ := List.any_eq_true.mp found
+        obtain ⟨holds, fits⟩ := Bool.and_eq_true_iff.mp ok
+        exact ⟨v u g, l, held, ts, rfl, targets, member, holds, inputs l member, fun _ => fits⟩
+      · simp only [got, targets] at selected
+        obtain ⟨l, member, holds⟩ := List.any_eq_true.mp selected
+        exact ⟨v u g, l, held, ts, rfl, targets, member, holds, inputs l member,
+          fun found => (has found).elim⟩
+
+/-- Exact criterion for the capture component with given direct observations.
+The extra demands allow one coherent path per renewal, including its layout.
+Proving compatibility for the observations of a program remains separate. -/
+theorem captures_iff (R : Realized C P T) (direct : Demand P) :
+    (∃ val : Machine P → Frame P → Valuation,
+      (∀ m f i n, direct m f i n → val m f i = n) ∧
+      CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf val) ↔
+    ∃ need : Demand P, (∀ m f i n, direct m f i n → need m f i n) ∧
+      Compatible (links R) need ∧ Renewal R need := by
+  constructor
+  · rintro ⟨val, hits, kept⟩
+    refine ⟨fun m f i n => direct m f i n ∨ extra R val m f i n,
+      fun _ _ _ _ h => .inl h, necessary val ?_ (respectsLinks (R := R) kept),
+      renewalOfKept (R := R) kept (fun _ _ _ _ h => .inr h)⟩
+    intro m f i n h
+    exact h.elim (hits m f i n) And.left
+  · rintro ⟨need, add, unique, renew⟩
+    obtain ⟨val, hits, _, kept⟩ := jointCaptures unique renew
+    exact ⟨val, fun m f i n h => hits m f i n (add m f i n h), kept⟩
+
+#print axioms captures_iff
+
 end Kernel.ArrivalValues.Histories

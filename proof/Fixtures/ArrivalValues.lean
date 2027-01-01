@@ -175,6 +175,20 @@ theorem shared (f : Frame Pt) (i : Sym) :
   exact ⟨v, fun first => ⟨(step first).symm.trans (last first), last first⟩,
     fun m g j diff => empty m g j fun n h => diff (all m g j n h).1⟩
 
+/-- Each requirement starts at its own predecessor. They cannot both
+propagate to the common endpoint. As in conflicting, the numbers are
+test inputs only. -/
+theorem conflictAfterTransport (f : Frame Pt) (i : Sym) :
+    ¬ Compatible testLinks (fun m g j n => g = f ∧ j = i ∧
+      ∃ first, m = turn first 2 ∧ n = (turn first 2).trace.size) := by
+  intro compatible
+  obtain ⟨v, hits, _, _⟩ := solve compatible
+  apply conflicting f i
+  refine ⟨v, fun first => hits _ _ _ _ ?_⟩
+  exact .forward (m := turn first 2) (f := f) ⟨rfl, first, rfl, rfl⟩
+    (.direct ⟨rfl, rfl, first, rfl, rfl⟩)
+
+#print axioms conflictAfterTransport
 #print axioms shared
 #print axioms assignment
 #print axioms conflicting
