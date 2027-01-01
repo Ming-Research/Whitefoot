@@ -37,7 +37,7 @@ theorem Compared.raceFree
     have prior := events _ _ pre
     unfold RootTrace at prior
     obtain ⟨_, _, _, _, v, trace | trace⟩ := terminate_shape stop <;>
-      simp [trace, prior]
+      simpa [trace] using prior
 
 theorem Compared.safe
     (points : ∀ x xs, Prefix l env start x xs → Solo x ∧ Ready l env x)

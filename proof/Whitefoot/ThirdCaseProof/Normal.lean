@@ -65,27 +65,10 @@ private def checkNormal (node : M → Bool) (leaf : List M → M → Bool) : Boo
   let a := startWith l.code {}
   walk l.code env node collect leaf 100 [a] a
 
-private def bounded := checkNormal (fun _ => true) (fun _ _ => true)
-private def historyOK := checkNormal historyCheck (fun _ _ => true)
-private def statusOK := checkNormal (fun _ => true) (fun _ m =>
-  decide (m.ended = some [.owned (exitStatusValue 12)] ∧ m.endedByHost = false))
-private def ownershipOK := checkNormal (fun _ => true) (fun ms _ => ownership (fromStart ms))
-private def repliesOK := checkNormal (fun _ => true) (fun _ m =>
-  decide (replies m = [expectedReply (.owned (exitStatusValue 12))]))
-
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
 private theorem normalWalk : checkNormal historyCheck finished = true := by
-  first
-  | decide +kernel
-  | run_tac do
-      let env ← Lean.getEnv
-      let mut failures : List Lean.Name := []
-      for name in [``bounded, ``historyOK, ``statusOK, ``ownershipOK, ``repliesOK] do
-        if !Lean.Kernel.isDefEqGuarded env (← Lean.getLCtx) (Lean.mkConst name)
-            (Lean.mkConst ``Bool.true) then
-          failures := name :: failures
-      Lean.throwError (toString failures)
+  decide +kernel
 
 end HeapCase
 open HeapCase

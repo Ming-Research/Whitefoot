@@ -426,6 +426,7 @@ public import Whitefoot.ThirdCaseProof.Caller
 public import Whitefoot.ThirdCaseProof.Construction
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes
+public import Whitefoot.ThirdCaseProof.Rows
 public import Whitefoot.ThirdCaseProof.Trace
 public import Whitefoot.ThirdCaseProof.Turns
 public import Whitefoot.Prelude.LinkedPoints
