@@ -864,16 +864,18 @@ private theorem mappedBody {g : ReadProgram.Given} {std : Modules.DirId} {src : 
 
 variable {g : ReadProgram.Given} {std : Modules.DirId}
 
-/-- The signature, modes and nonempty body all follow from one accepted
-reading and its point lookup. The caller does not supply a body witness. -/
-theorem processOfMappedEntry (i : Input (reader g std)) (d : Reading (reader g std))
-    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+/-- The entry point, signature, modes and nonempty body all follow from
+one accepted reading. The caller supplies neither a body nor a point. -/
+theorem acceptedProcess (i : Input (reader g std)) (d : Reading (reader g std))
     (nodes : d.nodes.node = (ReadProgram.project g i.src).code.nodeOf
       (ReadProgram.project g i.src).calls.points.bodies) : i.ProcessReading d := by
   obtain ⟨sig, named, _⟩ := i.base.entry.1
   obtain ⟨_, _, _, b, _, _, _, _, _, first, shape, _, modes⟩ := acceptedProcessBody i.accepts named
-  have atEntry : d.nodes.node (Code.entry i.code) = some (0, 0) := entry
-  rw [nodes] at atEntry
+  have atEntry := entry_node i.accepts
+  have entry : d.nodes (Code.entry i.code) = some (0, 0) := by
+    change d.nodes.node (Code.entry ((reader g std).code i.src) : SourcePt) = some (0, 0)
+    rw [nodes]
+    exact atEntry
   obtain ⟨other, get, positive⟩ := mappedBody i.accepts atEntry
   have eq := Option.some.inj (get.symm.trans first)
   subst other
@@ -883,16 +885,16 @@ theorem processOfMappedEntry (i : Input (reader g std)) (d : Reading (reader g s
   subst s
   exact modes
 
-theorem initialOfMappedEntry (i : Input (reader g std)) (d : Reading (reader g std))
-    (layout : i.EntryLayout) (entry : d.nodes (Code.entry i.code) = some (0, 0))
+theorem acceptedInitial (i : Input (reader g std)) (d : Reading (reader g std))
+    (layout : i.EntryLayout)
     (nodes : d.nodes.node = (ReadProgram.project g i.src).code.nodeOf
       (ReadProgram.project g i.src).calls.points.bodies) : i.Initial (i.startReading d) := by
-  obtain ⟨_, _, first, positive, shape, modes, _⟩ := i.processOfMappedEntry d entry nodes
+  obtain ⟨_, _, first, positive, shape, modes, entry⟩ := i.acceptedProcess d nodes
   obtain ⟨_, _, _, _, initial, _⟩ := initialReading (i := i) (d := d)
     layout.program layout.names entry (lawful_cells i.accepts) first positive shape modes
   exact initial
 
-#print axioms processOfMappedEntry
-#print axioms initialOfMappedEntry
+#print axioms acceptedProcess
+#print axioms acceptedInitial
 
 end Kernel.SafetyAssembly.Input

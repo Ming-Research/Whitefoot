@@ -61,13 +61,19 @@ the releases and the moves out of a box that REP-1 judges in such a body are
 not read, so a program with one gets no verdict. -/
 def Parallel.repeatableAbsent (r : Parallel) : Bool := r.code.base.source.fns.all (!·.repeatable)
 
+/-- Whether execution starts at the first node of the first ownership body.
+The placement of launches and the numbering of nodes are checked on the
+actual reading. A program whose first point was not read gets no verdict. -/
+def Parallel.entryRead (r : Parallel) : Bool :=
+  decide (r.code.nodeOf r.calls.points.bodies (Code.entry r.code : SourcePt) = some (0, 0))
+
 /-- Whether every part of the program was read. A generic function is judged
 at its concrete instances [FN-2]. Its body under symbolic bounds and the
 calls through its function parameters [FN-5] are left to #2267, so a generic
 function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
   (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
-    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && r.repeatableAbsent))
+    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && (r.repeatableAbsent && r.entryRead)))
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/
