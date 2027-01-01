@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallPlaces
+public import Whitefoot.StateCallLengths
 
 /-! # From corresponding actuals to the write listing used by chapter 8 -/
 
@@ -68,17 +69,80 @@ def TargetsRead (st : State σ) (args : List CallArg) (paths : Nat → String �
     ∀ k ∈ st.targetSteps t [], ∃ p ∈ paths i (st.canon ref), p.root = .refParam d.parameter ∧
       Aligned (p.steps.map RStep.duringCall) (k.1.map RStep.duringCall) k.2
 
+private theorem steps_known {f : String → Option String} : ∀ {p q : SPath},
+    p.mapM (fun s => match s with
+      | .index n => (f n).map SStep.index
+      | s => some s) = some q → ∀ n ∈ p.subscripts, (f n).isSome = true
+  | [], _, _, n, mem => by cases mem
+  | a :: p, q, h, n, mem => by
+    rw [List.mapM_cons] at h
+    obtain ⟨b, here, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨rest, tail, _⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨s, hs, eq⟩ := List.mem_filterMap.mp mem
+    rcases List.mem_cons.mp hs with rfl | hs
+    · cases s <;> simp only [reduceCtorEq, Option.some.injEq] at eq
+      subst eq
+      obtain ⟨v, hv, _⟩ := Option.map_eq_some_iff.mp here
+      exact congrArg Option.isSome hv
+    · exact steps_known tail n (List.mem_filterMap.mpr ⟨s, hs, eq⟩)
+
+/-- A write the call makes is of an entry whose every position the call was given. An entry
+that names a position by another name gives no write. -/
+theorem positions_given {canon : String → String} {d q : String × RowRegion}
+    (h : info.actualWrite canon d = some q) : ∀ n ∈ d.2.positions, ∃ v, info.values.lookup n = some v := by
+  obtain ⟨x, a, sel, b⟩ := d
+  unfold CallInfo.actualWrite at h
+  obtain ⟨ref, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨left, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨right, hr, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨chosen, hs, _⟩ := Option.bind_eq_some_iff.mp h
+  have known : ∀ n, ((info.values.lookup n).map canon).isSome = true → ∃ v, info.values.lookup n = some v := by
+    intro n some_
+    rw [Option.isSome_map] at some_
+    exact Option.isSome_iff_exists.mp some_
+  intro n mem
+  apply known
+  rcases List.mem_append.mp mem with mem | mem
+  · rcases List.mem_append.mp mem with mem | mem
+    · exact steps_known (f := fun n => (info.values.lookup n).map canon) hl n mem
+    · cases sel with
+      | interval lo hi =>
+        obtain ⟨l, el, hs⟩ := Option.bind_eq_some_iff.mp hs
+        obtain ⟨u, eu, _⟩ := Option.bind_eq_some_iff.mp hs
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl
+        · exact Option.isSome_iff_exists.mpr ⟨l, el⟩
+        · exact Option.isSome_iff_exists.mpr ⟨u, eu⟩
+      | page i | segment i =>
+        obtain ⟨v, ev, _⟩ := Option.map_eq_some_iff.mp hs
+        cases List.mem_singleton.mp mem
+        exact Option.isSome_iff_exists.mpr ⟨v, ev⟩
+      | _ => cases mem
+  · exact steps_known (f := fun n => (info.values.lookup n).map canon) hr n mem
+
+/-- Each region written is below a reference parameter where chapter 9 accepts the row. -/
+theorem written_below_reference [TypeSys T] {fn : String} (regions : b.regionsRead σ fn = true)
+    (form : eff1Check b.params b.row = none) : ∀ d ∈ σ.rowWrites fn, d.1 ∈ b.refParams := by
+  rintro ⟨x, r⟩ hd
+  obtain ⟨p, hp, _⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp regions).2 hd
+  obtain ⟨e, he, pair⟩ := List.mem_map.mp hp
+  obtain ⟨rfl, _⟩ := Prod.mk.inj pair
+  exact (eff1Check_entry form (List.mem_filter.mp he).1).1
+
 theorem writesListed (a : ArgumentsRead info st.canon b args name paths)
     (regions : b.regionsRead σ info.callee = true)
-    (formed : Formed b (σ.rowWrites info.callee)) (targets : TargetsRead st args paths info b)
+    (rooted : ∀ d ∈ σ.rowWrites info.callee, d.1 ∈ b.refParams)
+    (given : ∀ x v, info.values.lookup x = some v → x ∈ b.valueParams) (targets : TargetsRead st args paths info b)
     (contributed : List CodePath)
     (includes : ∀ e ∈ b.substRow args, e.access.write = true → e.access.path ∈ contributed) :
     info.writesListed st contributed = true := by
   apply List.all_eq_true.mpr
   rintro ⟨u, q⟩ hu
   obtain ⟨⟨x, r⟩, hd, actualEq⟩ := List.mem_filterMap.mp hu
-  obtain ⟨hx, hr⟩ := formed _ hd
-  obtain ⟨i, ref, hi, root, arg⟩ := a.refs x hx
+  have hr : ∀ n ∈ r.positions, n ∈ b.valueParams := fun n hn =>
+    have ⟨v, hv⟩ := positions_given actualEq n hn
+    given n v hv
+  obtain ⟨i, ref, hi, root, arg⟩ := a.refs x (rooted _ hd)
   obtain ⟨steps, mem, written⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp regions).2 hd
   obtain ⟨row, actualRow, code⟩ := actual_code root (supplied a hr) written
   rw [actualRow] at actualEq
@@ -111,5 +175,32 @@ theorem writesListed (a : ArgumentsRead info st.canon b args name paths)
     rw [List.map_append]
     have ok := extend aligned (suffixes b args (!(σ.rowOp info.callee).isSome) (name ∘ substName b args) steps)
     cases whole <;> simpa only [List.map_append, ↓reduceIte, Bool.false_eq_true] using ok
+
+/-- Chapter 9 lists the writes of a call at the node `j` of the body `fn`, where the node is that
+call and its arguments and the places they lead to are those of the state. -/
+theorem contributed [TypeSys T] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap} {fn j n : Nat}
+    {f : Fn T K} {body : BodyView T} {o : OverlapAt T} {site : CallSite}
+    (view : viewAt prog states vm fn j = some (f, body, n, o))
+    (call : (∃ k, body.node n = .call site k) ∨ ∃ facts, body.node n = .tail site facts)
+    (callee : boundaryOf prog site.callee = some b) (form : eff1Check b.params b.row = none)
+    (regions : b.regionsRead σ info.callee = true) (a : ArgumentsRead info st.canon b site.args name paths)
+    (given : ∀ x v, info.values.lookup x = some v → x ∈ b.valueParams)
+    (targets : TargetsRead st site.args paths info b) :
+    info.writesListed st (contributedPaths prog states vm fn j) = true := by
+  refine writesListed a regions (written_below_reference regions form) given targets _ fun e he write => ?_
+  unfold contributedPaths
+  rw [view]
+  refine List.mem_map.mpr ⟨e.access, List.mem_filter.mpr ⟨List.mem_append_right _ ?_, write⟩, rfl⟩
+  have mem : e.access ∈ (callAccesses b site.args).map (·.access) :=
+    List.mem_map.mpr ⟨e, List.mem_append_left _ he, rfl⟩
+  rcases call with ⟨k, node⟩ | ⟨facts, node⟩
+  · rw [node]
+    dsimp only
+    rw [callee]
+    exact mem
+  · rw [node]
+    dsimp only
+    rw [callee]
+    exact mem
 
 end Kernel.CallPlaces

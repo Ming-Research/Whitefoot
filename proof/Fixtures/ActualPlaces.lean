@@ -143,3 +143,9 @@ private def repeated :=
 
 end ActualPlaces
 #print axioms Kernel.CallPlaces.writesListed
+#print axioms Kernel.CallPlaces.contributed
+
+-- An entry that names a position the call is not given makes no write.
+#guard (given none "0" "k").actualWrite id ("a", { path := [.index "k"] }) == none
+#guard (given none "0" "k").actualWrite id ("a", { path := [], selection := .interval "i" "k" }) == none
+#guard ((given none "0" "k").actualWrite id ("a", { path := [.index "i"] })).isSome
